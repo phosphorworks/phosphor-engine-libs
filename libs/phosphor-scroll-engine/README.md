@@ -91,7 +91,7 @@ service, and need no display.
 - [`phosphor-engine`](../phosphor-engine/README.md) (public): `IPlacementEngine`, `PlacementEngineBase`,
   `IWindowTrackingService`
 - `PhosphorProtocol::Types` (public): the strip-axis enum that `StripAxis.h` includes
-- [`phosphor-screens`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-screens/README.md)
+- [`phosphor-screens`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-screens/README.md)
   (private): screen geometry through `ScreenManager`
-- [`phosphor-identity`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-identity/README.md)
+- [`phosphor-identity`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-identity/README.md)
   (private): window IDs

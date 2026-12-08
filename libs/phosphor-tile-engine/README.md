@@ -82,11 +82,11 @@ The daemon then sends each screen's events to the engine of that screen. In phos
 - [`phosphor-tiles`](../phosphor-tiles/README.md): `TilingAlgorithm`, `TilingState`, `ITileAlgorithmRegistry`,
   `AutotileConstants`
 - [`phosphor-zones`](../phosphor-zones/README.md): `Layout`, `LayoutRegistry`
-- [`phosphor-layout-api`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-layout-api/README.md):
+- [`phosphor-layout-api`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layout-api/README.md):
   `EdgeGaps`
-- [`phosphor-screens`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-screens/README.md):
+- [`phosphor-screens`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-screens/README.md):
   `PhosphorScreens::ScreenManager`
-- [`phosphor-identity`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-identity/README.md):
+- [`phosphor-identity`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-identity/README.md):
   window IDs (private link)
 
 ## See also

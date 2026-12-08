@@ -83,7 +83,7 @@ writes it back unchanged.
 ## Dependencies
 
 - `QtCore`
-- [`phosphor-rules`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-rules/README.md): the
+- [`phosphor-rules`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rules/README.md): the
   registry, the descriptors and the evaluator
 
 The library needs nothing else of this tree. A program that only writes rules for a placement host can add this

@@ -89,14 +89,14 @@ The daemon then sends each screen's events to the engine of that screen. In phos
 - [`phosphor-engine`](../phosphor-engine/README.md): `IPlacementEngine`, `IPlacementState`, `PlacementEngineBase`,
   `IWindowTrackingService`, `IVirtualDesktopManager`
 - [`phosphor-zones`](../phosphor-zones/README.md): `LayoutRegistry`, `IZoneDetector`
-- [`phosphor-protocol`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-protocol/README.md):
+- [`phosphor-protocol`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-protocol/README.md):
   navigation result types (`MoveTargetResult`, `FocusTargetResult`, …) through the QtCore-only
   `PhosphorProtocol::Types` target. This library never links QtDBus.
-- [`phosphor-rules`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-rules/README.md):
+- [`phosphor-rules`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rules/README.md):
   `RuleEvaluator`, `RuleSet` (evaluation of Exclude rules)
-- [`phosphor-screens`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-screens/README.md):
+- [`phosphor-screens`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-screens/README.md):
   screen topology (private link)
-- [`phosphor-identity`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-identity/README.md):
+- [`phosphor-identity`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-identity/README.md):
   window IDs (private link)
 
 ## See also

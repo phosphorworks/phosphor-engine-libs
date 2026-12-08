@@ -98,7 +98,7 @@ The library uses no `Qt6::Gui`, no QObjects, no QML and no D-Bus.
 
 ## See also
 
-- [`phosphor-rules`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-rules/README.md): rule
+- [`phosphor-rules`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rules/README.md): rule
   evaluation. The resolver does not copy its priority math.
 - [`phosphor-zones`](../phosphor-zones/README.md): owns `AssignmentEntry::Mode` and the wire vocabulary that the
   handle carries.
