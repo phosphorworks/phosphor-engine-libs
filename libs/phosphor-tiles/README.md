@@ -12,7 +12,7 @@ Zones are static layouts that the user draws in an editor. Autotiling is the *dy
 and close, a tiling algorithm calculates the zone boundaries again. This library owns the **algorithm vocabulary**
 and the **per-screen tiling state**. The runtime engine that drives them is in
 [`phosphor-tile-engine`](../phosphor-tile-engine/README.md). The generic Luau host (sandbox, watchdog, marshalling)
-is in [`phosphor-scripting`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-scripting/README.md).
+is in [`phosphor-scripting`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-scripting/README.md).
 
 | Part | What it is |
 | --- | --- |
@@ -97,7 +97,7 @@ return pluau.algorithm {
 - **The library holds the algorithms and the state. The engine and the host are elsewhere.** The runtime engine
   that drives tiling (window-open, focus and float events) is
   [`phosphor-tile-engine`](../phosphor-tile-engine/README.md). The generic Luau VM host is
-  [`phosphor-scripting`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-scripting/README.md).
+  [`phosphor-scripting`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-scripting/README.md).
   Because of this split, a settings-UI preview does not link the engine to render a thumbnail. Also, the Luau host
   can be used for more than tiling.
 - **The sandbox is defensive.** `LuauEngine` freezes the global table and the `pluau` stdlib (`luaL_sandbox`)
@@ -113,17 +113,17 @@ return pluau.algorithm {
 ## Dependencies
 
 - `QtCore`
-- [`phosphor-scripting`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-scripting/README.md):
+- [`phosphor-scripting`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-scripting/README.md):
   the embedded Luau host (`LuauEngine`, `LuauWatchdog`)
-- [`phosphor-layout-api`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-layout-api/README.md):
+- [`phosphor-layout-api`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layout-api/README.md):
   the `ILayoutSource`, factory and registry contracts
 - [`phosphor-engine`](../phosphor-engine/README.md): `IPlacementState` (`TilingState` implements it)
-- [`phosphor-fsloader`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-fsloader/README.md):
+- [`phosphor-fsloader`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-fsloader/README.md):
   the filesystem-backed registry skeleton for algorithm discovery
 
 ## See also
 
 - [`phosphor-tile-engine`](../phosphor-tile-engine/README.md): the runtime engine that drives algorithms when
   window events occur.
-- [`phosphor-scripting`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-scripting/README.md):
+- [`phosphor-scripting`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-scripting/README.md):
   the generic embedded Luau host.

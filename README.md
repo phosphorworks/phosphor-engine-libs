@@ -6,7 +6,7 @@
 phosphor-engine-libs is a set of LGPL Qt 6 libraries for window placement. It holds the snap, tile and scroll engines,
 the zone, tiling-algorithm and workspace models that they place against, placement state, the zone overlays and the
 engine runtime that a host embeds. An app that places windows builds them from a pinned commit. They build on
-[phosphor-libs](https://github.com/phosphor-works/phosphor-libs).
+[phosphor-libs](https://github.com/phosphorworks/phosphor-libs).
 
 ## Libraries
 
@@ -36,7 +36,7 @@ if one of them reaches `Qt6::Qml` or `Qt6::Quick` through its link closure. `CMa
 reason for it.
 
 `tools/phosphor-pack-validate/` is a program, not a library. It checks the shader packs of
-[phosphor-shader-packs](https://github.com/phosphor-works/phosphor-shader-packs) and the packs that users write. It
+[phosphor-shader-packs](https://github.com/phosphorworks/phosphor-shader-packs) and the packs that users write. It
 parses each pack's metadata with the parser of its runtime and compiles each stage of the pack. A stage that the
 compositor runs compiles through `glslangValidator`, which must be on `PATH`. Run
 `phosphor-pack-validate <pack or pack folder>...`. The program finds the family of each pack from its `shared/`
@@ -68,7 +68,7 @@ and this tree fetches nothing of its own.
 
 ```cmake
 CPMAddPackage(NAME phosphor-engine-libs
-              URL "https://github.com/phosphor-works/phosphor-engine-libs/archive/<commit>.tar.gz"
+              URL "https://github.com/phosphorworks/phosphor-engine-libs/archive/<commit>.tar.gz"
               URL_HASH SHA256=<sha256>)
 ```
 
@@ -80,7 +80,7 @@ it: the layout, algorithm and scrolling-template subdirectories.
 
 The app embeds this tree's libraries as it embeds phosphor-libs': with `PHOSPHOR_EMBED_APP` set, the install holds only
 what the app runs, in the app's own directories. See "Use from an app" in the [phosphor-libs
-README](https://github.com/phosphor-works/phosphor-libs#use-from-an-app). Every install rule here goes through the
+README](https://github.com/phosphorworks/phosphor-libs#use-from-an-app). Every install rule here goes through the
 functions of phosphor-libs' `cmake/PhosphorSuite.cmake`. The data in `data/` (layouts, algorithms, scrolling templates)
 installs to `share/phosphor-works/` either way, where the engine runtime finds it through `XDG_DATA_DIRS`.
 

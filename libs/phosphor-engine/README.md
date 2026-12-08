@@ -73,9 +73,9 @@ void focusLeft(IPlacementEngine* engine, const QString& windowId, const QString&
 ## Dependencies
 
 - `Qt6::Core`
-- [`phosphor-geometry`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-geometry/README.md) (public)
+- [`phosphor-geometry`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-geometry/README.md) (public)
 - `PhosphorProtocol::Types` (public)
-- [`phosphor-identity`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-identity/README.md) (private)
+- [`phosphor-identity`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-identity/README.md) (private)
 
 ## See also
 

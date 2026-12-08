@@ -79,17 +79,17 @@ if (z) {
 ## Dependencies
 
 - `QtCore`, `QtGui`
-- [`phosphor-layout-api`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-layout-api/README.md):
+- [`phosphor-layout-api`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layout-api/README.md):
   the `ILayoutSource` and registry contracts
-- [`phosphor-geometry`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-geometry/README.md):
+- [`phosphor-geometry`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-geometry/README.md):
   zone clamping, overlap resolution, helpers from rect to JSON
-- [`phosphor-rules`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-rules/README.md):
+- [`phosphor-rules`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rules/README.md):
   `RuleStore` + `RuleEvaluator`, the assignment authority (the `LayoutRegistry` ctor takes a `RuleStore*`)
 - [`phosphor-engine-rules`](../phosphor-engine-rules/README.md): the action vocabulary that the context resolution
   reads (private link)
-- [`phosphor-identity`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-identity/README.md):
+- [`phosphor-identity`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-identity/README.md):
   window IDs for assignments (private link)
-- [`phosphor-screens`](https://github.com/phosphor-works/phosphor-libs/blob/main/libs/phosphor-screens/README.md):
+- [`phosphor-screens`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-screens/README.md):
   normalization of screen IDs (private link)
 
 ## See also
