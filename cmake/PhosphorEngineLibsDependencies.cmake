@@ -43,6 +43,15 @@
 
 include_guard(GLOBAL)
 
+# The address that serves the phosphor-works repositories. Each pin of one of
+# them names its archive under this address. -DPHOSPHOR_FORGE=<url> fetches
+# from another address that serves the same archives, such as the
+# organization under a new name. The pin files of the pinned libraries read
+# the same variable. workspace/tools/sync writes the default.
+if(NOT PHOSPHOR_FORGE)
+    set(PHOSPHOR_FORGE "https://github.com/phosphorworks")
+endif()
+
 # ─── Pins ────────────────────────────────────────────────────────────────────
 set(PHOSPHOR_ENGINE_LIBS_DEPS phosphor-libs)
 
@@ -50,7 +59,7 @@ set(PHOSPHOR_ENGINE_LIBS_DEPS phosphor-libs)
 # the engine libraries build against. A commit, not a release, so VERSION is the
 # commit hash.
 set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_VERSION "554beed7d44f2ca8defbdc6db3b48a6ab64a6705")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_URL "https://github.com/phosphorworks/phosphor-libs/archive/554beed7d44f2ca8defbdc6db3b48a6ab64a6705.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/554beed7d44f2ca8defbdc6db3b48a6ab64a6705.tar.gz")
 set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-554beed7d44f2ca8defbdc6db3b48a6ab64a6705.tar.gz")
 set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_SHA256 "34f257c2c54bc017ebc3faf31152a58a023ae03f79598a7ede84e14630d24362")
 
@@ -65,7 +74,7 @@ set(PHOSPHOR_ENGINE_LIBS_TEST_DEPS phosphor-shader-packs)
 # phosphor-pack-validate tests build their fixture packs on. A commit, not a
 # release, so VERSION is the commit hash.
 set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_VERSION "af9638df9dfcd0baf01a780b66fa25a85e90a5f4")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_URL "https://github.com/phosphorworks/phosphor-shader-packs/archive/af9638df9dfcd0baf01a780b66fa25a85e90a5f4.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_URL "${PHOSPHOR_FORGE}/phosphor-shader-packs/archive/af9638df9dfcd0baf01a780b66fa25a85e90a5f4.tar.gz")
 set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_FILE "phosphor-shader-packs-af9638df9dfcd0baf01a780b66fa25a85e90a5f4.tar.gz")
 set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_SHA256 "6ad7adfc7aa8e93a4339c50f8259590cd9a3aac5d0ec91d146a269116f005cdc")
 
@@ -158,6 +167,7 @@ if(CMAKE_SCRIPT_MODE_FILE)
     _phosphor_engine_libs_extract("${_file}" "${_libs_tmp}" "${_libs_tmp}.stamp")
     execute_process(
         COMMAND "${CMAKE_COMMAND}" "-DPHOSPHOR_DEPS_FETCH=${_dir}"
+                "-DPHOSPHOR_FORGE=${PHOSPHOR_FORGE}"
                 "-DPHOSPHOR_DEPS_FETCH_TESTS=${PHOSPHOR_DEPS_FETCH_TESTS}"
                 -P "${_libs_tmp}/cmake/PhosphorDependencies.cmake"
         RESULT_VARIABLE _rc)
@@ -251,7 +261,7 @@ macro(phosphor_engine_libs_add_phosphor_libs)
         endif()
         if(PHOSPHOR_LIBS_GIT_REF)
             CPMAddPackage(NAME phosphor-libs
-                          GIT_REPOSITORY "https://github.com/phosphorworks/phosphor-libs.git"
+                          GIT_REPOSITORY "${PHOSPHOR_FORGE}/phosphor-libs.git"
                           GIT_TAG "${PHOSPHOR_LIBS_GIT_REF}"
                           GIT_SHALLOW NO
                           ${_pel_download_only})
