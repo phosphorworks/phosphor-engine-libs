@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
 ### Added
 
 - `phosphor-engine-runtime`: `ISurfacePresentationHost::RenderBackend::shareGraphicsDevice`. A host that runs the basic
@@ -228,5 +230,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 The first release. It has 11 libraries: `phosphor-context-resolver`, `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-placement`, `phosphor-scroll-engine`, `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-tiles`, `phosphor-workspaces`, `phosphor-zone-rendering`, `phosphor-zones`. The tag `v0.1.0` is commit `bc9c772c`, which PlasmaZones pins.
 
-[Unreleased]: https://git.phosphor-works.org/phosphor-works-archive/phosphor-engine-libs/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/phosphorworks/phosphor-engine-libs/releases/tag/v0.1.0
