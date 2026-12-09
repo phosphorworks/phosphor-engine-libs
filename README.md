@@ -44,7 +44,7 @@ folder, and `--surface`, `--animation`, `--overlay` or `--pointer` sets the fami
 
 ## Build
 
-The build needs what phosphor-libs needs: CMake 3.23 (3.25 for the presets below), Qt 6.10 with its private headers,
+The build needs what phosphor-libs needs: CMake 3.23 (3.25 for the presets below), Qt 6.11 with its private headers,
 extra-cmake-modules, Wayland, and the Vulkan headers where Qt was built with Vulkan. PlasmaActivities is optional. If
 it is present, `phosphor-workspaces` follows the activities of Plasma.
 
