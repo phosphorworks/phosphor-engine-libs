@@ -49,7 +49,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   key. `setValue()` fires the same signals as the setter of the key. The new `valueChanged(group, key)` signal
   announces each key that moved, from any writer and from a reload. The range validators of the schema are
   phosphor-config's `RangeValidator`, so a settings page reads each range from the schema.
-  ([workspace#58](https://git.phosphor-works.org/phosphor-works/workspace/issues/58))
+  ([workspace#58](https://git.phosphor-works.org/phosphor-works-archive/workspace/issues/58))
 
 - `phosphor-pack-validate`, in `tools/phosphor-pack-validate/`: the offline checker of the surface, animation, overlay
   and pointer shader packs, moved from an app and relicensed as
@@ -59,7 +59,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-scroll-engine`: `ScrollEngine::announcedStripEpochs()` gives the strip epoch that `stripContextChanged`
   last announced for each screen. `phosphor-engine-runtime`: `ScrollingService` publishes it as the `stripEpochs`
   property, so a consumer that connects late can read each epoch before the next switch.
-  ([workspace#29](https://git.phosphor-works.org/phosphor-works/workspace/issues/29))
+  ([workspace#29](https://git.phosphor-works.org/phosphor-works-archive/workspace/issues/29))
 - `phosphor-tiles`: shared split-scheme parameters for the algorithms that build a layout from successive splits.
   `pluau.splitSchemeParam`, `splitOrderParam` and `mirrorParam` give the `customParams` definitions, and
   `pluau.splitScheme`, `splitOrder` and `mirrored` read the saved value with a fallback to the default.
@@ -85,7 +85,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   entry carries the `maximizedToEdges` flag, as a scrolling column does. The state ends when the window closes,
   leaves the engine, joins a monocle stack or moves to another desktop or screen. A float sets it aside until the
   window tiles again. `phosphor-engine-runtime`: `AutotileService::toggleMaximizeToEdges`
-  is the verb behind it. ([workspace#28](https://git.phosphor-works.org/phosphor-works/workspace/issues/28))
+  is the verb behind it. ([workspace#28](https://git.phosphor-works.org/phosphor-works-archive/workspace/issues/28))
 - `phosphor-engine-runtime`: own workspaces. With the `Workspaces.Behavior` option `FullscreenOwnWorkspace`,
   `MaximizedOwnWorkspace` or `BorderlessOwnWorkspace` on (all off by default), `WorkspaceController` moves a window that
   goes fullscreen, that the user maximizes, or that has no decoration and covers its whole screen, to a new workspace
@@ -157,11 +157,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: `OverlayControlService::highlightZone()`, `highlightZones()` and `clearHighlight()`
   change the overlay's highlight through `IOverlayService` as well as the zone detector's. They set the highlight on the
   detector alone and rebuilt the zone lists, which take the highlight from the overlay's own state, so no zone lit
-  up ([workspace#182](https://git.phosphor-works.org/phosphor-works/workspace/issues/182)).
+  up ([workspace#182](https://git.phosphor-works.org/phosphor-works-archive/workspace/issues/182)).
 - phosphor-engine-runtime: the layout picker shortcut toggles the picker. A press while the picker is visible hides it,
   as the cheatsheet shortcut does (`closeLayoutPickerOnPress`, `LayoutPickerToggle.h`). Before, the handler always
   called `showLayoutPicker`, which keeps a visible picker open, so the picker stayed open on the second press.
-  ([workspace#181](https://git.phosphor-works.org/phosphor-works/workspace/issues/181))
+  ([workspace#181](https://git.phosphor-works.org/phosphor-works-archive/workspace/issues/181))
 - phosphor-scroll-engine: a mouse resize of a column that the strip centers (the focused column under
   `CenterFocusedColumn::Always`, a lone column under `alwaysCenterSingleColumn`, or a short column under
   `centerShortColumns`) keeps the width or height that the user released it at, bounded to the work area, and the
@@ -171,7 +171,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   profile. Each highlight change writes a new `zones` list, and the zone `Repeater` of `ZoneOverlayContent.qml` and
   of the fallback in `RenderNodeOverlayContent.qml` used that list as its model, so it created every zone delegate
   again and their Behaviors never ran. The model is now the number of zones, and each delegate reads its zone by
-  index ([workspace#180](https://git.phosphor-works.org/phosphor-works/workspace/issues/180)).
+  index ([workspace#180](https://git.phosphor-works.org/phosphor-works-archive/workspace/issues/180)).
 - `phosphor-engine-runtime`: the overlay shell no longer destroys its swapchain when it unmaps. Qt 6.12 does not free
   the command buffers of a destroyed Vulkan swapchain
   ([QTBUG-153065](https://qt-project.atlassian.net/browse/QTBUG-153065)), so each overlay show and hide leaked GPU
@@ -228,5 +228,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 The first release. It has 11 libraries: `phosphor-context-resolver`, `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-placement`, `phosphor-scroll-engine`, `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-tiles`, `phosphor-workspaces`, `phosphor-zone-rendering`, `phosphor-zones`. The tag `v0.1.0` is commit `bc9c772c`, which PlasmaZones pins.
 
-[Unreleased]: https://git.phosphor-works.org/phosphor-works/phosphor-engine-libs/compare/v0.1.0...HEAD
+[Unreleased]: https://git.phosphor-works.org/phosphor-works-archive/phosphor-engine-libs/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/phosphorworks/phosphor-engine-libs/releases/tag/v0.1.0
