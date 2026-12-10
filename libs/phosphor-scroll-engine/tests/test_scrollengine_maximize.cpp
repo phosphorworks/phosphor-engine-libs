@@ -194,6 +194,8 @@ private Q_SLOTS:
     void aBurstStillLandsOnTheStashedTabWhenItArrivesLast();
     void aLateArrivalDoesNotRewindAUserHeightOwnerChange();
     void anOwnWorkspaceTripKeepsTheMaximizeAndTheSlot();
+    void anOwnWorkspaceReturnTakesTheStripFocus_data();
+    void anOwnWorkspaceReturnTakesTheStripFocus();
 };
 
 // The maximize-to-edges flag lives on the COLUMN and must not travel with an
@@ -1191,6 +1193,77 @@ void TestScrollEngineMaximize::anOwnWorkspaceTripKeepsTheMaximizeAndTheSlot()
     QCOMPARE(back->strip().columnOfWindow(QStringLiteral("app|b")), 1);
     QCOMPARE(back->strip().columnOfWindow(QStringLiteral("app|c")), 2);
     QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("app|b")));
+}
+
+void TestScrollEngineMaximize::anOwnWorkspaceReturnTakesTheStripFocus_data()
+{
+    QTest::addColumn<bool>("fullscreen");
+    QTest::newRow("maximized") << false;
+    QTest::newRow("fullscreen") << true;
+}
+
+// The return from an own workspace, in the order the compositor reports it.
+// The workspace controller activates the window with the move back, and that
+// focus report reaches the engine before the window is back in the origin
+// strip, so the report names a window that no strip holds. The strip must
+// still end with the window as its active column and the window in view. It
+// kept the neighbour that took the focus when the window left, and the view
+// scrolled to that neighbour while the window had the compositor's focus.
+void TestScrollEngineMaximize::anOwnWorkspaceReturnTakesTheStripFocus()
+{
+    QFETCH(bool, fullscreen);
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 1);
+    // Six half-width columns, three times the viewport, so the strip scrolls.
+    const QStringList ids{QStringLiteral("app|a"), QStringLiteral("app|b"), QStringLiteral("app|c"),
+                          QStringLiteral("app|d"), QStringLiteral("app|e"), QStringLiteral("app|f")};
+    for (const QString& id : ids) {
+        engine->windowOpened(id, QStringLiteral("S1"), 0, 0);
+    }
+    engine->windowFocused(QStringLiteral("app|b"), QStringLiteral("S1"));
+    QCoreApplication::processEvents();
+    ScrollState* origin = stateFor(engine, QStringLiteral("S1"));
+    QVERIFY(origin);
+    QCOMPARE(origin->strip().activeWindowId(), QStringLiteral("app|b"));
+
+    // The window takes the state, and the controller sends it to its own
+    // workspace: the hold, then the move's release.
+    if (fullscreen) {
+        QVERIFY(engine->setWindowFullscreenFloat(QStringLiteral("app|b"), true, QStringLiteral("S1")));
+    } else {
+        QVERIFY(engine->toggleMaximizeToEdges(QStringLiteral("S1"), QStringLiteral("app|b")));
+    }
+    engine->holdForOwnWorkspace(QStringLiteral("app|b"));
+    engine->handoffRelease(QStringLiteral("app|b"));
+    QCOMPARE(origin->strip().columnOfWindow(QStringLiteral("app|b")), -1);
+    QVERIFY(origin->strip().activeWindowId() != QStringLiteral("app|b"));
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 2);
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+
+    // The window leaves the state, and the controller moves it back and
+    // activates it. The focus report comes before the re-announce.
+    if (!fullscreen) {
+        QVERIFY(engine->toggleMaximizeToEdges(QStringLiteral("S1"), QStringLiteral("app|b")));
+    }
+    engine->handoffRelease(QStringLiteral("app|b"));
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 1);
+    engine->windowFocused(QStringLiteral("app|b"), QStringLiteral("S1"));
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+
+    ScrollState* back = stateFor(engine, QStringLiteral("S1"));
+    QVERIFY(back);
+    QCOMPARE(back->strip().columnOfWindow(QStringLiteral("app|b")), 1);
+    QCOMPARE(back->strip().activeWindowId(), QStringLiteral("app|b"));
+    bool inView = false;
+    for (const ScrollEngine::VisibleTile& tile : engine->visibleTiles(QStringLiteral("S1"))) {
+        if (tile.windowId == QStringLiteral("app|b")) {
+            inView = ScrollTestUtils::defaultScreenRect().contains(tile.rect);
+        }
+    }
+    QVERIFY2(inView, "the returned window is not fully in the view");
 }
 
 QTEST_GUILESS_MAIN(TestScrollEngineMaximize)
