@@ -61,7 +61,7 @@ PhosphorEngine::IPlacementEngine::LayoutSupport EngineRuntime::layoutSupportForS
     // Only the null-ROUTER case (the shutdown window) reaches this line:
     // engineFor's mode switch is exhaustive over ctor-checked engine
     // pointers and never returns nullptr for a routed screen (the inner
-    // check above is cheap defence, not a contract). Fall back to
+    // check above is cheap defense, not a contract). Fall back to
     // Placement — same Snapping fallback as currentModeFor, and snap's
     // layouts are placement layouts. Note the four null-router fallbacks
     // in this file deliberately differ: isAutotileScreen probes the live

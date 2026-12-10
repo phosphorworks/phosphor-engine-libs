@@ -608,7 +608,7 @@ void OverlayService::scheduleSnapAssistCacheTrim()
             // Tell the producer its residency assumptions just went cold.
             // The kwin-effect mirrors this cache with a recently-posted
             // dedup set whose skip path re-promotes entries; without this
-            // signal the trim desynchronised the two sides PERMANENTLY —
+            // signal the trim desynchronized the two sides PERMANENTLY —
             // the effect skipped re-capture for handles the daemon no
             // longer held, and snap-assist fell back to program icons until
             // a daemon restart. OverlayAdaptor relays it onto the bus.

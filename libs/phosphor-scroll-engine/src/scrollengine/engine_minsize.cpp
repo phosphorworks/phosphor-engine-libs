@@ -382,7 +382,7 @@ void ScrollEngine::onWindowResized(const QString& rawWindowId, const QRect& oldF
         // "nothing moved" and stayed silent, and the window was stranded
         // at the overshoot with the gap swallowed. The stale memory was
         // only harmless when the retile happened to shift the rect anyway
-        // (a width change recentres, a shrink recentres across), which is
+        // (a width change recenters, a shrink recenters across), which is
         // why the report read as intermittent.
         m_lastAppliedRect.insert(windowId, newFrame);
         if (currentContext) {

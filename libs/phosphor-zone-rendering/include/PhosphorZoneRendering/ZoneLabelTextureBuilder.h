@@ -37,7 +37,7 @@ public:
      *        bilinearly upscaled to that, which softens the glyphs and makes
      *        the overlay packs' `1.0/iResolution` halo and edge-detect taps
      *        step less than one texel. Glyph geometry stays authored in
-     *        logical units and is rasterised at the higher resolution, so the
+     *        logical units and is rasterized at the higher resolution, so the
      *        numbers keep their size and gain detail. Pass the same ratio the
      *        shader gets (QQuickWindow::effectiveDevicePixelRatio), or 1.0 for
      *        an unscaled target. No default: answering 1.0 by omission is the

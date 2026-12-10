@@ -1014,7 +1014,7 @@ public:
     /// per-engine `*RestoreFloatedWindowsOnLogin` setting decides. Builds a
     /// WindowQuery from the window registry metadata.
     ///
-    /// @p useCache selects the memoised per-window verdict (the open path, where
+    /// @p useCache selects the memoized per-window verdict (the open path, where
     /// the answer is resolved once per window lifetime) or a fresh resolve. The
     /// autotile wiring passes false because its restore-position predicate also
     /// runs mid-session, from insertWindow via backfillWindows.
@@ -1098,7 +1098,7 @@ public:
     /// property names the overlay slot reads. Resolved once at DRAG START from
     /// the dragged window's rules — the only per-window slice of the drop
     /// indicator with a coherent referent, since exactly one window is dragged
-    /// at a time. Unmemoised, unlike tabColorRuleParams: once per drag rather
+    /// at a time. Unmemoized, unlike tabColorRuleParams: once per drag rather
     /// than per tab per effect query.
     QVariantMap dropIndicatorRuleParams(const QString& windowId);
 

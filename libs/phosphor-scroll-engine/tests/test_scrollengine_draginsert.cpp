@@ -172,7 +172,7 @@ private:
     /// STRIP (x on a horizontal strip, y on a vertical one — the bands sit
     /// at the strip's two ends, so the axis harness transposes the point),
     /// carrying @p dtSeconds of elapsed time — the daemon's timer in
-    /// miniature. @p screenId is parameterised so a test can drive a tick at
+    /// miniature. @p screenId is parameterized so a test can drive a tick at
     /// a screen the preview does not belong to and watch the guard refuse it.
     static bool tick(ScrollEngine* engine, int cursorMain, qreal dtSeconds = 0.016,
                      const QString& screenId = QStringLiteral("S1"))
@@ -2008,7 +2008,7 @@ void TestScrollEngineDragInsert::dragCommitPreservesTheWindowsMinimumSize()
 
 void TestScrollEngineDragInsert::freshAdoptionSeedsNoMinimumSizeUntilTheDaemonPushes()
 {
-    // Characterisation: the engine cannot know an untracked window's
+    // Characterization: the engine cannot know an untracked window's
     // minimum at begin (the signature carries none), so a fresh adoption
     // seats the tile at 0x0 — and the DAEMON is the one that heals it, by
     // capturing the source engine's windowMinimumSize before the commit

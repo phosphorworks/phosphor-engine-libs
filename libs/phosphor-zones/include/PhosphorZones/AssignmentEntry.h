@@ -671,7 +671,7 @@ inline QString modeToWireString(AssignmentEntry::Mode mode)
 /**
  * @brief Inverse of @ref modeToWireString.
  *
- * Returns @c std::nullopt for an unrecognised token — callers must treat
+ * Returns @c std::nullopt for an unrecognized token — callers must treat
  * that as a load failure (drop the rule / use the default). NEVER coerce
  * an unknown token to a default mode: a typo would silently re-route a
  * disable rule from "this engine only" to "all engines off".

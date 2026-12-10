@@ -227,7 +227,7 @@ inline bool eventPathSupportsShaderLeg(const QString& path)
 inline PhosphorAnimationShaders::ShaderProfileTree
 pruneShaderProfileTreeToSupportedPaths(const PhosphorAnimationShaders::ShaderProfileTree& src)
 {
-    // No membership SET needed: iterating the (memoised) SSOT list is itself
+    // No membership SET needed: iterating the (memoized) SSOT list is itself
     // the filter, and `supportedShaderPathSet()` is built from that same
     // list, so the two cannot disagree.
     PhosphorAnimationShaders::ShaderProfileTree pruned;
@@ -238,7 +238,7 @@ pruneShaderProfileTreeToSupportedPaths(const PhosphorAnimationShaders::ShaderPro
     // filter against.
     pruned.setBaseline(src.baseline());
     // Emitted in the SSOT's own order, not the source tree's insertion order, so
-    // this pruner CANONICALISES as well as filters.
+    // this pruner CANONICALIZES as well as filters.
     //
     // `ShaderProfileTree::operator==` compares insertion order, but order carries
     // no meaning for this property — `resolve()` ignores it entirely. Preserving
@@ -249,7 +249,7 @@ pruneShaderProfileTreeToSupportedPaths(const PhosphorAnimationShaders::ShaderPro
     // Discard could not clear it (it is value-based, finds every value already
     // equal, and never writes), and the no-op write guard fired a tree-changed
     // signal for an order-only delta. Since this runs on BOTH the read and the
-    // write side, canonicalising here fixes the dirty check, the no-op guard, and
+    // write side, canonicalizing here fixes the dirty check, the no-op guard, and
     // the persisted JSON in one place.
     for (const QString& path : shaderSupportedEventPaths()) {
         if (src.hasOverride(path)) {

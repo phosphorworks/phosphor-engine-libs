@@ -229,7 +229,7 @@ QVariantMap boundedProfileMap(const QVariantMap& profile, const QString& path)
 /// settingsschema.cpp) is the read path — which the setter alone could never cover:
 /// a host's config migration can write this key straight into the JSON document, outside the
 /// store, and config.json is hand-editable, so neither of those ever passed through a
-/// setter. The canonicalisation and the bound have to happen on ONE pass or the stored
+/// setter. The canonicalization and the bound have to happen on ONE pass or the stored
 /// value and the compared value end up different shapes, which is why this is one
 /// function rather than a sanitizer plus a setter each doing half.
 QVariantMap canonicalMotionProfileTree(const QVariantMap& tree)
@@ -331,7 +331,7 @@ void Settings::setMotionProfileTree(const QVariantMap& tree)
 {
     refreshCleanBackendFromDisk();
     // Stored VERBATIM, with no round trip through ProfileTree. That round trip
-    // looks like harmless canonicalisation and is not: Profile stores its curve
+    // looks like harmless canonicalization and is not: Profile stores its curve
     // as a resolved object, so re-serializing one parsed against a registry
     // that has not loaded the user's curve packs drops the `curve` key
     // outright, silently retiming every event that names a curve by name. The
@@ -418,7 +418,7 @@ PhosphorSurfaceShaders::DecorationProfileTree Settings::committedDecorationProfi
     // Read the baseline snapshot, not the live store — mirrors isKeyModified()'s
     // m_baseline.value(group).value(key) lookup so the two stay in lockstep. The
     // same seed overlay as decorationProfileTree() so a never-modified key
-    // compares equal to the live tree (both canonicalise to the same merged
+    // compares equal to the live tree (both canonicalize to the same merged
     // view) instead of spuriously reporting a diff.
     const QVariantMap map =
         m_baseline.value(ConfigDefaults::decorationsGroup()).value(ConfigDefaults::decorationProfileTreeKey()).toMap();

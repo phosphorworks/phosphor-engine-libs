@@ -226,7 +226,7 @@ struct StashedStrip
     QVariant blueprintIdentity;
     /// Monotonic stamp of when this entry was staged (mode exit or
     /// persistence load), from m_stashSequence. serializeStripState
-    /// resolves a window listed by two DIFFERENT stash keys in favour of
+    /// resolves a window listed by two DIFFERENT stash keys in favor of
     /// the higher stamp, because the reader's alphabetical first-wins
     /// would otherwise let a window's older screen displace its newer
     /// one. This orders the stash entries against each other only. A

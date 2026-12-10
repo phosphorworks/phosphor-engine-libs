@@ -644,7 +644,7 @@ void ScrollEngine::pruneStatesForDesktop(int removedDesktop)
     // SCREEN and carry the context as their value, so a screen that stays
     // scrolling keeps its entry when its desktop dies. The promotion in
     // applyLayout and the burst drain in endArrivalBurst both gate on the
-    // stored key equalling the current one, which is exactly the compare a
+    // stored key equaling the current one, which is exactly the compare a
     // reused desktop index passes — the entry would then force a batch, or
     // apply an arrival focus, for a context from before the deletion.
     pruneContextKeyedScreenArms([removedDesktop](const PhosphorEngine::PlacementStateKey& key) {

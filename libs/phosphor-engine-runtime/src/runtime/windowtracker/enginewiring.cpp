@@ -345,11 +345,11 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         // engine, which consults them once on the open path, the autotile engine
         // reaches both from insertWindow, which backfillWindows drives mid-session
         // on an algorithm switch, a maxWindows increase and an overflow-behavior
-        // change. The memoised entry carries the ScreenId / ActiveLayout the window
+        // change. The memoized entry carries the ScreenId / ActiveLayout the window
         // opened with, so a cached answer there would depend on which resolver
         // happened to seed the entry rather than on the layout assigned now.
         //
-        // Going uncached costs the free ride the memoised entry gave these
+        // Going uncached costs the free ride the memoized entry gave these
         // predicates on the screen context, so the engine hands its insert screen
         // over as the hint and both forward it into buildContextualRuleQuery. The
         // hint is what keeps the fresh query pointed at the RIGHT screen:
@@ -635,7 +635,7 @@ void WindowTracker::relaySizeRestore(PhosphorZones::AssignmentEntry::Mode mode, 
     // RouteToScreen translation reads the frame NEXT, and without this a
     // routed window carried the un-restored managed size onto its target
     // monitor. Only the size is restored here, and the position stays the
-    // effect's to decide (it keeps the top-left for a drag-out and recentres a
+    // effect's to decide (it keeps the top-left for a drag-out and recenters a
     // fresh open), so only the size is remembered. The shadow stays what the
     // effect last reported. sizeOnly=true keeps the window where KWin put it.
     m_pendingOpenSize.insert(shadowWindowId(windowId), size);

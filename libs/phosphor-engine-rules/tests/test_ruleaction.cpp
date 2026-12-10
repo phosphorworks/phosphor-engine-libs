@@ -483,7 +483,7 @@ private Q_SLOTS:
         // The `DisableEngine` validator must reject an unknown mode wire
         // token at load. The `ContextRuleBridge` is intentionally open-
         // vocabulary (it writes the token verbatim), so the load-side
-        // descriptor validator is the single line of defence against a
+        // descriptor validator is the single line of defense against a
         // hand-edited rules.json that names a mode the daemon does
         // not recognize. A widening regression (e.g. someone adds a
         // default-true branch to the mode predicate in `registerBuiltins`)

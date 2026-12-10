@@ -1260,7 +1260,7 @@ void appendDecorationsSchema(PhosphorConfig::Schema& schema)
         // pyramid density). Clamped so the persisted value stays inside its
         // declared band and every surface agrees on it: without this a
         // hand-edited 5.0 would ride the wire as 5.0 and render as "500%" in
-        // the profile diff. Defence in depth rather than the only guard — the
+        // the profile diff. Defense in depth rather than the only guard — the
         // effect's own loader independently rejects non-numeric, non-finite,
         // and non-positive replies, and clamps to the same shared bounds. The
         // band is deliberately wider on the low end than the UI's three tiers

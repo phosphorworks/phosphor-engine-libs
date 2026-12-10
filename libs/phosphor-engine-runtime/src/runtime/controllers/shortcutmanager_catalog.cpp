@@ -709,7 +709,7 @@ CatalogMeta catalogMetaForId(const QString& id)
                 kNamedChordRowOrder};
     }
     // A shortcut added to the table without catalog metadata still shows up
-    // (miscategorised beats invisible), and the log points at the fix.
+    // (miscategorized beats invisible), and the log points at the fix.
     qCWarning(lcShortcuts) << "cheatsheet: no catalog metadata for shortcut id" << id;
     return {QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Other"), 99, "all"};
 }

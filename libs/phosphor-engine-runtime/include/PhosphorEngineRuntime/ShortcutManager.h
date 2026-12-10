@@ -61,14 +61,14 @@ public:
     /// capture-less function pointers at namespace scope and reach the manager
     /// only through their ShortcutManager* argument; narrow read-only getters
     /// rather than exposing the mutable Settings* the table would otherwise
-    /// need. They also hold the unreachable-null defence in one place instead
+    /// need. They also hold the unreachable-null defense in one place instead
     /// of a ternary per call site.
     int scrollColumnWidthStepPercent() const;
     int scrollWindowHeightStepPercent() const;
     /// Unlike its two siblings this one has no fire lambda behind it: the
     /// view STEP is the wheel's, and the ScrollingService reads it through
     /// the provider the daemon binds to this getter. It lives here with the
-    /// other two so every step percent has one home and one null defence.
+    /// other two so every step percent has one home and one null defense.
     int scrollViewScrollStepPercent() const;
 
 public Q_SLOTS:

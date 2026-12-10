@@ -979,7 +979,7 @@ void SnapEngine::switchFocusBetweenFloatingAndTiling(const QString& screenId)
     // snappedWindows() walks a hash — sort so the fallback pick is
     // deterministic, matching the sorted floating pool.
     std::sort(snappedSide.fallbacks.begin(), snappedSide.fallbacks.end());
-    // The !isFloating term is defence in depth (every traced producer clears
+    // The !isFloating term is defense in depth (every traced producer clears
     // the zone before setting the float bit), mirroring the autotile twin and
     // reapplyManagedWindowAppearance's guard.
     snappedSide.isEligible = [state, isHidden, onCurrentDesktop](const QString& id) {

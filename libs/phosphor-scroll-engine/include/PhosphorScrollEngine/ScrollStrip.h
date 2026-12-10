@@ -533,7 +533,7 @@ public:
     /// KWin's isUserResize(). So the ONLY thing that can overwrite the intent
     /// is a user's finished interactive resize, and a user who has just
     /// dragged this window to a size of their own SHOULD stop reading as
-    /// maximized. A client resizing itself — a terminal quantising to its
+    /// maximized. A client resizing itself — a terminal quantizing to its
     /// character cell — never reaches reconcile and cannot erase the
     /// maximize. Its answer to an offered tile does reach the engine, through
     /// ScrollEngine::reportCommittedSize, which learns only floors from it
@@ -542,7 +542,7 @@ public:
     ///
     /// Do not "fix" this by refusing the ack in reconcile. That makes
     /// onWindowResized's refused-ack branch schedule a retile which re-applies
-    /// the same rect, and a client that will not take it quantises again: a
+    /// the same rect, and a client that will not take it quantizes again: a
     /// self-driving loop, which is what that branch's own comment describes.
     ///
     /// The height the maximize displaced is remembered in the tile's

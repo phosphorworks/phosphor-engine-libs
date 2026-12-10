@@ -189,7 +189,7 @@ StripAxis ScrollEngine::effectiveStripAxis(const QVariantMap& overrides, const Q
     default:
         break;
     }
-    // Auto, and anything unrecognised: derive from the work area. An
+    // Auto, and anything unrecognized: derive from the work area. An
     // out-of-range intent degrades to Auto rather than to a fixed axis,
     // because Auto is the setting's own default and the one answer that is
     // never wrong for the shape of the screen.
@@ -533,7 +533,7 @@ bool ScrollEngine::effectiveWidthClientDecides(const QVariantMap& overrides) con
     // Kind VALIDATION, not just a read: effectiveDefaultColumnWidth falls
     // through to the global on a kind it does not recognize, so this half of
     // the same setting must fall through too. Answering "not ClientDecides"
-    // for an unrecognised kind would pin the open path to a width the
+    // for an unrecognized kind would pin the open path to a width the
     // resolver never supplied — the two halves would resolve from different
     // premises for exactly the malformed maps the validation exists for.
     int kind = 0;

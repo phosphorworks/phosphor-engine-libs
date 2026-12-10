@@ -461,7 +461,7 @@ PhosphorZones::Layout* LayoutRegistry::cycleLayoutImpl(const QString& screenId, 
     // Report what was actually COMMITTED: applyLayoutToScreen refuses a
     // Scrolling-mode screen outright, and returning newLayout on a refusal
     // would claim a switch that never happened. The scrolling branch above
-    // already returns for such a screen, so the refusal is defence in depth
+    // already returns for such a screen, so the refusal is defense in depth
     // against the two mode checks ever diverging.
     if (!applyLayoutToScreen(resolvedScreenId, newLayout)) {
         return nullptr;

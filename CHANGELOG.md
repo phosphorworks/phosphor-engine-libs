@@ -173,7 +173,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `splitOrder`. An odd width that floored the first half a pixel short used to send the next split to the second half.
 - The libraries' tests build only in this repository's own build, or in a library configured on its own. An app or
   the workspace superbuild that adds the tree with `BUILD_TESTING` on no longer builds them.
-- Builds on phosphor-libs `bf8bf88b`, which installs the licence notices of the Wayland protocols that
+- Builds on phosphor-libs `bf8bf88b`, which installs the license notices of the Wayland protocols that
   phosphor-wayland compiles in.
 - `phosphor-engine-runtime`: `scrollingCropStraddlers` is on by default, and so is the `IScrollSettings` getter.
 

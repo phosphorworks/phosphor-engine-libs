@@ -74,7 +74,7 @@ bool holdsPlaceOn(ScrollEngine* engine, const QString& screenId, int desktop, co
 void TestScrollEngineStripContext::desktopSwitchBackEmitsEvenWhenNoRectMoved()
 {
     // Returning to a desktop whose strip nobody touched emitted NOTHING: every
-    // resolved rect equalled the applied baseline, so applyLayout's
+    // resolved rect equaled the applied baseline, so applyLayout's
     // emit-on-change gate suppressed the batch. But that baseline belongs to
     // the strip that was current BEFORE the switch, so "nothing moved" was
     // never evidence about what is on screen now — and the compositor, whose

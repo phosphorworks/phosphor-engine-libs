@@ -258,7 +258,7 @@ private Q_SLOTS:
     {
         // SnapToZone is a window-domain placement action whose `zones` param is a
         // non-empty JSON array of 1-based integer ordinals. Pin the validator at
-        // the public fromJson boundary: it is the single line of defence against
+        // the public fromJson boundary: it is the single line of defense against
         // a hand-edited rules.json carrying a malformed ordinal list, and a
         // widening regression in registerBuiltins would otherwise slip past.
         const auto withZones = [](const QJsonValue& zones) {

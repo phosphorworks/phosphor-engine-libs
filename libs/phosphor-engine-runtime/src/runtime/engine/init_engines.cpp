@@ -825,7 +825,7 @@ void EngineRuntime::initEnginesAndWiring()
     // count would float the excess, drop the count, and could oscillate — that
     // is a self-contradictory config, not a normal one.)
     //
-    // ONE gate for both engines, parameterised on which member holds the
+    // ONE gate for both engines, parameterized on which member holds the
     // engine: the two arms were byte-identical apart from that pointer, and
     // the scrolling one only existed so a TiledWindowCount rule keys on
     // scrolling screens too (the provider in init_services consults both).

@@ -134,7 +134,7 @@ ShortcutManager::ShortcutManager(Settings* settings, QObject* parent)
 
 ShortcutManager::~ShortcutManager() = default;
 
-// The null branch is defence, not a live path: registerShortcuts() returns
+// The null branch is defense, not a live path: registerShortcuts() returns
 // early without m_settings and nothing nulls it afterwards, so a fire lambda
 // can only run with it set. Kept because these run from a callback the
 // backend owns, and a default step beats a crash if that ever stops holding.

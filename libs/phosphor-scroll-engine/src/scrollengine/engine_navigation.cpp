@@ -479,7 +479,7 @@ bool ScrollEngine::moveActiveWindowAcrossBoundary(ScrollState* state, const QStr
     // fallback cannot fail any other way for a non-empty id), and that is a
     // double-tracking inconsistency best refused BEFORE the source strip is
     // mutated. With this check ahead of takeWindow, the refusal arms below
-    // are pure defence and a crossing either completes or leaves both strips
+    // are pure defense and a crossing either completes or leaves both strips
     // untouched.
     if (targetState->containsWindow(windowId)) {
         // Double-tracking (one window in two current-context states) is a

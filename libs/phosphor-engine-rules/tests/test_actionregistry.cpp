@@ -44,7 +44,7 @@ bool loads(QLatin1StringView type, const QJsonObject& params)
 
 // `ActionRegistry` is a process-global singleton. `testRegisterCustomAction`
 // registers a sentinel and unregisters it again (via `unregisterAction`) so it
-// leaves the singleton pristine. As defence in depth against any future test
+// leaves the singleton pristine. As defense in depth against any future test
 // that mutates the registry without cleaning up, no test here asserts an
 // *absolute* `registeredTypes().size()` — that count is not guaranteed stable
 // across the suite. Builtins are asserted individually instead, and

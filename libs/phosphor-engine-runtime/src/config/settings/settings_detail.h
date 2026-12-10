@@ -268,7 +268,7 @@ inline qreal reseedColumnWidthForKind(qreal value, int kind)
     // In-kind but out of range: a clamp is the right repair, since the value
     // is the right SORT of thing.
     //
-    // UNREACHABLE through the global pair, and deliberately kept as defence
+    // UNREACHABLE through the global pair, and deliberately kept as defense
     // rather than removed: the schema's clampDouble(ProportionMin, FixedMax)
     // validator runs on the READ path too, so that caller receives an
     // already-bounded value and this tail is an identity. It only starts

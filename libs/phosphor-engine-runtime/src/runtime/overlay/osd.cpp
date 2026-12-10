@@ -85,7 +85,7 @@ std::optional<PreparedLayoutOsdWindow> OverlayService::prepareLayoutOsdWindow(co
     // set mode. This ensures the Loader's freshly instantiated content
     // component picks up the correct root property values via its bindings
     // on the very first frame, instead of briefly seeing defaults/stale
-    // values from the previous show (or from QML property initialisers on
+    // values from the previous show (or from QML property initializers on
     // the first-ever show).
 
     // The TRUE geometry, not prep.screenGeom: that one is substituted above when the id does not
@@ -202,7 +202,7 @@ void OverlayService::showLayoutOsdImpl(PhosphorZones::Layout* layout, const QStr
     // sites take their template arm first). Category is therefore Manual in
     // practice.
     //
-    // The live-capability read below is defence in depth for that invariant.
+    // The live-capability read below is defense in depth for that invariant.
     // The Auto badge advertises snap-to-empty-zone, whose ONLY behavioral
     // consumer is the snap engine, so if a Templates screen ever does reach
     // here the badge, the category and the caption are corrected rather than
@@ -748,7 +748,7 @@ void OverlayService::showNavigationOsd(bool success, const QString& action, cons
     // "Zone %1" copy resolves and the missing-layout bail below must not
     // swallow the feedback.
     //
-    // Resolved lazily and MEMOISED, and it is the memo that earns its keep: on the
+    // Resolved lazily and MEMOIZED, and it is the memo that earns its keep: on the
     // needsLayout arm the two call sites below would otherwise walk the provider twice for
     // one OSD. Off that arm the `&&` short-circuit skips the first call site, so there is one
     // walk and the memo costs nothing either way. The laziness itself

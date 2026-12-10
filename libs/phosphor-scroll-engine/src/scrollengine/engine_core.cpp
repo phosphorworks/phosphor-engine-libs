@@ -602,7 +602,7 @@ void ScrollEngine::stashStripStructure(const PhosphorEngine::PlacementStateKey& 
         }
     }
     // Recency stamp: serializeStripState resolves a window listed under two
-    // different keys in favour of the newer entry, and keys do not collide so
+    // different keys in favor of the newer entry, and keys do not collide so
     // write order cannot decide it.
     stash.sequence = ++m_stashSequence;
     m_stripStash.insert(key, stash);

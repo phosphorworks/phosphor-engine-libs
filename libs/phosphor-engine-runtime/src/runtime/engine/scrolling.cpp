@@ -714,7 +714,7 @@ void EngineRuntime::publishScrollFocusScrollBlocks()
 ///    it fires on apply, and the engine may not have adopted the screen yet, so
 ///    a liveness gate would answer horizontal for a vertical strip at exactly
 ///    the moment the card exists to depict it. The value also lays that card's
-///    bands, so gating would desynchronise bands from ticks rather than merely
+///    bands, so gating would desynchronize bands from ticks rather than merely
 ///    suppress them.
 ///  - updateScrollingScreens builds the KWin effect's verticalAxisScreens list
 ///    from a loop that already iterates only scrolling screens, so a gate there

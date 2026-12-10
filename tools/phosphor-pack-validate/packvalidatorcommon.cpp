@@ -51,7 +51,7 @@ namespace PhosphorPackValidate {
 // canonical compare was skipped entirely and the decision fell back to a purely
 // LEXICAL prefix test. So `<pack>/link/future.frag`, where `link` is a symlink
 // out of the pack, is lexically inside it and PASSED — while the runtime rejects
-// it, because `resolveWithinDirectory` canonicalises the deepest EXISTING
+// it, because `resolveWithinDirectory` canonicalizes the deepest EXISTING
 // ancestor and re-appends the missing tail. A validator that accepts what
 // production refuses is worse than no validator: it signs off the pack.
 //

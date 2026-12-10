@@ -436,7 +436,7 @@ Window {
         // resolved in Settings before it reaches the overlay. Must be declared
         // here AND forwarded below: setProperty on an undeclared name silently
         // creates a dynamic property that no binding ever sees (see the
-        // zoneSelectorSlot contract note). The initialisers are placeholders
+        // zoneSelectorSlot contract note). The initializers are placeholders
         // that are never painted: C++ writes both colors before it writes
         // `loaded`, so the content item is instantiated with the real values.
         property color indicatorColor: Kirigami.Theme.highlightColor

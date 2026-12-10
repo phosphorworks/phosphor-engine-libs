@@ -22,7 +22,7 @@ public:
     /// particular: an all-empty request opens the editor as it is.
     struct EditorRequest
     {
-        // Each member has an initialiser, so a request names only the
+        // Each member has an initializer, so a request names only the
         // members it sets ({.screenId = id}) and -Wmissing-field-initializers
         // has nothing to report about the rest.
         /// The screen to edit layouts for.

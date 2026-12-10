@@ -141,7 +141,7 @@ void OverlayService::updateScrollDropIndicator(const QString& screenId, const QR
         if (m_scrollDropIndicatorHidePending.contains(screenId)) {
             return;
         }
-        // Generation-guard the animated hide. Defence in depth: no currently
+        // Generation-guard the animated hide. Defense in depth: no currently
         // reachable path fires it stale, and it is kept rather than removed
         // because the teardown below is destructive and the cost is one
         // integer compare.

@@ -62,7 +62,7 @@ struct MigrationArrival
  * (applyGlobalAlgorithmChange) and per-screen changes go through
  * wipeStateBagsOnEffectiveAlgorithmChange rather than dropping inline. The
  * per-key tag then adjudicates lazily at the moment a state takes a bag,
- * which is the second line of defence rather than the only one.
+ * which is the second line of defense rather than the only one.
  *
  * Four unconditional drops exist, none of them an algorithm comparison. Two
  * are screen-id-scoped: orphaned virtual screens in setAutotileScreens, and

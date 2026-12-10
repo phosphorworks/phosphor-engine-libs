@@ -549,7 +549,7 @@ void TestScrollStripMaximize::equalizeClearsAMaximizedNeighboursOverride()
 // and centered in the raw slack), which was the live "maximize only widens"
 // bug: full main extent and compositor maximize state beside a short centered
 // window. The asymmetric-gap fixture is kept so any regression back to
-// intent-honoring also re-exposes the raw-vs-gapped centring question it
+// intent-honoring also re-exposes the raw-vs-gapped centering question it
 // originally probed.
 void TestScrollStripMaximize::maximizeToEdgesIgnoresCenteringAndRestoresTheHeightIntent()
 {
@@ -560,7 +560,7 @@ void TestScrollStripMaximize::maximizeToEdgesIgnoresCenteringAndRestoresTheHeigh
     //
     // ASYMMETRIC on purpose. Under a symmetric inset the two candidate answers
     // are arithmetically identical — the low edge moves in by g while the
-    // extent loses 2g, and centring halves that back to g — so a symmetric
+    // extent loses 2g, and centering halves that back to g — so a symmetric
     // fixture cannot tell "centered in the raw area" from "centered in the
     // gapped one" and the slot would pass either way.
     params.rawWorkArea = params.workArea;
@@ -586,7 +586,7 @@ void TestScrollStripMaximize::maximizeToEdgesIgnoresCenteringAndRestoresTheHeigh
 // The two halves of the maximized position have to agree on which area the
 // column is centered in. relayout already shifts a flagged column low by the
 // outer gap so an anchor of "sits at the strip cursor" lands it on the raw
-// area, so the anchor policy must center it in the RAW extent too. Centring it
+// area, so the anchor policy must center it in the RAW extent too. Centering it
 // in the gapped extent instead spent the gap a second time and the column
 // resolved a full outer gap off the low edge of the output, which is what the
 // user saw: a maximized window hanging past the screen edge.
@@ -614,7 +614,7 @@ void TestScrollStripMaximize::maximizeToEdgesLandsOnTheRawAreaUnderMainAxisCente
     QCOMPARE(rectOf(strip.relayout(params), QStringLiteral("a")), params.rawWorkArea);
 }
 
-// The same raw-versus-gapped question with the centring policy OFF, which is
+// The same raw-versus-gapped question with the centering policy OFF, which is
 // where it survived the fix above. A maximized column's extent is the RAW main
 // extent, so it is strictly wider than the gapped viewport and the pin arm's
 // over-wide branch owns it. That branch pins to a viewport edge measured in
@@ -631,7 +631,7 @@ void TestScrollStripMaximize::maximizeToEdgesLandsOnTheRawAreaWhenFocusArrivesFr
 {
     ScrollLayoutParams params = defaultParams();
     // The policy that does NOT move the view for the focused column, so the
-    // pin arm rather than the centring arm decides the anchor.
+    // pin arm rather than the centering arm decides the anchor.
     params.centerFocusedColumn = CenterFocusedColumn::Never;
     params.rawWorkArea = params.workArea;
     params.workArea =

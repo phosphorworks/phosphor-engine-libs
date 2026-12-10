@@ -660,7 +660,7 @@ void ScrollingService::clearEngine()
         // and a spy discriminates the disconnect from its absence: the
         // screen-set relay above (its change gate and autotile lookup read
         // only adaptor state), and the strip-identity relay below, a bare
-        // forward. The third, placementChanged, is defence in depth — its
+        // forward. The third, placementChanged, is defense in depth — its
         // lambda's own `!m_engine` conjunct already makes a surviving
         // connection inert rather than fatal.
         disconnect(m_engine, &PhosphorScrollEngine::ScrollEngine::stripContextChanged, this, nullptr);

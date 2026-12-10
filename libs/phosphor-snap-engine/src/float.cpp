@@ -545,7 +545,7 @@ UnfloatResult SnapEngine::resolveFallbackUnfloatGeometry(const QString& windowId
     // resolved on it AND the rule predicate below stamps ScreenId / derives Mode
     // from it, so a stale monitor evaluates a ScreenId-pinned rule against the
     // wrong output. A caller screen that no longer exists (output unplugged) is
-    // discarded in favour of the tracked screen. stateForWindow is never null;
+    // discarded in favor of the tracked screen. stateForWindow is never null;
     // an untracked window yields an empty tracked screen, which only matters
     // when the caller passed none either.
     //

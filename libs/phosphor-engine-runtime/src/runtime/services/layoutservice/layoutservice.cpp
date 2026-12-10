@@ -736,7 +736,7 @@ QString LayoutService::duplicateLayout(const QString& id)
     // `duplicateLayout` is contractually `source->name() + duplicateNameSuffix()`,
     // so clamping the source name to the reduced budget and re-appending the
     // suffix is the same string, without needing the suffix to still be
-    // recognisable on the far side. A name already within the limit clamps to
+    // recognizable on the far side. A name already within the limit clamps to
     // itself, so the common case reassigns an identical string and Layout::setName
     // no-ops on it.
     const QString suffix = PhosphorZones::LayoutRegistry::duplicateNameSuffix();

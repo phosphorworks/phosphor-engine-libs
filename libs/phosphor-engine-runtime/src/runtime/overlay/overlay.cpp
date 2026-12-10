@@ -223,7 +223,7 @@ void OverlayService::initializeOverlay(QScreen* cursorScreen, const QPoint& curs
             // clamps its width and height to at least 1. The lookup below therefore answers with a
             // real rect for every id that reaches it, and a guard on it cannot fire.
             //
-            // The substitution stays as pure defence: it costs one comparison, and it is what a
+            // The substitution stays as pure defense: it costs one comparison, and it is what a
             // bare physical id would want in the one window where the manager's snapshot lags a
             // QScreen geometry change. Do not turn it into a skip — Phase 2 dismisses every
             // non-target key, so dropping an id here would tear down a LIVE overlay, which is
@@ -926,7 +926,7 @@ void OverlayService::recreateOverlayWindowsOnTypeMismatch()
         // that clears one clears the other in the same statement group, and every writer that sets
         // the screen writes a validated rect with it. The `continue` above has already skipped a
         // null screen, so this rect is valid by construction and the substitution below is dead
-        // defence rather than a live path. A re-resolve and a virtual skip were added here and are
+        // defense rather than a live path. A re-resolve and a virtual skip were added here and are
         // gone again: both were unreachable for the same reason.
         const QRect geom = m_screenStates.value(screenId).overlayGeometry;
         // createOverlayWindow now drives the slot - flips useShader,
