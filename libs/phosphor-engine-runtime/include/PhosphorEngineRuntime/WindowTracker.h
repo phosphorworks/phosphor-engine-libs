@@ -1534,6 +1534,15 @@ Q_SIGNALS:
     /// that had just taken position 2.
     void windowWorkspaceMoveRequested(const QString& windowId, const QString& desktopId, int desktop,
                                       const QString& targetScreenId);
+    /// The placement engines started (@p held true) or stopped holding the
+    /// place and the maximize of @p windowId for its own workspace. A hold
+    /// starts just before the window's move to its own workspace, and the
+    /// strip there gives the window its maximize again. So the compositor can
+    /// let the window keep its maximize through the move, where it would
+    /// otherwise hand the maximize back when the window leaves the desktop in
+    /// view and take it again on arrival, a visible un-maximize between the
+    /// two.
+    void ownWorkspaceHoldChanged(const QString& windowId, bool held);
 
     /// A tracked window's app id or title changed (or the window was just
     /// registered). The Phosphor shell relabels its map cell from this
