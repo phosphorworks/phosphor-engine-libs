@@ -636,6 +636,13 @@ public:
     /// whose ScrollLayoutParams::committedFloor it has masked when it needs
     /// the extent a column resolves to without one window's floor.
     int windowColumnMainExtentPx(const QString& windowId, const ScrollLayoutParams& params) const;
+    /// The floor ALONG the strip of the column holding @p windowId under
+    /// @p params (columnMinExtentPx: the largest floor of its visible tiles,
+    /// plus the tab-indicator reservation when the indicator eats the main
+    /// axis), or -1 when this strip does not hold the window. The engine reads
+    /// it for the span of a symmetric resize, so that the compositor stops at
+    /// the extent the release keeps.
+    int windowColumnMinExtentPx(const QString& windowId, const ScrollLayoutParams& params) const;
     /// The extent ACROSS the strip of @p windowId's tile under @p params,
     /// exactly as the relayout resolves it (the stack's split with its floors,
     /// or a tabbed column's content rect), or -1 when this strip lays no tile
