@@ -20,6 +20,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - The libraries need Qt 6.11 or newer. The configure stops with an error on Qt 6.10. `QT_MIN_VERSION` is 6.11.0, and
   each installed CMake package config asks for Qt 6.11.
 
+### Fixed
+
+- phosphor-scroll-engine: a window that comes back to its strip from its own workspace is the strip's active column
+  again. The compositor reported the window's focus before the window was back in the strip, so the strip kept the
+  neighbor that took the focus when the window left, and showed that neighbor.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
