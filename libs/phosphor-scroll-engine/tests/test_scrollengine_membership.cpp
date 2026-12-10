@@ -308,7 +308,7 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         QCOMPARE(result.released.size(), 1);
         QCOMPARE(result.released.first().second.desktop, 1);
-        QVERIFY2(batchNames(tiledSpy, kD1), "the surviving neighbour's new rect must reach the compositor");
+        QVERIFY2(batchNames(tiledSpy, kD1), "the surviving neighbor's new rect must reach the compositor");
         QVERIFY(!engine->managedWindowOrder(kS1).contains(kSticky));
         QVERIFY(holdsPlaceOn(engine, kS1, 2, kSticky));
     }

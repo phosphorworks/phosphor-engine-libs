@@ -245,7 +245,7 @@ private Q_SLOTS:
         obj.insert(QStringLiteral("bufferFeedback"), true);
         const PackResult r =
             validateSurfaceWithFillerPass(tmp, QStringLiteral("sf-feedback"), obj, surfaceBodyReading({}));
-        QVERIFY2(r.report.contains(QStringLiteral("honoured by the DAEMON and ignored by the compositor's "
+        QVERIFY2(r.report.contains(QStringLiteral("honored by the DAEMON and ignored by the compositor's "
                                                   "surface fold")),
                  qPrintable(r.report));
         QVERIFY2(!r.report.contains(QStringLiteral("read by NEITHER host")), qPrintable(r.report));
@@ -471,24 +471,24 @@ private Q_SLOTS:
         const PackResult wrapArray = runMultipass(QStringLiteral("sf-dot-a"), QStringLiteral("bufferWrap"),
                                                   QJsonArray{QStringLiteral("repeat")});
         QVERIFY2(wrapArray.report.contains(QStringLiteral("bufferWrap is not a string")), qPrintable(wrapArray.report));
-        QVERIFY2(!wrapArray.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(wrapArray.report));
+        QVERIFY2(!wrapArray.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(wrapArray.report));
 
         // PLURAL key given a STRING: same, the other way round.
         const PackResult wrapsString =
             runMultipass(QStringLiteral("sf-dot-b"), QStringLiteral("bufferWraps"), QStringLiteral("repeat"));
         QVERIFY2(wrapsString.report.contains(QStringLiteral("bufferWraps must be an array")),
                  qPrintable(wrapsString.report));
-        QVERIFY2(!wrapsString.report.contains(QStringLiteral("which the DAEMON honours")),
+        QVERIFY2(!wrapsString.report.contains(QStringLiteral("which the DAEMON honors")),
                  qPrintable(wrapsString.report));
 
         // And the CORRECTLY typed values still draw it, in both spellings, or the fix would have
         // silenced the arm rather than narrowed it.
         const PackResult wrapOk =
             runMultipass(QStringLiteral("sf-dot-c"), QStringLiteral("bufferWrap"), QStringLiteral("repeat"));
-        QVERIFY2(wrapOk.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(wrapOk.report));
+        QVERIFY2(wrapOk.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(wrapOk.report));
         const PackResult wrapsOk = runMultipass(QStringLiteral("sf-dot-d"), QStringLiteral("bufferWraps"),
                                                 QJsonArray{QStringLiteral("repeat")});
-        QVERIFY2(wrapsOk.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(wrapsOk.report));
+        QVERIFY2(wrapsOk.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(wrapsOk.report));
 
         // bufferFilters, THE FOURTH CALL SITE, which nothing in the tree pinned: the shape is four
         // hand-written booleans and only three were covered, so flipping this one silenced the arm
@@ -501,7 +501,7 @@ private Q_SLOTS:
             runMultipass(QStringLiteral("sf-dot-f"), QStringLiteral("bufferFilters"), QStringLiteral("nearest"));
         QVERIFY2(filtersString.report.contains(QStringLiteral("bufferFilters must be an array")),
                  qPrintable(filtersString.report));
-        QVERIFY2(!filtersString.report.contains(QStringLiteral("which the DAEMON honours")),
+        QVERIFY2(!filtersString.report.contains(QStringLiteral("which the DAEMON honors")),
                  qPrintable(filtersString.report));
     }
 
@@ -527,22 +527,22 @@ private Q_SLOTS:
         const PackResult wrap =
             runMultipass(QStringLiteral("sf-iv-a"), QStringLiteral("bufferWrap"), QStringLiteral("wobble"));
         QVERIFY2(wrap.report.contains(QStringLiteral("not in vocabulary")), qPrintable(wrap.report));
-        QVERIFY2(!wrap.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(wrap.report));
+        QVERIFY2(!wrap.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(wrap.report));
 
         const PackResult wraps = runMultipass(QStringLiteral("sf-iv-b"), QStringLiteral("bufferWraps"),
                                               QJsonArray{QStringLiteral("wobble")});
         QVERIFY2(wraps.report.contains(QStringLiteral("not in vocabulary")), qPrintable(wraps.report));
-        QVERIFY2(!wraps.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(wraps.report));
+        QVERIFY2(!wraps.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(wraps.report));
 
         const PackResult filter =
             runMultipass(QStringLiteral("sf-iv-c"), QStringLiteral("bufferFilter"), QStringLiteral("trilinear"));
         QVERIFY2(filter.report.contains(QStringLiteral("not in vocabulary")), qPrintable(filter.report));
-        QVERIFY2(!filter.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(filter.report));
+        QVERIFY2(!filter.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(filter.report));
 
         const PackResult filters = runMultipass(QStringLiteral("sf-iv-d"), QStringLiteral("bufferFilters"),
                                                 QJsonArray{QStringLiteral("trilinear")});
         QVERIFY2(filters.report.contains(QStringLiteral("not in vocabulary")), qPrintable(filters.report));
-        QVERIFY2(!filters.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(filters.report));
+        QVERIFY2(!filters.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(filters.report));
 
         // A VALID non-default token still draws it, so the fix narrowed the arm rather than
         // silencing it. `mipmap` is in the filter vocabulary and is not the compositor's default.
@@ -593,7 +593,7 @@ private Q_SLOTS:
         // Arm-SPECIFIC needles. Plain "clamped at load" has two producers (the per-entry arm and
         // the singular one), so the generic form passed here only because the old fixture declared
         // no bufferScales at all.
-        QVERIFY2(!r.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(r.report));
+        QVERIFY2(!r.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(r.report));
         QVERIFY2(!r.report.contains(QStringLiteral("RGBA16F")), qPrintable(r.report));
         QVERIFY2(!r.report.contains(QStringLiteral("bufferScale out of range")), qPrintable(r.report));
         QVERIFY2(!r.report.contains(QStringLiteral("bufferScales entry 0 out of range")), qPrintable(r.report));
@@ -635,7 +635,7 @@ private Q_SLOTS:
         ok.insert(QStringLiteral("bufferShaders"), QJsonArray{surfaceFillerBufferName()});
         const PackResult live =
             validateSurfaceWithFillerPass(tmp, QStringLiteral("sf-fc-ok"), ok, surfaceBodyReading({}));
-        QVERIFY2(live.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(live.report));
+        QVERIFY2(live.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(live.report));
         QVERIFY2(live.report.contains(QStringLiteral("RGBA16F")), qPrintable(live.report));
         QVERIFY2(live.report.contains(QStringLiteral("bufferScale out of range")), qPrintable(live.report));
         QVERIFY2(live.report.contains(QStringLiteral("bufferScales entry 0 out of range")), qPrintable(live.report));
@@ -862,7 +862,7 @@ private Q_SLOTS:
         // The surplus is still reported by COUNT, which is the actionable part.
         QVERIFY2(r.report.contains(QStringLiteral("bufferWraps has")), qPrintable(r.report));
         // But neither past-budget entry draws a claim about a value the loader threw away.
-        QVERIFY2(!r.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(r.report));
+        QVERIFY2(!r.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(r.report));
         QVERIFY2(!r.report.contains(QStringLiteral("not in vocabulary")), qPrintable(r.report));
         // Counted, for the reason the probe leg below argues: two substring negatives cannot say
         // "and nothing else", and the two length lints this fixture does draw were unasserted.
@@ -882,7 +882,7 @@ private Q_SLOTS:
         ok.insert(QStringLiteral("bufferFilters"), inFilters);
         const PackResult live =
             validateSurfaceWithFillerPass(tmp, QStringLiteral("sf-cap-ok"), ok, surfaceBodyReading({}));
-        QVERIFY2(live.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(live.report));
+        QVERIFY2(live.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(live.report));
         QVERIFY2(live.report.contains(QStringLiteral("not in vocabulary")), qPrintable(live.report));
         QCOMPARE(live.errors, 2);
 
@@ -912,7 +912,7 @@ private Q_SLOTS:
         inBudget.insert(QStringLiteral("bufferFilters"), probeFilters);
         const PackResult probe =
             validateSurfaceWithFillerPass(tmp, QStringLiteral("sf-cap-probe"), inBudget, surfaceBodyReading({}));
-        QVERIFY2(probe.report.contains(QStringLiteral("which the DAEMON honours")), qPrintable(probe.report));
+        QVERIFY2(probe.report.contains(QStringLiteral("which the DAEMON honors")), qPrintable(probe.report));
         QVERIFY2(probe.report.contains(QStringLiteral("not in vocabulary")), qPrintable(probe.report));
         // Four: one length lint per array (cap entries against cap-1 passes) plus the two claims.
         // Narrowing the bound to declaredBuffers.size() drops index cap-1 and takes both claims

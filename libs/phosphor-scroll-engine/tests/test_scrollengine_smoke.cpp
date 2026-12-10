@@ -1255,7 +1255,7 @@ void TestScrollEngineSmoke::parkingReportsDepartureEdge()
             }
             const int right = Ax::entryMainEnd(o);
             QVERIFY2(right <= Ax::mainEnd(defaultScreenRect()),
-                     qPrintable(QStringLiteral("rect for %1 crosses the neighbour boundary (right=%2)")
+                     qPrintable(QStringLiteral("rect for %1 crosses the neighbor boundary (right=%2)")
                                     .arg(o.value(QLatin1String("windowId")).toString())
                                     .arg(right)));
         }
