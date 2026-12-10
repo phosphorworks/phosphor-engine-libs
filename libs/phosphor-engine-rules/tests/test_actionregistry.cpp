@@ -506,7 +506,7 @@ private Q_SLOTS:
         }
         QVERIFY2(paramsSeen > 0, "No descriptor params found: the scan itself is broken.");
         QVERIFY2(offenders.isEmpty(),
-                 qPrintable(QStringLiteral("Param kinds the settings-layer dispatcher does not recognise, so their "
+                 qPrintable(QStringLiteral("Param kinds the settings-layer dispatcher does not recognize, so their "
                                            "editors silently fall back to a text field: %1")
                                 .arg(offenders.join(QStringLiteral(", ")))));
     }

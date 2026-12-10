@@ -849,7 +849,7 @@ private Q_SLOTS:
                 engine->scrollViewByPx(100, kS1);
             });
         QVERIFY(!detached.applied.isEmpty() && detached.held);
-        QVERIFY2(Ax::mainPos(detached.applied) != 300, "precondition: the pan moved the centred column");
+        QVERIFY2(Ax::mainPos(detached.applied) != 300, "precondition: the pan moved the centered column");
         QCOMPARE(Ax::mainLen(detached.settled), 800);
         QVERIFY(isFixedWidth(detached.width, 800));
     }
@@ -959,7 +959,7 @@ private Q_SLOTS:
             QStringLiteral("app|a"), EdgeDrag{-100, 0, 0, 0});
         QVERIFY2(!outcome.applied.isEmpty() && outcome.held, "precondition: a is committed before the resize");
         QCOMPARE(Ax::mainLen(outcome.applied), 300);
-        QVERIFY2(Ax::mainPos(outcome.applied) >= 100, "precondition: a sits fully on screen beside the centred b");
+        QVERIFY2(Ax::mainPos(outcome.applied) >= 100, "precondition: a sits fully on screen beside the centered b");
 
         QCOMPARE(Ax::mainLen(outcome.settled), 400);
         QCOMPARE(Ax::mainPos(outcome.settled), Ax::mainPos(outcome.applied) - 100);

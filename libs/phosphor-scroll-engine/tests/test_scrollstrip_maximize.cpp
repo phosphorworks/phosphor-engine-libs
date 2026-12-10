@@ -525,7 +525,7 @@ void TestScrollStripMaximize::equalizeClearsAMaximizedNeighboursOverride()
     QCOMPARE(strip.visibleColumnIndices(params), QVector<int>({0, 1}));
 
     QVERIFY(strip.equalizeVisibleColumnWidths(params));
-    QVERIFY2(!strip.columns().at(1).maximizedToEdges, "the neighbour's override must drop with the equalize");
+    QVERIFY2(!strip.columns().at(1).maximizedToEdges, "the neighbor's override must drop with the equalize");
     // (1160 - 10) / 2 = 575 each, and b renders at its share, not the raw
     // extent a standing flag would still draw.
     const ResolvedStrip resolved = strip.relayout(params);

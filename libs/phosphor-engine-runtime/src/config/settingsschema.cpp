@@ -337,7 +337,7 @@ void appendShadersSchema(PhosphorConfig::Schema& schema)
          QStringLiteral("Sounds above this frequency are ignored."),
          clampInt(CD::audioHigherCutoffHzMin(), CD::audioHigherCutoffHzMax())},
         {CD::monstercatKey(), CD::audioMonstercat(), QMetaType::Bool,
-         QStringLiteral("Spreads each bar into its neighbours for a smoother outline.")},
+         QStringLiteral("Spreads each bar into its neighbors for a smoother outline.")},
         {CD::wavesKey(), CD::audioWaves(), QMetaType::Bool, QStringLiteral("Rounds the spectrum into soft waves.")},
         {CD::channelModeKey(), CD::audioChannelMode(), QMetaType::QString,
          QStringLiteral("Stereo shows left and right bars side by side. Mono collapses to one set of bars."),
@@ -380,19 +380,18 @@ void appendAppearanceSchema(PhosphorConfig::Schema& schema)
     // use); Settings resolves in the getters.
     schema.groups[CD::snappingZonesColorsGroup()] = {
         {CD::highlightKey(), CD::themeFallbackColorDefault(), QMetaType::QString,
-         QStringLiteral("Colour of the zone under the cursor. Empty follows the colour scheme."),
+         QStringLiteral("Color of the zone under the cursor. Empty follows the color scheme."),
          canonicalThemeFallbackColor},
         {CD::inactiveKey(), CD::themeFallbackColorDefault(), QMetaType::QString,
-         QStringLiteral("Colour of the zones not under the cursor. Empty follows the colour scheme."),
+         QStringLiteral("Color of the zones not under the cursor. Empty follows the color scheme."),
          canonicalThemeFallbackColor},
         {CD::borderKey(), CD::themeFallbackColorDefault(), QMetaType::QString,
-         QStringLiteral("Colour of the zone borders. Empty follows the colour scheme."), canonicalThemeFallbackColor},
+         QStringLiteral("Color of the zone borders. Empty follows the color scheme."), canonicalThemeFallbackColor},
     };
 
     schema.groups[CD::snappingZonesLabelsGroup()] = {
         {CD::fontColorKey(), CD::themeFallbackColorDefault(), QMetaType::QString,
-         QStringLiteral("Colour of the zone label text. Empty follows the colour scheme."),
-         canonicalThemeFallbackColor},
+         QStringLiteral("Color of the zone label text. Empty follows the color scheme."), canonicalThemeFallbackColor},
         {CD::fontFamilyKey(), CD::labelFontFamily(), QMetaType::QString,
          QStringLiteral("Typeface for zone labels. Empty follows the system font."),
          canonicalFontFamily(PhosphorEngineRules::MaxFontFamilyLength)},
@@ -764,7 +763,7 @@ void appendEditorSchema(PhosphorConfig::Schema& schema)
         {CD::gridEnabledKey(), CD::editorGridSnappingEnabled(), QMetaType::Bool,
          QStringLiteral("Snap zones to a grid while dragging or resizing them in the editor.")},
         {CD::edgeEnabledKey(), CD::editorEdgeSnappingEnabled(), QMetaType::Bool,
-         QStringLiteral("Snap zones to the edges of neighbouring zones while dragging or resizing them.")},
+         QStringLiteral("Snap zones to the edges of neighboring zones while dragging or resizing them.")},
         {CD::intervalXKey(), CD::editorSnapIntervalX(), QMetaType::Double,
          QStringLiteral("Horizontal grid spacing, as a fraction of the screen width."),
          clampDouble(CD::editorSnapIntervalMin(), CD::editorSnapIntervalMax())},
@@ -1135,21 +1134,21 @@ void appendWindowsSchema(PhosphorConfig::Schema& schema)
     };
     schema.groups[CD::windowsAppearanceGroup()] = {
         {CD::showBorderKey(), CD::showWindowBorder(), QMetaType::Bool,
-         QStringLiteral("Draw a coloured border around the windows the engine places.")},
+         QStringLiteral("Draw a colored border around the windows the engine places.")},
         {CD::borderScopeKey(), CD::windowBorderScope(), QMetaType::QString,
          QStringLiteral("Which windows get a border."), scopeValidator(CD::windowBorderScope()),
          tokenChoices({WAS::Tiled, WAS::Normal, WAS::All})},
         {CD::widthKey(), CD::windowBorderWidth(), QMetaType::Int,
-         QStringLiteral("Thickness of the coloured border around windows."),
+         QStringLiteral("Thickness of the colored border around windows."),
          clampInt(CD::windowBorderWidthMin(), CD::windowBorderWidthMax())},
         {CD::radiusKey(), CD::windowBorderRadius(), QMetaType::Int,
          QStringLiteral("Roundness of the border corners. Zero is square."),
          clampInt(CD::windowBorderRadiusMin(), CD::windowBorderRadiusMax())},
         {CD::borderColorActiveKey(), CD::windowBorderColorActive(), QMetaType::QString,
-         QStringLiteral("Border colour for the focused window. Empty follows the colour scheme."),
+         QStringLiteral("Border color for the focused window. Empty follows the color scheme."),
          canonicalThemeFallbackColor},
         {CD::borderColorInactiveKey(), CD::windowBorderColorInactive(), QMetaType::QString,
-         QStringLiteral("Border colour for unfocused windows. Empty follows the colour scheme."),
+         QStringLiteral("Border color for unfocused windows. Empty follows the color scheme."),
          canonicalThemeFallbackColor},
         {CD::hideTitleBarsKey(), CD::hideWindowTitleBars(), QMetaType::Bool,
          QStringLiteral("Remove window title bars. A window gets its title bar back when it floats.")},
@@ -1174,10 +1173,10 @@ void appendWindowsSchema(PhosphorConfig::Schema& schema)
          QStringLiteral("How visible matched windows stay, where 1 is fully opaque."),
          clampDouble(CD::windowOpacityMin(), CD::windowOpacityMax())},
         {CD::tintStrengthKey(), CD::windowTintStrength(), QMetaType::Double,
-         QStringLiteral("How strongly the tint colour blends over the window, where 0 keeps it untinted."),
+         QStringLiteral("How strongly the tint color blends over the window, where 0 keeps it untinted."),
          clampDouble(CD::windowTintStrengthMin(), CD::windowTintStrengthMax())},
         {CD::tintColorKey(), CD::windowTintColor(), QMetaType::QString,
-         QStringLiteral("Colour blended over matched windows. Empty follows the colour scheme."),
+         QStringLiteral("Color blended over matched windows. Empty follows the color scheme."),
          canonicalThemeFallbackColor},
     };
 }
@@ -1191,7 +1190,7 @@ void appendGapsSchema(PhosphorConfig::Schema& schema)
 {
     using CD = ConfigDefaults;
     schema.groups[CD::gapsGroup()] = {
-        {CD::innerGapKey(), CD::innerGap(), QMetaType::Int, QStringLiteral("Space between neighbouring windows."),
+        {CD::innerGapKey(), CD::innerGap(), QMetaType::Int, QStringLiteral("Space between neighboring windows."),
          clampInt(CD::innerGapMin(), CD::innerGapMax())},
         {CD::outerGapKey(), CD::outerGap(), QMetaType::Int,
          QStringLiteral("Space between the windows and the edges of the screen. Ignored when per-side outer gaps are "

@@ -220,7 +220,7 @@ int validateSurfacePack(const QString& packDir, QTextStream& out)
                                 });
     if (depthChainRuns && root.value(QLatin1String("depthBuffer")).toBool()) {
         out << "  " << padLabel(QStringLiteral("note"))
-            << "\"depthBuffer\" is honoured on the daemon only (settings preview, OSD and popup decorations); "
+            << "\"depthBuffer\" is honored on the daemon only (settings preview, OSD and popup decorations); "
                "the compositor implements no depth buffer for surface packs\n";
         out << "  " << padLabel(QString())
             << "and the surface family ships no depth module, so declare "

@@ -604,7 +604,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
             // inert with nothing in the log to say why. The snap slot qFatals
             // on the same mistake; this is at least loud.
             qCWarning(lcDbusWindow) << "setEngines: the scroll slot holds a non-ScrollEngine — scrolling Float and "
-                                       "open-behaviour rules will not be applied";
+                                       "open-behavior rules will not be applied";
         }
     }
 
