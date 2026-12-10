@@ -1560,11 +1560,13 @@ private:
     /// column on another desktop: the float arms and the placement record
     /// are skipped, because both already spoke for this window on the desktop
     /// it came from and a live window must not consume cross-session memory.
-    /// @p outStashFocused, when given, is set true when the stash restore focused the window as the strip's stashed
-    /// focus (restoreFromStripStash's @p outFocused).
+    /// @p outRestoreFocused, when given, is set true when the insert focused the window as the strip's own focus: the
+    /// stash restore gave it the strip's stashed focus (restoreFromStripStash's @p outFocused), or the window came
+    /// back to its origin from its own workspace, which the workspace controller activates.
     bool insertOpenedWindow(ScrollState* state, const QString& windowId, const QString& screenId, int minWidthIn,
                             int minHeightIn, ScrollOpenParams* outOpenParams = nullptr, bool migration = false,
-                            QString* outDisplacedTab = nullptr, bool adoption = false, bool* outStashFocused = nullptr);
+                            QString* outDisplacedTab = nullptr, bool adoption = false,
+                            bool* outRestoreFocused = nullptr);
     // engine_membership.cpp
     /// Point the container's primary resolution at currentKeyForScreen.
     void installContextResolver();

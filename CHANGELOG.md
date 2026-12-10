@@ -10,6 +10,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Fixed
+
+- phosphor-scroll-engine: a window that comes back to its strip from its own workspace is the strip's active column
+  again. The compositor reported the window's focus before the window was back in the strip, so the strip kept the
+  neighbor that took the focus when the window left, and showed that neighbor.
+
 ## [0.2.0] - 2026-12-09
 
 ### Added
