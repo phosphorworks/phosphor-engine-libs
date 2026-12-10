@@ -776,9 +776,11 @@ void EngineRuntime::initializeWorkspaces()
         connect(m_windowTracker, &WindowTracker::activeWindowChanged, wiring, [controller](const QString& windowId) {
             controller->noteWindowActivated(PhosphorIdentity::WindowId::extractInstanceId(windowId));
         });
+        // The controller names windows by their bare instance id, and the
+        // compositor finds a window only by its full id.
         connect(controller, &WorkspaceController::windowActivationRequested, wiring, [this](const QString& instanceId) {
             if (m_windowTracker) {
-                m_windowTracker->activateWindow(instanceId);
+                m_windowTracker->activateWindow(m_windowTracker->shadowWindowId(instanceId));
             }
         });
     }
