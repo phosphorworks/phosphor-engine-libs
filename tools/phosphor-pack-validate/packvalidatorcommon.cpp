@@ -897,6 +897,46 @@ int reportPresetLints(QTextStream& out, const QStringList& lints)
     return static_cast<int>(lints.size());
 }
 
+QStringList paramDescriptionLints(const QJsonObject& root)
+{
+    QStringList lints;
+    // A full stop, an exclamation mark or a question mark before white space ends a
+    // sentence. A decimal point is followed by a digit, and the final full stop by
+    // nothing, so neither counts.
+    static const QRegularExpression sentenceEnd(QStringLiteral("[.!?]\\s+\\S"));
+    static const QRegularExpression space(QStringLiteral("\\s+"));
+    const QJsonArray params = root.value(QLatin1String("parameters")).toArray();
+    for (const QJsonValue& value : params) {
+        const QJsonObject param = value.toObject();
+        const QString text = param.value(QLatin1String("description")).toString().trimmed();
+        if (text.isEmpty()) {
+            continue;
+        }
+        const QString id = param.value(QLatin1String("id")).toString();
+        const qsizetype words = text.split(space, Qt::SkipEmptyParts).size();
+        if (words > kMaxParamDescriptionWords) {
+            lints << QStringLiteral("parameter '%1': the description has %2 words, and the limit is %3")
+                         .arg(id, QString::number(words), QString::number(kMaxParamDescriptionWords));
+        }
+        if (text.contains(sentenceEnd)) {
+            lints << QStringLiteral("parameter '%1': the description has more than one sentence").arg(id);
+        }
+    }
+    return lints;
+}
+
+int reportParamDescriptionLints(QTextStream& out, const QStringList& lints)
+{
+    if (lints.isEmpty()) {
+        return 0;
+    }
+    out << "  " << padLabel(QStringLiteral("descriptions")) << "ERROR\n";
+    for (const QString& l : lints) {
+        out << "    " << l << "\n";
+    }
+    return static_cast<int>(lints.size());
+}
+
 namespace {
 /// The projection every overload below shares. Templated on the family's
 /// ParameterInfo rather than written four times, because all four carry the

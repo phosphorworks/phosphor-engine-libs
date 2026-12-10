@@ -234,6 +234,22 @@ QStringList presetLints(const QString& packDir, const QMap<QString, QVariantMap>
 /// is empty, which is what keeps a clean pack's report free of an empty section.
 int reportPresetLints(QTextStream& out, const QStringList& lints);
 
+/// The most words a parameter description may have. The settings app shows the
+/// description under the parameter name, so it must stay one short line.
+inline constexpr int kMaxParamDescriptionWords = 20;
+
+/// Lint the `description` of each entry of the RAW `parameters` array of @p root.
+/// A description is one sentence of at most kMaxParamDescriptionWords words. A
+/// sentence ends at `.`, `!` or `?` before white space, so "1.0" and a final full
+/// stop do not count. The surface, animation and pointer arms run it. The overlay
+/// schema allows no parameter description, so that arm does not. A missing
+/// description draws no lint.
+QStringList paramDescriptionLints(const QJsonObject& root);
+
+/// Print @p lints under one `descriptions ERROR` header and return the count.
+/// Prints nothing when @p lints is empty.
+int reportParamDescriptionLints(QTextStream& out, const QStringList& lints);
+
 // ── compositor (KWin) bake, in both of KWin's dialects ─────────────────────
 // Packs whose appliesTo makes them compositor-only are never loaded by the
 // daemon, and their source is classic-GL (default-block uniforms, unbound

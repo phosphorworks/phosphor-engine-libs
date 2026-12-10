@@ -803,6 +803,77 @@ private Q_SLOTS:
                      qPrintable(problems.join(QLatin1String(" | "))));
         }
     }
+
+    // ── Parameter description lints ─────────────────────────────────────
+
+    /// The limit is 20 words: 20 passes and 21 fails.
+    void aParameterDescriptionOverTwentyWordsIsLinted()
+    {
+        const auto packWith = [](const QString& text) {
+            QJsonObject param = animationParam(QStringLiteral("speed"), QStringLiteral("float"), 1.0);
+            param.insert(QStringLiteral("description"), text);
+            return QJsonObject{{QStringLiteral("parameters"), QJsonArray{param}}};
+        };
+        QStringList words;
+        for (int i = 0; i < PhosphorPackValidate::kMaxParamDescriptionWords; ++i) {
+            words << QStringLiteral("word");
+        }
+        QCOMPARE(PhosphorPackValidate::paramDescriptionLints(packWith(words.join(QLatin1Char(' ')))), QStringList());
+
+        words << QStringLiteral("more");
+        const QStringList lints = PhosphorPackValidate::paramDescriptionLints(packWith(words.join(QLatin1Char(' '))));
+        QCOMPARE(lints.size(), 1);
+        QVERIFY2(lints.first().contains(QStringLiteral("parameter 'speed': the description has 21 words")),
+                 qPrintable(lints.first()));
+    }
+
+    /// One sentence only. A decimal point and a final full stop do not end a sentence.
+    void aParameterDescriptionWithTwoSentencesIsLinted()
+    {
+        const auto lintsFor = [](const QString& text) {
+            QJsonObject param = animationParam(QStringLiteral("gain"), QStringLiteral("float"), 1.0);
+            param.insert(QStringLiteral("description"), text);
+            return PhosphorPackValidate::paramDescriptionLints(
+                QJsonObject{{QStringLiteral("parameters"), QJsonArray{param}}});
+        };
+        QCOMPARE(lintsFor(QStringLiteral("Brightness of the scene, where 1.0 keeps it")), QStringList());
+        QCOMPARE(lintsFor(QStringLiteral("Brightness of the scene.")), QStringList());
+        QCOMPARE(lintsFor(QString()), QStringList());
+
+        for (const QString& text : {QStringLiteral("Brightness of the scene. 1.0 keeps it"),
+                                    QStringLiteral("Is it bright? Yes"), QStringLiteral("Bright! Very")}) {
+            const QStringList lints = lintsFor(text);
+            QCOMPARE(lints.size(), 1);
+            QVERIFY2(lints.first().contains(QStringLiteral("more than one sentence")), qPrintable(lints.first()));
+        }
+    }
+
+    /// A parameter with no description, and a pack with no parameters, draw no lint.
+    void aMissingDescriptionDrawsNoLint()
+    {
+        QCOMPARE(PhosphorPackValidate::paramDescriptionLints(QJsonObject()), QStringList());
+        const QJsonObject param = animationParam(QStringLiteral("speed"), QStringLiteral("float"), 1.0);
+        QCOMPARE(
+            PhosphorPackValidate::paramDescriptionLints(QJsonObject{{QStringLiteral("parameters"), QJsonArray{param}}}),
+            QStringList());
+    }
+
+    void theAnimationArmLintsParameterDescriptions()
+    {
+        QTemporaryDir tmp;
+        REQUIRE_ANIMATION_FIXTURE(tmp);
+
+        QJsonObject param = animationParam(QStringLiteral("speed"), QStringLiteral("float"), 1.0);
+        param.insert(QStringLiteral("description"), QStringLiteral("Speed of the effect. Higher is faster"));
+        QJsonObject obj = basePack(QStringLiteral("anim-description"));
+        obj.insert(QStringLiteral("parameters"), QJsonArray{param});
+
+        const PackResult r = validate(tmp, QStringLiteral("anim-description"), obj);
+        QVERIFY2(r.report.contains(QStringLiteral("descriptions   ERROR")), qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("parameter 'speed': the description has more than one sentence")),
+                 qPrintable(r.report));
+        QVERIFY(r.errors > 0);
+    }
 };
 
 QTEST_MAIN(TestPackValidators)

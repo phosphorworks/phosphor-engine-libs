@@ -10,6 +10,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Added
+
+- `phosphor-pack-validate` reports a parameter description of more than 20 words or of more than one sentence, in
+  the surface, animation and pointer packs. The settings app shows each description under the parameter name.
+
 ### Changed
 
 - The libraries need Qt 6.11 or newer. The configure stops with an error on Qt 6.10. `QT_MIN_VERSION` is 6.11.0, and
