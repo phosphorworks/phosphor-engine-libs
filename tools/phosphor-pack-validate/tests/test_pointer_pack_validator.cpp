@@ -936,7 +936,7 @@ private Q_SLOTS:
         QVERIFY2(!r.report.contains(QStringLiteral("preset 'Tidy'")), qPrintable(r.report));
         QVERIFY(r.errors >= 2);
     }
-    /// The parameter description lint runs on this arm too.
+    /// The text lints run on this arm too.
     void thePointerArmLintsParameterDescriptions()
     {
         QTemporaryDir tmp;
@@ -948,11 +948,18 @@ private Q_SLOTS:
             words << QStringLiteral("word");
         }
         param.insert(QStringLiteral("description"), words.join(QLatin1Char(' ')));
-        const PackResult r = validatePointer(tmp, QStringLiteral("pt-description"),
-                                             pointerPack(QStringLiteral("pt-description"), QJsonArray{param}),
+        QJsonObject obj = pointerPack(QStringLiteral("pt-description"), QJsonArray{param});
+        QStringList packWords;
+        for (int i = 0; i <= PhosphorPackValidate::kMaxPackDescriptionWords; ++i) {
+            packWords << QStringLiteral("glow");
+        }
+        obj.insert(QStringLiteral("description"), packWords.join(QLatin1Char(' ')));
+        const PackResult r = validatePointer(tmp, QStringLiteral("pt-description"), obj,
                                              pointerBodyReadingScalars({QStringLiteral("speed")}));
-        QVERIFY2(r.report.contains(QStringLiteral("descriptions   ERROR")), qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("text           ERROR")), qPrintable(r.report));
         QVERIFY2(r.report.contains(QStringLiteral("parameter 'speed': the description has 21 words")),
+                 qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("the pack description has 41 words, and the limit is 40")),
                  qPrintable(r.report));
         QVERIFY(r.errors > 0);
     }

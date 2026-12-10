@@ -246,9 +246,22 @@ inline constexpr int kMaxParamDescriptionWords = 20;
 /// description draws no lint.
 QStringList paramDescriptionLints(const QJsonObject& root);
 
-/// Print @p lints under one `descriptions ERROR` header and return the count.
-/// Prints nothing when @p lints is empty.
-int reportParamDescriptionLints(QTextStream& out, const QStringList& lints);
+/// The most words a pack description may have, and the most words in one of its
+/// sentences. The settings app shows the pack description in the pack picker.
+inline constexpr int kMaxPackDescriptionWords = 40;
+inline constexpr int kMaxSentenceWords = 25;
+
+/// Lint the user-facing text of @p root that every family has: the pack
+/// `description` (at most kMaxPackDescriptionWords words, and at most
+/// kMaxSentenceWords words in each sentence), and British spelling in the pack
+/// `name` and `description` and in the `name`, `group` and `description` of each
+/// entry of the RAW `parameters` array. The text is American English, so
+/// "colour" is an error and "color" is correct. Every arm runs it.
+QStringList packTextLints(const QJsonObject& root);
+
+/// Print @p lints under one `text ERROR` header and return the count. Prints
+/// nothing when @p lints is empty.
+int reportTextLints(QTextStream& out, const QStringList& lints);
 
 // ── compositor (KWin) bake, in both of KWin's dialects ─────────────────────
 // Packs whose appliesTo makes them compositor-only are never loaded by the

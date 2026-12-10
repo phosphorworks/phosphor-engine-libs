@@ -869,10 +869,100 @@ private Q_SLOTS:
         obj.insert(QStringLiteral("parameters"), QJsonArray{param});
 
         const PackResult r = validate(tmp, QStringLiteral("anim-description"), obj);
-        QVERIFY2(r.report.contains(QStringLiteral("descriptions   ERROR")), qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("text           ERROR")), qPrintable(r.report));
         QVERIFY2(r.report.contains(QStringLiteral("parameter 'speed': the description has more than one sentence")),
                  qPrintable(r.report));
         QVERIFY(r.errors > 0);
+    }
+
+    /// A pack description has at most 40 words, and each sentence at most 25.
+    void aLongPackDescriptionIsLinted()
+    {
+        const auto words = [](int count) {
+            QStringList list;
+            for (int i = 0; i < count; ++i) {
+                list << QStringLiteral("glow");
+            }
+            return list.join(QLatin1Char(' '));
+        };
+        const auto lintsFor = [](const QString& text) {
+            return PhosphorPackValidate::packTextLints(QJsonObject{{QStringLiteral("description"), text}});
+        };
+        // 40 words in two sentences of 20 passes. 25 words in one sentence passes.
+        QCOMPARE(lintsFor(words(20) + QStringLiteral(". ") + words(20) + QStringLiteral(".")), QStringList());
+        QCOMPARE(lintsFor(words(25) + QStringLiteral(".")), QStringList());
+
+        const QStringList tooLong = lintsFor(words(20) + QStringLiteral(". ") + words(21) + QStringLiteral("."));
+        QCOMPARE(tooLong, QStringList{QStringLiteral("the pack description has 41 words, and the limit is 40")});
+
+        const QStringList longSentence = lintsFor(QStringLiteral("Short. ") + words(26) + QStringLiteral("."));
+        QCOMPARE(longSentence,
+                 QStringList{QStringLiteral("sentence 2 of the pack description has 26 words, and the limit is 25")});
+    }
+
+    /// British spelling is an error in every name, group and description, and
+    /// words that only end like an "-ise" verb are not.
+    void britishSpellingIsLintedInEveryTextField()
+    {
+        QJsonObject param =
+            animationParam(QStringLiteral("tint"), QStringLiteral("color"), QStringLiteral("#ff000000"));
+        param.insert(QStringLiteral("name"), QStringLiteral("Tint colour"));
+        param.insert(QStringLiteral("group"), QStringLiteral("Grey"));
+        param.insert(QStringLiteral("description"), QStringLiteral("Tint at the centre"));
+        const QJsonObject root{{QStringLiteral("name"), QStringLiteral("Colour Distance")},
+                               {QStringLiteral("description"), QStringLiteral("The picture is randomised.")},
+                               {QStringLiteral("parameters"), QJsonArray{param}}};
+        const QStringList lints = PhosphorPackValidate::packTextLints(root);
+        QCOMPARE(
+            lints,
+            (QStringList{QStringLiteral("the pack name: 'Colour' is British spelling, use American spelling"),
+                         QStringLiteral("the pack description: 'randomised' is British spelling, use American "
+                                        "spelling"),
+                         QStringLiteral("parameter 'tint' name: 'colour' is British spelling, use American spelling"),
+                         QStringLiteral("parameter 'tint' group: 'Grey' is British spelling, use American spelling"),
+                         QStringLiteral("parameter 'tint' description: 'centre' is British spelling, use American "
+                                        "spelling")}));
+
+        const QJsonObject american{
+            {QStringLiteral("name"), QStringLiteral("Color Distance")},
+            {QStringLiteral("description"),
+             QStringLiteral("Noise and turquoise embers rise, organized and centered. The gray color is a promise.")}};
+        QCOMPARE(PhosphorPackValidate::packTextLints(american), QStringList());
+    }
+
+    void theAnimationArmLintsThePackText()
+    {
+        QTemporaryDir tmp;
+        REQUIRE_ANIMATION_FIXTURE(tmp);
+
+        QJsonObject obj = basePack(QStringLiteral("anim-text"));
+        obj.insert(QStringLiteral("name"), QStringLiteral("Colour Fade"));
+
+        const PackResult r = validate(tmp, QStringLiteral("anim-text"), obj);
+        QVERIFY2(r.report.contains(QStringLiteral("text           ERROR")), qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("the pack name: 'Colour' is British spelling")),
+                 qPrintable(r.report));
+        QVERIFY(r.errors > 0);
+    }
+
+    /// The overlay schema allows no parameter description, but the pack text is
+    /// checked on this arm too.
+    void theOverlayArmLintsThePackText()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+
+        QJsonObject obj = overlayPack(QStringLiteral("ov-text"));
+        obj.insert(QStringLiteral("multipass"), false);
+        obj.insert(QStringLiteral("description"), QStringLiteral("Zones glow in a grey colour."));
+
+        const PackResult r = validateOverlay(tmp, QStringLiteral("ov-text"), obj);
+        QVERIFY2(r.report.contains(QStringLiteral("text           ERROR")), qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("the pack description: 'grey' is British spelling")),
+                 qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("the pack description: 'colour' is British spelling")),
+                 qPrintable(r.report));
+        QVERIFY(r.errors >= 2);
     }
 };
 

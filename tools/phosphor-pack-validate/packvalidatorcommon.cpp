@@ -925,12 +925,85 @@ QStringList paramDescriptionLints(const QJsonObject& root)
     return lints;
 }
 
-int reportParamDescriptionLints(QTextStream& out, const QStringList& lints)
+namespace {
+
+/// The British spellings that the text of a pack must not use. One word list for
+/// every field: the "-our" and "-re" words, the doubled consonants before "-ed"
+/// and "-ing", and the "-ise" and "-yse" verbs. The "-ise" verbs are listed by
+/// stem, because "noise", "rise" and "promise" end the same way and are correct.
+const QRegularExpression& britishSpelling()
+{
+    static const QRegularExpression re(
+        QStringLiteral("\\b(\\w*colour\\w*|grey\\w*|centre[sd]?|\\w*behaviour\\w*|favourite\\w*|neighbour\\w*"
+                       "|honour\\w*|harbour\\w*|vapour\\w*|flavour\\w*|labour\\w*|armour\\w*|rumour\\w*"
+                       "|metres?|fibres?|theatres?|catalogue[sd]?"
+                       "|(?:travel|model|signal|cancel|dial|level|label|bevel|fuel|tunnel)l(?:ed|ing|er|ers)"
+                       "|(?:optim|normal|initial|organ|recogn|visual|custom|random|stabil|material|dematerial|minim"
+                       "|maxim|synchron|summar|priorit|serial|categor|emphas|real|final|personal|central|util"
+                       "|author|capital|sanit|special|general|harmon|polar|equal|neutral"
+                       "|anodis|energ|textur|stylis)is(?:e|ed|es|ing|ation|ations)"
+                       "|(?:anal|paral)ys(?:e|ed|es|ing))\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    return re;
+}
+
+/// Add a lint to @p lints for each British spelling in @p text, which is the
+/// field that @p where names.
+void addSpellingLints(QStringList& lints, const QString& where, const QString& text)
+{
+    QRegularExpressionMatchIterator it = britishSpelling().globalMatch(text);
+    while (it.hasNext()) {
+        lints
+            << QStringLiteral("%1: '%2' is British spelling, use American spelling").arg(where, it.next().captured(0));
+    }
+}
+
+} // namespace
+
+QStringList packTextLints(const QJsonObject& root)
+{
+    QStringList lints;
+    static const QRegularExpression space(QStringLiteral("\\s+"));
+    // A sentence ends at a full stop, an exclamation mark or a question mark
+    // before white space or the end, as in paramDescriptionLints.
+    static const QRegularExpression sentenceEnd(QStringLiteral("(?<=[.!?])\\s+"));
+
+    const QString description = root.value(QLatin1String("description")).toString().trimmed();
+    const qsizetype words = description.split(space, Qt::SkipEmptyParts).size();
+    if (words > kMaxPackDescriptionWords) {
+        lints << QStringLiteral("the pack description has %1 words, and the limit is %2")
+                     .arg(QString::number(words), QString::number(kMaxPackDescriptionWords));
+    }
+    const QStringList sentences = description.split(sentenceEnd, Qt::SkipEmptyParts);
+    for (qsizetype i = 0; i < sentences.size(); ++i) {
+        const qsizetype sentenceWords = sentences.at(i).split(space, Qt::SkipEmptyParts).size();
+        if (sentenceWords > kMaxSentenceWords) {
+            lints << QStringLiteral("sentence %1 of the pack description has %2 words, and the limit is %3")
+                         .arg(QString::number(i + 1), QString::number(sentenceWords),
+                              QString::number(kMaxSentenceWords));
+        }
+    }
+
+    addSpellingLints(lints, QStringLiteral("the pack name"), root.value(QLatin1String("name")).toString());
+    addSpellingLints(lints, QStringLiteral("the pack description"), description);
+    const QJsonArray params = root.value(QLatin1String("parameters")).toArray();
+    for (const QJsonValue& value : params) {
+        const QJsonObject param = value.toObject();
+        const QString id = param.value(QLatin1String("id")).toString();
+        for (const char* field : {"name", "group", "description"}) {
+            const QString key = QLatin1String(field);
+            addSpellingLints(lints, QStringLiteral("parameter '%1' %2").arg(id, key), param.value(key).toString());
+        }
+    }
+    return lints;
+}
+
+int reportTextLints(QTextStream& out, const QStringList& lints)
 {
     if (lints.isEmpty()) {
         return 0;
     }
-    out << "  " << padLabel(QStringLiteral("descriptions")) << "ERROR\n";
+    out << "  " << padLabel(QStringLiteral("text")) << "ERROR\n";
     for (const QString& l : lints) {
         out << "    " << l << "\n";
     }
