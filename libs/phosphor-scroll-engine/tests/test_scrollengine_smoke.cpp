@@ -1824,7 +1824,7 @@ void TestScrollEngineSmoke::operationScreenFallbackIsDeterministic()
     // The residual is 1 in 8: if the hash order happened to start at "S1"
     // AND the pick were reverted, this would still pass. Driving it a second
     // time with a set whose minimum is a different string closes most of what
-    // is left, since one hash order cannot favour both.
+    // is left, since one hash order cannot favor both.
     QObject owner;
     auto* engine = new ScrollEngine(nullptr, nullptr, &owner);
     engine->setActiveScreens({QStringLiteral("S7"), QStringLiteral("S3"), QStringLiteral("S5"), QStringLiteral("S8"),
@@ -2377,7 +2377,7 @@ void TestScrollEngineSmoke::migrateOutAnnouncesDroppedFloat()
     QVERIFY(engine->isWindowTiled(QStringLiteral("app|a")));
     QCOMPARE(engine->screenForTrackedWindow(QStringLiteral("app|a")), QStringLiteral("S2"));
 
-    // handoffReceive's defence-in-depth migration of a window still held by
+    // handoffReceive's defense-in-depth migration of a window still held by
     // another scroll context.
     engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
     engine->setWindowFloat(QStringLiteral("app|b"), true, QStringLiteral("S1"));

@@ -611,7 +611,7 @@ void ScriptedAlgorithmLoader::loadFromDirectory(const QString& dir, bool isUserD
             // existingPath) and refuse the second's distinct raw path here, so
             // the one canonical target lands in both desiredFileWatches sets.
             // Benign — WatchedDirectorySet QSet-dedups the watch list — so the
-            // duplicate is documented rather than canonicalised away here.
+            // duplicate is documented rather than canonicalized away here.
             m_refusedFilePaths.insert(fullPath);
             continue;
         }

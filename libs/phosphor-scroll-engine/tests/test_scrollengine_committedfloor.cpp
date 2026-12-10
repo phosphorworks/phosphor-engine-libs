@@ -225,7 +225,7 @@ void adopt(ScrollEngine* engine, const PhosphorEngine::DesktopSpanQuery& span)
     QCoreApplication::processEvents();
 }
 
-/// Half-width (600px) columns under Always centering: centring b leaves a
+/// Half-width (600px) columns under Always centering: centering b leaves a
 /// peeking 300px of its column past the lead screen edge, which is what the
 /// peek-floor cases need.
 ScrollEngine* makeStraddleEngine(QObject* owner, GeometryFn screenGeometry = {}, GeometryFn availableGeometry = {})
@@ -263,7 +263,7 @@ PhosphorEngine::DesktopSpanQuery stickyBesideD2()
 }
 
 /// The two-desktop peek fixture, under makeStraddleEngine's half-width columns
-/// and Always centring: the sticky window taught a 700 floor on desktop 1,
+/// and Always centering: the sticky window taught a 700 floor on desktop 1,
 /// was adopted onto desktop 2 beside d2, and both its columns were widened
 /// to 800, which satisfies the floor everywhere and leaves the 700 memory.
 /// Desktop 1's column was then narrowed to 600, so it offers less than the
@@ -1642,7 +1642,7 @@ private Q_SLOTS:
         QCOMPARE(extentOf(engine, kS2, kA), 300);
     }
 
-    // The receive's defence-in-depth migration (a window still tracked in
+    // The receive's defense-in-depth migration (a window still tracked in
     // another context when a handoff hands it over) is a migration like the
     // rest, and leaves the floor behind.
     void aHandoffReceiveMigrationDropsTheFloor()

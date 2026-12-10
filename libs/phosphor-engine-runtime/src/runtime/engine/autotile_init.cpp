@@ -616,7 +616,7 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
             // strip windows keep their scroll geometry. Mirrors
             // resnapIfManualMode (navigation.cpp) including the
             // engine-managed exclude union, and resnaps silently as it does.
-            // The service() check is redundant defence, not a real
+            // The service() check is redundant defense, not a real
             // guard: WindowTracker assigns m_service in its
             // constructor and never nulls it, so a live adaptor always
             // has one. It is kept because the body dereferences it and
@@ -702,7 +702,7 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
             // The RestoreSentinel arm is unreachable today — the
             // updateEngineScreens tail drain emitted every float
             // entry and left only zone entries behind. Kept as
-            // defence so a future drain-mode change cannot silently
+            // defense so a future drain-mode change cannot silently
             // turn a float restore into a pre-claimed zone id.
             if (e.targetZoneId.isEmpty() || e.targetZoneId == RestoreSentinel) {
                 continue; // float restore (no zone claimed)

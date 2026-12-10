@@ -450,7 +450,7 @@ int ScrollStrip::centeredAnchorFor(int columnIndex, const ScrollLayoutParams& pa
     // against, which is the raw work area, not the gapped one. relayout
     // already shifts such a column low by the outer gap so that an anchor of
     // "column sits at the strip cursor" lands it on the raw area exactly, so
-    // centring it in the gapped extent here would subtract that same gap a
+    // centering it in the gapped extent here would subtract that same gap a
     // second time and hang the column off the low edge of the output. With
     // the flag off nothing changes: the column resolves against the gapped
     // work area and takes no shift.
@@ -570,7 +570,7 @@ int ScrollStrip::focusAnchorFor(int targetIdx, int prevIdx, int oldViewOffset, c
     // position by construction. That is what the regression slot drives.
     //
     // centeredAnchorFor IS that one answer, not a stand-in for it: with colMain
-    // equal to the centring extent it reduces to a zero anchor, and a zero
+    // equal to the centering extent it reduces to a zero anchor, and a zero
     // anchor is what relayout's outer-gap shift lands on the raw rect.
     if (m_columns.at(targetIdx).maximizedToEdges) {
         return centeredAnchorFor(targetIdx, params);
@@ -1328,7 +1328,7 @@ ResolvedStrip ScrollStrip::relayout(const ScrollLayoutParams& params) const
             // stack yields no offset rather than a negative one.
             //
             // Against colArea, not area: a maximized-to-edges column is laid
-            // out in the RAW work area, and centring it in the gapped one
+            // out in the RAW work area, and centering it in the gapped one
             // would offset it by half the outer gap.
             int stackCross = gapsTotal;
             for (int vi = 0; vi < n; ++vi) {

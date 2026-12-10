@@ -69,7 +69,7 @@ quint64 hashLabelsTextureInputs(const QVariantList& patched, const QSize& size, 
     };
     mix(::qHash(static_cast<int>(size.width())));
     mix(::qHash(static_cast<int>(size.height())));
-    // The ratio the payload is rasterised at. Without it, moving the overlay
+    // The ratio the payload is rasterized at. Without it, moving the overlay
     // to a differently-scaled output at the same logical size reuses the old
     // texture at the old resolution — the labels stay soft (or over-sharp)
     // until something else in the key happens to change.
@@ -124,7 +124,7 @@ void OverlayService::updateLabelsTextureForWindow(QQuickItem* slot, const QVaria
     const QSize size(qMax(1, static_cast<int>(slot->width())), qMax(1, static_cast<int>(slot->height())));
     // The ratio the zone shader samples this texture at: ShaderEffect binds
     // iResolution as logical x effectiveDevicePixelRatio for the overlay path
-    // (it reports requiresPhysicalResolution), so the labels must be rasterised
+    // (it reports requiresPhysicalResolution), so the labels must be rasterized
     // at the same ratio or they arrive upscaled. Window-derived rather than
     // screen-derived on purpose — on Wayland QScreen::devicePixelRatio is the
     // wl_output INTEGER buffer scale, which is 2 on a 1.15 output.

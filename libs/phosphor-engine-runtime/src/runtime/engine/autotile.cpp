@@ -1452,7 +1452,7 @@ void EngineRuntime::seedAutotileOrderForScreen(const QString& screenId)
         if (!registry) {
             // Without the registry every minimized window reads as
             // not-minimized here AND the engine's own strict-seed deferral
-            // loses its second line of defence — the fail-open that seeds a
+            // loses its second line of defense — the fail-open that seeds a
             // hidden window into a tile. Loud, because in production the
             // registry is always wired.
             qCWarning(lcDaemon) << "seedAutotileOrderForScreen: no window registry —"

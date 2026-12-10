@@ -118,7 +118,7 @@ void pushScrollingStripOsd(OverlayService* overlay, PhosphorScreens::ScreenManag
             // and both the caption and this warning name the screen lookup
             // rather than blaming the strip, which is populated.
             //
-            // This arm is defence in depth, not a case seen in normal use.
+            // This arm is defense in depth, not a case seen in normal use.
             // resolveScreenGeometry falls back through resolveTargetScreen to
             // the primary screen, so reaching here needs a QScreen that
             // resolves non-null while reporting a degenerate 0x0 geometry (a

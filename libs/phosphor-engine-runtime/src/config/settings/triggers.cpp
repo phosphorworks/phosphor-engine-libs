@@ -27,7 +27,7 @@ namespace PhosphorEngineRuntime {
 //
 // Both Settings::MaxTriggersPerAction and the schema's trigger-list cap
 // derive from ConfigDefaults::maxTriggersPerAction() — see that accessor
-// for the single source of truth. This assert is defence-in-depth in
+// for the single source of truth. This assert is defense-in-depth in
 // case a future refactor accidentally detaches Settings from the shared
 // constant.
 static_assert(Settings::MaxTriggersPerAction == ConfigDefaults::maxTriggersPerAction(),
@@ -50,7 +50,7 @@ P_STORE_SET_INT(setZoneSpanGraceMs, snappingBehaviorZoneSpanGroup, releaseGraceM
 // canonicalTriggerList validator drops non-map entries, strips unknown keys,
 // and caps the list. A pre-write equality check against the stored canonical
 // form would fire a spurious changed signal whenever the caller passed a
-// list that canonicalises to the same value (e.g. extra keys, sub-cap
+// list that canonicalizes to the same value (e.g. extra keys, sub-cap
 // padding).
 void Settings::writeTriggerList(const QString& group, const QString& key, const QVariantList& triggers,
                                 TriggerListSignalFn specificSignal)
@@ -182,7 +182,7 @@ void Settings::setDefaultLayoutId(const QString& layoutId)
     // Same exemption class as setAssignmentEntry's canonicalizer bypass.
     const QString normalized = layoutId == PhosphorZones::NoSnappingLayout ? layoutId : normalizeUuidString(layoutId);
     // A non-empty input that normalized to empty is a malformed UUID
-    // (the normaliser logs a warning at that point). Treat as a no-op
+    // (the normalizer logs a warning at that point). Treat as a no-op
     // rather than silently clearing a previously-valid stored value —
     // a typo in the KCM picker should not wipe the user's configured
     // default layout.
@@ -275,8 +275,8 @@ void Settings::setAutotilePerAlgorithmSettings(const QVariantMap& value)
     // and the settings app edits it, so the stale-guard refresh matters here
     // as much as for the animation profile blob.
     refreshCleanBackendFromDisk();
-    // Pre-sanitize so the equality check compares against the canonicalised
-    // form (the schema validator would canonicalise on both sides anyway,
+    // Pre-sanitize so the equality check compares against the canonicalized
+    // form (the schema validator would canonicalize on both sides anyway,
     // but avoiding the redundant write keeps the settingsChanged signal
     // from firing when a caller writes a semantically equal unsorted map).
     const QVariantMap sanitized = PhosphorTileEngine::AutotileConfig::perAlgoToVariantMap(

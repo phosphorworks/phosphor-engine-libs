@@ -104,7 +104,7 @@ enum class RestoreReason : int {
 ///
 /// Note that Open is the most PERMISSIVE value, not the safest one — it is the
 /// only reason that grants both gates. It is chosen anyway because it is the
-/// default the effect's own signature carries, so an unrecognised value behaves
+/// default the effect's own signature carries, so an unrecognized value behaves
 /// like a caller that named nothing, which is what every pre-existing call site
 /// meant. Treating a garbled value as a non-open driver would instead silently
 /// suppress a genuine restore, and a silently skipped restore is far harder to

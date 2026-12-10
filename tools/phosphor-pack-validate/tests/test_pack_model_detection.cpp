@@ -274,7 +274,7 @@ private Q_SLOTS:
 
     /// End to end over the REAL trees: every bundled pack must detect as the
     /// family it actually belongs to. The synthetic cases above pin the lookup
-    /// rule, but only this catches a tree being reorganised (or a marker header
+    /// rule, but only this catches a tree being reorganized (or a marker header
     /// renamed) out from under it, which would send a whole directory to the
     /// wrong validator.
     void everyBundledTreeDetectsAsItsOwnFamily()

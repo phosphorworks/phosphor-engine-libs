@@ -453,7 +453,7 @@ void Settings::setLockedScreens(const QStringList& screens)
 
 void Settings::writeLockedScreens(const QStringList& screens)
 {
-    // Post-write compare — see writeDisableEntries for the canonicalisation
+    // Post-write compare — see writeDisableEntries for the canonicalization
     // rationale.
     const QString before =
         m_store->read<QString>(ConfigDefaults::tilingBehaviorGroup(), ConfigDefaults::lockedScreensKey());

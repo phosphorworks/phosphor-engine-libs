@@ -234,9 +234,9 @@ public Q_SLOTS:
      *   - an active or bypass drag canceled → CancelSnap; a live drag-insert
      *     preview is canceled and nothing commits
      *   - a pending snap drag that never activated → NoOp, canceled or not.
-     *     An uncancelled drop on another screen first goes to
+     *     An uncanceled drop on another screen first goes to
      *     WindowTracker::dragEndedOnScreen, and a snapped window's
-     *     uncancelled drop on its own screen to notifyDragOutUnsnap
+     *     uncanceled drop on its own screen to notifyDragOutUnsnap
      *   - engine-owned screen bypass → NoOp when a drag-insert preview on the
      *     release screen commits, else ApplyFloat at the release cursor
      *   - snapping_disabled / context_disabled / layout_suppressed bypass →

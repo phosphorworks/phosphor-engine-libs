@@ -139,7 +139,7 @@ Item {
                 readonly property int itemsPerRow: Math.max(1, Math.floor((availableWidth + flowSpacing) / (cardTotalWidth + flowSpacing)))
                 // Width sized to exactly one row's worth of content so
                 // Flow wraps at the right item count. Paired with the
-                // explicit `x` / `y` centring math below, this gives
+                // explicit `x` / `y` centering math below, this gives
                 // the cards a stable width to center against without
                 // depending on Flow's `implicitWidth` (which fluctuates
                 // with child layout passes).
@@ -152,7 +152,7 @@ Item {
                     return perRow * cardTotalWidth + (perRow - 1) * flowSpacing;
                 }
 
-                // Explicit centring math instead of `anchors.centerIn`:
+                // Explicit centering math instead of `anchors.centerIn`:
                 // the Flow's `implicitHeight` is `0` until its
                 // Repeater-spawned card delegates lay out, and the
                 // anchor resolves once at first paint with that 0
@@ -163,7 +163,7 @@ Item {
                 // settle, so the cards always land at the zone's
                 // visual center. Same approach the rest of the
                 // overlay code uses for size-binding-driven
-                // centring (see ZoneOverlayContent's preview cards).
+                // centering (see ZoneOverlayContent's preview cards).
                 x: (zoneContainer.width - width) / 2
                 y: (zoneContainer.height - implicitHeight) / 2
                 width: contentWidth

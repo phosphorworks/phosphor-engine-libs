@@ -95,7 +95,7 @@ bool LayoutService::exportLayout(const QString& layoutId, const QString& filePat
         return false;
     }
 
-    // Export WRITES the caller's path, so an unsanitised value off the bus
+    // Export WRITES the caller's path, so an unsanitized value off the bus
     // clobbers whatever it names. Same chokepoint reasoning as importLayout.
     const QString safePath = Utils::sanitizeIOPath(filePath);
     if (safePath.isEmpty()) {

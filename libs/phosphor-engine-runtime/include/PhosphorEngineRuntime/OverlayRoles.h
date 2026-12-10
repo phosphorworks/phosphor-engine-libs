@@ -127,7 +127,7 @@ inline const PhosphorLayer::Role& Osd()
 /// On Overlay the shell also draws above fullscreen apps. That is the
 /// wanted behavior for content the user explicitly asked for (an OSD,
 /// snap assist, the picker); the old comment framed fullscreen-wins as
-/// correct, but that was a rationalisation of the downgrade rather than
+/// correct, but that was a rationalization of the downgrade rather than
 /// a requirement anyone stated.
 ///
 /// If the #516 artifacts do resurface, get a reproduction first. The

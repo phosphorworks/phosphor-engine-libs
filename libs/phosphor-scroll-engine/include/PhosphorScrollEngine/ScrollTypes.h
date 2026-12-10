@@ -1112,7 +1112,7 @@ struct ResolvedColumn
     /// On the CROSS axis this rect always spans the whole work area, even when
     /// centerShortColumns has centered the tiles WITHIN it, so a stack's tiles
     /// may not start where this rect starts. A tabbed column is the exception:
-    /// its tiles ride this rect, so centring moves the rect itself. Read the
+    /// its tiles ride this rect, so centering moves the rect itself. Read the
     /// tile rects, never this one, to ask where a column's windows sit on the
     /// cross axis.
     QRect rect;

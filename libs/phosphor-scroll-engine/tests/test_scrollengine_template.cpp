@@ -350,7 +350,7 @@ void TestScrollEngineTemplate::openFocusedFalseOnAnEmptyStripStillAdoptsTheArriv
 
 void TestScrollEngineTemplate::openFocusedFalseSurvivesTheCompositorsOwnFocusReport()
 {
-    // The regression this pins was observed live, not theorised: declining
+    // The regression this pins was observed live, not theorized: declining
     // focus rewound the STRIP, but the compositor had already focused the
     // arriving window on its own and reported that focus back independently.
     // The report adopted the arrival and undid the rewind, so the rule read as

@@ -133,7 +133,7 @@ void ScrollEngine::handoffReceive(const HandoffContext& ctx)
     forgetStashedWindowWhere(windowId, [&ctx](const PhosphorEngine::PlacementStateKey& stashKey) {
         return stashKey.screenId != ctx.toScreenId;
     });
-    // Defence-in-depth single-owner guard: the daemon releases the source
+    // Defense-in-depth single-owner guard: the daemon releases the source
     // first on every current path, but a window still tracked in ANOTHER
     // scroll context here would end up held by two states with the reverse
     // map pointing at only one. Migrate it out (same sweep as
@@ -157,7 +157,7 @@ void ScrollEngine::handoffReceive(const HandoffContext& ctx)
         }
         // Capture before takeWindow destroys the tile, mirroring
         // windowOpened's migration: the receive re-applies it after its own
-        // insert so the presentation survives this defence-in-depth hop too.
+        // insert so the presentation survives this defense-in-depth hop too.
         migratedWindowedFs = staleState->strip().isWindowedFullscreen(windowId);
         // The maximize-to-edges flag rides along the same way — declared column
         // state nothing re-derives — but only off a LONE tile, floatWindowInternal's
@@ -225,7 +225,7 @@ void ScrollEngine::handoffReceive(const HandoffContext& ctx)
         // so an oversized clamp floats the tile right here; that is this
         // engine's own policy, not a ctx-driven mutation). The ctx float
         // verdict itself stays log-only — honoring ctx.wasFloating in a
-        // defence-in-depth arm with no constructed producer risks more than
+        // defense-in-depth arm with no constructed producer risks more than
         // it fixes, and the daemon's float record re-drives the verdict.
         if (!ctx.minSize.isEmpty()) {
             windowMinSizeUpdated(windowId, ctx.minSize.width(), ctx.minSize.height());

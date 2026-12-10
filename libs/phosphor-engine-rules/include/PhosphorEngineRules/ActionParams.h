@@ -319,7 +319,7 @@ inline constexpr double MaxColumnWidthRatio = 1.0;
 ///
 /// The ceiling is 1.0 and it means "no cap" as a SENTINEL rather than as a
 /// measured limit — see ScrollEngine::windowsBeyondFocusScrollLimit, where a
-/// recentring step can genuinely cost more than one viewport. The floor is a
+/// recentering step can genuinely cost more than one viewport. The floor is a
 /// real setting rather than a disabled one, meaning focus only follows the
 /// pointer onto windows already fully in view.
 inline constexpr double MinFocusFollowsMouseMaxScrollRatio = 0.0;

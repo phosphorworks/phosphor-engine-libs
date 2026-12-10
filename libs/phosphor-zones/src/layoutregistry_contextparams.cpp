@@ -372,7 +372,7 @@ ContextScrollingParams LayoutRegistry::resolveContextScrollingParams(const QStri
     // rules.json carrying the wrong JSON type must leave the field unset so it
     // falls through to the configured value, never coerce to 0 and apply an
     // override the user did not write. The descriptor validators already
-    // reject these at load; this is the defence in depth for what bypasses
+    // reject these at load; this is the defense in depth for what bypasses
     // them.
     const auto readBool = [&resolved](QLatin1StringView slot, std::optional<bool>& out) {
         const auto action = resolved.slot(QString(slot));

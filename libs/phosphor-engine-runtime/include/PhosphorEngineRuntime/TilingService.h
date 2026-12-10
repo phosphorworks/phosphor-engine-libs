@@ -876,7 +876,7 @@ private:
     QString trackedScreenForWindow(const QString& windowId) const;
 
     /// Shared body of releaseWindowTracking, with the two engine-dependent
-    /// steps parameterised.
+    /// steps parameterized.
     ///
     /// @param owner The engine to release from, or nullptr to release from
     ///        every engine tracking the window (enginesTrackingWindow). Naming

@@ -98,7 +98,7 @@ inline PhosphorScrollEngine::StripAxis stripAxis()
 //
 // T(QRect(x, y, w, h)) = QRect(y, x, h, w) — a reflection through the line
 // y = x, so T is an involution unconditionally: T(T(r)) == r. Almost every
-// fixture in the suite is anchored at the origin; the centring policy's
+// fixture in the suite is anchored at the origin; the centering policy's
 // work-area fixture is the exception, and deliberately so, because an
 // origin-anchored work area cannot tell a cross ORIGIN from zero.
 

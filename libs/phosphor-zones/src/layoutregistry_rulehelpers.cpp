@@ -296,7 +296,7 @@ int nextAssignmentPriority(const QList<PWR::Rule>& rules)
     // how "the newest assignment wins" is realized under priority-wins (a
     // clamp would tie the new rule with the current top and lose the tie by
     // list order). After enough concurrent assignments the climb can cross out
-    // of the Context band; a Settings reorder renormalises it back, and the
+    // of the Context band; a Settings reorder renormalizes it back, and the
     // band number only affects cross-section display order, never which
     // assignment a context resolves to.
     if (!sawAny) {

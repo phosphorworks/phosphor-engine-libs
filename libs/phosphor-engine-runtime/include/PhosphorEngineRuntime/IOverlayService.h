@@ -336,7 +336,7 @@ Q_SIGNALS:
      * keeps a recently-posted dedup set mirroring the daemon's cache
      * residency, and its skip path re-promotes entries — so without an
      * explicit invalidation edge, a trim left the two sides permanently
-     * desynchronised (the effect skipped re-capture forever and snap-assist
+     * desynchronized (the effect skipped re-capture forever and snap-assist
      * fell back to icons until a daemon restart). OverlayAdaptor relays this
      * onto the bus; the effect drops its dedup set in response.
      */

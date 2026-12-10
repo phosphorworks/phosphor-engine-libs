@@ -278,7 +278,7 @@ RowLayout {
                         highlighted: root.queryTerms.length > 0 && root.matched && root.queryTerms.some(term => modelData.toLocaleLowerCase().indexOf(term) >= 0)
                         // Positional, never a name match against a modifier
                         // list: these tokens come from QKeySequence in NATIVE
-                        // text, so "Meta" is localised and may render as a
+                        // text, so "Meta" is localized and may render as a
                         // glyph. In a key sequence the last token is always
                         // the key and everything before it is a modifier, so
                         // position answers the question without knowing any

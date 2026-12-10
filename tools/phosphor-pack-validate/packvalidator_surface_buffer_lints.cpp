@@ -618,7 +618,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
             }
         }
         // Vocabulary, on all four spellings. validatedWrap / validatedFilter
-        // clear an unrecognised token to empty with a journal warning only.
+        // clear an unrecognized token to empty with a journal warning only.
         // BOUNDED TO WHAT THE LOADER KEEPS, like the buffer-shader loop and the bufferScales
         // loop: fromJson caps both arrays at kMaxBufferPasses and drops the surplus, so an
         // entry past the budget never reaches the struct and reporting on it claimed the

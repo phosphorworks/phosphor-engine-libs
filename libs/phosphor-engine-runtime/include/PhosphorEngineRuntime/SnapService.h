@@ -195,7 +195,7 @@ public Q_SLOTS:
      *        gets the no-snap answer and runs nothing.
      * @param restoreReason Why this resolve is running — see
      *                   PhosphorEngine::RestoreReason. Clamped from the wire, so an
-     *                   unrecognised value reads as Open. Gates the open claim,
+     *                   unrecognized value reads as Open. Gates the open claim,
      *                   the RouteToDesktop / RouteToScreen routing and the
      *                   DesktopArrival held-zone re-apply, and is forwarded to
      *                   the engine, where it gates the FIFO, a re-entry re-snap,

@@ -37,7 +37,7 @@ QString NavigationController::entryWindowOnScreen(const QString& screenId, const
     // The entry edge faces back toward the source: a crossing moving "right"
     // enters the target's LEFT edge, "down" its TOP, etc. Pick the extreme tile
     // on that edge via the shared primitive (edge-coordinate ranked, same pick
-    // snap's first-zone-in-direction uses). An unrecognised direction is
+    // snap's first-zone-in-direction uses). An unrecognized direction is
     // rejected rather than guessed at.
     const auto travel = PhosphorGeometry::directionFromString(direction);
     if (!travel.has_value()) {

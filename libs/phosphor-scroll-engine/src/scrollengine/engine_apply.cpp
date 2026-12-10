@@ -139,7 +139,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     // preview steers the view, for updateViewForFocus's DETACH-ONCE reason: a
     // non-geometry flip (an axis rule or template pick routing through
     // applyPerScreenConfig with a byte-identical work area) reaches here
-    // mid-drag without the geometry path's preview cancel, and re-centring
+    // mid-drag without the geometry path's preview cancel, and re-centering
     // would slide the layout under a stationary cursor. Leaving the recorded
     // basis on the OLD axis is what makes the sweep re-fire and convert on
     // the next non-drag applyLayout; stamping it while skipping the
@@ -970,7 +970,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     // effect repaints pills and columns from the same tick's state on the
     // same frame. Effect-side the push is not free — the painter's equality
     // gate compares rect-bearing indicators, so a pure translation still
-    // re-rasterises the band and re-uploads its texture per tick. That is
+    // re-rasterizes the band and re-uploads its texture per tick. That is
     // correct as it stands; a position-only fast path in the painter (detect
     // a uniform translation, re-blit the texture) would be an optional
     // optimization for a small band.

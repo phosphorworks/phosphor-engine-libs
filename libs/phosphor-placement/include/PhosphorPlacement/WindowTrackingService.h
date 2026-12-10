@@ -177,7 +177,7 @@ public:
     /// The owning engine id for @p windowId on @p screenId per the resolver;
     /// snap's engine id when the resolver is unwired (snap-only tests) or
     /// answers empty. The production resolver's mode switch is total and
-    /// never answers empty, so the empty arm is pure defence — but it is a
+    /// never answers empty, so the empty arm is pure defense — but it is a
     /// REAL branch: a future resolver answering empty on a tiling-mode
     /// screen would file the synthesized close slot under snap, invisibly to
     /// that engine's reopen accept.

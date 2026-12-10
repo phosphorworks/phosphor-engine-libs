@@ -252,7 +252,7 @@ bool WindowTracker::shouldRestoreFloatedPosition(const QString& windowId, Phosph
     // memoized under the window id, so a caller admitting a different rule set
     // would poison the memo for the others.
     // The UNCACHED branch (the autotile wiring): the predicate also runs
-    // mid-session, from insertWindow via backfillWindows, where the memoised
+    // mid-session, from insertWindow via backfillWindows, where the memoized
     // open verdict may be stale — and it carries a screen hint, because a
     // hintless resolveScreenForWindow consults the service and the snap engine
     // before the autotile engine, so stale snap state would resolve the WRONG
@@ -665,7 +665,7 @@ QVariantMap WindowTracker::scrollOpenRuleParams(const QString& windowId, const Q
     // screen this runs once for the OPENING window and, when tab grouping is
     // engaged (an openTabGroup rule or GroupSameAppAsTabs), once more per
     // candidate sibling TILE on that strip: the engine resolves each tile's
-    // own rules to decide group membership live, memoised for the duration
+    // own rules to decide group membership live, memoized for the duration
     // of that one open so no tile is asked twice.
     const PhosphorRules::ResolvedActions resolved =
         m_ruleEvaluator->resolveFiltered(*query, admitWith(&admitScreenAndModeStamped, *query));

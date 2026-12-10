@@ -142,7 +142,7 @@ private Q_SLOTS:
     {
         // The slice is fed to a downstream RuleEvaluator that resolves by
         // priority and matches by id; a regression that re-derives priority
-        // (e.g. renormalisation) or re-derives the match (e.g. forces
+        // (e.g. renormalization) or re-derives the match (e.g. forces
         // catch-all) would silently break the daemon's exclusion cascade.
         RuleSet source;
         const Rule e = appIdExcludeRule(QStringLiteral("firefox"), /*priority=*/250);

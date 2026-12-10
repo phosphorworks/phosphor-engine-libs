@@ -33,7 +33,7 @@ enum class DragModifier {
 };
 
 /// Highest valid DragModifier enumerator. Every range check over the enum
-/// (schema validators, D-Bus setters, the trigger-list canonicaliser) reads
+/// (schema validators, D-Bus setters, the trigger-list canonicalizer) reads
 /// this rather than naming the last combo, so adding a combo cannot leave a
 /// validator silently rejecting it.
 inline constexpr int MaxDragModifier = static_cast<int>(DragModifier::CtrlMeta);

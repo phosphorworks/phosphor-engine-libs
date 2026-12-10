@@ -577,7 +577,7 @@ void OverlayService::scheduleIdleQuiesce()
             // stash) hold full-window FBOs per (surface, slot) for the
             // shell's whole lifetime, unmapped or not, after the first
             // animated OSD/popup show on each slot. Genuine rest is exactly
-            // when the parking's amortisation argument no longer applies
+            // when the parking's amortization argument no longer applies
             // (it defends against per-toggle deleteLater floods, and there
             // is no toggling here), so drop them; the next animated leg
             // builds a fresh tower. Note the grace window is deliberately

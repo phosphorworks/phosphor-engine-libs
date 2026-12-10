@@ -157,11 +157,11 @@ inline std::optional<QUuid> parseUuid(const QString& uuidString)
 /**
  * @brief Sanitize a filesystem path arriving from an untrusted boundary
  *
- * This is the PRIMARY defence for any path that crosses a process boundary and
+ * This is the PRIMARY defense for any path that crosses a process boundary and
  * is then opened or written: the D-Bus import/export methods take a caller-
  * supplied path, and the bus is reachable by any session process, not only by
  * our own clients. The settings app applies it again on its side as genuine
- * defence-in-depth, and the editor client has no sanitiser of its own — the
+ * defense-in-depth, and the editor client has no sanitizer of its own — the
  * server-side call is what actually protects the user's files.
  *
  * Rejection rules:
@@ -193,7 +193,7 @@ inline QString sanitizeIOPath(const QString& raw)
         return {};
     }
     // cleanPath doesn't strip leading-`..` shapes (`..`, `../foo`, `../../bar`)
-    // — they're still relative-traversal escape attempts after canonicalisation.
+    // — they're still relative-traversal escape attempts after canonicalization.
     if (clean == QStringLiteral("..") || clean.startsWith(QStringLiteral("../"))) {
         return {};
     }

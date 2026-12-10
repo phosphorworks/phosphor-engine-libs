@@ -528,7 +528,7 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
     // niri's dnd-edge-view-scroll. The three figures are clamped rather
     // than validated against a list: they are continuous quantities, and
     // the engine's own floors (a trigger width of at least one pixel, a
-    // positive speed) are a second line of defence for a hand-edited file
+    // positive speed) are a second line of defense for a hand-edited file
     // that predates a range change.
     schema.groups[CD::scrollingDragScrollGroup()] = {
         {CD::enabledKey(), CD::scrollingDragScrollEnabled(), QMetaType::Bool,

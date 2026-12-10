@@ -454,7 +454,7 @@ ContextGapOverride LayoutRegistry::resolveContextGaps(const QString& screenId, i
             // carries that slot's action. Any CATCH-ALL managed rule is EXCLUDED.
             // No current build writes one: the global default gaps are config-backed
             // and the managed baseline gap rule was retired. The guard is LEGACY
-            // DEFENCE, and the only one: nothing strips such a rule any more, so a
+            // DEFENSE, and the only one: nothing strips such a rule any more, so a
             // rules.json written by an older version can still carry that baseline
             // for good. Were it admitted, its catch-all match would fill every
             // gap slot with the old global default and masquerade as a top-tier
@@ -1003,7 +1003,7 @@ ContextOverlayOverride LayoutRegistry::resolveContextOverlay(const QString& scre
             // Bounded at both ends, mirroring the per-window pair's symmetric
             // re-validation in the effect's shader_resolve: the load-time
             // descriptor validator already rejects out-of-range payloads, so
-            // this is the defence-in-depth half rather than the only guard.
+            // this is the defense-in-depth half rather than the only guard.
             if (const auto action = resolved.slot(QString(PhosphorEngineRules::ActionSlot::OverlayBorderWidth))) {
                 if (const QJsonValue v = action->params.value(PhosphorEngineRules::ActionParam::Value); v.isDouble()) {
                     overlay.borderWidth = std::clamp(qRound(v.toDouble()), 0, ZoneDefaults::BorderWidthMax);

@@ -239,7 +239,7 @@ bool ShortcutManager::drainPendingAdhocOps()
     // backend round-trip at the end. The registration flag is already
     // cleared, so nothing re-queues.
     for (auto& op : ops) {
-        // Defence in depth: the queue is fed only by the public methods,
+        // Defense in depth: the queue is fed only by the public methods,
         // which already reject colliding ids before queuing, so this guard
         // should never fire. It stays because this direct arm bypasses those
         // methods, and an Unregister for a colliding id slipping through

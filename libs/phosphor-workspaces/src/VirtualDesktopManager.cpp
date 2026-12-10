@@ -22,9 +22,9 @@ namespace {
 /// sanctioned translation entry point for C++ — lives in the application tree,
 /// which is GPL-3.0. This library is LGPL-2.1 precisely so
 /// third-party tools can link it without inheriting GPL, so reaching into that
-/// header would defeat the licence split the project maintains on purpose.
+/// header would defeat the license split the project maintains on purpose.
 /// The shell tier that renders these labels has no translation wiring either,
-/// so the string localises when that story lands, together with the rest of
+/// so the string localizes when that story lands, together with the rest of
 /// the shell's text. Same reasoning as the bar's widget display names.
 QString fallbackDesktopName(int oneBasedPosition)
 {

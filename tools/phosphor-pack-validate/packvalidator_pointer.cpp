@@ -811,7 +811,7 @@ int validatePointerPack(const QString& packDir, QTextStream& out)
                 lints << QStringLiteral("texture missing: %1 (sampler reads transparent at load)").arg(texPath);
             }
         }
-        // Raw wrap: fromJson clears an unrecognised token to the runtime
+        // Raw wrap: fromJson clears an unrecognized token to the runtime
         // default, so only the raw value can surface the typo.
         const QString wrap = v.toObject().value(QLatin1String("wrap")).toString();
         if (!wrap.isEmpty() && !PointerShaderContract::isValidWrapToken(wrap)) {

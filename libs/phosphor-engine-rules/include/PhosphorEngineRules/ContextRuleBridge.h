@@ -261,7 +261,7 @@ inline MatchExpression makeContextMatch(const QString& screenId, int virtualDesk
  * at consumers via `PhosphorZones::modeFromWireString`, NOT at load time.
  * Settings routes `PhosphorZones::Mode → QString` via `modeToWireString`
  * (the authoritative mapping), so a production caller never produces an
- * unrecognised token. An empty token writes a malformed rule that load
+ * unrecognized token. An empty token writes a malformed rule that load
  * does reject (the validator's non-empty check fires there). An unknown
  * token like `"bogus"` survives load and is silently inert at consumption:
  * the assignment-side consumer `PhosphorZones::RuleHelpers::
@@ -344,7 +344,7 @@ inline Rule makeAssignmentRule(const QString& name, const QString& screenId, int
  *
  * Validation: this helper trusts the caller to pass a token recognized by the
  * `DisableEngine` descriptor's validator. The Settings layer routes Mode →
- * token through `PhosphorZones::modeToWireString`, so an unrecognised token
+ * token through `PhosphorZones::modeToWireString`, so an unrecognized token
  * here is a programmer error and the resulting rule would be rejected at
  * load by `RuleAction::fromJson`. Passing an empty token writes a malformed
  * rule with action params `{mode: ""}` — also caught at load.
@@ -680,7 +680,7 @@ inline bool matchIsExactContext(const MatchExpression& match, const QString& scr
  * the closed `engineModeOptions()` set (see ruleaction_builtins_p.h), so a rule
  * that survived load has a vocabulary-valid token. The bridge keeps the
  * verbatim contract so an in-memory caller building a rule programmatically
- * — or a test pinning the bridge's unrecognised-token behavior — can
+ * — or a test pinning the bridge's unrecognized-token behavior — can
  * carry any non-empty token without coupling PhosphorRules to
  * PhosphorZones, and so a future mode addition round-trips through the
  * bridge without a coordinated edit.

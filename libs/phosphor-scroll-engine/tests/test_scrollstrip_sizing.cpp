@@ -716,7 +716,7 @@ void TestScrollStripSizing::heightGrowLeavesTheColumnTilingItsBudget()
 // D-Bus caller and that state, since both verbs are reachable from the wire.
 //
 // Zero is the boundary this slot cares about most (it is what an
-// uninitialised or mis-parsed delta looks like) and is one of the three
+// uninitialized or mis-parsed delta looks like) and is one of the three
 // boundary values no fixture in this file previously carried.
 void TestScrollStripSizing::bothPresetCyclesRefuseADeltaThatIsNotOneStep()
 {
@@ -1025,7 +1025,7 @@ void TestScrollStripSizing::centeringMeasuresFromTheWorkAreasCrossOriginNotTheSc
 void TestScrollStripSizing::centeringMovesOnlyTheShortColumnAndNotItsFullHeightNeighbour()
 {
     // The offset is per COLUMN, measured from that column's own resolved
-    // stack. Every other centring slot has a single column on the strip, so
+    // stack. Every other centering slot has a single column on the strip, so
     // hoisting the computation out of the per-column loop would satisfy them.
     ScrollLayoutParams params = defaultParams();
     params.centerShortColumns = true;

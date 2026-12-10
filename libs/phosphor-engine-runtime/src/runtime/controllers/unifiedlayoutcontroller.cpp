@@ -454,7 +454,7 @@ bool UnifiedLayoutController::applyEntry(const PhosphorLayout::LayoutPreview& pr
     // The daemon's layoutAssigned handler calls updateEngineScreens() which
     // derives per-screen autotile state from assignments automatically.
     if (preview.isAutotile()) {
-        // Defence in depth: every list a Templates screen sees drops the
+        // Defense in depth: every list a Templates screen sees drops the
         // autotile cards upstream (the include resolver and the mode-derived
         // filters), but this branch would flip the screen off its engine via
         // assignLayoutById("autotile:…") if one ever slipped through, so

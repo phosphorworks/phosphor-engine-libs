@@ -60,7 +60,7 @@
  * a known-field whitelist plus a string cap over that raw map, with no registry
  * involved.
  *
- * What it buys is that the motion setter is ALSO the canonicaliser: it drops an
+ * What it buys is that the motion setter is ALSO the canonicalizer: it drops an
  * empty `overrides` list so the key stays equal to its default, and that
  * normalization has to happen on the same pass as the bound or the stored value
  * and the compared value are different shapes. Splitting the two across a
@@ -198,7 +198,7 @@ PSS::DecorationProfile boundedDecorationProfile(const PSS::DecorationProfile& pr
 QVariant sanitizeMotionProfileTree(const QVariant& v)
 {
     // One line, deliberately: the rules live in `canonicalMotionProfileTree` beside the
-    // setter that also calls it, because the canonicalisation and the bound have to run on
+    // setter that also calls it, because the canonicalization and the bound have to run on
     // the same pass. See settingsschema.h for why the setter alone was not enough.
     return QVariant(canonicalMotionProfileTree(v.toMap()));
 }

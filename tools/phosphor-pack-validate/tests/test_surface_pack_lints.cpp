@@ -198,7 +198,7 @@ private Q_SLOTS:
         }
     }
 
-    /// An unrecognised wrap or filter token is cleared to empty at load with only
+    /// An unrecognized wrap or filter token is cleared to empty at load with only
     /// a journal warning, so the pack renders at the default and the author's
     /// typo is invisible. Distinct from the daemon-only-token lint the sibling
     /// file covers, which is about a token that IS recognized.

@@ -155,13 +155,13 @@ PHOSPHORENGINERUNTIME_EXPORT QVariant sanitizeShaderProfileTree(const QVariant& 
 /// bounded scalar-only.
 PHOSPHORENGINERUNTIME_EXPORT QVariant sanitizeDecorationProfileTree(const QVariant& v);
 
-/// The MOTION tree's read-side bound, which simply runs the same canonicaliser its
+/// The MOTION tree's read-side bound, which simply runs the same canonicalizer its
 /// setter does (`canonicalMotionProfileTree`, settings/profiletrees.cpp).
 ///
 /// Registered because the setter cannot be the only boundary: a host's config migration can
 /// write this key directly into the JSON document, outside the store, and config.json is
 /// hand-editable, so neither path ever passed through a setter. Sharing one function is
-/// what keeps the "canonicalise and bound on one pass" property the setter relies on.
+/// what keeps the "canonicalize and bound on one pass" property the setter relies on.
 PHOSPHORENGINERUNTIME_EXPORT QVariant sanitizeMotionProfileTree(const QVariant& v);
 
 /// The motion tree's persistence form, shared by the setter and the sanitizer above.

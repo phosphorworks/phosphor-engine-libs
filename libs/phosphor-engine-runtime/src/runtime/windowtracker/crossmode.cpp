@@ -826,7 +826,7 @@ void WindowTracker::handleCrossModeSwap(const QString& windowId, const QString& 
     const bool focusedStillOnTarget = targetEngine->isWindowTracked(windowId);
     // Adopted, then EVICTED by the partner's re-home landing in the same slot
     // (unreachable with today's non-evicting receivers — see the re-check
-    // note above — kept as the recovery half of the same defence).
+    // note above — kept as the recovery half of the same defense).
     // receiveVerified already returned true for F, so its own refusal path
     // never ran and nothing has re-homed it — F is tracked by no engine at
     // all, silently. Recover it the way receiveVerified would have: back into

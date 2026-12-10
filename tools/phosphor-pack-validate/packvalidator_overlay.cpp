@@ -293,7 +293,7 @@ int validatePack(const QString& packDir, QTextStream& out)
 
         // Wrap/filter vocabulary and alignment, the lints the animation and
         // surface arms already carry. This arm needs them MOST: normalizeWrapMode
-        // and normalizeFilterMode map an unrecognised token to clamp/linear with
+        // and normalizeFilterMode map an unrecognized token to clamp/linear with
         // no warning at any layer, and parseShaderMetadata pads a short array
         // with the single-value default and trims a long one, also silently. The
         // sibling runtimes at least log.

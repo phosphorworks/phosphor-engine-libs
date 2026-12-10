@@ -105,7 +105,7 @@ void Settings::setAnimationProfile(const PhosphorAnimation::Profile& profile)
     // new Profiles because each `xxxChanged` signal describes an
     // observable semantic field, not a blob identity. A blob-identity
     // change with identical effective fields (e.g. curve precision
-    // canonicalisation) correctly fires `animationProfileChanged`
+    // canonicalization) correctly fires `animationProfileChanged`
     // without fanning out to the per-field signals.
 
     // Merge: start from the stored blob and overlay every field the
@@ -381,10 +381,10 @@ void Settings::setAnimationEasingCurve(const QString& curve)
     // CALLER string against the current stored string before resolution,
     // so two consecutive `setAnimationEasingCurve("alias")` calls with
     // the same alias short-circuit the second call regardless of
-    // canonicalisation. Routing through the helper would compare the
+    // canonicalization. Routing through the helper would compare the
     // post-resolution `toStore` against the current stored string — a
     // strictly different no-op gate that would, in the alias-with-already-
-    // canonicalised-disk case, suppress signals the original would have
+    // canonicalized-disk case, suppress signals the original would have
     // fired. Preserving observable behavior > sharing the merge code.
     //
     // The merge sequence (read → insert → write → emit-trio) IS

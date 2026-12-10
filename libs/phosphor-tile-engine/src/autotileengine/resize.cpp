@@ -328,7 +328,7 @@ void AutotileEngine::onScreenGeometryChanged(const QString& screenId)
     // windows can't fill — the centering code then pushes them off-screen.
     // The old feedback loop (zone width → stored min → expanded zone) was
     // eliminated by removing the targetZone.width() fallback from the
-    // centring pass's report (commit c1d0ea16). Without that feedback loop,
+    // centering pass's report (commit c1d0ea16). Without that feedback loop,
     // indiscriminate clearing does more harm than good.
 
     retileAfterOperation(screenId, true);

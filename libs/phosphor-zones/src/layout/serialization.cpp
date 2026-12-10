@@ -165,7 +165,7 @@ void Layout::initFromJson(const QJsonObject& json)
         ? json[::PhosphorZones::ZoneJsonKeys::OuterGap].toInt(-1)
         : -1;
     // Per-side outer gap overrides. The `contains()` check mirrors the
-    // adjacent gap-override deserialisation pattern — absent key means
+    // adjacent gap-override deserialization pattern — absent key means
     // "no override", not "explicit false" — so the read shape stays
     // uniform across every gap-related field.
     m_usePerSideOuterGap = json.contains(::PhosphorZones::ZoneJsonKeys::UsePerSideOuterGap)
@@ -225,7 +225,7 @@ void Layout::initFromJson(const QJsonObject& json)
         const QString canonicalSource =
             sourceInfo.exists() ? sourceInfo.canonicalFilePath() : QDir::cleanPath(sourceInfo.absoluteFilePath());
         const QStringList systemPrefixes = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
-        // Canonicalised so the user-dir compare below is resolved-vs-resolved
+        // Canonicalized so the user-dir compare below is resolved-vs-resolved
         // like every other compare in this block. writableLocation() and the
         // matching standardLocations() entry can differ textually (a trailing
         // separator, a symlinked $HOME) while naming one directory, and a raw

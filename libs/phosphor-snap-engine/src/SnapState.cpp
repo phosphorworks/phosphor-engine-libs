@@ -604,7 +604,7 @@ bool SnapState::isEmpty() const
         && m_preFloatScreenAssignments.isEmpty() && m_lastUsedZoneId.isEmpty() && m_lastUsedScreenId.isEmpty()
         && m_lastUsedZoneClass.isEmpty() && m_lastUsedDesktop == 0
         && m_userSnappedClasses.isEmpty()
-        // The two focus-memory terms are defence in depth: every public
+        // The two focus-memory terms are defense in depth: every public
         // path that empties the layer sets also clears the matching
         // memory, so a memories-only store is unreachable today — but
         // clear()'s early return keys off this predicate, and a future

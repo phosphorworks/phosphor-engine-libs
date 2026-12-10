@@ -822,7 +822,7 @@ public:
     /// short-circuiting. Read it as the sentinel it is rather than as a
     /// geometric claim: under CenterFocusedColumn::Always a step from a
     /// viewport-wide column to a narrow one costs more than one viewport
-    /// (the recentring pays half of each column plus the gap), so a cap of
+    /// (the recentering pays half of each column plus the gap), so a cap of
     /// exactly 100 is NOT equivalent to measuring against the viewport.
     /// Nothing depends on the two agreeing, but a future reader should not
     /// infer that they do.
@@ -2194,7 +2194,7 @@ private:
     /// IScrollSettings::scrollingGroupSameAppAsTabs is on, @p appId is stable
     /// and the window's own rules did not opt it out with openTabbed=false.
     /// Sibling tiles are resolved through the open-params resolver at most
-    /// ONCE per call (memoised), so a strip of N tiles costs at most N rule
+    /// ONCE per call (memoized), so a strip of N tiles costs at most N rule
     /// walks per open rather than one per probe. columnIdx is -1 when nothing
     /// applies; named says which key matched (the diagnostics label reads it).
     struct GroupedOpenHost
@@ -2240,7 +2240,7 @@ private:
     static std::optional<qreal> ruleColumnWidthFraction(const QVariantMap& overrides);
     /// Whether "the client decides" is the EFFECTIVE default-width verdict
     /// for @p screenId: a per-screen kind override answers for itself (true
-    /// only when it IS ClientDecides), and an absent — or unrecognised —
+    /// only when it IS ClientDecides), and an absent — or unrecognized —
     /// override defers to the cached global flag, on the same terms
     /// effectiveDefaultColumnWidth falls through. The open path must use this
     /// rather than the raw global, or a monitor scoped TO ClientDecides reads
@@ -2280,7 +2280,7 @@ private:
     static std::optional<qreal> ruleWindowHeightFraction(const QVariantMap& overrides);
     /// Whether "the client decides" is the EFFECTIVE default-height verdict
     /// for the screen these @p overrides resolve: a per-screen kind override
-    /// answers for itself, an absent or unrecognised one defers to the cached
+    /// answers for itself, an absent or unrecognized one defers to the cached
     /// global flag. The width twin's doc carries the full rationale.
     bool effectiveHeightClientDecides(const QVariantMap& overrides) const;
     /// Commit @p windowId's own cross extent as its tile height intent, when

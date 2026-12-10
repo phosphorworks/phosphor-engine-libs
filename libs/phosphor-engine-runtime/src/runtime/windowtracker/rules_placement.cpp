@@ -102,7 +102,7 @@ PlacementTargets placementTargetsOf(const PhosphorRules::RuleAction& action)
 /// placementTargetsOf drops out-of-range ordinals and blank names, and an
 /// all-rejected SnapToZone payload owns nothing.
 ///
-/// Validity is a PAYLOAD-SHAPE judgement, deliberately not a "resolves in the
+/// Validity is a PAYLOAD-SHAPE judgment, deliberately not a "resolves in the
 /// active layout" one: a rule whose ordinals or names name no zone in the
 /// layout the window lands on still OWNS the window's target (the engine
 /// declines the snap and the remembered-placement fallback stays suppressed),

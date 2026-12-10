@@ -15,7 +15,7 @@ class IZoneLayoutRegistry;
 /// @c LayoutSourceProviderRegistrar for this provider to be linked in.
 ///
 /// Under @c SHARED builds (today's default) every TU of the loaded
-/// library has its static initialisers run, so this anchor is a no-op.
+/// library has its static initializers run, so this anchor is a no-op.
 /// The function exists so that @c STATIC builds + linker GC
 /// (@c --gc-sections, @c --as-needed) can't drop
 /// @c zoneslayoutsourcefactory.cpp silently — at which point the

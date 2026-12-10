@@ -192,7 +192,7 @@ private Q_SLOTS:
     }
 
     /// Every tab-indicator action pinned to its OWN slot, plus the bounds and
-    /// vocabularies that are the only load-time defence for a hand-edited
+    /// vocabularies that are the only load-time defense for a hand-edited
     /// rules.json.
     ///
     /// The slot pins are the point. Twenty-one near-identical registrations
@@ -375,7 +375,7 @@ private Q_SLOTS:
     void testDropIndicatorActions_range()
     {
         // The eight drop-indicator actions are, like every other rule family,
-        // the only load-time defence for a hand-edited rules.json. Bounds and
+        // the only load-time defense for a hand-edited rules.json. Bounds and
         // the hex-only color contract are pinned exactly as the tab family's
         // are above.
         //
@@ -566,7 +566,7 @@ private Q_SLOTS:
 
     void testScrollingParamActions_range()
     {
-        // The scrolling sizing and open actions are the only load-time defence
+        // The scrolling sizing and open actions are the only load-time defense
         // for a hand-edited rules.json — pin bounds and the closed token
         // vocabularies exactly like the tiling family above. Every accepted
         // payload also round-trips through toJson→fromJson, so a descriptor
