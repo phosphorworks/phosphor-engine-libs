@@ -726,6 +726,11 @@ void EngineRuntime::initializeWorkspaces()
                 engine->dropOwnWorkspaceHold(instanceId);
             }
         }
+        if (m_windowTracker) {
+            // The window's full id, as the move that follows names it: the
+            // controller keys its own workspaces on the bare instance id.
+            Q_EMIT m_windowTracker->ownWorkspaceHoldChanged(m_windowTracker->shadowWindowId(instanceId), hold);
+        }
     });
     controller->setOwnWorkspaceHoldCodec(
         [this](const QString& instanceId) {

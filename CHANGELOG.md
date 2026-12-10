@@ -18,6 +18,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   words, and British spelling (such as "colour", "grey", "centre" or "randomise") in the pack name and description and
   in each parameter name, group and description. It checks the packs of every family, the overlay packs too. The
   report prints these lints and the parameter description lints under one `text` header.
+- phosphor-engine-runtime: `WindowTracker::ownWorkspaceHoldChanged(windowId, held)` says when the placement engines
+  start or stop holding a window for its own workspace. A hold starts just before the move there, so a compositor
+  can let the window keep its maximize through the move instead of un-maximizing it while it moves.
 
 ### Changed
 
