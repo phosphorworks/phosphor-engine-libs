@@ -145,6 +145,12 @@ int ScrollStrip::windowColumnMainExtentPx(const QString& windowId, const ScrollL
     return colIdx < 0 ? -1 : columnExtentPx(m_columns.at(colIdx), params);
 }
 
+int ScrollStrip::windowColumnMinExtentPx(const QString& windowId, const ScrollLayoutParams& params) const
+{
+    const int colIdx = columnOfWindow(windowId);
+    return colIdx < 0 ? -1 : columnMinExtentPx(m_columns.at(colIdx), params);
+}
+
 int ScrollStrip::windowTileCrossExtentPx(const QString& windowId, const ScrollLayoutParams& params) const
 {
     const int colIdx = columnOfWindow(windowId);
