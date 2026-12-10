@@ -1011,6 +1011,8 @@ int validatePointerPack(const QString& packDir, QTextStream& out)
     const QStringList includePaths = QStringList(packSharedRoots(packDir)) << QFileInfo(packDir).absolutePath();
     const QStringList paramNames = declaredParamNames(eff.parameters);
     errors += reportPresetLints(out, rawPresetLints(root) + presetLints(packDir, eff.presets, eff.parameters));
+    // The settings app shows each parameter description under its name.
+    errors += reportParamDescriptionLints(out, paramDescriptionLints(root));
     // A stage with no p_<id> preamble cannot use any, so no did-you-mean hint.
     const QStringList noParams;
 

@@ -936,6 +936,26 @@ private Q_SLOTS:
         QVERIFY2(!r.report.contains(QStringLiteral("preset 'Tidy'")), qPrintable(r.report));
         QVERIFY(r.errors >= 2);
     }
+    /// The parameter description lint runs on this arm too.
+    void thePointerArmLintsParameterDescriptions()
+    {
+        QTemporaryDir tmp;
+        REQUIRE_POINTER_FIXTURE(tmp);
+
+        QJsonObject param = pointerParam(QStringLiteral("speed"), QStringLiteral("float"), 1.0, 0.0, 2.0);
+        QStringList words;
+        for (int i = 0; i <= PhosphorPackValidate::kMaxParamDescriptionWords; ++i) {
+            words << QStringLiteral("word");
+        }
+        param.insert(QStringLiteral("description"), words.join(QLatin1Char(' ')));
+        const PackResult r = validatePointer(tmp, QStringLiteral("pt-description"),
+                                             pointerPack(QStringLiteral("pt-description"), QJsonArray{param}),
+                                             pointerBodyReadingScalars({QStringLiteral("speed")}));
+        QVERIFY2(r.report.contains(QStringLiteral("descriptions   ERROR")), qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("parameter 'speed': the description has 21 words")),
+                 qPrintable(r.report));
+        QVERIFY(r.errors > 0);
+    }
 };
 
 QTEST_MAIN(TestPointerPackValidator)
