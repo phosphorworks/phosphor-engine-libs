@@ -19,10 +19,10 @@ namespace PhosphorScrollEngine {
 
 bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowId, const QString& screenId,
                                       int minWidthIn, int minHeightIn, ScrollOpenParams* outOpenParams, bool migration,
-                                      QString* outDisplacedTab, bool adoption, bool* outStashFocused)
+                                      QString* outDisplacedTab, bool adoption, bool* outRestoreFocused)
 {
-    if (outStashFocused) {
-        *outStashFocused = false;
+    if (outRestoreFocused) {
+        *outRestoreFocused = false;
     }
     // Public-API belt at the one boundary the update path already guards:
     // windowMinSizeUpdated clamps because "a negative floor flows into
@@ -295,7 +295,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
         }
     }
     if (restoreFromStripStash(state, currentKeyForScreen(screenId), windowId, params, minWidth, minHeight,
-                              outStashFocused)) {
+                              outRestoreFocused)) {
         inserted = true;
         restoredFromStash = true;
         insertArm = "stash";
@@ -321,6 +321,21 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
                     const int at = hold->leftAnchor.isEmpty() ? 0 : leftColumn + 1;
                     if (hold->leftAnchor.isEmpty() || leftColumn >= 0) {
                         inserted = strip.insertWindowAt(at, windowId, hold->width, hold->display, params);
+                    }
+                }
+                // The return is the window's way back from its fullscreen or
+                // maximize, and the workspace controller activates it with the
+                // move. The compositor reports that focus before the window is
+                // back in this strip, so windowFocused finds no strip to move
+                // and drops the report, and the compositor does not report it
+                // again. The strip takes the focus here instead. Without this
+                // the active column stayed on the neighbour that took it when
+                // the window left, and the view scrolled to that neighbour
+                // while the window kept the compositor's focus.
+                if (inserted) {
+                    strip.focusWindow(windowId, params);
+                    if (outRestoreFocused) {
+                        *outRestoreFocused = true;
                     }
                 }
                 m_ownWorkspaceHolds.remove(windowId);
@@ -814,9 +829,9 @@ void ScrollEngine::windowOpened(const QString& rawWindowId, const QString& scree
     const QString priorParkedEdge = m_parkedScrollEdge.take(windowId);
     ScrollOpenParams openParams;
     QString displacedTab;
-    bool stashFocused = false;
+    bool restoreFocused = false;
     if (!insertOpenedWindow(state, windowId, screenId, minWidth, minHeight, &openParams, oldState != nullptr,
-                            &displacedTab, /*adoption=*/false, &stashFocused)) {
+                            &displacedTab, /*adoption=*/false, &restoreFocused)) {
         // Every insert refused (the strip already holds the window). On a
         // fresh open nothing moved; on the MIGRATION path above the old
         // context already released the window and announced its own retile,
@@ -899,10 +914,11 @@ void ScrollEngine::windowOpened(const QString& rawWindowId, const QString& scree
     // insert arm silently declined focus.
     qCDebug(lcScrollEngine) << "windowOpened focus:" << windowId << "focusNew=" << focusNew
                             << "arrivalTookFocus=" << arrivalTookFocus << "burstDepth=" << m_arrivalBurstDepth;
-    // Not when the stash restore focused the arrival as the strip's stashed
-    // focus: that is the focus the strip had, not one the arrival took, and
-    // the restore already put the stashed view around it.
-    if (!focusNew && !stashFocused && !priorActive.isEmpty() && state->strip().activeWindowId() == windowId
+    // Not when the insert focused the arrival as the strip's own focus: the
+    // stash restore gives it the focus the strip had, and a return from its
+    // own workspace gives it the focus the compositor gave it. Neither is a
+    // focus the arrival took, and the insert already put the view around it.
+    if (!focusNew && !restoreFocused && !priorActive.isEmpty() && state->strip().activeWindowId() == windowId
         && state->strip().containsWindow(priorActive)) {
         const ScrollLayoutParams params = layoutParamsForScreen(screenId);
         // A grouped join made the arrival its host column's shown tab. When
