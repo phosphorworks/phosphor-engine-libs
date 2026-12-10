@@ -30,6 +30,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   use American spelling, for example "Color of the zone under the cursor". The setting keys do not change.
 - `phosphor-pack-validate` reads its list of British spellings from `tools/british-spelling.txt`.
   `workspace/tools/sync` writes that file from the one list of the suite, which the prose check of an app reads too.
+- `phosphor-pack-validate` reports more British spellings, from the extended list of the suite: the -ise verbs
+  with a prefix or with an -able or -er ending, more -ise stems, and words such as "centring" and "licence".
 
 ### Fixed
 
