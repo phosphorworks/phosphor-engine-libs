@@ -67,9 +67,28 @@ PhosphorEngine::CenteredResize::Span ScrollEngine::centeredResizeSpan(const QStr
     }
     // The gapped work area, which the relayout centers the focused column in
     // (centeredAnchorFor) and bounds the extent that the release keeps to.
+    // The span is in WINDOW space: a tabbed column whose indicator takes
+    // space along the strip gives its tiles the column less that reservation
+    // (contentRectFor), on the low side for a Left or Top indicator. The
+    // column is centered at low + (extent - (window + reservation)) / 2, so
+    // the window is centered in the work area less the reservation, at the
+    // same integer result.
+    const Column& column = strip.columns().at(colIdx);
+    const int reservation = ScrollStrip::tabbedMainReservationPx(column, params);
+    const TabIndicatorPosition indicator = params.tabIndicator.position;
+    const bool reservedOnLowSide = indicator == TabIndicatorPosition::Left || indicator == TabIndicatorPosition::Top;
     PhosphorEngine::CenteredResize::Span span;
-    span.low = params.axis.mainLow(params.workArea);
-    span.extent = params.axis.mainSize(params.workArea);
+    span.low = params.axis.mainLow(params.workArea) + (reservedOnLowSide ? reservation : 0);
+    span.extent = params.axis.mainSize(params.workArea) - reservation;
+    // The column's floor holds every tile of it, so a stacked sibling with a
+    // larger minimum stops the drag where the release would stop it. Only the
+    // declared minimums count: the release drops the committed floors of the
+    // column (onWindowResized, dropCommittedForUserResize), so the drag must
+    // not stop at one. The relayout caps the column at the work area, so the
+    // floor is capped at the extent too.
+    ScrollLayoutParams declaredOnly = params;
+    declaredOnly.committedFloor = {};
+    span.minSize = qBound(0, strip.windowColumnMinExtentPx(windowId, declaredOnly) - reservation, qMax(0, span.extent));
     span.vertical = params.axis.isVertical();
     return span;
 }

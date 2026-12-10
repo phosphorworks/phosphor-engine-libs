@@ -187,11 +187,18 @@ public:
     /// moves at the release.
     ///
     /// The span is the gapped work area along the strip, in the axis of the
-    /// strip. It is invalid for every other window: one that the strip does not
-    /// hold or holds floating, an unfocused column, a column maximized to the
-    /// edges, a strip in a context that the screen does not show, and a view
-    /// that centers nothing, where a resize keeps the edge that the user did
-    /// not drag. onWindowResized applies the same condition after the release.
+    /// strip, less the space that a tab indicator takes along the strip in a
+    /// tabbed column. Its minSize is the largest declared minimum of the visible tiles in the
+    /// column less that space, at most the extent, so a stacked window with a
+    /// larger minimum stops the drag. Committed floors do not count, as the
+    /// release drops them.
+    ///
+    /// The span is invalid for every other window: one that the strip does
+    /// not hold or holds floating, an unfocused column, a column maximized to
+    /// the edges, a strip in a context that the screen does not show, and a
+    /// view that centers nothing, where a resize keeps the edge that the user
+    /// did not drag. onWindowResized applies the same condition after the
+    /// release.
     PhosphorEngine::CenteredResize::Span centeredResizeSpan(const QString& rawWindowId) const;
     void onWindowResized(const QString& rawWindowId, const QRect& oldFrame, const QRect& newFrame,
                          const QString& screenId) override;
