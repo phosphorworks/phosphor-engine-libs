@@ -385,7 +385,7 @@ QStringList ScriptedAlgorithmLoader::performScan(const QStringList& directoriesI
     // That is acceptable here only because the cap is a pure DoS backstop
     // (MaxWatchedFilesPerDir is 100, so tripping MaxScripts=10000 needs ~100
     // registered directories, far past any real configuration); a normal
-    // corpus never trips it, so the "purge past the cap" behaviour is
+    // corpus never trips it, so the "purge past the cap" behavior is
     // unreachable in practice rather than a routine data-loss path.
     // AlgorithmRegistry::unregisterAlgorithm() uses deleteLater(), so the
     // algorithm object lives until the event loop drains the deferred-delete

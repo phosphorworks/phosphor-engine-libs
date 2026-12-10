@@ -140,7 +140,7 @@ Item {
                 // Width sized to exactly one row's worth of content so
                 // Flow wraps at the right item count. Paired with the
                 // explicit `x` / `y` centring math below, this gives
-                // the cards a stable width to centre against without
+                // the cards a stable width to center against without
                 // depending on Flow's `implicitWidth` (which fluctuates
                 // with child layout passes).
                 readonly property real contentWidth: {
@@ -161,7 +161,7 @@ Item {
                 // directly from `contentWidth` / `implicitHeight`
                 // re-evaluates whenever the implicit dimensions
                 // settle, so the cards always land at the zone's
-                // visual centre. Same approach the rest of the
+                // visual center. Same approach the rest of the
                 // overlay code uses for size-binding-driven
                 // centring (see ZoneOverlayContent's preview cards).
                 x: (zoneContainer.width - width) / 2

@@ -119,7 +119,7 @@ void appendEngineDescriptors(QList<ActionDescriptor>& out)
     });
 
     // ── engine-enable slot ──
-    // `mode` records which engine the rule disables. The recognised tokens
+    // `mode` records which engine the rule disables. The recognized tokens
     // are the wire vocabulary `PhosphorZones::modeFromWireString` accepts —
     // listed verbatim here because the LGPL PhosphorRules lib does not
     // depend on PhosphorZones, and depending on it just for the string
@@ -336,7 +336,7 @@ void appendEngineDescriptors(QList<ActionDescriptor>& out)
                         }
                         const double d = e.toDouble();
                         // Bound on the DOUBLE before narrowing — a float-to-int
-                        // cast out of int's range is undefined behaviour. Reject
+                        // cast out of int's range is undefined behavior. Reject
                         // < 1 (ordinals are 1-based) and an absurd upper value
                         // first; only then is the cast for the integrality check
                         // well-defined.
@@ -581,7 +581,7 @@ void appendEngineDescriptors(QList<ActionDescriptor>& out)
                    // seeds and the consumer reads as "no duration override";
                    // raising it would turn every freshly added action into a
                    // real 50ms override. The CEILING is the one the effect
-                   // honours, so the editor stops offering durations it would
+                   // honors, so the editor stops offering durations it would
                    // silently cut. It can still author 1 to 49, which the
                    // consumer rounds up to the 50ms floor.
                    P{.key = QString(ActionParam::DurationMs),
@@ -749,15 +749,15 @@ void appendEngineDescriptors(QList<ActionDescriptor>& out)
     });
 
     // ── per-context overlay-APPEARANCE slots (domain Context) ──
-    // Colours / opacities / border dimensions / zone-number visibility that
+    // Colors / opacities / border dimensions / zone-number visibility that
     // override the global Snapping.Zones.* config for a matched context. One
     // slot per property so independent rules cascade. Resolved daemon-side by
     // LayoutRegistry::resolveContextOverlay; an unset property falls through to
     // the global config value (config stays authoritative). No Tag::Effect —
     // these are overlay-service reads, not KWin-effect window appearance.
     //
-    // The three colour actions share a shape, so a small table keeps type and
-    // slot in lockstep per row (mirroring the per-side gap loop). Colours use
+    // The three color actions share a shape, so a small table keeps type and
+    // slot in lockstep per row (mirroring the per-side gap loop). Colors use
     // the plain hex validator — NO accent sentinel, since the overlay consumer
     // resolves no token.
     struct OverlayColor

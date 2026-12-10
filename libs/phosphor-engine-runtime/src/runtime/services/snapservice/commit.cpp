@@ -307,7 +307,7 @@ PhosphorProtocol::UnfloatRestoreResult SnapService::calculateUnfloatRestore(cons
     UnfloatResult unfloat = m_engine->resolveUnfloatGeometry(windowId, screenId);
     if (!unfloat.found) {
         // The unfloatFallbackToZone setting, as SnapEngine::unfloatToZone
-        // honours it. Unlike the live toggle this skips the SnapToZone rule
+        // honors it. Unlike the live toggle this skips the SnapToZone rule
         // tier, which that path consults first.
         unfloat = m_engine->resolveFallbackUnfloatGeometry(windowId, screenId);
     }

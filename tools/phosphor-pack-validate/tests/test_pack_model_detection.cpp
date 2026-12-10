@@ -181,7 +181,7 @@ private Q_SLOTS:
         QCOMPARE(roots, QStringList{QDir::cleanPath(siblingShared)});
 
         // The same pack given with a trailing slash derives the same sibling:
-        // the CLI normalises its arguments, but the exported function is what
+        // the CLI normalizes its arguments, but the exported function is what
         // the tests and any library caller reach, and QFileInfo would
         // otherwise read `<pack>/` as its own parent.
         QCOMPARE(packSharedRoots(pack + QLatin1Char('/')), roots);
@@ -242,7 +242,7 @@ private Q_SLOTS:
 
         // A pack outside the canonical layout gets the sibling root and nothing
         // else: there is no family name to resolve against, so no XDG lookup
-        // happens and the behaviour is exactly what it was before.
+        // happens and the behavior is exactly what it was before.
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());
         const QString orphan = tmp.filePath(QStringLiteral("orphan-pack"));

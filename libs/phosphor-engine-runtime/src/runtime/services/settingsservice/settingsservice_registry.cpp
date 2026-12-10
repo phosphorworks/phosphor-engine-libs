@@ -104,7 +104,7 @@ void SettingsService::initializeRegistry()
 // For token-enum string keys whose store validator COERCES an unrecognized
 // token to the default: the plain string form would report success while the
 // store silently substituted, which is the accept-then-discard failure the
-// colour setter's comment names. Validate BEFORE writing — a
+// color setter's comment names. Validate BEFORE writing — a
 // write-then-revert would emit the key's NOTIFY twice (once with the
 // coerced wrong value) and run its consumers on both, and would refuse
 // legal non-canonical spellings the store itself normalizes. @p acceptExpr
@@ -186,13 +186,13 @@ void SettingsService::initializeRegistry()
 #define REGISTER_DOUBLE_SETTING(name, getter, setter)                                                                  \
     REGISTER_DOUBLE_SETTING_KEYED(QStringLiteral(name), getter, setter)
 
-// Unlike the numeric macros, the colour setter can be handed a string that
-// names no colour at all. Parsing it and storing the resulting invalid QColor
+// Unlike the numeric macros, the color setter can be handed a string that
+// names no color at all. Parsing it and storing the resulting invalid QColor
 // would leave the old value in place while setSetting reported success, which
 // is the one thing its documented post-condition must not do. Reject instead:
 // a malformed hex returns false and the caller sees the write fail. The
 // empty string (the stored theme-fallback sentinel) puts the key back on the
-// theme, through the QColor setter's invalid-colour branch. The getter marshals the RESOLVED colour;
+// theme, through the QColor setter's invalid-color branch. The getter marshals the RESOLVED color;
 // the resolution chain (resolvedSystemColor / the stored #AARRGGBB) cannot
 // produce an invalid QColor, so no isValid() guard is needed before name().
 // The stored sentinel itself is visible through the *Raw companion keys.
@@ -247,8 +247,8 @@ void SettingsService::initializeRegistry()
 // 'concrete'). Only the string form is left here: the bool / int / double
 // forms went with the keys that used them when the registry split into
 // per-mode TUs, and each mode TU carries its own copy of whichever forms it
-// needs (the scrolling TU also carries the ISettings-flavoured
-// REGISTER_THEME_FALLBACK_COLOR_SETTING; no concrete colour form exists).
+// needs (the scrolling TU also carries the ISettings-flavored
+// REGISTER_THEME_FALLBACK_COLOR_SETTING; no concrete color form exists).
 #define REGISTER_CONCRETE_STRING(name, getter, setter)                                                                 \
     m_getters[QStringLiteral(name)] = [concrete]() {                                                                   \
         return concrete->getter();                                                                                     \
@@ -354,10 +354,10 @@ void SettingsService::initializeRegistry()
                               disabledActivities, setDisabledActivities)
 #undef REGISTER_PER_MODE_DISABLE
 
-    // Appearance settings. The zone colours marshal RESOLVED (the getter
-    // serves a concrete palette-derived colour while the stored value is the
-    // empty theme-fallback sentinel), so the wire keeps its concrete-colour
-    // contract; setting one over D-Bus pins a concrete colour, and writing
+    // Appearance settings. The zone colors marshal RESOLVED (the getter
+    // serves a concrete palette-derived color while the stored value is the
+    // empty theme-fallback sentinel), so the wire keeps its concrete-color
+    // contract; setting one over D-Bus pins a concrete color, and writing
     // the empty sentinel puts it back on the theme. The stored follow/pin state itself is readable and writable
     // through the *Raw companion keys registered further down.
     REGISTER_COLOR_SETTING("highlightColor", highlightColor, setHighlightColor)
@@ -372,18 +372,18 @@ void SettingsService::initializeRegistry()
     // Window decoration appearance (config-backed default the KWin effect resolves
     // against, with user rules overriding per slot).
     //
-    // The three colour keys are theme-fallback strings whose EMPTY sentinel
-    // means "follow the zone highlight / inactive colour" — which itself
+    // The three color keys are theme-fallback strings whose EMPTY sentinel
+    // means "follow the zone highlight / inactive color" — which itself
     // follows the system palette only while unpinned, so a pinned zone
-    // colour flows through to an unpinned window colour by design. The
+    // color flows through to an unpinned window color by design. The
     // sentinel is RESOLVED here, before the value crosses D-Bus: the
-    // effect's settings reader treats an empty colour reply as version skew
-    // and drops it, so the wire must only ever carry concrete colours. The
-    // resolution targets are the same system colours the effect resolves a
+    // effect's settings reader treats an empty color reply as version skew
+    // and drops it, so the wire must only ever carry concrete colors. The
+    // resolution targets are the same system colors the effect resolves a
     // rule-side "accent" token against (zone highlight for the active/tint
     // slots, zone inactive for the inactive slot), so config-default and
-    // rule-side accent stay one colour. The setter accepts the empty sentinel
-    // or any colour QColor parses, rejecting garbage at the boundary the
+    // rule-side accent stay one color. The setter accepts the empty sentinel
+    // or any color QColor parses, rejecting garbage at the boundary the
     // way REGISTER_THEME_FALLBACK_COLOR_SETTING (the scrolling TU's
     // raw-string form) does — every themeColor-vocabulary key accepts the
     // same sentinel. The stored sentinel is visible through the
@@ -416,7 +416,7 @@ void SettingsService::initializeRegistry()
     REGISTER_VALIDATED_STRING_SETTING("windowTitleBarScope", windowTitleBarScope, setWindowTitleBarScope,
                                       isWindowScopeToken(requested))
     // Plain opacity+tint layer (same config-backed-default model as the
-    // border block above); the tint colour resolves like the active border.
+    // border block above); the tint color resolves like the active border.
     REGISTER_BOOL_SETTING("showWindowOpacityTint", showWindowOpacityTint, setShowWindowOpacityTint)
     REGISTER_VALIDATED_STRING_SETTING("windowOpacityTintScope", windowOpacityTintScope, setWindowOpacityTintScope,
                                       isWindowScopeToken(requested))
@@ -425,10 +425,10 @@ void SettingsService::initializeRegistry()
     REGISTER_RESOLVED_FALLBACK_COLOR("windowTintColor", windowTintColor, setWindowTintColor, highlightColor)
 #undef REGISTER_RESOLVED_FALLBACK_COLOR
 
-    // Companion RAW keys for every resolved theme-fallback colour above. The
+    // Companion RAW keys for every resolved theme-fallback color above. The
     // resolved keys can never carry the sentinel (their getters resolve it
     // away), which made a getAllSettings → setSettings round-trip silently
-    // pin every following colour and left external clients no way to READ
+    // pin every following color and left external clients no way to READ
     // the follow/pin state. The raw keys serve the stored string verbatim
     // (empty = following) and their setters store verbatim, so a client
     // that wants an exact pin or an un-pin has an unambiguous surface — and
@@ -436,12 +436,12 @@ void SettingsService::initializeRegistry()
     // CONCRETE Settings backend: QVariantMap iterates keys sorted, so
     // "<key>Raw" is always applied after "<key>" and the sentinel state
     // wins. (A bare-ISettings backend registers only the three window raws,
-    // so the four zone colours still pin on a round-trip there — every
+    // so the four zone colors still pin on a round-trip there — every
     // production composition root passes the concrete Settings.) Schema
     // token "themeColor" distinguishes them from plain strings for
     // schema-aware clients.
-// @p capture names the one object each flavour needs (`this` for the
-// m_settings forms, `concrete` for the zone raws) so neither flavour carries
+// @p capture names the one object each flavor needs (`this` for the
+// m_settings forms, `concrete` for the zone raws) so neither flavor carries
 // an unused capture.
 #define REGISTER_RAW_THEME_COLOR(keyName, capture, obj, getter, setter)                                                \
     m_getters[QStringLiteral(keyName)] = [capture]() {                                                                 \
@@ -625,7 +625,7 @@ void SettingsService::initializeRegistry()
     // from the plain settings keys) and overlays the tree's per-path entries
     // onto it, and overlayChainOnto skips the tree's own baseline by design.
     // The baseline is written anyway so the shipped tree is a complete
-    // serialisation of the registry rather than a lossy one. Note the
+    // serialization of the registry rather than a lossy one. Note the
     // consequence: the global's minDistance, sequenceMode and staggerInterval
     // reach the daemon's SurfaceAnimator but have no route to the compositor.
     //
@@ -671,7 +671,7 @@ void SettingsService::initializeRegistry()
         // hands back highest-priority-first. Publishing locateAll's order made
         // the strategy examine /usr/share before the user dir, so a user pack
         // that deliberately overrides a bundled id ("window-morph") was silently
-        // shadowed in the COMPOSITOR while the daemon (which reverses) honoured
+        // shadowed in the COMPOSITOR while the daemon (which reverses) honored
         // it — the same pack id resolving to different files in the two
         // processes.
         std::reverse(paths.begin(), paths.end());

@@ -310,7 +310,7 @@ public:
     // The geometry keys (Enabled, HideWhenSingleTab, PlaceWithinColumn, Gap,
     // Width, LengthProportion, Position) reach the LGPL engine through
     // IScrollSettings because they change the resolved column rect. The paint
-    // keys (Style, GapsBetweenTabs, CornerRadius, the three colours and the
+    // keys (Style, GapsBetweenTabs, CornerRadius, the three colors and the
     // five font keys) never enter the engine — the daemon reads them straight
     // onto the overlay.
     //
@@ -330,8 +330,8 @@ public:
     {
         return true;
     }
-    /// Style wire values: 0 = title chips (a pill, one labelled
-    /// chip per tab), 1 = segment bar (niri's thin run of coloured segments).
+    /// Style wire values: 0 = title chips (a pill, one labeled
+    /// chip per tab), 1 = segment bar (niri's thin run of colored segments).
     /// Named for the same reason as the CenterFocusedColumn values above.
     static constexpr int scrollingTabIndicatorStyleChips()
     {
@@ -393,7 +393,7 @@ public:
     }
     /// Draw the indicator INSIDE the column, shrinking the window rect by
     /// (width + gap) on the indicator's side, rather than outside it where it
-    /// can overlay a neighbouring column or run off-screen. This is the one
+    /// can overlay a neighboring column or run off-screen. This is the one
     /// key in the family that moves windows, so it is read by the engine's
     /// relayout rather than by the overlay.
     static constexpr bool scrollingTabIndicatorPlaceWithinColumn()
@@ -407,10 +407,10 @@ public:
     /// Placed OUTSIDE the column (the shipped PlaceWithinColumn is off), the
     /// indicator's far edge lands `gap + thickness` beyond the column edge, so
     /// the two together have to fit the gutter between columns or the bar ends
-    /// up flush against — or over — the neighbouring window. niri's own 5 is
+    /// up flush against — or over — the neighboring window. niri's own 5 is
     /// sized for niri's 16 px gaps; ours are Defaults::InnerGap, so the figure
     /// is DERIVED rather than copied: half of whatever the gutter has left
-    /// after the bar's thickness, which centres the bar in it and leaves the
+    /// after the bar's thickness, which centers the bar in it and leaves the
     /// same air on both sides. Clamped at 0 so a gutter narrower than the bar
     /// still yields a placement gap rather than pulling the bar onto its own
     /// window. The chips style is far thicker than any gutter and is expected
@@ -432,7 +432,7 @@ public:
     /// Thickness each STYLE wants, in logical pixels. One stored key serves
     /// both, so these are what the style setter re-seeds between (see
     /// Settings::setScrollingTabIndicatorStyle): a bar is a few pixels of
-    /// colour, while a chip has to hold a title, and a value that suits one
+    /// color, while a chip has to hold a title, and a value that suits one
     /// is unusable for the other.
     ///
     /// The bar figure is niri's. The chip figure is a comfortable line box at
@@ -460,7 +460,7 @@ public:
                                                           : scrollingTabIndicatorWidthForBar();
     }
     /// Indicator thickness in logical pixels, its short axis. EXACT for every
-    /// style: the chips honour it too, and content that does not fit clips.
+    /// style: the chips honor it too, and content that does not fit clips.
     /// That is what makes PlaceWithinColumn correct — the engine reserves this
     /// many pixels out of the column, so an indicator that sized itself to its
     /// own font would draw outside the band it was given.
@@ -535,10 +535,10 @@ public:
     {
         return 64;
     }
-    /// Tab colours. EMPTY MEANS "follow the theme" — the overlay falls back to
-    /// Kirigami.Theme (highlight for active, a translucent text colour for
+    /// Tab colors. EMPTY MEANS "follow the theme" — the overlay falls back to
+    /// Kirigami.Theme (highlight for active, a translucent text color for
     /// inactive, negative-text for urgent), which is niri's third resolution
-    /// tier ("the colour matching the window border or focus ring") expressed
+    /// tier ("the color matching the window border or focus ring") expressed
     /// in Plasma's vocabulary. A rule-level override outranks these, matching
     /// niri's order: window rule, then layout config, then theme.
     static QString scrollingTabIndicatorActiveColor()
@@ -550,7 +550,7 @@ public:
         return QString();
     }
     /// Urgent tabs need the window-urgency channel to be live; with no urgent
-    /// window this colour simply never resolves.
+    /// window this color simply never resolves.
     static QString scrollingTabIndicatorUrgentColor()
     {
         return QString();
@@ -561,7 +561,7 @@ public:
     ///
     /// This family exists so the pills stop borrowing the snapping zone-label
     /// font, which is a different surface with different sizing pressure. That
-    /// decoupling is not free for everyone: an install that CUSTOMISED the
+    /// decoupling is not free for everyone: an install that CUSTOMIZED the
     /// zone-label font loses that choice here in every dimension, because the
     /// pills no longer read it at all. Only an install that left it alone sees
     /// the same typeface and weight as before.
@@ -622,10 +622,10 @@ public:
     {
         return true;
     }
-    /// Fill and border colours. EMPTY MEANS "follow the theme", resolved the
+    /// Fill and border colors. EMPTY MEANS "follow the theme", resolved the
     /// way the zone quartet resolves it: Settings::resolvedSystemColor reads
-    /// the live palette and the getters hand the overlay a concrete colour, so
-    /// the sentinel never leaves the config layer. Two colours rather than one
+    /// the live palette and the getters hand the overlay a concrete color, so
+    /// the sentinel never leaves the config layer. Two colors rather than one
     /// so the highlight can be a tinted fill with a contrasting edge, which is
     /// how the snapping zone overlay spells the same idea (Highlight + Border).
     static QString scrollingDropIndicatorColor()
@@ -636,13 +636,13 @@ public:
     {
         return QString();
     }
-    /// The resolution fallback for both colours when there is no GUI
+    /// The resolution fallback for both colors when there is no GUI
     /// application to take a palette from (headless config tools), the peer of
     /// the zone quartet's *FallbackColor accessors. NOT the stored default,
     /// which is the empty sentinel above.
     ///
     /// OPAQUE, unlike ZoneDefaults::HighlightColor's own half alpha: the fill's
-    /// alpha comes from the opacity slider, which replaces whatever the colour
+    /// alpha comes from the opacity slider, which replaces whatever the color
     /// carries, and the border has no slider at all, so an alpha here would
     /// only ever show up as an unset border quietly drawing half transparent.
     static QColor scrollingDropIndicatorFallbackColor()
@@ -651,11 +651,11 @@ public:
         color.setAlpha(255);
         return color;
     }
-    /// Fill opacity. Replaces the fill colour's own alpha, matching the
+    /// Fill opacity. Replaces the fill color's own alpha, matching the
     /// snapping zone overlay's fill, so the fill can be faint enough to read
-    /// the windows underneath. The border instead honours its colour's alpha
+    /// the windows underneath. The border instead honors its color's alpha
     /// channel directly; with an opaque theme fallback the edge stays crisp
-    /// unless the user picks a translucent border colour on purpose.
+    /// unless the user picks a translucent border color on purpose.
     ///
     /// One opacity, not the snapping overlay's active/inactive pair: there is
     /// exactly one drop target at a time, so there is no inactive state to
@@ -911,7 +911,7 @@ static_assert(ConfigDefaultsScrolling::scrollingTabIndicatorStyle()
                   == ConfigDefaultsScrolling::scrollingTabIndicatorStyleBar(),
               "scrollingTabIndicatorWidthForStyle()'s unknown-style fallback assumes Bar is the shipped style");
 // The drop indicator's three ranged defaults, same guard as the tab
-// indicator's above. The colour pair is unranged (empty means follow the
+// indicator's above. The color pair is unranged (empty means follow the
 // scheme) and Enabled is a bool, so neither has anything to check.
 static_assert(ConfigDefaultsScrolling::scrollingDropIndicatorOpacity()
                       >= ConfigDefaultsScrolling::scrollingDropIndicatorOpacityMin()

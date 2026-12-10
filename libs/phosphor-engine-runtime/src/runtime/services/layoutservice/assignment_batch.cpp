@@ -303,7 +303,7 @@ void LayoutService::clearSaveBatchMode()
     // muted screenLayoutChanged for the daemon's whole remaining lifetime. Since
     // applyAssignmentChanges is the close of every legitimate batch, releasing
     // the flag there bounds the damage to one batch without changing the
-    // behaviour of a well-behaved client, which sets it back to false itself.
+    // behavior of a well-behaved client, which sets it back to false itself.
     m_suppressScreenLayoutSignal = false;
 }
 

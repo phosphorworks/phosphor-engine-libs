@@ -805,10 +805,10 @@ void TestScrollEngineTemplate::aModeRoundTripKeepsItsSpentEntriesSpent()
     // The sibling above drops and re-pushes the OVERRIDES while the state
     // survives. This is the harder round trip: the screen leaves the
     // scrolling set entirely, so its state is torn down and its strip is
-    // stashed, and everything the far side knows has to have travelled in the
+    // stashed, and everything the far side knows has to have traveled in the
     // stash. Spent-ness is part of that — the qMax(cursor, columnCount) floor
     // recovers only as many entries as there are LIVE columns, so a strip
-    // that lost columns before travelling comes back under-counted and hands
+    // that lost columns before traveling comes back under-counted and hands
     // the difference out again.
     //
     // Four entries opened and two closed is the shape that separates the two:

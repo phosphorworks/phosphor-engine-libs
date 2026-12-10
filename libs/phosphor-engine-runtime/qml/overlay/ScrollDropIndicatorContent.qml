@@ -31,7 +31,7 @@ Item {
 
     /// Drop-target rect in shell-window coordinates.
     required property rect indicatorRect
-    /// Configured fill and border colours, always CONCRETE. The bottom tier
+    /// Configured fill and border colors, always CONCRETE. The bottom tier
     /// resolves the follow-the-theme sentinel in Settings (resolvedSystemColor)
     /// before it gets here; the window-rule and screen-context tiers above it
     /// supply shape-checked hex. So this component holds no fallback rule of
@@ -39,7 +39,7 @@ Item {
     required property color indicatorColor
     required property color indicatorBorderColor
     /// Fill opacity. Applies to the fill only; the border's transparency
-    /// comes from its own colour's alpha channel.
+    /// comes from its own color's alpha channel.
     required property real indicatorOpacity
     required property int indicatorBorderWidth
     required property int indicatorBorderRadius
@@ -66,15 +66,15 @@ Item {
         // claimed" at a glance while staying see-through enough that the
         // windows underneath still orient the drag.
         //
-        // The fill alpha REPLACES the colour's own rather than multiplying it.
+        // The fill alpha REPLACES the color's own rather than multiplying it.
         // The opacity slider is the one control the user reaches for here, and
-        // multiplying would make a picked colour that carries alpha come out
+        // multiplying would make a picked color that carries alpha come out
         // darker than the slider says, with no way to tell which of the two
         // was responsible.
         color: Qt.rgba(root.indicatorColor.r, root.indicatorColor.g, root.indicatorColor.b, root.indicatorOpacity)
-        // The border carries the picked colour's alpha straight through,
+        // The border carries the picked color's alpha straight through,
         // matching the snapping zone overlay's border. There is no border
-        // opacity slider, so the colour's own channel is the ONE control and
+        // opacity slider, so the color's own channel is the ONE control and
         // no double-apply is possible; the theme fallback resolves opaque, so
         // an unset border still draws solid.
         border.color: root.indicatorBorderColor

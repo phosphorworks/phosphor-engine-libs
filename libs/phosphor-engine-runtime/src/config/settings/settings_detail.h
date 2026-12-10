@@ -93,7 +93,7 @@
     }
 
 // Like P_STORE_SET_STRING but announcing on TWO signals — for the raw
-// theme-fallback colour strings, whose resolved QColor twin reads through the
+// theme-fallback color strings, whose resolved QColor twin reads through the
 // same stored value and must refresh alongside it.
 #define P_STORE_SET_STRING2(fn, group, key, signal, twinSignal)                                                        \
     void Settings::fn(const QString& value)                                                                            \

@@ -404,8 +404,8 @@ void ShortcutManager::unregisterShortcuts()
     // Deliberately NO Registry::unbind() sweep over m_entries: unbind routes
     // to IBackend::unregisterShortcut, and on KGlobalAccel that purges the
     // id's persistent kglobalshortcutsrc record — the store where the user's
-    // System Settings customisations live. This runs on the daemon stop()
-    // path (SIGTERM included), so the sweep deleted every customised binding
+    // System Settings customizations live. This runs on the daemon stop()
+    // path (SIGTERM included), so the sweep deleted every customized binding
     // on each service restart (discussion #851). Destroying the backend below
     // releases the grabs without touching persistent records: each QAction's
     // destruction makes the KGlobalAccel client send setInactive (the grab

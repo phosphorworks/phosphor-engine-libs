@@ -124,7 +124,7 @@ void TestScrollEngineFullscreenFloat::theHoldKeepsTheColumnAndMovesNoNeighbour()
     QCOMPARE(state->strip().viewAnchor(), anchorBefore);
     QCOMPARE(state->strip().activeWindowId(), kB);
     QCOMPARE(state->strip().columns().at(1).width, ColumnWidth::makeFixed(377));
-    // Nothing is announced and no batch goes out: no neighbour gets a rect.
+    // Nothing is announced and no batch goes out: no neighbor gets a rect.
     QCOMPARE(passive.count(), 0);
     QCOMPARE(active.count(), 0);
     QCOMPARE(tiled.count(), 0);
@@ -328,7 +328,7 @@ void TestScrollEngineFullscreenFloat::aCommittedSizeReportDuringTheHoldIsIgnored
 {
     // During the hold the window's frame is the output rect, which is not an
     // answer to its column. Taken as one, it set a floor that widened the
-    // column and moved its neighbours.
+    // column and moved its neighbors.
     QObject owner;
     ScrollEngine* engine = threeColumns(&owner);
     ScrollState* state = stateFor(engine);

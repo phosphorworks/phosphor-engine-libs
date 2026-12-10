@@ -195,7 +195,7 @@ void ScrollingService::setScrollEffectBehaviour(const QStringList& focusFollowsM
 
 QStringList ScrollingService::scrollFocusScrollBlockedWindows() const
 {
-    // Ungated like the behaviour map above and for the same reason: the list
+    // Ungated like the behavior map above and for the same reason: the list
     // is daemon-built, so a cleared engine pointer during shutdown does not
     // invalidate it. The last published value stands until the next push.
     return m_scrollFocusScrollBlockedWindows;

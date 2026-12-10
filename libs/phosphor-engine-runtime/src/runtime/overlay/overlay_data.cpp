@@ -155,7 +155,7 @@ void OverlayService::updateLabelsTextureForWindow(QQuickItem* slot, const QVaria
     // screenId is always the caller's live key now, so the override resolves even on the
     // not-tracked path above, where the old reverse scan left the id EMPTY on a miss and so
     // resolved to no override at all. No user-visible verdict changed, though, and an earlier
-    // version of this note calling it a behaviour change was wrong twice over: the not-tracked
+    // version of this note calling it a behavior change was wrong twice over: the not-tracked
     // arm is unreachable from either caller (one iterates m_screenStates, the other
     // early-returns because its constFind misses and leaves the slot null), and on the
     // reachable paths the scan always found the caller's OWN key, since one shell per key means
@@ -358,7 +358,7 @@ QVariantMap OverlayService::zoneToVariantMap(PhosphorZones::Zone* zone, const QS
     // Fill / border reads cascade zone-custom → context rule → global config.
     // A per-zone custom value wins outright; otherwise the context overlay rule
     // (overlayOverride, resolved above) overrides the global setting. Only the
-    // fill RGB is used (premultiplied by the separate opacity), so the colour's
+    // fill RGB is used (premultiplied by the separate opacity), so the color's
     // own alpha is stripped here — no double-apply.
     QColor fillColor = zone->useCustomColors()
         ? zone->highlightColor()

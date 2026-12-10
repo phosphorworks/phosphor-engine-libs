@@ -355,7 +355,7 @@ void EngineRuntime::updateEngineScreens()
         // finds IS the pinned one.
         //
         // Compares the PIN, not the engine's resolved desktop. The two views can
-        // also differ merely by labelling — a virtual sub-screen resolves
+        // also differ merely by labeling — a virtual sub-screen resolves
         // through its parent for the daemon and not for the tracker — and that
         // is harmless, because each side is self-consistent: the daemon writes
         // and reads this map with its own key throughout. Gating on the resolved
@@ -771,7 +771,7 @@ void EngineRuntime::reconcileActiveAssignments()
     // full updateEngineScreens + resnap + OSD pass over a half-written set.
     // They used to blanket-block the whole rule store for that, which also cut
     // off rulesChanged's OTHER consumers (exclude refilter, overlay refresh, the
-    // tab-colour broadcast, Settings::onRuleStoreChanged, the RuleAdaptor relay
+    // tab-color broadcast, Settings::onRuleStoreChanged, the RuleAdaptor relay
     // the effect invalidates its rule cache on). Suppressing only this one consumer
     // keeps the writers' invariant and lets the rest see the edit. Each writer
     // drives one explicit diffActiveAssignments (via its caller) once the set is
@@ -796,7 +796,7 @@ void EngineRuntime::reconcileActiveAssignments()
     // inside updateEngineScreens (see the comment there); SCROLLING TEMPLATE
     // rules (SetScrollingTemplate), whose id stays the bare "scrolling:" sentinel
     // while the resolved template — and so the pushed preset vocabulary — changes;
-    // and the per-context SCROLLING BEHAVIOUR and STRIP AXIS rules, which
+    // and the per-context SCROLLING BEHAVIOR and STRIP AXIS rules, which
     // updateScrollingScreens resolves into the same per-screen override map
     // plus the effect-owned focus-follows-mouse / crop-straddlers / vertical-
     // axis membership pushes. SetDragBehavior needs no retile — it is read
@@ -824,7 +824,7 @@ void EngineRuntime::reconcileActiveAssignments()
     // middle of a KCM batch does not release that client's screenLayoutChanged
     // suppression out from under it.
     applyChangedAssignments(changed);
-    // A gap rule edit, a colour-scheme flip or a reshape under a shape-keyed gap
+    // A gap rule edit, a color-scheme flip or a reshape under a shape-keyed gap
     // rule can move a snapping screen's gaps with no assignment change, and its
     // snapped windows keep the gaps they were placed with until restated. The
     // apply above records the screens it laid out (handleAssignmentChangesApplied),
@@ -969,7 +969,7 @@ void EngineRuntime::scheduleReconcileActiveAssignments()
 }
 
 // Defined beside scheduleReconcileActiveAssignments rather than with the overlay
-// wiring because the callers treat the two as one pair: the colour-scheme flip
+// wiring because the callers treat the two as one pair: the color-scheme flip
 // and the screen-shape handlers re-drive the overlay's context verdicts with
 // the assignment ones. (rulesChanged refreshes the overlay through its own
 // connection in init_engines.cpp.)
@@ -1233,7 +1233,7 @@ void EngineRuntime::handleSnappingToAutotile()
             // when it flips a screen to Snapping, precisely so re-enabling can put
             // it back — but assignLayoutById overwrites tilingAlgorithm from the id
             // it is handed, so building one id from the global default silently
-            // discarded every screen's customisation on the disable/enable round
+            // discarded every screen's customization on the disable/enable round
             // trip. (The "skip screens already on autotile" guard above cannot
             // cover this: after a disable, no screen is on autotile.)
             const QString screenAlgo = m_layoutManager->tilingAlgorithmForScreen(screenId, desktop, activity);
@@ -1493,7 +1493,7 @@ void EngineRuntime::processPendingGeometryUpdates()
 
     // Hold the whole pass while a drag session is live. Plasma's floating
     // panels dock themselves the moment a dragged window touches them and
-    // float again when it moves away — stock Plasma behaviour, unrelated to
+    // float again when it moves away — stock Plasma behavior, unrelated to
     // our overlay, and not ours to suppress. Every toggle changes the panel's
     // exclusive zone, our sensor reflows, and the work area moves. Running
     // the recompute on that pulls the zone rects out from under the cursor
@@ -1511,7 +1511,7 @@ void EngineRuntime::processPendingGeometryUpdates()
     // external event too. Unbounded, an effect that died without
     // re-registering would freeze every zone recompute for the session. Past
     // the cap the pass runs anyway — one recompute during a "drag" longer
-    // than any real gesture is the old behaviour, a permanently stale work
+    // than any real gesture is the old behavior, a permanently stale work
     // area is worse.
     //
     // The cap is spent once per session the flag reports. The clock keeps

@@ -31,7 +31,7 @@ namespace {
 /// deliberate, not an accident of the Store contract: the blob's absent
 /// fields resolve through the LIBRARY defaults (Profile::effective*,
 /// duration 150), which differ from the ConfigDefaults values (320), so a
-/// minimal blob would change effective behaviour. The cost is that a
+/// minimal blob would change effective behavior. The cost is that a
 /// read-patch-write of one field materializes all five on disk, freezing
 /// the untouched four against future ConfigDefaults retunes — accepted,
 /// because the alternative silently changes what unset fields mean.
@@ -131,7 +131,7 @@ void Settings::setAnimationProfile(const PhosphorAnimation::Profile& profile)
     // BOUNDED, because the merge above is forward-only and this key has no schema
     // coercion either: a field a hand edit puts in config.json is preserved by every
     // later write, so without a cap an unbounded string or an object of thousands of
-    // junk keys is carried forever, re-serialised on each save. The motion TREE's
+    // junk keys is carried forever, re-serialized on each save. The motion TREE's
     // setter bounds its own bodies for the same reason.
     //
     // Unknown keys are kept rather than dropped, which is the documented contract
@@ -269,7 +269,7 @@ void Settings::setAnimationProfile(const PhosphorAnimation::Profile& profile)
 // (so unresolved specs round-trip through the getter/setter pair).
 //
 // Hot path: settings-UI slider drag ~30 Hz. Per call: one read + one JSON
-// parse + one field-insert + one serialise + one store write. Acceptable.
+// parse + one field-insert + one serialize + one store write. Acceptable.
 //
 // The shared merge primitive `patchProfileField` (declared in settings.h)
 // owns the read → guard → insert → write → emit-trio sequence so each
@@ -377,7 +377,7 @@ void Settings::setAnimationEasingCurve(const QString& curve)
 {
     // NOT routed through patchProfileField — the easing setter has a pre-
     // resolution no-op-guard contract that the generic helper cannot
-    // express. Specifically: the original behaviour compares the raw
+    // express. Specifically: the original behavior compares the raw
     // CALLER string against the current stored string before resolution,
     // so two consecutive `setAnimationEasingCurve("alias")` calls with
     // the same alias short-circuit the second call regardless of
@@ -385,7 +385,7 @@ void Settings::setAnimationEasingCurve(const QString& curve)
     // post-resolution `toStore` against the current stored string — a
     // strictly different no-op gate that would, in the alias-with-already-
     // canonicalised-disk case, suppress signals the original would have
-    // fired. Preserving observable behaviour > sharing the merge code.
+    // fired. Preserving observable behavior > sharing the merge code.
     //
     // The merge sequence (read → insert → write → emit-trio) IS
     // duplicated relative to patchProfileField; that is intentional and

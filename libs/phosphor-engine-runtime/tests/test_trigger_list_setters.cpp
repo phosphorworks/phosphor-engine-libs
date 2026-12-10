@@ -49,7 +49,7 @@ private Q_SLOTS:
         QVERIFY(!isWholeTriggerList(QVariant(), &canonicalTriggerList));
     }
 
-    // One bad entry refuses the whole list, so a valid neighbour is not
+    // One bad entry refuses the whole list, so a valid neighbor is not
     // stored alone.
     void malformedEntry_isRefused()
     {

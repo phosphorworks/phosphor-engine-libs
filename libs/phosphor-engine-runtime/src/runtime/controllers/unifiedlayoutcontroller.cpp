@@ -24,12 +24,12 @@ namespace {
 
 /// True for either synthetic "no selection" picker row — the generic
 /// snapping/autotile one (stamped with NoSnappingLayout) and the
-/// template-flavoured one (NoScrollingTemplate).
+/// template-flavored one (NoScrollingTemplate).
 ///
 /// Both constants independently spell the same reserved word today, so a
 /// single-constant test happens to match both rows. That coincidence is the
 /// hazard: renaming ONE of them would silently stop the cycle guards below
-/// recognising a row they must never apply, with no compile error to catch it
+/// recognizing a row they must never apply, with no compile error to catch it
 /// — the first backward press would then stamp an opt-out the user did not
 /// ask for. Naming the intent once, against both constants, removes the
 /// dependency on them staying identical.
@@ -211,7 +211,7 @@ QVector<PhosphorLayout::LayoutPreview> UnifiedLayoutController::layouts() const
             // applyLayoutById resolves the picked id against this cache, so a
             // row the picker draws but this list omits would be refused as
             // "layout not found" and the press would do nothing. Every picker
-            // list carries it now — template-flavoured on a Templates screen,
+            // list carries it now — template-flavored on a Templates screen,
             // the generic no-layout row for snapping/autotile.
             // No strip axis: this list resolves picked ids for apply and
             // cycling, and nothing draws its template cards (the picker row
@@ -275,7 +275,7 @@ void UnifiedLayoutController::cycle(bool forward)
         // No current selection (a fresh screen with nothing assigned, or an
         // unmatched id): the first FORWARD press applies the first entry
         // rather than skipping past it to the second — unless the only row
-        // is the None sentinel (template-flavoured or generic; same id),
+        // is the None sentinel (template-flavored or generic; same id),
         // where "apply" would stamp an explicit opt-out the press did not
         // mean (mirrors the backward arm below).
         if (forward) {
@@ -571,7 +571,7 @@ bool UnifiedLayoutController::applyEntry(const PhosphorLayout::LayoutPreview& pr
         // Same resolver-first-then-cascade double check the manual branch
         // below uses, and for the same reason: refuse only a LIVE Templates
         // screen whose cascade still reads Scrolling. A Templates screen's
-        // None is the template-flavoured row handled above, so the generic row
+        // None is the template-flavored row handled above, so the generic row
         // reaching one means a filter slipped.
         //
         // Refusing on EITHER condition made this a permanent dead press on a

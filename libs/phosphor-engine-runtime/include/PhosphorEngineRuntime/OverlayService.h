@@ -554,7 +554,7 @@ private:
      * @brief Prime a freshly-created Surface's render pipeline.
      *
      * Surface::warmUp() pre-loads the QML scene graph but DOES NOT map the
-     * wl_surface or initialise the Vulkan swapchain - those happen on the
+     * wl_surface or initialize the Vulkan swapchain - those happen on the
      * first Surface::show(). For surfaces that drive shader-exclusive
      * transitions through SurfaceAnimator, the first show racing the
      * map+swapchain init also races the QSGLayer's first capture for the
@@ -564,7 +564,7 @@ private:
      * pixelate/glitch).
      *
      * This helper shows the surface for one frame so the compositor maps
-     * the wl_surface, the swapchain initialises and the QML scene renders
+     * the wl_surface, the swapchain initializes and the QML scene renders
      * once, then hands it back to the slot-driven sync. With no slot visible
      * that sync unmaps it again (the passive shell does not keep mapped on
      * hide, see createWarmedOsdSurface). What survives the unmap is the QML
@@ -670,7 +670,7 @@ public:
     /// between drags is picked up by the drag that follows, the only time anyone sees it.
     void setScrollDropIndicatorOverrides(const QString& screenId, const QVariantMap& overrides);
 
-    /// Per-DRAG drop-indicator colour overrides, resolved from the dragged
+    /// Per-DRAG drop-indicator color overrides, resolved from the dragged
     /// window's rules at drag start. Outranks the per-context map above, which
     /// outranks the settings, which fall back to the theme. Cleared with an
     /// empty map when the drag ends; there is no screen key because exactly
@@ -682,7 +682,7 @@ public:
     /// departing-screen clear (EngineRuntime::updateScrollingScreens' difference
     /// loop) can never run again once the engine's active set is empty — so
     /// without this a stop()/start() cycle comes up holding a dead session's
-    /// rule-resolved colours.
+    /// rule-resolved colors.
     void clearAllScrollDropIndicatorOverrides();
 
     /// The per-screen form of the teardown above, for the two hot-removal
@@ -705,7 +705,7 @@ public:
 
     /// Re-push the context lock state to any open zone selector and the layout
     /// picker. Called when rules change at runtime (e.g. a `LockContext`
-    /// rule is toggled, re-prioritised or re-matched) so an already-visible
+    /// rule is toggled, re-prioritized or re-matched) so an already-visible
     /// overlay's lock affordance updates in place instead of waiting for the
     /// next show — mirroring how `ISettings::settingsChanged` refreshes the
     /// selectors for manual-lock edits. The authoritative block is still the
@@ -863,7 +863,7 @@ private:
     ///   when the consumer is per-screen (layout picker, OSD) so
     ///   aspect-sensitive algorithms (BSP, fibonacci, …) preview along
     ///   the same split axis the live tiler will render. Empty (default)
-    ///   keeps the legacy square-canvas behaviour for screen-agnostic
+    ///   keeps the legacy square-canvas behavior for screen-agnostic
     ///   consumers.
     ///
     /// PRECONDITION shared with @ref visibleLayoutCount: the algorithm registry
@@ -1030,10 +1030,10 @@ private:
     /// overrides. Shell TEARDOWN erases the screen's entry (unwirePassiveShellSlots),
     /// while a shell REKEY deliberately carries it across (rekey.cpp) — the
     /// writer is Daemon's context-rule resolve pass, so a destroy+recreate
-    /// under the same key runs without the rule-resolved colours until that
+    /// under the same key runs without the rule-resolved colors until that
     /// pass next runs (rule edit / scrolling-screen-set change).
     QHash<QString, QVariantMap> m_scrollDropIndicatorOverrides;
-    /// Per-DRAG drop-indicator colour overrides from the dragged window's
+    /// Per-DRAG drop-indicator color overrides from the dragged window's
     /// rules (see setScrollDropIndicatorWindowOverrides). Not per screen: one
     /// window is dragged at a time, and the entry lives only for that drag.
     QVariantMap m_scrollDropIndicatorWindowOverrides;
@@ -1095,7 +1095,7 @@ private:
     QString m_selectedStripScreenId;
     /// Whether the drag popup on this screen renders strip cards (the live
     /// engine claims providesDragInsertSelector) instead of zone layouts.
-    /// False whenever the resolver is unset — the pre-feature behaviour.
+    /// False whenever the resolver is unset — the pre-feature behavior.
     bool isStripSelectorScreen(const QString& screenId) const
     {
         return m_dragInsertSelectorResolver && m_dragInsertSelectorResolver(screenId);
@@ -1671,7 +1671,7 @@ private:
     // Audio spectrum provider (CAVA backend via phosphor-audio)
     std::unique_ptr<PhosphorAudio::IAudioSpectrumProvider> m_audioProvider;
     // Single-shot grace timer that quiesces the render loop + CAVA after the
-    // overlay goes idle (see scheduleIdleQuiesce). Cancelled if the overlay
+    // overlay goes idle (see scheduleIdleQuiesce). Canceled if the overlay
     // displays again within the grace window.
     QTimer* m_idleQuiesceTimer = nullptr;
     // True while the overlay is in the warm-idled mid-drag pause (blanked and

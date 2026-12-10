@@ -477,7 +477,7 @@ void WindowTracker::reapplyWindowAppearance()
             if (!frame.isValid() || stored.isEmpty()) {
                 continue;
             }
-            // Empty for a centre on no output: a window hanging past an edge
+            // Empty for a center on no output: a window hanging past an edge
             // has not moved to another output, and must keep its zone.
             const QString at = WindowTrackingInternal::screenContaining(m_service->screenManager(), frame.center());
             if (!at.isEmpty() && !PhosphorIdentity::VirtualScreenId::samePhysical(at, stored)) {

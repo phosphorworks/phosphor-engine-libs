@@ -202,11 +202,11 @@ private:
      * @brief The window to focus when directional navigation crosses from
      *        @p sourceScreenId into the adjacent output in @p direction.
      *
-     * Resolves the neighbour output via the injected cross-surface resolver,
+     * Resolves the neighbor output via the injected cross-surface resolver,
      * then picks that output's tiled window nearest the crossing edge (the
-     * directional neighbour of @p focused's rect in global coordinates),
+     * directional neighbor of @p focused's rect in global coordinates),
      * falling back to its first tiled window. Returns an empty string when
-     * there is no resolver, no neighbour output, or it has no tiled windows.
+     * there is no resolver, no neighbor output, or it has no tiled windows.
      */
     QString crossOutputFocusTarget(const QString& sourceScreenId, const QString& focused,
                                    const QString& direction) const;
@@ -215,23 +215,23 @@ private:
      * @brief Move @p focused from @p sourceScreenId into the adjacent output in
      *        @p direction, migrating its tiling state and activating it there.
      * @param action "move" or "swap" — selects the cross-mode signal emitted when
-     *        the neighbour output is a different (snap) mode: a "swap" defers to
+     *        the neighbor output is a different (snap) mode: a "swap" defers to
      *        crossModeSwapRequested (two-way exchange), a "move" to
      *        crossModeMoveRequested (one-way insert).
      * @return true when the crossing was handled, false when the caller should
      *         fall through to its next option (cross-desktop, then no_neighbor).
      *
      * Returns true WITHOUT touching tiling state on the cross-mode branch: a
-     * neighbour output in a different (snap) mode is handed to the daemon via
+     * neighbor output in a different (snap) mode is handed to the daemon via
      * crossModeSwapRequested / crossModeMoveRequested, which performs the move.
      * Returns true after a completed migration on the same-mode (autotile)
      * branch: the window is re-keyed, migrated, both outputs are reflowed, and
-     * it is activated on the neighbour.
+     * it is activated on the neighbor.
      *
      * Returns false — leaving @p focused untouched on @p sourceScreenId — when:
-     *   - there is no cross-surface resolver, or no neighbour output in
+     *   - there is no cross-surface resolver, or no neighbor output in
      *     @p direction;
-     *   - the autotile neighbour is already at its effective maxWindows cap (a
+     *   - the autotile neighbor is already at its effective maxWindows cap (a
      *     tiled window has no slot there);
      *   - @p focused would not tile on the destination (shouldTileWindow).
      * The last two refuse BEFORE any state mutation or the
@@ -244,10 +244,10 @@ private:
      * @brief The window to focus when directional navigation crosses to the
      *        adjacent virtual desktop on @p sourceScreenId in @p direction.
      *
-     * Resolves the neighbour desktop via the cross-surface resolver and returns
+     * Resolves the neighbor desktop via the cross-surface resolver and returns
      * that (screen, desktop) state's entry window — the first tiled window for
      * a forward step (right/down), the last for a backward step. Empty when
-     * there is no neighbour desktop or it has no tiled windows on this screen.
+     * there is no neighbor desktop or it has no tiled windows on this screen.
      */
     QString crossDesktopFocusTarget(const QString& sourceScreenId, const QString& direction) const;
 
@@ -257,7 +257,7 @@ private:
      *        it emits windowDesktopMoveRequested (or crossModeMoveRequested for a
      *        snap target) so the compositor moves the real window, and the reactive
      *        windowClosed/windowOpened path then reflows the source and tiles the
-     *        target. Returns false when there is no neighbour desktop.
+     *        target. Returns false when there is no neighbor desktop.
      */
     bool crossDesktopMove(const QString& sourceScreenId, const QString& focused, const QString& direction);
 

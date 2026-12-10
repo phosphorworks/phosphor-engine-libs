@@ -250,7 +250,7 @@ void TestScrollStripCore::closeSelectsSensibleFocus()
     QVERIFY(strip.insertWindow(QStringLiteral("b"), kHalf, ColumnDisplay::Normal, params));
     QVERIFY(strip.insertWindow(QStringLiteral("c"), kHalf, ColumnDisplay::Normal, params));
 
-    // Focus the middle column and close it: the TRAIL neighbour takes focus.
+    // Focus the middle column and close it: the TRAIL neighbor takes focus.
     QVERIFY(strip.focusColumn(1, params));
     QVERIFY(strip.removeWindow(QStringLiteral("b"), params));
     QCOMPARE(strip.activeWindowId(), QStringLiteral("c"));
@@ -348,7 +348,7 @@ void TestScrollStripCore::focusOnOverflowMeasuresAgainstTheTargetNeighbour()
     // all focusOnOverflowMode above covers, and why this divergence stayed
     // invisible), so it takes a jump of more than one column to tell them
     // apart. Both rows below are built so the prevIdx reading fits — leaving
-    // the target pinned at the entering edge — while the neighbour reading
+    // the target pinned at the entering edge — while the neighbor reading
     // overflows and centers.
     auto params = defaultParams();
     params.centerFocusedColumn = CenterFocusedColumn::OnOverflow;
@@ -363,8 +363,8 @@ void TestScrollStripCore::focusOnOverflowMeasuresAgainstTheTargetNeighbour()
     };
 
     {
-        // Forward jump (source is the LEAD neighbour). Focus lands on c3,
-        // whose lead neighbour c2 is wide enough that the pair overflows.
+        // Forward jump (source is the LEAD neighbor). Focus lands on c3,
+        // whose lead neighbor c2 is wide enough that the pair overflows.
         // Read against the far-off c0 instead, the pair is 300 + 300 and fits.
         ScrollStrip strip;
         build(strip, {300, 300, 1000, 300, 300, 300});
@@ -376,8 +376,8 @@ void TestScrollStripCore::focusOnOverflowMeasuresAgainstTheTargetNeighbour()
         QCOMPARE(Ax::mainPos(r), (viewMain - 300) / 2);
     }
     {
-        // Backward jump (source is the TRAIL neighbour, niri's min(idx + 1)
-        // arm). Same shape mirrored: c2's trail neighbour c3 is the wide one.
+        // Backward jump (source is the TRAIL neighbor, niri's min(idx + 1)
+        // arm). Same shape mirrored: c2's trail neighbor c3 is the wide one.
         ScrollStrip strip;
         build(strip, {300, 300, 300, 1000, 300, 300});
         // The last insert already left focus on c5, which is the jump's
@@ -393,7 +393,7 @@ void TestScrollStripCore::focusOnOverflowMeasuresAgainstTheTargetNeighbour()
 
 void TestScrollStripCore::focusOnOverflowSpanExcludesViewportEdgePadding()
 {
-    // The THRESHOLD itself, which the neighbour case above cannot pin: both
+    // The THRESHOLD itself, which the neighbor case above cannot pin: both
     // of its rows clear the boundary by hundreds of pixels, so an overflow
     // test carrying a spurious constant term still centers them and still
     // looks right. niri adds `gaps * 2` to its span because its working_area
@@ -866,7 +866,7 @@ void TestScrollStripCore::tabReservationRaisesTheMinExtentFloorOnTheMainAxisOnly
         QCOMPARE(Ax::mainLen(column.rect), 400);
     } else {
         // The column widens by the reservation so the TILE, after the
-        // indicator takes its band, still honours the client's minimum.
+        // indicator takes its band, still honors the client's minimum.
         QCOMPARE(Ax::mainLen(column.rect), 416);
         QCOMPARE(rectOf(resolved, strip.activeWindowId()).width(), 400);
     }
@@ -917,7 +917,7 @@ void TestScrollStripCore::windowedFullscreenTravelsWithConsume()
     // deleting the whole-Tile copy in consumeWindowIntoColumn left it green.
     QVERIFY(strip.insertWindow(QStringLiteral("a"), kHalf, ColumnDisplay::Normal, params));
     QVERIFY(strip.insertWindow(QStringLiteral("b"), kHalf, ColumnDisplay::Normal, params)); // b is active
-    QVERIFY(strip.toggleActiveWindowedFullscreen()); // flags b, the traveller
+    QVERIFY(strip.toggleActiveWindowedFullscreen()); // flags b, the traveler
     QVERIFY(strip.focusWindow(QStringLiteral("a"), params)); // a's column consumes
     QVERIFY(strip.consumeWindowIntoColumn(params));
     QCOMPARE(strip.columnCount(), 1);

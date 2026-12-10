@@ -803,7 +803,7 @@ public:
     {
         return static_cast<int>(Qt::ControlModifier);
     }
-    /// Opacity of the theme-coloured veil the layout editor draws behind its
+    /// Opacity of the theme-colored veil the layout editor draws behind its
     /// canvas. Lower lets more of the desktop show through.
     static constexpr qreal editorBackgroundOpacity()
     {

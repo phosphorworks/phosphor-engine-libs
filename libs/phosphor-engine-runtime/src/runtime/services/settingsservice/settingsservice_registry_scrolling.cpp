@@ -66,7 +66,7 @@ void SettingsService::initializeRegistryScrolling()
 
 // Note the asymmetry with REGISTER_CONCRETE_STRING below, which DOES check the
 // variant's type: the keys registered through this interface-virtual form are
-// free-text (names, paths, colour tokens) whose setters validate or normalise
+// free-text (names, paths, color tokens) whose setters validate or normalize
 // their own input, while the concrete form carries the shortcut chords and the
 // preset lists, where a coerced empty string silently unbinds something.
 #define REGISTER_STRING_SETTING(name, getter, setter)                                                                  \
@@ -94,8 +94,8 @@ void SettingsService::initializeRegistryScrolling()
     };                                                                                                                 \
     m_schemas[QStringLiteral(name)] = QStringLiteral("double");
 
-// ISettings-flavoured theme-fallback colour: EMPTY (follow the theme) or a
-// colour QColor can parse; anything else is refused at
+// ISettings-flavored theme-fallback color: EMPTY (follow the theme) or a
+// color QColor can parse; anything else is refused at
 // the boundary so it never reaches a QML `color` property, and the false
 // return surfaces the rejection to the D-Bus caller instead of silently
 // dropping the write. Schema token "themeColor" (shared with the *Raw
@@ -232,7 +232,7 @@ void SettingsService::initializeRegistryScrolling()
         return true;
     };
     // "maplist", not "stringlist": the payload is a QVariantList of trigger
-    // MAPS and the setter refuses anything else, so a schema-honouring client
+    // MAPS and the setter refuses anything else, so a schema-honoring client
     // that sent an actual string list would be silently refused. The token is
     // advisory JSON for external clients; nothing in-repo parses it.
     m_schemas[QStringLiteral("scrollingDragInsertTriggers")] = QStringLiteral("maplist");
@@ -324,7 +324,7 @@ void SettingsService::initializeRegistryScrolling()
     REGISTER_BOOL_SETTING("scrollingKeepFloatingAbove", scrollingKeepFloatingAbove, setScrollingKeepFloatingAbove)
     // Same-app tab grouping: an ISettings defaulted pair too, so it registers
     // through the interface rather than in the concrete block below with its
-    // Scrolling.Behavior neighbours.
+    // Scrolling.Behavior neighbors.
     REGISTER_BOOL_SETTING("scrollingGroupSameAppAsTabs", scrollingGroupSameAppAsTabs, setScrollingGroupSameAppAsTabs)
     REGISTER_BOOL_SETTING("scrollingTabIndicatorEnabled", scrollingTabIndicatorEnabled, setScrollingTabIndicatorEnabled)
     REGISTER_BOOL_SETTING("scrollingDropIndicatorEnabled", scrollingDropIndicatorEnabled,
@@ -357,11 +357,11 @@ void SettingsService::initializeRegistryScrolling()
                          setScrollingTabIndicatorGapsBetweenTabs)
     REGISTER_INT_SETTING("scrollingTabIndicatorCornerRadius", scrollingTabIndicatorCornerRadius,
                          setScrollingTabIndicatorCornerRadius)
-    // Colours are strings, not REGISTER_COLOR_SETTING: EMPTY is the
+    // Colors are strings, not REGISTER_COLOR_SETTING: EMPTY is the
     // meaningful "follow the theme" value and a QColor round-trip cannot
     // carry it. They are still validated at this boundary rather than
     // passed through — the string lands on a QML `color` property, where an
-    // unparseable value renders as an invalid colour instead of falling
+    // unparseable value renders as an invalid color instead of falling
     // back to the theme, so an arbitrary D-Bus write must not reach it.
     REGISTER_THEME_FALLBACK_COLOR_SETTING("scrollingTabIndicatorActiveColor", scrollingTabIndicatorActiveColor,
                                           setScrollingTabIndicatorActiveColor)
@@ -369,7 +369,7 @@ void SettingsService::initializeRegistryScrolling()
                                           setScrollingTabIndicatorInactiveColor)
     REGISTER_THEME_FALLBACK_COLOR_SETTING("scrollingTabIndicatorUrgentColor", scrollingTabIndicatorUrgentColor,
                                           setScrollingTabIndicatorUrgentColor)
-    // The label font, paint keys like the colours above and registered through
+    // The label font, paint keys like the colors above and registered through
     // the interface for the same reason: this generic wire is how the settings
     // app writes them AND how the KWin effect's loadCachedSettings reads them
     // back, so a missing entry here ships the whole font feature dead. The
@@ -386,9 +386,9 @@ void SettingsService::initializeRegistryScrolling()
                           setScrollingTabIndicatorFontUnderline)
     REGISTER_BOOL_SETTING("scrollingTabIndicatorFontStrikeout", scrollingTabIndicatorFontStrikeout,
                           setScrollingTabIndicatorFontStrikeout)
-    // The drop indicator's two colours resolve in the config layer instead
+    // The drop indicator's two colors resolve in the config layer instead
     // (Settings::resolvedSystemColor), so they take the zone quartet's shape:
-    // the plain key carries the RESOLVED colour and the "Raw" companion carries
+    // the plain key carries the RESOLVED color and the "Raw" companion carries
     // the stored sentinel. A round-trip through a QVariantMap stays lossless
     // because keys are applied in sorted order, so "<key>Raw" lands after
     // "<key>" and the sentinel wins. (That holds ON A CONCRETE Settings
@@ -641,7 +641,7 @@ void SettingsService::initializeRegistryScrolling()
                               setScrollingDefaultWindowHeightPresetIndex)
         // ── Scrolling.TabIndicator ──
         // scrollingTabIndicatorEnabled and the PAINT keys (style, spacing,
-        // radius, colours) register through the ISettings section above; the
+        // radius, colors) register through the ISettings section above; the
         // six GEOMETRY keys live here, per the split the trailing comment of
         // this block states. EVERY key of the group must be present
         // somewhere: this generic surface is the ONLY channel the settings
@@ -680,7 +680,7 @@ void SettingsService::initializeRegistryScrolling()
         REGISTER_CONCRETE_DOUBLE("scrollingTabIndicatorLengthProportion", scrollingTabIndicatorLengthProportion,
                                  setScrollingTabIndicatorLengthProportion)
         // The tab-indicator and drop-indicator PAINT keys (style, spacing,
-        // radius, colours, opacity, border) are registered through the
+        // radius, colors, opacity, border) are registered through the
         // ISettings section above — only the GEOMETRY keys stay in this
         // concrete block, per isettings.h's stated split. Same
         // every-key-must-be-present rule throughout: this generic surface is

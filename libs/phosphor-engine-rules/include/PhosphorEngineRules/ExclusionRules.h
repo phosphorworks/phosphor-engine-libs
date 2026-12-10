@@ -111,7 +111,7 @@ PHOSPHORENGINERULES_EXPORT RuleSet excludeAnimationsRulesFrom(const RuleSet& sou
 /// derive one from the unified store.
 ///
 /// **Only the simple shape "single AppId AppIdMatches leaf" is
-/// recognised** — the v4 migration produces exactly that shape, and a
+/// recognized** — the v4 migration produces exactly that shape, and a
 /// hand-authored Exclude rule with a different match (`WindowClass
 /// Contains "steam"`, a composite, an AppId Equals leaf) cannot map to
 /// a single canonical AppId pattern and is silently skipped. The

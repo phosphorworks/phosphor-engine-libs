@@ -348,7 +348,7 @@ bool ScrollEngine::stashStripForOutputMove(const QString& sourceStripScreenId, c
     // their slots, cut down to the windows that move. Positional, not
     // arrivesAsMove: the windows arrive one by one in no particular order,
     // and the stashed order is what puts each column back beside its
-    // neighbours whichever of them lands first.
+    // neighbors whichever of them lands first.
     QVector<StashedColumn> columns;
     const QVector<Column>& live = state->strip().columns();
     for (int c = 0; c < live.size(); ++c) {
@@ -473,7 +473,7 @@ void ScrollEngine::sweepStripStashForAliveness(const QSet<QString>& aliveWindowI
     // pruneStaleWindows never runs against an empty set. An embedder calling
     // that exported API directly with an empty set WOULD tear down every strip
     // while the stash survived; hoisting the bail to cover the dead loop is a
-    // public-API behaviour change deliberately not taken there.
+    // public-API behavior change deliberately not taken there.
     //
     // A tile staged straight from the persisted blob is EXEMPT until it is
     // claimed. Its id belongs to last session, so no alive set can contain it

@@ -22,8 +22,8 @@ namespace PhosphorEngineRuntime {
  * @brief Daemon-side ICrossSurfaceResolver over the screen-topology and
  *        virtual-desktop services.
  *
- * Neighbour outputs are resolved geometrically (PhosphorGeometry::directionalNeighbor
- * over connected-output rects); neighbour desktops via the desktop-grid
+ * Neighbor outputs are resolved geometrically (PhosphorGeometry::directionalNeighbor
+ * over connected-output rects); neighbor desktops via the desktop-grid
  * arithmetic (PhosphorGeometry::neighborDesktopInDirection over the manager's
  * count + rows). One instance is injected into both placement engines so the
  * geometry/desktop knowledge lives in exactly one place. Borrows both services;

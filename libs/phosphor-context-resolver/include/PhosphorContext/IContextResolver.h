@@ -73,7 +73,7 @@ namespace PhosphorContext {
  * The resolver is GUI-thread only. The bound `IWorkspaceState` and
  * `IModeProvider` implementations cross into QObject-based daemon services
  * that live on the GUI thread and have no documented cross-thread API.
- * Calling the resolver from any other thread is undefined behaviour.
+ * Calling the resolver from any other thread is undefined behavior.
  */
 class PHOSPHORCONTEXTRESOLVER_EXPORT IContextResolver
 {
@@ -122,7 +122,7 @@ public:
     /**
      * @brief Build a handle that overrides the mode resolution.
      *
-     * Specialised entry point for handlers that already know which mode
+     * Specialized entry point for handlers that already know which mode
      * they want to query (e.g. `HANDLE_AUTOTILE_ONLY`-class shortcut
      * handlers that only fire in autotile mode). Skips the mode provider
      * and stamps @p mode directly. Use sparingly — preferring
@@ -133,7 +133,7 @@ public:
     /**
      * @brief Build a handle for a PERSISTED context (not "right now").
      *
-     * Specialised for `(WindowTrackingAdaptor::isPersistedContextDisabled)`-style
+     * Specialized for `(WindowTrackingAdaptor::isPersistedContextDisabled)`-style
      * checks where the desktop/activity come from a persisted entry on
      * disk, not the live workspace state. The screen's mode is still
      * resolved through the mode provider — the disable-list mode axis

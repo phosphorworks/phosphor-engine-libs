@@ -76,9 +76,9 @@ QString NavigationController::crossOutputFocusTarget(const QString& sourceScreen
         return QString();
     }
     // Non-creating lookup: this is a const read-only focus probe. tilingStateForScreen
-    // would CREATE and persist an empty TilingState for the neighbour on a miss,
+    // would CREATE and persist an empty TilingState for the neighbor on a miss,
     // leaking a state on every directional-focus keypress at a layout edge with
-    // no neighbour window.
+    // no neighbor window.
     PhosphorTiles::TilingState* neighborState = m_engine->m_states.stateForKey(m_engine->currentKeyForScreen(neighbor));
     if (!neighborState) {
         return QString();
@@ -88,13 +88,13 @@ QString NavigationController::crossOutputFocusTarget(const QString& sourceScreen
         return QString();
     }
 
-    // Entry window: the neighbour-output window nearest the crossing edge. The
-    // neighbour output lies entirely in `direction` from the source, so every
+    // Entry window: the neighbor-output window nearest the crossing edge. The
+    // neighbor output lies entirely in `direction` from the source, so every
     // one of its windows is a directional candidate of the focused window's
     // rect (global coordinates) — directionalNeighbor picks the closest with
     // perpendicular overlap. Fall back to the first tiled window when geometry
     // is unavailable.
-    // Non-creating lookup, like the neighbour probe above: this is a read-only
+    // Non-creating lookup, like the neighbor probe above: this is a read-only
     // focus probe. The geometry-edge caller reaches here with a live source
     // state (hasGeometry was true); the EMPTY-surface caller arrives with no
     // source state and an empty focused id. rectForWindowInState null-guards
@@ -131,7 +131,7 @@ bool NavigationController::crossOutputMove(const QString& sourceScreenId, const 
     // The resolver returns ANY connected output in the direction — it has no
     // autotile knowledge, and even an autotile destination can be full.
     // migrateWindowBetweenKeys removes the window from the source state and only
-    // re-adds it when onWindowAdded accepts it there: the neighbour must be an
+    // re-adds it when onWindowAdded accepts it there: the neighbor must be an
     // autotile screen, the window must tile on it, and the destination must be
     // under its maxWindows cap. onWindowAdded rejects WITHOUT inserting
     // otherwise. Committing the
@@ -144,7 +144,7 @@ bool NavigationController::crossOutputMove(const QString& sourceScreenId, const 
     // for this window), so swapFocusedInDirection falls through to cross-desktop
     // / no_neighbor instead.
     if (!m_engine->isAutotileScreen(neighbor)) {
-        // The neighbour output is a DIFFERENT tiling mode (snap). Autotile has no
+        // The neighbor output is a DIFFERENT tiling mode (snap). Autotile has no
         // state there, so defer to the daemon: it relinquishes the window from
         // this engine and hands it to the snap engine. A "swap" trades places with
         // the entry zone's occupant (two-way); a "move" inserts one-way into the
@@ -161,7 +161,7 @@ bool NavigationController::crossOutputMove(const QString& sourceScreenId, const 
     // Autotile → autotile output crossing is ALWAYS a one-way move: there is no
     // entry-zone partner to trade back, so @p action ("swap" vs "move") does not
     // apply here (the daemon's cross-mode swap machinery exists only for the
-    // different-mode snap neighbour above). Same-mode swap-across-outputs is not a
+    // different-mode snap neighbor above). Same-mode swap-across-outputs is not a
     // supported gesture; a "swap" toward another autotile output relocates the
     // window without returning a partner.
     const PhosphorEngine::TilingStateKey oldKey = m_engine->currentKeyForScreen(sourceScreenId);
@@ -201,7 +201,7 @@ bool NavigationController::crossOutputMove(const QString& sourceScreenId, const 
     m_engine->dropFromOtherContexts(focused, m_engine->m_states.keyForWindow(focused));
     m_engine->m_states.setKeyForWindow(focused, newKey);
     // migrateWindowBetweenKeys removes the window from the source state (with
-    // its onWindowRemoved lifecycle) and adds it on the neighbour output. It
+    // its onWindowRemoved lifecycle) and adds it on the neighbor output. It
     // schedules DEFERRED retiles for both — but those can be raced by the
     // reactive screen-change event the move triggers (observed on real
     // hardware: the source monitor failed to reflow). Retile both surfaces
@@ -229,7 +229,7 @@ QString NavigationController::crossDesktopFocusTarget(const QString& sourceScree
     if (!m_engine->m_crossSurfaceResolver) {
         return QString();
     }
-    // Base the neighbour-desktop arithmetic on the source screen's EFFECTIVE
+    // Base the neighbor-desktop arithmetic on the source screen's EFFECTIVE
     // desktop, not the global current desktop: a screen sticky-pinned by the
     // "virtualdesktopsonlyonprimary" model (a per-output desktop pin in m_context)
     // shows — and its TilingState is keyed on — its pinned desktop, which

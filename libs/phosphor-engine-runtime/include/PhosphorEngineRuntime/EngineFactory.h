@@ -54,7 +54,7 @@ class CrossSurfaceResolver;
 
 struct EngineSet
 {
-    /// Shared neighbour-output / neighbour-desktop resolver injected into the
+    /// Shared neighbor-output / neighbor-desktop resolver injected into the
     /// engines. Declared FIRST so it is destroyed LAST (members destruct in
     /// reverse declaration order) — it must outlive the engines that borrow it.
     std::unique_ptr<CrossSurfaceResolver> crossSurfaceResolver;

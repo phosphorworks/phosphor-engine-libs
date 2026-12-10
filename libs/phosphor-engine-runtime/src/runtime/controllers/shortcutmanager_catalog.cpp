@@ -286,7 +286,7 @@ CatalogMeta catalogMetaForId(const QString& id)
         add(kIdMoveWindowUp, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all");
         add(kIdMoveWindowDown, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all");
         // Directional focus is "Move Focus" on the sheet, not "Focus Zone":
-        // the keys move focus to the neighbour in that direction, which is a
+        // the keys move focus to the neighbor in that direction, which is a
         // zone in snapping, a layout slot in tiling and a strip tile in
         // scrolling. The registration descriptions keep the zone wording —
         // System Settings lists them without the sheet's context — so only
@@ -388,7 +388,7 @@ CatalogMeta catalogMetaForId(const QString& id)
         // The reading groups below are each their own cheatsheet category
         // (see the kScroll*Category constants), so a new row has to name the
         // constant of the group it belongs in, not just sit between the right
-        // neighbours. Within a group the table's order IS the sheet's order
+        // neighbors. Within a group the table's order IS the sheet's order
         // (see CatalogMeta::rowOrder).
         //
         // ── Focus ──
@@ -753,7 +753,7 @@ QVector<QVariantMap> ShortcutManager::catalogRows() const
         return rows;
     }
     rows.reserve(m_entries.size());
-    // One row per catalogued id. @p description is the registration
+    // One row per cataloged id. @p description is the registration
     // description, the label when the catalog carries no shorter one.
     const auto appendRow = [this, &rows](const QString& id, const QString& description, int rowOrderOverride) {
         const CatalogMeta meta = catalogMetaForId(id);
@@ -1093,7 +1093,7 @@ QVector<QVariantMap> ShortcutManager::compressCheatsheetFamilies(QVector<QVarian
         // this pins that as a requirement of the spec rather than a
         // coincidence of the table.
         // In a DEBUG build the Q_ASSERT below aborts, surfacing the table
-        // typo at the developer's desk. The release behaviour is warn-only:
+        // typo at the developer's desk. The release behavior is warn-only:
         // a mixed family still merges rather than bailing, because the
         // consequence is cosmetic (a row filed under the first member's mode
         // or heading) and dropping the compression would cost the user a

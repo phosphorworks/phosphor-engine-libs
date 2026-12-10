@@ -25,7 +25,7 @@ namespace PhosphorEngineRuntime {
 /// tiling algorithms and, where the root has one, native scrolling templates —
 /// and drive @c buildFromRegistered over it.
 ///
-/// Centralises the "standard" context wiring so a future service
+/// Centralizes the "standard" context wiring so a future service
 /// addition touches one helper instead of three near-identical call
 /// sites in daemon.cpp / EditorController.cpp / settingscontroller.cpp.
 /// Provider-side extensibility is unaffected — this helper only names

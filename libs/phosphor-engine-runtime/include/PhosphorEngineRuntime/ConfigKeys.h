@@ -178,7 +178,7 @@ public:
     // but so does every zone, and which shader it draws is a look rather than a
     // placement decision.
     //
-    // The overlay's colours and fonts are NOT here: those keys predate this
+    // The overlay's colors and fonts are NOT here: those keys predate this
     // group and still live in the Snapping.Zones.* groups the Appearance page
     // reads. Only the assignments moved.
     P_CONFIG_GROUP(overlaysGroup, "Overlays")
@@ -493,7 +493,7 @@ public:
     // Config Keys — Scrolling.DropIndicator
     // Reuses the shared enabledKey / opacityKey / widthKey / radiusKey
     // leaves above, the same way Snapping.Zones.Border spells its border as
-    // Width + Radius. Only the fill and border colours need names of their
+    // Width + Radius. Only the fill and border colors need names of their
     // own.
     // ═══════════════════════════════════════════════════════════════════════════
     P_CONFIG_KEY(colorKey, "Color")
@@ -831,7 +831,7 @@ public:
     // These do NOT live in the main config JSON — they're per-organization
     // QSettings entries (~/.config/<org>/<app>.conf) for the settings UI's
     // own ephemeral state: last window geometry and the last-seen what's-new
-    // version. Centralised here so the CLAUDE.md "no inline QStringLiteral for
+    // version. Centralized here so the CLAUDE.md "no inline QStringLiteral for
     // config keys" rule applies uniformly.
     // ═══════════════════════════════════════════════════════════════════════════
     // Group for the window-geometry entries: the bare "x"/"y"/"width"/

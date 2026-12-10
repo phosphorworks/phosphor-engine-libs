@@ -5,7 +5,7 @@
 // follows a change of KWin's desktop list, a removal, an insert or a reorder,
 // through the one old-to-new position map (PhosphorEngine::DesktopRemap,
 // F763, F787). Moved out of engine_context.cpp, which was at the file-size
-// ceiling, when the single-removal shift was generalised.
+// ceiling, when the single-removal shift was generalized.
 
 #include <PhosphorScrollEngine/ScrollEngine.h>
 

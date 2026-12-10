@@ -137,7 +137,7 @@ WorkspaceController::WorkspaceController(PhosphorWorkspaces::VirtualDesktopManag
             Qt::QueuedConnection);
     // Destroy race (plan §4.3 step 4): snapshot the census of the doomed
     // desktop; the removal echo consumes it and re-routes each window to the
-    // owner's current workspace (KWin swept them to an arbitrary neighbour).
+    // owner's current workspace (KWin swept them to an arbitrary neighbor).
     // Windows that land on the desktop later join the record in setCensusRow.
     connect(&m_reconciler, &Rec::removalRaceDetected, this,
             [this](const QString& desktopId, const QString& ownerScreenId) {

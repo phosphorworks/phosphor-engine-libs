@@ -56,7 +56,7 @@ void ZoneShaderItem::setZones(const QVariantList& zones)
 void ZoneShaderItem::setHoveredZoneIndex(int index)
 {
     // Remember the request even when it is currently out of range, so a later
-    // setZones that grows the list can honour it. See setZones for why.
+    // setZones that grows the list can honor it. See setZones for why.
     m_requestedHoveredZoneIndex = index < 0 ? -1 : index;
     // Clamp to valid range: -1 (none) or 0..(zoneCount-1)
     const int clamped = (index < 0 || index >= m_zones.size()) ? -1 : index;

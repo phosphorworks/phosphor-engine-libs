@@ -25,9 +25,9 @@ public:
 
     /// Per-side inset (in logical px) applied to a snapped window's frame.
     /// Returns 0 in all configurations today: the KWin effect's border shader
-    /// recolours the window's OWN outermost band (inside the frame) for
+    /// recolors the window's OWN outermost band (inside the frame) for
     /// decorated and borderless windows alike, so the border never extends past
-    /// the frame edge into the neighbour and a snapped window fills its zone
+    /// the frame edge into the neighbor and a snapped window fills its zone
     /// exactly. Any visible separation between tiles comes from the zone
     /// gap/padding settings, not from a border-width inset. This is a reserved
     /// seam — implementations return 0 and the inset is pinned to 0 by

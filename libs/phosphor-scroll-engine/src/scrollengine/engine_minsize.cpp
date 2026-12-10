@@ -142,7 +142,7 @@ void ScrollEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWidth
         }
     }
     // Re-run insertOpenedWindow's oversized verdict on the updated clamp. The
-    // open path floats a window whose minimum no column slot can honour, but
+    // open path floats a window whose minimum no column slot can honor, but
     // clients that pin their size hints AFTER mapping (a Wine game maps
     // hintless, then pins min to its configured resolution) used to dodge
     // that verdict on timing alone and stay tiled at a size the strip can
@@ -221,7 +221,7 @@ void ScrollEngine::onWindowResized(const QString& rawWindowId, const QRect& oldF
     // back retiles.
     const bool currentContext = key == currentKeyForScreen(key.screenId);
     // Reconcile the column to the size the client/user actually settled on;
-    // only the owning column relayouts (a resize never reflows neighbours'
+    // only the owning column relayouts (a resize never reflows neighbors'
     // widths — they just shift). Width intent is only rewritten when the
     // WIDTH moved over the gesture (its start frame against the frame it
     // ended on) — a vertical-only resize must not pin a Proportion/Preset
@@ -266,7 +266,7 @@ void ScrollEngine::onWindowResized(const QString& rawWindowId, const QRect& oldF
     const ScrollStrip& strip = state->strip();
     const int colIdx = strip.columnOfWindow(windowId);
     // The column's extent along the strip before anything below moves it,
-    // for the one-edge drag the view does not centre (the anchor shift after
+    // for the one-edge drag the view does not center (the anchor shift after
     // the reconcile).
     const int mainExtentBefore = strip.windowColumnMainExtentPx(windowId, resizeParams);
     // The windows whose committed floors this resize settles, per axis. ALONG
@@ -322,14 +322,14 @@ void ScrollEngine::onWindowResized(const QString& rawWindowId, const QRect& oldF
     }
     // The extents the user settled on are the frame's: the column keeps the
     // width, and the tile the height, that the user saw under the cursor at
-    // the release. When the relayout this resize triggers centres the column
+    // the release. When the relayout this resize triggers centers the column
     // (the focused column under Center focused column, or a short column
     // under centerShortColumns), it moves the column at that size, so the
     // edge the user dragged moves back by half the drag. That is wanted: a
-    // release that read a one-edge drag as a drag from the centre made the
+    // release that read a one-edge drag as a drag from the center made the
     // window twice the drag wider or narrower than the size the user saw.
     //
-    // Along the strip, the focused column is what centres, and only while the
+    // Along the strip, the focused column is what centers, and only while the
     // policy owns the view. Under every other view, the column's leading edge
     // sits at the view anchor and the relayout grows the column from there,
     // so a drag of the LEADING edge alone would land the trailing edge out by
@@ -398,7 +398,7 @@ void ScrollEngine::onWindowResized(const QString& rawWindowId, const QRect& oldF
     //
     // EXCEPT when the displacement is the window's own minimum floor: the
     // user's drag ended with KWin holding the frame at a frame minimum the
-    // slot cannot honour, and the reconcile above refused because the Fixed
+    // slot cannot honor, and the reconcile above refused because the Fixed
     // intent already records that size. Re-applying the slot rect would offer
     // the client the very size it already refused and change nothing anyone
     // can see, so the retile is skipped — but the gate memory is still

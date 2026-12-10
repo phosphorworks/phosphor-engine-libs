@@ -30,7 +30,7 @@ RowLayout {
     /// False when a filter is active and this row does not answer it. The row
     /// still occupies its place, so the card's geometry never changes as the
     /// user types; it simply recedes. Non-matching rows stay legible enough to
-    /// read if the eye lands on one, rather than being greyed to nothing.
+    /// read if the eye lands on one, rather than being grayed to nothing.
     property bool matched: true
     /// True when this row's tooltip is the one the sheet has latched open
     /// from a touch long-press.
@@ -56,9 +56,9 @@ RowLayout {
     readonly property string effectiveDescription: root.layoutsAreTemplates ? (root.modelData.templatesDescription || root.modelData.description || "") : (root.modelData.description || "")
 
     /// The label with every run matching a query term wrapped in <b>, as
-    /// Text.StyledText markup. Bold rather than a colour: the markup would
-    /// have to carry a literal hex value, and a theme colour serialised into
-    /// HTML is exactly the kind of hardcoded colour the sheet otherwise
+    /// Text.StyledText markup. Bold rather than a color: the markup would
+    /// have to carry a literal hex value, and a theme color serialized into
+    /// HTML is exactly the kind of hardcoded color the sheet otherwise
     /// avoids. Weight reads as well and costs nothing in either theme.
     function markUpLabel(text, terms) {
         function escaped(s) {

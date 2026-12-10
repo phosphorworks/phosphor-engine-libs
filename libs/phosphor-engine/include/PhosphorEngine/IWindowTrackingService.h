@@ -209,7 +209,7 @@ public:
     /// Not a substitute for an is-this-on-any-screen rescue test: this asks
     /// whether the rect belongs to THIS key, so a rect sitting squarely on a
     /// different monitor answers false. Fails OPEN when the screen cannot be
-    /// resolved, so an embedder with no screen manager keeps its behaviour.
+    /// resolved, so an embedder with no screen manager keeps its behavior.
     virtual bool geometryBelongsToScreen(const QRect& geometry, const QString& screenId) const = 0;
 
     /// Record a window's SHARED free/float geometry (the placement record's

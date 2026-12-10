@@ -37,7 +37,7 @@ PhosphorLayout::AlgorithmMetadata buildMetadata(PhosphorTiles::TilingAlgorithm* 
     meta.producesOverlappingZones = algorithm->producesOverlappingZones();
     meta.supportsCustomParams = algorithm->supportsCustomParams();
     meta.supportsMemory = algorithm->supportsMemory();
-    // Reflows neighbours on interactive resize: tree algorithms (engine adjusts
+    // Reflows neighbors on interactive resize: tree algorithms (engine adjusts
     // split ratios) or scripted algorithms with the onWindowResized hook.
     meta.reflowsOnResize = algorithm->supportsMemory() || algorithm->supportsResizeHook();
     meta.supportsScriptState = algorithm->supportsScriptState();
@@ -83,7 +83,7 @@ PhosphorLayout::LayoutPreview previewFromAlgorithm(const QString& algorithmId,
     // Q_ASSERT_X in debug catches silent null-registry calls that would
     // render with built-in defaults instead of the user's live preview
     // params; release builds fall back to defaults (non-fatal parity with
-    // the previous behaviour) but a warn lets us see it in logs.
+    // the previous behavior) but a warn lets us see it in logs.
     Q_ASSERT_X(registry, "previewFromAlgorithm",
                "null ITileAlgorithmRegistry — preview will render with built-in defaults rather than user's saved "
                "master-count / split-ratio / maxWindows tuning");
@@ -110,10 +110,10 @@ PhosphorLayout::LayoutPreview previewFromAlgorithm(const QString& algorithmId,
     qreal splitRatio = algorithm->defaultSplitRatio();
     int effectiveCount = windowCount;
     // Per-algorithm custom-param values for the preview. Sourced below from the
-    // saved per-algorithm entry (which the engine serialises for EVERY
+    // saved per-algorithm entry (which the engine serializes for EVERY
     // algorithm, active or not), then handed to calculateZones — without this
     // the thumbnail/list previews ignored custom parameters entirely while the
-    // live tiler honoured them.
+    // live tiler honored them.
     QVariantMap customParams;
     if (registry) {
         const auto& params = registry->previewParams();
@@ -190,7 +190,7 @@ PhosphorLayout::LayoutPreview previewFromAlgorithm(const QString& algorithmId,
 
     preview.zones.reserve(rects.size());
     preview.zoneNumbers.reserve(rects.size());
-    // Normalise against the actual canvas dims, not PreviewCanvasSize.
+    // Normalize against the actual canvas dims, not PreviewCanvasSize.
     // For square canvases the two are equal; for aspect-aware canvases
     // (canvasSize passed in) they differ on at least one axis, and using
     // the constant would emit relative coordinates > 1 along the longer

@@ -48,14 +48,14 @@ public:
     /// screens neither engine claims. A cascade answer of Autotile or
     /// Scrolling whose engine does NOT claim the screen downgrades to
     /// Snapping (the engine is disabled or gated there). Returns
-    /// Snapping when the screen isn't recognised at all — safest
+    /// Snapping when the screen isn't recognized at all — safest
     /// default since snap-mode operations are generally idempotent
     /// against missing state.
     PhosphorZones::AssignmentEntry::Mode modeFor(const QString& screenId) const;
 
     /// The engine that owns placement on @p screenId. Callers should treat
     /// the returned pointer as the only legitimate route into per-window
-    /// behaviour for that screen — they must not reach into a specific
+    /// behavior for that screen — they must not reach into a specific
     /// engine directly.
     PhosphorEngine::IPlacementEngine* engineFor(const QString& screenId) const;
 

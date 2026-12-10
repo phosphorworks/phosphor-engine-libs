@@ -196,12 +196,12 @@ StripAxis ScrollEngine::effectiveStripAxis(const QVariantMap& overrides, const Q
     return resolveStripAxis(workArea);
 }
 
-// ── behaviour toggles ──
-// One shape for every caller (the behaviour toggles below and the
+// ── behavior toggles ──
+// One shape for every caller (the behavior toggles below and the
 // tab-indicator bools in effectiveTabIndicator): a rule-written per-screen
 // key wins, an absent key falls back to the member the global config seeded. The value is taken only
 // when it is a real bool — a hand-edited string would otherwise coerce to
-// false and silently disable a behaviour, the same reject-and-fall-through
+// false and silently disable a behavior, the same reject-and-fall-through
 // stance the context resolver takes on the way in.
 bool ScrollEngine::effectiveBoolOverride(const QVariantMap& overrides, const QString& key, bool fallback)
 {
@@ -531,7 +531,7 @@ std::optional<QSize> ScrollEngine::clientSizeForDecidedWidth(const QString& wind
 bool ScrollEngine::effectiveWidthClientDecides(const QVariantMap& overrides) const
 {
     // Kind VALIDATION, not just a read: effectiveDefaultColumnWidth falls
-    // through to the global on a kind it does not recognise, so this half of
+    // through to the global on a kind it does not recognize, so this half of
     // the same setting must fall through too. Answering "not ClientDecides"
     // for an unrecognised kind would pin the open path to a width the
     // resolver never supplied — the two halves would resolve from different
@@ -628,7 +628,7 @@ std::optional<qreal> ScrollEngine::ruleWindowHeightFraction(const QVariantMap& o
     qreal fraction = 0.0;
     // Floored at MinWindowHeightFraction, which exists as the height twin of
     // the MinColumnWidthFraction the width version above uses. A bare > 0.0
-    // admitted a fraction no height producer would honour (the open-rule arm
+    // admitted a fraction no height producer would honor (the open-rule arm
     // qBounds to this floor and the preset parser passes it), and this
     // predicate now also decides whether a client-sized open is SUPPRESSED —
     // so a 0.0001 rule would have both refused the client's height and pinned
@@ -644,7 +644,7 @@ bool ScrollEngine::effectiveHeightClientDecides(const QVariantMap& overrides) co
 {
     // Kind VALIDATION, not just a read — the width twin carries the full
     // reasoning: the resolver falls through to the global on a kind it does
-    // not recognise, so this half of the same setting must fall through too.
+    // not recognize, so this half of the same setting must fall through too.
     int kind = 0;
     if (overrideInt(overrides, ScrollPerScreenKeys::defaultWindowHeightKind(), kind) && isKnownHeightKind(kind)) {
         return kind == static_cast<int>(DefaultHeightKind::ClientDecides);
@@ -786,7 +786,7 @@ TabIndicatorParams ScrollEngine::effectiveTabIndicator(const QVariantMap& overri
     // silently override the configured value with a zero.
     //
     // The bools go through effectiveBoolOverride, the same reader the
-    // behaviour toggles use: it takes the value only when it IS a bool,
+    // behavior toggles use: it takes the value only when it IS a bool,
     // so a hand-edited string cannot coerce to false and turn the indicator
     // off while every setting still reports it on. Two resolvers over one map
     // disagreeing about reject-vs-coerce is a bug in itself.

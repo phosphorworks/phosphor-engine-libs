@@ -19,7 +19,7 @@ namespace PhosphorScrollEngine {
 
 namespace {
 
-/// Upper bound on the edge auto-scroll speed the engine will honour. Taken
+/// Upper bound on the edge auto-scroll speed the engine will honor. Taken
 /// from the interface rather than spelled again here, so the config schema's
 /// matching maximum has a single thing to be pinned against.
 constexpr int kDragScrollMaxSpeedCeiling = PhosphorEngine::IScrollSettings::kDragScrollMaxSpeedCeiling;
@@ -101,7 +101,7 @@ bool ScrollEngine::announceStripContextIfChanged(const QString& screenId)
     //
     // Deterministic across processes, which the bring-up story depends on: the
     // one-argument qHash defaults its seed to 0 and qHashMulti therefore never
-    // consults Qt's per-process QHashSeed (that randomisation is injected by
+    // consults Qt's per-process QHashSeed (that randomization is injected by
     // QHash itself, not by a direct call). The same context yields the same
     // epoch in a restarted daemon.
     const QString epoch = QString::number(qHash(key), 16);
@@ -1017,7 +1017,7 @@ bool ScrollEngine::restoreFromStripStash(ScrollState* state, const PhosphorEngin
     // under the user's view keeps it as a viewCarried entry would (C115). An
     // overhang an ATTACHED view had under Always or the lone-column rule is
     // the policy's and is not kept: the lone-column rule centers a strip of
-    // one column, and once a neighbour lands the rule no longer holds, so a
+    // one column, and once a neighbor lands the rule no longer holds, so a
     // view it centered would leave dead space before the first column (C116),
     // and Always re-centers an attached view on the next layout pass. A
     // DETACHED view's overhang is the user's pan, which updateViewForFocus
@@ -1323,7 +1323,7 @@ void ScrollEngine::refreshConfigFromSettings()
             const qreal v = entry.trimmed().toDouble(&ok);
             // Same floor as every other proportion producer on the same
             // axis: a preset below it resolves to a sliver no window can
-            // honour, and the preset cycle would silently offer a value the
+            // honor, and the preset cycle would silently offer a value the
             // setter refuses. Each axis passes ITS OWN floor — the height
             // constant exists precisely so a height caller cannot silently
             // follow a later width-only change (ScrollTypes.h's note).

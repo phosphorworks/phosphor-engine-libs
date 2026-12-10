@@ -566,7 +566,7 @@ void AutotileEngine::handoffRelease(const QString& windowId)
     purgePendingFocusForWindow(canonical);
     // The screen the window left still tiles the rest, which keep the slots
     // they had beside it until they are retiled: a window snapped onto
-    // another monitor left its old neighbours a quarter of theirs (F1005).
+    // another monitor left its old neighbors a quarter of theirs (F1005).
     // The context in view retiles now, unless the screen is leaving
     // autotile, whose windows the new mode places. A release out of another
     // desktop's state is memoed like releaseMembership's, since the
@@ -789,7 +789,7 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
     // already at the cap does the pass re-float THIS window, making the unfloat
     // a no-op that can never converge. Below the cap the pass evicts a
     // different window and the unfloat genuinely succeeds, which is the
-    // behaviour an unminimize wants; refusing there would strand a window the
+    // behavior an unminimize wants; refusing there would strand a window the
     // engine could perfectly well tile.
     //
     // The refusal MARKS the window as overflow, which is what makes recovery

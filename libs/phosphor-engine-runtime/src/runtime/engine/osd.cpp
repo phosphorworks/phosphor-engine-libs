@@ -275,7 +275,7 @@ bool EngineRuntime::navigationOsdAllowed(const QString& screenId) const
     // OSD style None means no cards at all, navigation feedback included. The
     // settings page presents the style as "visual style of on-screen
     // notifications" and enables it whenever ANY of the three OSD toggles is
-    // on — the navigation one among them — so None has to be honoured on this
+    // on — the navigation one among them — so None has to be honored on this
     // family too. It was the only family that never consulted the style, which
     // a SetOsdEnabled rule's force-ON half made reachable without the user
     // having any OSD toggle on at all.
@@ -1165,7 +1165,7 @@ void EngineRuntime::showOsdForScreens(const QStringList& screenIds, const QStrin
                     // StripSettle::Immediate: this batch exists so every
                     // screen's card appears in the same event-loop pass, and
                     // an empty-strip scrolling screen deferring by the settle
-                    // beat would land ~300ms after its neighbours.
+                    // beat would land ~300ms after its neighbors.
                     showScrollingModeOsd(screenId, OsdTrigger::DesktopSwitch, StripSettle::Immediate);
                     continue;
                 }

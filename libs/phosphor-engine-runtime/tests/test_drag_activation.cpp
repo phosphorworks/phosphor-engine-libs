@@ -172,7 +172,7 @@ private Q_SLOTS:
     }
 
     // ─── Drag re-insert (resolveDragInsertActive, discussion #1162) ───────
-    // Argument order: onEngineScreen, cancelled, alwaysOn, toggleMode,
+    // Argument order: onEngineScreen, canceled, alwaysOn, toggleMode,
     // rawTriggerHeld, graceHeld, prevTriggerHeld, toggled, toggledInsert,
     // reorderActive.
 
@@ -253,7 +253,7 @@ private Q_SLOTS:
 
     void insert_alwaysOn_toggle_firstPress_keepsOut()
     {
-        // Toggle mode is honoured under always-on now: the first tap keeps
+        // Toggle mode is honored under always-on now: the first tap keeps
         // the drag out and the latch carries it past the release.
         const auto press = resolveDragInsertActive(true, false, true, /*toggle=*/true, /*raw=*/true, true,
                                                    /*prev=*/false, /*toggled=*/false, false, false);
@@ -405,7 +405,7 @@ private Q_SLOTS:
 
     void insert_cancelled_stillTracksTheEdge()
     {
-        // The latches keep following the input while cancelled, so the
+        // The latches keep following the input while canceled, so the
         // re-press that lifts the cancel is not mistaken for the old press.
         const auto d =
             resolveDragInsertActive(true, true, false, true, /*raw=*/false, false, /*prev=*/true, false, false, false);

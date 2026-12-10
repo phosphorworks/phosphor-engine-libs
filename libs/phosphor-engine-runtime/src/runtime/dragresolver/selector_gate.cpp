@@ -304,7 +304,7 @@ bool DragResolver::isNearTriggerEdge(QScreen* screen, int cursorX, int cursorY, 
         //    could never hide for Left / Right / Center once shown.
         //  - The pre-show region keeps the shown region a SUPERSET of the
         //    region that triggers the show. Without it, a cursor sitting in
-        //    the full-width edge band but off to the side of a centred bar
+        //    the full-width edge band but off to the side of a centered bar
         //    would show on one tick and hide on the next, oscillating per
         //    cursor tick for the four single-edge positions.
         // The inflation adds kQmlMarginSlack on top of triggerDistance: the

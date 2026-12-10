@@ -216,7 +216,7 @@ public Q_SLOTS:
      * always-on entry included (activateSnapDragIfNeeded). A bypass drag
      * resets the shared drag state, records m_draggedWindowId and its start
      * frame, and on an engine-owned screen in reorder mode (autotile's
-     * Reorder drag behaviour, or scrolling's always-on re-insert, see
+     * Reorder drag behavior, or scrolling's always-on re-insert, see
      * effectiveDragReorderModeFor) arms the reorder latch for a window that
      * engine tiles, so the first dragMoved tick begins the drag-insert
      * preview.
@@ -231,9 +231,9 @@ public Q_SLOTS:
      * PhosphorProtocol::DragOutcome that the compositor plugin applies verbatim — no further
      * decisions on the plugin side. Covers the full dispatch matrix:
      *
-     *   - an active or bypass drag cancelled → CancelSnap; a live drag-insert
-     *     preview is cancelled and nothing commits
-     *   - a pending snap drag that never activated → NoOp, cancelled or not.
+     *   - an active or bypass drag canceled → CancelSnap; a live drag-insert
+     *     preview is canceled and nothing commits
+     *   - a pending snap drag that never activated → NoOp, canceled or not.
      *     An uncancelled drop on another screen first goes to
      *     WindowTracker::dragEndedOnScreen, and a snapped window's
      *     uncancelled drop on its own screen to notifyDragOutUnsnap
@@ -389,7 +389,7 @@ public:
      *
      * The daemon's geometry-recompute debounce consults this. Plasma's
      * floating panels dock themselves when a dragged window touches them and
-     * float again when it moves away, which is stock Plasma behaviour we
+     * float again when it moves away, which is stock Plasma behavior we
      * cannot and should not suppress. Each toggle changes the panel's
      * exclusive zone, so our layer-shell sensor reflows and the work area
      * moves. Recomputing zone rects from that mid-drag drags the zones out
@@ -801,7 +801,7 @@ private:
     /// m_originalFrameFillsOutput read with the geometry, not at promotion (F1051).
     bool m_pendingSnapDragFillsOutput = false;
     bool m_pendingSnapDragWasSnapped = false;
-    /// The pending drag may no longer promote: Escape cancelled it
+    /// The pending drag may no longer promote: Escape canceled it
     /// (cancelSnap), or dragStarted refused its promotion. It keeps its
     /// identity so its endDrag still takes the pending branch and finishes
     /// the drag-out. Cleared with the rest of the pending state.
@@ -813,9 +813,9 @@ private:
     /// teardown; every branch that would COMMIT something must skip.
     ///
     /// Distinct from m_snapCancelled on purpose. That flag means "the user
-    /// cancelled the snap", which additionally means the window is being
+    /// canceled the snap", which additionally means the window is being
     /// dragged out, so it deliberately still runs the drag-out unsnap. An
-    /// externally cancelled drag is not a drag-out: the window is going back
+    /// externally canceled drag is not a drag-out: the window is going back
     /// where it was, and unsnapping it there would be a fresh defect rather
     /// than a fix. Cleared by resetDragState.
     bool m_dragExternallyCancelled = false;
@@ -1086,8 +1086,8 @@ private:
     ///   - cancelDragInsertIfActive, the shared cancel, and
     ///     cancelStaleDragInsertPreviews, its dead-session twin;
     ///   - cancelDragInsertPreviewsForScreen, keyed on the DEPARTING screen
-    ///     rather than on whether it cancelled anything, since a prune may
-    ///     have self-cancelled first;
+    ///     rather than on whether it canceled anything, since a prune may
+    ///     have self-canceled first;
     ///   - dragMoved's failed-begin arm, its trigger-release cancel arm, and
     ///     its cross-engine / cross-screen preview-cancel arm, none of which
     ///     route through the shared teardown;

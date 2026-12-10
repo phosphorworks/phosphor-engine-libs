@@ -25,8 +25,8 @@ SnapAssistThumbnailProvider::SnapAssistThumbnailProvider()
 QImage SnapAssistThumbnailProvider::requestImage(const QString& id, QSize* size, const QSize& requestedSize)
 {
     // QML strips the `image://<provider>/` prefix and hands us the path
-    // segment. Cache keys are normalised to the unbraced UUID form on
-    // insert; we apply the same normalisation here so a caller that
+    // segment. Cache keys are normalized to the unbraced UUID form on
+    // insert; we apply the same normalization here so a caller that
     // hand-builds an `image://phosphor-snapassist/{uuid}/N` URL still
     // resolves to the same cache slot.
     const QString handle = ThumbnailUrl::normaliseHandle(id.section(QLatin1Char('/'), 0, 0));
@@ -80,7 +80,7 @@ QString SnapAssistThumbnailProvider::insert(const QString& compositorHandle, QIm
         return QString();
     }
     const QString key = ThumbnailUrl::normaliseHandle(compositorHandle);
-    // Re-check AFTER normalisation: "{}" normalises to an empty key, and a
+    // Re-check AFTER normalization: "{}" normalizes to an empty key, and a
     // '/'-bearing handle would be stored under a key requestImage can never
     // reconstruct (it splits at the first '/'). Refusing here returns an
     // empty URL → the producer sees accepted=false and does NOT mark the

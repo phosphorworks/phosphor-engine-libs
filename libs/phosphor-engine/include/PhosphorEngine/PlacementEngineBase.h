@@ -131,7 +131,7 @@ protected:
     /// Whether the open being handled may take focus (see
     /// IPlacementEngine::setOpenFocusEligible). True unless the dispatching
     /// adaptor said this is a re-placement, so a direct windowOpened call
-    /// (tests, embedders without the adaptor) keeps the setting's behaviour.
+    /// (tests, embedders without the adaptor) keeps the setting's behavior.
     bool openFocusEligible() const
     {
         return m_openFocusEligible;
@@ -294,7 +294,7 @@ Q_SIGNALS:
                                 const QString& direction);
 
     /// Emitted when a directional FOCUS reaches a monitor boundary whose
-    /// neighbour context runs a DIFFERENT tiling mode — the source engine
+    /// neighbor context runs a DIFFERENT tiling mode — the source engine
     /// cannot name that surface's entry-edge window (it holds no state for
     /// the other mode), so it defers to the daemon, which asks the target
     /// engine for the window facing the source in @p direction and activates
@@ -306,7 +306,7 @@ Q_SIGNALS:
     /// actually issued an activation. The connection is DirectConnection by
     /// contract (enginewiring.cpp), so the emitter reads the verdict on
     /// return and can report no_target instead of announcing a crossing that
-    /// never happened — an empty neighbour output is an ordinary state for a
+    /// never happened — an empty neighbor output is an ordinary state for a
     /// focus, unlike a move, which always has a mover to hand over. A null
     /// pointer is permitted for callers that do not need the verdict.
     void crossModeFocusRequested(const QString& targetScreenId, const QString& direction, bool* handled);

@@ -109,7 +109,7 @@ void AutotileEngine::onWindowResized(const QString& rawWindowId, const QRect& ol
         return;
     }
 
-    // Floating windows are not part of the tiling — they never reflow neighbours.
+    // Floating windows are not part of the tiling — they never reflow neighbors.
     if (state->isFloating(windowId)) {
         return;
     }
@@ -119,10 +119,10 @@ void AutotileEngine::onWindowResized(const QString& rawWindowId, const QRect& ol
         return;
     }
 
-    // Need at least two tiled windows for a neighbour to absorb the resize. The
+    // Need at least two tiled windows for a neighbor to absorb the resize. The
     // exception is an algorithm that owns the single-window layout and records
     // the resize itself through the hook (e.g. a centered layout remembering a
-    // per-monitor width): it has no neighbour to reflow but still wants the
+    // per-monitor width): it has no neighbor to reflow but still wants the
     // event. The exception excludes memory/tree algorithms: their reflow is
     // Tier A below, which bails for a lone window (leafCount < 2), so admitting
     // one here would swallow the resize before the hook (Tier B) could run.
@@ -132,10 +132,10 @@ void AutotileEngine::onWindowResized(const QString& rawWindowId, const QRect& ol
         return;
     }
 
-    // Cross-output guard: if the resize carried the window's centre off its
+    // Cross-output guard: if the resize carried the window's center off its
     // screen, this is a monitor handoff — let windowScreenChanged own the
     // reassignment rather than reflowing a layout the window is leaving. Use the
-    // full screen rect, not the strut-inset work area, so a window whose centre
+    // full screen rect, not the strut-inset work area, so a window whose center
     // legitimately lands under a panel is not misread as having left the screen.
     // ScreenManager::screenGeometry() resolves both physical and virtual
     // (region-bounded) IDs to their full rect; the engine's available-geometry
@@ -165,7 +165,7 @@ void AutotileEngine::onWindowResized(const QString& rawWindowId, const QRect& ol
 
     // Tier B — a non-tree algorithm that opts into the resize hook records the
     // adjustment (typically into TilingState::scriptState) before we retile; the
-    // follow-up retile then lays the windows out honouring it. Algorithms without
+    // follow-up retile then lays the windows out honoring it. Algorithms without
     // the hook have no reflow model and leave the user's manual geometry as-is.
     if (algo->supportsResizeHook()) {
         const int threshold = PhosphorTiles::AutotileDefaults::ResizeEdgeMoveThresholdPx;

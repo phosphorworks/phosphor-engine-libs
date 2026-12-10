@@ -436,7 +436,7 @@ private Q_SLOTS:
     {
         // ActionSlots.h states that a cascade may legitimately carry BOTH a
         // workspace route and a desktop route, and that the daemon prefers the
-        // workspace one. The preference itself is daemon-side behaviour, but
+        // workspace one. The preference itself is daemon-side behavior, but
         // its precondition is a phosphor-rules contract: the two must survive
         // one rule's load and occupy DISTINCT slots. If they ever shared a
         // slot, the same-slot collision handling would make the pairing

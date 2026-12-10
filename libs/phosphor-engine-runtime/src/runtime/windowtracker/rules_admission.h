@@ -4,7 +4,7 @@
 #pragma once
 
 // Admission tests shared by the WindowTracker rule resolvers (rules.cpp:
-// the restore predicates, the open-float gate, the tab-colour / drop-indicator /
+// the restore predicates, the open-float gate, the tab-color / drop-indicator /
 // scrolling-open param builders; rules_placement.cpp: placement-zone
 // resolution and screen/desktop open-routing). Every resolveCachedFiltered
 // caller in both TUs must pass an EQUIVALENT admission for the same stamping
@@ -131,7 +131,7 @@ inline bool admitScreenAndModeStamped(const PhosphorRules::Rule& rule)
 }
 
 /// Admission test for a query that stamps NO context field at all (the
-/// tab-colour and drop-indicator paths, and any stamper whose inputs came
+/// tab-color and drop-indicator paths, and any stamper whose inputs came
 /// up empty): the screen-derived fields (ScreenId, ActiveLayout and the four
 /// shape fields) join the exclusions, because valueForField answers an
 /// ENGAGED empty for the string-valued ones and an absent value for the
@@ -194,7 +194,7 @@ inline QSet<PhosphorRules::Field> unknownScreenShapeFields(const PhosphorRules::
 
 /// Bind @p base to the guards @p query needs beyond its stamping shape.
 ///
-/// ColorScheme: buildRuleQueryForWindow stamps the colour-scheme token from the
+/// ColorScheme: buildRuleQueryForWindow stamps the color-scheme token from the
 /// injected settings, but the token comes up EMPTY in a process with no GUI
 /// application (or off the GUI thread, which the accessor refuses). An engaged
 /// empty makes the leaf fail, so `None{ColorScheme Equals dark}` would invert
@@ -213,7 +213,7 @@ inline QSet<PhosphorRules::Field> unknownScreenShapeFields(const PhosphorRules::
 /// what admitNothingStamped already excludes.
 ///
 /// Both guards follow from the query rather than from the resolver: the
-/// colour-scheme emptiness is a property of the PROCESS, and the shape is a
+/// color-scheme emptiness is a property of the PROCESS, and the shape is a
 /// property of the SCREEN at the moment of the resolve. The shared-memo
 /// callers that stamp a screen stamp the same one for a window in the same
 /// turn of its open, so they compute the same guard and

@@ -254,10 +254,10 @@ public:
     /// model change, so a second gate here could only duplicate that one.
     void relayScrollTabStrips(const QString& screenId, const QString& stripsJson);
     /// Per-screen tab-indicator PAINT overrides resolved from context rules
-    /// (a Set tab style / colour rule scoped to a screen, desktop or
+    /// (a Set tab style / color rule scoped to a screen, desktop or
     /// activity): the ScrollTab paint keys, keyed by WindowPaintKeys /
     /// WindowColorKeys spellings. That is tabStyle, gapsBetweenTabs,
-    /// cornerRadius, the three colours and the five font keys — eleven in all,
+    /// cornerRadius, the three colors and the five font keys — eleven in all,
     /// as ServiceConstants.h describes the same map. Only the keys a
     /// rule actually set are present. An EMPTY map clears the screen (the
     /// cache entry is dropped, the signal carries the empty map so the effect
@@ -274,20 +274,20 @@ public:
     /// departing-screen clear runs off the engine's active set, which a
     /// hot-removed screen has already left.
     void clearScrollTabPaintOverridesWhere(const std::function<bool(const QString&)>& pred);
-    /// All-windows tab-colour invalidation broadcast (empty id, empty map).
-    /// Fired from the daemon's rules-changed and colour-scheme triggers, both
+    /// All-windows tab-color invalidation broadcast (empty id, empty map).
+    /// Fired from the daemon's rules-changed and color-scheme triggers, both
     /// of which move every window's verdict at once. Nothing is resolved here:
     /// the receiver re-queries scrollTabColors for the windows it paints.
     void relayScrollTabColorsChanged();
-    /// Targeted tab-colour re-drive for ONE window, fired by the daemon when
-    /// that window's registry record changes (a tab-colour rule on its title,
+    /// Targeted tab-color re-drive for ONE window, fired by the daemon when
+    /// that window's registry record changes (a tab-color rule on its title,
     /// state flags or desktop can flip with no rules edit, F699). Resolves
     /// through the WTA and carries the map, so the effect does not have to
     /// round-trip a query.
     ///
     /// Gated on the strip cache naming the window: the effect only paints
     /// pills for windows that are tabs, so relaying for anything else would
-    /// grow its per-window colour cache with entries it never draws, on every
+    /// grow its per-window color cache with entries it never draws, on every
     /// record change of every window in the session. The effect evicts a window's
     /// cached verdict when it stops being a tab anywhere, so a window that
     /// becomes a tab (again) is re-queried when its strip arrives and cannot
@@ -478,19 +478,19 @@ public Q_SLOTS:
      * after the overrides were last resolved. Screens with no override are
      * absent from the map.
      *
-     * @return screenId → QVariantMap of paint/colour key to value
+     * @return screenId → QVariantMap of paint/color key to value
      */
     QVariantMap scrollTabPaintOverrides() const;
 
     /**
-     * @brief Per-window tab colours resolved from the window rules
+     * @brief Per-window tab colors resolved from the window rules
      *
      * Delegates to WindowTracker::tabColorRuleParams (which owns the
      * resolve and its memo). Empty map when no WTA is wired or no rule sets a
-     * tab colour for the window.
+     * tab color for the window.
      *
-     * @param windowId Window ID to resolve colours for
-     * @return activeColor / inactiveColor / urgentColor → colour string
+     * @param windowId Window ID to resolve colors for
+     * @return activeColor / inactiveColor / urgentColor → color string
      */
     QVariantMap scrollTabColors(const QString& windowId);
 
@@ -631,12 +631,12 @@ Q_SIGNALS:
      * @brief A screen's context-rule tab-indicator paint overrides changed
      *
      * @param screenId Effective screen id
-     * @param overrides Paint/colour key to value; empty clears the screen
+     * @param overrides Paint/color key to value; empty clears the screen
      */
     void scrollTabPaintOverridesChanged(const QString& screenId, const QVariantMap& overrides);
 
     /**
-     * @brief Emitted when rule-resolved tab colours may have changed
+     * @brief Emitted when rule-resolved tab colors may have changed
      *
      * Two shapes. The BROADCAST (relayScrollTabColorsChanged) carries two
      * empty arguments and means "every window's verdict may have moved" — the
@@ -644,9 +644,9 @@ Q_SIGNALS:
      * TARGETED form (relayScrollTabColorsForWindow) names one window and
      * carries its resolved map, so no query is needed.
      *
-     * @param windowId Window whose colours changed, empty for the broadcast
-     * @param colors Resolved colours; empty on the broadcast, and also on a
-     * targeted relay for a window with no tab-colour rule (windowId alone is
+     * @param windowId Window whose colors changed, empty for the broadcast
+     * @param colors Resolved colors; empty on the broadcast, and also on a
+     * targeted relay for a window with no tab-color rule (windowId alone is
      * the discriminator)
      */
     void scrollTabColorsChanged(const QString& windowId, const QVariantMap& colors);
@@ -773,9 +773,9 @@ private:
     QList<RenumberEvictee> m_renumberEvictees;
     /// Last floating state broadcast per window (the dedup gate's memory).
     QHash<QString, bool> m_lastFloatBroadcast;
-    /// Last per-window tab-colour map relayed by relayScrollTabColorsForWindow
+    /// Last per-window tab-color map relayed by relayScrollTabColorsForWindow
     /// (its change gate's memory): a retitle that moves no verdict — the
-    /// common case, a window with no tab-colour rule retitling per command —
+    /// common case, a window with no tab-color rule retitling per command —
     /// must not put a signal on the bus. Evicted beside m_lastFloatBroadcast
     /// on close / destroy / prune, and dropped by clearEngine.
     QHash<QString, QVariantMap> m_lastScrollTabColorsRelay;
@@ -935,7 +935,7 @@ public:
      * whose screen later left the managed set never reaches windowClosed here
      * and its m_lastFloatBroadcast and m_lastScrollTabColorsRelay entries
      * (and any parked open) leaked for the process — suppressing the first
-     * genuine float broadcast or tab-colour relay of a reused id. The same
+     * genuine float broadcast or tab-color relay of a reused id. The same
      * gate skips the relay for a window that closes while its tiling
      * desktop is out of view, so this also closes it in every engine that
      * still tracks it (a no-op after a relay).
@@ -947,7 +947,7 @@ public:
     void onTrackedWindowDestroyed(const QString& windowId);
 
     /**
-     * @brief Alive-set sweep of the float-broadcast and tab-colour-relay
+     * @brief Alive-set sweep of the float-broadcast and tab-color-relay
      * dedup caches, called from WindowTracker::pruneStaleWindows via
      * the daemon wiring.
      *

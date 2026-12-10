@@ -299,7 +299,7 @@ std::optional<AssignmentEntry> LayoutRegistry::resolveAssignmentEntry(const QStr
     // point's single reading for the screen it was asked about, which on a
     // virtual-screen fallback retry is NOT @p screenId: the key folds the
     // shape, so the retry's entry cannot collide with the physical screen's own.
-    // The colour scheme rides the key for the same non-rule-set reason as the
+    // The color scheme rides the key for the same non-rule-set reason as the
     // orientation, and is stamped below — scheme-driven assignments (a
     // different layout for a dark desk setup) are legitimate, and the token
     // is palette-derived so there is no recursion hazard.
@@ -331,7 +331,7 @@ std::optional<AssignmentEntry> LayoutRegistry::resolveAssignmentEntry(const QStr
             // layout). Reuse the shape already read for the cache key (mirrors
             // the gap/lock/overlay lambdas) rather than re-reading the provider.
             applyScreenShape(query, shape);
-            // Colour scheme: layout-independent like orientation, so it is
+            // Color scheme: layout-independent like orientation, so it is
             // stamped on every context query including this cascade.
             query.colorScheme = schemeToken;
             // PhosphorEngineRules::MatchField::ActiveLayout is deliberately NOT stamped here: the active
@@ -956,13 +956,13 @@ ContextOverlayOverride LayoutRegistry::resolveContextOverlay(const QString& scre
             }
             // Appearance overrides — each fills its own optional so an unset
             // property falls through to the global config value at the consumer.
-            // Colours are parsed from the `#AARRGGBB` wire hex; QColor reads a
+            // Colors are parsed from the `#AARRGGBB` wire hex; QColor reads a
             // 9-digit hex alpha-first, matching the picker's toHexArgb output. The
             // descriptor validators reject malformed values at load; the guards here
             // are defense in depth so a hand-edited rules.json that slipped a bad value
             // can only fall through to config or a sane bound, never apply a broken
             // override. Every slot therefore checks the payload's TYPE before it
-            // reads: colours must parse to a valid QColor, numerics must be
+            // reads: colors must parse to a valid QColor, numerics must be
             // isDouble() and bools isBool(), or the slot falls through to config.
             // Without the type gate an absent or string Value read back as 0 and
             // APPLIED — opacity 0 (an invisible overlay), showZoneNumbers off —

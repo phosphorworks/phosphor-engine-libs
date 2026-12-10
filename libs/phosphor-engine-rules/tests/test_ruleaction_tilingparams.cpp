@@ -296,10 +296,10 @@ private Q_SLOTS:
                             ActionSlot::TabIndicatorPosition);
         }
 
-        // ── the six colours: HEX ONLY. The accent sentinel must be REJECTED —
+        // ── the six colors: HEX ONLY. The accent sentinel must be REJECTED —
         // no consumer on either the context or the per-window path resolves it,
-        // so accepting it would land an unparseable colour on the overlay. This
-        // is the overlay-colour contract testOverlayColorActions_hexOnlyNoAccent
+        // so accepting it would land an unparseable color on the overlay. This
+        // is the overlay-color contract testOverlayColorActions_hexOnlyNoAccent
         // pins for its own family. ──
         for (const auto& pair : QList<QPair<QLatin1StringView, QLatin1StringView>>{
                  {ActionType::SetTabIndicatorActiveColor, ActionSlot::TabIndicatorActiveColor},
@@ -310,7 +310,7 @@ private Q_SLOTS:
                  {ActionType::TabColorUrgent, ActionSlot::TabColorUrgent}}) {
             rejectsMissingValue(pair.first);
             rejects(pair.first, QStringLiteral("accent"));
-            rejects(pair.first, QStringLiteral("red")); // named colours are not hex
+            rejects(pair.first, QStringLiteral("red")); // named colors are not hex
             rejects(pair.first, QStringLiteral("3DAEE9")); // missing the #
             acceptsWithSlot(pair.first, QStringLiteral("#FF3DAEE9"), pair.second);
             acceptsWithSlot(pair.first, QStringLiteral("#3DAEE9"), pair.second);
@@ -376,7 +376,7 @@ private Q_SLOTS:
     {
         // The eight drop-indicator actions are, like every other rule family,
         // the only load-time defence for a hand-edited rules.json. Bounds and
-        // the hex-only colour contract are pinned exactly as the tab family's
+        // the hex-only color contract are pinned exactly as the tab family's
         // are above.
         //
         // The numeric bounds are DELIBERATELY not shared with the tab
@@ -446,10 +446,10 @@ private Q_SLOTS:
         acceptsWithSlot(ActionType::SetDropIndicatorBorderRadius, MaxDropIndicatorBorderRadius,
                         ActionSlot::DropIndicatorBorderRadius);
 
-        // The four colours, context pair and window pair alike: hex only, and
+        // The four colors, context pair and window pair alike: hex only, and
         // the accent sentinel REJECTED for the tab family's exact reason —
         // neither consumer resolves it, so accepting it would land an
-        // unparseable colour on the overlay.
+        // unparseable color on the overlay.
         for (const auto& pair : QList<QPair<QLatin1StringView, QLatin1StringView>>{
                  {ActionType::SetDropIndicatorColor, ActionSlot::DropIndicatorColor},
                  {ActionType::SetDropIndicatorBorderColor, ActionSlot::DropIndicatorBorderColor},
@@ -463,7 +463,7 @@ private Q_SLOTS:
             acceptsWithSlot(pair.first, QStringLiteral("#3DAEE9"), pair.second);
         }
 
-        // The two per-window colour actions must land on DIFFERENT slots from
+        // The two per-window color actions must land on DIFFERENT slots from
         // their context twins, or a window rule would silently overwrite the
         // context map instead of layering over it.
         QVERIFY(QLatin1StringView(ActionSlot::DropIndicatorColor)
@@ -472,7 +472,7 @@ private Q_SLOTS:
                 != QLatin1StringView(ActionSlot::DragDropIndicatorBorderColor));
     }
 
-    /// The eight per-context scrolling BEHAVIOUR actions — the six bools plus
+    /// The eight per-context scrolling BEHAVIOR actions — the six bools plus
     /// the sticky-handling and strip-axis enums — each pinned to its OWN slot,
     /// plus both enums' closed vocabularies and the per-window
     /// unfloat-fallback bool that shipped beside them.
@@ -530,7 +530,7 @@ private Q_SLOTS:
         // ── the sticky-handling enum: a CLOSED three-token vocabulary. The
         // scrolling engine collapses both non-normal tokens to "float it", but
         // the distinction is preserved on the wire (the snapping and tiling
-        // engines honour it), so the load boundary must keep all three and
+        // engines honor it), so the load boundary must keep all three and
         // refuse everything else. ──
         QJsonObject missingSticky;
         missingSticky.insert(QStringLiteral("type"), QString(ActionType::SetScrollStickyWindowHandling));
@@ -570,7 +570,7 @@ private Q_SLOTS:
         // for a hand-edited rules.json — pin bounds and the closed token
         // vocabularies exactly like the tiling family above. Every accepted
         // payload also round-trips through toJson→fromJson, so a descriptor
-        // that validates on load but serialises a shape it cannot read back
+        // that validates on load but serializes a shape it cannot read back
         // (silently dropping the rule on the next daemon start) fails here.
 
         // A payload with no `value` at all must be rejected by every action in

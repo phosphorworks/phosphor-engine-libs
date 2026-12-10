@@ -48,7 +48,7 @@ public:
     AssignmentEntry::Mode modeFor(const QString& screenId) const override
     {
         // Unknown screen id → documented fallback (per IModeProvider's
-        // contract). Tests asserting fallback behaviour leave the hash
+        // contract). Tests asserting fallback behavior leave the hash
         // empty and read the fallback directly.
         return modes.value(screenId, fallback);
     }

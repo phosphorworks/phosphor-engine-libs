@@ -65,7 +65,7 @@ using ScrollTestUtils::makeProviderEngine;
 namespace {
 
 // The configured baseline every case here layers a per-screen override over.
-// Shared with the behaviour suite (scrollstubsettings.h) rather than copied:
+// Shared with the behavior suite (scrollstubsettings.h) rather than copied:
 // both suites assert against "the configured default", and two stubs would
 // let that value drift apart between them.
 using ScrollTestUtils::StubScrollSettings;
@@ -492,7 +492,7 @@ void TestScrollEnginePerScreen::absentTrioSlotsFallBackPerSlotToTheGlobal()
     kindOnly.insert(ScrollPerScreenKeys::defaultWindowHeightKind(), static_cast<int>(DefaultHeightKind::Preset));
     engine->applyPerScreenConfig(kS1, kindOnly);
 
-    // The other direction of the same rule: the per-screen KIND is honoured
+    // The other direction of the same rule: the per-screen KIND is honored
     // even when the global's kind differs, PROVIDED the layer also wrote the
     // value slot that kind needs. Proportion here, against a Preset global.
     // The value-ABSENT twin of this case is exercised at the tail of this
@@ -927,7 +927,7 @@ void TestScrollEnginePerScreen::wrongTypedKindAndSpinValuesFallThrough()
     engine->applyPerScreenConfig(kS1, badKind);
 
     // A legitimate Preset kind beside a non-numeric SPIN: the kind is
-    // honoured and only the spin falls back, which for a matching global
+    // honored and only the spin falls back, which for a matching global
     // kind means the global's own anchor (0.75) — never index 0.
     QVariantMap badSpin;
     badSpin.insert(ScrollPerScreenKeys::defaultColumnWidthKind(), static_cast<int>(DefaultWidthKind::Preset));

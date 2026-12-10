@@ -28,7 +28,7 @@
 // window-manager border/title-bar APPEARANCE defaults live in the
 // config-backed window-appearance settings above, not in this tree's default.
 #include <PhosphorSurface/DecorationProfileTree.h>
-// Zone-overlay colour/opacity/border defaults this header's own accessors
+// Zone-overlay color/opacity/border defaults this header's own accessors
 // delegate to. Included explicitly, as configdefaults_scrolling.h does for
 // its own uses.
 #include <PhosphorZones/ZoneDefaults.h>
@@ -59,7 +59,7 @@ public:
     // Zone Overlay (Snapping.Zones.*) Settings
     // ═══════════════════════════════════════════════════════════════════════════
 
-    // The four zone-colour CONFIG keys are theme-fallback strings whose
+    // The four zone-color CONFIG keys are theme-fallback strings whose
     // schema default is the empty sentinel ("follow the system palette",
     // see themeFallbackColorDefault below). These QColor constants are NOT
     // those defaults — the *Fallback* names say so: they are the resolution
@@ -83,7 +83,7 @@ public:
     {
         return ::PhosphorZones::ZoneDefaults::LabelFontColor;
     }
-    // The stored default for the FOUR zone colour keys: the empty
+    // The stored default for the FOUR zone color keys: the empty
     // follow-the-system sentinel. Routed through an accessor (not an inline
     // QString() at each schema site) per the ConfigDefaults-for-all-defaults
     // rule. The other theme-fallback keys (the Windows border/tint trio
@@ -189,9 +189,9 @@ public:
     // Tiled/snapped window border + title bar defaults. Distinct from the
     // zone-overlay border constants above: these come from the shared
     // PhosphorCompositor::DecorationDefaults so the daemon and the compositor
-    // plugin never drift. Border colours default to the EMPTY theme-fallback
+    // plugin never drift. Border colors default to the EMPTY theme-fallback
     // sentinel (resolved by the daemon's D-Bus getter against the zone
-    // highlight / inactive colours); the border/title-bar scope defaults to
+    // highlight / inactive colors); the border/title-bar scope defaults to
     // "tiled" (apply only to tiled/snapped windows).
     // ═══════════════════════════════════════════════════════════════════════════
 
@@ -242,11 +242,11 @@ public:
     {
         return ::PhosphorCompositor::DecorationDefaults::HideTitleBars;
     }
-    // Theme-fallback keys, like every other follow-the-system colour: EMPTY
-    // means "follow the system accent" (the zone highlight / inactive colour),
+    // Theme-fallback keys, like every other follow-the-system color: EMPTY
+    // means "follow the system accent" (the zone highlight / inactive color),
     // resolved by the DAEMON before the value crosses D-Bus, so the effect's
     // empty-reply skew guard keeps meaning skew and only ever sees concrete
-    // colours from config. The rules vocabulary is separate: rule actions
+    // colors from config. The rules vocabulary is separate: rule actions
     // still carry PhosphorEngineRules::BorderColorToken::Accent, because a rule
     // param's empty slot already means "unset". The inactive accessor
     // forwards to the active one, but only the STORED sentinel mirrors: the
@@ -277,9 +277,9 @@ public:
     // built-in "opacity-tint" surface pack in easy mode (no user decoration
     // packs), suppressed wholesale by any user pack. Defaults mirror the
     // pack's own parameter defaults (full opacity, no tint) so enabling the
-    // toggle changes nothing until the user moves a slider; the tint colour
+    // toggle changes nothing until the user moves a slider; the tint color
     // defaults to the empty follow-the-system sentinel like the border
-    // colours (resolved against the zone highlight).
+    // colors (resolved against the zone highlight).
     static bool showWindowOpacityTint()
     {
         return false;

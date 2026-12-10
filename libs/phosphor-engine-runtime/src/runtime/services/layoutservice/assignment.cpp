@@ -867,7 +867,7 @@ void LayoutService::setScrollingTemplateLayout(const QString& screenId, int virt
     //
     // The reserved PhosphorZones::NoScrollingTemplate word is the third form
     // and passes the id check below untouched: it is stored verbatim and
-    // means "explicitly no template", which the resolver honours over the
+    // means "explicitly no template", which the resolver honors over the
     // default. Validating it as a UUID would refuse the only spelling of
     // that state.
     //

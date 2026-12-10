@@ -413,7 +413,7 @@ void SnapService::resolveWindowRestore(const QString& windowId, const QString& s
     // applyOpenScreenRouting. That asymmetry is deliberate. Both of
     // applySnapResult's refusals mean the user has told us to keep our hands off
     // this window — snapping is globally disabled, or the destination context is
-    // marked disabled — so honouring the rule's RouteToScreen and moving the
+    // marked disabled — so honoring the rule's RouteToScreen and moving the
     // window anyway would act on exactly the context that just said no. The
     // RouteToDesktop above is different: it is emitted before the engine is
     // consulted at all, by design, because a desktop route is independent of

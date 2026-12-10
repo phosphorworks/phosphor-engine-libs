@@ -99,7 +99,7 @@ void AutotileEngine::setAlgorithm(const QString& algorithmId)
         // Setting it unconditionally ABOVE the return went too far: it made
         // the `m_algorithmEverSet &&` term in the save block permanently true,
         // killing the ctor-defaults protection the comment there describes. A
-        // genuine FIRST switch would then stamp a slot from never-initialised
+        // genuine FIRST switch would then stamp a slot from never-initialized
         // struct defaults (maxWindows 5 against the pre-seeded algorithm's 6)
         // and writeBackTuning would persist it. The tail of this function sets
         // the flag for every real switch, so those are covered anyway.
@@ -271,7 +271,7 @@ void AutotileEngine::setAlgorithm(const QString& algorithmId)
     // assignments already carry the algorithm in the (screen, desktop,
     // activity) entry; the engine's m_algorithmId tracks the runtime
     // ambient algorithm and resyncs from defaultAutotileAlgorithm on the
-    // next session start, which is the intended behaviour.
+    // next session start, which is the intended behavior.
     //
     // maxWindows is deliberately NOT written back to the global
     // Tiling.Algorithm/MaxWindows key here. It is per-algorithm data, carried by
@@ -473,7 +473,7 @@ void AutotileEngine::restoreStashedScriptState(const TilingStateKey& key, Phosph
         // Concretely: this runs from a find-or-CREATE factory with many callers,
         // and Daemon::updateEngineScreens seeds window order for added screens
         // BEFORE its applyPerScreenConfig loop reinstates per-screen overrides.
-        // Seeding materialises the state whenever it resolves a non-empty order.
+        // Seeding materializes the state whenever it resolves a non-empty order.
         // In that window a screen pinned to its own algorithm resolves to the
         // GLOBAL one, so the tag mismatches for a bag that is about to become
         // valid again a few statements later. Erasing on that reading destroyed
@@ -494,7 +494,7 @@ void AutotileEngine::restoreStashedScriptState(const TilingStateKey& key, Phosph
     if (it->second.scriptState.isEmpty()) {
         return;
     }
-    // Left in the stash on a match too, so a transient lookup that materialises a
+    // Left in the stash on a match too, so a transient lookup that materializes a
     // state and then discards it (updateStickyScreenPins takes and deletes
     // exactly such a state) cannot consume the bag with the state nobody kept.
     state->setScriptState(it->second.scriptState);

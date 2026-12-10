@@ -762,10 +762,10 @@ SnapNavigationTargetResolver* SnapEngine::ensureTargetResolver(const QString& ac
         });
     m_targetResolver->setCrossSurfaceResolver(m_crossSurfaceResolver);
     // The resolver lacks the current (desktop, activity) context needed to read a
-    // neighbour output's mode; supply it so move/swap cross-output paths defer a
-    // tiling neighbour to the cross-mode handoff instead of snapping onto it.
-    // The question is "is the neighbour NOT snapping", not "is it autotile": with
-    // three engines a Scrolling neighbour has no snap zones either, and testing
+    // neighbor output's mode; supply it so move/swap cross-output paths defer a
+    // tiling neighbor to the cross-mode handoff instead of snapping onto it.
+    // The question is "is the neighbor NOT snapping", not "is it autotile": with
+    // three engines a Scrolling neighbor has no snap zones either, and testing
     // for Autotile alone let snap navigation move and swap windows onto a
     // scroll-owned output. The router-backed live resolver answers first when
     // wired (it carries the unclaimed-tiling-mode downgrade to Snapping, so a

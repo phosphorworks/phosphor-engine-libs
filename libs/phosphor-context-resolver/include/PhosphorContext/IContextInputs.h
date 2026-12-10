@@ -92,7 +92,7 @@ public:
     virtual ~IModeProvider() = default;
 
     /// Resolve @p screenId to a Mode. Implementations must return a
-    /// deterministic value for any input — never an undefined-behaviour
+    /// deterministic value for any input — never an undefined-behavior
     /// path. Concrete implementations document their own fallback:
     /// the daemon's `DaemonScreenModeAdapter` (contextresolverwiring.cpp)
     /// returns `AssignmentEntry::Snapping` when its router is null; when

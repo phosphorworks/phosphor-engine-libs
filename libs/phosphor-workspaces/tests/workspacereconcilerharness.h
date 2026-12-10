@@ -7,7 +7,7 @@
 // reconciler's inputs are plain calls, so a "world" is just a scripted
 // sequence of them. These are the starting points most cases share; a case
 // that needs a different shape builds its own. Split into a header because the
-// suites are split by concern (map value type, structural behaviour, and the
+// suites are split by concern (map value type, structural behavior, and the
 // timing-driven ledger paths).
 //
 // Nothing here plays KWin on its own: a case answers each requestCreateDesktop

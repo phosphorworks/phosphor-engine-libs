@@ -66,8 +66,8 @@ const QStringList kNoDeclaredParams;
 // parameters by raw contract slot, so splicing one there would let them
 // reference a p_<id> that fails where it ships.
 //
-// Modelled on the POINTER arm rather than the animation one: the surface
-// compositor path splices no colour-management block and no orientation
+// Modeled on the POINTER arm rather than the animation one: the surface
+// compositor path splices no color-management block and no orientation
 // define. surface_compile.cpp assembles the entry, expands includes, splices
 // the param preamble and hands the result to injectKwinDefineAfterVersion
 // (the define block and the varying strip), and nothing else.
@@ -203,8 +203,8 @@ int validateSurfacePack(const QString& packDir, QTextStream& out)
         }
     }
 
-    // A NOTE, not a lint: declaring depth is legal and the runtime honours it.
-    // What an author cannot see is that it is honoured on the DAEMON alone, and
+    // A NOTE, not a lint: declaring depth is legal and the runtime honors it.
+    // What an author cannot see is that it is honored on the DAEMON alone, and
     // the compositor is where a decoration lives on a real window, so the same
     // pack reads one way in the settings preview and another on screen.
     //
@@ -212,7 +212,7 @@ int validateSurfacePack(const QString& packDir, QTextStream& out)
     // useDepthBuffer = false for any pack it resolves to single-pass, so the daemon
     // never sees the flag on a single-pass pack, on a `multipass: true` with no
     // bufferShaders, or on one whose entry does not resolve. The note used to print
-    // for those anyway and claimed the daemon honours the key two lines under the
+    // for those anyway and claimed the daemon honors the key two lines under the
     // lint saying it is never read, which is the lint an author needs there.
     const bool depthChainRuns = eff.isMultipass && !eff.bufferShaderPaths.isEmpty()
         && std::all_of(eff.bufferShaderPaths.cbegin(), eff.bufferShaderPaths.cend(), [](const QString& p) {

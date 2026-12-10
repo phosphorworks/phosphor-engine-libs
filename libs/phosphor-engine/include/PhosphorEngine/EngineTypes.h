@@ -152,7 +152,7 @@ struct SnapResult
     QStringList zoneIds;
     QString screenId;
     /// Target virtual desktop the snap should be committed in (1-based). 0 means
-    /// "the window's current desktop" — the historical behaviour. Set non-zero only
+    /// "the window's current desktop" — the historical behavior. Set non-zero only
     /// by a placement rule that also routes the window to a desktop (RouteToDesktop),
     /// so the zone assignment is recorded on the desktop the window ends up on, not
     /// the one it momentarily opened on.
@@ -189,7 +189,7 @@ struct ZoneAssignmentEntry
     QRect targetGeometry;
     QString targetScreenId;
     /// Virtual desktop to record the assignment on (1-based). 0 means "the
-    /// window's current desktop" — the historical behaviour. Resnap producers
+    /// window's current desktop" — the historical behavior. Resnap producers
     /// stamp the window's recorded desktop here so a batch commit preserves it
     /// instead of re-stamping whatever desktop is currently active (which
     /// corrupts off-desktop windows caught in a cross-desktop batch).

@@ -50,7 +50,7 @@ namespace PhosphorEngineRuntime {
 // `ProfilePaths::Global`, a non-`constexpr` QString. `constexpr` on a
 // non-`constexpr` pointee compiles but misrepresents the guarantee — the
 // pointer is a runtime address, not a constant expression. `static const`
-// matches the actual lifetime (initialised-on-first-use global storage)
+// matches the actual lifetime (initialized-on-first-use global storage)
 // without the misleading label.
 static const auto kSettingsDrivenProfilePaths = std::array{
     &PhosphorAnimation::ProfilePaths::Global,
@@ -101,7 +101,7 @@ void EngineRuntime::setupAnimationProfiles()
     // internal lock.
     registry.setLowPrecedenceOwnerTag(QString(kShellAnimationFamilySeedsOwnerTag));
 
-    // Discover the XDG `phosphor-works/curves` dirs, materialise the
+    // Discover the XDG `phosphor-works/curves` dirs, materialize the
     // user-writable ones, and construct the curve loader. Shared with the
     // secondary composition roots (settings / editor) via
     // `AnimationBootstrap`, so dir discovery and loader construction exist in
@@ -322,7 +322,7 @@ void EngineRuntime::publishActiveAnimationProfile()
                     // JSON" merge base — every field then reads as user-authored
                     // and later slider moves are silently dropped. An empty base
                     // makes the merge resolve every field from live settings,
-                    // which is the correct behaviour when there is no user JSON.
+                    // which is the correct behavior when there is no user JSON.
                     m_rawJsonProfiles.insert(*path, PhosphorAnimation::Profile{});
                     continue;
                 }

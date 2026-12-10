@@ -152,7 +152,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
     // defaultLayoutId="" silently falls through to the autotile branch
     // — see test_layoutmanager_assignment.cpp
     // testLevel1Default_snapEnabledEmptyId_autotileEnabled_autotileWins
-    // for the pinned behaviour.
+    // for the pinned behavior.
     m_layoutManager->setDefaultLayoutIdProvider([this]() -> QString {
         if (!m_settings || !m_settings->snappingEnabled()) {
             return QString();
@@ -250,7 +250,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         }
         return m_screenManager->pixelSize(screenId);
     });
-    // Colour-scheme provider — session-wide "light" / "dark" from the live
+    // Color-scheme provider — session-wide "light" / "dark" from the live
     // application palette, so a Field::ColorScheme rule can drive any context
     // slot (a darker overlay at night, a scheme-specific layout). Reads live
     // per call, so there is no daemon-side cache to go stale; the registry's
@@ -540,7 +540,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
             // Batched float-restore: one resnap signal per autotile-disabled
             // toggle instead of per-window D-Bus chatter. Downcast mirrors
             // signals.cpp's resnap-batching path; a non-snap concrete engine
-            // would simply skip the batch (no behaviour regression vs the
+            // would simply skip the batch (no behavior regression vs the
             // pre-batch shape, which used per-window D-Bus calls).
             if (auto* concreteSnap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get())) {
                 // updateEngineScreens() above fired windowsReleased synchronously
@@ -625,7 +625,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
     // changes (global or per-screen) so the new spacing is visible immediately
     // instead of requiring a manual re-snap of each window (discussion #661).
     // The signals below are re-emitted by Settings::load() only when the value
-    // actually changed, so this never fires on unrelated saves (colours,
+    // actually changed, so this never fires on unrelated saves (colors,
     // shortcuts). It reaches only the screens snapping runs on, in contexts not
     // disabled (F469): a tiled screen's frozen snap zones are memory for its
     // return to snapping, and the tiling engines retile on their own gap

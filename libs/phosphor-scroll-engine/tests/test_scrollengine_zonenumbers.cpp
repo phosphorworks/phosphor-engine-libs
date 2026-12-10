@@ -40,7 +40,7 @@ using ScrollTestUtils::makeProviderEngine;
 /// harness rather than being spelled "right" and "left": on a vertical strip
 /// the same topology is stacked, and a resolver still answering only to the
 /// horizontal words would make every crossing test pass vacuously by never
-/// finding a neighbour at all.
+/// finding a neighbor at all.
 struct SideBySideResolver : PhosphorEngine::ICrossSurfaceResolver
 {
     QString neighborOutputInDirection(const QString& screenId, const QString& direction) const override
@@ -191,7 +191,7 @@ void TestScrollEngineZoneNumbers::zoneNumbersAreViewportRelativeVisibleSlots()
     // Focus pinned explicitly: consumeOrExpel acts on the ACTIVE column, and
     // the assertions below hold only because c is the one that MOVES — a
     // solo active window is taken out of its own column and appended into
-    // the LEAD neighbour's (b's) stack; b's column is the survivor, c's
+    // the LEAD neighbor's (b's) stack; b's column is the survivor, c's
     // ceases to exist.
     engine->windowFocused(wid("c"), QStringLiteral("S1"));
     engine->consumeOrExpelWindow(-1, QStringLiteral("S1"));
@@ -249,14 +249,14 @@ void TestScrollEngineZoneNumbers::crossColumnDigitMovesTheWholeColumn()
     QSignalSpy feedback(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback);
     engine->moveFocusedToPosition(3, ctxFor("a"));
 
-    // a's column travelled to b's slot, carrying x with it.
+    // a's column traveled to b's slot, carrying x with it.
     QCOMPARE(engine->managedWindowOrder(QStringLiteral("S1")), QStringList({wid("b"), wid("a"), wid("x")}));
     QCOMPARE(engine->columnIndexForWindow(QStringLiteral("S1"), wid("b")), 0);
     QCOMPARE(engine->columnIndexForWindow(QStringLiteral("S1"), wid("a")), 1);
     QCOMPARE(engine->columnIndexForWindow(QStringLiteral("S1"), wid("x")), 1);
     // And the operated window now reads 2, not the 3 that was pressed. The
     // carried stack-mate is re-read in the number space too — the column
-    // travelled as a unit, so x sits directly under a.
+    // traveled as a unit, so x sits directly under a.
     QCOMPARE(numberOf(engine, "a"), 2);
     QCOMPARE(numberOf(engine, "b"), 1);
     QCOMPARE(numberOf(engine, "x"), 3);
@@ -353,7 +353,7 @@ void TestScrollEngineZoneNumbers::minimizedTileCarriesNoNumberAndIsSteppedOver()
 
 void TestScrollEngineZoneNumbers::outOfRangeDigitIsRejected()
 {
-    // A digit the strip cannot honour is REFUSED, not clamped onto the
+    // A digit the strip cannot honor is REFUSED, not clamped onto the
     // nearest tile (SnapEngine's convention): clamping moved a window the
     // user never named. 0 and INT_MIN pin the pre-subtraction bound —
     // position - 1 on an unvalidated int is one adaptor away from the wire,
@@ -388,7 +388,7 @@ void TestScrollEngineZoneNumbers::outOfRangeDigitIsRejected()
         QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("invalid_zone_number"));
     }
 
-    // Positive control: the two numbers that ARE in range are honoured, so
+    // Positive control: the two numbers that ARE in range are honored, so
     // the rejections above measure the bound and not a dead digit path.
     engine->moveFocusedToPosition(2, ctxFor("b"));
     QVERIFY(feedback.last().at(0).toBool());
@@ -674,7 +674,7 @@ void TestScrollEngineZoneNumbers::columnDrawingNoIndicatorCarriesNoTabFields()
 void TestScrollEngineZoneNumbers::clippedEdgeTilesKeepTheirNumbers()
 {
     // "Clipped, not dropped": centering the middle of three 600px columns
-    // pushes its neighbours halfway off BOTH edges. They keep their numbers,
+    // pushes its neighbors halfway off BOTH edges. They keep their numbers,
     // and the rects the walk reports are the CLIPPED ones — which, IN THIS
     // FIXTURE (screen rect == work area, crop mode off, remainders above the
     // peek floor), also equal the APPLIED rects. The equality is not general:
@@ -711,7 +711,7 @@ void TestScrollEngineZoneNumbers::clippedEdgeTilesKeepTheirNumbers()
     // compositor may present an idle surface on a hardware plane, bypassing
     // the effect chain), so the rect itself stops at the boundary; and the
     // clamp applies on edges WITHOUT an adjacent output too, so the two
-    // peeks of a centred column look the same on every topology.
+    // peeks of a centered column look the same on every topology.
     QCOMPARE(engine->lastManagedRect(wid("b")), Ax::t(QRect(300, 0, 600, 800)));
     QCOMPARE(engine->lastManagedRect(wid("a")), Ax::t(QRect(0, 0, 300, 800)));
     QCOMPARE(engine->lastManagedRect(wid("c")), Ax::t(QRect(900, 0, 300, 800)));

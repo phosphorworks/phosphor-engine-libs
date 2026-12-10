@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// Per-screen BEHAVIOUR overrides: the rule-written keys that layer over the
-// config-seeded behaviour globals rather than over the width/height defaults
+// Per-screen BEHAVIOR overrides: the rule-written keys that layer over the
+// config-seeded behavior globals rather than over the width/height defaults
 // (those are test_scrollengine_perscreen's subject).
 //
 // The two ClientDecides kinds are the deliberate exception and live here, not
@@ -262,7 +262,7 @@ void TestScrollEngineBehaviour::centerShortColumnsOverrideIsPerScreen()
 {
     // The CROSS-axis twin of the lone-column slot above, and the rule seam's
     // only engine-visible effect. Both screens open a window at a fixed
-    // height shorter than the work area; only the overridden one centres it
+    // height shorter than the work area; only the overridden one centers it
     // across the strip, and neither column changes extent.
     QObject owner;
     auto* settings = new StubScrollSettings(&owner);
@@ -618,7 +618,7 @@ void TestScrollEngineBehaviour::retileKeepsClientDecidedHeightsUnlessARulePinsOn
     engine->resetStripToDefaults(kS1);
     QCOMPARE(Ax::crossLen(engine->visibleTileRects(kS1).first()), 300);
     // Emptiness first: QSignalSpy is a QList, so last() on an empty one is
-    // undefined behaviour. A regression that emits NO feedback would crash the
+    // undefined behavior. A regression that emits NO feedback would crash the
     // test binary here instead of failing an assertion, and a crashed ctest
     // case is far harder to read than a failed QCOMPARE.
     QVERIFY(!feedback.isEmpty());
@@ -639,7 +639,7 @@ void TestScrollEngineBehaviour::clientDecidedHeightYieldsToARuleAndToAJoin()
     // reach. A per-window openWindowHeight rule outranks the kind, and a
     // window that JOINS an existing column takes the column's share rather
     // than its own client height — the width twin never reaches a join
-    // either (insertWindowIntoActiveColumn honours a width only on its
+    // either (insertWindowIntoActiveColumn honors a width only on its
     // empty-strip fallback), and committing there would squeeze the sibling
     // it landed beside.
     QObject owner;
@@ -837,7 +837,7 @@ void TestScrollEngineBehaviour::retileKeepsClientDecidedWidthsUnlessARulePinsOne
     engine->resetStripToDefaults(kS1);
     QCOMPARE(engine->visibleTileRects(kS1).size(), 1);
     QCOMPARE(Ax::mainLen(engine->visibleTileRects(kS1).first()), kMainExtent / 2);
-    // See the height twin: last() on an empty spy is undefined behaviour.
+    // See the height twin: last() on an empty spy is undefined behavior.
     QVERIFY(!feedback.isEmpty());
     QCOMPARE(feedback.last().at(1).toString(), QStringLiteral("retile"));
     QCOMPARE(feedback.last().at(0).toBool(), false);
@@ -858,7 +858,7 @@ void TestScrollEngineBehaviour::wrongTypedBehaviourOverridesAreRejected()
     // reason the readers type-check: a string reads as false through
     // QVariant::toBool and as 0 through toInt, and 0 is a legal value of
     // every enum these keys carry — so an unchecked read would silently
-    // replace the user's configured behaviour with the first enumerator.
+    // replace the user's configured behavior with the first enumerator.
     QObject owner;
     auto* settings = new StubScrollSettings(&owner);
     settings->focusNewWindows = true;
@@ -954,7 +954,7 @@ void TestScrollEngineBehaviour::focusScrollLimitNamesTheWindowsPastTheCap()
     // The non-empty guard is load-bearing — a subset assertion alone is
     // satisfied by an empty list, so an arm that answered {} for every
     // positive percent would pass the loop while refusing nothing at all.
-    // With four half-width columns and the focus centred, the far ones still
+    // With four half-width columns and the focus centered, the far ones still
     // cost a scroll at 50%.
     const QStringList half = engine->windowsBeyondFocusScrollLimit(kS1, 50);
     QVERIFY(!half.isEmpty());
@@ -1483,7 +1483,7 @@ void TestScrollEngineBehaviour::smartGapsJudgeAnOversizedOpenOnTheAreaItWillOccu
     // it measures is gone the moment a window opens a second column. The
     // oversized verdict is judged on the area the arrival will occupy: a
     // minimum that fits only the ungapped area floats instead of tiling at a
-    // size no column can honour, and one that fits the gapped area tiles.
+    // size no column can honor, and one that fits the gapped area tiles.
     QObject owner;
     auto* settings = new StubScrollSettings(&owner);
     settings->smartGaps = true;

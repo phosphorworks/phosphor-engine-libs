@@ -15,18 +15,18 @@
 
 namespace PhosphorEngineRuntime {
 
-// ── Appearance: palette-following colours ────────────────────────────────────
-// The four zone-colour keys (and the scrolling drop indicator's two, which
+// ── Appearance: palette-following colors ────────────────────────────────────
+// The four zone-color keys (and the scrolling drop indicator's two, which
 // share the machinery) are theme-fallback strings: EMPTY means "follow the
 // system palette". Resolution lives here, in the getters' shared helper,
 // so a palette change needs no writes, no baseline bookkeeping, and no
 // squelch flags — the old useSystemColors machinery that WROTE derived
-// colours into config is gone with the bool itself.
+// colors into config is gone with the bool itself.
 
 void Settings::trackSystemPaletteChanges()
 {
     // Track system palette changes at runtime so bindings on the resolved
-    // colour getters refresh when the desktop colour scheme changes
+    // color getters refresh when the desktop color scheme changes
     // (wallpaper-driven schemes switch often). Qt 6 delivers
     // QEvent::ApplicationPaletteChange to the application object; there is
     // no signal for it, hence the event filter. Guarded: the config
@@ -50,7 +50,7 @@ void Settings::trackSystemPaletteChanges()
                                    "(installEventFilter requires same-thread objects)";
             return;
         }
-        // Seed the colour-scheme token from the live palette so the first
+        // Seed the color-scheme token from the live palette so the first
         // ApplicationPaletteChange only announces a REAL flip, not the
         // startup read.
         m_lastColorSchemeToken = Settings::systemColorSchemeToken();
@@ -77,8 +77,8 @@ QString Settings::systemColorSchemeToken()
     // Off the GUI thread it degrades the same way, and for the same reason
     // resolvedSystemColor below refuses: QGuiApplication::palette() is not
     // documented thread-safe, so reading it here would race the GUI thread.
-    // The degraded answer differs from that sibling's on purpose — a colour
-    // has a defensible constant to fall back on, a colour SCHEME does not, and
+    // The degraded answer differs from that sibling's on purpose — a color
+    // has a defensible constant to fall back on, a color SCHEME does not, and
     // empty is already this accessor's honest "cannot classify" answer.
     if (!qGuiApp || QThread::currentThread() != qGuiApp->thread()) {
         return QString();
@@ -91,16 +91,16 @@ bool Settings::eventFilter(QObject* watched, QEvent* event)
 {
     if (watched == qGuiApp && event->type() == QEvent::ApplicationPaletteChange) {
         // ColorScheme match-field feed: derive the light/dark token and
-        // announce a flip. Runs ahead of the colour fan-out below and outside
+        // announce a flip. Runs ahead of the color fan-out below and outside
         // its value gates — this is not a config value, so it must not touch
-        // dirty tracking, and the field must fire even when every zone colour
+        // dirty tracking, and the field must fire even when every zone color
         // is pinned to a concrete value.
         const QString schemeToken = Settings::systemColorSchemeToken();
         if (schemeToken != m_lastColorSchemeToken) {
             m_lastColorSchemeToken = schemeToken;
             Q_EMIT systemColorSchemeChanged();
         }
-        // Re-announce whichever colours FOLLOW the palette (stored sentinel
+        // Re-announce whichever colors FOLLOW the palette (stored sentinel
         // empty) AND actually moved. Qt delivers ApplicationPaletteChange
         // after the palette is already updated, so the "before" values come
         // from the cached baseline rather than a re-read — without the value
@@ -109,7 +109,7 @@ bool Settings::eventFilter(QObject* watched, QEvent* event)
         // (daemon refreshConfigFromSettings, KWin effect reload) for
         // nothing. The resolved getters read the new palette on the next
         // call, so this is purely a NOTIFY fan-out: nothing is written,
-        // dirty tracking never engages, and a colour the user pinned to a
+        // dirty tracking never engages, and a color the user pinned to a
         // concrete value stays silent. One aggregate settingsChanged,
         // batched like the setters, so aggregate consumers run once per
         // theme switch rather than six times.
@@ -129,7 +129,7 @@ bool Settings::eventFilter(QObject* watched, QEvent* event)
         const bool dropMoved = scrollingDropIndicatorColorRaw().isEmpty() && newDrop != m_paletteBaseline[4];
         const bool dropBorderMoved =
             scrollingDropIndicatorBorderColorRaw().isEmpty() && newDrop != m_paletteBaseline[5];
-        // Refresh the baseline unconditionally (pinned colours included) so
+        // Refresh the baseline unconditionally (pinned colors included) so
         // a later un-pin compares against the current palette, not a stale
         // capture.
         m_paletteBaseline = {newHighlight, newInactive, newBorder, newLabelFont, newDrop, newDrop};
@@ -165,8 +165,8 @@ QColor Settings::resolvedSystemColor(SystemColorRole role)
     // tolerates off-main-thread Settings by disabling tracking — this keeps
     // the read side equally safe instead of racing the GUI thread. Note the
     // degraded value is deliberately WRONG-but-safe (the constants, not the
-    // live palette); no in-tree caller reads these colours off-thread, and
-    // one that starts to will get stable colours rather than a race.
+    // live palette); no in-tree caller reads these colors off-thread, and
+    // one that starts to will get stable colors rather than a race.
     if (!qGuiApp || QThread::currentThread() != qGuiApp->thread()) {
         switch (role) {
         case SystemColorRole::Highlight:
@@ -193,7 +193,7 @@ QColor Settings::resolvedSystemColor(SystemColorRole role)
         return highlight;
     }
     // Inactive fill and border derive from the background family, not Text.
-    // Text-at-alpha renders as a washed grey film on every dark scheme (the
+    // Text-at-alpha renders as a washed gray film on every dark scheme (the
     // same fabrication the QML side eliminated); AlternateBase is the View
     // alternate surface, and Mid is the palette's separator-grade shade, so
     // both follow the active color scheme with the intended emphasis.
@@ -211,7 +211,7 @@ QColor Settings::resolvedSystemColor(SystemColorRole role)
         return pal.color(QPalette::Active, QPalette::Text);
     // Same palette role as Highlight but forced to FULL alpha. The drop
     // indicator's fill takes its alpha from the opacity slider, which replaces
-    // whatever the colour carries, and its border has no slider — so any alpha
+    // whatever the color carries, and its border has no slider — so any alpha
     // below 255 would show up there as an unset border quietly drawing half
     // transparent. The setAlpha is what guarantees that, not the absence of
     // ZoneDefaults' HighlightAlpha: a platform theme is free to ship a

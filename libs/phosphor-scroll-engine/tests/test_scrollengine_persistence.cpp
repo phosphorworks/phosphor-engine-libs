@@ -594,7 +594,7 @@ void TestScrollEnginePersistence::pruneSpareStashStagedFromPersistence()
     // erase the second slot — the case the per-tile unclaimedSessions lease
     // exists to age out over three logins instead of destroying on sight.
     //
-    // Asserted BEHAVIOURALLY, on the strip, with the screen still active.
+    // Asserted BEHAVIORALLY, on the strip, with the screen still active.
     // Reading serializeStripState here would prove nothing: taking the screen
     // out of scrolling to expose the stash runs stashStripStructure, which
     // REPLACES the entry wholesale from the live strip.

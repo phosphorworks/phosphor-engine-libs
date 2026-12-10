@@ -215,7 +215,7 @@ public:
      * adoption on a first visit to another of the window's desktops does not
      * put the declined zone back either. Asked only where the record remembers
      * a zone. When UNSET (default) snapped records restore unconditionally,
-     * the behaviour unit tests rely on. Independent of
+     * the behavior unit tests rely on. Independent of
      * @ref ShouldRestorePredicate (the disabled-context gate); both must opt in.
      */
     using ManagedRestorePredicate = std::function<bool(const QString& windowId)>;
@@ -270,7 +270,7 @@ public:
      *        because a "Float this app" rule matched it. Daemon-injected,
      *        keyed by the live windowId, evaluated on the window-open path. When
      *        UNSET (default) no window is rule-floated and the engine keeps its
-     *        historical open behaviour (path unit tests rely on this). Same
+     *        historical open behavior (path unit tests rely on this). Same
      *        lifetime contract as setRestorePositionPredicate — clear with `{}`
      *        before destroying any state the closure captured.
      */
@@ -294,7 +294,7 @@ public:
      *        resolveFallbackUnfloatGeometry — which covers both the live
      *        user-toggle unfloat and SnapAdaptor::calculateUnfloatRestore.
      *        When UNSET (default) the engine reads the ISnapSettings bool
-     *        directly, preserving the historical behaviour the unit tests
+     *        directly, preserving the historical behavior the unit tests
      *        rely on. Same lifetime contract as setFloatPredicate — clear
      *        with `{}` before destroying any state the closure captured.
      */
@@ -328,7 +328,7 @@ public:
      *        pass sees only the rules' own RouteToScreen and RouteToDesktop.
      *        Resolve once and pass the directive along. When UNSET (default) no
      *        window is rule-snapped and the engine keeps its historical open
-     *        behaviour (path unit tests rely on this). Same lifetime contract as
+     *        behavior (path unit tests rely on this). Same lifetime contract as
      *        setFloatPredicate — clear with `{}` before destroying any captured state.
      */
     using PlacementZonesResolver = std::function<PlacementDirective(const QString& windowId, const QString& screenId)>;
@@ -698,9 +698,9 @@ public:
      */
     void setZoneAdjacencyResolver(IZoneAdjacencyResolver* resolver);
 
-    /// Inject the cross-surface resolver (neighbour output / desktop lookup),
+    /// Inject the cross-surface resolver (neighbor output / desktop lookup),
     /// threaded into the navigation target resolver so a no-adjacent-zone
-    /// boundary crosses into the neighbouring output. Not owned.
+    /// boundary crosses into the neighboring output. Not owned.
     void setCrossSurfaceResolver(PhosphorEngine::ICrossSurfaceResolver* resolver) override;
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -730,13 +730,13 @@ public:
     // ═══════════════════════════════════════════════════════════════════════════
 
     /// Walk to the adjacent window in @p direction and transfer keyboard focus; at the layout edge, into a
-    /// neighbour output's entry zone, a tiling neighbour's engine, or the next desktop. An empty direction
+    /// neighbor output's entry zone, a tiling neighbor's engine, or the next desktop. An empty direction
     /// refuses (invalid_direction).
     void focusInDirection(const QString& direction, const PhosphorEngine::NavigationContext& ctx) override;
 
     /// Move the focused window into the adjacent zone in @p direction (it stacks with an occupant; swap
     /// exchanges), or snap an unsnapped one into the edge zone that way. At the layout edge it enters a
-    /// neighbour output's entry zone, hands off to a tiling neighbour, or moves to the next desktop. An empty
+    /// neighbor output's entry zone, hands off to a tiling neighbor, or moves to the next desktop. An empty
     /// direction refuses (invalid_direction).
     void moveFocusedInDirection(const QString& direction, const PhosphorEngine::NavigationContext& ctx) override;
 
@@ -747,8 +747,8 @@ public:
     void spanFocusedInDirection(const QString& direction, const PhosphorEngine::NavigationContext& ctx) override;
 
     /// Swap the focused window with the window in the adjacent zone in @p direction, exchanging whole zone
-    /// sets; into an empty zone it moves (moved_to_empty). At the layout edge it swaps across a neighbour
-    /// output or with a tiling neighbour, never across desktops. An empty direction refuses.
+    /// sets; into an empty zone it moves (moved_to_empty). At the layout edge it swaps across a neighbor
+    /// output or with a tiling neighbor, never across desktops. An empty direction refuses.
     void swapFocusedInDirection(const QString& direction, const PhosphorEngine::NavigationContext& ctx) override;
 
     /// Move the focused window to the layout zone with @p zoneNumber (1-based) on the screen the verb acts on
@@ -782,7 +782,7 @@ public:
     /// desktop may be a tiling one, so the current-desktop gate refused the
     /// capture and the durable record silently kept the OLD desktop.
     /// @p gateDesktop <= 0 means "the screen's current desktop" (the public
-    /// capture's behaviour, including its live-resolver fast path).
+    /// capture's behavior, including its live-resolver fast path).
     std::optional<PhosphorEngine::WindowPlacement> capturePlacementAtDesktop(const QString& windowId,
                                                                              int gateDesktop) const;
 
@@ -1151,7 +1151,7 @@ private:
     /// The store whose last-used zone should drive a placement on @p screenId: the
     /// screen's own per-key store when it has a recorded last-used, else the global
     /// holder (which carries the single representative restored from disk, screen
-    /// context dropped). Keeps single-monitor auto-snap-to-last-zone behaviour while
+    /// context dropped). Keeps single-monitor auto-snap-to-last-zone behavior while
     /// scoping the live last-used to the acting screen on multi-monitor. Never null.
     const SnapState* lastUsedStateForScreen(const QString& screenId) const;
 
@@ -1230,27 +1230,27 @@ private:
     /// unminimize restore lands where the window really was.
     void applyFloatGeometryUnlessMinimized(const QString& windowId, const QString& screenId);
 
-    /// Builds m_targetResolver on first call with its providers (neighbour tiling, landing refusal, zone
+    /// Builds m_targetResolver on first call with its providers (neighbor tiling, landing refusal, zone
     /// occupants); nullptr without the service or layout manager. A non-empty @p action then reports
     /// navigationFeedback(false, action, "engine_unavailable", ...).
     SnapNavigationTargetResolver* ensureTargetResolver(const QString& action = QString());
 
     /// Move @p windowId to the next desktop in @p direction when a move reaches a layout edge with no
-    /// neighbour output. It keeps the zones or the float it already has there, else lands in its own
+    /// neighbor output. It keeps the zones or the float it already has there, else lands in its own
     /// zones (a shared layout) or its first zone's position (another layout), committed there with its
     /// snap on the desktop it leaves released; with no slot only the compositor moves it. A tiling desktop takes
     /// it through the cross-mode handoff, an exclusion rule there refuses it, and a desktop where snapping is off
-    /// takes it unsnapped; all of those return true. Returns false for a window on every desktop, no neighbour
+    /// takes it unsnapped; all of those return true. Returns false for a window on every desktop, no neighbor
     /// desktop, or a window that is not snapped.
     bool tryCrossDesktopMove(const QString& windowId, const QString& direction, const QString& screenId);
 
-    /// A tiling neighbour OUTPUT in @p direction takes the window through the daemon cross-mode handoff
-    /// (crossModeMoveRequested, or crossModeSwapRequested for @p swap). False with no neighbour or a
+    /// A tiling neighbor OUTPUT in @p direction takes the window through the daemon cross-mode handoff
+    /// (crossModeMoveRequested, or crossModeSwapRequested for @p swap). False with no neighbor or a
     /// snapping one, which falls through to the desktop axis.
     bool tryCrossModeOutput(const QString& windowId, const QString& direction, const QString& screenId, bool swap);
     /// True when @p screenId runs a tiling mode (the live resolver, else the cascade on its desktop).
     bool isTilingOutput(const QString& screenId) const;
-    /// Focus across into a tiling neighbour output: its engine names the entry-edge window (F422).
+    /// Focus across into a tiling neighbor output: its engine names the entry-edge window (F422).
     bool tryCrossModeFocus(const QString& direction, const QString& screenId);
     /// Move @p windowId out of snapping onto @p toScreen, or onto @p toDesktop of its own screen when >= 1, where
     /// snapping is off: its snap memory where it leaves goes, it is stated unsnapped and placed at its free geometry.
@@ -1293,7 +1293,7 @@ private:
     /// slot dispatch, in-thread exclusion-resolve calls). `setExcludeRuleSet`
     /// writes the raw pointer non-atomically and the paired
     /// `m_excludeEvaluator` mutates a lazy priority-order index that
-    /// must be externally serialised (see RuleEvaluator.h's thread-
+    /// must be externally serialized (see RuleEvaluator.h's thread-
     /// safety note). Do not access from another thread without adding
     /// locking.
     const PhosphorRules::RuleSet* m_excludeRuleSet = nullptr;

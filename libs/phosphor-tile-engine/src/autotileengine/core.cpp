@@ -166,7 +166,7 @@ int AutotileEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
     // Pending initial orders: a minimized strict-order placeholder has no key
     // entry, so the tracking sweep above cannot reach it — a dead placeholder
     // would otherwise keep its pending order (and the timeout's re-arm chain)
-    // alive for the session. Same purge removeWindow applies on a signalled
+    // alive for the session. Same purge removeWindow applies on a signaled
     // close, batched.
     QStringList survivingOrderScreens;
     for (auto pit = m_pendingInitialOrders.begin(); pit != m_pendingInitialOrders.end();) {

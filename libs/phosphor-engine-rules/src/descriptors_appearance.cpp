@@ -254,8 +254,8 @@ void appendAppearanceDescriptors(QList<ActionDescriptor>& out)
         .displayOrder = 3,
         .tags = {QString(Tag::Border), QString(Tag::Effect)},
     });
-    // Two single-colour border actions, one per focus state, each its own slot.
-    // The colour param is keyed ActionParam::Value: a hex shape or the accent
+    // Two single-color border actions, one per focus state, each its own slot.
+    // The color param is keyed ActionParam::Value: a hex shape or the accent
     // sentinel. Internal active/inactive naming matches KWin and the effect's
     // activeColor/inactiveColor; user-facing labels say focused/unfocused.
     out.append(ActionDescriptor{
@@ -293,10 +293,10 @@ void appendAppearanceDescriptors(QList<ActionDescriptor>& out)
     // mirrors SetBorderVisible (an engaged true turns the layer on for the
     // matched window even when the global toggle is off; false forces it
     // off). Strength is wire-encoded [0.0, 1.0] like SetOpacity (percent in
-    // the editor); the colour accepts a hex shape or the accent sentinel. The
+    // the editor); the color accepts a hex shape or the accent sentinel. The
     // layer's opacity itself stays on the SetOpacity slot above — when the
     // layer renders, that rule's value folds into the pack's opacity param
-    // (rule wins over config); custom chains do not honour it (packs dim
+    // (rule wins over config); custom chains do not honor it (packs dim
     // through their own parameters, e.g. frost/glass contentOpacity).
     out.append(ActionDescriptor{
         .type = QString(ActionType::SetOpacityTintVisible),
@@ -394,7 +394,7 @@ void appendAppearanceDescriptors(QList<ActionDescriptor>& out)
                     // same stated reason: rules.json is hand-editable and this validator
                     // is the only boundary. Values alone were bounded, so an object of
                     // thousands of megabyte-long pack keys loaded, persisted, and was
-                    // re-serialised on every rules.json write — inert at resolve, since
+                    // re-serialized on every rules.json write — inert at resolve, since
                     // only chain pack ids are looked up, but carried forever.
                     if (byPack.size() > MaxDecorationChainEntries) {
                         return false;
@@ -837,7 +837,7 @@ void appendAppearanceDescriptors(QList<ActionDescriptor>& out)
         .tags = {QString(Tag::LayoutEngine)},
     });
 
-    // ── per-context scrolling BEHAVIOUR overrides (domain Context) ──
+    // ── per-context scrolling BEHAVIOR overrides (domain Context) ──
     // The seven boolean toggles that had no rule seam until now. Same shape as
     // the sizing slots above: six ride the per-screen override map and the
     // engine reads each through an `effective*` accessor falling back to the
@@ -850,7 +850,7 @@ void appendAppearanceDescriptors(QList<ActionDescriptor>& out)
     // seed TRUE.
     // The orders below are not contiguous: 35, 37 and 38 belong to unrelated
     // layout-engine actions, so centerShortColumns took the free 29 rather
-    // than renumbering its neighbours. Nothing reads displayOrder today.
+    // than renumbering its neighbors. Nothing reads displayOrder today.
     struct ScrollBehaviourToggle
     {
         QLatin1StringView type;
@@ -869,7 +869,7 @@ void appendAppearanceDescriptors(QList<ActionDescriptor>& out)
              ScrollBehaviourToggle{ActionType::SetScrollFocusNewWindows, ActionSlot::ScrollFocusNewWindows, 33, 0.0},
              ScrollBehaviourToggle{ActionType::SetScrollSmartGaps, ActionSlot::ScrollSmartGaps, 34, 0.0},
              // Effect-consumed rather than engine-consumed, but structurally
-             // the same context bool, so it registers with its neighbours.
+             // the same context bool, so it registers with its neighbors.
              ScrollBehaviourToggle{ActionType::SetScrollFocusFollowsMouse, ActionSlot::ScrollFocusFollowsMouse, 36,
                                    1.0},
          }) {
@@ -1106,7 +1106,7 @@ void appendAppearanceDescriptors(QList<ActionDescriptor>& out)
                      .kind = QStringLiteral("string"),
                      .max = static_cast<double>(kMaxTabGroupNameLength)}},
         .category = QStringLiteral("layoutEngine"),
-        // 29..38 are taken by the scroll-behaviour toggle table, the
+        // 29..38 are taken by the scroll-behavior toggle table, the
         // sticky-handling and strip-axis enums and the focus-follows-mouse
         // cap; the category's uniqueness test pins this.
         .displayOrder = 39,

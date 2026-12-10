@@ -14,8 +14,8 @@
 // the RAW work area on both axes, and every tile in it is resolved as an Auto
 // weighted share of that extent — its stored Fixed/Preset height intent is
 // overridden, not consulted. The intents themselves are untouched, so clearing
-// the flag re-renders them exactly. A column that honoured its stored height
-// while flagged went full width at a short height, and the centre-short-columns
+// the flag re-renders them exactly. A column that honored its stored height
+// while flagged went full width at a short height, and the center-short-columns
 // policy then floated it mid-screen while the compositor's maximize state said
 // full.
 
@@ -99,7 +99,7 @@ void TestScrollStripMaximize::maximizeToEdgesResolvesTheRawAreaGapFree()
 // Maximize-to-edges must override an explicit Fixed/Preset height intent the
 // same way the tabbed branch overrides its owner's intent. Before the fix a
 // lone tile kept its short height while the column's main extent (and KWin's
-// maximize state) went full, and with the centre-short-columns policy on the
+// maximize state) went full, and with the center-short-columns policy on the
 // window floated mid-screen — the live "maximize only widens" report. The
 // intent itself must survive for the restore.
 void TestScrollStripMaximize::maximizeToEdgesOverridesAnExplicitHeightIntent()
@@ -191,7 +191,7 @@ void TestScrollStripMaximize::maximizeToEdgesSharesTheRawExtentByWeight()
 
 // The override resolves every tile as an Auto share, but it does not get to
 // resolve a tile smaller than its client's minimum: that floor is the client's
-// to set, not the layout's. The rebalance that honours it must still leave the
+// to set, not the layout's. The rebalance that honors it must still leave the
 // stack inside the raw extent rather than overflowing it.
 void TestScrollStripMaximize::maximizeToEdgesStillHonoursTheClientMinimum()
 {
@@ -236,19 +236,19 @@ void TestScrollStripMaximize::scrollingPastAMaximizedColumnMovesItByExactlyTheVi
 
     // Four columns so the strip is longer than the viewport and a focus
     // change actually moves the view — with a strip that fits, the anchor
-    // policy re-centres and the view offset never leaves zero, which would
+    // policy re-centers and the view offset never leaves zero, which would
     // make the comparison below vacuous.
     ScrollStrip strip;
     QVERIFY(strip.insertWindow(QStringLiteral("a"), kHalf, ColumnDisplay::Normal, params));
     QVERIFY(strip.insertWindow(QStringLiteral("b"), kHalf, ColumnDisplay::Normal, params));
     QVERIFY(strip.insertWindow(QStringLiteral("c"), kHalf, ColumnDisplay::Normal, params));
     QVERIFY(strip.insertWindow(QStringLiteral("d"), kHalf, ColumnDisplay::Normal, params));
-    // "d" is the active column: maximize it, then focus its neighbour so the
+    // "d" is the active column: maximize it, then focus its neighbor so the
     // maximized column leaves the viewport it was covering.
     QVERIFY(strip.toggleMaximizeToEdgesActiveColumn(params));
     // Re-anchor onto the now-maximized column so it starts out COVERING the
     // viewport. That is the state the old gate treated specially, and a
-    // fixture that never enters it cannot tell the two behaviours apart.
+    // fixture that never enters it cannot tell the two behaviors apart.
     QVERIFY(strip.focusAdjacentColumn(-1, params));
     QVERIFY(strip.focusAdjacentColumn(1, params));
 
@@ -269,7 +269,7 @@ void TestScrollStripMaximize::scrollingPastAMaximizedColumnMovesItByExactlyTheVi
     QVERIFY2(viewTravel != 0, "the fixture must actually scroll the view");
     QCOMPARE(Ax::mainPos(rectOf(scrolled, QStringLiteral("d"))) - Ax::mainPos(rectOf(covering, QStringLiteral("d"))),
              viewTravel);
-    // The un-maximized neighbour is the control: it rides the same view, and
+    // The un-maximized neighbor is the control: it rides the same view, and
     // the maximized column must not be special.
     QCOMPARE(Ax::mainPos(rectOf(scrolled, QStringLiteral("c"))) - Ax::mainPos(rectOf(covering, QStringLiteral("c"))),
              viewTravel);
@@ -308,7 +308,7 @@ void TestScrollStripMaximize::maximizeToEdgesRestoreIsJustTheStoredIntentAgain()
 // fixture holds ONE column, so the two equalize sites, which need a group of
 // two, have slots of their own below: the active column's early drop
 // (equalizeClearsTheActiveColumnsMaximizeToEdges) and the write loop's
-// per-member drop for a maximized neighbour
+// per-member drop for a maximized neighbor
 // (equalizeClearsAMaximizedNeighboursOverride).
 //
 // Each step asserts the GEOMETRY as well as the verdict, this file's rule: the
@@ -503,7 +503,7 @@ void TestScrollStripMaximize::equalizeClearsTheActiveColumnsMaximizeToEdges()
     QCOMPARE(strip.columns().at(2).width, ColumnWidth::makeFixed(575));
 }
 
-// The write loop's per-member drop: a maximized NEIGHBOUR of the active
+// The write loop's per-member drop: a maximized NEIGHBOR of the active
 // column. Drawn at the raw extent it is wider than the gapped viewport, so it
 // can only ever be part way on screen and joins the group as a clipped
 // column. Each fixture step asserts the geometry as well as the flag, this
@@ -533,10 +533,10 @@ void TestScrollStripMaximize::equalizeClearsAMaximizedNeighboursOverride()
     QCOMPARE(Ax::mainLen(rectOf(resolved, QStringLiteral("b"))), 575);
 }
 
-// The centre-short-columns policy, whose whole surface is the cross-axis
+// The center-short-columns policy, whose whole surface is the cross-axis
 // ORIGIN of a column that resolved shorter than the work area. The four slots
 // below pin both verdicts (off is the historical top-hugging layout, on is
-// the centred one), the case that must be identical under either (a column
+// the centered one), the case that must be identical under either (a column
 // that fills), and that the measurement is the stack rather than one tile.
 // Each asserts the cross EXTENT alongside the position: a policy that
 // accidentally resized instead of moving would satisfy a position-only
@@ -544,12 +544,12 @@ void TestScrollStripMaximize::equalizeClearsAMaximizedNeighboursOverride()
 
 // The seam between the two features: with the flag overriding every height
 // intent there is no short stack inside a maximized column any more, so the
-// centre policy has no slack to act on and the tile lands on the raw rect
-// exactly. This test used to assert the opposite (the 300px intent honoured
-// and centred in the raw slack), which was the live "maximize only widens"
-// bug: full main extent and compositor maximize state beside a short centred
+// center policy has no slack to act on and the tile lands on the raw rect
+// exactly. This test used to assert the opposite (the 300px intent honored
+// and centered in the raw slack), which was the live "maximize only widens"
+// bug: full main extent and compositor maximize state beside a short centered
 // window. The asymmetric-gap fixture is kept so any regression back to
-// intent-honouring also re-exposes the raw-vs-gapped centring question it
+// intent-honoring also re-exposes the raw-vs-gapped centring question it
 // originally probed.
 void TestScrollStripMaximize::maximizeToEdgesIgnoresCenteringAndRestoresTheHeightIntent()
 {
@@ -561,7 +561,7 @@ void TestScrollStripMaximize::maximizeToEdgesIgnoresCenteringAndRestoresTheHeigh
     // ASYMMETRIC on purpose. Under a symmetric inset the two candidate answers
     // are arithmetically identical — the low edge moves in by g while the
     // extent loses 2g, and centring halves that back to g — so a symmetric
-    // fixture cannot tell "centred in the raw area" from "centred in the
+    // fixture cannot tell "centered in the raw area" from "centered in the
     // gapped one" and the slot would pass either way.
     params.rawWorkArea = params.workArea;
     params.workArea = params.workArea.adjusted(20, 20, -60, -60);
@@ -579,14 +579,14 @@ void TestScrollStripMaximize::maximizeToEdgesIgnoresCenteringAndRestoresTheHeigh
 }
 
 // The MAIN-axis twin of the slot above, and the live "maximize with centering
-// on is still broken" report. The cross-axis centre policy above is
+// on is still broken" report. The cross-axis center policy above is
 // centerShortColumns; this one is centerFocusedColumn, which places the column
 // by moving the VIEW rather than by moving the column within its area.
 //
 // The two halves of the maximized position have to agree on which area the
-// column is centred in. relayout already shifts a flagged column low by the
+// column is centered in. relayout already shifts a flagged column low by the
 // outer gap so an anchor of "sits at the strip cursor" lands it on the raw
-// area, so the anchor policy must centre it in the RAW extent too. Centring it
+// area, so the anchor policy must center it in the RAW extent too. Centring it
 // in the gapped extent instead spent the gap a second time and the column
 // resolved a full outer gap off the low edge of the output, which is what the
 // user saw: a maximized window hanging past the screen edge.
@@ -638,7 +638,7 @@ void TestScrollStripMaximize::maximizeToEdgesLandsOnTheRawAreaWhenFocusArrivesFr
         Ax::vertical() ? params.rawWorkArea.adjusted(0, 20, 0, -60) : params.rawWorkArea.adjusted(20, 0, -60, 0);
 
     // Two columns so focus can arrive at the maximized one from its trailing
-    // neighbour. "a" is inserted first and so sits leadward of "b".
+    // neighbor. "a" is inserted first and so sits leadward of "b".
     ScrollStrip strip;
     QVERIFY(strip.insertWindow(QStringLiteral("a"), kHalf, ColumnDisplay::Normal, params));
     QVERIFY(strip.insertWindow(QStringLiteral("b"), kHalf, ColumnDisplay::Normal, params));

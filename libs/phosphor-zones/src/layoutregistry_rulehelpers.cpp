@@ -293,7 +293,7 @@ int nextAssignmentPriority(const QList<PWR::Rule>& rules)
     // No assignment rule yet — seed at the Context band top so the first
     // assignment lands inside the Settings Context band; later creates climb
     // from the running max. The unbounded `max + 1` climb is deliberate: it is
-    // how "the newest assignment wins" is realised under priority-wins (a
+    // how "the newest assignment wins" is realized under priority-wins (a
     // clamp would tie the new rule with the current top and lose the tie by
     // list order). After enough concurrent assignments the climb can cross out
     // of the Context band; a Settings reorder renormalises it back, and the

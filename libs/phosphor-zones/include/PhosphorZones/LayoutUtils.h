@@ -82,7 +82,7 @@ PHOSPHORZONES_EXPORT void deserializeAllowLists(const QJsonObject& json, QString
  * @param screenScale Logical scale of the output @p referenceGeometry belongs
  *        to, which a layout counting fixed geometry in device pixels divides by
  *        (Zone::normalizedGeometry). Zero, the default, takes the layout's
- *        lastRecalcScale(). Honoured only alongside a non-empty
+ *        lastRecalcScale(). Honored only alongside a non-empty
  *        @p referenceGeometry: with an empty one the cached rect and its own
  *        scale are used together, so the two never describe different outputs.
  * @return QVariantList of zone maps

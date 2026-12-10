@@ -61,8 +61,8 @@ struct SpanTargetResult
 /// validation rule lives in one place.
 PHOSPHORSNAPENGINE_EXPORT bool isStoredScreenValid(PhosphorScreens::ScreenManager* mgr, const QString& storedScreen);
 
-/// The edge a neighbour surface is entered from when crossing in @p direction:
-/// crossing "right" lands on the neighbour's LEFT edge, "down" on its TOP, etc.
+/// The edge a neighbor surface is entered from when crossing in @p direction:
+/// crossing "right" lands on the neighbor's LEFT edge, "down" on its TOP, etc.
 /// Empty for an unknown token. Shared by the resolver's cross-output entry/swap
 /// targets and SnapEngine::entryZoneForCrossing so the mapping lives in one place.
 inline QString oppositeCrossingDirection(const QString& direction)
@@ -143,18 +143,18 @@ public:
     /// it becomes available.
     void setZoneAdjacencyResolver(IZoneAdjacencyResolver* resolver);
 
-    /// Late setter for the cross-surface resolver (neighbour output / desktop
+    /// Late setter for the cross-surface resolver (neighbor output / desktop
     /// lookup). When set, a navigation that finds no adjacent zone on the
     /// current output crosses to the entry zone of the adjacent output instead
     /// of failing. May be nullptr.
     void setCrossSurfaceResolver(PhosphorEngine::ICrossSurfaceResolver* resolver);
 
-    /// Reports whether a neighbour OUTPUT is owned by a TILING engine — autotile
+    /// Reports whether a neighbor OUTPUT is owned by a TILING engine — autotile
     /// or scrolling, i.e. anything that is not Snapping — evaluated in the
     /// engine's current (desktop, activity) context, which the resolver itself
-    /// lacks. A tiling neighbour is never entered here: focus, move and swap
+    /// lacks. A tiling neighbor is never entered here: focus, move and swap
     /// report no crossing and the engine hands them to that engine. Empty, no
-    /// gating happens and every neighbour is treated as snap-mode.
+    /// gating happens and every neighbor is treated as snap-mode.
     using NeighbourTilingFn = std::function<bool(const QString& screenId)>;
     void setNeighbourTilingProvider(NeighbourTilingFn fn);
 
@@ -180,7 +180,7 @@ public:
      *
      * One shortcut quad drives both operations: when zone(s) exist beyond the
      * span's @p direction edge, the span GROWS into them (the extension band
-     * sweeps up every zone between the old edge and the picked neighbour's far
+     * sweeps up every zone between the old edge and the picked neighbor's far
      * edge, so growing a full-height span into a column of stacked zones takes
      * the whole column). When nothing lies that way, the span SHRINKS instead
      * by dropping the member band on the opposite edge (pressing left after
@@ -236,25 +236,25 @@ private:
     }
 
     /// Cross-output entry target on a no-adjacent-zone boundary, or a
-    /// non-success MoveTargetResult when there's no neighbour output / entry
+    /// non-success MoveTargetResult when there's no neighbor output / entry
     /// zone. Shared by the move and focus paths; the caller emits feedback so
     /// the move/focus tag stays correct.
-    /// A tiling neighbour is never entered here; the engine hands focus, move
+    /// A tiling neighbor is never entered here; the engine hands focus, move
     /// and swap to that engine.
     /// @param landsWindow true for a move: the landing refusal is asked for
     /// @p windowId, "disabled" answering reason "landing_disabled" on the
-    /// neighbour, silently, and "excluded" reporting itself. False for focus.
+    /// neighbor, silently, and "excluded" reporting itself. False for focus.
     PhosphorProtocol::MoveTargetResult crossOutputEntryTarget(const QString& windowId, const QString& currentZoneId,
                                                               const QString& direction, const QString& sourceScreenId,
                                                               bool landsWindow) const;
 
     /// Cross-output swap target on a no-adjacent-zone boundary: the focused
     /// window (@p windowId, in @p currentZoneId on @p sourceScreenId) crosses to
-    /// the neighbour output's entry zone, trading places with that zone's
-    /// occupant. window1 lands on the neighbour (screenName), window2 returns to
+    /// the neighbor output's entry zone, trading places with that zone's
+    /// occupant. window1 lands on the neighbor (screenName), window2 returns to
     /// the source output (screenName2). An empty entry zone degrades to a
     /// move-to-empty crossing (no window2). Returns a non-success result when
-    /// there's no neighbour output / entry zone / valid geometry; the caller
+    /// there's no neighbor output / entry zone / valid geometry; the caller
     /// emits feedback so the swap tag stays correct.
     PhosphorProtocol::SwapTargetResult crossOutputSwapTarget(const QString& windowId, const QString& currentZoneId,
                                                              const QString& direction,

@@ -264,7 +264,7 @@ Zone* ZoneDetector::resolveOverlappingZone(const QPointF& point) const
         qreal area = geom.width() * geom.height();
         // Shift by +1.0 so qFuzzyCompare handles near-zero scores
         // correctly (the concentric-zones tiebreaker fires when the
-        // cursor sits exactly at a shared centre, where both scores
+        // cursor sits exactly at a shared center, where both scores
         // are ~0 and strict == would miss the "equal" case).
         if (score < bestScore || (qFuzzyCompare(score + 1.0, bestScore + 1.0) && area < bestArea)) {
             bestScore = score;

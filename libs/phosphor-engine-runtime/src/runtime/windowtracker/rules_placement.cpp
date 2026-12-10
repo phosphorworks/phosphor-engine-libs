@@ -498,7 +498,7 @@ QString WindowTracker::workspaceLandingScreen(const QString& windowId, const QSt
         || !screens->hasVirtualScreens(ownerScreenId)) {
         return ownerScreenId;
     }
-    // Another split monitor: the sub-screen the window's frame centre lands
+    // Another split monitor: the sub-screen the window's frame center lands
     // in once carried onto that monitor, else its first sub-screen.
     const QRect frame = frameGeometry(windowId);
     const QString fromPhysical = PhosphorIdentity::VirtualScreenId::extractPhysicalId(currentScreenId);
@@ -563,7 +563,7 @@ bool WindowTracker::applyOpenScreenRouting(const QString& windowId, const QStrin
     // union geometry. A window opening with a RouteToScreen onto a tiling monitor
     // then reached neither path: it did not snap and it did not move, while the
     // same rule minus its SnapToZone action moved it fine. So the route below is
-    // honoured whether or not a Placement slot rode along; a Placement slot with
+    // honored whether or not a Placement slot rode along; a Placement slot with
     // no route still claims ownership (see the tail of this function).
     // A declared workspace already decided this open's monitor
     // (route_precedence): its route carries its own output leg, now or once a

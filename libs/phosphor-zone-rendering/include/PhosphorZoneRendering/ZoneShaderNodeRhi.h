@@ -81,7 +81,7 @@ inline QStringList expandShaderIncludePaths(const QStringList& inputPaths = {})
 /// through this helper rather than re-deriving the walk.
 /// @p searchDirs, when non-empty, replaces the trusted-root walk with an
 /// already-expanded include-path list (each entry probed for `zone.vert`
-/// directly). ZoneShaderItem passes its own list so a customised item still
+/// directly). ZoneShaderItem passes its own list so a customized item still
 /// resolves against exactly the paths it will compile with; the warm bake
 /// omits it and gets the canonical roots.
 inline QString resolveZoneVertexPath(const QString& fragmentPath, const QStringList& searchDirs = {})

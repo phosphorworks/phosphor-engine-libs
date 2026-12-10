@@ -175,11 +175,11 @@ pse_add_test(test_scrollengine_perscreen test_scrollengine_perscreen.cpp scrolls
 # different question: which blueprint ENTRY a column takes, and which events
 # leave an entry spent.
 pse_add_test(test_scrollengine_template test_scrollengine_template.cpp scrollstubsettings.h)
-# The behaviour suite is the only one that needs a window-tracking stub: the
+# The behavior suite is the only one that needs a window-tracking stub: the
 # sticky gate and the client-decides width and height all short-circuit on a
 # null tracker, so their per-screen resolution is unobservable without one.
 pse_add_test(test_scrollengine_behaviour test_scrollengine_behaviour.cpp scrollstubsettings.h scrollstubtracking.h)
-# The #1106 free-size arm, split from the behaviour suite by size.
+# The #1106 free-size arm, split from the behavior suite by size.
 pse_add_test(test_scrollengine_freesize test_scrollengine_freesize.cpp scrollstubsettings.h scrollstubtracking.h)
 pse_add_test(test_scrollengine_grouping test_scrollengine_grouping.cpp scrollstubsettings.h scrollstubtracking.h)
 pse_add_test(test_scrollengine_draginsert test_scrollengine_draginsert.cpp scrollstubsettings.h)

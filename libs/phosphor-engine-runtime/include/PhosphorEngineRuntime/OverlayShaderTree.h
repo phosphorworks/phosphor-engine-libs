@@ -114,15 +114,15 @@ public:
  * a full walk-up there), payload shape and parse dependency — and collapsing them
  * would force optionals onto this type, which deliberately has none, or cost the
  * other two their per-field inheritance. So `resolve()`, the seed overlay, key
- * normalisation and the equality predicate each tree picks stay here.
+ * normalization and the equality predicate each tree picks stay here.
  *
  * The CONTAINER is a different matter, and it used to be written out four times:
  * setOverride / clearOverride / overriddenPaths, the insertion-order bookkeeping,
- * the empty-path guard, the serialisation loop. Those copies HAD drifted — this
+ * the empty-path guard, the serialization loop. Those copies HAD drifted — this
  * type dropped its insertion-order list entirely in 46ed8cdef while the other two
  * kept theirs — so all four now hold a
  * `PhosphorRegistry::PathKeyedOverrides<Node>` and forward to it. This tree still
- * compares order-INSENSITIVELY (it serialises overrides as a JSON object, where
+ * compares order-INSENSITIVELY (it serializes overrides as a JSON object, where
  * key order carries nothing), which is why it uses `sameOverrides` without
  * `sameKeyOrder`.
  *
@@ -206,7 +206,7 @@ private:
 ///
 /// A profile naming no preset, and a @p presets that resolves it to nothing, both
 /// come back with `parameters` exactly as stored. That is the documented miss
-/// behaviour: an assignment can outlive the preset it points at, and it then
+/// behavior: an assignment can outlive the preset it points at, and it then
 /// renders the way it did before it pointed at one.
 PHOSPHORENGINERUNTIME_EXPORT OverlayShaderProfile
 withPresetsResolved(const OverlayShaderProfile& profile, const PhosphorShaders::ShaderPresetRegistry& presets);

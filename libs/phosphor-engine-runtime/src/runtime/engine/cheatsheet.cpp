@@ -297,7 +297,7 @@ PhosphorEngine::IPlacementEngine::LayoutSupport
 EngineRuntime::layoutSupportForCheatsheetMode(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenId) const
 {
     // Routed mode: defer to the router-backed resolver so the common path
-    // keeps its exact behaviour, shutdown-window fallback included.
+    // keeps its exact behavior, shutdown-window fallback included.
     if (mode == currentModeFor(screenId)) {
         return layoutSupportForScreen(screenId);
     }

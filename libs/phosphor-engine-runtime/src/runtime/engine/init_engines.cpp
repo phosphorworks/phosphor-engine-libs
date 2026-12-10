@@ -61,18 +61,18 @@ namespace PhosphorEngineRuntime {
 
 namespace {
 
-/// The ENABLED rules of @p source that can move a per-window tab-colour
+/// The ENABLED rules of @p source that can move a per-window tab-color
 /// verdict, in store order: every rule carrying one of the three TabColor*
 /// actions, plus every rule carrying a TERMINAL action (Exclude,
 /// ExcludePlacement). The terminals matter because tabColorRuleParams resolves
 /// through the full-store evaluator, whose walk stops at the first in-scope
-/// terminal rule in priority order — so adding, removing or re-prioritising a
-/// blanket Exclude above a TabColor rule changes the matched windows' colours
+/// terminal rule in priority order — so adding, removing or re-prioritizing a
+/// blanket Exclude above a TabColor rule changes the matched windows' colors
 /// while the TabColor rules themselves are byte-identical. Per-slot decoding
-/// means no other rule can reach a tab-colour slot.
+/// means no other rule can reach a tab-color slot.
 ///
 /// Local rather than a PhosphorRules slicer because nothing binds this slice
-/// to an evaluator — it exists only as the equality memory of the tab-colour
+/// to an evaluator — it exists only as the equality memory of the tab-color
 /// broadcast guard, so a QList<Rule> is the whole contract. Disabled rules are
 /// skipped for the same reason the exclusion slicers skip them: a disabled
 /// rule resolves to nothing, so toggling one off must still count as a change
@@ -415,7 +415,7 @@ void EngineRuntime::initEnginesAndWiring()
     // The rule store is constructed once in the Daemon ctor and SURVIVES a
     // stop() → init() cycle, so re-wiring here would stack duplicates of every rulesChanged
     // subscription below (the exclude refilter, the overlay refresh, the assignment reconcile
-    // and the tab-colour broadcast). Sever every rulesChanged
+    // and the tab-color broadcast). Sever every rulesChanged
     // connection targeting the daemon first; all of them are (re)established
     // right here.
     disconnect(m_ruleStore.get(), &PhosphorRules::RuleStore::rulesChanged, this, nullptr);
@@ -425,7 +425,7 @@ void EngineRuntime::initEnginesAndWiring()
             });
 
     // A rule edit can change the live context-lock state (e.g. toggling,
-    // re-prioritising or re-matching a LockContext rule) without touching the
+    // re-prioritizing or re-matching a LockContext rule) without touching the
     // manual lock store, so the ISettings::settingsChanged refresh that keeps
     // open zone selectors / the layout picker in sync would miss it. Re-push
     // the lock state to any open overlay on every rule change. QPointer guards
@@ -474,11 +474,11 @@ void EngineRuntime::initEnginesAndWiring()
         scheduleReconcileActiveAssignments();
     });
 
-    // A system colour-scheme flip changes Field::ColorScheme rule verdicts
+    // A system color-scheme flip changes Field::ColorScheme rule verdicts
     // WITHOUT a rule-set revision bump. The registry's cached context
     // resolvers self-heal through the |cs: cache-key component; what does not
     // self-heal is state already applied from an old verdict, so mirror the
-    // rulesChanged re-resolution: drop the WTA's tab-colour memo,
+    // rulesChanged re-resolution: drop the WTA's tab-color memo,
     // reconcile the per-screen assignments (same deferred pending-flag shape
     // as above) and refresh the live selector / overlay surfaces.
     //
@@ -491,13 +491,13 @@ void EngineRuntime::initEnginesAndWiring()
     // the sole subscriber to the signal.
     m_layoutSettingsWiringConnections.append(
         connect(m_settings.get(), &ISettings::systemColorSchemeChanged, this, [this]() {
-            // FIRST, and synchronously: the WTA drops its tab-colour memo (the shared evaluator
+            // FIRST, and synchronously: the WTA drops its tab-color memo (the shared evaluator
             // memo stays on purpose, see invalidateRuleMemosForColorSchemeChange), and that has
             // to precede anything below that could re-resolve it with the old token.
             if (m_windowTracker) {
                 m_windowTracker->invalidateRuleMemosForColorSchemeChange();
             }
-            // The effect's tab-colour cache is the same staleness with a
+            // The effect's tab-color cache is the same staleness with a
             // different owner: a scheme flip moves ColorScheme-conditioned
             // verdicts with no revision bump, so it must re-query too. Emitted
             // right after the memo clear, so the re-queries this triggers
@@ -1016,7 +1016,7 @@ void EngineRuntime::initEnginesAndWiring()
     // engines have settled. A direct connect instead announced autotile's
     // emptying half first, so on a single-screen tiling→scrolling flip the
     // effect saw enabledChanged(false) a full event-loop pass before the new
-    // union and cancelled in-flight unfloat continuations mid-flip (the
+    // union and canceled in-flight unfloat continuations mid-flip (the
     // hazard notifyEngineScreensChanged's doc in tilingadaptor.h documents).
     // Anything that ever does
     // need a direct relay must route through notifyEngineScreensChanged.
@@ -1120,7 +1120,7 @@ void EngineRuntime::initEnginesAndWiring()
     // effect. The engine emits the structural model (the indicator rect it
     // resolved for each tabbed column, plus that column's window ids and
     // which of them is active) after every strip relayout; the effect paints
-    // the pills itself and resolves titles and colours through its own
+    // the pills itself and resolves titles and colors through its own
     // queries, so it takes the engine's payload verbatim.
     connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::tabStripsChanged, m_tilingService,
             [adaptor = m_tilingService](const QString& screenId, const QString& stripsJson) {
@@ -1147,8 +1147,8 @@ void EngineRuntime::initEnginesAndWiring()
     connect(m_ruleStore.get(), &PhosphorRules::RuleStore::rulesChanged, this, [this]() {
         // Equality-guard on the TabColor* slice, the same shape as the
         // exclude refilter above: every rulesChanged emission runs this
-        // lambda, but only an edit that moves a tab-colour rule can move a
-        // tab-colour verdict. Rule::operator== compares actions and match, so
+        // lambda, but only an edit that moves a tab-color rule can move a
+        // tab-color verdict. Rule::operator== compares actions and match, so
         // an edit to the payload of a kept rule still trips it.
         QList<PhosphorRules::Rule> newSlice = tabColorRuleSliceOf(m_ruleStore->ruleSet());
         if (newSlice == m_tabColorRuleSlice) {
@@ -1181,7 +1181,7 @@ void EngineRuntime::initEnginesAndWiring()
         });
     });
 
-    // Per-window tab-colour re-drive. A tab-colour rule on any field of the
+    // Per-window tab-color re-drive. A tab-color rule on any field of the
     // window's registry record (title, state flags, desktop) changes verdict
     // with no rules edit, and the adaptor's memo is keyed on the whole record,
     // so this relay moves it on any change (F699). Two edges are wired.
@@ -1191,7 +1191,7 @@ void EngineRuntime::initEnginesAndWiring()
     // already cached when the record lands (a reopen into a column the effect
     // is still painting); in the ordinary open it finds no strip naming the
     // id yet and the relay drops it, which is correct because the effect
-    // queries the colours itself when the strip for that column arrives.
+    // queries the colors itself when the strip for that column arrives.
     // The relay drops any window no cached strip names, so this stays cheap
     // for the many windows that are not tabs.
     //

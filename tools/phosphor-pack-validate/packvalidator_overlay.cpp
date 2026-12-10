@@ -11,7 +11,7 @@
 // read as three narratives rather than one file switching families every few
 // hundred lines. Split when the combined file passed the hard size ceiling;
 // the seam is by family rather than by lint kind because the lint kinds that
-// genuinely generalise belong in packvalidatorcommon instead.
+// genuinely generalize belong in packvalidatorcommon instead.
 
 #include "packvalidators.h"
 #include "packvalidatorcommon.h"
@@ -413,7 +413,7 @@ int validatePack(const QString& packDir, QTextStream& out)
     const QString preamble = ShaderRegistry::paramPreamble(info);
 
     if (QFile::exists(info.sourcePath)) {
-        // Label by the actual fragment filename — parsePackMetadata honours a
+        // Label by the actual fragment filename — parsePackMetadata honors a
         // custom `fragmentShader` field (default effect.frag), so the stage label
         // tracks the real file rather than assuming effect.frag.
         errors += compileStage(out, QFileInfo(info.sourcePath).fileName(), info.sourcePath, QShader::FragmentStage,
@@ -433,7 +433,7 @@ int validatePack(const QString& packDir, QTextStream& out)
         }
     }
     // Vertex: resolve EXACTLY as the zone runtime does (resolveZoneVertexPath in
-    // zoneshadernoderhi.h) rather than honouring `info.vertexShaderPath`. The
+    // zoneshadernoderhi.h) rather than honoring `info.vertexShaderPath`. The
     // zone runtime — both ZoneShaderItem and the daemon warm bake — only ever
     // looks for a file literally named `zone.vert` (the pack's sibling, else the
     // shared copy) and NEVER compiles a custom-named `vertexShader` declaration,

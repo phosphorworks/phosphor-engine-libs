@@ -38,7 +38,7 @@ namespace {
 
 /// Resolve the screen a scrolling shortcut should act on and the engine, or
 /// nullptr when the focused screen is not in scrolling mode (the shortcut is
-/// then a quiet no-op, matching the master-op handlers' behaviour off
+/// then a quiet no-op, matching the master-op handlers' behavior off
 /// autotile).
 PhosphorScrollEngine::ScrollEngine* scrollTargetFor(PhosphorScreens::ScreenManager* screenManager, WindowTracker* wta,
                                                     ScreenModeRouter* router,

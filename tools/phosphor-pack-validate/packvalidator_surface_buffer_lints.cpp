@@ -135,7 +135,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
         const QJsonArray declaredBuffers = meta.value(QLatin1String("bufferShaders")).toArray();
         // The inverse of the gate above. With no usable bufferShaders every
         // buffer lint below and the whole buffer bake become no-ops while the
-        // header still prints "multipass", and the registry quietly normalises
+        // header still prints "multipass", and the registry quietly normalizes
         // the pack back to single-pass with no warning of its own.
         if (declaredBuffers.isEmpty()) {
             lints << QStringLiteral(
@@ -355,7 +355,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
             // keeps the first entry for an id and discards every later one, and
             // translateSurfaceParams then assigns slots over the survivors — so a raw scan
             // could name a parameter the preamble never defines. It did: a pack declaring
-            // the same id as a colour and then as a float had this arm name it as the first
+            // the same id as a color and then as a float had this arm name it as the first
             // scalar while --emit-preamble put it in customColors[0] and wrote no scalar
             // define at all. Such a pack also draws the duplicate-id lint, so it is rejected
             // either way; what this fixes is the two outputs of one binary disagreeing.
@@ -550,7 +550,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
         // shape to balance it (10 buffers with 10 wraps was silent and also loads 8/8). And it is
         // gated on a NON-EMPTY chain, because at zero passes there is no alignment and "a missing
         // one takes the single value" cannot happen — the sibling arm above already tells the
-        // author the real thing, that the pack is normalised back to single-pass.
+        // author the real thing, that the pack is normalized back to single-pass.
         const auto lintBufferArrayLen = [&](QLatin1String key, bool reportSurplus = true) {
             const qsizetype cap = PhosphorSurfaceShaders::SurfaceShaderEffect::kMaxBufferPasses;
             const QJsonArray arr = meta.value(key).toArray();
@@ -622,7 +622,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
         // BOUNDED TO WHAT THE LOADER KEEPS, like the buffer-shader loop and the bufferScales
         // loop: fromJson caps both arrays at kMaxBufferPasses and drops the surplus, so an
         // entry past the budget never reaches the struct and reporting on it claimed the
-        // daemon honours a value that was thrown away. The over-length arm still names the
+        // daemon honors a value that was thrown away. The over-length arm still names the
         // surplus by count, which is the part an author can act on.
         const auto lintSurfaceTokens = [&lints, &meta](QLatin1String key, bool wrap) {
             const QJsonArray arr = meta.value(key).toArray();
@@ -683,7 +683,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
         // branched on value.isString() and fell back to toArray(), which is right for whichever
         // key it happens to be and WRONG for the other: a plural key given a string took the
         // string arm, a singular key given an array took the array arm, and both then reported
-        // "which the DAEMON honours" for a value the loader reads as EMPTY and honours not at
+        // "which the DAEMON honors" for a value the loader reads as EMPTY and honors not at
         // all — printed directly beside the type lint that says it is ignored. That is the same
         // false-mechanism class the livePasses split was written to remove, in the one arm whose
         // entire purpose is a real preview-versus-window divergence. Reading only the declared
@@ -706,7 +706,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
             const QJsonValue value = meta.value(key);
             if (plural) {
                 // Capped for the same reason as the vocabulary arm above: an entry past the
-                // pass budget is dropped by fromJson, so the daemon honours nothing there.
+                // pass budget is dropped by fromJson, so the daemon honors nothing there.
                 const QJsonArray arr = value.toArray();
                 const qsizetype kept =
                     std::min<qsizetype>(arr.size(), PhosphorSurfaceShaders::SurfaceShaderEffect::kMaxBufferPasses);
@@ -731,14 +731,14 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
             }
         };
         // GATED ON chainResolves, same gate and same argument as the feedback arm below: the
-        // coherence block clears all four spellings on a fail-closed chain, so the daemon honours
+        // coherence block clears all four spellings on a fail-closed chain, so the daemon honors
         // none of them and the divergence cannot happen. The vocabulary and length arms above stay
         // UNGATED, since a typo is a typo whether or not the chain runs.
         //
         // WHAT IT DOES NOT COVER, corrected: a single-pass pack never reaches here (the enclosing
         // `if (eff.isMultipass)` excludes it), and for `multipass: true` with no bufferShaders the
         // single-pass sweep above does NOT pick these keys up, because eff.isMultipass is
-        // fromJson's RAW bool and is TRUE there. That pack gets the normalisation lint instead.
+        // fromJson's RAW bool and is TRUE there. That pack gets the normalization lint instead.
         if (chainResolves) {
             lintDaemonOnlyToken(QLatin1String("bufferWrap"), QLatin1String("clamp"), false, true);
             lintDaemonOnlyToken(QLatin1String("bufferWraps"), QLatin1String("clamp"), true, true);
@@ -748,10 +748,10 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
         // The two daemon-only BOOLS. Only bufferFeedback is linted; the paragraph below says why
         // halfFloatBuffers is linted on an EXPLICIT true only. Same divergence class as the four
         // vocabulary arms above: the compositor's surface fold reads neither key. (Its POINTER
-        // decoration path does honour bufferFeedback, which is why grepping the effect for the
+        // decoration path does honor bufferFeedback, which is why grepping the effect for the
         // name is misleading — the surface fold is the host that matters here.)
         //
-        // THE MESSAGE SPLITS ON THE LIVE PASS COUNT, because the daemon only honours the flag
+        // THE MESSAGE SPLITS ON THE LIVE PASS COUNT, because the daemon only honors the flag
         // with exactly one buffer pass. Everything that implements feedback in ShaderNodeRhi
         // sits inside the single-buffer branch — the ping-pong clear, writeIndex, the
         // bufferRT/bufferSrb/writtenTexture selection, createBufferSrb's prevFrame, and the
@@ -760,7 +760,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
         // and there is nothing to diverge; the old single message claimed a settings-preview
         // difference the author could not have found, which is the one failure here that could
         // make someone change a working pack. This arm's contract used to come from the
-        // neighbouring comment ("honoured by the DAEMON") rather than from the code that
+        // neighboring comment ("honored by the DAEMON") rather than from the code that
         // implements it, which is the same mistake the gaussian positional lint was built on.
         // The count is the size the registry hands the node when the chain RESOLVES: the declared
         // size, capped at the pass budget. Empties are counted because the loader appends every
@@ -823,7 +823,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
         // blur-chain slots (none declares the key), and nothing else in the tree declares it
         // true either. What it deliberately still does NOT catch is the pack that says nothing
         // and silently diverges; fixing THAT belongs at the default or in the compositor
-        // honouring the key, both of which change rendering for existing third-party packs and
+        // honoring the key, both of which change rendering for existing third-party packs and
         // so are decisions rather than repairs.
         //
         // The single-value twin of the per-entry not-a-number lint above. toDouble

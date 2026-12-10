@@ -188,7 +188,7 @@ bool OverlayService::rekeyOverlayState(const QString& oldKey, const QString& new
     }
     // The drop indicator's paint overrides follow too: their only writer is a
     // context re-resolve, so an entry left under the dead key means the
-    // rekeyed screen silently falls back to config colours until one happens,
+    // rekeyed screen silently falls back to config colors until one happens,
     // and the stranded entry never goes away.
     if (const auto dropOverrideIt = m_scrollDropIndicatorOverrides.constFind(oldKey);
         dropOverrideIt != m_scrollDropIndicatorOverrides.constEnd()) {

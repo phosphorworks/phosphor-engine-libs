@@ -64,7 +64,7 @@ using ::PhosphorZones::GeometryUtils::getZoneGeometryWithGaps;
  *        override for @p screenId in the registry's CURRENT desktop/activity is
  *        resolved and applied as the highest-precedence gap layer — so preview /
  *        query geometry matches the commit-time geometry the resolver produces.
- *        Pass null (default) to skip rule gaps entirely (legacy behaviour).
+ *        Pass null (default) to skip rule gaps entirely (legacy behavior).
  * @return Snapped integer geometry with appropriate gaps applied
  */
 PHOSPHORENGINERUNTIME_EXPORT QRect getZoneGeometryForScreen(

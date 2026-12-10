@@ -104,7 +104,7 @@ bool SettingsService::setSettings(const QVariantMap& settings)
                 // serializes those, so a getAllSettings -> setSettings round-trip
                 // legitimately carries them back; skip them silently rather than
                 // failing the whole batch. Only a key unknown to BOTH maps is a
-                // genuine error. The theme-fallback colour keys survive that
+                // genuine error. The theme-fallback color keys survive that
                 // round-trip losslessly because their *Raw companions ride
                 // along: QVariantMap iterates keys sorted, so "<key>Raw" is
                 // applied after the resolved "<key>" and the stored
@@ -172,7 +172,7 @@ bool SettingsService::setSettings(const QVariantMap& settings)
                 // their own (the raw surface IS the windowBorderColor* /
                 // windowTintColor ISettings property); alias each to its
                 // twin's NOTIFY so a batch that changes only the stored
-                // follow/pin state (e.g. pinning a colour to the value it
+                // follow/pin state (e.g. pinning a color to the value it
                 // already resolved to) still announces per-key. The other
                 // six raws need no row here (the zone quartet and the
                 // drop-indicator pair) — they have real Q_PROPERTYs with
@@ -246,7 +246,7 @@ bool SettingsService::setSettings(const QVariantMap& settings)
     // the constructor relays ISettings::settingsChanged to the adaptor's own
     // D-Bus settingsChanged signal.
     if (anyChanged || hadPendingSave) {
-        // Save once with all values applied (also flushes the cancelled
+        // Save once with all values applied (also flushes the canceled
         // debounced save from earlier single-key writes).
         m_settings->save();
     }

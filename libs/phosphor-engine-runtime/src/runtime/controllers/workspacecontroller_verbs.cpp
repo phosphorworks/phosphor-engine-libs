@@ -298,7 +298,7 @@ void WorkspaceController::moveWorkspaceToOutput(const QString& screenId, Navigat
         return;
     }
     runWhenQuiet([this, screenId, direction]() {
-        // Neighbour in screen order (geometry left-to-right, the same order
+        // Neighbor in screen order (geometry left-to-right, the same order
         // the slices concatenate in).
         const QStringList order = m_reconciler.map().screenOrder();
         const int index = order.indexOf(screenId);

@@ -79,7 +79,7 @@ struct ScrollEvacueePark;
  * minimize machinery reports minimize as a float toggle, so slot memory
  * covers minimize for free. The compositor's own-fullscreen hold
  * (setWindowFullscreenFloat) is NOT a float: the tile keeps its column, so
- * the neighbours stay where they are while the window covers its output.
+ * the neighbors stay where they are while the window covers its output.
  *
  * @see PhosphorEngine::IPlacementEngine, ScrollStrip, ScrollState
  */
@@ -145,7 +145,7 @@ public:
     /// mode, for a window opening on a scrolling screen; never a record on
     /// another monitor and never the window's own. This implementation:
     /// first-observation gate by ScrollState MEMBERSHIP; the store's
-    /// claim-honouring, live-excluding peekForReclaim over the registry-aware
+    /// claim-honoring, live-excluding peekForReclaim over the registry-aware
     /// appId; the home in the LIVE scrolling set with the record's (desktop,
     /// activity) matching its current key (sentinel records stay eligible);
     /// returns the REAL adoption outcome verified by membership after the
@@ -325,7 +325,7 @@ public:
     /// (onWindowResized, for every tile of the column), when the client lowers its declared minimum on that
     /// axis, when a work-area shrink leaves it past the work area, and when the window leaves the engine,
     /// leaves its output, moves to another desktop or drops into a strip as an arrival sized by its client;
-    /// it survives the fullscreen hold and float round trips (a user float, minimize, a cancelled drag), drag
+    /// it survives the fullscreen hold and float round trips (a user float, minimize, a canceled drag), drag
     /// reorders, Retile, and the evacuee park. A cross floor follows the same rules across the strip (satisfied
     /// in every desktop, a user resize across the strip, a lowered minimum across it, the same leaves and
     /// survivals), and also drops when its stack can no longer hold it and when the tile's offer along the
@@ -446,7 +446,7 @@ public:
     void focusColumnWrap(int delta, const QString& screenId);
     /// Cycle the active column's tabs, wrapping at either end. delta -1/+1.
     /// The stack twin of focusColumnWrap: the generic directional focus
-    /// crosses onto the neighbouring output at the stack edge, and this is
+    /// crosses onto the neighboring output at the stack edge, and this is
     /// the opt-in variant that stays inside the column. Acts on the tiles of
     /// a stacked column too — they are the same tiles the column shows as
     /// tabs once it is flipped.
@@ -839,7 +839,7 @@ public:
     //
     // DETACH-ONCE architecture, deliberately unlike autotile's live-
     // restructure preview: begin detaches the window from the strip (one
-    // settle, neighbours close up), update only remembers the hit-tested
+    // settle, neighbors close up), update only remembers the hit-tested
     // drop target against the now-stable strip, and commit applies the
     // structure once at drop. A strip cannot restructure per tick the way
     // a fixed zone grid can — it slides the layout under the cursor (see
@@ -888,7 +888,7 @@ public:
     /// along the strip open a new column at that column's own spot (it steps
     /// aside and the indicator covers it), its middle joins it, and each
     /// inter-column boundary belongs to exactly one band — the following
-    /// neighbour's LEADING band. Only the view's two extremes differ: the
+    /// neighbor's LEADING band. Only the view's two extremes differ: the
     /// first visible column's LEADING band (plus everything before it along
     /// the strip) aims the leading slot as a past-the-edge hint
     /// (`leadingEdge`), and the last visible column's TRAILING band (plus
@@ -1056,16 +1056,16 @@ public:
     /// AutotileEngine::RestorePositionPredicate (daemon-wired
     /// scrollingRestoreFloatedWindowsOnLogin setting + the per-window
     /// RestorePosition rule); unset (tests / no daemon) means the move
-    /// always fires, preserving historical behaviour.
+    /// always fires, preserving historical behavior.
     using RestorePositionPredicate = std::function<bool(const QString& windowId)>;
     void setRestorePositionPredicate(RestorePositionPredicate predicate)
     {
         m_restorePositionPredicate = std::move(predicate);
     }
 
-    /// Resolver for the per-window open-behaviour rule overrides. Same
+    /// Resolver for the per-window open-behavior rule overrides. Same
     /// injection contract as the float predicate. Takes the OPENING screen
-    /// as well as the window: the open-behaviour rules a user authors are
+    /// as well as the window: the open-behavior rules a user authors are
     /// commonly pinned to a screen or to Scrolling mode, and the daemon-side
     /// window metadata carries neither, so this path is the one that can
     /// supply them.
@@ -1662,8 +1662,8 @@ private:
                                   const QString& announceScreen);
 
     /// The FOCUS twin of the boundary move: cross focus onto the adjacent
-    /// output. A scroll-mode neighbour is handled in-engine (entry-edge
-    /// window focused + activated); a different-mode neighbour defers to
+    /// output. A scroll-mode neighbor is handled in-engine (entry-edge
+    /// window focused + activated); a different-mode neighbor defers to
     /// the daemon via crossModeFocusRequested. True when a crossing was
     /// initiated (feedback already emitted, on the destination).
     bool focusAcrossBoundary(const QString& screenId, const QString& direction, const QString& focusedBefore);
@@ -1687,7 +1687,7 @@ private:
     /// "scroll" action. The two public verbs differ in how they arrive at the
     /// pixel count and in @p announce (false reports nothing, success or
     /// refusal, the pixel pan's per-frame shape), and this is what keeps
-    /// their refusal tokens and detachment behaviour one definition.
+    /// their refusal tokens and detachment behavior one definition.
     void scrollViewResolved(int deltaPx, const QString& screen, ScrollState* state, const ScrollLayoutParams& params,
                             bool announce);
 
@@ -1873,7 +1873,7 @@ private:
     /// bodies are already pinned to ConfigDefaults by static_asserts in
     /// src/config/settings/scrolling.cpp, so taking them here makes one
     /// source of truth instead of a third uncoordinated copy. They govern
-    /// behaviour until the first refresh, and for any settings object that
+    /// behavior until the first refresh, and for any settings object that
     /// is not an IScrollSettings they govern for good.
     bool m_dragScrollEnabled = PhosphorEngine::IScrollSettings::kDragScrollEnabledDefault;
     int m_dragScrollTriggerWidth = PhosphorEngine::IScrollSettings::kDragScrollTriggerWidthDefault;
@@ -2053,7 +2053,7 @@ private:
                                  const ScrollLayoutParams& params) const;
     /// Preview hygiene for a closing window: drops the preview without
     /// restoration when the DRAGGED window closes, and discards the stale
-    /// hit-tested target when a NEIGHBOUR in the target strip closes (the
+    /// hit-tested target when a NEIGHBOR in the target strip closes (the
     /// remembered indexes were aimed at a structure that is changing).
     void dropClosedWindowFromDragPreview(const QString& windowId);
     // drag_autoscroll.cpp
@@ -2077,7 +2077,7 @@ private:
     QSet<QString> m_scrollFloatedWindows;
     /// Restore-order seed for deterministic mode transitions. The captured
     /// list stays INTACT while it lives (later arrivals count their
-    /// earlier-arrived neighbours by original position); consumption is
+    /// earlier-arrived neighbors by original position); consumption is
     /// tracked in m_consumedInitialOrder, and both entries drop once every
     /// listed id is consumed.
     QHash<QString, QStringList> m_pendingInitialOrder;
@@ -2144,7 +2144,7 @@ private:
     /// up per accessor.
     CenterFocusedColumn effectiveCenterFocusedColumn(const QString& screenId) const;
     CenterFocusedColumn effectiveCenterFocusedColumn(const QVariantMap& overrides) const;
-    /// The scrolling BEHAVIOUR toggles with a per-screen rule channel,
+    /// The scrolling BEHAVIOR toggles with a per-screen rule channel,
     /// rule-only per-screen keys layered over the config-seeded members. The
     /// layout ones (always-center-single-column, center-short-columns,
     /// respect-minimum-size, smart gaps and the straddler clamp) exist ONLY
@@ -2166,7 +2166,7 @@ private:
     /// rebuild the override map once per window on the relayout path.
     bool effectiveCropStraddlers(const QVariantMap& overrides) const;
     /// Falls back to the LIVE IScrollSettings read rather than a cached
-    /// member: focus-new-windows is one of the two behaviours the engine
+    /// member: focus-new-windows is one of the two behaviors the engine
     /// never caches (groupSameAppAsTabs below is the other), and reading it
     /// live keeps a settings change effective without waiting for a
     /// settings-reload pass.
@@ -2216,10 +2216,10 @@ private:
     // engine_overrides.cpp
     PhosphorEngine::StickyWindowHandling effectiveStickyWindowHandling(const QString& screenId) const;
     PhosphorEngine::StickyWindowHandling effectiveStickyWindowHandling(const QVariantMap& overrides) const;
-    /// Shared bool-override reader for the behaviour toggles above and the
+    /// Shared bool-override reader for the behavior toggles above and the
     /// tab indicator's bool keys (effectiveTabIndicator): takes the override
     /// only when it is a real bool, so a hand-edited string cannot coerce to
-    /// false and silently disable a behaviour.
+    /// false and silently disable a behavior.
     static bool effectiveBoolOverride(const QVariantMap& overrides, const QString& key, bool fallback);
     ColumnWidth effectiveDefaultColumnWidth(const QString& screenId) const;
     ColumnWidth effectiveDefaultColumnWidth(const QVariantMap& overrides) const;

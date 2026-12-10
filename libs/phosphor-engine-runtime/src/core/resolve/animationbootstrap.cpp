@@ -84,7 +84,7 @@ AnimationLoaderHandles constructAnimationLoaders(PhosphorAnimation::CurveRegistr
     AnimationLoaderHandles handles;
     handles.dirs.curveDirs = discoverDataDirs(ConfigDefaults::curvesSubdir());
 
-    // Materialise the curves dir eagerly so live-reload works on fresh
+    // Materialize the curves dir eagerly so live-reload works on fresh
     // installs. `WatchedDirectorySet`'s parent-watch climb refuses to
     // attach a `QFileSystemWatcher` to forbidden ancestors (`$HOME`,
     // `$XDG_DATA_HOME`, etc.) — without the dir existing, the climb
@@ -93,7 +93,7 @@ AnimationLoaderHandles constructAnimationLoaders(PhosphorAnimation::CurveRegistr
     // Failures are non-fatal — the initial on-demand scan still works
     // without a watch.
     //
-    // The profiles dir is materialised too, but for an unrelated reason and
+    // The profiles dir is materialized too, but for an unrelated reason and
     // NOT for live reload: nothing watches it since schema v8. It holds the
     // user's saved-preset library, which the animations page creates on
     // demand, and a host's config migration reads pre-v8 override files out of it.
@@ -258,7 +258,7 @@ void seedShellAnimationFamilies(PhosphorAnimation::PhosphorProfileRegistry& regi
         //
         // Nothing in-process resolves a `window.*` profile (the shell, editor
         // and settings QML animate their own surfaces, which keep their seeds
-        // below), so removing them costs no behaviour and closes the gap at
+        // below), so removing them costs no behavior and closes the gap at
         // its source. Do NOT re-add one without a consumer that the getter's
         // exclusion does not cut off.
 

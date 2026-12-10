@@ -106,7 +106,7 @@ void SettingsService::initializeRegistrySnapping()
         return true;
     };
     // "maplist", not "stringlist": the payload is a QVariantList of trigger
-    // MAPS and the setter refuses anything else, so a schema-honouring client
+    // MAPS and the setter refuses anything else, so a schema-honoring client
     // that sent an actual string list would be silently refused.
     m_schemas[QStringLiteral("zoneSpanTriggers")] = QStringLiteral("maplist");
 

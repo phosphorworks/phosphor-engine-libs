@@ -8,10 +8,10 @@
 
 namespace PhosphorEngineRuntime::ThumbnailUrl {
 
-/// Normalise a compositor handle to the unbraced UUID form used for cache
+/// Normalize a compositor handle to the unbraced UUID form used for cache
 /// keys and URL paths. Accepts both `{xxxxxxxx-...}` and `xxxxxxxx-...`.
 /// Non-UUID input is returned unchanged; the providers additionally REJECT
-/// (at insert) any handle that is empty after normalisation or contains a
+/// (at insert) any handle that is empty after normalization or contains a
 /// URL-reserved '/' — QQuickImageProvider ids are parsed with
 /// `id.section('/', 0, 0)`, so a '/'-bearing handle would key the store on
 /// the full string but look up only its first segment: a silent, permanent

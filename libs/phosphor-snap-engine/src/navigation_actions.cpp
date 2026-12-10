@@ -271,8 +271,8 @@ void SnapEngine::focusInDirection(const QString& direction, const NavigationCont
     const QString screenId = resolveNavScreen(m_navState, windowId, m_windowTracker, ctx.screenId);
     PhosphorProtocol::FocusTargetResult result = resolver->getFocusTargetForWindow(windowId, direction, screenId);
     if (!result.success) {
-        // With no reachable entry zone on a neighbour output, the resolver
-        // deferred the decision to us: a tiling neighbour's engine, then the
+        // With no reachable entry zone on a neighbor output, the resolver
+        // deferred the decision to us: a tiling neighbor's engine, then the
         // adjacent desktop.
         if (result.reason == QLatin1String("no_adjacent_zone")) {
             if (tryCrossModeFocus(direction, screenId) || tryCrossDesktopFocus(windowId, direction, screenId)) {
@@ -402,23 +402,23 @@ void SnapEngine::moveFocusedInDirection(const QString& direction, const Navigati
         return;
     }
     PhosphorProtocol::MoveTargetResult result = resolver->getMoveTargetForWindow(windowId, direction, screenId);
-    // A neighbour where snapping is off takes the window unsnapped (F208).
+    // A neighbor where snapping is off takes the window unsnapped (F208).
     if (result.reason == QLatin1String("landing_disabled")) {
         moveUnsnapped(windowId, screenId, result.screenName, 0, direction);
         return;
     }
     if (!result.success) {
-        // With no reachable entry zone on a neighbour output, the resolver
+        // With no reachable entry zone on a neighbor output, the resolver
         // deferred the decision to us — try crossing to the adjacent desktop.
         if (result.reason == QLatin1String("no_adjacent_zone")) {
-            // A neighbour OUTPUT in a tiling mode → hand the window to that engine.
+            // A neighbor OUTPUT in a tiling mode → hand the window to that engine.
             if (tryCrossModeOutput(windowId, direction, screenId, /*swap=*/false)) {
                 return;
             }
             if (tryCrossDesktopMove(windowId, direction, screenId)) {
                 return;
             }
-            // No neighbour desktop either — emit the boundary feedback the
+            // No neighbor desktop either — emit the boundary feedback the
             // resolver left to us.
             Q_EMIT navigationFeedback(false, QStringLiteral("move"), QStringLiteral("no_adjacent_zone"), QString(),
                                       QString(), screenId);
@@ -505,7 +505,7 @@ bool SnapEngine::tryCrossDesktopMove(const QString& windowId, const QString& dir
     // non-Snapping entry, so the fall-through below WOULD resolve a zone id and
     // geometry and snap the window over a scroll-owned desktop, clobbering the
     // scroll engine's record via the placement store's mutual-exclusivity
-    // invariant. This mirrors the neighbour-tiling gate installed in
+    // invariant. This mirrors the neighbor-tiling gate installed in
     // SnapEngine::ensureTargetResolver, where testing for Autotile alone was
     // itself the shipped bug.
     if (m_layoutManager->modeForScreen(screenId, targetDesktop, currentActivity())
@@ -692,8 +692,8 @@ void SnapEngine::swapFocusedInDirection(const QString& direction, const Navigati
     }
     PhosphorProtocol::SwapTargetResult result = resolver->getSwapTargetForWindow(windowId, direction, screenId);
     if (!result.success) {
-        // With no reachable entry zone on a neighbour output, the resolver deferred
-        // to us. A cross-MONITOR swap onto a tiling neighbour is a two-way
+        // With no reachable entry zone on a neighbor output, the resolver deferred
+        // to us. A cross-MONITOR swap onto a tiling neighbor is a two-way
         // exchange (both surfaces are visible). Swap is NOT extended across
         // virtual desktops — exchanging with a window on a desktop you can't see
         // is meaningless; use move to send a window to another desktop. So a
@@ -729,7 +729,7 @@ void SnapEngine::swapFocusedInDirection(const QString& direction, const Navigati
 
     if (!partner.isEmpty()) {
         // A cross-output swap sends window2 to the SOURCE output (screenName2),
-        // not where it currently lives — its stored assignment is the neighbour
+        // not where it currently lives — its stored assignment is the neighbor
         // it's leaving. For an in-surface swap screenName2 is empty, so fall back
         // to its current assignment (then window1's screen) as before.
         QString screen2 = result.screenName2;

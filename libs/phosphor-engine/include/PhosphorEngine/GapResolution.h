@@ -36,7 +36,7 @@ std::optional<int> gapFromOverrideMap(const QVariantMap& map, QLatin1String key,
 
 /// Resolve the outer-gap portion of an override map as ONE atomic layer.
 ///
-/// Per-side values are honoured only when the map sets UsePerSideOuterGap,
+/// Per-side values are honored only when the map sets UsePerSideOuterGap,
 /// and if the layer yields any outer gap it wins wholesale — no per-key
 /// blending with lower-precedence layers. Missing sides in a partial
 /// per-side map fall back to the map's own uniform OuterGap or, failing

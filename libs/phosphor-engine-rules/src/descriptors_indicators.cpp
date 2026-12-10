@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // Engine action descriptor table, INDICATOR part — the tab indicator and the
-// drop indicator, context knobs and per-window colours alike.
+// drop indicator, context knobs and per-window colors alike.
 // registration.cpp sorts the descriptors of the three tables into the
 // placement, context and appearance domains. Shared param validators, bounds
 // and slot helpers live in descriptors_p.h.
@@ -32,7 +32,7 @@ void appendIndicatorsDescriptors(QList<ActionDescriptor>& out)
     // ── per-context tab-indicator slots (domain Context) ──
     // niri's `tab-indicator` layout block. One action per property, so a
     // layout rule that sets the position and a theme rule that sets the
-    // colours compose instead of clobbering each other. The GEOMETRY half is
+    // colors compose instead of clobbering each other. The GEOMETRY half is
     // layered onto the scrolling engine's per-screen override map (the
     // ScrollPerScreenKeys::tabIndicator* keys); the PAINT half never reaches
     // that library — the daemon pushes it to the KWin effect through
@@ -40,7 +40,7 @@ void appendIndicatorsDescriptors(QList<ActionDescriptor>& out)
     // indicator from it.
     //
     // Their own category, not layoutEngine: twenty-one more rows (the
-    // eighteen context knobs below plus the three per-window tab colours
+    // eighteen context knobs below plus the three per-window tab colors
     // further down) would swamp that group's list, and the indicator is one
     // coherent feature a user reaches for as a unit.
     //
@@ -48,10 +48,10 @@ void appendIndicatorsDescriptors(QList<ActionDescriptor>& out)
     // bool descriptors seed the INVERSE of their global default, so a freshly
     // added rule row does the one thing a user adding it can mean rather than
     // restating the global. The numeric ones seed the shipped value itself, so
-    // a fresh row is a no-op the user then edits. The enum, colour and string
+    // a fresh row is a no-op the user then edits. The enum, color and string
     // rows carry no defaultDisplay at all and are covered by neither half.
     // The bool half is also stated in ruleaction_builtins_appearance.cpp,
-    // which the behaviour toggles follow.
+    // which the behavior toggles follow.
 
     // Seeds OFF against a global that defaults ON: the meaningful fresh rule
     // is "no indicator on this screen".
@@ -244,12 +244,12 @@ void appendIndicatorsDescriptors(QList<ActionDescriptor>& out)
         .displayOrder = 10,
         .tags = {QString(Tag::LayoutEngine)},
     });
-    // HEX ONLY, no accent sentinel — the same contract the overlay colour
+    // HEX ONLY, no accent sentinel — the same contract the overlay color
     // actions carry and for the same reason: no consumer on either the context
     // or the per-window path resolves the token. Both readColor helpers
     // (layoutregistry_contextparams.cpp, windowtrackingadaptor/rules.cpp) pass
-    // the string through verbatim to a QML colour property, so an accepted
-    // "accent" would reach the overlay as an unparseable colour. Only the
+    // the string through verbatim to a QML color property, so an accepted
+    // "accent" would reach the overlay as an unparseable color. Only the
     // border/tint family has a resolver for it.
     out.append(ActionDescriptor{
         .type = QString(ActionType::SetTabIndicatorActiveColor),
@@ -410,11 +410,11 @@ void appendIndicatorsDescriptors(QList<ActionDescriptor>& out)
         .tags = {QString(Tag::LayoutEngine)},
     });
 
-    // ── per-window tab colours (domain Window) ──
-    // niri's `tab-indicator` WINDOW rule: recolours only the matched window's
+    // ── per-window tab colors (domain Window) ──
+    // niri's `tab-indicator` WINDOW rule: recolors only the matched window's
     // own tab, so one app can be marked out inside a shared column. Resolved
     // per tab when the daemon builds the indicator model, where they outrank
-    // the per-context colours registered above.
+    // the per-context colors registered above.
     out.append(ActionDescriptor{
         .type = QString(ActionType::TabColorActive),
         .slotFor = constantSlot(ActionSlot::TabColorActive),
@@ -485,7 +485,7 @@ void appendIndicatorsDescriptors(QList<ActionDescriptor>& out)
         .displayOrder = 1,
         .tags = {QString(Tag::LayoutEngine)},
     });
-    // Fill colour. A rule cannot express the EMPTY "follow the colour scheme" sentinel; not setting the action leaves
+    // Fill color. A rule cannot express the EMPTY "follow the color scheme" sentinel; not setting the action leaves
     // it in place.
     out.append(ActionDescriptor{
         .type = QString(ActionType::SetDropIndicatorColor),
@@ -502,7 +502,7 @@ void appendIndicatorsDescriptors(QList<ActionDescriptor>& out)
         .displayOrder = 2,
         .tags = {QString(Tag::LayoutEngine)},
     });
-    // Border colour. Drawn opaque whatever alpha the value carries, matching the paint site.
+    // Border color. Drawn opaque whatever alpha the value carries, matching the paint site.
     out.append(ActionDescriptor{
         .type = QString(ActionType::SetDropIndicatorBorderColor),
         .slotFor = constantSlot(ActionSlot::DropIndicatorBorderColor),
@@ -580,12 +580,12 @@ void appendIndicatorsDescriptors(QList<ActionDescriptor>& out)
         .tags = {QString(Tag::LayoutEngine)},
     });
 
-    // ── per-window drop-indicator colours (domain Window) ──
+    // ── per-window drop-indicator colors (domain Window) ──
     // Keyed on the DRAGGED window, resolved once at drag start. The only
     // per-window slice of this family with a coherent referent: exactly one
-    // window is dragged at a time. They outrank the per-context colours above,
+    // window is dragged at a time. They outrank the per-context colors above,
     // which outrank the config, which falls back to the theme — the same order
-    // the tab colours use.
+    // the tab colors use.
     out.append(ActionDescriptor{
         .type = QString(ActionType::DropIndicatorColor),
         .slotFor = constantSlot(ActionSlot::DragDropIndicatorColor),

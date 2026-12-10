@@ -59,7 +59,7 @@ QVariant closedSetInt(const QVariant& value, Predicate isValid)
 
 // The per-screen inner/outer gap dimensions live in THIS store (config-backed,
 // unified — one value per monitor drives both snap and tile). SmartGaps stays
-// too, but it is a tiling behaviour flag, not a gap dimension, so it sits in its
+// too, but it is a tiling behavior flag, not a gap dimension, so it sits in its
 // own sub-domain (kPerScreenAutotileGapsKeys) disjoint from the gap dimensions
 // (kPerScreenGapDimensionKeys).
 const QLatin1String kPerScreenAutotileKeys[] = {
@@ -83,7 +83,7 @@ const QLatin1String kPerScreenAutotileKeys[] = {
 //   1. kPerScreenAutotileGapsKeys (SmartGaps) — the Tiling → Window smart-gaps row.
 //   2. kPerScreenGapDimensionKeys (inner/outer gap dimensions) — the Windows
 //      appearance page's Gaps card, config-backed per monitor.
-//   3. Everything else (algorithm + behaviour + Animation* keys) — the Tiling
+//   3. Everything else (algorithm + behavior + Animation* keys) — the Tiling
 //      Algorithm card, classified BY COMPLEMENT (isPerScreenAutotileAlgorithmKey).
 //      The Animation* keys have no card of their own yet, so they ride the
 //      Algorithm card's scope chip and reset until an animations card exists.

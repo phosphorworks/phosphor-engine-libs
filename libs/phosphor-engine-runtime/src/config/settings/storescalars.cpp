@@ -63,23 +63,23 @@ void Settings::setAudioSpectrumBarCount(int count)
 // Colors group. Theme-fallback keys: the stored STRING is authoritative
 // (EMPTY = follow the system palette); the QColor getters resolve through
 // resolvedSystemColor and the QColor setters store the concrete #AARRGGBB
-// form, so every non-UI consumer keeps its concrete-colour contract.
+// form, so every non-UI consumer keeps its concrete-color contract.
 
-/// Resolve one theme-fallback colour key: the stored @p raw when it names a
-/// colour Qt can parse, otherwise the palette-derived @p role.
+/// Resolve one theme-fallback color key: the stored @p raw when it names a
+/// color Qt can parse, otherwise the palette-derived @p role.
 ///
-/// UNPARSEABLE counts as the empty sentinel, not as a colour. Only the setters
+/// UNPARSEABLE counts as the empty sentinel, not as a color. Only the setters
 /// write this key and they write a concrete #AARRGGBB, so a raw that does not
 /// parse can only come from a hand-edited config — and QColor(raw) would then
 /// hand an INVALID QColor to the overlay and to QML, where it renders as black
 /// or as nothing at all. Falling back to the palette is what "I could not read
-/// your colour" already means for the empty case, so both unusable inputs
+/// your color" already means for the empty case, so both unusable inputs
 /// resolve the same way.
 ///
 /// Deliberately QColor's own parse, not the hex-shape check the rule paths use:
 /// those feed a value straight to a QML `color` property where an SVG keyword
 /// like "transparent" would silently make the indicator invisible, whereas this
-/// key is user-owned and a hand-written "red" is a colour the user meant.
+/// key is user-owned and a hand-written "red" is a color the user meant.
 QColor Settings::resolveThemeColor(const QString& raw, SystemColorRole role)
 {
     if (raw.isEmpty()) {
@@ -103,7 +103,7 @@ QColor Settings::highlightColor() const
 }
 // The QColor setters guard on isValid(): an invalid QColor's name() still
 // produces a non-empty "#ff000000", which would silently PIN opaque black
-// where the caller meant "no colour" — the sane meaning of which is the
+// where the caller meant "no color" — the sane meaning of which is the
 // theme-fallback sentinel.
 void Settings::setHighlightColor(const QColor& color)
 {

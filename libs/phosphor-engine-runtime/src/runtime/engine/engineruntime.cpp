@@ -16,7 +16,7 @@
 
 // The header holds m_presetStore as a unique_ptr over a forward declaration, so the
 // complete type has to be here, where ~EngineRuntime instantiates its deleter. The unity
-// build hid this behind a neighbour's include; the non-unity build is where it shows.
+// build hid this behind a neighbor's include; the non-unity build is where it shows.
 #include <PhosphorShaders/ShaderPresetStore.h>
 
 #include <PhosphorAnimation/AnimationShaderRegistry.h>
@@ -91,7 +91,7 @@ namespace PhosphorEngineRuntime {
 
 // Snapping and autotile share one unified gap model: a single innerGap (the
 // gap between two adjacent regions — each zone's interior edge insets by
-// innerGap/2 so two neighbours leave an innerGap gap, see
+// innerGap/2 so two neighbors leave an innerGap gap, see
 // GeometryUtils::applyGapsToZoneGeometry) and a single outerGap (insets the
 // content area from the screen edge per side), with one default for each.
 // A context gap-override rule must therefore clamp to the same range in both
@@ -143,7 +143,7 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     , m_layoutComputeService(std::make_unique<PhosphorZones::LayoutComputeService>(nullptr))
     // m_curveRegistry / m_profileRegistry are default-constructed (no
     // init-list entries) and declared after m_layoutComputeService, so the
-    // in-class default initialisation runs before any consumer below
+    // in-class default initialization runs before any consumer below
     // references them.
     // Pass &m_curveRegistry into Settings so its initial load() resolves
     // Profile blobs through the daemon-owned registry. Requires

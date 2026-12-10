@@ -331,7 +331,7 @@ public:
     /// Drop a screen's per-output desktop, reverting it to m_context's global desktop.
     void clearCurrentDesktopForScreen(const QString& screenId) override;
 
-    /// Inject the cross-surface resolver (neighbouring output / desktop lookup)
+    /// Inject the cross-surface resolver (neighboring output / desktop lookup)
     /// used by directional navigation when it reaches a layout boundary.
     void setCrossSurfaceResolver(PhosphorEngine::ICrossSurfaceResolver* resolver) override
     {
@@ -516,7 +516,7 @@ public:
      * RestorePosition rule and injects the result here, keyed by the live windowId.
      * The float STATE is always restored (the window comes back floating); only the
      * geometry MOVE is gated. When UNSET (default), the engine preserves its
-     * historical behaviour of always re-applying the recorded position — the path
+     * historical behavior of always re-applying the recorded position — the path
      * unit tests rely on.
      *
      * @p screenIdHint names the screen the window is being inserted onto. The
@@ -531,7 +531,7 @@ public:
     using RestorePositionPredicate = std::function<bool(const QString& windowId, const QString& screenIdHint)>;
 
     /// Inject the floated-position-restore gate. Clear with `{}` before destroying
-    /// any state captured by the closure (the daemon honours this on re-wire).
+    /// any state captured by the closure (the daemon honors this on re-wire).
     void setRestorePositionPredicate(RestorePositionPredicate predicate)
     {
         m_restorePositionPredicate = std::move(predicate);
@@ -583,13 +583,13 @@ public:
     /**
      * @brief Reflow neighbors after a window was interactively resized.
      *
-     * Entry point for the "drag an edge, neighbors fill the gap" behaviour
+     * Entry point for the "drag an edge, neighbors fill the gap" behavior
      * (GitHub #652). Called by the daemon's WindowTracking adaptor when the
      * compositor reports an interactive resize of a tiled window has finished.
      *
      * For tree/memory algorithms the moved edge(s) are mapped to the owning
      * @ref PhosphorTiles::SplitTree split(s), whose ratio is adjusted so the
-     * neighbour subtree absorbs the change, then the screen is retiled
+     * neighbor subtree absorbs the change, then the screen is retiled
      * gap-free. Floating windows, single-window screens, cross-output drags,
      * and algorithms without a reflow model are no-ops.
      *
@@ -617,7 +617,7 @@ public:
     void updatePerScreenOverride(const QString& screenId, const QString& key, const QVariant& value);
 
     // Inject the per-context (window-rule) gap-override provider, forwarded to PerScreenConfigResolver. The daemon
-    // supplies the screen's current-context gap overrides so tiled windows honour context gap rules like snapping does.
+    // supplies the screen's current-context gap overrides so tiled windows honor context gap rules like snapping does.
     void setContextGapProvider(std::function<QVariantMap(const QString& screenId)> provider);
 
     /// Whether a (screenId, desktop, activity) context tiles, as the daemon resolves it (feature switch, disabled
@@ -1137,7 +1137,7 @@ public:
     /// another monitor and never the window's own. This implementation:
     /// first-observation gate by TilingState MEMBERSHIP; a shouldTileWindow
     /// precondition (the open path REFUSES untileable windows after keying);
-    /// the store's claim-honouring, live-excluding peekForReclaim; the home in
+    /// the store's claim-honoring, live-excluding peekForReclaim; the home in
     /// the LIVE autotile set, a matching home context and a home open that
     /// would TILE the window; returns the REAL adoption outcome.
     bool claimCrossScreenReopen(const QString& windowId, const QString& openingScreenId, int minWidth,
@@ -1206,7 +1206,7 @@ public:
      * cleaned and the source screen retiled), a FLOATING window on the same
      * screen is unfloated in place (overflow mark cleared), and a wholly
      * UNTRACKED window is adopted fresh. When adoption pushes past
-     * effectiveMaxWindows, the last tiled neighbour is EVICTED by floating
+     * effectiveMaxWindows, the last tiled neighbor is EVICTED by floating
      * (commit reports it via windowsBatchFloated). Callers that must not
      * adopt (e.g. "floating windows drag free") gate on isWindowTiled
      * themselves — the daemon's reorder seed does exactly that.
@@ -1279,7 +1279,7 @@ public:
      * user's hand (discussion #1028). The preview filter and the cancel
      * filter cover only the preview's own lifecycle; this covers the whole
      * drag. Clearing does NOT retile — every drop path finalizes on its own
-     * (commit re-applies, ApplyFloat floats the window out, a cancelled move
+     * (commit re-applies, ApplyFloat floats the window out, a canceled move
      * has KWin restore the frame).
      */
     void setInteractiveDragWindow(const QString& windowId) override;
@@ -1299,7 +1299,7 @@ public:
      *
      * The dragged window's zone is intentionally NOT excluded from the hit
      * test: cursor-over-own-zone returns its current index (stable identity),
-     * preventing an oscillating shuffle where moving to a neighbour slot
+     * preventing an oscillating shuffle where moving to a neighbor slot
      * immediately re-matches under the cursor every dragMoved tick.
      *
      * Engine-local int form (see updateDragInsertPreview); the struct
@@ -1431,7 +1431,7 @@ public:
     /// remembered PAST the window's transition out of the tiled state (see the
     /// base doc: on a float toggle the tiled bit clears before the compositor
     /// repositions the window, and the capture orchestrator needs this rect to
-    /// recognise the still-tiled live frame). Invalid when the window was never
+    /// recognize the still-tiled live frame). Invalid when the window was never
     /// tiled here (or has closed).
     QRect lastManagedRect(const QString& rawWindowId) const override;
 
@@ -1494,7 +1494,7 @@ private:
     QString removeTrackedWindowNoRetile(const QString& windowId);
 
     /// If @p windowId is the active drag-insert preview's dragged window or
-    /// evicted neighbour, drop it from the preview so a later commit/cancel
+    /// evicted neighbor, drop it from the preview so a later commit/cancel
     /// never operates on a now-dead id. Shared by windowClosed and the
     /// pruneStaleWindows dead-window sweep.
     void dropClosedWindowFromDragPreview(const QString& windowId);
@@ -1506,7 +1506,7 @@ private:
      * @brief Tier-A interactive-resize reflow for tree/memory algorithms.
      *
      * Maps the moved edge(s) of @p windowId to the owning SplitTree split(s)
-     * and adjusts their ratios so neighbours absorb the resize. Returns true if
+     * and adjusts their ratios so neighbors absorb the resize. Returns true if
      * at least one split ratio actually changed (caller should retile). The
      * split's extent is read from the currently rendered zones so the math
      * stays in the same coordinate space as @p newFrame.
@@ -1864,7 +1864,7 @@ private:
     PhosphorZones::LayoutRegistry* m_layoutManager = nullptr;
     PhosphorEngine::IWindowTrackingService* m_windowTracker = nullptr;
     PhosphorScreens::ScreenManager* m_screenManager = nullptr;
-    /// Borrowed cross-surface resolver (neighbouring output / desktop lookup);
+    /// Borrowed cross-surface resolver (neighboring output / desktop lookup);
     /// null when not injected, in which case directional navigation stops at the
     /// layout boundary instead of crossing surfaces.
     PhosphorEngine::ICrossSurfaceResolver* m_crossSurfaceResolver = nullptr;
@@ -1886,7 +1886,7 @@ private:
 
     // Floated-position-restore gate. Empty until the daemon wires it; while empty
     // the engine always re-applies a floated window's recorded position (historical
-    // behaviour). See RestorePositionPredicate doc above.
+    // behavior). See RestorePositionPredicate doc above.
     RestorePositionPredicate m_restorePositionPredicate{};
 
     // Rule-driven open-floating gate; empty until the daemon wires it (see FloatPredicate).
@@ -2060,7 +2060,7 @@ private:
     // only producer in the tree, so every entry is strict today. Advisory
     // entries reconstructed per-window from the placement store would NOT be in
     // this set — for those the saved position is honored only when it appends at the
-    // current tail, otherwise insertPosition takes over. This is the behaviour
+    // current tail, otherwise insertPosition takes over. This is the behavior
     // users expect from their "After existing" / "After focused" / "As main
     // window" preference for new windows.
     QSet<QString> m_strictInitialOrderScreens;

@@ -93,7 +93,7 @@ inline QString insertPosition()
 {
     return QStringLiteral("InsertPosition");
 }
-/// RULE channel for the scrolling BEHAVIOUR toggles (SetScrollAlwaysCenter-
+/// RULE channel for the scrolling BEHAVIOR toggles (SetScrollAlwaysCenter-
 /// SingleColumn / …CenterShortColumns / …RespectMinimumSize / …CropStraddlers /
 /// …FocusNewWindows / …SmartGaps / …StickyWindowHandling). Like insertPosition these are
 /// rules-only: the per-screen settings store does not write them, so an
@@ -302,7 +302,7 @@ inline bool isVerticalTabIndicator(TabIndicatorPosition position)
 /// The tab indicator's GEOMETRY inputs — the subset of the
 /// Scrolling.TabIndicator family that changes resolved rects, so it has to
 /// live in the layout params rather than staying with the paint half. The
-/// paint-only keys (style, gaps between tabs, corner radius, the three colours
+/// paint-only keys (style, gaps between tabs, corner radius, the three colors
 /// and the five label-font keys) never reach this library: they go to the KWin
 /// effect, which draws the indicator itself. See IScrollSettings.h for the
 /// same split stated from the settings side.
@@ -416,7 +416,7 @@ struct TabIndicatorParams
     ///
     /// The indicator is CENTERED on its long axis, so shortening it with
     /// @c lengthProportion trims both ends evenly rather than anchoring it to
-    /// one corner. That is niri's behaviour and the only choice that keeps a
+    /// one corner. That is niri's behavior and the only choice that keeps a
     /// short indicator visually attached to the column it belongs to.
     QRect indicatorRectFor(const QRect& columnRect, int tileCount) const
     {
@@ -821,7 +821,7 @@ struct Tile
     /// implies on each declaring axis (decorations included), so it compares
     /// directly with the frame rects this engine commits. Stored PHYSICALLY as
     /// the compositor reports it. Relayout clamps the resolved rect to it; a
-    /// window that cannot honour its slot at all is the engine's cue to float
+    /// window that cannot honor its slot at all is the engine's cue to float
     /// it instead.
     ///
     /// Layout wants this by ROLE, so read it through minMain/minCross rather
@@ -1018,7 +1018,7 @@ struct ScrollLayoutParams
     /// The ops-suite assertion that pins THIS copy is the 800 one in
     /// reconcileLoneTileRecordsHeightIntent (test_scrollstrip_ops.cpp): a
     /// forward press from 720px only reaches the full-height entry if this list
-    /// carries it. The neighbouring literal-260 assertion is the wrap-to-
+    /// carries it. The neighboring literal-260 assertion is the wrap-to-
     /// shortest answer and stays green under any vocabulary that starts at 1/3,
     /// so it pins nothing here. A change to any of the other four copies still
     /// leaves the suite green while the running engine shifts.
@@ -1026,7 +1026,7 @@ struct ScrollLayoutParams
     QList<qreal> presetWindowHeights{1.0 / 3.0, 0.5, 2.0 / 3.0, 0.75, 1.0};
     CenterFocusedColumn centerFocusedColumn = CenterFocusedColumn::Never;
     bool alwaysCenterSingleColumn = false;
-    /// Whether the strip's layout math honours windows' minimum frame sizes (the
+    /// Whether the strip's layout math honors windows' minimum frame sizes (the
     /// column MAIN floor, the tile CROSS floor and its rebalance, and the
     /// interactive-resize floor), and with them the extents a client's own
     /// commits hold its column and its tile to (committedFloor and
@@ -1038,8 +1038,8 @@ struct ScrollLayoutParams
     /// without it, since nothing is learned.
     bool respectMinimumSize = true;
     /// Whether a column whose visible tiles resolve to less than the column's
-    /// own CROSS extent is centred on that axis instead of hugging the start
-    /// edge. Off (the niri behaviour) a solo window with an explicit
+    /// own CROSS extent is centered on that axis instead of hugging the start
+    /// edge. Off (the niri behavior) a solo window with an explicit
     /// Fixed/Preset height sits at the top of its column and the slack is
     /// left below it. A column that already fills the cross axis, the
     /// all-Auto case included, resolves identically either way.
@@ -1110,7 +1110,7 @@ struct ResolvedColumn
     /// rects, and @c tabIndicatorRect carries what was reserved.
     ///
     /// On the CROSS axis this rect always spans the whole work area, even when
-    /// centerShortColumns has centred the tiles WITHIN it, so a stack's tiles
+    /// centerShortColumns has centered the tiles WITHIN it, so a stack's tiles
     /// may not start where this rect starts. A tabbed column is the exception:
     /// its tiles ride this rect, so centring moves the rect itself. Read the
     /// tile rects, never this one, to ask where a column's windows sit on the

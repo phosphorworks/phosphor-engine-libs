@@ -69,7 +69,7 @@ inline constexpr QLatin1StringView DurationMs{"durationMs"};
 // hand-written 8.5 loads and lands on the consumer's rounding), a bool for
 // the on/off overrides, a
 // `#AARRGGBB` hex string (or the `BorderColorToken::Accent` sentinel, resolved
-// to the live system accent) for the colour actions, an enum wire token for
+// to the live system accent) for the color actions, an enum wire token for
 // the token-valued ones, and a free-form string for the two name-like slots
 // (the tab label font family and the openTabGroup name), bounded by
 // MaxFontFamilyLength / MaxTabGroupNameLength on the trimmed value.
@@ -268,7 +268,7 @@ inline constexpr double MaxBorderRadius = 50.0;
 /// from PhosphorAnimation::Limits::Min/MaxAnimationDurationMs, which
 /// phosphor-rules does not link; pinned by static_asserts in the KWin effect's
 /// shader_resolve.cpp, the one translation unit that sees both. These are the
-/// numbers the consumer actually honours, since it qBounds an incoming duration
+/// numbers the consumer actually honors, since it qBounds an incoming duration
 /// to them. Only the MAX is published as the descriptor's schema ceiling, so
 /// the editor cannot offer a duration the effect would quietly cut; the schema
 /// FLOOR stays 0, because 0 is the disengaged sentinel. Min exists to pin the
@@ -332,7 +332,7 @@ inline constexpr double MaxFocusFollowsMouseMaxScrollRatio = 1.0;
 /// copy in either would drift by hand-mirroring.
 ///
 /// Two floors are NEGATIVE and neither is a mistake. A negative GAP draws the
-/// indicator on top of the window, which is niri's documented behaviour. The
+/// indicator on top of the window, which is niri's documented behavior. The
 /// corner-radius floor is the config layer's "fully rounded" SENTINEL, not a
 /// real negative radius; the validators admit the whole [-1, max] range rather
 /// than carving out (-1, 0), because every consumer rounds to an int and both
@@ -447,9 +447,9 @@ inline constexpr QLatin1StringView Reorder{"reorder"}; ///< Reorder (1)
 /// (LayoutRegistry::resolveContextScrollingParams maps token → int), and the
 /// settings label layers all read from this single source.
 namespace CenterFocusedColumnToken {
-inline constexpr QLatin1StringView Never{"never"}; ///< never re-centre (0)
-inline constexpr QLatin1StringView Always{"always"}; ///< always re-centre (1)
-inline constexpr QLatin1StringView OnOverflow{"onOverflow"}; ///< re-centre only when the row overflows (2)
+inline constexpr QLatin1StringView Never{"never"}; ///< never re-center (0)
+inline constexpr QLatin1StringView Always{"always"}; ///< always re-center (1)
+inline constexpr QLatin1StringView OnOverflow{"onOverflow"}; ///< re-center only when the row overflows (2)
 } // namespace CenterFocusedColumnToken
 
 /// Wire tokens for SetScrollDefaultColumnDisplay's `value` param — how a column
@@ -463,7 +463,7 @@ inline constexpr QLatin1StringView Tabbed{"tabbed"}; ///< windows stack as tabs 
 /// ConfigDefaults' TabIndicatorStyle vocabulary.
 namespace TabIndicatorStyleToken {
 inline constexpr QLatin1StringView Chips{"chips"}; ///< a pill of titled chips (0)
-inline constexpr QLatin1StringView Bar{"bar"}; ///< a run of coloured segments (1)
+inline constexpr QLatin1StringView Bar{"bar"}; ///< a run of colored segments (1)
 } // namespace TabIndicatorStyleToken
 
 /// Wire tokens for SetTabIndicatorPosition's `value` param — which column edge
@@ -501,7 +501,7 @@ inline constexpr QLatin1StringView IntoActiveColumn{"intoActiveColumn"};
 /// (settingsschema_scrolling.cpp) so a rule and the settings page name the
 /// same thing. The SCROLLING engine collapses both non-normal values to
 /// "float the window" at its single consumption site; the distinction is
-/// preserved on the wire because the snapping and tiling engines honour it
+/// preserved on the wire because the snapping and tiling engines honor it
 /// and a future scrolling consumer may too.
 namespace StickyWindowHandlingToken {
 inline constexpr QLatin1StringView TreatAsNormal{"treatAsNormal"};
@@ -536,10 +536,10 @@ inline constexpr QLatin1StringView Below{"below"};
 
 /// Sentinel value a `SetBorderColorActive` / `SetBorderColorInactive` `value`
 /// param may carry instead of a hex string, meaning "track the live system
-/// accent colour". The
+/// accent color". The
 /// descriptor validator admits it alongside the hex shapes; the consumer (the
 /// KWin effect's border resolver) substitutes the current accent at apply time
-/// so the colour follows a Plasma accent change without a rule edit.
+/// so the color follows a Plasma accent change without a rule edit.
 namespace BorderColorToken {
 inline constexpr QLatin1StringView Accent{"accent"};
 } // namespace BorderColorToken

@@ -85,7 +85,7 @@ namespace PhosphorScrollEngine {
 //    wheel stays parked and the verb activates a window that is off-screen.
 //    Clearing the latch hands the view back to the configured policy, which
 //    is exactly what windowFocused does when the SAME tab is picked with the
-//    pointer. The two arms have to agree, or clicking a pill re-centres and
+//    pointer. The two arms have to agree, or clicking a pill re-centers and
 //    pressing the chord does not. Deliberately a latch clear and not a
 //    reanchorAfterFocusChange: re-anchoring clamps away the deliberately
 //    unclamped centering anchors, and the pointer arm does not do it either.
@@ -116,8 +116,8 @@ namespace PhosphorScrollEngine {
 void ScrollEngine::focusColumnFirst(const QString& screenId)
 {
     // The reason token feeds the OSD's ARROW, so it has to name the direction
-    // focus actually travelled — which on a vertical strip is up, not left.
-    // These verbs are end-relative and their BEHAVIOUR needs no axis; only the
+    // focus actually traveled — which on a vertical strip is up, not left.
+    // These verbs are end-relative and their BEHAVIOR needs no axis; only the
     // glyph does. params is in scope via P_SCROLL_RESOLVE inside the macro.
     P_SCROLL_VERB(screenId, state->strip().focusFirstColumn(params), "focus", true,
                   Detail::physicalTokenForMain(-1, params.axis));
@@ -179,7 +179,7 @@ void ScrollEngine::consumeWindowIntoColumn(const QString& screenId)
     // The macro captures the source before the op, as the active column's
     // focused window. For every other verb that IS the window acted upon; for
     // this one it is the wrong window on every invocation, because the tile
-    // that moves comes from the NEIGHBOUR column. The OSD named the window
+    // that moves comes from the NEIGHBOR column. The OSD named the window
     // that stayed put.
     //
     // Resolved AFTER the op instead: the consume focuses what it pulls in, so
@@ -205,7 +205,7 @@ void ScrollEngine::consumeWindowIntoColumn(const QString& screenId)
         Q_EMIT placementChanged(screen);
     }
     // On a refusal nothing moved, so the active window is the honest subject —
-    // that is the macro's own behaviour and the right answer for "there was
+    // that is the macro's own behavior and the right answer for "there was
     // nothing to consume".
     const QString moved = changed ? state->strip().activeWindowId() : beforeWindow;
     Q_EMIT navigationFeedback(changed, QStringLiteral("consume"), changed ? QString() : QStringLiteral("no_target"),
@@ -451,9 +451,9 @@ bool ScrollEngine::toggleMaximizeToEdges(const QString& screenId, const QString&
         // removes exactly that tile, while activeWindowId() walks past a
         // minimized active tile and would let the expel take a different
         // window than the one asking. A background tab's request keeps the
-        // column-wide behaviour rather than moving the strip's active column.
+        // column-wide behavior rather than moving the strip's active column.
         // For ANY shared column, tabbed or stacked: the request names one
-        // window, and the neighbours it shares a column with did not ask.
+        // window, and the neighbors it shares a column with did not ask.
         // Only with a real work area: that is the toggle's one remaining
         // refusal, so checking it here means an expel is always followed by a
         // toggle that takes. The result is folded into `changed` regardless,
@@ -796,7 +796,7 @@ void ScrollEngine::moveColumnToIndex(int from, int to, const QString& screenId)
     if (from < 0 || to < 0) {
         return;
     }
-    // The OSD arrow points the way the column travelled, so the direction is
+    // The OSD arrow points the way the column traveled, so the direction is
     // the sign of (to - from) rather than the previous active index the
     // focus twin reads; P_SCROLL_VERB can express that directly.
     P_SCROLL_VERB(screenId, state->strip().moveColumnTo(from, to, params), "move", true,
@@ -830,7 +830,7 @@ void ScrollEngine::cycleTab(int delta, const QString& screenId)
         return;
     }
     // The stack twin of focusColumnWrap, and it wraps for the same reason: a
-    // user cycling a column's tabs expects the far end, not the neighbouring
+    // user cycling a column's tabs expects the far end, not the neighboring
     // OUTPUT that the generic directional focus crosses onto at the stack
     // edge. Short-circuit keeps a successful adjacent step from also
     // wrapping. Deliberately NOT gated on the column being tabbed — the tiles
@@ -964,7 +964,7 @@ void ScrollEngine::moveFocusedToTiling(const QString& screenId)
         Q_EMIT navigationFeedback(false, action, QStringLiteral("no_window"), QString(), QString(), screen);
         return;
     }
-    // A minimized float must not materialise as a visible strip tile — the
+    // A minimized float must not materialize as a visible strip tile — the
     // same hazard snapAllWindows filters its candidates for. The daemon
     // models minimize as a float, so a stale focus memory can name one.
     if (m_windowRegistry && m_windowRegistry->isMinimized(windowId)) {
@@ -1034,7 +1034,7 @@ void ScrollEngine::switchFocusBetweenFloatingAndTiling(const QString& screenId)
         // self-activation echo: the float branch of windowFocused only
         // records bookkeeping (no strip focus to rewind), and swallowing the
         // report would leave floatingHasFocus false after a switch the
-        // compositor honoured.
+        // compositor honored.
         state->setFloatingHasFocus(false);
         queueSelfActivation(result.target);
     }

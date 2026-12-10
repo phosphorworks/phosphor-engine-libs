@@ -173,7 +173,7 @@ inline ZoneSelectorLayout computeZoneSelectorLayout(const ZoneSelectorConfig& co
         // Vertical strip: the same cards stacked DOWN the popup. The card
         // count becomes the row count, the fractions accumulate into the
         // content HEIGHT, and one card's cross extent is the whole width.
-        // Sizing this arm as a horizontal row (the pre-#923 behaviour, when
+        // Sizing this arm as a horizontal row (the pre-#923 behavior, when
         // the axis never reached this function) stuffs a tall stack into a
         // one-cell-high container: the tail cards clip away with no vertical
         // scrollbar, and because the hit-test reads rendered rects back they

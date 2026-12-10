@@ -39,11 +39,11 @@ Item {
 
         anchors.fill: parent
         radius: zoneItem.borderRadius
-        // Discard the fill colour's own alpha so `opacity` is the SOLE alpha
+        // Discard the fill color's own alpha so `opacity` is the SOLE alpha
         // control — otherwise the two multiply (colour.a × opacity) and the
         // zone renders far more transparent than the configured opacity. This
         // matches the shader overlay path (overlay_data.cpp sets FillA =
-        // activeOpacity, ignoring the colour's alpha) and SnapAssistContent.
+        // activeOpacity, ignoring the color's alpha) and SnapAssistContent.
         color: {
             var base = zoneItem.isHighlighted ? zoneItem.highlightColor : zoneItem.inactiveColor;
             return Qt.rgba(base.r, base.g, base.b, 1.0);

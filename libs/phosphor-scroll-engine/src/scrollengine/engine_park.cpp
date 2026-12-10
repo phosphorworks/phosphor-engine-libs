@@ -174,18 +174,18 @@ ParkResult resolveTilePlacement(const ParkInputs& in, const QString& remembered)
     // per-output skip works only while the window is composited through the GL
     // scene, and the compositor is free to present an idle-but-damaged surface
     // directly on a hardware plane, bypassing the effect chain entirely — at
-    // which point the full frame appears on the neighbouring monitor with every
+    // which point the full frame appears on the neighboring monitor with every
     // effect-side guard behaving perfectly. Committed geometry is the only
-    // contract every present path honours, so the rect itself must stop at the
+    // contract every present path honors, so the rect itself must stop at the
     // boundary. The window resizes rather than being visually cropped; that is
     // the accepted cost, and it recurs on every scroll step.
     //
     // The clamp bound is the SCREEN edge, not the work area's: the band between
-    // them is this monitor's own panel area, not the neighbour.
+    // them is this monitor's own panel area, not the neighbor.
     //
     // Unconditional, AFTER every positioning decision above. The first version
     // ran only for never-parked tiles, which missed the commonest straddler: a
-    // previously-parked neighbour scrolling back into partial view consumes its
+    // previously-parked neighbor scrolling back into partial view consumes its
     // remembered departure edge, arrives with an edge set, and skipped the
     // clamp — committing its full rect across the boundary.
     //
@@ -267,7 +267,7 @@ ParkResult resolveTilePlacement(const ParkInputs& in, const QString& remembered)
     // The same enforcement, in BOTH modes: a stacked column whose minimum
     // extents overflow the work area lays its trailing tiles out beyond it
     // (relayout documents the overflow as standing), and on a stacked monitor
-    // topology that commits geometry onto the neighbouring output. That is
+    // topology that commits geometry onto the neighboring output. That is
     // stack layout, not strip motion, so it is not what crop mode opts into and
     // it carries no arrival direction. A tile entirely beyond the screen parks;
     // a straddling one clamps or parks by the same floor logic as the sides. A
@@ -292,7 +292,7 @@ ParkResult resolveTilePlacement(const ParkInputs& in, const QString& remembered)
         // the off-viewport and straddle parks above), dropping the scrollEdge
         // that engine_apply puts on the wire and the visualX/visualY paint
         // hint gated on it: a main-axis-parked column would lose its
-        // slide-out and stop travelling with the strip.
+        // slide-out and stop traveling with the strip.
     } else if (!out.parked && axis.crossHigh(rect) > axis.crossHigh(in.screenRect)) {
         const int peekFloor = qMin(axis.crossSize(in.screenRect), qMax(kMinVisiblePeekPx, axis.crossSize(in.tileMin)));
         const int visible = axis.crossHigh(in.screenRect) + 1 - axis.crossPos(rect);

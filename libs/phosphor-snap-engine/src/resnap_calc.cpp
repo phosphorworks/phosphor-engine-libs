@@ -57,8 +57,8 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateResnapFromPreviousLayout()
             restoreEntry.targetZoneId = PhosphorEngine::RestoreSentinel;
             restoreEntry.targetGeometry = *preTile;
             // The screen the rect was read for: the batch's restore arm clears
-            // the float-back there, and a centre-derived screen can be a
-            // neighbour or none (F664).
+            // the float-back there, and a center-derived screen can be a
+            // neighbor or none (F664).
             restoreEntry.targetScreenId = entry->screenId;
             result.append(restoreEntry);
         } else {
@@ -761,7 +761,7 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateRotation(bool clockwise, const
 
         // Early-out for a screen with no resolvable physical output: every
         // window on it would resolve to an invalid geometry below, so skip the
-        // whole group up front (matches the pre-wrapper behaviour).
+        // whole group up front (matches the pre-wrapper behavior).
         auto* screenManager = m_windowTracker->screenManager();
         QScreen* screen =
             screenManager ? screenManager->physicalScreenFor(screenId).qscreen : QGuiApplication::primaryScreen();

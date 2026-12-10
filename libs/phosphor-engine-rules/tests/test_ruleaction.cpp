@@ -71,7 +71,7 @@ const QList<QLatin1StringView> kContextDomainTypes = {
     // never per-window.
     ActionType::OverrideOverlayShader,
     ActionType::OverrideOverlayStyle,
-    // Overlay-APPEARANCE overrides (colours / opacities / border dimensions /
+    // Overlay-APPEARANCE overrides (colors / opacities / border dimensions /
     // zone-number visibility) are context-domain too — resolved in the same
     // resolveContextOverlay pass, layered over the global Snapping.Zones.* config.
     ActionType::SetOverlayHighlightColor,
@@ -98,7 +98,7 @@ const QList<QLatin1StringView> kContextDomainTypes = {
     ActionType::SetScrollDefaultColumnDisplay,
     ActionType::SetScrollInsertPosition,
     ActionType::SetScrollDefaultWindowHeight,
-    // The scrolling BEHAVIOUR toggles — context-domain like the sizing slots
+    // The scrolling BEHAVIOR toggles — context-domain like the sizing slots
     // above, riding the same per-screen override map.
     ActionType::SetScrollAlwaysCenterSingleColumn,
     ActionType::SetScrollCenterShortColumns,
@@ -107,8 +107,8 @@ const QList<QLatin1StringView> kContextDomainTypes = {
     ActionType::SetScrollFocusNewWindows,
     ActionType::SetScrollSmartGaps,
     ActionType::SetScrollStickyWindowHandling,
-    // The strip axis — a geometry intent rather than a behaviour toggle, but
-    // context-domain like its neighbours, riding the same per-screen map.
+    // The strip axis — a geometry intent rather than a behavior toggle, but
+    // context-domain like its neighbors, riding the same per-screen map.
     ActionType::SetScrollStripAxis,
     // Effect-consumed rather than engine-consumed (the daemon pushes the
     // resolved set to the compositor), but structurally a context bool.
@@ -134,7 +134,7 @@ const QList<QLatin1StringView> kContextDomainTypes = {
     ActionType::SetTabIndicatorUrgentColor,
     // Tab label font — context-domain like the rest of the paint half. The
     // labels belong to the indicator, not to any one window in the column, so
-    // there is no per-window twin of these the way the tab colours have one.
+    // there is no per-window twin of these the way the tab colors have one.
     ActionType::SetTabIndicatorFontFamily,
     ActionType::SetTabIndicatorFontWeight,
     ActionType::SetTabIndicatorFontItalic,
@@ -142,7 +142,7 @@ const QList<QLatin1StringView> kContextDomainTypes = {
     ActionType::SetTabIndicatorFontStrikeout,
     // Drop indicator — context-domain for the whole family, because the
     // indicator describes an empty SLOT on a screen and a window-matching rule
-    // has no referent for it. The two per-window COLOURS below are the
+    // has no referent for it. The two per-window COLORS below are the
     // exception, keyed on the dragged window.
     ActionType::SetDropIndicatorEnabled,
     ActionType::SetDropIndicatorColor,
@@ -209,12 +209,12 @@ const QList<QLatin1StringView> kWindowDomainTypes = {
     ActionType::ScrollFactor,
     // Effect-consumed placement lock, read in every engine mode.
     ActionType::KeepPlacement,
-    // Per-window tab colours — window-domain, resolved per tab when the
+    // Per-window tab colors — window-domain, resolved per tab when the
     // daemon builds the indicator model, where they outrank the context trio.
     ActionType::TabColorActive,
     ActionType::TabColorInactive,
     ActionType::TabColorUrgent,
-    // Per-window drop-indicator colours — resolved at drag start from the
+    // Per-window drop-indicator colors — resolved at drag start from the
     // DRAGGED window's rules, where they outrank the context pair.
     ActionType::DropIndicatorColor,
     ActionType::DropIndicatorBorderColor,
@@ -327,7 +327,7 @@ private Q_SLOTS:
     void testJson_rejectsRemovedInactiveBorderColor()
     {
         // `setInactiveBorderColor` was a valid action type until focus-dependent
-        // colour was folded into the IsFocused match condition (a `WHEN NOT
+        // color was folded into the IsFocused match condition (a `WHEN NOT
         // focused ⇒ setBorderColor` rule replaces it). It is now unregistered,
         // so a saved rule carrying it must drop the action on load — even with
         // an otherwise-valid hex payload. Pins the removal's drop-on-load
@@ -485,7 +485,7 @@ private Q_SLOTS:
         // vocabulary (it writes the token verbatim), so the load-side
         // descriptor validator is the single line of defence against a
         // hand-edited rules.json that names a mode the daemon does
-        // not recognise. A widening regression (e.g. someone adds a
+        // not recognize. A widening regression (e.g. someone adds a
         // default-true branch to the mode predicate in `registerBuiltins`)
         // would silently survive the round-trip tests in
         // test_contextrulebridge.cpp — pinning the rejection here covers
@@ -509,7 +509,7 @@ private Q_SLOTS:
 
     void testDisableEngine_acceptsAllThreeModeTokens()
     {
-        // Pin the complete recognised vocabulary so a future enum addition
+        // Pin the complete recognized vocabulary so a future enum addition
         // forces an update here — the symmetric guard for the open-
         // vocabulary bridge in test_contextrulebridge.cpp.
         for (QLatin1StringView token :
@@ -580,14 +580,14 @@ private Q_SLOTS:
     void testBorderColorActions_requireHex()
     {
         // SetBorderColorActive and SetBorderColorInactive each carry a single
-        // `value` colour: a hex shape or the accent sentinel. Both share the
+        // `value` color: a hex shape or the accent sentinel. Both share the
         // validator, so exercise both type strings.
         for (const QLatin1StringView type : {ActionType::SetBorderColorActive, ActionType::SetBorderColorInactive}) {
             QJsonObject o;
             o.insert(QStringLiteral("type"), QString::fromLatin1(type));
-            // Missing `value` — rejected (the colour is required).
+            // Missing `value` — rejected (the color is required).
             QVERIFY2(!RuleAction::fromJson(o).has_value(), type.data());
-            o.insert(QStringLiteral("value"), QStringLiteral("red")); // named colour — hex-only boundary rejects
+            o.insert(QStringLiteral("value"), QStringLiteral("red")); // named color — hex-only boundary rejects
             QVERIFY2(!RuleAction::fromJson(o).has_value(), type.data());
             o.insert(QStringLiteral("value"), QStringLiteral("#ff00")); // length 5 ∉ {4,7,9}
             QVERIFY2(!RuleAction::fromJson(o).has_value(), type.data());
@@ -606,7 +606,7 @@ private Q_SLOTS:
             o.insert(QStringLiteral("value"), QString(BorderColorToken::Accent));
             const auto reloaded = RuleAction::fromJson(o);
             QVERIFY2(reloaded.has_value(), type.data());
-            // Genuine round-trip: serialise the parsed action back out and re-parse,
+            // Genuine round-trip: serialize the parsed action back out and re-parse,
             // asserting toJson→fromJson is stable.
             const auto roundTripped = RuleAction::fromJson(reloaded->toJson());
             QVERIFY2(roundTripped.has_value(), type.data());
@@ -668,12 +668,12 @@ private Q_SLOTS:
 
     void testSetTintColor_requireHexOrAccent()
     {
-        // Shares the border-colour validator: the hex shapes plus the accent
+        // Shares the border-color validator: the hex shapes plus the accent
         // sentinel survive load, everything else is rejected.
         QJsonObject o;
         o.insert(QStringLiteral("type"), QString(ActionType::SetTintColor));
-        QVERIFY(!RuleAction::fromJson(o).has_value()); // the colour is required
-        o.insert(QStringLiteral("value"), QStringLiteral("red")); // named colour rejected
+        QVERIFY(!RuleAction::fromJson(o).has_value()); // the color is required
+        o.insert(QStringLiteral("value"), QStringLiteral("red")); // named color rejected
         QVERIFY(!RuleAction::fromJson(o).has_value());
         o.insert(QStringLiteral("value"), QStringLiteral("#gg0000")); // non-hex digits
         QVERIFY(!RuleAction::fromJson(o).has_value());
@@ -698,8 +698,8 @@ private Q_SLOTS:
 
     void testOverlayColorActions_hexOnlyNoAccent()
     {
-        // The overlay colour actions require a concrete hex — unlike the border
-        // colour actions they REJECT the accent sentinel (their consumer resolves
+        // The overlay color actions require a concrete hex — unlike the border
+        // color actions they REJECT the accent sentinel (their consumer resolves
         // no token). This is the load-time guard behind that contract.
         for (const QLatin1StringView type : {ActionType::SetOverlayHighlightColor, ActionType::SetOverlayInactiveColor,
                                              ActionType::SetOverlayBorderColor}) {
@@ -707,10 +707,10 @@ private Q_SLOTS:
             o.insert(QStringLiteral("type"), QString::fromLatin1(type));
             // Missing value — rejected.
             QVERIFY2(!RuleAction::fromJson(o).has_value(), type.data());
-            // The accent sentinel is rejected here (accepted only for border colours).
+            // The accent sentinel is rejected here (accepted only for border colors).
             o.insert(QStringLiteral("value"), QString(BorderColorToken::Accent));
             QVERIFY2(!RuleAction::fromJson(o).has_value(), type.data());
-            o.insert(QStringLiteral("value"), QStringLiteral("red")); // named colour rejected
+            o.insert(QStringLiteral("value"), QStringLiteral("red")); // named color rejected
             QVERIFY2(!RuleAction::fromJson(o).has_value(), type.data());
             // Standard QColor hex shapes accepted.
             for (const QString& good :
@@ -763,13 +763,13 @@ private Q_SLOTS:
         QVERIFY(RuleAction::fromJson(timing(QJsonValue())).has_value()); // explicit null, ignored
         QVERIFY(RuleAction::fromJson(timing(0)).has_value()); // the disengaged sentinel
         QVERIFY(RuleAction::fromJson(timing(150)).has_value()); // ordinary override
-        // Authored before the offered range narrowed to the honoured envelope.
+        // Authored before the offered range narrowed to the honored envelope.
         // Must still load; the consumer clamps it.
         QVERIFY(RuleAction::fromJson(timing(5000)).has_value());
         // Unambiguously wrong, and unreachable through the editor.
         QVERIFY(!RuleAction::fromJson(timing(-1)).has_value());
 
-        // The published range is the one the effect honours, so the editor
+        // The published range is the one the effect honors, so the editor
         // cannot offer a duration that would be silently clamped away. The
         // floor stays 0 because that is the sentinel.
         const auto descriptor = ActionRegistry::instance().descriptor(QString(ActionType::OverrideAnimationTiming));
@@ -887,7 +887,7 @@ private Q_SLOTS:
 
     void testSetWindowLayer_tokenVocabularyAndSlot()
     {
-        // Pin the complete recognised layer vocabulary (the DisableEngine
+        // Pin the complete recognized layer vocabulary (the DisableEngine
         // token-pinning precedent — a future token addition must update this
         // test). All three tokens validate, round-trip stably, and resolve
         // the window-layer slot.
@@ -935,7 +935,7 @@ private Q_SLOTS:
         // appearance evaluator's — a descriptor that drops the tag compiles
         // and passes every validation test while the action is never
         // delivered, and one that carries Tag::Effect INSTEAD is delivered but
-        // silently cancelled by any matching ExcludeAnimations rule (which is
+        // silently canceled by any matching ExcludeAnimations rule (which is
         // how the two shipped). Pin both halves for both actions.
         const ActionRegistry& registry = ActionRegistry::instance();
         for (const QLatin1StringView type :
@@ -980,8 +980,8 @@ private Q_SLOTS:
         };
         rejectsStray(ActionType::SetBorderWidth, QJsonValue(4));
         rejectsStray(ActionType::SetHideTitleBar, QJsonValue(true));
-        // The border-colour actions key their colour on `value`, so the
-        // value-shaped helper covers them with a valid hex colour.
+        // The border-color actions key their color on `value`, so the
+        // value-shaped helper covers them with a valid hex color.
         rejectsStray(ActionType::SetBorderColorActive, QJsonValue(QStringLiteral("#FF0000")));
         rejectsStray(ActionType::SetBorderColorInactive, QJsonValue(QStringLiteral("#FF0000")));
         // The opacity+tint layer trio declares the same {Value} key set.
@@ -996,7 +996,7 @@ private Q_SLOTS:
         rejectsStray(ActionType::SetScrollDefaultColumnDisplay, QJsonValue(QStringLiteral("tabbed")));
         rejectsStray(ActionType::SetScrollInsertPosition, QJsonValue(QStringLiteral("last")));
         rejectsStray(ActionType::SetScrollDefaultWindowHeight, QJsonValue(0.5));
-        // The behaviour toggles and the two enums beside them declare the same
+        // The behavior toggles and the two enums beside them declare the same
         // {Value} key set.
         rejectsStray(ActionType::SetScrollAlwaysCenterSingleColumn, QJsonValue(true));
         rejectsStray(ActionType::SetScrollCenterShortColumns, QJsonValue(true));
@@ -1030,7 +1030,7 @@ private Q_SLOTS:
         // The tab-indicator family is the largest Value-keyed group in the
         // vocabulary. One of each SHAPE covers it: the stray-key path is the
         // descriptor's, not the validator's, so a bool, a signed-range number,
-        // a fraction, a zero-floored number, a token, a colour and an
+        // a fraction, a zero-floored number, a token, a color and an
         // empty-admitting string exercise every distinct descriptor form the
         // eighteen are built from.
         rejectsStray(ActionType::SetTabIndicatorEnabled, QJsonValue(true));
@@ -1047,7 +1047,7 @@ private Q_SLOTS:
         // …and the window-domain half, which is a separate registration path.
         rejectsStray(ActionType::TabColorUrgent, QJsonValue(QStringLiteral("#ff884422")));
         // The drop-indicator family, one per distinct descriptor shape for the
-        // tab indicator's reason: a bool, a colour, a [0,1] fraction and a
+        // tab indicator's reason: a bool, a color, a [0,1] fraction and a
         // zero-floored pixel number are the four forms the six context-domain
         // actions are built from.
         rejectsStray(ActionType::SetDropIndicatorEnabled, QJsonValue(true));

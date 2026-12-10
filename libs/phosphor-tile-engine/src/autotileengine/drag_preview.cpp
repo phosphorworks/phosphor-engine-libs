@@ -130,7 +130,7 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
         }
     }
 
-    // Evict last tiled neighbour if adoption pushed us over the cap for the
+    // Evict last tiled neighbor if adoption pushed us over the cap for the
     // target screen. Skipped when the dragged window was already tiled on
     // target (same-screen reorder with priorFloating=false) because that
     // doesn't grow the count.
@@ -222,7 +222,7 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
 
     m_dragInsertPreview = preview;
     // Retile target (filtered) so the dragged window is skipped in the batch
-    // while neighbours animate into the new layout.
+    // while neighbors animate into the new layout.
     retileAfterOperation(screenId, /*operationSucceeded=*/true);
     // If we removed the window from a different screen, retile that one too so
     // its remaining windows fill the gap left by the departure.
@@ -307,7 +307,7 @@ void AutotileEngine::commitDragInsertPreview()
     if (crossScreenAdoption || freshAdoption || sameScreenUnfloat) {
         Q_EMIT windowFloatingStateSynced(windowId, false, targetScreenId);
     }
-    // Evicted neighbour: route through the batch-float path so the daemon
+    // Evicted neighbor: route through the batch-float path so the daemon
     // restores its pre-tile geometry in one pass. Without this the victim
     // would stay stuck in its old tile rect visually while flagged floating
     // in PhosphorTiles::TilingState.
@@ -331,7 +331,7 @@ void AutotileEngine::cancelDragInsertPreview(bool dragStillActive)
     // applied the tile rect to the window in the user's hand — a float-mode
     // drag visibly grew to tile size the moment the trigger was released
     // (discussion #1028 follow-up). The drop-time cancel passes false and
-    // keeps the snap-back behaviour.
+    // keeps the snap-back behavior.
     //
     // Identity gate: the adaptor derives dragStillActive from session
     // liveness, so a stale preview swept at the START of a new drag arrives
@@ -425,7 +425,7 @@ void AutotileEngine::setInteractiveDragWindow(const QString& windowId)
 {
     // Deliberately NO retile on clear, mirroring the scroll engine: every
     // drop path finalizes on its own (commit retiles unfiltered, ApplyFloat
-    // floats the window out and that write retiles, a cancelled move has
+    // floats the window out and that write retiles, a canceled move has
     // KWin restore the frame), and a defensive retile here would race the
     // async float call.
     m_interactiveDragWindow = canonicalizeForLookup(windowId);
@@ -453,7 +453,7 @@ int AutotileEngine::computeDragInsertIndexAtPoint(const QString& screenId, const
     // Walk zones in order; return the first zone whose rect contains the cursor.
     // Do NOT skip the dragged window's own zone — cursor-over-own-zone must be a
     // stable identity (return its current index), otherwise we force a shuffle
-    // to some neighbour slot which immediately re-matches under the cursor and
+    // to some neighbor slot which immediately re-matches under the cursor and
     // oscillates every dragMoved tick.
     //
     // maxWindows may cap the layout so zones.size() < tiled.size(). In that

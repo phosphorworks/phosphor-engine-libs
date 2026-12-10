@@ -72,7 +72,7 @@ void LayoutRegistry::initCommon()
     // caller of this function and it already qFatals on a null store, so the
     // dereference below is guarded there rather than re-checked here.
     m_evaluator = std::make_unique<PhosphorRules::RuleEvaluator>(m_ruleStore->ruleSet());
-    // Context resolution honours only the blanket Exclude as a walk-stopper.
+    // Context resolution honors only the blanket Exclude as a walk-stopper.
     // The scoped exclusions (ExcludePlacement / ExcludeDecorations /
     // ExcludeAnimations) are per-window concerns resolved by their dedicated
     // sliced evaluators; letting one of them terminate a context cascade
@@ -179,7 +179,7 @@ AssignmentEntry LayoutRegistry::resolveDefaultAssignmentEntryRaw() const
     //       assignments to drive everything.
     //
     //   (b) Else if the snap-id provider has a non-empty default,
-    //       return Snapping with that id. Legacy behaviour for
+    //       return Snapping with that id. Legacy behavior for
     //       composition roots that haven't wired the snapping-
     //       preferred provider.
     //

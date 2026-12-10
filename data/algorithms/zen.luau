@@ -43,8 +43,8 @@ return pluau.algorithm {
         return zones
     end,
 
-    -- Reflow on interactive resize: the centred column width is the split ratio.
-    -- The column is centre-anchored, so a one-edge drag of Δ must change the column
+    -- Reflow on interactive resize: the centered column width is the split ratio.
+    -- The column is center-anchored, so a one-edge drag of Δ must change the column
     -- width by 2Δ for the dragged edge to land where the user released it. Every
     -- window is the full column width, so there is no index gate — any window's
     -- horizontal edge represents the same column boundary. setSplitRatio clamps a

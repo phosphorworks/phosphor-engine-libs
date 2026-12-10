@@ -157,12 +157,12 @@ inline bool hasNumberInSignedRange(const QJsonObject& params, QLatin1StringView 
     return d >= minValue && d <= maxValue;
 }
 
-/// Validates that @p params has a `#`-prefixed hex colour string at @p key.
+/// Validates that @p params has a `#`-prefixed hex color string at @p key.
 /// Accepts the standard QColor hex shapes the effect-side consumer parses via
 /// `QColor(QString)`: `#RGB` (4), `#RRGGBB` (7) and `#AARRGGBB` (9 — QColor reads
 /// a 9-digit hex as alpha-first). The picker emits `#AARRGGBB`; the wider set
 /// also keeps hand-edited short-form payloads from being silently dropped on
-/// load while still rejecting non-hex/garbage. Named colours ("red") are NOT
+/// load while still rejecting non-hex/garbage. Named colors ("red") are NOT
 /// accepted here — the boundary stays hex-only even though the consumer's
 /// QColor would resolve them.
 inline bool hasHexColor(const QJsonObject& params, QLatin1StringView key)
@@ -186,7 +186,7 @@ inline bool hasHexColor(const QJsonObject& params, QLatin1StringView key)
     return true;
 }
 
-/// A border colour param value: a hex shape `hasHexColor` admits, OR the
+/// A border color param value: a hex shape `hasHexColor` admits, OR the
 /// `BorderColorToken::Accent` sentinel ("track the live system accent").
 inline bool hasHexColorOrAccent(const QJsonObject& params, QLatin1StringView key)
 {
@@ -204,7 +204,7 @@ inline bool hasHexColorOrAccent(const QJsonObject& params, QLatin1StringView key
 // are two: kMaxGap below, deliberately looser so rules authored under an older,
 // wider range still load instead of being dropped, and the optional animation
 // duration, which is unbounded above at load while publishing the ceiling the
-// consumer honours.
+// consumer honors.
 // Border width/radius upper bounds live in ActionParams.h (MaxBorderWidth /
 // MaxBorderRadius) so the KWin-effect consumer re-validation shares them.
 //
@@ -236,7 +236,7 @@ inline constexpr double kMaxAnimationDurationMs = MaxAnimationDurationMs;
 /// Absent is fine, and so is 0: that is the disengaged sentinel the consumer
 /// reads as "no duration override" (shader_resolve only engages on > 0), and
 /// it is what the rule editor seeds a fresh action with. Anything else must be
-/// non-negative. Deliberately NOT bounded to the honoured [50, 2000] envelope.
+/// non-negative. Deliberately NOT bounded to the honored [50, 2000] envelope.
 /// The descriptor publishes that envelope's CEILING so the editor cannot author
 /// above it, but a stored value from before it was published must still LOAD,
 /// because a rejected action is dropped along with any rule it was alone in.
@@ -298,7 +298,7 @@ inline constexpr double kMaxScrollFactorPercent = kMaxScrollFactor * 100.0;
 // malformed hand-edited payloads; the consumer re-clamps.
 //
 // The GAP floor is negative on purpose (a negative gap draws the indicator
-// over the window, which is niri's behaviour) and so is the CORNER RADIUS
+// over the window, which is niri's behavior) and so is the CORNER RADIUS
 // floor, whose -1 is the config layer's "fully rounded" sentinel rather than a
 // real negative radius. hasNumberInSignedRange is the EXPLICIT-FLOOR helper,
 // so it serves both directions: those two below zero, and WIDTH (floor 1) and
@@ -398,7 +398,7 @@ inline const QStringList& engineModeOptions()
 /// justification — rules.json is hand-editable and this validator is the only
 /// boundary — and the config twin of this blob is bounded too (boundedShaderParams,
 /// 64 keys / 1024 chars). Unbounded, a hand-edited `params` of thousands of
-/// megabyte keys loaded, persisted and was re-serialised on every rules.json write,
+/// megabyte keys loaded, persisted and was re-serialized on every rules.json write,
 /// and a SCALAR `params` loaded and was then silently swallowed by the consumer's
 /// `.toObject()`, which is the failure the PresetIds type check was added to stop.
 ///

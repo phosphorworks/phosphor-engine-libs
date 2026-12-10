@@ -24,9 +24,9 @@
 #include <PhosphorEngineRuntime/SeedOrderFilter.h>
 
 #include <PhosphorEngineRuntime/WindowTracker.h>
-// WindowColorKeys — the one home for the five colour-override key spellings
-// this file produces. The three tab colours are consumed by the KWin effect,
-// which paints the pills; the two indicator colours by the overlay's
+// WindowColorKeys — the one home for the five color-override key spellings
+// this file produces. The three tab colors are consumed by the KWin effect,
+// which paints the pills; the two indicator colors by the overlay's
 // drop-indicator slot.
 #include <PhosphorEngineRuntime/WindowTrackerInternal.h>
 
@@ -224,7 +224,7 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
     // ScrollPerScreenKeys settings channel), so the seed is a plain copy;
     // rules write their own channel keys (bare-fraction width/height plus the
     // shared int keys), which the engine reads first.
-    // The EFFECT-owned behaviours are collected as this loop walks the
+    // The EFFECT-owned behaviors are collected as this loop walks the
     // scrolling screens, then published in one push below. The engine's
     // override map does not reach the compositor, where focus-follows-mouse
     // and the straddler PAINT clip both live, so the daemon resolves
@@ -269,7 +269,7 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
             overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::defaultWindowHeight(),
                              *params.defaultWindowHeight);
         }
-        // Behaviour toggles — rules-only keys (the per-screen settings store
+        // Behavior toggles — rules-only keys (the per-screen settings store
         // writes none of them), so an absent key leaves the engine on the
         // global config value via its effective* readers.
         if (params.alwaysCenterSingleColumn) {
@@ -310,7 +310,7 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         // forwarded as an override: `rule ?? config`, so the compositor gets
         // membership it can answer with a set lookup. cropStraddlers ALSO
         // rides the override map above (the engine's own straddler clamp
-        // reads it), so it is the one behaviour with two consumers — both
+        // reads it), so it is the one behavior with two consumers — both
         // resolve from this same slot, so they cannot disagree.
         // m_settings is unguarded here: the function's entry check already
         // returns on a null one, so a second test only read as though the
@@ -467,10 +467,10 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         // screen-wide door let a template-less desktop wipe the template its
         // sibling desktop is holding. An empty map stored for this context
         // reads identically to an absent one at every effective* reader, so
-        // the fallback behaviour is unchanged.
+        // the fallback behavior is unchanged.
         m_scrollEngine->applyPerScreenConfig(screenId, overrides);
         // The tab indicator's PAINT params (style, gaps, corner radius, the
-        // three colours and the five label-font fields) go to the KWin effect,
+        // three colors and the five label-font fields) go to the KWin effect,
         // which draws the pills: it layers them over its global
         // Scrolling.TabIndicator settings for this screen alone. Keyed by the
         // same WindowPaintKeys / WindowColorKeys spellings the effect reads,
@@ -531,8 +531,8 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
             if (params.dropIndicatorEnabled) {
                 drop.insert(WindowPaintKeys::indicatorEnabled(), *params.dropIndicatorEnabled);
             }
-            // Its two colour slots, same shared spellings — the remaining drop
-            // keys (enabled, opacity, borderWidth, borderRadius) are not colour
+            // Its two color slots, same shared spellings — the remaining drop
+            // keys (enabled, opacity, borderWidth, borderRadius) are not color
             // overrides and have no entry in WindowColorKeys.
             if (params.dropIndicatorColor) {
                 drop.insert(WindowColorKeys::indicatorColor(), *params.dropIndicatorColor);
@@ -630,7 +630,7 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         }
         // And the effect's tab paint overrides for the departed screen: the
         // pills it painted there are gone with the strip, and a stale map
-        // would colour the next strip this screen hosts.
+        // would color the next strip this screen hosts.
         if (m_tilingService) {
             m_tilingService->setScrollTabPaintOverrides(screenId, {});
         }

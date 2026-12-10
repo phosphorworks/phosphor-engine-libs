@@ -150,7 +150,7 @@ Item {
     readonly property int cardSpacing: metrics.indicatorSpacing
     /// How tall the scrolling card area may grow before it starts scrolling.
     ///
-    /// The frame is centred on this item, which fills the layer surface, so
+    /// The frame is centered on this item, which fills the layer surface, so
     /// the budget is the surface minus the frame's own chrome (title, the gap
     /// under it, and the three paddings the height sum carries) minus a
     /// margin either side so the popup never sits flush against the screen
@@ -200,7 +200,7 @@ Item {
         const noneIndex = root.hasNoneRow ? root.layoutCount - 1 : -1;
         const totalRows = root.gridRows + (root.hasNoneRow ? 1 : 0);
         const onNoneRow = selectedIndex === noneIndex;
-        // A row of one has no horizontal neighbours, so sideways presses stay
+        // A row of one has no horizontal neighbors, so sideways presses stay
         // put rather than wrapping onto a grid row the user did not aim at.
         if (onNoneRow && dy === 0)
             return;
@@ -406,7 +406,7 @@ Item {
         }
 
         // The cards scroll; the title does not. A long list used to size the
-        // frame past the screen and centre it, so it clipped symmetrically
+        // frame past the screen and center it, so it clipped symmetrically
         // off the top and bottom with no way to reach what was cut — and the
         // None row, being last, was the first thing lost. Bounding the card
         // area and letting it scroll keeps every card reachable however many

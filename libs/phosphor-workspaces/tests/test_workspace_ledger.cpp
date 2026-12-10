@@ -157,7 +157,7 @@ void TestWorkspaceLedger::destroyOnEmpty_shownDesktopKeptUntilTheScreenLeavesIt(
     QSignalSpy removeSpy(&rec, &WorkspaceReconciler::requestRemoveDesktop);
     // The last window leaves the desktop the user is looking at. It stays,
     // the way niri keeps the active workspace: removing it would yank the
-    // screen to a neighbour under the user.
+    // screen to a neighbor under the user.
     rec.onPopulationChanged(id(3), 0);
     QTest::qWait(DebounceSettleMs);
     QCOMPARE(removeSpy.count(), 0);

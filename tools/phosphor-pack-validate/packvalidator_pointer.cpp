@@ -262,7 +262,7 @@ QString readStage(const QString& path)
 
 // How pointerdecorationshader.cpp assembles a pack's MAIN fragment for the
 // compositor: the pPointer entry scaffold, the p_<id> preamble and the
-// colour-management block finalizeColorStub stands in for. A buffer pass and a
+// color-management block finalizeColorStub stands in for. A buffer pass and a
 // declared vertex stage take a default CompositorAssembly: the compositor
 // splices NO preamble into them (buffer sources address parameters by raw
 // customParams slot, by contract), so splicing one would pass a buffer that
@@ -441,7 +441,7 @@ int validatePointerPack(const QString& packDir, QTextStream& out)
         }
     }
     if (!eff.reachParam.isEmpty()) {
-        // resolvedReach only honours a reachParam that names a declared float
+        // resolvedReach only honors a reachParam that names a declared float
         // or int parameter; anything else falls back to `reach` silently, and
         // the damage rect the host derives is then wrong for every value the
         // user picks.

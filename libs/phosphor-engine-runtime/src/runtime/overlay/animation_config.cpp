@@ -325,7 +325,7 @@ PAL::SurfaceAnimator::Config buildZoneSelectorConfig(const PAS::ShaderProfileTre
 
 /// SnapAssist: full show/hide pair. Pre-unified-shell, snap-assist
 /// owned its own wl_surface and tore it down on hide (~Surface
-/// synchronously cancelling any in-flight beginHide), so the hide leg
+/// synchronously canceling any in-flight beginHide), so the hide leg
 /// never painted and `popup.snapAssist.hide` was intentionally absent
 /// from the taxonomy. After the unified-shell migration snap-assist's
 /// hide runs a normal SurfaceAnimator::beginHide on its slot, and the
@@ -351,7 +351,7 @@ PAL::SurfaceAnimator::Config buildSnapAssistConfig(const PAS::ShaderProfileTree&
         // Popup surface family - dedicated path. A user override at
         // `popup.snapAssist.show` affects ONLY the snap
         // assist; siblings are unaffected. Built-in default mirrors the
-        // prior `popup` (150 ms widget-out) so behaviour is
+        // prior `popup` (150 ms widget-out) so behavior is
         // preserved.
         .showProfile = PP::PopupSnapAssistShow,
         .hideProfile = PP::PopupSnapAssistHide,

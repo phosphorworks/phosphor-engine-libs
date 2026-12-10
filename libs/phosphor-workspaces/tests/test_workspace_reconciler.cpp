@@ -45,7 +45,7 @@ QStringList positionalNames(int count)
 }
 }
 
-/// The structural behaviour of the reconciler: adoption, ownership, the verbs,
+/// The structural behavior of the reconciler: adoption, ownership, the verbs,
 /// named workspaces and hotplug. Driven with scripted notification sequences
 /// (no D-Bus): each case answers the reconciler's requests itself through the
 /// created and settled inputs, the way VirtualDesktopManager would. The

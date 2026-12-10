@@ -235,7 +235,7 @@ void TilingService::relayScrollTabColorsForWindow(const QString& windowId)
     // is compact JSON whose "tabs" arrays hold the column members' window
     // ids, so a quoted-substring test over the cached payloads answers
     // "is this window a tab on some screen" without parsing. Bounding the
-    // relay this way keeps the effect's per-window colour cache to the tabs
+    // relay this way keeps the effect's per-window color cache to the tabs
     // it draws rather than every window that ever changed its title; a
     // window that becomes a tab later is covered by the effect's own
     // scrollTabColors query when the strip for it arrives.
@@ -245,8 +245,8 @@ void TilingService::relayScrollTabColorsForWindow(const QString& windowId)
     // A false positive needs some other string value in the payload to equal
     // a full window id including its quotes, and window ids are
     // "<class>|<uuid>" while every other string the payload carries is a
-    // screen id, a colour or a title fragment. Nothing constructible collides.
-    // The cost of a hypothetical collision is also bounded: one extra colour
+    // screen id, a color or a title fragment. Nothing constructible collides.
+    // The cost of a hypothetical collision is also bounded: one extra color
     // relay for a window the effect does not paint a pill for, which the
     // effect ignores. Parsing the JSON per record change to close it would be
     // strictly worse on the hot path this bound exists to keep cheap.
@@ -261,7 +261,7 @@ void TilingService::relayScrollTabColorsForWindow(const QString& windowId)
     if (!named) {
         // The effect evicts its verdict for a window that stopped being a
         // tab anywhere and re-queries on re-tab; the gate's memory has to go
-        // in step, or a re-tabbed window whose colours moved and moved back
+        // in step, or a re-tabbed window whose colors moved and moved back
         // during the interval would be answered from a memory the effect no
         // longer shares.
         m_lastScrollTabColorsRelay.remove(windowId);
@@ -982,7 +982,7 @@ void TilingService::releaseWindowTrackingVia(const QString& windowId, PhosphorEn
     // dedup entry and any parked open go with the tracking — but NO capture:
     // the window is live and on its way somewhere, and its frame is not a placement.
     m_lastFloatBroadcast.remove(windowId);
-    // The tab-colour relay memo goes too, matching windowClosed and
+    // The tab-color relay memo goes too, matching windowClosed and
     // onTrackedWindowDestroyed. It would self-heal on the next relay for
     // this id, but only via a retitle while the window is off-strip; the
     // symmetric eviction closes the verdict-moved-and-moved-back residue.
@@ -1083,7 +1083,7 @@ void TilingService::clearEngine()
     m_registryDesktopConnection = {};
     m_windowRegistry = nullptr;
     m_membershipEngines.clear();
-    // The rest are interface-only borrows, no connections to drop. Also neutralise any
+    // The rest are interface-only borrows, no connections to drop. Also neutralize any
     // pending coalesced announce (its lambda re-checks the empty list) and
     // every per-session queue/dedup cache except m_activeLayouts — none of it
     // may leak into a restart (a stale dedup value could suppress the first

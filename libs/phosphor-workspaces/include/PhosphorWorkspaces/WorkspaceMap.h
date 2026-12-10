@@ -44,7 +44,7 @@ struct PHOSPHORWORKSPACES_EXPORT WorkspaceEntry
 /// in screen order is the order the reconciler AIMS for in KWin's global list,
 /// but nothing repairs KWin's list towards it: a reorder verb moves the map
 /// alone, so the two can disagree, and the reconciler derives KWin insert
-/// positions from KWin's own neighbours rather than from this concatenation.
+/// positions from KWin's own neighbors rather than from this concatenation.
 class PHOSPHORWORKSPACES_EXPORT WorkspaceMap
 {
 public:
@@ -126,7 +126,7 @@ public:
     /// sliceIndex (clamped to the slice size). KWin's D-Bus position base is 0
     /// per its `desktops` property. Only right while KWin's list matches the
     /// slice concatenation, so the reconciler uses it as the fallback when no
-    /// slice neighbour of the insert slot has a known KWin position.
+    /// slice neighbor of the insert slot has a known KWin position.
     uint globalPositionForInsert(const QString& screenId, int sliceIndex) const;
 
     // ── Consistency ─────────────────────────────────────────────────────────

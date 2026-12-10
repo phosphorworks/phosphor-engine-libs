@@ -116,7 +116,7 @@ bool AutotileEngine::claimCrossScreenReopen(const QString& rawWindowId, const QS
     }
     // peekForReclaim, not peek: the live-instance exclusion is what stops a
     // fresh second instance being pulled onto its OPEN sibling's virtual
-    // screen on the strength of that sibling's live record, and it honours the
+    // screen on the strength of that sibling's live record, and it honors the
     // open claim, so this reads the record the claim reserved. Non-consuming
     // either way: consumption stays with windowOpened's own restore machinery,
     // which this claim funnels the window into by re-entering the open path
@@ -439,7 +439,7 @@ void AutotileEngine::dropClosedWindowFromDragPreview(const QString& windowId)
         // Cannot "restore" or "commit" a gone window; clear and move on.
         m_dragInsertPreview.reset();
     } else if (m_dragInsertPreview->evictedWindowId == windowId) {
-        // Evicted neighbour gone mid-preview — forget the eviction so
+        // Evicted neighbor gone mid-preview — forget the eviction so
         // commit/cancel don't try to operate on it.
         m_dragInsertPreview->evictedWindowId.clear();
     }
@@ -871,7 +871,7 @@ void AutotileEngine::onWindowAdded(const QString& windowId)
     // float cache latched at "floating" for the rest of the session, and
     // focus-follows-mouse (which pauses while the active window floats) died
     // with it. Admitting the window and letting the overflow pass decide is the
-    // behaviour AutotileConfig::overflowBehavior documents, and it is what a
+    // behavior AutotileConfig::overflowBehavior documents, and it is what a
     // migration arrival has always done.
     PhosphorTiles::TilingState* state = tilingStateForScreen(screenId);
     const bool inserted = insertWindow(windowId, screenId);
@@ -925,7 +925,7 @@ QString AutotileEngine::removeTrackedWindowNoRetile(const QString& windowId)
     if (screenId.isEmpty()) {
         // A minimized strict-order placeholder is intentionally absent from
         // m_states, but its close still has to remove the pending-order entry.
-        // DELIBERATELY no release/retile signalling on this path: the window
+        // DELIBERATELY no release/retile signaling on this path: the window
         // never occupied a tile, so there is nothing for subscribers to
         // reflow — the pending-order purge is the whole cleanup.
         removeWindow(windowId);

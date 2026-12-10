@@ -159,7 +159,7 @@ public:
      *        per-window rule resolvers.
      *
      * Non-owning. Every per-window rule resolver here reads it: placement,
-     * float, routing, restore, the scroll open parameters, tab colours and the
+     * float, routing, restore, the scroll open parameters, tab colors and the
      * drop indicator. A lazily-built RuleEvaluator binds to the store's full
      * rule set; it self-invalidates on in-place rule edits via the set's
      * revision counter, so no rulesChanged subscription is required.
@@ -456,7 +456,7 @@ public Q_SLOTS:
      *
      * Called by the compositor plugin from windowFinishUserMovedResized when
      * the interaction was a resize (not a move). Routes to the scroll engine when it holds the
-     * window in view (the column takes the size), else to autotile, which reflows the neighbours
+     * window in view (the column takes the size), else to autotile, which reflows the neighbors
      * (GitHub #652). The old/new frames are supplied directly by the plugin (latched at
      * resize start / read at finish) because the throttled frame shadow updates
      * mid-drag and can't serve as a reliable baseline. No-op for a window
@@ -549,7 +549,7 @@ public Q_SLOTS:
     /// float set. The two TILING-family engines (autotile and scrolling) prune
     /// themselves via their pruneStaleWindows overrides — TilingState / strip
     /// membership, pending orders, min-size and last-rect caches. On top of
-    /// that: the registry's metadata + canonical entries, the tab-colour memo,
+    /// that: the registry's metadata + canonical entries, the tab-color memo,
     /// the rule evaluator's memo, the open-routing verdicts, and the adaptor's
     /// own shadow maps. Called by
     /// the effect after daemon ready. The first call per daemon also releases
@@ -1063,7 +1063,7 @@ public:
     /// silently inert. Empty is tolerated (neither is stamped).
     bool shouldFloatByRule(const QString& windowId, const QString& screenId = QString());
 
-    /// Per-window scrolling open-behaviour rule slots (openColumnWidth /
+    /// Per-window scrolling open-behavior rule slots (openColumnWidth /
     /// openWindowHeight / openTabbed / openColumnPlacement / openMaximized /
     /// openFocused / openTabGroup), returned as a loose map so the header
     /// stays free of scroll-engine types. Keys, present only when the slot
@@ -1077,12 +1077,12 @@ public:
     /// would silently discard both. See rules.cpp.
     QVariantMap scrollOpenRuleParams(const QString& windowId, const QString& screenId);
 
-    /// Per-window tab-colour rule slots — niri's `tab-indicator` WINDOW rule,
-    /// which recolours only the matched window's own tab. Returned as a loose
+    /// Per-window tab-color rule slots — niri's `tab-indicator` WINDOW rule,
+    /// which recolors only the matched window's own tab. Returned as a loose
     /// map with the key names the KWin effect reads
     /// (PhosphorProtocol::Service::ScrollTabKey), present only when the slot
     /// matched: "activeColor", "inactiveColor", "urgentColor" (all QString).
-    /// These outrank the per-context colours, which outrank the config, which
+    /// These outrank the per-context colors, which outrank the config, which
     /// falls back to the theme — niri's resolution order.
     ///
     /// Resolves once per (window, rule revision, matchable window state)
@@ -1094,7 +1094,7 @@ public:
     /// a slot read with no screen or mode stamping.
     QVariantMap tabColorRuleParams(const QString& windowId);
 
-    /// Per-window drop-indicator colours for @p windowId, keyed by the QML
+    /// Per-window drop-indicator colors for @p windowId, keyed by the QML
     /// property names the overlay slot reads. Resolved once at DRAG START from
     /// the dragged window's rules — the only per-window slice of the drop
     /// indicator with a coherent referent, since exactly one window is dragged
@@ -1102,7 +1102,7 @@ public:
     /// than per tab per effect query.
     QVariantMap dropIndicatorRuleParams(const QString& windowId);
 
-    /// Drop the tab-colour memo because the system colour scheme flipped.
+    /// Drop the tab-color memo because the system color scheme flipped.
     ///
     /// Only that memo, and as a determinism belt: its key already carries the
     /// scheme token. The shared evaluator memo is kept on purpose (rules.cpp):
@@ -1114,7 +1114,7 @@ public:
     void invalidateRuleMemosForColorSchemeChange();
 
 private:
-    /// Extract the three tab-colour slots from an already-resolved verdict.
+    /// Extract the three tab-color slots from an already-resolved verdict.
     /// Shared by the memo-hit and memo-miss paths so both produce the same map.
     static QVariantMap tabColorsFromResolved(const PhosphorRules::ResolvedActions& resolved);
 
@@ -1123,13 +1123,13 @@ private:
     /// key excludes the admit filter, and this query is unstamped) and break
     /// the stamper-first ordering invariant; reading it would miss forever for
     /// every already-open window (four seeders run only at open, two on unfloat
-    /// and restore, and a rules save bumps the revision), and this runs per tab per colour
+    /// and restore, and a rules save bumps the revision), and this runs per tab per color
     /// query plus once per window per record change. It caches the extracted
-    /// COLOUR MAP: the three slots are all this path reads, and the map keeps
+    /// COLOR MAP: the three slots are all this path reads, and the map keeps
     /// this header free of the rules-engine include.
     ///
     /// Keyed by the rule revision, the window's whole registry record and the
-    /// colour-scheme token. The daemon re-drives this per window on every
+    /// color-scheme token. The daemon re-drives this per window on every
     /// registry record change (the metadataChanged relay) and on a scheme flip,
     /// so a verdict follows every field the effect pushes (F699). isFocused and
     /// the live geometry are as fresh as the last push, which the effect sends
@@ -1492,7 +1492,7 @@ Q_SIGNALS:
      * @param zoneId Zone already committed daemon-side (empty for a free placement)
      * @param screenId Screen for OSD placement
      * @param sizeOnly When true, only width/height are meaningful: a drag-out keeps the window's
-     *        top-left, the open path keeps its centre and clamps it to the screen
+     *        top-left, the open path keeps its center and clamps it to the screen
      * @param purpose PhosphorProtocol::PlacementPurpose: a user verb, or a re-statement that keeps maximize
      */
     void applyGeometryRequested(const QString& windowId, int x, int y, int width, int height, const QString& zoneId,
@@ -1732,7 +1732,7 @@ private:
     /// The screen a workspace move or route lands @p windowId on, given the
     /// workspace's owner monitor (a PHYSICAL id from the workspace map): the
     /// window's own @p currentScreenId when it is a sub-screen of that
-    /// monitor, else the owner's sub-screen under the window's frame centre
+    /// monitor, else the owner's sub-screen under the window's frame center
     /// carried onto it, else its first sub-screen, else the owner id itself
     /// (split_target). Engines key a split monitor by its virtual screens.
     QString workspaceLandingScreen(const QString& windowId, const QString& currentScreenId,
@@ -1882,7 +1882,7 @@ private Q_SLOTS:
      * @brief Orchestrate a cross-MODE directional FOCUS crossing.
      *
      * Wired to every engine's crossModeFocusRequested (each
-     * probes its own same-mode neighbour first and defers here only for a
+     * probes its own same-mode neighbor first and defers here only for a
      * different-mode one). Resolves the target
      * mode at the destination context, asks that engine for its entry-edge
      * window facing the source in @p direction (autotile/scroll:

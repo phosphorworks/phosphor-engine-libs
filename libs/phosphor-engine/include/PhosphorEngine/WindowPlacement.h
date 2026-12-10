@@ -153,7 +153,7 @@ struct WindowPlacement
     /// The widening is load-bearing, not defensive. VirtualScreenMigration
     /// rewrites these keys to the new virtual screen by the window's zones,
     /// or for a record with no zones (a floating window has none by
-    /// definition) by the virtual screen the rect's centre falls in. A rect
+    /// definition) by the virtual screen the rect's center falls in. A rect
     /// that no virtual screen holds, one left partly off the output for
     /// instance, keeps its PHYSICAL key while every reader asks with a
     /// virtual id, and an exact-only lookup would miss it.
@@ -509,7 +509,7 @@ inline bool hasStableAppIdFor(const QString& appId, const QString& windowId)
 /// layout of whatever desktop that screen happens to show, displacing that
 /// desktop's windows while KWin still has the window on its own.
 ///
-/// The sentinels are honoured rather than compared: `virtualDesktop == 0`
+/// The sentinels are honored rather than compared: `virtualDesktop == 0`
 /// means all-desktops / sticky / unknown and an empty activity means
 /// all-activities / unknown (see WindowPlacement::virtualDesktop), so those
 /// records are compatible with any live context — the same

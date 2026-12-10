@@ -146,7 +146,7 @@ bool WindowTracker::getValidatedPreTileGeometry(const QString& windowId, int& x,
     // as this window's pre-tile position. Worse, the rect is resolved against
     // screenForWindow(), the daemon's TRACKED screen, so a sibling's rect from
     // another monitor came back either verbatim (when the tracked screen
-    // matched the sibling's) or re-centred onto that tracked screen — and the
+    // matched the sibling's) or re-centered onto that tracked screen — and the
     // effect applies it as absolute coordinates, moving the window there.
     auto geo = m_service->validatedUnmanagedGeometry(windowId, screenId);
     if (!geo) {
@@ -387,9 +387,9 @@ QString WindowTracker::detectScreenForZone(const QString& zoneId) const
         }
     }
     // A zone no screen's layout holds names no screen. There used to be a
-    // projection of the zone's centre under the active layout here, but a
+    // projection of the zone's center under the active layout here, but a
     // zone's normalized geometry is relative to the very screen it is
-    // projected onto, so for any zone that fits its screen the centre landed
+    // projected onto, so for any zone that fits its screen the center landed
     // inside the first screen tried, and the answer was that screen whatever
     // the zone. Empty lets
     // resolveScreenForSnap fall through to the cursor's or the focused

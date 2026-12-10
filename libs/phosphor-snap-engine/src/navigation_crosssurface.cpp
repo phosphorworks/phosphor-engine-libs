@@ -7,9 +7,9 @@
  *
  * These are SnapEngine members invoked by the in-surface navigation entry points
  * in navigation_actions.cpp when a directional operation reaches a layout
- * boundary and must resolve a landing on a neighbouring virtual desktop or
+ * boundary and must resolve a landing on a neighboring virtual desktop or
  * output (the positionally-equivalent zone on a target desktop, the cross-mode
- * tiling-neighbour handoff, and the entry zone / occupant lookups they need).
+ * tiling-neighbor handoff, and the entry zone / occupant lookups they need).
  */
 
 #include <PhosphorSnapEngine/SnapEngine.h>
@@ -67,10 +67,10 @@ bool SnapEngine::tryCrossModeOutput(const QString& windowId, const QString& dire
     if (neighbour.isEmpty()) {
         return false;
     }
-    // Reaching here means the resolver found no snap entry zone on the neighbour
-    // (no_adjacent_zone). Any TILING neighbour is a cross-mode handoff; a snap
-    // neighbour with no entry zone falls through to the desktop axis, as
-    // autotile does (F339). A move inserts the window into the neighbour's stack
+    // Reaching here means the resolver found no snap entry zone on the neighbor
+    // (no_adjacent_zone). Any TILING neighbor is a cross-mode handoff; a snap
+    // neighbor with no entry zone falls through to the desktop axis, as
+    // autotile does (F339). A move inserts the window into the neighbor's stack
     // (or strip); a swap trades it with the entry-edge tile (or column).
     if (!isTilingOutput(neighbour)) {
         return false;
@@ -92,7 +92,7 @@ bool SnapEngine::tryCrossModeOutput(const QString& windowId, const QString& dire
     // tryCrossDesktopMove: the daemon's cross-mode handler relocates the
     // window but emits no feedback itself, so without this a successful
     // cross-output handoff is the one nav action with no OSD. Shown on the
-    // NEIGHBOUR output — the window lands there, matching the snap-to-snap
+    // NEIGHBOR output — the window lands there, matching the snap-to-snap
     // cross-output convention (the resolver's cross results carry the
     // destination screen).
     Q_EMIT navigationFeedback(true, swap ? QStringLiteral("swap") : QStringLiteral("move"),
@@ -184,8 +184,8 @@ QString SnapEngine::entryZoneForCrossing(const QString& direction, const QString
     if (!m_zoneAdjacencyResolver) {
         return {};
     }
-    // Enter the neighbour from the edge facing back toward the source (crossing
-    // "right" lands on the neighbour's LEFT-edge zone, etc.) — shared mapping.
+    // Enter the neighbor from the edge facing back toward the source (crossing
+    // "right" lands on the neighbor's LEFT-edge zone, etc.) — shared mapping.
     const QString opposite = oppositeCrossingDirection(direction);
     if (opposite.isEmpty()) {
         return {};

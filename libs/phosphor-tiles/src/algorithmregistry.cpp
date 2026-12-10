@@ -115,7 +115,7 @@ private:
 class AlgorithmRegistry::Impl
 {
 public:
-    // The id-keyed catalogue (storage + lookup + thread-safety). The
+    // The id-keyed catalog (storage + lookup + thread-safety). The
     // ITileAlgorithmRegistry change signals are still emitted explicitly from
     // the mutation methods (the deliberate single-contentsChanged-per-mutation
     // design), so the registry's own notifier is intentionally not bridged.

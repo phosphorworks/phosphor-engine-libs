@@ -24,7 +24,7 @@ namespace PhosphorEngineRuntime::SpatialAdjacency {
  * navigation, and screen navigation all rank candidates identically: an
  * in-direction filter, then a perpendicular-overlap preference (genuinely
  * side-by-side beats diagonal), then nearest edge gap, then a deterministic
- * centre tie-break.
+ * center tie-break.
  *
  * @param direction a lower-case direction token — "left"/"right"/"up"/"down"
  *        (parsed via `PhosphorGeometry::directionFromString`). Any other token
@@ -35,7 +35,7 @@ namespace PhosphorEngineRuntime::SpatialAdjacency {
  *       virtual-screen regions).
  *
  * @return index into @p candidates, or -1 if no rect qualifies. Rects sharing
- *         @p current's centre are skipped.
+ *         @p current's center are skipped.
  */
 inline int findAdjacentRect(const QRectF& current, const QList<QRectF>& candidates, const QString& direction)
 {

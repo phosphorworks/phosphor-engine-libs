@@ -474,7 +474,7 @@ private Q_SLOTS:
     // that check (or turning the arm back into a single desktop compile)
     // leaves its slot red.
 
-    /// A varying location the strip does not recognise is legal on a 6.7
+    /// A varying location the strip does not recognize is legal on a 6.7
     /// desktop context (GL_ARB_separate_shader_objects is enabled there) and
     /// rejected by GLSL ES 300, which is #1142 exactly. Only the GLES arm can
     /// see it.
@@ -663,7 +663,7 @@ private Q_SLOTS:
 
     /// Mesa rejects an `#extension` after a declaration on a desktop context
     /// too, where NVIDIA lets it through and glslang accepts it anywhere. On a
-    /// per-window fragment the compositor's colour block is a declaration
+    /// per-window fragment the compositor's color block is a declaration
     /// that precedes every line of the pack, so a guard against GLES alone
     /// does not save it.
     void aMidShaderExtensionFailsTheDesktopLinkCheckToo()
@@ -682,7 +682,7 @@ private Q_SLOTS:
         QVERIFY2(r.report.contains(QStringLiteral("enables GL_ARB_shading_language_420pack after a declaration, "
                                                   "which Mesa rejects")),
                  qPrintable(r.report));
-        // The scaffold and the colour block come first here, so the advice is
+        // The scaffold and the color block come first here, so the advice is
         // that the stage cannot have the extension, not where to move it.
         QVERIFY2(r.report.contains(QStringLiteral("cannot enable an extension on Mesa at all")), qPrintable(r.report));
         QCOMPARE(r.errors, 1);
@@ -820,7 +820,7 @@ private Q_SLOTS:
     }
 
     /// A per-window fragment with its own main() still gets the compositor's
-    /// colour block above its first line, so an `#extension` there cannot be
+    /// color block above its first line, so an `#extension` there cannot be
     /// moved high enough, and the advice says so.
     void aLateExtensionUnderTheColourBlockCannotBeMoved()
     {

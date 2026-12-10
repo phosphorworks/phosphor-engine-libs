@@ -49,7 +49,7 @@ PHOSPHORENGINERUNTIME_EXPORT bool snapHoldsOffScreen(PhosphorSnapEngine::SnapEng
 
 /// The effective screen whose area holds @p pos, or empty when the point lies
 /// on no output. Utils::effectiveScreenIdAt answers the primary screen for an
-/// off-output point instead, so a window whose centre hangs past an edge read
+/// off-output point instead, so a window whose center hangs past an edge read
 /// as having moved to the primary. A screen-left decision needs the empty answer.
 inline QString screenContaining(PhosphorScreens::ScreenManager* mgr, const QPoint& pos)
 {
@@ -256,7 +256,7 @@ PHOSPHORENGINERUNTIME_EXPORT void placeReleasedOnOptOut(WindowTracker& adaptor, 
 // window, so the admission tests in rules_admission.h refuse rules that negate
 // any of those four plus WindowClass (unanswerableWindowFields).
 //
-// @p settings supplies the session colour scheme. It is the caller's INJECTED
+// @p settings supplies the session color scheme. It is the caller's INJECTED
 // ISettings, not Settings' static, so a test double substitutes a scheme like
 // any other setting; a null @p settings leaves the field empty, which the
 // resolvers' admission tests already treat as unanswerable.
@@ -308,13 +308,13 @@ buildRuleQueryForWindow(const QPointer<PhosphorEngine::WindowRegistry>& registry
     query.windowType = meta->windowType;
     query.virtualDesktop = meta->virtualDesktop;
     query.activity = meta->activity;
-    // Colour scheme is session-wide (not window metadata), read through the
+    // Color scheme is session-wide (not window metadata), read through the
     // injected settings so a `ColorScheme == dark` clause composes with any
     // window predicate on the daemon open path. The EFFECT-side query leaves
     // it unstamped and its admission filter holds such rules out there
     // (effectNeverStampedFields), so pairing ColorScheme with an
     // effect-consumed action is inert by design; the daemon-resolved actions
-    // honour it.
+    // honor it.
     //
     // The token is EMPTY in a process with no GUI application (and off the GUI
     // thread), which engages the field with a value no leaf can match — inert
@@ -447,14 +447,14 @@ inline QString tabGroup()
 }
 } // namespace ScrollOpenKeys
 
-/// Keys of the per-window colour-override maps: tabColorRuleParams (consumed by
+/// Keys of the per-window color-override maps: tabColorRuleParams (consumed by
 /// the KWin effect, which draws the scroll tab pills, through
 /// TilingService::scrollTabColors) and dropIndicatorRuleParams (consumed by
 /// the overlay service's drop-indicator slot). Same rationale as
 /// ScrollOpenKeys above — the seam was five hand-repeated literals across four
 /// files, where a typo silently drops an override instead of failing to build.
 ///
-/// The three tab colours cross a process boundary, so their spellings live in
+/// The three tab colors cross a process boundary, so their spellings live in
 /// PhosphorProtocol::Service::ScrollTabKey and these accessors only forward;
 /// the KWin effect reads the very same constants. indicatorColor and
 /// indicatorBorderColor stay local: they are also the QML property names the
@@ -486,7 +486,7 @@ inline QString indicatorBorderColor()
 }
 } // namespace WindowColorKeys
 
-/// The NON-colour paint keys, WindowColorKeys' sibling for the same reason:
+/// The NON-color paint keys, WindowColorKeys' sibling for the same reason:
 /// each spelling is at once the rule-override map key the daemon produces and
 /// the key its consumer reads back — literals that were hand-repeated across
 /// producer and consumer, where a rename silently drops the rule override

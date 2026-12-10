@@ -86,7 +86,7 @@ ScriptedHelpers::CustomParamDef parseCustomParam(const QVariantMap& m)
     d.defaultValue = m.value(QStringLiteral("default"));
     d.description = m.value(QStringLiteral("description")).toString();
     // A non-numeric or non-finite bound (a script writing min = {} or 0/0 or
-    // math.huge) must not reach the normalisation below: a table/bool marshals
+    // math.huge) must not reach the normalization below: a table/bool marshals
     // to a finite 0.0 that would replace the default bound, and every NaN
     // comparison is false, so the swap silently does nothing and the NaN
     // survives into minValue/maxValue, which toVariantMap() hands to the
@@ -109,7 +109,7 @@ ScriptedHelpers::CustomParamDef parseCustomParam(const QVariantMap& m)
         d.maxValue = t;
     }
     // Keep a number param's default inside its own [min, max] range so the
-    // settings control never initialises outside its track (mirrors the
+    // settings control never initializes outside its track (mirrors the
     // metadata clamping applied to defaultSplitRatio / window counts). Gated on
     // the same numeric-metatype check as the bounds above, not on
     // canConvert<double>(): a Luau table converts to no double at all, which
@@ -733,7 +733,7 @@ QVariantMap LuauTileAlgorithm::buildContext(const TilingParams& params, const QR
     // caps windowInfos at MaxZones before we see it.
     ctx[QStringLiteral("focusedIndex")] = params.focusedIndex;
 
-    // Last applied zones (advisory) — lets scripts read neighbour positions.
+    // Last applied zones (advisory) — lets scripts read neighbor positions.
     if (!params.currentGeometries.isEmpty()) {
         QVariantList geoms;
         const int gcap = std::min<int>(static_cast<int>(params.currentGeometries.size()), MaxZones);

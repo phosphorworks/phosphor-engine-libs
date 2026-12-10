@@ -83,11 +83,11 @@ SnapResult SnapEngine::calculateSnapToPlacementRule(const QString& windowId, con
     const QStringList& names = directive.zoneNames;
 
     // A RouteToScreen action pins the placement to a specific monitor: resolve the
-    // zones on THAT screen and move the window there (the apply path honours
+    // zones on THAT screen and move the window there (the apply path honors
     // result.screenId — commitSnap, the disabled-context gate, and the returned
     // geometry all key off it, so cross-screen migration reuses the same machinery
     // a cross-screen snapped-record restore uses). Empty target ⇒ the window's
-    // opening screen, the historical behaviour (a ScreenId match leaf only SCOPES
+    // opening screen, the historical behavior (a ScreenId match leaf only SCOPES
     // such a rule; RouteToScreen is what ROUTES it).
     const QString placementScreen = directive.targetScreenId.isEmpty() ? screenId : directive.targetScreenId;
 
@@ -95,7 +95,7 @@ SnapResult SnapEngine::calculateSnapToPlacementRule(const QString& windowId, con
     // desktop's layout, not the one it momentarily opened on: resolve the layout and
     // gate the mode in that desktop's context, and stamp the result so the commit
     // records the assignment there too. 0 ⇒ no desktop routing ⇒ the placement
-    // screen's current desktop (the historical behaviour).
+    // screen's current desktop (the historical behavior).
     const int placementDesktop =
         directive.targetDesktop >= 1 ? directive.targetDesktop : currentVirtualDesktopForScreen(placementScreen);
 

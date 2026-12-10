@@ -926,7 +926,7 @@ bool LayoutRegistry::hasExplicitAssignment(const QString& screenId, int virtualD
 // when leaving Scrolling while the context suppresses the default layout,
 // so there is no layout to pin. Requiring the mode action keeps a
 // layout-only exact rule (which pins no mode) from anchoring an entry
-// whose mode came from elsewhere. Both visitors MUST honour this the same
+// whose mode came from elsewhere. Both visitors MUST honor this the same
 // way, or modeForScreen and assignmentIdForScreen disagree about the same
 // context (mode Snapping while the id path synthesizes the default tier's
 // autotile id). (Autotile and Scrolling mode-only entries stay visible

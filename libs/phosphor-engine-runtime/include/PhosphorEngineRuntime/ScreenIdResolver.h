@@ -8,7 +8,7 @@
 namespace PhosphorEngineRuntime {
 
 /// Install the PhosphorZones::Layout::setScreenIdResolver translator for this
-/// process exactly once. Normalises legacy connector names ("DP-2") to
+/// process exactly once. Normalizes legacy connector names ("DP-2") to
 /// EDID-based IDs ("LG:Model:Serial") via
 /// PhosphorScreens::ScreenIdentity::idForName so layouts loaded from disk
 /// (including per-screen allowedScreens entries) resolve consistently

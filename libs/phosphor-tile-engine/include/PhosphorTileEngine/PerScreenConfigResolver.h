@@ -167,7 +167,7 @@ public:
      * gap pipeline where a context-rule gap override is the highest-priority
      * layer. Engine library stays settings-agnostic (LGPL boundary): the daemon
      * adapts its LayoutRegistry::resolveContextGaps result into the map. Empty /
-     * unset → no context override (the historical behaviour).
+     * unset → no context override (the historical behavior).
      */
     using ContextGapProvider = std::function<QVariantMap(const QString& screenId)>;
     void setContextGapProvider(ContextGapProvider provider)
@@ -252,7 +252,7 @@ private:
     ::PhosphorLayout::EdgeGaps outerGapsFromMap(const QString& screenId, const QVariantMap& ctx) const;
 
     /// Per-context outer-gap override resolved as one atomic layer (per-side
-    /// honoured only when UsePerSideOuterGap is set), mirroring the snapping
+    /// honored only when UsePerSideOuterGap is set), mirroring the snapping
     /// pipeline. nullopt when the context layer carries no outer-gap info.
     std::optional<::PhosphorLayout::EdgeGaps> contextOuterGapsFromMap(const QVariantMap& ctx) const;
 

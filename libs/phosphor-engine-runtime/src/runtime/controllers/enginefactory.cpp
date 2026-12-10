@@ -45,8 +45,8 @@ EngineSet createEngines(PhosphorZones::LayoutRegistry* layoutManager,
     scroll->setEngineSettings(settings);
 
     // --- CrossSurfaceResolver ---
-    // One resolver, shared by all three engines, resolves neighbour outputs
-    // (geometrically) and neighbour desktops (grid arithmetic) when directional
+    // One resolver, shared by all three engines, resolves neighbor outputs
+    // (geometrically) and neighbor desktops (grid arithmetic) when directional
     // navigation reaches a layout boundary.
     auto crossSurfaceResolver = std::make_unique<CrossSurfaceResolver>(screenManager, vdm);
     autotile->setCrossSurfaceResolver(crossSurfaceResolver.get());

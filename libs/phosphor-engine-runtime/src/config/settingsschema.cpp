@@ -149,10 +149,10 @@ constexpr int kSchemaMaxTriggersPerAction = ConfigDefaults::maxTriggersPerAction
 
 } // namespace
 
-/// Canonicalize a theme-fallback colour: the EMPTY sentinel ("follow the
-/// theme") and any valid colour name pass through unchanged; anything else
+/// Canonicalize a theme-fallback color: the EMPTY sentinel ("follow the
+/// theme") and any valid color name pass through unchanged; anything else
 /// maps back to empty rather than reaching QML as an invalid QColor. See the
-/// header. The single validator behind EVERY theme-fallback colour key in
+/// header. The single validator behind EVERY theme-fallback color key in
 /// both schema TUs — the seven in this file (four zone, three Windows) and,
 /// via namespace scope, the five in settingsschema_scrolling.cpp.
 QVariant canonicalThemeFallbackColor(const QVariant& v)
@@ -374,9 +374,9 @@ void appendAppearanceSchema(PhosphorConfig::Schema& schema)
 {
     using CD = ConfigDefaults;
 
-    // Theme-fallback colour keys — the three zone colours here AND the
+    // Theme-fallback color keys — the three zone colors here AND the
     // Labels FontColor below: stored as strings where EMPTY means "follow
-    // the system palette" (the same sentinel the scrolling colour keys
+    // the system palette" (the same sentinel the scrolling color keys
     // use); Settings resolves in the getters.
     schema.groups[CD::snappingZonesColorsGroup()] = {
         {CD::highlightKey(), CD::themeFallbackColorDefault(), QMetaType::QString,
@@ -691,7 +691,7 @@ void appendShortcutsSchema(PhosphorConfig::Schema& schema)
                 CD::rotateVirtualScreensCounterclockwiseShortcut(),
                 QStringLiteral("Moves every virtual screen's windows one position counter-clockwise."));
     // The dynamic-workspaces rows go last so the older rows keep their order
-    // in the schema dump. Unconditional in every build flavour, like the rest
+    // in the schema dump. Unconditional in every build flavor, like the rest
     // of the workspaces schema (see settingsschema_workspaces.cpp).
     appendWorkspacesShortcutKeys(globals);
     schema.groups[CD::shortcutsGlobalGroup()] = std::move(globals);
@@ -803,7 +803,7 @@ void appendEditorSchema(PhosphorConfig::Schema& schema)
 //      NotificationsAndOsd knob.
 //   3. `Decorations.WindowFiltering` — border/decoration-side equivalents.
 // The first two retired their per-app / per-class string lists in v4 (folded
-// into Application-subject Rules); only the global behavioural knobs survive.
+// into Application-subject Rules); only the global behavioral knobs survive.
 // Ints are clamped via schema validators.
 
 void appendExclusionsSchema(PhosphorConfig::Schema& schema)
@@ -997,7 +997,7 @@ void appendZoneSelectorSchema(PhosphorConfig::Schema& schema)
 
 // ─── Activation ─────────────────────────────────────────────────────────────
 // Top-level Snapping.Enabled, the Snapping.Behavior keys (drag activation
-// triggers, toggle-activation, grace, focus behaviour) and the
+// triggers, toggle-activation, grace, focus behavior) and the
 // Snapping.Behavior.ZoneSpan sub-group. Trigger lists are stored as native
 // JSON arrays of {modifier, mouseButton} objects.
 
@@ -1111,10 +1111,10 @@ void appendBehaviorSchema(PhosphorConfig::Schema& schema)
 }
 
 // ─── Windows (window decoration appearance) ─────────────────────────────────
-// Mode-neutral window border + title bar. Border colours are theme-fallback
-// strings (EMPTY = "follow the system accent", or a hex/named colour),
+// Mode-neutral window border + title bar. Border colors are theme-fallback
+// strings (EMPTY = "follow the system accent", or a hex/named color),
 // validated by canonicalThemeFallbackColor like every other follow-the-system
-// colour key. The border/title-bar scope is a closed-set token
+// color key. The border/title-bar scope is a closed-set token
 // ("tiled" / "normal" / "all") the Appearance page and the effect agree on,
 // snapped to the default on an unknown on-disk value.
 // Width/radius are clamped ints reusing the generic Width/Radius keys (the Windows
@@ -1161,8 +1161,8 @@ void appendWindowsSchema(PhosphorConfig::Schema& schema)
         // Plain opacity+tint layer: opacity and strength are doubles clamped to
         // their ConfigDefaults Min/Max (opacity keeps a non-zero floor so no
         // matched window is drawn invisible, strength runs from zero), the
-        // tint colour shares the border colours' validator
-        // (canonicalThemeFallbackColor: any colour QColor parses, or the empty
+        // tint color shares the border colors' validator
+        // (canonicalThemeFallbackColor: any color QColor parses, or the empty
         // follow-the-accent sentinel) and the scope shares the closed token set.
         {CD::showOpacityTintKey(), CD::showWindowOpacityTint(), QMetaType::Bool,
          QStringLiteral("Fade and tint the windows the engine places.")},

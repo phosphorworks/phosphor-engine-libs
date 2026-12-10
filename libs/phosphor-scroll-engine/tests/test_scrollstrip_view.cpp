@@ -448,7 +448,7 @@ void TestScrollStripView::resetToDefaultsRestoresEveryIntent()
     QVERIFY(fixed.resetToDefaults(params.defaultColumnWidth, WindowHeight::makeAuto(), ColumnDisplay::Normal, params));
     QCOMPARE(fixed.columns().at(0).width, params.defaultColumnWidth);
 
-    // The display default is an argument, and a Tabbed default is honoured.
+    // The display default is an argument, and a Tabbed default is honored.
     ScrollStrip tabbed;
     QVERIFY(tabbed.insertWindow(QStringLiteral("a"), kHalf, ColumnDisplay::Normal, params));
     QVERIFY(tabbed.resetToDefaults(params.defaultColumnWidth, WindowHeight::makeAuto(), ColumnDisplay::Tabbed, params));
@@ -471,7 +471,7 @@ void TestScrollStripView::viewDetachmentEndsWhenAStructuralChangeMovesFocus()
         QVERIFY(s.viewDetached());
     };
 
-    // 1. Closing the focused window under Never: the neighbour takes focus
+    // 1. Closing the focused window under Never: the neighbor takes focus
     //    while fully visible, the arm that skips reanchorAfterFocusChange.
     const auto never = defaultParams();
     ScrollStrip closedNever;
@@ -859,7 +859,7 @@ void TestScrollStripView::equalizeSettlesAtZeroGap()
     // the viewport's end. visibleColumnIndices' strict tests are all that
     // keep them out of the second press's group, where they would trigger a
     // fresh split on every press. Every other equalize slot runs at gap 10,
-    // which leaves those neighbours ten pixels clear.
+    // which leaves those neighbors ten pixels clear.
     ScrollLayoutParams params = defaultParams();
     params.gap = 0;
     ScrollStrip strip;
@@ -880,7 +880,7 @@ void TestScrollStripView::equalizeSettlesAtZeroGap()
     QCOMPARE(Ax::mainPos(rectOf(after, QStringLiteral("b"))) + Ax::mainLen(rectOf(after, QStringLiteral("b"))), 0);
     QCOMPARE(Ax::mainPos(rectOf(after, QStringLiteral("g"))), ScrollTestUtils::kMainExtent);
 
-    // The neighbours touching the edges stay out, so the group settles.
+    // The neighbors touching the edges stay out, so the group settles.
     QVERIFY(!strip.equalizeVisibleColumnWidths(params));
     QCOMPARE(strip.columns().at(1).width, ColumnWidth::makeProportion(0.30));
     QCOMPARE(strip.columns().at(6).width, ColumnWidth::makeProportion(0.30));
@@ -1135,7 +1135,7 @@ void TestScrollStripView::expandMaximizesWhenTheActiveColumnIsAloneOnScreen()
     QCOMPARE(strip.columns().at(1).width, ColumnWidth::makeProportion(1.0));
     QCOMPARE(Ax::mainLen(rectOf(strip.relayout(params), QStringLiteral("b"))), ScrollTestUtils::kMainExtent);
     // The toggle stored the pre-expand intent, so there IS a way back out —
-    // the behaviour a bare Fixed(viewport) write destroyed.
+    // the behavior a bare Fixed(viewport) write destroyed.
     QVERIFY(strip.toggleMaximizeActiveColumn(params));
     QCOMPARE(strip.columns().at(1).width, ColumnWidth::makeFixed(700));
 
@@ -1222,7 +1222,7 @@ void TestScrollStripView::predictedFocusScrollMatchesTheScrollAFocusActuallyCost
             QCOMPARE(s.activeColumnIndex(), startColumn);
         };
         // Both directions. Two arms of the shared policy are direction-scoped
-        // — OnOverflow measures from the neighbour on the side the focus is
+        // — OnOverflow measures from the neighbor on the side the focus is
         // arriving from, and the fit arm pins the target to the entering edge
         // — so a run that only ever moves forward exercises one side of each
         // and would pass with the sign wrong on the other.

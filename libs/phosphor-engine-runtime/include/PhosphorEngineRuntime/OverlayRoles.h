@@ -125,7 +125,7 @@ inline const PhosphorLayer::Role& Osd()
 /// window's decoration far better than a whole-frame path change does.
 ///
 /// On Overlay the shell also draws above fullscreen apps. That is the
-/// wanted behaviour for content the user explicitly asked for (an OSD,
+/// wanted behavior for content the user explicitly asked for (an OSD,
 /// snap assist, the picker); the old comment framed fullscreen-wins as
 /// correct, but that was a rationalisation of the downgrade rather than
 /// a requirement anyone stated.

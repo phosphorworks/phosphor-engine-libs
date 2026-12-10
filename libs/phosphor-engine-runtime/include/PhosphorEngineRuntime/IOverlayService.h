@@ -109,7 +109,7 @@ public:
     // silently get a different one.
     virtual void updateScrollDropIndicator(const QString& screenId, const QRect& rect, bool animate) = 0;
 
-    // Per-DRAG drop-indicator colour overrides, resolved from the dragged
+    // Per-DRAG drop-indicator color overrides, resolved from the dragged
     // window's rules at drag start and cleared with an empty map when the drag
     // ends. Keyed by the QML property names the slot reads. On the interface
     // rather than the concrete service because the DRAG adaptor is what

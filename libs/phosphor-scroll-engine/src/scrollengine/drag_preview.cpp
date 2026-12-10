@@ -12,7 +12,7 @@
 //
 // So, niri-shaped semantics instead:
 //   begin  — capture restoration state, detach the window from the strip
-//            ONCE (neighbours close up, the strip settles and then never
+//            ONCE (neighbors close up, the strip settles and then never
 //            moves again for the rest of the hold);
 //   update — hit-test against the now-STABLE strip and remember the target;
 //            no structural change, nothing slides;
@@ -149,7 +149,7 @@ bool ScrollEngine::dragPreviewRestoreSlot(ScrollState* state, const QString& win
             // Same tile-captured gate: an Escape must hand back windowed
             // fullscreen and the tabbed extent ownership exactly as it hands
             // back the height intent. The ownership is not implied by that
-            // write — it claims nothing for an Auto intent — so a cancelled
+            // write — it claims nothing for an Auto intent — so a canceled
             // drag of the owning tab would otherwise leave the column at the
             // height of whichever tab replaced it. A slot that is a float's
             // entry rather than a drag capture (the zero-motion drop of a
@@ -205,7 +205,7 @@ bool ScrollEngine::beginDragInsertPreview(const QString& rawWindowId, const QStr
     preview.targetViewAnchorAtBegin = targetState->strip().viewAnchor();
     preview.targetViewDetachedAtBegin = targetState->strip().viewDetached();
     // And the column that anchor is relative to: the take below hands the
-    // focus to a neighbour when the dragged window was the active one.
+    // focus to a neighbor when the dragged window was the active one.
     preview.targetActiveAtBegin = targetState->strip().activeWindowId();
 
     ScrollState* priorState = nullptr;
@@ -325,7 +325,7 @@ bool ScrollEngine::beginDragInsertPreview(const QString& rawWindowId, const QStr
     }
 
     m_dragInsertPreview = preview;
-    // Neighbours close up once; from here the strip is STABLE until drop.
+    // Neighbors close up once; from here the strip is STABLE until drop.
     applyLayout(screenId, false);
     if (preview.hadPriorState && !preview.priorSameKey
         && preview.priorKey == currentKeyForScreen(preview.priorKey.screenId)) {
@@ -589,7 +589,7 @@ void ScrollEngine::commitDragInsertPreview()
         // The float capture's exclusivity invariant (ScrollStashTypes.h):
         // every m_floatRestore entry carries this false, and a drag-captured
         // true must not leak in through the degrade arm — a future unfloat
-        // that honoured the field would resurrect fullscreen on a float.
+        // that honored the field would resurrect fullscreen on a float.
         carried.windowedFullscreen = false;
         m_floatRestore.insert(p.windowId, carried);
         // Mode marker: this is a scroll-decided float, same as every other
@@ -670,7 +670,7 @@ void ScrollEngine::commitDragInsertPreview()
     // policy but Always (and the lone-column rule) that means landing the
     // dropped column at the position the indicator promised, moved only as far
     // as full visibility requires: the policy verdict (OnOverflow centering an
-    // over-wide column) hid every neighbour after a drop, and the minimal fit
+    // over-wide column) hid every neighbor after a drop, and the minimal fit
     // keeps the strip context the user dropped into on screen. Always is the
     // user asking for the middle in so many words, so there the drop centers
     // instead — see reanchorForDropCommit.
@@ -686,7 +686,7 @@ void ScrollEngine::commitDragInsertPreview()
 
     // Drop the last-applied memory so the re-tile emit survives the
     // emit-on-change gate even when the window resolves back to its
-    // pre-drag rect (single-column strip: no neighbour ever moves, so this
+    // pre-drag rect (single-column strip: no neighbor ever moves, so this
     // is the ONLY signal that re-tiles the dropped frame). A parked edge
     // recorded before the drag detached the window is stale for the drop
     // slot and would mis-anchor its arrival.
@@ -715,7 +715,7 @@ void ScrollEngine::commitDragInsertPreview()
 // dragStillActive is accepted for interface parity and deliberately unused:
 // the scroll preview DETACHES the window from the strip for the whole hold,
 // so the cancel's re-insert is the only thing that can put it back. The
-// re-insert plus neighbour reflow is the intended niri-style behaviour, and
+// re-insert plus neighbor reflow is the intended niri-style behavior, and
 // the dragged window's own rect is never emitted mid-drag anyway — applyLayout
 // suppresses it through the daemon-set m_interactiveDragWindow mark, which is
 // exactly why ignoring the flag here is safe. (The drag then re-begins a
@@ -815,7 +815,7 @@ void ScrollEngine::cancelDragInsertPreview(bool /*dragStillActive*/)
             m_parkedScrollEdge.remove(p.windowId);
         }
         // The strip's focus goes back to the window that held it when the hold
-        // began, before the view: begin's take handed it to a neighbour when
+        // began, before the view: begin's take handed it to a neighbor when
         // the dragged window was active, and a stack restore takes it for the
         // re-joined column. The anchor is relative to the active column, so
         // replaying it onto the wrong one shifted the view by a column. Kept
@@ -1019,7 +1019,7 @@ ScrollEngine::computeDragInsertTargetAtPoint(const QString& screenId, const QPoi
         // column at THIS column's spot (the column steps aside and the
         // indicator covers it), the middle joins it as a tile at the
         // cross-resolved slot. Symmetric by construction: each boundary
-        // belongs to exactly one band — the trailing neighbour's leading band
+        // belongs to exactly one band — the trailing neighbor's leading band
         // — and only the view's two extremes differ, hinting past their
         // screen edge instead (the first visible column's leading band and
         // the last one's trailing band).
@@ -1181,7 +1181,7 @@ QRect ScrollEngine::dragInsertIndicatorRect(const QString& screenId) const
     // The layout-affecting post-insert stamps commit applies, under the same
     // gates: the minimum size, the height intent and the maximize-to-edges
     // flag (the raw work area on both axes) each change the resolved
-    // geometry, so omitting one would reintroduce a modelling error by the
+    // geometry, so omitting one would reintroduce a modeling error by the
     // back door. The windowed-fullscreen re-seat is deliberately absent: the
     // flag is layout-neutral and never moves a resolved rect, so the probe
     // has nothing to mirror for it.
@@ -1245,7 +1245,7 @@ QRect ScrollEngine::dragInsertIndicatorRect(const QString& screenId) const
                 // below — the mirror of the trailing edge. The SAME slot
                 // aimed from the first visible column's INNER band carries
                 // no tag and keeps the full rect over that column, exactly
-                // as the right neighbour's inner band covers it.
+                // as the right neighbor's inner band covers it.
                 //
                 // The promise is the AIM, not the landing, on this one slot.
                 // The commit inserts at the first visible column's index and
@@ -1296,7 +1296,7 @@ QRect ScrollEngine::dragInsertIndicatorRect(const QString& screenId) const
 void ScrollEngine::setInteractiveDragWindow(const QString& windowId)
 {
     // Deliberately NO retile on clear: every drop path finalizes on its own
-    // (commit re-applies, ApplyFloat floats the tile out, a cancelled move
+    // (commit re-applies, ApplyFloat floats the tile out, a canceled move
     // has KWin restore the frame), and a defensive retile here would race
     // the async float call — snapping the window to its slot for a frame
     // before the float lands.
@@ -1315,7 +1315,7 @@ void ScrollEngine::dropClosedWindowFromDragPreview(const QString& windowId)
         m_dragInsertPreview.reset();
         return;
     }
-    // A NEIGHBOUR in the target strip is going away: the remembered target
+    // A NEIGHBOR in the target strip is going away: the remembered target
     // indexes were hit-tested against a structure that is about to change,
     // and a stationary cursor never re-aims. Discard the stale aim — commit
     // then takes the restore-slot / append fallback instead of silently
@@ -1327,7 +1327,7 @@ void ScrollEngine::dropClosedWindowFromDragPreview(const QString& windowId)
     // below drops ownership, so the next tick's disarmAndReaim
     // short-circuits on `owned == false` and leaves lastTarget alone — the
     // indicator stays dark until genuine cursor motion re-resolves, which is
-    // deliberate: after a neighbour vanishes there is no honest target to
+    // deliberate: after a neighbor vanishes there is no honest target to
     // paint, and painting the OLD rect would promise a slot that no longer
     // exists. With the cursor parked IN a band the disarm buys a fresh start
     // delay instead — the direction-change branch re-arms and, once the

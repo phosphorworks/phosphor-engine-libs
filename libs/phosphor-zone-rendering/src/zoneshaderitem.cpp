@@ -97,7 +97,7 @@ ZoneShaderItem::ZoneShaderItem(QQuickItem* parent)
     const QStringList includePaths = expandShaderIncludePaths();
     setShaderIncludePaths(includePaths);
 
-    // Zone default colours (the shader effect's own defaults are all
+    // Zone default colors (the shader effect's own defaults are all
     // transparent). PhosphorZones' defaults are the ones the engine's settings
     // fall back to as well.
     setCustomColor1(::PhosphorZones::ZoneDefaults::HighlightColor);
@@ -135,7 +135,7 @@ void ZoneShaderItem::setUniformExtension(std::shared_ptr<PhosphorShaders::IUnifo
     // arrays. Accepting a caller-supplied extension here would either
     // de-align that layout or silently replace zone rendering with garbage.
     // Log loudly at the point of misuse instead of inheriting the base
-    // class's silent-store behaviour.
+    // class's silent-store behavior.
     Q_UNUSED(extension);
     qCWarning(lcZoneRendering) << "ZoneShaderItem::setUniformExtension: ignored: zone rendering owns its own"
                                << "IUniformExtension (ZoneUniformExtension) and cannot accept a replacement.";

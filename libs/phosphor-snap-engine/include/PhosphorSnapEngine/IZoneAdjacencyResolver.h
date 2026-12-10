@@ -63,7 +63,7 @@ public:
      *        never one of them.
      *
      * Appended. The default answers getAdjacentZone(zoneIds.first(), ...), the
-     * pre-span behaviour.
+     * pre-span behavior.
      */
     virtual QString getAdjacentZoneOutside(const QStringList& zoneIds, const QString& direction,
                                            const QString& screenId) const;

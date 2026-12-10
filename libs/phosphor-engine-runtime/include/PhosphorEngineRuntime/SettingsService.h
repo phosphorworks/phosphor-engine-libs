@@ -161,7 +161,7 @@ public Q_SLOTS:
      * save. Mirrors the global getSettings/setSettings batch pattern.
      *
      * NOTE: nothing in this tree calls it. It was added for a KCM per-monitor flush that
-     * never materialised — the KCM writes config.json in-process and calls
+     * never materialized — the KCM writes config.json in-process and calls
      * reloadSettings(). It stays as part of the PUBLISHED D-Bus write surface (declared in
      * org.phosphor_works.Placement.Settings.xml), for external clients. Do
      * not re-justify it by naming an in-tree caller; there is none.

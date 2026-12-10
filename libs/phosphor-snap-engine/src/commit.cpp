@@ -341,7 +341,7 @@ PhosphorProtocol::WindowGeometryList SnapEngine::applyBatchAssignments(const QVe
     geometries.reserve(entries.size());
     for (const auto& entry : entries) {
         if (entry.targetZoneId == PhosphorEngine::RestoreSentinel) {
-            // The screen the producer read the rect for; a centre lookup only
+            // The screen the producer read the rect for; a center lookup only
             // for an entry that names none. No screen at all clears nothing:
             // the all-screens form destroyed the position remembered for every
             // other monitor (F664).

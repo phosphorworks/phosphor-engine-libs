@@ -246,7 +246,7 @@ bool ScrollEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& oldK
     m_pendingFocusEmitContexts.remove(oldKey);
     // A live preview's captured keys are plain copies that rekeyWindows cannot
     // rewrite — migrating under it would strand the preview on the dead key
-    // and commit would then materialise a fresh empty state there. Every
+    // and commit would then materialize a fresh empty state there. Every
     // sibling context-mutating path unwinds the preview the same way.
     if (m_dragInsertPreview
         && (m_dragInsertPreview->targetKey == oldKey
@@ -298,7 +298,7 @@ bool ScrollEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& oldK
     // them, and a restore for the new key finds nothing. Move-only-if-vacant:
     // the new key can already hold a stash awaiting re-adoption, and
     // clobbering it would lose those pending restores — in that case the
-    // old-key entry stays for the prunes, exactly the pre-fix behaviour.
+    // old-key entry stays for the prunes, exactly the pre-fix behavior.
     // "Vacant" means no STRUCTURE: a cursor-only carrier at the new key (an
     // all-floating exit's stash) holds no windows to lose, so a structural
     // stash moves over it and absorbs its cursor with qMax rather than
@@ -406,7 +406,7 @@ void ScrollEngine::finishDisplacedRelease(QStringList& displacedWindows, const Q
         // once the migrations have rekeyed the memberships, which context was
         // primary at release time cannot be read back (the displaced key may
         // hold another strip by now), and the survivor is a strip the window
-        // is really leaving, still standing with its neighbours.
+        // is really leaving, still standing with its neighbors.
         for (const QString& wid : std::as_const(displacedWindows)) {
             recordSurvivingPlacement(wid);
             dropFromOtherContexts(wid, PhosphorEngine::PlacementStateKey{});
@@ -476,7 +476,7 @@ void ScrollEngine::consumePendingInitialOrder(const QString& screenId, const QSt
         return;
     }
     // Mark, don't remove: the list's positions are what later arrivals use
-    // to count their earlier-arrived neighbours, so shrinking it on each
+    // to count their earlier-arrived neighbors, so shrinking it on each
     // consume would collapse every later insert to column 0 (order
     // reversal). Both entries drop once the whole seed is consumed.
     QSet<QString>& consumed = m_consumedInitialOrder[screenId];
@@ -839,7 +839,7 @@ void ScrollEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
     // Drop the dead output from the active set and the deferred-apply queue
     // too: until the daemon's next setActiveScreens, isActiveOnScreen would
     // otherwise keep answering true for it and stateForKey(create) would
-    // happily re-materialise a state for a screen that no longer exists.
+    // happily re-materialize a state for a screen that no longer exists.
     for (auto it = m_scrollingScreens.begin(); it != m_scrollingScreens.end();) {
         it = matches(*it) ? m_scrollingScreens.erase(it) : std::next(it);
     }

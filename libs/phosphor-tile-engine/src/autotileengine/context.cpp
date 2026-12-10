@@ -118,7 +118,7 @@ void AutotileEngine::rotateWindows(bool clockwise, const QString& screenId)
     // drift when focus moves through floating, snapped, or never-tracked
     // windows (the same reason the other NavigationContext overrides pass
     // the daemon-authoritative context through). An empty id keeps the
-    // tracker-resolved behaviour.
+    // tracker-resolved behavior.
     setActiveScreenHint(screenId);
     rotateWindowOrder(clockwise);
 }

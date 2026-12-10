@@ -89,7 +89,7 @@ bool EngineRuntime::dragInsertSelectorForScreen(const QString& screenId) const
 // ScreenModeRouter::engineFor() so there's no mode-branching in the daemon
 // itself. Each handler resolves the target screen, looks up the engine's
 // IPlacementEngine, and forwards the user-intent call. Autotile
-// vs. snap-specific behaviour lives inside each engine's override.
+// vs. snap-specific behavior lives inside each engine's override.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 // A placement verb on the window being dragged would commit a zone or a slot
@@ -119,7 +119,7 @@ static bool focusedOnOptOut(WindowTracker* wta, const PhosphorEngine::Navigation
 // Local helper: build the navigation context for a shortcut handler.
 // Resolves the active screen and active window from WTA's compositor-layer
 // shadow, then fetches the IPlacementEngine for that screen from the
-// router. Returns nullptr if either step fails. Centralises the "no screen
+// router. Returns nullptr if either step fails. Centralizes the "no screen
 // info" early return and the context population so individual handlers
 // stay short and all shortcut dispatches use the same resolution logic.
 // @p placesFocusedWindow: the verb places the focused window, so it is refused
@@ -169,7 +169,7 @@ static PhosphorEngine::IPlacementEngine* navigatorForShortcut(ScreenModeRouter* 
 // Returns true when the handler should silently no-op (resolver null
 // during the daemon's shutdown window, or the focused (monitor, desktop,
 // activity) is on the user's disable list). Mirrors the inline check
-// every gated handler used to carry. Centralising it makes the bug class
+// every gated handler used to carry. Centralizing it makes the bug class
 // from discussion #461 — "shortcut still fires on a disabled context" —
 // a single line per handler to opt into.
 //
@@ -533,7 +533,7 @@ void EngineRuntime::handleRetile()
     // focused screen is on. A null focused screen (no resolvable focus) is a
     // silent no-op in EVERY arm, NOT a fallthrough to the legacy engine-global
     // retile. Without this, a user with no focused window — all windows
-    // minimised, or focus lost mid-session — would trigger a global retile
+    // minimized, or focus lost mid-session — would trigger a global retile
     // across every autotile screen, ignoring the per-screen disable cascade.
     const QString focusedScreen = resolveShortcutScreenId(m_screenManager.get(), m_windowTracker);
     if (focusedScreen.isEmpty()) {

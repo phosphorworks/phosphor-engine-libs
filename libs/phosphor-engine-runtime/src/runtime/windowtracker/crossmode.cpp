@@ -344,7 +344,7 @@ void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourc
 
     // Target mode at the DESTINATION context: a cross-desktop crossing targets a
     // (possibly different) mode on the same screen's target desktop; a monitor
-    // crossing targets the neighbour screen on the current desktop (targetDesktop
+    // crossing targets the neighbor screen on the current desktop (targetDesktop
     // == 0). The mode that context RUNS, not the configured one: a tiling mode
     // switched off, or a context disabled, runs snapping there, and handing the
     // window to the configured engine would leave it with an engine that does
@@ -417,7 +417,7 @@ void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourc
     // desktop is not scrolling, so the move did nothing (F305). The edge-aware
     // insertIndex does not apply to it. Every other case places immediately:
     //   - monitor crossing (current desktop): handoffReceive tiles / snaps it now;
-    //   - cross-desktop onto a SNAP desktop: snap handoffReceive honours toDesktop
+    //   - cross-desktop onto a SNAP desktop: snap handoffReceive honors toDesktop
     //     (assigns the zone on the target desktop + off-desktop geometry).
     const bool reactiveDesktopArrival = targetMode != PhosphorZones::AssignmentEntry::Snapping && targetDesktop > 0;
     // A window moved to a tiling engine leaves its own fullscreen first: the
@@ -556,7 +556,7 @@ void WindowTracker::handleCrossModeFocus(const QString& targetScreenId, const QS
     if (!sourceEngine || targetScreenId.isEmpty() || !m_layoutManager) {
         return;
     }
-    // Monitor crossings only, so the target context is the neighbour screen's
+    // Monitor crossings only, so the target context is the neighbor screen's
     // CURRENT desktop — the same resolution handleCrossModeMove uses with
     // targetDesktop == 0.
     const QString activity = m_layoutManager->currentActivity();
@@ -565,7 +565,7 @@ void WindowTracker::handleCrossModeFocus(const QString& targetScreenId, const QS
     PhosphorEngine::PlacementEngineBase* targetEngine = engineForMode(targetMode);
     if (!targetEngine || targetEngine == sourceEngine) {
         // Either the engine is absent, or the raw mode cascade answered the
-        // SOURCE's own mode — which happens for a context-DISABLED neighbour,
+        // SOURCE's own mode — which happens for a context-DISABLED neighbor,
         // since modeForScreen consults no resolver while the emitting engine
         // gates on its live (resolver-filtered) screen set. `handled` stays
         // false, so the emitter reports no_target either way.

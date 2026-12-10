@@ -244,7 +244,7 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
          intChoices({{static_cast<int>(PhosphorScrollEngine::ColumnDisplay::Normal), "normal"_L1},
                      {static_cast<int>(PhosphorScrollEngine::ColumnDisplay::Tabbed), "tabbed"_L1}})},
         // Numeric canonicalizer, not the plain comma-list: entries must be
-        // proportions the engine will actually honour, or it silently drops
+        // proportions the engine will actually honor, or it silently drops
         // the whole list and falls back to its built-ins while the page keeps
         // displaying the accepted-but-dead value. Both lists take the same
         // (0, 1] rule the engine applies to a preset entry — the scalar width
@@ -332,7 +332,7 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
     // ─── Scrolling tab indicator (Scrolling.TabIndicator) ────────────────
     // The indicator drawn alongside a tabbed column. The two enums get
     // validIntOr closed sets built from the SAME ConfigDefaults enumerators
-    // the D-Bus registry guards read, so neither can drift. The colours are
+    // the D-Bus registry guards read, so neither can drift. The colors are
     // free-form strings because EMPTY is the meaningful "follow the theme"
     // value and no closed set can express that alongside arbitrary hex.
     schema.groups[CD::scrollingTabIndicatorGroup()] = {
@@ -410,8 +410,8 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
     };
 
     // ─── Scrolling drop indicator (Scrolling.DropIndicator) ──────────────
-    // The drop-target highlight painted during a drag re-insert. The colour is
-    // a free-form string for the same reason as the tab colours: EMPTY is the
+    // The drop-target highlight painted during a drag re-insert. The color is
+    // a free-form string for the same reason as the tab colors: EMPTY is the
     // meaningful "follow the theme" value.
     schema.groups[CD::scrollingDropIndicatorGroup()] = {
         {CD::enabledKey(), CD::scrollingDropIndicatorEnabled(), QMetaType::Bool,
@@ -437,7 +437,7 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
     // Snapping.Behavior.WindowHandling. Shared leaf key names under the
     // scrolling group, smart gaps among them: scrolling owns its own SmartGaps
     // rather than forwarding the tiling value, because whether a lone column
-    // drops its outer gaps is per-mode behaviour. See the entry below.
+    // drops its outer gaps is per-mode behavior. See the entry below.
     schema.groups[CD::scrollingBehaviorGroup()] = {
         {CD::focusNewWindowsKey(), CD::scrollingFocusNewWindows(), QMetaType::Bool,
          QStringLiteral("Focus a window when it opens.")},
@@ -477,7 +477,7 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
          // the most RESTRICTIVE setting (focus follows the pointer only onto
          // columns already fully in view). A corrupt entry read through
          // QVariant::toInt() answers 0, so a plain clamp would turn unreadable
-         // config into the strictest possible behaviour instead of the default.
+         // config into the strictest possible behavior instead of the default.
          clampIntOrDefault(CD::scrollingFocusFollowsMouseMaxScrollMin(), CD::scrollingFocusFollowsMouseMaxScrollMax(),
                            CD::scrollingFocusFollowsMouseMaxScroll())},
         {CD::stickyWindowHandlingKey(), CD::scrollingStickyWindowHandling(), QMetaType::Int,

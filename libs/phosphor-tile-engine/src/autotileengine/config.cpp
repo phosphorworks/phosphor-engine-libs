@@ -271,7 +271,7 @@ QString AutotileEngine::managedFocusedWindow(const QString& screenId) const
     // first entry: a float is not where the view belongs.
     //
     // stateForKey (not tilingStateForScreen) because the capture must never
-    // lazily materialise a state for a screen that has none.
+    // lazily materialize a state for a screen that has none.
     //
     // Reads the state's OWN focus tracker on purpose, and NavigationController's
     // warning about that tracker being stale does not apply here. Navigation

@@ -23,7 +23,7 @@ namespace PhosphorEngineRuntime {
 
 namespace {
 
-/// A shaderId, a parameter name, and a colour or image-path parameter value
+/// A shaderId, a parameter name, and a color or image-path parameter value
 /// are all short. The caps themselves live in settingsschema_shaderbounds.h, shared
 /// with the animation and decoration sanitizers — this file used to keep its own
 /// copies of the same three numbers plus its own over-long-string predicate and

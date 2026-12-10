@@ -447,7 +447,7 @@ void Layout::addZone(Zone* zone)
         // Respect a pre-set zone number (e.g. from deserialization) — only
         // assign the default 1-based position when the zone has no valid
         // number yet. Callers that add freshly-constructed zones (number 0)
-        // still get the "next available slot" behaviour.
+        // still get the "next available slot" behavior.
         if (zone->zoneNumber() <= 0) {
             zone->setZoneNumber(m_zones.size());
         }

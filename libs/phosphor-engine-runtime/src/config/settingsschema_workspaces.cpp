@@ -13,7 +13,7 @@
 // Every row here is declared in every build, including builds without KDE Frameworks
 // builds where the feature itself is compiled out. Settings::purgeStaleKeys
 // deletes whatever the schema does not declare, so guarding a row on the
-// build flavour would wipe a user's workspace configuration the first time an
+// build flavor would wipe a user's workspace configuration the first time an
 // OFF build saved, even though an ON build on the same machine reads it.
 
 #include <PhosphorEngineRuntime/SettingsSchema.h>
@@ -120,7 +120,7 @@ QVariant canonicalNamedEntries(const QVariant& v)
             output.size() > PhosphorEngineRules::MaxScreenIdLength ? QString() : output;
         // Position is the preferred slice index; -1 means "before the trailing
         // empty". A non-numeric or negative-beyond--1 value falls back to that
-        // sentinel rather than persisting an index no reconciler can honour.
+        // sentinel rather than persisting an index no reconciler can honor.
         bool posOk = false;
         const int position = src.value(CD::namedEntryPositionField(), -1).toInt(&posOk);
         canon[CD::namedEntryPositionField()] = (posOk && position >= 0) ? position : -1;
@@ -206,7 +206,7 @@ QString canonicalWorkspaceEntryId(const QVariant& raw)
 void appendWorkspacesSchema(PhosphorConfig::Schema& schema)
 {
     using CD = ConfigDefaults;
-    // Dynamic per-monitor workspaces: the master gate and the behaviour
+    // Dynamic per-monitor workspaces: the master gate and the behavior
     // toggles. The host's extension appends its own choices about the
     // compositor to this group (on KWin, for example, the per-output consent
     // and the stock-shortcut takeover).

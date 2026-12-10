@@ -69,7 +69,7 @@ private Q_SLOTS:
         // Note a same-type DOUBLE registration across the builtin TUs is
         // not detectable post-hoc (registerAction is register-or-replace and
         // the hash dedupes); a duplicate whose descriptor DIFFERS surfaces
-        // through the per-type behaviour tests (slots, terminal flag, domain
+        // through the per-type behavior tests (slots, terminal flag, domain
         // pins) rather than through any count here.
         QVERIFY(reg.isRegistered(QString(ActionType::SetEngineMode)));
         QVERIFY(reg.isRegistered(QString(ActionType::SetSnappingLayout)));
@@ -128,7 +128,7 @@ private Q_SLOTS:
         // walk), so pin the exact membership — isTerminal iff the type is one
         // of the four Exclude-family builtins. A future action registered
         // terminal by copy-paste, or an Exclude-family member losing the
-        // flag, fails here rather than surfacing as a silent behaviour
+        // flag, fails here rather than surfacing as a silent behavior
         // change. Iterates registeredTypes() so no absolute count is
         // asserted (singleton-pollution note above); a non-builtin sentinel
         // registered terminal by another test in this process would trip
@@ -344,7 +344,7 @@ private Q_SLOTS:
         // context slots rather than short-circuiting (mirrors SetOsdEnabled).
         QCOMPARE(reg.slotFor(makeAction(ActionType::SetDragSelectorEnabled, show)),
                  QString(ActionSlot::DragSelectorEnabled));
-        // Its OWN slot, not the OSD one it was modelled on. The two overrides
+        // Its OWN slot, not the OSD one it was modeled on. The two overrides
         // are independent verdicts, so a copy-pasted constantSlot would make
         // an OSD rule and a selector rule clobber each other.
         QCOMPARE(reg.slotFor(makeAction(ActionType::SetOsdEnabled, show)), QString(ActionSlot::OsdEnabled));
@@ -449,7 +449,7 @@ private Q_SLOTS:
     }
 
     /// Every registered param's `kind` must be one the settings layer's QML
-    /// dispatcher recognises. The kind is a free-form QString that no compiler
+    /// dispatcher recognizes. The kind is a free-form QString that no compiler
     /// checks, and ActionRow.qml falls back to a plain TEXT FIELD for an
     /// unknown one — so a typo silently ships a numeric slot as free text,
     /// which is exactly what "pixels" did until this round. Failing here is
@@ -646,7 +646,7 @@ private Q_SLOTS:
     ///
     /// A scalar loaded and was then silently swallowed by the consumer's `.toObject()`,
     /// which is the same failure the PresetIds type check exists to stop, and an
-    /// unbounded object was persisted and re-serialised on every rules.json write.
+    /// unbounded object was persisted and re-serialized on every rules.json write.
     void theParamsBlobIsBoundedOnEveryActionThatAllowsIt()
     {
         // The nested form (decoration chain) and the flat form (the scalar shader
@@ -878,7 +878,7 @@ private Q_SLOTS:
         const RuleAction inert2 = animAction(ActionType::OverrideAnimationCurve, QStringLiteral("scrolling.view"));
         QVERIFY(!ruleHasLiveEffectAction({inert, inert2}, eventIsLive));
 
-        // A null predicate degrades to the pre-narrowing behaviour: every
+        // A null predicate degrades to the pre-narrowing behavior: every
         // event-scoped action counts as live.
         QVERIFY(ruleHasLiveEffectAction({inert}, nullptr));
     }

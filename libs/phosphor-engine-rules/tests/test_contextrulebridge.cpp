@@ -461,7 +461,7 @@ private Q_SLOTS:
         // The bridge is open-vocabulary: it returns any non-empty mode token
         // verbatim and defers vocabulary validation to the consumer (via
         // PhosphorZones::modeFromWireString, which lives next to the Mode
-        // enum). A token the consumer does not recognise is therefore not
+        // enum). A token the consumer does not recognize is therefore not
         // the bridge's failure — the consumer drops the rule on its end.
         Rule rule = CRB::makeDisableRule(QStringLiteral("d"), QStringLiteral("DP-1"), 0, QString(),
                                          QStringLiteral("snapping"), CRB::kContextBandBase);

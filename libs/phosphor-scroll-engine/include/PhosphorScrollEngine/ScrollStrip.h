@@ -20,7 +20,7 @@ namespace PhosphorScrollEngine {
 /// unbounded strip, viewed through a viewport of the work area's extent.
 ///
 /// This class is deliberately free of engine/compositor dependencies (Qt Core
-/// value types only) so the full behavioural matrix is unit-testable in
+/// value types only) so the full behavioral matrix is unit-testable in
 /// isolation. The one invariant everything here serves: INSERTING OR REMOVING
 /// A COLUMN NEVER RESIZES ANOTHER COLUMN. Only the viewport moves.
 ///
@@ -162,7 +162,7 @@ public:
     /// Insert @p windowId as a new tile at the END of the active column's
     /// stack (rule-driven "open consumed into the focused column"). Falls back to
     /// insertWindow when the strip is empty.
-    /// @p width is honoured ONLY on the empty-strip fallback (which routes
+    /// @p width is honored ONLY on the empty-strip fallback (which routes
     /// through insertWindow); joining an existing column keeps the host
     /// column's width intent — an override would resize every sibling.
     /// @p displayOverride applies only when ENGAGED (an explicit openTabbed
@@ -210,7 +210,7 @@ public:
                                   const ScrollLayoutParams& params, int minWidth = 0, int minHeight = 0,
                                   std::optional<ColumnDisplay> displayOverride = std::nullopt);
     /// Remove @p windowId; a column left empty closes up. Keeps the view
-    /// anchored so surviving neighbours don't jump, and selects a sensible
+    /// anchored so surviving neighbors don't jump, and selects a sensible
     /// new focus when the active tile/column vanished. Returns false when
     /// untracked.
     bool removeWindow(const QString& windowId, const ScrollLayoutParams& params);
@@ -221,7 +221,7 @@ public:
     /// daemon models minimize as a FLOAT (the effect reports it that way),
     /// so in production a minimized window leaves the strip entirely and
     /// nothing here ever sets the flag. The minimized branches in relayout,
-    /// focus, move and the height budget are nonetheless real behaviour the
+    /// focus, move and the height budget are nonetheless real behavior the
     /// model owes its callers — kept, exercised by test_scrollstrip_core /
     /// _ops, and documented as unreached rather than deleted, because the
     /// alternative is a model that silently mislays a tile the day the
@@ -259,7 +259,7 @@ public:
     bool focusWindow(const QString& windowId, const ScrollLayoutParams& params);
 
     // ── Structure: move / consume / expel ───────────────────────────────────
-    /// Swap the active column with its neighbour. @p delta is -1/+1.
+    /// Swap the active column with its neighbor. @p delta is -1/+1.
     bool moveActiveColumn(int delta, const ScrollLayoutParams& params);
     /// Move the active column directly to @p target (one list move + one
     /// reanchor — a positional move must not pay per-step swap costs).
@@ -287,7 +287,7 @@ public:
     /// the current one along the strip (niri expel-window-from-column).
     bool expelWindowFromColumn(const ScrollLayoutParams& params);
     /// niri consume-or-expel: when the active tile is alone in its column it
-    /// is consumed into the neighbour column in @p delta's direction
+    /// is consumed into the neighbor column in @p delta's direction
     /// (appended); otherwise it is expelled into its own new column on that
     /// side. @p delta is -1 (towards the strip's start) / +1 (towards its end).
     bool consumeOrExpel(int delta, const ScrollLayoutParams& params);
@@ -604,11 +604,11 @@ public:
     /// frame it ended on) — a resize purely ACROSS the strip must not pin a
     /// Proportion/Preset column to pixels. @p ackedSize is the size the engine
     /// settled on, which is the frame the resize ended at except on an axis
-    /// where the relayout will centre the window: there a drag of one edge is
+    /// where the relayout will center the window: there a drag of one edge is
     /// doubled (ScrollEngine::onWindowResized) so the dragged edge lands where
-    /// it was released once the column is centred again. The acked CROSS extent becomes the tile's Fixed height
+    /// it was released once the column is centered again. The acked CROSS extent becomes the tile's Fixed height
     /// intent symmetrically, only when @p crossChanged; a lone tile is
-    /// included, because relayout honours a solo tile's Fixed height (niri
+    /// included, because relayout honors a solo tile's Fixed height (niri
     /// parity). On a TABBED column both intents size the COLUMN rather than
     /// the window, so each ack is lifted on the way in by the reservation the
     /// indicator takes on its axis (@c tabbedMainReservationPx along the
@@ -703,7 +703,7 @@ public:
     /// it leaves a maximize-to-edges override standing.
     bool setWindowHeightIntent(const QString& windowId, const WindowHeight& height);
     /// setWindowHeightIntent for a REMEMBERED intent re-stated on the way
-    /// back into a column (an unfloat, a cancelled or dropped drag, a
+    /// back into a column (an unfloat, a canceled or dropped drag, a
     /// migration): the intent is written the same way, but a tabbed column's
     /// extent owner is left as the column held it before the write, so a
     /// non-Auto height does not take the column from the tab that sizes it.
@@ -761,7 +761,7 @@ public:
     /// the tabbed height owner, which is then reconciled against the slot's
     /// display (a Tabbed slot receiving a Normal stack names the tab on show,
     /// a Normal slot holds none). The geometry is not an absolute either: a
-    /// column's resolved width also honours its tiles' floors along the strip
+    /// column's resolved width also honors its tiles' floors along the strip
     /// (columnMinExtentPx: the min-MAIN clamp and any committed floor, both of
     /// which travel with the window) and that flag, so rotating a window with
     /// a large floor into a small slot grows that slot and shrinks the one it
@@ -803,7 +803,7 @@ public:
     /// Restore a previously captured view anchor, RAW: a centered anchor
     /// implies an out-of-range derived viewOffset by design (the same shape
     /// centerActiveColumn stores), so no clamp is applied here — later
-    /// structural inserts re-clamp when the strip cannot honour the view.
+    /// structural inserts re-clamp when the strip cannot honor the view.
     /// The stash-restore path re-applies the anchor AFTER re-focusing the
     /// stashed active window, overriding the focus change's own
     /// centering-policy reanchor with the user's actual view. It does NOT
@@ -820,9 +820,9 @@ public:
     /// view offset captured BEFORE the commit's insert — then move the view
     /// the MINIMUM that makes the column fully visible (the Never fit). The
     /// policy's OnOverflow arm centers a column too wide to share the viewport
-    /// with either neighbour, which after a drop hides every other window and
+    /// with either neighbor, which after a drop hides every other window and
     /// reads as the drop having flown away, and the minimal fit keeps whatever
-    /// neighbour still fits on screen beside it. A maximized-to-edges column
+    /// neighbor still fits on screen beside it. A maximized-to-edges column
     /// keeps its one correct position (focusAnchorFor's reason). This arm SETS
     /// the detach latch, so the drop owns the view the way a pan does and the
     /// centering policy cannot take it back until something re-attaches it

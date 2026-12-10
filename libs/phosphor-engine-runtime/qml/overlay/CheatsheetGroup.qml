@@ -91,7 +91,7 @@ Column {
     spacing: Kirigami.Units.smallSpacing
 
     // Heading — a rule running to the column edge, so a two-row category
-    // reads as a block rather than dissolving into its neighbours. The
+    // reads as a block rather than dissolving into its neighbors. The
     // previous heading was a 0.7-opacity Label with nothing but vertical gap
     // separating one group from the next, which left short groups invisible.
     Item {
@@ -104,7 +104,7 @@ Column {
             anchors.left: parent.left
             anchors.verticalCenter: parent.verticalCenter
             // Sized to its text, but capped so a long translated category
-            // cannot run past its column and paint over the neighbouring one.
+            // cannot run past its column and paint over the neighboring one.
             // Width tracks the text rather than filling the row, because the
             // rule anchors to this label's right edge and is what makes the
             // heading read as the top of a block. The reserve keeps the rule
@@ -113,7 +113,7 @@ Column {
             width: Math.max(0, Math.min(implicitWidth, parent.width - Kirigami.Units.gridUnit))
             elide: Text.ElideRight
             text: root.name
-            // Capitalisation as a FONT property, not text.toUpperCase(): the
+            // Capitalization as a FONT property, not text.toUpperCase(): the
             // string stays intact for accessibility and for locales whose
             // case mapping is not a round trip.
             font.capitalization: Font.AllUppercase
@@ -218,7 +218,7 @@ Column {
             }
         }
 
-        // Focus needs to be visible, since the colour shift alone is easy to
+        // Focus needs to be visible, since the color shift alone is easy to
         // miss on a line that is already dim.
         Rectangle {
             anchors.fill: parent

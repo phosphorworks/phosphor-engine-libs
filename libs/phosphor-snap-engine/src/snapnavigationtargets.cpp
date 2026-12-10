@@ -152,13 +152,13 @@ PhosphorProtocol::MoveTargetResult SnapNavigationTargetResolver::crossOutputEntr
     if (neighborScreen.isEmpty()) {
         return moveResult(false, fail, QString(), QRect(), currentZoneId, sourceScreenId);
     }
-    // A tiling neighbour (autotile or scrolling) is never entered here: it has
+    // A tiling neighbor (autotile or scrolling) is never entered here: it has
     // no snap zones, though its assigned layout still enumerates some. The
     // engine hands focus, move and swap to that engine (F422).
     if (m_neighbourIsTiling && m_neighbourIsTiling(neighborScreen)) {
         return moveResult(false, fail, QString(), QRect(), currentZoneId, sourceScreenId);
     }
-    // A move asks where the window lands (F159, F208). A disabled neighbour
+    // A move asks where the window lands (F159, F208). A disabled neighbor
     // takes it unsnapped, which the engine does on this silent reason; an
     // exclusion there refuses the move.
     if (landsWindow && m_landingRefusal) {
@@ -172,7 +172,7 @@ PhosphorProtocol::MoveTargetResult SnapNavigationTargetResolver::crossOutputEntr
             return moveResult(false, refusal, QString(), QRect(), currentZoneId, neighborScreen);
         }
     }
-    // Enter the neighbour output from the edge facing back toward the source.
+    // Enter the neighbor output from the edge facing back toward the source.
     const QString entryZone =
         m_zoneAdjacency->getFirstZoneInDirection(oppositeCrossingDirection(direction), neighborScreen);
     if (entryZone.isEmpty()) {
@@ -182,7 +182,7 @@ PhosphorProtocol::MoveTargetResult SnapNavigationTargetResolver::crossOutputEntr
     if (!geo.isValid()) {
         return moveResult(false, fail, QString(), QRect(), currentZoneId, sourceScreenId);
     }
-    // Success: the entry zone on the neighbour output. Feedback is emitted by
+    // Success: the entry zone on the neighbor output. Feedback is emitted by
     // the caller so the move/focus tag is correct.
     return moveResult(true, QString(), entryZone, geo, currentZoneId, neighborScreen);
 }
@@ -205,14 +205,14 @@ SnapNavigationTargetResolver::crossOutputSwapTarget(const QString& windowId, con
     if (neighborScreen.isEmpty()) {
         return fail(QString());
     }
-    // A swap onto a tiling neighbour (autotile or scrolling) is a cross-MODE
+    // A swap onto a tiling neighbor (autotile or scrolling) is a cross-MODE
     // exchange (bidirectional handoff) — report no crossing so the snap engine
     // doesn't snap the window onto a tiled screen. Handled by the cross-mode swap
     // phase, not here.
     if (m_neighbourIsTiling && m_neighbourIsTiling(neighborScreen)) {
         return fail(QString());
     }
-    // A disabled neighbour has no zone set to exchange, so the swap reports
+    // A disabled neighbor has no zone set to exchange, so the swap reports
     // the layout edge; an exclusion there refuses it (F159, F208).
     const QString refusal = m_landingRefusal ? m_landingRefusal(windowId, neighborScreen) : QString();
     if (refusal == QLatin1String("disabled")) {
@@ -222,13 +222,13 @@ SnapNavigationTargetResolver::crossOutputSwapTarget(const QString& windowId, con
         emitFeedback(false, QStringLiteral("swap"), refusal, currentZoneId, QString(), neighborScreen);
         return fail(refusal);
     }
-    // Enter the neighbour output from the edge facing back toward the source.
+    // Enter the neighbor output from the edge facing back toward the source.
     const QString entryZone =
         m_zoneAdjacency->getFirstZoneInDirection(oppositeCrossingDirection(direction), neighborScreen);
     if (entryZone.isEmpty()) {
         return fail(QString());
     }
-    // window1 (the focused window) lands in the neighbour's entry zone; window2
+    // window1 (the focused window) lands in the neighbor's entry zone; window2
     // (the entry-zone occupant, if any) returns to window1's old zone on the
     // source output. Both geometries are zone-relative to their target output.
     const QRect entryGeom = m_service->zoneGeometry(entryZone, neighborScreen);
@@ -236,8 +236,8 @@ SnapNavigationTargetResolver::crossOutputSwapTarget(const QString& windowId, con
     if (!entryGeom.isValid() || !sourceGeom.isValid()) {
         return fail(QStringLiteral("geometry_error"));
     }
-    // Partner = the entry zone's occupant ON THE NEIGHBOUR output. Pinning to the
-    // neighbour screen mirrors the in-surface swap: the zone UUID is shared by
+    // Partner = the entry zone's occupant ON THE NEIGHBOR output. Pinning to the
+    // neighbor screen mirrors the in-surface swap: the zone UUID is shared by
     // every output the layout drives, so an unfiltered windowsInZone could
     // surface a window on the wrong monitor.
     const QStringList occupants = zoneOccupants(entryZone, neighborScreen, windowId);
@@ -488,7 +488,7 @@ SpanTargetResult SnapNavigationTargetResolver::getSpanTargetForWindow(const QStr
     }
 
     if (members.isEmpty()) {
-        // Unsnapped (or fully stale) — mirror move's entry behaviour: snap
+        // Unsnapped (or fully stale) — mirror move's entry behavior: snap
         // into the edge zone in the pressed direction.
         if (!m_zoneAdjacency) {
             // Only reachable before the adjacency resolver is wired (broken
@@ -560,13 +560,13 @@ SpanTargetResult SnapNavigationTargetResolver::getSpanTargetForWindow(const QStr
     // side-by-side with the union (positive perpendicular overlap — a
     // diagonal zone is not a grow target). Ranked by nearest edge gap
     // (clamped to zero so overlapping-zone layouts tie at the edge), then
-    // perpendicular centre distance, then FARTHEST far edge.
+    // perpendicular center distance, then FARTHEST far edge.
     //
     // The third key differs from the shared directionalNeighbor raycast,
-    // which breaks the same tie by travel-axis centre distance. DN picks one
-    // window to focus, so a nearer centre is simply a better answer; span
+    // which breaks the same tie by travel-axis center distance. DN picks one
+    // window to focus, so a nearer center is simply a better answer; span
     // picks the zone whose far edge DEFINES the extension band the sweep
-    // below then fills, and a centre-nearer candidate yields a SHORTER band
+    // below then fills, and a center-nearer candidate yields a SHORTER band
     // that a wider swept zone still unions past — leaving geometry covering
     // zones outside the member set. Choosing the farthest far edge makes the
     // band a travel-axis superset of every gap-and-perp-tied alternative, so
@@ -581,8 +581,8 @@ SpanTargetResult SnapNavigationTargetResolver::getSpanTargetForWindow(const QStr
     // on JSON ordering, and reordering a layout's zones would silently flip it.
     // A span-target test (growDoubleTie_prefersFarthestFarEdge) is the coverage.
     //
-    // The perpendicular centre key stays: it disambiguates stacked
-    // neighbours, and it is the far-edge key below that governs band length.
+    // The perpendicular center key stays: it disambiguates stacked
+    // neighbors, and it is the far-edge key below that governs band length.
     const int uLo = travelLo(unionRect, horizontal);
     const int uHi = travelHi(unionRect, horizontal);
     const int uPerpCenter = horizontal ? unionRect.center().y() : unionRect.center().x();
@@ -641,7 +641,7 @@ SpanTargetResult SnapNavigationTargetResolver::getSpanTargetForWindow(const QStr
 
     if (bestIndex >= 0) {
         // Extension band: from the union's old leading edge to the picked
-        // neighbour's far edge, spanning the union's perpendicular extent.
+        // neighbor's far edge, spanning the union's perpendicular extent.
         // Every candidate the band overlaps joins the span, so growing a
         // full-height span into a column of stacked zones takes the whole
         // column instead of leaving an L-shaped set whose bounding rect
@@ -693,7 +693,7 @@ SpanTargetResult SnapNavigationTargetResolver::getSpanTargetForWindow(const QStr
             // Sweep membership needs more than rounding jitter: zone rects
             // rounded from relative geometry can leak 1-2px into the band
             // (see kSpanEdgeTolerancePx), and an exact intersection test
-            // would let such a sliver of a perpendicular neighbour silently
+            // would let such a sliver of a perpendicular neighbor silently
             // join the span. The winner is exempt - it defines the band and
             // always joins its own extension.
             const QRect overlap = band.intersected(candidateRect);
@@ -798,12 +798,12 @@ PhosphorProtocol::FocusTargetResult SnapNavigationTargetResolver::getFocusTarget
 
     QString targetZoneId = adjacentZoneFor(windowId, currentZoneId, direction, effectiveScreenId);
     if (targetZoneId.isEmpty()) {
-        // No adjacent zone on this output: focus the snapping neighbour's
-        // entry-zone occupant. A tiling neighbour is the engine's to hand on.
+        // No adjacent zone on this output: focus the snapping neighbor's
+        // entry-zone occupant. A tiling neighbor is the engine's to hand on.
         const PhosphorProtocol::MoveTargetResult cross =
             crossOutputEntryTarget(windowId, currentZoneId, direction, effectiveScreenId, /*landsWindow=*/false);
         if (cross.success) {
-            // Pin the entry window to the neighbour output: windowsInZone is
+            // Pin the entry window to the neighbor output: windowsInZone is
             // screen-agnostic and the entry zone's UUID can also exist on the
             // source output when one layout drives both monitors.
             const QString entryWindow = firstWindowInZoneOnScreen(cross.zoneId, cross.screenName, windowId);
@@ -987,7 +987,7 @@ PhosphorProtocol::SwapTargetResult SnapNavigationTargetResolver::getSwapTargetFo
     QString targetZoneId = adjacentZoneFor(windowId, currentZoneId, direction, effectiveScreenId);
     if (targetZoneId.isEmpty()) {
         // No adjacent zone on this output — treat monitors as one constructed
-        // surface and cross into the neighbour output's entry zone, swapping with
+        // surface and cross into the neighbor output's entry zone, swapping with
         // its occupant (or moving into it if empty) before giving up.
         const PhosphorProtocol::SwapTargetResult cross =
             crossOutputSwapTarget(windowId, currentZoneId, direction, effectiveScreenId);

@@ -190,7 +190,7 @@ namespace {
 /// config migration. The page filtered its own writes and the migration filtered its
 /// own import, which left every other door unguarded — a stray key or a 64 KB
 /// string entering through one of them would then stay, because
-/// `Profile::fromJson` ignores what it does not recognise rather than pruning
+/// `Profile::fromJson` ignores what it does not recognize rather than pruning
 /// it.
 ///
 /// Deliberately does NOT parse. Judging a curve would need a CurveRegistry this
@@ -292,7 +292,7 @@ QVariantMap canonicalMotionProfileTree(const QVariantMap& tree)
             }
             // And the override COUNT, for parity with the shader and decoration
             // sanitizers, which cap theirs at the same figure. Unbounded, a hand-edited
-            // config could hold an arbitrary number of entries, each re-serialised on
+            // config could hold an arbitrary number of entries, each re-serialized on
             // every write.
             if (filtered.size() >= kMaxMotionOverrides) {
                 qCWarning(lcConfig) << "setMotionProfileTree: more than" << kMaxMotionOverrides
@@ -313,9 +313,9 @@ QVariantMap canonicalMotionProfileTree(const QVariantMap& tree)
         }
         // UNCONDITIONALLY, and that matters: a conditional insert left the ORIGINAL
         // unfiltered list in place when every entry was dropped (all of them pathless),
-        // and the empty-normalisation below then read that non-empty original and kept
+        // and the empty-normalization below then read that non-empty original and kept
         // the key — so the one case where the rebuild had the most to remove was the
-        // case it did not apply to. The normalisation block handles the empty list.
+        // case it did not apply to. The normalization block handles the empty list.
         canonical.insert(QLatin1String("overrides"), filtered);
     }
     if (canonical.value(QLatin1String("overrides")).toList().isEmpty()) {
@@ -339,7 +339,7 @@ void Settings::setMotionProfileTree(const QVariantMap& tree)
     // parse. Callers assemble the tree from what they read here, and the write
     // side of the animations page is the only thing that builds one.
     //
-    // The ONE normalisation applied here is dropping an empty `overrides` list
+    // The ONE normalization applied here is dropping an empty `overrides` list
     // (and, with it, an empty `baseline`). A tree carrying no overrides is the
     // schema default, and storing it as `{"overrides": []}` would leave the key
     // permanently unequal to its default: sparse persistence would never prune
@@ -490,7 +490,7 @@ QStringList boundedIdList(const QStringList& ids, const char* field, const QStri
 
 /// One level of a parameters map: key count capped, over-long strings and
 /// over-long keys dropped, nested maps bounded the same way. Values that are
-/// neither strings nor maps (numbers, bools, colours) are fixed-size already.
+/// neither strings nor maps (numbers, bools, colors) are fixed-size already.
 QVariantMap boundedParameterMap(const QVariantMap& map, const QString& path, int depth)
 {
     QVariantMap out;
@@ -616,7 +616,7 @@ void Settings::setDecorationProfileTree(const PhosphorSurfaceShaders::Decoration
     // improvements still flow. Each strip is validated by regenerating the
     // candidate through withSeedDefaults and requiring the WHOLE merged view
     // back unchanged — not just this path's override. The whole-view check
-    // honours the overlay's injection gates everywhere: a field that merely
+    // honors the overlay's injection gates everywhere: a field that merely
     // LOOKS like a seed but whose removal would change the resolved result
     // (a chain-only override whose parameters would then inject, a map
     // shadowed by an engaged ancestor, or a stripped chain re-opening the
@@ -676,7 +676,7 @@ void Settings::setDecorationProfileTree(const PhosphorSurfaceShaders::Decoration
     }
     // Value-equality compare against the STORED (raw, pre-overlay) tree so a
     // same-tree write doesn't fire a spurious changed signal — writing the
-    // merged default view back over an empty store normalises to empty and is
+    // merged default view back over an empty store normalizes to empty and is
     // correctly a no-op.
     const QVariantMap storedMap =
         m_store->read<QVariantMap>(ConfigDefaults::decorationsGroup(), ConfigDefaults::decorationProfileTreeKey());

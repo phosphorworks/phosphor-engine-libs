@@ -55,7 +55,7 @@ void OverlayService::primeSurfaceRenderPipeline(PhosphorLayer::Surface* surface)
 
     auto* window = surface->window();
     if (!window) {
-        // Surface hasn't materialised a QQuickWindow yet - Surface::warmUp
+        // Surface hasn't materialized a QQuickWindow yet - Surface::warmUp
         // is asynchronous for content that compiles off the main thread.
         // Defer until warm completes (stateChanged Warming → Hidden).
         // Disconnect on the FIRST Hidden - even if the window is somehow

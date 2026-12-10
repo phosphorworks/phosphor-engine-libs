@@ -342,7 +342,7 @@ inline Rule makeAssignmentRule(const QString& name, const QString& screenId, int
  * @c "autotile" / @c "scrolling") so the evaluator can scope the gate.
  * @p priority is the rule's precedence verbatim (highest priority wins).
  *
- * Validation: this helper trusts the caller to pass a token recognised by the
+ * Validation: this helper trusts the caller to pass a token recognized by the
  * `DisableEngine` descriptor's validator. The Settings layer routes Mode →
  * token through `PhosphorZones::modeToWireString`, so an unrecognised token
  * here is a programmer error and the resulting rule would be rejected at
@@ -569,11 +569,11 @@ inline ContextAxis contextAxisFor(const MatchExpression& match)
     QString screenId;
     int virtualDesktop = 0;
     QString activity;
-    // The decode result is honoured, matching matchIsExactContext below. A
+    // The decode result is honored, matching matchIsExactContext below. A
     // failed decode already fails safe (the outputs stay at ("", 0, "") and
     // contextAxisOf maps an empty screenId to CatchAll), so this is currently
     // equivalent — but relying on that couples this classifier to another
-    // function's zero-initialisation, which the next refactor need not keep.
+    // function's zero-initialization, which the next refactor need not keep.
     if (!contextDimsOf(match, screenId, virtualDesktop, activity)) {
         return ContextAxis::CatchAll;
     }
@@ -654,7 +654,7 @@ inline bool matchIsExactContext(const MatchExpression& match, const QString& scr
     QString s;
     int d = 0;
     QString a;
-    // Honour the decode verdict. On failure contextDimsOf resets the outputs to
+    // Honor the decode verdict. On failure contextDimsOf resets the outputs to
     // ("", 0, ""), which is exactly the global catch-all tuple — so discarding
     // the bool would report a malformed match as the exact catch-all context and
     // let a caller rebuild it as one, dropping whatever it really pinned.
@@ -680,7 +680,7 @@ inline bool matchIsExactContext(const MatchExpression& match, const QString& scr
  * the closed `engineModeOptions()` set (see ruleaction_builtins_p.h), so a rule
  * that survived load has a vocabulary-valid token. The bridge keeps the
  * verbatim contract so an in-memory caller building a rule programmatically
- * — or a test pinning the bridge's unrecognised-token behaviour — can
+ * — or a test pinning the bridge's unrecognised-token behavior — can
  * carry any non-empty token without coupling PhosphorRules to
  * PhosphorZones, and so a future mode addition round-trips through the
  * bridge without a coordinated edit.
@@ -704,13 +704,13 @@ inline std::optional<QString> disableRuleMode(const Rule& rule)
     }
     const QString mode = disableAction->params.value(ActionParam::Mode).toString();
     if (mode.isEmpty()) {
-        // An empty token is a malformed payload, not a recognised mode.
+        // An empty token is a malformed payload, not a recognized mode.
         return std::nullopt;
     }
     // The wire vocabulary is the open set the DisableEngine descriptor's
-    // validator recognises — Settings does the wire → Mode mapping via
+    // validator recognizes — Settings does the wire → Mode mapping via
     // `PhosphorZones::modeFromWireString`, which is the authoritative
-    // recognised-tokens list. This helper stays string-typed so the
+    // recognized-tokens list. This helper stays string-typed so the
     // PhosphorRules lib does not need to depend on PhosphorZones.
     return mode;
 }

@@ -339,7 +339,7 @@ bool DragResolver::effectiveDragReorderModeFor(const QString& screenId) const
         // ahead of every consumer). A sentinel paired with a mouse button is
         // NOT unconditional — anyTriggerHeld ANDs the button in per tick, so
         // treating it as always-on here would make policy and per-tick
-        // behaviour disagree; only the bare sentinel means "always".
+        // behavior disagree; only the bare sentinel means "always".
         return hasBareAlwaysActive(m_cachedScrollingDragInsertTriggers);
     }
     return false;
@@ -355,7 +355,7 @@ void DragResolver::cancelDragInsertIfActive()
     // cancelDragInsertPreviewsForScreen, is deliberately inverted (stop
     // LAST): its `!dragInsertPreviewEngine()` condition can only be
     // evaluated after its per-screen cancels have run, so do not
-    // "harmonise" it to stop-first.
+    // "harmonize" it to stop-first.
     stopDragScrollTimer();
     // A preview normally belongs to the live drag's window, so a still-active
     // drag session means the cancel retile must keep suppressing that
@@ -458,10 +458,10 @@ void DragResolver::cancelDragInsertPreviewsForScreen(const QString& screenId)
         m_scrollEngine->cancelDragInsertPreview(dragStillActive);
     }
     // Clear the indicator on the departing output regardless of whether any
-    // engine cancel ran above. The engine may have self-cancelled its own
+    // engine cancel ran above. The engine may have self-canceled its own
     // preview during a prune before this call arrives
     // (pruneStatesForRemovedScreen does exactly that), in which case
-    // `affected` is false, nothing is cancelled here, and the rectangle would
+    // `affected` is false, nothing is canceled here, and the rectangle would
     // stay painted on a screen that is going away.
     if (!m_dropIndicatorScreenId.isEmpty()
         && PhosphorIdentity::VirtualScreenId::samePhysical(m_dropIndicatorScreenId, screenId)) {
@@ -471,7 +471,7 @@ void DragResolver::cancelDragInsertPreviewsForScreen(const QString& screenId)
     // unconditionally. This function is per-output and runs on paths (a
     // desktop switch, an output reconfigure) that routinely fire while a
     // preview is live on a DIFFERENT monitor, where `affected` is false and
-    // nothing above cancelled anything. An unconditional stop there would
+    // nothing above canceled anything. An unconditional stop there would
     // kill a scroll that is legitimately running on the other screen, and
     // nothing would restart it: the only arm site is inside dragMoved, so a
     // cursor parked in the band — the entire gesture this serves — never
@@ -501,7 +501,7 @@ bool DragResolver::settleDragInsertPreviewAt(int cursorX, int cursorY, const QSt
     // sampler: with the cursor inside a band it arms, and once the delay has
     // elapsed it TAKES ownership and overwrites the target with an edge slot.
     // Running it from a state that does not already own would therefore
-    // manufacture the very ownership the popup gate below honours, and the
+    // manufacture the very ownership the popup gate below honors, and the
     // drop would land at the strip edge instead of under the cursor. Gating
     // on the flag rather than on the timer being active closes that
     // completely instead of narrowing it: a delay that happens to elapse
@@ -523,10 +523,10 @@ bool DragResolver::settleDragInsertPreviewAt(int cursorX, int cursorY, const QSt
     // early, and after the settling tick above.
     stopDragScrollTimer();
 
-    // A cancelled drag must stay cancelled. endDrag's cancel arm relies on
+    // A canceled drag must stay canceled. endDrag's cancel arm relies on
     // "the preview is gone, the settle finds nothing" — but the popup-only
     // arm below can BEGIN a fresh preview off a stored pick, which would
-    // durably reorder the strip on a cancelled gesture. Gate on
+    // durably reorder the strip on a canceled gesture. Gate on
     // m_dragExternallyCancelled ONLY: m_snapCancelled is Escape's latch, and
     // a drag-insert preview the user began after it keeps working for the
     // rest of the drag (drag.cpp's block-above-the-early-return note), so
@@ -595,7 +595,7 @@ bool DragResolver::settleDragInsertPreviewAt(int cursorX, int cursorY, const QSt
         return false;
     }
     // Screen-matched: a fast drop can land on another screen before any
-    // dragMoved tick cancelled the departed preview, and committing then would
+    // dragMoved tick canceled the departed preview, and committing then would
     // reorder the WRONG screen and swallow the real drop outcome.
     if (!PhosphorScreens::ScreenIdentity::screensMatch(engine->dragInsertPreviewScreenId(), releaseScreenId)) {
         engine->cancelDragInsertPreview();
@@ -642,7 +642,7 @@ void DragResolver::cancelSnap()
         return;
     }
 
-    // Cancel any active autotile drag-insert preview so neighbours snap back
+    // Cancel any active autotile drag-insert preview so neighbors snap back
     // to their original order instead of sticking at the previewed position.
     cancelDragInsertIfActive();
     m_snapCancelled = true;
@@ -655,7 +655,7 @@ void DragResolver::cancelSnap()
     // The drag-insert toggle pair too, or Escape cannot actually stop a
     // toggled-on preview: the drag-insert block runs ABOVE the
     // m_snapCancelled early return in dragMoved, so with the latch still
-    // true the very next tick re-begins the preview Escape just cancelled.
+    // true the very next tick re-begins the preview Escape just canceled.
     // prev is seeded true so a trigger still physically held is not read as
     // a fresh rising edge (beginDrag's seed contract).
     m_dragInsertToggled = false;
@@ -666,14 +666,14 @@ void DragResolver::cancelSnap()
     // hold-mode trigger still down keeps the preview on, so either way the
     // next tick would begin the preview again and the drop would commit it.
     // This latch keeps the re-insert dismissed until a real trigger re-press
-    // (dragMoved), and the policy-flip re-latch honours it so a screen
+    // (dragMoved), and the policy-flip re-latch honors it so a screen
     // crossing cannot re-arm reorder either. The grace stamp goes too, or the
     // release grace would read the trigger as held for its window.
     m_dragInsertCancelled = true;
     m_dragInsertReleasedAfterCancel = false;
     m_dragInsertLastHeldMs = -1;
     // Escape during a PENDING (never-activated) snap drag must stay
-    // cancelled for the rest of the gesture: dragStarted unconditionally
+    // canceled for the rest of the gesture: dragStarted unconditionally
     // clears m_snapCancelled on a later promotion, so the pending drag is
     // barred from promoting instead. Its identity stays: the compositor move
     // CONTINUES after Escape, so the drop is still a drop, and endDrag's
@@ -708,7 +708,7 @@ void DragResolver::cancelSnap()
     // QTimer::singleShot(0) for computeAndEmitSnapAssist fires on the next
     // event-loop tick; if Escape lands between scheduling and that tick,
     // computeAndEmitSnapAssist would still emit snapAssistReady for a snap
-    // the user just cancelled. Clearing the pending IDs makes the deferred
+    // the user just canceled. Clearing the pending IDs makes the deferred
     // call early-return on its empty-id guard. clearForCompositorReconnect
     // does the same clear for the same reason.
     m_snapAssistPendingWindowId.clear();
@@ -934,7 +934,7 @@ void DragResolver::clearForCompositorReconnect()
     // liveness derivation would read the dead session's ids as a live drag,
     // suppress the cancel retile's snap-back, and park the previously-
     // dragged window at its mid-drag geometry until an unrelated retile.
-    // The helper also clears the interactive-drag mark BEFORE cancelling,
+    // The helper also clears the interactive-drag mark BEFORE canceling,
     // for the same reason (the mark suppresses geometry independently of
     // the flag).
     cancelStaleDragInsertPreviews();
@@ -1005,9 +1005,9 @@ void DragResolver::resetDragState(bool keepEscapeShortcut)
     // Scoped to exactly one endDrag. Every teardown path routes through here,
     // so the flag cannot survive into the next drag and suppress a real commit.
     m_dragExternallyCancelled = false;
-    // The dragged window's drop-indicator colour overrides die with the drag
+    // The dragged window's drop-indicator color overrides die with the drag
     // that resolved them. Left set, a drag of a window with no rule would
-    // inherit the previous window's colours. beginDrag runs this reset too, so
+    // inherit the previous window's colors. beginDrag runs this reset too, so
     // it pushes the new drag's overrides AFTER calling here, in both its
     // branches; a push ahead of the reset is wiped before any tick paints.
     if (m_overlayService) {

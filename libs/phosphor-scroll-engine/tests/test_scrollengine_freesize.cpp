@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // The scroll arm of the #1106 free-size restore, beyond the sibling case the
-// behaviour suite pins: the lineage gate, the oversized and migration
+// behavior suite pins: the lineage gate, the oversized and migration
 // refusals, the move-or-size exclusivity of the own-record restore, the
 // screen-containment gate on the move, the emit order the effect's float
 // handler depends on, the cross-screen claim declining a float, and the

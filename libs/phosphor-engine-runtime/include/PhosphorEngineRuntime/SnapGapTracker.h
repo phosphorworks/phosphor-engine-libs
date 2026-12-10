@@ -22,7 +22,7 @@ namespace PhosphorEngineRuntime {
  * A snapped window takes its gaps when it is placed. The settings path
  * restates every snapping screen when a configured gap changes, but a gap RULE
  * verdict (LayoutRegistry::resolveContextGaps in the "snapping" mode) moves
- * with no setting changing: a rule edit, a colour-scheme flip, a monitor mode
+ * with no setting changing: a rule edit, a color-scheme flip, a monitor mode
  * change under a shape-keyed rule. This records each screen's verdict and
  * reports the screens whose verdict moved since.
  *

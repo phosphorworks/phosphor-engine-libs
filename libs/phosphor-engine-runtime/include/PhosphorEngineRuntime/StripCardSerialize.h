@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Canonical serialisation of a ScrollStripSnapshot to the QML wire shape
+// Canonical serialization of a ScrollStripSnapshot to the QML wire shape
 // consumed by ZoneSelectorContent.qml's strip layer (the `stripColumns`
 // property). One shape, one producer — the strip-cards provider Daemon's
 // initEngines installs, consumed through OverlayService::buildStripList —

@@ -344,9 +344,9 @@ public:
     void setScreenOrientationProvider(std::function<std::optional<QString>(const QString& screenId)> provider);
 
     /**
-     * @brief Inject a callback that reports the system colour scheme
+     * @brief Inject a callback that reports the system color scheme
      * ("light" / "dark"), or std::nullopt when it is unknown (so a
-     * colour-scheme predicate stays inert).
+     * color-scheme predicate stays inert).
      *
      * Session-wide, not per-screen — the scheme is one value for the whole
      * desktop, so the provider takes no arguments. The token is stamped onto
@@ -721,7 +721,7 @@ public:
     /// it. Holds ONLY what the rule set produced for each of the four
     /// independent slots. Given a fixed cache key the value is a pure function
     /// of the rule set (the cache's revision-invalidation contract). The live
-    /// tiled-window count, the screen shape and the colour scheme are the
+    /// tiled-window count, the screen shape and the color scheme are the
     /// non-rule-set inputs that affect the result; rather than break that
     /// contract they participate in the cache KEY (the "twc:N",
     /// "|or:<token>|sz:WxH" and "|cs:<token>" components), so each combination
@@ -749,7 +749,7 @@ public:
     /// that references @c PhosphorEngineRules::MatchField::ActiveLayout or @c PhosphorEngineRules::MatchField::Mode
     /// (the cascade stamps neither), one that negates a window-sourced field, and one that negates a screen-shape field
     /// @p query leaves unknown. @p query must already carry everything the cascade stamps (context, tiled-window count,
-    /// screen shape, colour scheme). The one implementation:
+    /// screen shape, color scheme). The one implementation:
     /// @ref resolveAssignmentEntry calls it on a cache miss, and the settings
     /// process calls it to show what a context resolves to under staged rules.
     static std::optional<RuleSlotResolution> resolveRuleSlots(const PhosphorRules::RuleEvaluator& evaluator,
@@ -841,7 +841,7 @@ public:
         applyScreenShape(query, screenShape(screenId));
     }
 
-    /// The colour-scheme token from @ref m_colorSchemeProvider ("light" /
+    /// The color-scheme token from @ref m_colorSchemeProvider ("light" /
     /// "dark"), or an empty string when the provider is unset or returns
     /// nullopt. Shared by the query stamp and the cache-key fold, the same
     /// one-read discipline as @ref screenShape.
@@ -862,7 +862,7 @@ public:
         return QString();
     }
 
-    /// Stamp the colour-scheme token onto @p query from
+    /// Stamp the color-scheme token onto @p query from
     /// @ref m_colorSchemeProvider (a no-op when unset). Used by the two
     /// UNCACHED param resolvers; the cached resolvers assign
     /// @ref colorSchemeToken directly for the same key-vs-query consistency
@@ -878,7 +878,7 @@ public:
     /// @ref resolveCachedContext, folding in the placement @p modeToken (empty for
     /// every resolver but the gap one), the @p activeLayoutId, the screen
     /// @p shape and the @p colorSchemeToken. All three of the active layout, the
-    /// screen shape and the colour scheme are NON-rule-set inputs — each can
+    /// screen shape and the color scheme are NON-rule-set inputs — each can
     /// change without a rule-set revision bump (the layout via the external
     /// global-default provider, the shape via a live monitor rotation or mode
     /// change, the scheme via a palette switch) — so, exactly like the
@@ -1361,7 +1361,7 @@ private:
     /// by (screenId, virtualDesktop, activity) plus a
     /// "twc:N|or:<token>|sz:WxH|cs:<token>" composite of the tiled-window
     /// count, the screen shape (orientation and device-pixel size) and the
-    /// colour scheme (each empty when unknown), so a count, rotation, mode or
+    /// color scheme (each empty when unknown), so a count, rotation, mode or
     /// palette change yields a fresh entry rather than a stale hit while steady
     /// callers keep hitting the cache. The cache is invalidated
     /// lazily by comparing the bound rule set's monotonic
@@ -1679,7 +1679,7 @@ private:
     /// Shared body of the single-slot boolean resolvers (OSD, drag selector):
     /// the highest-priority matching context rule carrying @p actionType fills
     /// the slot, with the lock resolver's structural exclusions and the
-    /// activeLayout / screen-shape / colour-scheme stamping.
+    /// activeLayout / screen-shape / color-scheme stamping.
     /// Impl in layoutregistry_contextresolve.cpp. Declared HERE, inside the
     /// member run, on purpose: it sits beside the two cache/revision pairs
     /// it is handed, which is the ownership the file-order convention
@@ -1743,7 +1743,7 @@ private:
     /// when a Scrolling cascade entry names no template (see
     /// setDefaultScrollingTemplateProvider).
     std::function<QString()> m_defaultScrollingTemplateProvider;
-    /// Empty = provider unset (legacy behaviour). Returns true when
+    /// Empty = provider unset (legacy behavior). Returns true when
     /// the user has snapping mode enabled in settings, regardless of
     /// whether a global default snap layout id is configured. See
     /// @ref setSnappingPreferredProvider for the rationale.

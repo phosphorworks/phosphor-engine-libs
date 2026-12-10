@@ -292,7 +292,7 @@ int reportTextLints(QTextStream& out, const QStringList& lints);
 // mismatch, or an `#extension` after a declaration shows.
 //
 // Out of reach either way: glslang is not the driver, so a driver-specific
-// limit or bug still passes here, and KWin's own colour-management include
+// limit or bug still passes here, and KWin's own color-management include
 // cannot be resolved offline (finalizeColorStub stands in for it).
 
 /// Absolute path to a usable glslang binary (`glslangValidator`, else the
@@ -353,7 +353,7 @@ struct CompositorStage
     };
     Origin origin = Origin::Pack;
     /// The compositor places declarations of its own above the pack's first
-    /// line (the entry scaffold, the colour-management block), so nothing in
+    /// line (the entry scaffold, the color-management block), so nothing in
     /// the pack can precede every declaration.
     bool compositorDeclarationsFirst = false;
 };
@@ -376,7 +376,7 @@ struct CompositorAssembly
 /// Assemble @p raw (read from @p path) the way the compositor does: the entry
 /// scaffold, include expansion through the resolver the compositor uses (NOT
 /// ShaderCompiler::expandSource, whose angle includes also search the
-/// shader's own directory), the preamble and the colour stand-in. An include
+/// shader's own directory), the preamble and the color stand-in. An include
 /// failure is printed under @p label, tagged for both dialects since it
 /// blocks both, and returns nullopt.
 std::optional<CompositorStage> assembleCompositorStage(QTextStream& out, const QString& label,

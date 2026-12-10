@@ -142,7 +142,7 @@ return pluau.algorithm {
 
         -- Rail columns: rows sized with the members' minimum heights so a
         -- rail window with a tall minimum takes its space from its column
-        -- neighbours instead of spilling over them.
+        -- neighbors instead of spilling over them.
         local slots = {}
         local function railColumn(x, w, from, to)
             local n = to - from + 1

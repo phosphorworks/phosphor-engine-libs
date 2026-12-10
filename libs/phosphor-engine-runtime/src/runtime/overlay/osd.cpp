@@ -37,7 +37,7 @@ namespace {
 // the same VS-aware placement vocabulary popups use, so this per-show
 // path only ever has to update the window dimensions when the active
 // screen rect changes (e.g. monitor hot-plug between shows). The QML
-// inside positions the visible card centred via `anchors.centerIn:
+// inside positions the visible card centered via `anchors.centerIn:
 // parent`, so the OSD looks identical on screen - the surface is just
 // bigger underneath, giving vertex-shader transitions the geometry
 // runway they need to translate past the card's bounds.
@@ -203,10 +203,10 @@ void OverlayService::showLayoutOsdImpl(PhosphorZones::Layout* layout, const QStr
     // practice.
     //
     // The live-capability read below is defence in depth for that invariant.
-    // The Auto badge advertises snap-to-empty-zone, whose ONLY behavioural
+    // The Auto badge advertises snap-to-empty-zone, whose ONLY behavioral
     // consumer is the snap engine, so if a Templates screen ever does reach
     // here the badge, the category and the caption are corrected rather than
-    // left claiming a behaviour the screen cannot perform. Category and
+    // left claiming a behavior the screen cannot perform. Category and
     // isTemplate move together — a "Manual" badge beside a "Column template"
     // caption is a contradiction on one card.
     // Polarity is deliberate and DIFFERS from the `!resolver ||` sibling

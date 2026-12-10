@@ -36,7 +36,7 @@ namespace PhosphorZones {
 /// belongs to. A layout that counts fixed geometry in device pixels divides
 /// by it before projecting (Zone::normalizedGeometry). Zero, the default,
 /// takes the layout's lastRecalcScale(), which is the scale of whichever
-/// output was recalculated last. Honoured only with a non-empty @p canvas;
+/// output was recalculated last. Honored only with a non-empty @p canvas;
 /// the layout's own reference geometry is always paired with its own scale.
 PHOSPHORZONES_EXPORT PhosphorLayout::LayoutPreview previewFromLayout(PhosphorZones::Layout* layout,
                                                                      const QSize& canvas = {}, qreal screenScale = 0.0);
