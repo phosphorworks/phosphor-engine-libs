@@ -357,7 +357,7 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
          QStringLiteral("Leave a tabbed column unmarked while it holds only one window.")},
         {CD::placeWithinColumnKey(), CD::scrollingTabIndicatorPlaceWithinColumn(), QMetaType::Bool,
          QStringLiteral("Shrink the windows to fit the indicator. Off, it is drawn beside the column and can overlap a "
-                        "neighbour or run off screen.")},
+                        "neighbor or run off screen.")},
         // The gap floor is NEGATIVE on purpose: niri parity, where a negative
         // gap pulls the indicator on top of the window.
         {CD::gapKey(), CD::scrollingTabIndicatorGap(), QMetaType::Int,
@@ -381,13 +381,13 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
                         "ends of the run are rounded."),
          clampInt(CD::scrollingTabIndicatorCornerRadiusMin(), CD::scrollingTabIndicatorCornerRadiusMax())},
         {CD::activeColorKey(), CD::scrollingTabIndicatorActiveColor(), QMetaType::QString,
-         QStringLiteral("Colour of the tab for the window currently shown. Empty follows the colour scheme."),
+         QStringLiteral("Color of the tab for the window currently shown. Empty follows the color scheme."),
          canonicalThemeFallbackColor},
         {CD::inactiveColorKey(), CD::scrollingTabIndicatorInactiveColor(), QMetaType::QString,
-         QStringLiteral("Colour of the tabs for the windows not currently shown. Empty follows the colour scheme."),
+         QStringLiteral("Color of the tabs for the windows not currently shown. Empty follows the color scheme."),
          canonicalThemeFallbackColor},
         {CD::urgentColorKey(), CD::scrollingTabIndicatorUrgentColor(), QMetaType::QString,
-         QStringLiteral("Colour of the tab for a window asking for attention. Empty follows the colour scheme."),
+         QStringLiteral("Color of the tab for a window asking for attention. Empty follows the color scheme."),
          canonicalThemeFallbackColor},
         // The label font. The family is free-form with no validator: EMPTY
         // means the system font, and no closed set can express that alongside
@@ -417,13 +417,12 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
         {CD::enabledKey(), CD::scrollingDropIndicatorEnabled(), QMetaType::Bool,
          QStringLiteral("Show where a dragged window will land in the strip.")},
         {CD::colorKey(), CD::scrollingDropIndicatorColor(), QMetaType::QString,
-         QStringLiteral("Colour filling the space the window will land in. Empty follows the colour scheme."),
+         QStringLiteral("Color filling the space the window will land in. Empty follows the color scheme."),
          canonicalThemeFallbackColor},
         {CD::borderColorKey(), CD::scrollingDropIndicatorBorderColor(), QMetaType::QString,
-         QStringLiteral("Colour of the indicator's edge. Empty follows the colour scheme."),
-         canonicalThemeFallbackColor},
+         QStringLiteral("Color of the indicator's edge. Empty follows the color scheme."), canonicalThemeFallbackColor},
         {CD::opacityKey(), CD::scrollingDropIndicatorOpacity(), QMetaType::Double,
-         QStringLiteral("How solid the fill is. This replaces any transparency carried by the fill colour."),
+         QStringLiteral("How solid the fill is. This replaces any transparency carried by the fill color."),
          clampDouble(CD::scrollingDropIndicatorOpacityMin(), CD::scrollingDropIndicatorOpacityMax())},
         {CD::widthKey(), CD::scrollingDropIndicatorBorderWidth(), QMetaType::Int,
          QStringLiteral("Thickness of the indicator's edge in pixels. Zero draws the fill with no edge."),

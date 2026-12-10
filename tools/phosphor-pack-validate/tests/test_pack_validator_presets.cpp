@@ -267,7 +267,7 @@ private Q_SLOTS:
 
         const PackResult r = validate(tmp, QStringLiteral("preset-types"), obj);
         QVERIFY2(r.report.contains(QStringLiteral("truncates to 1")), qPrintable(r.report));
-        QVERIFY2(r.report.contains(QStringLiteral("not a colour QColor can parse")), qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("not a color QColor can parse")), qPrintable(r.report));
         QVERIFY(r.errors >= 2);
         // The well-formed preset beside them reports nothing, so neither check is
         // merely firing on every value it sees.

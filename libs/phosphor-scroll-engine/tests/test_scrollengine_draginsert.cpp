@@ -1717,7 +1717,7 @@ void TestScrollEngineDragInsert::edgeAutoScrollClampsOneTickOfTravel()
     // maxSpeed * that, plus one pixel of slack for the carried remainder.
     constexpr qreal kMaxTickSeconds = 0.05;
     QVERIFY2(travelled <= int(kMaxSpeed * kMaxTickSeconds) + 1,
-             qPrintable(QStringLiteral("one tick travelled %1 px").arg(travelled)));
+             qPrintable(QStringLiteral("one tick traveled %1 px").arg(travelled)));
 
     engine->cancelDragInsertPreview();
 }
