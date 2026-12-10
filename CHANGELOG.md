@@ -20,11 +20,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   report prints these lints and the parameter description lints under one `text` header.
 - `phosphor-engine`: `PhosphorEngine/CenteredResize.h` gives the symmetric resize of a window that an engine centers
   after a resize. A drag of one edge moves the other edge by the same distance in the other direction, so the size
-  changes by twice the cursor distance. The size stops at the span and at the window's minimum and maximum size.
-- `phosphor-scroll-engine`: `ScrollEngine::centeredResizeSpan` gives the span for the column that the relayout
-  centers after a resize (the focused column under `CenterFocusedColumn::Always`, or a lone column under
-  `alwaysCenterSingleColumn`, while the view is not panned away). `ScrollingService::centeredResizeSpan` gives it to
-  a compositor. The compositor resizes the column symmetrically during the drag, and nothing moves at the release.
+  changes by twice the cursor distance. The size stops at the span, at the span's minimum and at the window's minimum
+  and maximum size. A window larger than the span starts at the low edge of the span.
+- `phosphor-scroll-engine`: `ScrollEngine::centeredResizeSpan` gives the span for the column that the relayout centers
+  after a resize. That is the focused column under `CenterFocusedColumn::Always`, or a lone column under
+  `alwaysCenterSingleColumn`, until the user pans the view away. The span leaves out the space that a tab indicator
+  takes along the strip. Its minimum is the largest declared minimum in the column less that space, at most the extent
+  of the span. `ScrollingService::centeredResizeSpan` gives it to a compositor. When a compositor resizes the window
+  symmetrically in the span, nothing moves at the release.
 
 ### Changed
 

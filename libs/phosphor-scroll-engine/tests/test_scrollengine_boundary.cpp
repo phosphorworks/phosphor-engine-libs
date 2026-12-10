@@ -21,7 +21,10 @@
  * Always or a lone one under alwaysCenterSingleColumn) or across it (a short
  * column under centerShortColumns): the column keeps the width or height it
  * was released at, centered, stopped at the work area, also past the center,
- * at the window's minimum and under a view the user panned away. Under a view
+ * at the window's minimum and under a view the user panned away. The span of
+ * a symmetric resize (centeredResizeSpan) is given for that column only, in
+ * window space. A compositor that mirrors the drag in it releases the frame
+ * that the relayout lays out, so nothing moves at the release. Under a view
  * that centers nothing the focused column keeps its trailing edge, so a drag
  * of its leading edge lands at the release. A resize the strip refuses within a
  * rounding pixel of the rect it offered schedules no retile, and the next
@@ -878,19 +881,19 @@ private Q_SLOTS:
     // releases the frame that the relayout lays out, so nothing moves at the
     // release: the column takes twice the drag, centered, stops at the work
     // area, and keeps that width.
-    void aSymmetricResizeOfACentredColumnReleasesWhereTheRelayoutLaysItOut()
+    void aSymmetricResizeOfACenteredColumnReleasesWhereTheRelayoutLaysItOut()
     {
         const QString lone = QStringLiteral("app|a");
         constexpr int always = static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Always);
         const int never = static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Never);
-        const auto centred = [](int centerFocused, bool centerSingle) {
+        const auto centered = [](int centerFocused, bool centerSingle) {
             return [centerFocused, centerSingle](ScrollTestUtils::StubScrollSettings* settings) {
                 settings->centerFocused = centerFocused;
                 settings->alwaysCenterSingleColumn = centerSingle;
             };
         };
         const auto symmetric = [&](int centerFocused, bool centerSingle, int lowDrag, int highDrag) {
-            return resizeOneWindow(centred(centerFocused, centerSingle), {lone}, lone, lone,
+            return resizeOneWindow(centered(centerFocused, centerSingle), {lone}, lone, lone,
                                    EdgeDrag{lowDrag, highDrag, 0, 0}, false, {}, true);
         };
 
@@ -927,23 +930,47 @@ private Q_SLOTS:
         QCOMPARE(single.settled, single.released);
 
         // Under Never the relayout centers nothing: no span, so the drag is
-        // taken one-sided, and the low edge stays.
+        // taken one-sided, and the low edge stays after the relayout.
         const ResizeOutcome plain = symmetric(never, false, 0, 200);
         QVERIFY(!plain.span.isValid());
-        QCOMPARE(Ax::mainPos(plain.released), Ax::mainPos(plain.applied));
-        QCOMPARE(Ax::mainLen(plain.released), Ax::mainLen(plain.applied) + 200);
+        QCOMPARE(Ax::mainPos(plain.settled), Ax::mainPos(plain.applied));
+        QCOMPARE(Ax::mainLen(plain.settled), Ax::mainLen(plain.applied) + 200);
+
+        // With outer gaps the span is the gapped work area: the relayout
+        // centers the column inside the gaps, where the drag released it.
+        const ResizeOutcome gapped = resizeOneWindow(
+            [](ScrollTestUtils::StubScrollSettings* settings) {
+                settings->centerFocused = always;
+                settings->outerGap = 20;
+            },
+            {lone}, lone, lone, EdgeDrag{0, 100, 0, 0}, false, {}, true);
+        QVERIFY(!gapped.applied.isEmpty() && gapped.held);
+        QCOMPARE(gapped.span.low, 20);
+        QCOMPARE(gapped.span.extent, 1200 - 2 * 20);
+        QCOMPARE(gapped.settled, gapped.released);
+        // Past the gapped area: the column stops at the 1160 inside the gaps.
+        const ResizeOutcome gappedFull = resizeOneWindow(
+            [](ScrollTestUtils::StubScrollSettings* settings) {
+                settings->centerFocused = always;
+                settings->outerGap = 20;
+            },
+            {lone}, lone, lone, EdgeDrag{0, 400, 0, 0}, false, {}, true);
+        QVERIFY(!gappedFull.applied.isEmpty() && gappedFull.held);
+        QCOMPARE(Ax::mainLen(gappedFull.released), 1160);
+        QCOMPARE(Ax::mainPos(gappedFull.released), 20);
+        QCOMPARE(gappedFull.settled, gappedFull.released);
 
         // An unfocused column is not centered after its resize: no span.
         const QString a = QStringLiteral("app|a");
         const QString b = QStringLiteral("app|b");
-        const ResizeOutcome unfocused = resizeOneWindow(centred(always, false), {a, b, QStringLiteral("app|c")}, b, a,
+        const ResizeOutcome unfocused = resizeOneWindow(centered(always, false), {a, b, QStringLiteral("app|c")}, b, a,
                                                         EdgeDrag{0, 100, 0, 0}, false, {}, true);
         QVERIFY(!unfocused.applied.isEmpty());
         QVERIFY(!unfocused.span.isValid());
 
         // A panned (detached) view is not centered either: no span.
         const ResizeOutcome detached = resizeOneWindow(
-            centred(always, false), {a, b, QStringLiteral("app|c")}, b, b, EdgeDrag{0, 100, 0, 0}, false,
+            centered(always, false), {a, b, QStringLiteral("app|c")}, b, b, EdgeDrag{0, 100, 0, 0}, false,
             [](ScrollEngine* engine) {
                 engine->scrollViewByPx(100, kS1);
             },
@@ -957,15 +984,153 @@ private Q_SLOTS:
         ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
         engine->setEngineSettings(settings);
         engine->refreshConfigFromSettings();
+        engine->setCurrentDesktopForScreen(kS1, 1);
         engine->windowOpened(lone, kS1, 0, 0);
         engine->windowFocused(lone, kS1);
         engine->retile(kS1);
         QCoreApplication::processEvents();
         QVERIFY(engine->centeredResizeSpan(lone).isValid());
         QVERIFY(!engine->centeredResizeSpan(QStringLiteral("app|unknown")).isValid());
+        // A column maximized to the edges keeps the one-edge resize, and has
+        // the span again once the maximize is undone.
+        QVERIFY(engine->toggleMaximizeToEdges(kS1, lone));
+        QCoreApplication::processEvents();
+        QVERIFY(!engine->centeredResizeSpan(lone).isValid());
+        QVERIFY(engine->toggleMaximizeToEdges(kS1, lone));
+        QCoreApplication::processEvents();
+        QVERIFY(engine->centeredResizeSpan(lone).isValid());
+        // A strip on a desktop that the screen does not show is not laid out,
+        // so it has no span until the screen shows it again.
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        QCoreApplication::processEvents();
+        QVERIFY(!engine->centeredResizeSpan(lone).isValid());
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        QCoreApplication::processEvents();
+        QVERIFY(engine->centeredResizeSpan(lone).isValid());
+        // The strip gives up a floated window, so it has no span.
         engine->setWindowFloat(lone, true);
         QCoreApplication::processEvents();
         QVERIFY(!engine->centeredResizeSpan(lone).isValid());
+    }
+
+    // The span is in window space. A tabbed column whose indicator takes
+    // space along the strip offers its tabs the column less that space, so
+    // the span leaves the indicator out, on the side where it is drawn. A
+    // stacked column holds every tile to the largest minimum in it, so the
+    // span's minimum is that floor. In each case the compositor's symmetric
+    // resize releases the frame that the relayout lays out, so nothing moves
+    // at the release.
+    void aSymmetricResizeSpanLeavesOutTheTabIndicatorAndHoldsTheColumnFloor()
+    {
+        const QString a = QStringLiteral("app|a");
+        const QString b = QStringLiteral("app|b");
+        constexpr int always = static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Always);
+        // An indicator 4 thick with a gap of 4 inside the column reserves 8
+        // along the strip: Left or Right on a horizontal strip, Top or Bottom
+        // on a vertical one.
+        const auto tabbedOnLowSide = [](bool lowSide) {
+            return [lowSide](ScrollTestUtils::StubScrollSettings* settings) {
+                settings->centerFocused = always;
+                settings->insertPosition =
+                    static_cast<int>(PhosphorScrollEngine::ScrollInsertPosition::IntoActiveColumn);
+                settings->defaultColumnDisplay = static_cast<int>(PhosphorScrollEngine::ColumnDisplay::Tabbed);
+                settings->tabIndicatorEnabled = true;
+                settings->tabIndicatorHideWhenSingleTab = false;
+                settings->tabIndicatorPlaceWithinColumn = true;
+                settings->tabIndicatorWidth = 4;
+                settings->tabIndicatorGap = 4;
+                using Pos = PhosphorScrollEngine::TabIndicatorPosition;
+                const Pos pos =
+                    Ax::vertical() ? (lowSide ? Pos::Top : Pos::Bottom) : (lowSide ? Pos::Left : Pos::Right);
+                settings->tabIndicatorPosition = static_cast<int>(pos);
+            };
+        };
+
+        for (const bool lowSide : {true, false}) {
+            const ResizeOutcome grown =
+                resizeOneWindow(tabbedOnLowSide(lowSide), {a, b}, a, a, EdgeDrag{0, 100, 0, 0}, false, {}, true);
+            const QByteArray row = lowSide ? "the indicator on the low side" : "the indicator on the high side";
+            qInfo("row: %s", row.constData());
+            QVERIFY2(!grown.applied.isEmpty() && grown.held, "precondition: the shown tab is committed");
+            QCOMPARE(grown.span.low, lowSide ? 8 : 0);
+            QCOMPARE(grown.span.extent, 1200 - 8);
+            QCOMPARE(Ax::mainLen(grown.released), Ax::mainLen(grown.applied) + 200);
+            QCOMPARE(grown.settled, grown.released);
+
+            // Past the work area: the tab stops at the work area less the
+            // indicator, which is what the release keeps.
+            const ResizeOutcome full =
+                resizeOneWindow(tabbedOnLowSide(lowSide), {a, b}, a, a, EdgeDrag{-400, 0, 0, 0}, false, {}, true);
+            QCOMPARE(Ax::mainLen(full.released), 1200 - 8);
+            QCOMPARE(full.settled, full.released);
+        }
+
+        // A stack of a (700 minimum) and b: the column is 700, and a drag of
+        // b's low edge in by 50 stops at that floor instead of at 600.
+        const ResizeOutcome floored = resizeOneWindow(
+            [](ScrollTestUtils::StubScrollSettings* settings) {
+                settings->centerFocused = always;
+                settings->respectMinimumSize = true;
+                settings->insertPosition =
+                    static_cast<int>(PhosphorScrollEngine::ScrollInsertPosition::IntoActiveColumn);
+            },
+            {a, b}, b, b, EdgeDrag{50, 0, 0, 0}, false,
+            [&a](ScrollEngine* engine) {
+                const QSize min = Ax::t(QSize(700, 0));
+                engine->windowMinSizeUpdated(a, min.width(), min.height());
+                engine->retile(kS1);
+            },
+            true);
+        QVERIFY2(!floored.applied.isEmpty() && floored.held, "precondition: b is committed before the resize");
+        QCOMPARE(Ax::mainLen(floored.applied), 700);
+        QCOMPARE(floored.span.minSize, 700);
+        QCOMPARE(Ax::mainLen(floored.released), 700);
+        QCOMPARE(floored.settled, floored.released);
+
+        // A committed floor is not a minimum: the release drops it, so the
+        // drag does not stop at it. a answers its tile 100 wider, which holds
+        // the column at that width until the user drags it narrower.
+        const ResizeOutcome committed = resizeOneWindow(
+            [](ScrollTestUtils::StubScrollSettings* settings) {
+                settings->centerFocused = always;
+                settings->respectMinimumSize = true;
+            },
+            {a}, a, a, EdgeDrag{50, 0, 0, 0}, false,
+            [&a](ScrollEngine* engine) {
+                const QRect offered = engine->lastManagedRect(a);
+                engine->reportCommittedSize(a, offered.size(),
+                                            Ax::t(QSize(Ax::mainLen(offered) + 100, Ax::crossLen(offered))));
+                QCoreApplication::processEvents();
+            },
+            true);
+        QVERIFY2(!committed.applied.isEmpty() && committed.held, "precondition: a is committed before the resize");
+        QCOMPARE(Ax::mainLen(committed.applied), 700);
+        QCOMPARE(committed.span.minSize, 0);
+        QCOMPARE(Ax::mainLen(committed.released), 600);
+        QCOMPARE(committed.settled, committed.released);
+
+        // The release drops the committed floors of every tile in the column,
+        // so a stacked sibling's committed floor does not stop the drag either.
+        const ResizeOutcome sibling = resizeOneWindow(
+            [](ScrollTestUtils::StubScrollSettings* settings) {
+                settings->centerFocused = always;
+                settings->respectMinimumSize = true;
+                settings->insertPosition =
+                    static_cast<int>(PhosphorScrollEngine::ScrollInsertPosition::IntoActiveColumn);
+            },
+            {a, b}, a, a, EdgeDrag{50, 0, 0, 0}, false,
+            [&b](ScrollEngine* engine) {
+                const QRect offered = engine->lastManagedRect(b);
+                engine->reportCommittedSize(b, offered.size(),
+                                            Ax::t(QSize(Ax::mainLen(offered) + 100, Ax::crossLen(offered))));
+                QCoreApplication::processEvents();
+            },
+            true);
+        QVERIFY2(!sibling.applied.isEmpty() && sibling.held, "precondition: a is committed before the resize");
+        QCOMPARE(Ax::mainLen(sibling.applied), 700);
+        QCOMPARE(sibling.span.minSize, 0);
+        QCOMPARE(Ax::mainLen(sibling.released), 600);
+        QCOMPARE(sibling.settled, sibling.released);
     }
 
     // A user resize the strip refuses, with a frame within a pixel of the
