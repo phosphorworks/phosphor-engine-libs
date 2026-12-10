@@ -10,6 +10,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Added
+
+- `phosphor-engine`: `PhosphorEngine/CenteredResize.h` gives the symmetric resize of a window that an engine centers
+  after a resize. A drag of one edge moves the other edge by the same distance in the other direction, so the size
+  changes by twice the cursor distance. The size stops at the span and at the window's minimum and maximum size.
+- `phosphor-scroll-engine`: `ScrollEngine::centeredResizeSpan` gives the span for the column that the relayout
+  centers after a resize (the focused column under `CenterFocusedColumn::Always`, or a lone column under
+  `alwaysCenterSingleColumn`, while the view is not panned away). `ScrollingService::centeredResizeSpan` gives it to
+  a compositor. The compositor resizes the column symmetrically during the drag, and nothing moves at the release.
+
 ## [0.2.1] - 2026-12-10
 
 ### Added

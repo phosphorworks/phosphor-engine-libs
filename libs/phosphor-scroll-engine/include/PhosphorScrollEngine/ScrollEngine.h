@@ -5,6 +5,7 @@
 
 #include "phosphorscrollengine_export.h"
 
+#include <PhosphorEngine/CenteredResize.h>
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/PerScreenStates.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
@@ -176,6 +177,22 @@ public:
     /// cross-engine handoff, which queries this whatever state the window
     /// is in: answering 0x0 hands the receiving engine an unclamped window.
     QSize windowMinimumSize(const QString& windowId) const override;
+    /// The span along the strip in which a user resize of @p rawWindowId's
+    /// column changes both edges at once: the relayout after the resize centers
+    /// the column there (the focused column under CenterFocusedColumn::Always,
+    /// or a lone column under alwaysCenterSingleColumn, while the user has not
+    /// panned the view away). A compositor mirrors a drag of one edge onto the
+    /// other edge during the drag (PhosphorEngine::CenteredResize), so that the
+    /// window has its final size and position before the release and nothing
+    /// moves at the release.
+    ///
+    /// The span is the gapped work area along the strip, in the axis of the
+    /// strip. It is invalid for every other window: one that the strip does not
+    /// hold or holds floating, an unfocused column, a column maximized to the
+    /// edges, a strip in a context that the screen does not show, and a view
+    /// that centers nothing, where a resize keeps the edge that the user did
+    /// not drag. onWindowResized applies the same condition after the release.
+    PhosphorEngine::CenteredResize::Span centeredResizeSpan(const QString& rawWindowId) const;
     void onWindowResized(const QString& rawWindowId, const QRect& oldFrame, const QRect& newFrame,
                          const QString& screenId) override;
 

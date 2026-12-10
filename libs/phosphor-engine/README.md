@@ -34,6 +34,7 @@ The engines do not keep their own copies, and the daemon connects them one time.
 | `PhosphorEngine::TilingStateKey`         | `(screenId, desktop, activity)` composite key for per-context state. |
 | `PhosphorEngine::PerScreenKeys`          | JSON key constants for the per-screen overrides on disk. |
 | `PhosphorEngine::JsonKeys`               | JSON key constants for the state serialization round trip. |
+| `PhosphorEngine::CenteredResize`         | The symmetric resize of a window that an engine centers after a resize. A drag of one edge moves the other edge by the same distance, inside a span that the engine gives. |
 
 ## Use
 

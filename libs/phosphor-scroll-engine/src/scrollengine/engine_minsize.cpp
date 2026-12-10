@@ -18,6 +18,18 @@ namespace {
 /// a one-edge drag never touched can read a pixel off at the end of it.
 constexpr int kFrameEdgeRoundingPx = 1;
 
+/// Whether the relayout after a user resize of the column at @p colIdx centers
+/// that column along the strip: it is the focused column, the policy centers
+/// the focused column, and the view is not detached (a pan or a drop leaves
+/// the view where it is, so nothing centers). onWindowResized reads the
+/// release under this condition, and centeredResizeSpan tells the compositor
+/// to resize symmetrically under it, so the two cannot disagree.
+bool relayoutCentersResizedColumn(const ScrollStrip& strip, int colIdx, const ScrollLayoutParams& params)
+{
+    return colIdx >= 0 && colIdx == strip.activeColumnIndex() && strip.isCenteringActiveColumn(params)
+        && !strip.viewDetached();
+}
+
 } // namespace
 
 // Minimum-size bookkeeping and the user's resize it feeds: the clamp a window
@@ -28,6 +40,39 @@ constexpr int kFrameEdgeRoundingPx = 1;
 // the open/close/focus arrivals it left behind never call into it except
 // through the engine's own retile scheduling. The size a client settled on
 // when offered its tile (reportCommittedSize) lives in engine_committed.cpp.
+
+PhosphorEngine::CenteredResize::Span ScrollEngine::centeredResizeSpan(const QString& rawWindowId) const
+{
+    const QString windowId = canonicalizeForLookup(rawWindowId);
+    PhosphorEngine::PlacementStateKey key;
+    const ScrollState* state = stateForWindow(windowId, &key);
+    if (!state || state->isFloating(windowId)) {
+        return {};
+    }
+    // A strip that the screen does not show is not laid out, so nothing
+    // centers its column after the resize.
+    if (key != currentKeyForScreen(key.screenId)) {
+        return {};
+    }
+    const ScrollLayoutParams params = layoutParamsForKey(key);
+    const ScrollStrip& strip = state->strip();
+    const int colIdx = strip.columnOfWindow(windowId);
+    if (!params.workArea.isValid() || !relayoutCentersResizedColumn(strip, colIdx, params)) {
+        return {};
+    }
+    // A column maximized to the edges is centered in the raw work area, and a
+    // resize takes it out of that state. The one-edge resize stays for it.
+    if (strip.columns().at(colIdx).maximizedToEdges) {
+        return {};
+    }
+    // The gapped work area, which the relayout centers the focused column in
+    // (centeredAnchorFor) and bounds the extent that the release keeps to.
+    PhosphorEngine::CenteredResize::Span span;
+    span.low = params.axis.mainLow(params.workArea);
+    span.extent = params.axis.mainSize(params.workArea);
+    span.vertical = params.axis.isVertical();
+    return span;
+}
 
 QSize ScrollEngine::windowMinimumSize(const QString& rawWindowId) const
 {
@@ -340,7 +385,7 @@ void ScrollEngine::onWindowResized(const QString& rawWindowId, const QRect& oldF
     // on a fractional scale the frame is rounded edge by edge, so the edge the
     // user did not touch can read a pixel off.
     const bool activeColumn = colIdx >= 0 && colIdx == strip.activeColumnIndex();
-    const bool viewCentresColumn = strip.isCenteringActiveColumn(resizeParams) && !strip.viewDetached();
+    const bool viewCentresColumn = relayoutCentersResizedColumn(strip, colIdx, resizeParams);
     const bool keepTrailingEdge = mainChanged && activeColumn && !viewCentresColumn
         && qAbs(resizeAxis.mainLow(newFrame) - resizeAxis.mainLow(gestureStart)) > kFrameEdgeRoundingPx
         && qAbs(resizeAxis.mainHigh(newFrame) - resizeAxis.mainHigh(gestureStart)) <= kFrameEdgeRoundingPx;
