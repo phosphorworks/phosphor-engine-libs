@@ -15,6 +15,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - phosphor-scroll-engine: a window that comes back to its strip from its own workspace is the strip's active column
   again. The compositor reported the window's focus before the window was back in the strip, so the strip kept the
   neighbor that took the focus when the window left, and showed that neighbor.
+- phosphor-engine-runtime: the compositor activates the windows that the own workspaces ask for. These are the window
+  that comes back from its own workspace, the owner of an own workspace after a visitor closes, and the window that was
+  active before an own workspace opened. The request named the window by its bare instance id, and the compositor finds
+  a window only by its full id, so it ignored the request.
 
 ## [0.2.0] - 2026-12-09
 
