@@ -10,6 +10,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Added
+
+- phosphor-engine-runtime: `WindowTracker::ownWorkspaceHoldChanged(windowId, held)` says when the placement engines
+  start or stop holding a window for its own workspace. A hold starts just before the move there, so a compositor
+  can let the window keep its maximize through the move instead of un-maximizing it while it moves.
+
 ### Fixed
 
 - phosphor-scroll-engine: a window that comes back to its strip from its own workspace is the strip's active column
