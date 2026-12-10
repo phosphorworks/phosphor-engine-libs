@@ -26,6 +26,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - The libraries need Qt 6.11 or newer. The configure stops with an error on Qt 6.10. `QT_MIN_VERSION` is 6.11.0, and
   each installed CMake package config asks for Qt 6.11.
+- The setting descriptions of phosphor-engine-runtime, the messages of `phosphor-pack-validate` and the log messages
+  use American spelling, for example "Color of the zone under the cursor". The setting keys do not change.
+- `phosphor-pack-validate` reads its list of British spellings from `tools/british-spelling.txt`.
+  `workspace/tools/sync` writes that file from the one list of the suite, which the prose check of an app reads too.
 
 ### Fixed
 
