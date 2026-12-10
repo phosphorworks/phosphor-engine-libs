@@ -81,6 +81,7 @@ if(NOT COMMAND phosphor_install_targets)
     find_package(PhosphorPaths REQUIRED)
 endif()
 add_library(PhosphorEngine SHARED
+    include/PhosphorEngine/CenteredResize.h
     include/PhosphorEngine/DesktopRemap.h
     include/PhosphorEngine/PlacementEngineBase.h
     include/PhosphorEngine/GapResolution.h

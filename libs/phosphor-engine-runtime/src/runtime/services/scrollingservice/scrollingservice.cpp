@@ -504,6 +504,16 @@ bool ScrollingService::setWindowFullscreenFloat(const QString& windowId, const Q
     return m_engine->setWindowFullscreenFloat(windowId, floating, screenId);
 }
 
+QVariantMap ScrollingService::centeredResizeSpan(const QString& windowId) const
+{
+    // Malformed input is an empty answer, and the engine's own lookup answers
+    // empty for an untracked window.
+    if (!m_engine || windowId.isEmpty()) {
+        return {};
+    }
+    return PhosphorEngine::CenteredResize::toVariantMap(m_engine->centeredResizeSpan(windowId));
+}
+
 QString ScrollingService::visibleStripJson(const QString& screenId) const
 {
     // isEmpty kept even though isActiveOnScreen would reject "" anyway:
