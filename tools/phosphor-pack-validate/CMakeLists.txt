@@ -33,6 +33,17 @@ add_library(phosphor_pack_validators OBJECT
     packvalidator_compositor.cpp
 )
 target_include_directories(phosphor_pack_validators PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# The British spellings that the text lints report come from tools/british-spelling.txt.
+# workspace/tools/sync writes that file from the one list of the suite, which the
+# prose check of an app reads too. Each line that does not start with "#" is one
+# alternative of the expression.
+set(_ppv_british_file "${CMAKE_CURRENT_SOURCE_DIR}/../british-spelling.txt")
+file(STRINGS "${_ppv_british_file}" _ppv_british REGEX "^[^#]")
+list(JOIN _ppv_british "|" PPV_BRITISH_SPELLING)
+configure_file(britishspelling.h.in "${CMAKE_CURRENT_BINARY_DIR}/britishspelling.h" @ONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_ppv_british_file}")
+target_include_directories(phosphor_pack_validators PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(phosphor_pack_validators
     PUBLIC
         PhosphorPaths::PhosphorPaths
