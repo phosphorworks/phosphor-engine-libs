@@ -18,20 +18,29 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   words, and British spelling (such as "colour", "grey", "centre" or "randomise") in the pack name and description and
   in each parameter name, group and description. It checks the packs of every family, the overlay packs too. The
   report prints these lints and the parameter description lints under one `text` header.
-- phosphor-engine-runtime: `WindowTracker::ownWorkspaceHoldChanged(windowId, held)` says when the placement engines
-  start or stop holding a window for its own workspace. A hold starts just before the move there, so a compositor
-  can let the window keep its maximize through the move instead of un-maximizing it while it moves.
-
 ### Changed
 
 - The libraries need Qt 6.11 or newer. The configure stops with an error on Qt 6.10. `QT_MIN_VERSION` is 6.11.0, and
   each installed CMake package config asks for Qt 6.11.
-- The setting descriptions of phosphor-engine-runtime, the messages of `phosphor-pack-validate` and the log messages
-  use American spelling, for example "Color of the zone under the cursor". The setting keys do not change.
 - `phosphor-pack-validate` reads its list of British spellings from `tools/british-spelling.txt`.
   `workspace/tools/sync` writes that file from the one list of the suite, which the prose check of an app reads too.
 - `phosphor-pack-validate` reports more British spellings, from the extended list of the suite: the -ise verbs
   with a prefix or with an -able or -er ending, more -ise stems, and words such as "centring" and "licence".
+
+## [0.2.1] - 2026-12-10
+
+### Added
+
+- phosphor-engine-runtime: `WindowTracker::ownWorkspaceHoldChanged(windowId, held)` says when the placement engines
+  start or stop holding a window for its own workspace. A hold starts just before the move there, so a compositor
+  can let the window keep its maximize through the move instead of un-maximizing it while it moves. The signal adds to
+  the API and changes no existing API or ABI, so this release is a patch release.
+
+### Changed
+
+- The setting descriptions of phosphor-engine-runtime, the messages of `phosphor-pack-validate` and the log messages
+  use American spelling, for example "Color of the zone under the cursor". The setting keys do not change.
+- The libraries build against phosphor-libs 0.3.1, and the test suite reads the packs of phosphor-shader-packs 0.2.0.
 
 ### Fixed
 
@@ -263,6 +272,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 The first release. It has 11 libraries: `phosphor-context-resolver`, `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-placement`, `phosphor-scroll-engine`, `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-tiles`, `phosphor-workspaces`, `phosphor-zone-rendering`, `phosphor-zones`. The tag `v0.1.0` is commit `bc9c772c`, which PlasmaZones pins.
 
-[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/phosphorworks/phosphor-engine-libs/releases/tag/v0.1.0
