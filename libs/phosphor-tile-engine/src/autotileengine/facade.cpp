@@ -65,7 +65,7 @@ void AutotileEngine::setWindowRegistry(QObject* registry)
             // legitimate registry-less test configuration — degrade loudly.
             qCWarning(PhosphorTileEngine::lcTileEngine)
                 << "setWindowRegistry: object does not implement IWindowRegistry — registry-dependent"
-                << "behaviour (minimize deferral, appId resolution) disabled";
+                << "behavior (minimize deferral, appId resolution) disabled";
         }
         return;
     }

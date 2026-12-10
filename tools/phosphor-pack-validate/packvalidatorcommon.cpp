@@ -691,7 +691,7 @@ QStringList presetLints(const QString& packDir, const QMap<QString, QVariantMap>
                          "preset '%1' has an unusable id: it must be non-blank (and not only whitespace), "
                          "must not begin with a dot, must be free of control and formatting characters, and "
                          "must hold no path separators. The runtime does not refuse this, and nothing "
-                         "sanitises it either, so the picker renders the key exactly as written")
+                         "sanitizes it either, so the picker renders the key exactly as written")
                          .arg(presetName);
         } else if (presetName.size() > PhosphorShaders::ShaderPreset::MaxNameChars) {
             lints << QStringLiteral(
@@ -758,7 +758,7 @@ QStringList presetLints(const QString& packDir, const QMap<QString, QVariantMap>
                 // than "the preset has a typo", and nothing anywhere says which.
                 // Checking the string is a string caught only half of it.
                 if (param.type == QLatin1String("color") && !QColor::isValidColorName(value.toString())) {
-                    lints << QStringLiteral("preset '%1' sets '%2' to '%3', which is not a colour QColor can parse")
+                    lints << QStringLiteral("preset '%1' sets '%2' to '%3', which is not a color QColor can parse")
                                  .arg(presetName, vit.key(), value.toString());
                     continue;
                 }

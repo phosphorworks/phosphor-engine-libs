@@ -657,7 +657,7 @@ private Q_SLOTS:
         obj.insert(QStringLiteral("multipass"), true);
 
         const PackResult r = validateSurface(tmp, QStringLiteral("sf-empty-multipass"), obj, surfaceBodyReading({}));
-        QVERIFY2(r.report.contains(QStringLiteral("normalised back to single-pass")), qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("normalized back to single-pass")), qPrintable(r.report));
         QVERIFY(r.errors > 0);
     }
 
@@ -774,7 +774,7 @@ private Q_SLOTS:
     {
         QTemporaryDir tmp;
         REQUIRE_SURFACE_FIXTURE(tmp);
-        const QString note = QStringLiteral("honoured on the daemon only");
+        const QString note = QStringLiteral("honored on the daemon only");
 
         // SINGLE-PASS: the lint fires, the note must not.
         QJsonObject single = surfacePack(QStringLiteral("sf-depth-single"), QJsonArray{});
@@ -792,7 +792,7 @@ private Q_SLOTS:
             validateSurface(tmp, QStringLiteral("sf-depth-bare"), bare, surfaceBodyReading({}));
         // POSITIVE COMPANION, so the negative below cannot be satisfied by a fixture failure or an
         // empty report. Its two sibling legs each carry one; this leg did not.
-        QVERIFY2(noBuffers.report.contains(QStringLiteral("normalised back to single-pass")),
+        QVERIFY2(noBuffers.report.contains(QStringLiteral("normalized back to single-pass")),
                  qPrintable(noBuffers.report));
         QVERIFY2(!noBuffers.report.contains(note), qPrintable(noBuffers.report));
 

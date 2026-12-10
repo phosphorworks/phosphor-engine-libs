@@ -140,7 +140,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
         if (declaredBuffers.isEmpty()) {
             lints << QStringLiteral(
                 "\"multipass\" is true but bufferShaders is missing, empty or not an array, so "
-                "the pack is normalised back to single-pass at load");
+                "the pack is normalized back to single-pass at load");
         }
         // A key handed something other than an array is ignored ENTIRELY at load,
         // because QJsonValue::toArray() answers an empty array for any non-array
@@ -295,7 +295,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
                     "builtin:gaussian-v is bufferShaders[0], and it samples iChannel0 — buffer pass 0's output, "
                     "which at pass 0 is nothing this chain has written: the 1x1 transparent fallback, or, on a "
                     "chain declaring a SINGLE buffer pass, that pass's own previous frame where the daemon "
-                    "honours \"bufferFeedback\". The vertical half has "
+                    "honors \"bufferFeedback\". The vertical half has "
                     "to follow the horizontal one, so declare builtin:gaussian-h as bufferShaders[0]");
             } else if (anyGaussianH && hIndex != 0) {
                 lints << QStringLiteral(
@@ -724,7 +724,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
             if (!offending.isEmpty()) {
                 offending.removeDuplicates();
                 lints << QStringLiteral(
-                             "%1 declares %2, which the DAEMON honours and the compositor ignores: it "
+                             "%1 declares %2, which the DAEMON honors and the compositor ignores: it "
                              "creates every buffer target as '%3'. The pack will render differently in "
                              "the settings preview and on a window")
                              .arg(QString(key), offending.join(QLatin1String(", ")), QString(honoured));
@@ -794,7 +794,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
                              .arg(livePasses);
             } else {
                 lints << QStringLiteral(
-                    "\"bufferFeedback\": true is honoured by the DAEMON and ignored by the compositor's surface "
+                    "\"bufferFeedback\": true is honored by the DAEMON and ignored by the compositor's surface "
                     "fold, so a pass reads its own previous frame in the settings preview and the 1x1 "
                     "transparent fallback on a real window");
             }
@@ -805,7 +805,7 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
         const QJsonValue halfFloatValue = meta.value(QLatin1String("halfFloatBuffers"));
         if (chainResolves && halfFloatValue.isBool() && halfFloatValue.toBool()) {
             lints << QStringLiteral(
-                "\"halfFloatBuffers\": true is honoured by the DAEMON, which creates RGBA16F buffer targets, "
+                "\"halfFloatBuffers\": true is honored by the DAEMON, which creates RGBA16F buffer targets, "
                 "and ignored by the compositor's surface fold, which creates every buffer target RGBA8. Any "
                 "buffer value outside [0,1] is clipped on a real window");
         }
@@ -882,8 +882,8 @@ QStringList surfaceBufferChainLints(const QJsonObject& meta, const SurfaceShader
             lints << QStringLiteral(
                 "bufferScales is declared alongside \"depthBuffer\": true, and the daemon pins every pass to "
                 "bufferScale, so no per-pass entry takes effect there (the depth attachment is sized from "
-                "bufferScale and a render target's colour attachments must match it, which holds at one pass "
-                "too). The compositor implements no depth buffer, so it honours each declared entry, including "
+                "bufferScale and a render target's color attachments must match it, which holds at one pass "
+                "too). The compositor implements no depth buffer, so it honors each declared entry, including "
                 "on a one-pass chain the daemon still pins");
         }
     }

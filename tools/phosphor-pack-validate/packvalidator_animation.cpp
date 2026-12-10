@@ -373,7 +373,7 @@ int validateAnimationPack(const QString& packDir, QTextStream& out)
     // neither leaves anything but a journal line.
     if (eff.isMultipass && eff.bufferShaderPaths.isEmpty()) {
         lints << QStringLiteral(
-            "multipass is true but no bufferShaders are declared (the pack is normalised to single-pass at load)");
+            "multipass is true but no bufferShaders are declared (the pack is normalized to single-pass at load)");
     } else if (!eff.isMultipass && !eff.bufferShaderPaths.isEmpty()) {
         lints << QStringLiteral(
             "bufferShaders declared without `multipass: true` (every buffer is dropped at load and the pack "
