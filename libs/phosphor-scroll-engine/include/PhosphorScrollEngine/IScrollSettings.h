@@ -35,7 +35,7 @@ public:
     /// per-context rule channel (no SetScroll* action, no per-screen override
     /// key), so it cannot be scoped to one screen or desktop. DEFAULTED, not
     /// pure: off is the answer for every implementor that has not heard of the option,
-    /// including the test stubs, and it reproduces the behaviour that existed
+    /// including the test stubs, and it reproduces the behavior that existed
     /// before the setting. Pinned to ConfigDefaults by a static_assert in
     /// settings/scrolling.cpp.
     virtual bool scrollingGroupSameAppAsTabs() const
@@ -48,7 +48,7 @@ public:
     /// (insertion is active management); the engine's desktop-pin logic is
     /// deliberately not gated on this.
     virtual int scrollingStickyWindowHandling() const = 0;
-    /// Whether the strip's layout math honours windows' minimum sizes (column
+    /// Whether the strip's layout math honors windows' minimum sizes (column
     /// width floor, tile height floor, interactive-resize floor), and with
     /// them the extent a client's own commits hold its column to and the peek
     /// floor that raises (ScrollLayoutParams::respectMinimumSize). The
@@ -56,7 +56,7 @@ public:
     /// and always fires; a committed extent is learned, and so can float its
     /// window, only while this is on.
     virtual bool scrollingRespectMinimumSize() const = 0;
-    /// Whether a column whose windows do not fill the cross axis is centred
+    /// Whether a column whose windows do not fill the cross axis is centered
     /// on it instead of hugging the start edge. See
     /// ScrollLayoutParams::centerShortColumns. DEFAULTED, not pure: false —
     /// the historical start-edge layout — is the answer for every implementor
@@ -68,7 +68,7 @@ public:
     /// Zero the outer gaps when the strip holds a single column.
     ///
     /// Scrolling's OWN setting, not the tiling one: the gap VALUES above are
-    /// shared and forwarded, but smart gaps is a per-mode behaviour and each
+    /// shared and forwarded, but smart gaps is a per-mode behavior and each
     /// mode keeps its own. The config default is OFF, unlike tiling's — a sole
     /// column sits at its own width rather than filling the screen, so the
     /// tiling rationale for stripping the gaps does not carry over. (Pure
@@ -89,7 +89,7 @@ public:
     /// Which way the strip runs: 0 auto (from the work area), 1 horizontal,
     /// 2 vertical. DEFAULTED: auto is
     /// the answer for every implementor that has not heard of the option,
-    /// including the test stubs, and it reproduces the behaviour that existed
+    /// including the test stubs, and it reproduces the behavior that existed
     /// before the setting.
     ///
     /// NOTE the numbering is the INTENT vocabulary, not the resolved
@@ -186,7 +186,7 @@ public:
     // Only the subset that changes resolved rects lives here; it lands in
     // ScrollLayoutParams::tabIndicator (TabIndicatorParams, ScrollTypes.h,
     // where each field is documented in full). The indicator's PAINT settings
-    // — style, gaps between tabs, corner radius, the three colours and the
+    // — style, gaps between tabs, corner radius, the three colors and the
     // five label-font keys (family, weight, italic, underline, strikeout) —
     // are deliberately absent: they never affect layout, so they go to the
     // KWin effect, which draws the indicator itself. The global keys travel

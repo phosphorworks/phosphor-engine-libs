@@ -23,7 +23,7 @@
 # header). PRIVATE: PhosphorFsLoader (load-path schema validation),
 # PhosphorIdentity (virtual-screen id parsing), and PhosphorScreens::Runtime
 # (ScreenManager geometry queries + assignment-cascade screen-id
-# normalisation). Each edge is annotated at its target_link_libraries entry
+# normalization). Each edge is annotated at its target_link_libraries entry
 # below.
 
 cmake_minimum_required(VERSION 3.16)
@@ -242,7 +242,7 @@ target_link_libraries(PhosphorZones
         PhosphorIdentity::PhosphorIdentity
         # GeometryUtils calls ScreenManager geometry queries, and LayoutRegistry
         # uses ScreenIdentity / VirtualScreen for assignment-cascade screen-id
-        # normalisation — so this links the Runtime target (ScreenManager), which
+        # normalization — so this links the Runtime target (ScreenManager), which
         # re-exports Core's POD types. PRIVATE: callers of the GeometryUtils
         # functions that take a ScreenManager* pass one they already own and link
         # PhosphorScreens themselves, so the dep need not propagate.
@@ -275,7 +275,7 @@ endif()
 # Tests
 # ═══════════════════════════════════════════════════════════════════════════════
 
-# The library's own tests. Most of its behaviour is tested in the suite of
+# The library's own tests. Most of its behavior is tested in the suite of
 # the app that drives it through the daemon's composition.
 if(CMAKE_PROJECT_NAME STREQUAL "PhosphorZones" OR PHOSPHOR_ENGINE_LIBS_TESTS)
     enable_testing()

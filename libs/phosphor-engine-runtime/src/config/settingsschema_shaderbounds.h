@@ -35,13 +35,13 @@ namespace PhosphorEngineRuntime {
  * write and a second pass must produce the same bytes as the first.
  */
 
-/// An id, a parameter name, and a colour or path parameter value are all short.
+/// An id, a parameter name, and a color or path parameter value are all short.
 /// Well above anything a pack can legitimately declare, and far below the cost
 /// of letting an unbounded string reach the key.
 inline constexpr int kMaxShaderStringChars = 1024;
 
 /// A pack's parameters are UBO lanes, and the metadata schemas cap a slot at 31
-/// — 32 scalar lanes, 16 colour, 4 image. Comfortably above any pack that can
+/// — 32 scalar lanes, 16 color, 4 image. Comfortably above any pack that can
 /// exist.
 inline constexpr int kMaxShaderParameters = 64;
 
@@ -72,7 +72,7 @@ bool overLongShaderString(const QVariant& value);
 /// the whole map capped at `kMaxShaderParameters`.
 ///
 /// Every parameter type a pack can declare is one scalar value: float, int,
-/// bool, a colour string, an image path. A map or a list is nesting no pack
+/// bool, a color string, an image path. A map or a list is nesting no pack
 /// produces, so it can only have come from a hand-edit or a foreign writer.
 QVariantMap boundedShaderParams(const QVariantMap& in);
 

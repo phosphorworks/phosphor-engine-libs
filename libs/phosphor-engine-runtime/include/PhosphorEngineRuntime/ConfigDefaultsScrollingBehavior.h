@@ -36,7 +36,7 @@ public:
 
     /// Open a window as a tab of a column that already holds a window of the
     /// same application (Scrolling.Behavior.GroupSameAppAsTabs). Off by
-    /// default: a fresh open takes its own column, niri's behaviour.
+    /// default: a fresh open takes its own column, niri's behavior.
     static constexpr bool scrollingGroupSameAppAsTabs()
     {
         return false;

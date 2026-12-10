@@ -1248,7 +1248,7 @@ QString WorkspaceReconciler::transferCurrentWorkspace(const QString& screenId, c
     // just put it on the next time that output reappears.
     m_map.setHomeScreen(currentId, QString());
     // The source lands on the workspace that took the moved one's slot (its
-    // old neighbour below, or above when it was the last), not on whatever its
+    // old neighbor below, or above when it was the last), not on whatever its
     // slice happens to start with.
     const QList<WorkspaceEntry> remaining = m_map.slice(screenId);
     if (!remaining.isEmpty()) {
@@ -1631,7 +1631,7 @@ void WorkspaceReconciler::onPopulationChanged(const QString& desktopId, int wind
 
     // Destroy race (plan §4.3 step 4): a window mapped onto this desktop
     // while our removeDesktop for it is in flight. Too late to cancel — KWin
-    // will sweep the window to an arbitrary neighbour when the removal lands.
+    // will sweep the window to an arbitrary neighbor when the removal lands.
     // An edge, not a level: the latch clears when the Remove leaves the
     // ledger (echo, expiry, or the desktop's own removal).
     if (windowCount > 0 && !m_racedDesktops.contains(desktopId) && hasPendingRemove(desktopId)) {
@@ -1751,7 +1751,7 @@ uint WorkspaceReconciler::kwinPositionForInsert(const QString& screenId, int sli
     // Anchored on KWin's own list, not on the slice concatenation: nothing
     // rewrites KWin's order when a verb reorders a slice, so the two can
     // disagree, and a position summed from slice sizes then lands the desktop
-    // next to some other screen's workspace. The slot's neighbour in the
+    // next to some other screen's workspace. The slot's neighbor in the
     // slice says where KWin really has that part of the slice.
     const QList<WorkspaceEntry> entries = m_map.slice(screenId);
     const int slot = qBound(0, sliceIndex, static_cast<int>(entries.size()));

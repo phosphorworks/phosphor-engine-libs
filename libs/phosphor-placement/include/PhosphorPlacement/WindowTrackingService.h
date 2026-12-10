@@ -313,7 +313,7 @@ public:
      * @brief Validate and adjust a saved geometry for screen-aware restore.
      *
      * When @p savedScreen and @p currentScreenId name different screens the rect
-     * keeps its size (clamped) and is centred on the current screen's available
+     * keeps its size (clamped) and is centered on the current screen's available
      * area; otherwise an on-screen rect comes back as is and an off-screen one is
      * clamped onto the nearest screen. Reads the screen manager. Its one caller,
      * validatedUnmanagedGeometry, reaches it only when no screen manager can
@@ -432,7 +432,7 @@ public:
      *
      * When unset (unit tests / early init before the engines are wired), the
      * service falls back to the legacy shared `m_floatingWindows` set so existing
-     * single-engine tests keep their historical behaviour.
+     * single-engine tests keep their historical behavior.
      */
     using EngineFloatResolver = std::function<bool(const QString& windowId)>;
     using EngineFloatWriter = std::function<void(const QString& windowId, bool floating)>;

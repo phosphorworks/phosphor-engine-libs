@@ -81,7 +81,7 @@ bool ScrollEngine::claimCrossScreenReopen(const QString& rawWindowId, const QStr
     }
     // peekForReclaim, not peek: the live-instance exclusion is what stops a
     // fresh second instance being pulled onto its OPEN sibling's virtual
-    // screen on the strength of that sibling's live record, and it honours
+    // screen on the strength of that sibling's live record, and it honors
     // the open claim. Non-consuming either way —
     // consumption stays with windowOpened's own restore machinery (the strip
     // stash claim and takeForReopen), which this claim funnels the window

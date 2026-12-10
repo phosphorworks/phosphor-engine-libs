@@ -287,7 +287,7 @@ Q_SIGNALS:
      *
      * Settings saves emit this only when a sequence or an active flag
      * actually moved; external rebinds surface through the
-     * Registry::triggersChanged relay (filtered to catalogued ids), which
+     * Registry::triggersChanged relay (filtered to cataloged ids), which
      * depends on the backend reporting them (KGlobalAccel does, the D-Bus
      * fallback backend does not) — on a non-reporting backend an open sheet
      * reflects an external rebind on its next show rather than live.
@@ -485,7 +485,7 @@ private:
     /// chord), so binding or releasing it changes the cheatsheet.
     static bool isCataloguedAdhocId(const QString& id);
     /// Emits cheatsheetModelChanged when an adhoc op since the last call
-    /// touched a catalogued id.
+    /// touched a cataloged id.
     void publishAdhocCatalogChange();
     /// updateShortcuts' body. @p deferFlush leaves the rebinds pending AND
     /// the cheatsheetModelChanged emit to the caller — settleRegistration
@@ -514,7 +514,7 @@ private:
     bool m_settingsDirty = false;
     bool m_workspaceFamilyActive = false;
     IWorkspaceHost* m_workspaceHost = nullptr;
-    // Set when an adhoc bind/unbind touched a catalogued id, consumed by
+    // Set when an adhoc bind/unbind touched a cataloged id, consumed by
     // publishAdhocCatalogChange() after the flush that carried it.
     bool m_adhocCatalogDirty = false;
     // Set by the adhoc batch forms while their loop runs the per-id paths,

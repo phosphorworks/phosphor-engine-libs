@@ -68,12 +68,12 @@ QString withoutLineComments(const QString& source)
 //    They reproduce KWin's own rewrites (desktop GLSL 140 for a 6.7 desktop
 //    context, GLSL ES 300 for a GLES one) and glslang holds both to the spec,
 //    but a driver-specific limit or bug still passes here.
-// 2. The per-window path splices KWin's colour-management block, which
+// 2. The per-window path splices KWin's color-management block, which
 //    `#include`s a KWin resource. The bake splices an identity stand-in
 //    (finalizeColorStub) that declares the same symbols, so a symbol collision
 //    is caught but the HDR transfer itself is not compiled.
 // 3. The strip pass refuses a linked program that never samples `uStrip`
-//    (optimised out at link). Whether a pack samples it is a link-time
+//    (optimized out at link). Whether a pack samples it is a link-time
 //    property; the textual lint over `getStripColor` below catches the
 //    common case, and a pack that calls it only from dead code still fails
 //    live.
@@ -88,7 +88,7 @@ QString withoutLineComments(const QString& source)
 //
 // How the kwin-effect assembles one compositor stage of an animation pack: the
 // entry scaffold for the fragment, the p_<id> preamble on both stages, and on
-// the per-window path the colour-management stand-in (fragment only) and, for
+// the per-window path the color-management stand-in (fragment only) and, for
 // the GLES arm alone, the top-down texcoord define KWin 6.8 adds there. Include
 // expansion through the compositor's resolver, the define block and the
 // varying strip are the shared bake's.
@@ -101,7 +101,7 @@ static CompositorAssembly animationAssembly(const AnimationShaderEffect& eff, Ph
         assembly.entryCandidates = AnimationShaderRegistry::animationEntryCandidates();
     }
     assembly.preamble = AnimationShaderRegistry::paramPreamble(eff);
-    // The compositor never splices the colour block into a vertex stage, and
+    // The compositor never splices the color block into a vertex stage, and
     // the two screen-level passes keep the header's identity macro.
     assembly.finalizeColor = perWindow && stage == PhosphorShaders::ShaderStage::Fragment;
     if (perWindow) {
@@ -235,7 +235,7 @@ int validateAnimationPack(const QString& packDir, QTextStream& out)
                          "parameter")
                          .arg(p.id);
         }
-        // The same split translateAnimationParams makes: colour or scalar,
+        // The same split translateAnimationParams makes: color or scalar,
         // nothing else, so an unknown type still consumes a scalar lane.
         if (p.type == QLatin1String("color")) {
             ++colorParams;
@@ -244,7 +244,7 @@ int validateAnimationPack(const QString& packDir, QTextStream& out)
         }
     }
     // Slot budget. The registry drops every scalar past kMaxParameterSlots
-    // and every colour past kMaxCustomColors at load with a journal warning,
+    // and every color past kMaxCustomColors at load with a journal warning,
     // and buildParamPreamble emits no p_<id> for them. A pack that reads such
     // a parameter fails its bake with a bare undeclared-identifier error the
     // did-you-mean hint cannot explain (the name IS declared); one that does
@@ -649,7 +649,7 @@ int validateAnimationPack(const QString& packDir, QTextStream& out)
     // already linted above.
     //
     // One compositor variant per leg the pack runs on. The per-window path
-    // splices KWin's colour-management block and, on 6.8, the top-down
+    // splices KWin's color-management block and, on 6.8, the top-down
     // texcoord define, while the desktop and strip passes keep the header's
     // identity macro and add nothing, so a hybrid compiles both. Each variant
     // that compiles is kept for its link below.
@@ -751,7 +751,7 @@ int validateAnimationPack(const QString& packDir, QTextStream& out)
     DeclaredVertex declaredVert;
     if (!eff.vertexShaderPath.isEmpty() && QFile::exists(eff.vertexShaderPath)) {
         // The declared vert: both arms. The compositor never splices the
-        // colour-management block into a vertex stage.
+        // color-management block into a vertex stage.
         const QString vertLabel = QFileInfo(eff.vertexShaderPath).fileName();
         QString raw = vertRaw;
         if (raw.isEmpty() && !readStageSource(out, vertLabel, eff.vertexShaderPath, raw)) {

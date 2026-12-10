@@ -63,7 +63,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     // arm) now that its context is provably the one on screen. Promotion
     // rather than a second flag at the emit gate: m_forceEmitScreens already
     // breaks the view-delta basis at the sameBasis read below and is consumed
-    // at the gate, so folding in here inherits both behaviours. The key
+    // at the gate, so folding in here inherits both behaviors. The key
     // compare is what the bare flag lacks — a pass for a DIFFERENT context
     // leaves the entry armed for the return that actually shows this strip.
     //
@@ -96,9 +96,9 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     // m_dragInsertPreview across the prune paths this function can reach.
     const bool viewImmediateApply = dragPreviewSteersView && m_dragInsertPreview->autoScrollOwnsTarget;
 
-    // Captured before the axis-flip sweep, not after: that sweep re-centres
+    // Captured before the axis-flip sweep, not after: that sweep re-centers
     // the active column, and a baseline taken downstream of it would already
-    // hold the re-centred value, making the flip's own anchor move invisible
+    // hold the re-centered value, making the flip's own anchor move invisible
     // to the anchorMoved test below and losing the persist for it.
     const int anchorBefore = state->strip().viewAnchor();
 
@@ -118,10 +118,10 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     if (axisFlipPending && !dragPreviewSteersView) {
         // The anchor is main-axis pixels measured against a viewport extent
         // that just changed meaning. Out-of-range anchors are LEGITIMATE under
-        // the current axis (a centred anchor implies one by design, which is
+        // the current axis (a centered anchor implies one by design, which is
         // why restoreViewAnchor refuses to clamp), so after a flip there is no
         // way to tell a legitimate one from garbage. Re-derive instead of
-        // converting: centre the active column, which is the one derivation
+        // converting: center the active column, which is the one derivation
         // well-defined without the old viewport and puts the focused window
         // where the user is looking.
         state->strip().centerActiveColumn(params);
@@ -259,7 +259,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     // boxed-in degraded case (the old side-picking logic had all three, and
     // a fully surrounded monitor had nowhere safe at all).
     //
-    // Why safety is geometry's job: a rect committed inside a neighbouring
+    // Why safety is geometry's job: a rect committed inside a neighboring
     // output is that output's window as far as KWin is concerned — drawn
     // there, taking input there, output reassigned — and no after-the-fact
     // pixel suppression undoes that.
@@ -465,9 +465,9 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     // floor: once the column satisfies that floor it is dropped, but the
     // client still answers at that width, and a clamped peek would hand it a
     // sliver it answers at full width. At the TRAILING screen edge that answer
-    // grows across the boundary onto the neighbouring output; at the LEADING
+    // grows across the boundary onto the neighboring output; at the LEADING
     // edge, where the answer is anchored at the offer's origin, it grows over
-    // the on-screen neighbour instead. Either way the column parks.
+    // the on-screen neighbor instead. Either way the column parks.
     //
     // The memory itself ends here, just ahead of the read, once the column
     // offers less than it with no floor held, this pass offers the tile its
@@ -556,10 +556,10 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
             if (!m_interactiveDragWindow.isEmpty() && tile.windowId == m_interactiveDragWindow) {
                 // A window under a compositor interactive move keeps its
                 // geometry with KWin — skip it in the batch (and leave its
-                // m_lastAppliedRect memory alone) while neighbours animate.
+                // m_lastAppliedRect memory alone) while neighbors animate.
                 // The one live source is the daemon's whole-drag interactive
                 // mark, which covers trigger-not-held stretches of the drag,
-                // where the window is still modelled as a strip tile the
+                // where the window is still modeled as a strip tile the
                 // effect merely floats visually. (A drag-insert preview's
                 // window never appears in a resolved tile: begin DETACHES it,
                 // and commit/cancel reset the preview before re-inserting, so
@@ -589,7 +589,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
             }
             QRect rect = tile.rect;
             // Where this tile really sits on the strip, kept before any park
-            // rewrites the rect. A parked column has to be SEEN travelling
+            // rewrites the rect. A parked column has to be SEEN traveling
             // while the view slides — during a fast scroll the columns whizzing
             // past are exactly the ones that have parked, and without this the
             // screen goes empty instead of showing the strip move.
@@ -672,7 +672,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
             // the opposite trip. Named on the ARRIVING entry because that is
             // the window the compositor animates — the outgoing one is already
             // gone by the time anything paints. The !parkedNow term matches
-            // the two neighbouring per-entry fields: a switch inside a column
+            // the two neighboring per-entry fields: a switch inside a column
             // that leaves the screen in the SAME batch has an arriving tab
             // with no on-screen rect, and naming a source for it made the
             // effect install a leg and capture a snapshot for a cross-fade
@@ -728,7 +728,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
             }
             // A parked column keeps its strip position as a PAINT hint. The
             // commit above stays the park, which is the only rect that cannot
-            // stray onto a neighbouring monitor, while the effect translates
+            // stray onto a neighboring monitor, while the effect translates
             // the drawing back to where the column actually is and adds the
             // view offset — so it travels with the rest of the strip instead of
             // vanishing the instant it leaves the viewport.
@@ -801,7 +801,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     if (arr.isEmpty()) {
         // Reachable through the interactive-drag skip above: a strip whose
         // only resolved tile is the marked (dragged) window contributes no
-        // entries. The behaviour is the same as the empty-strip bail —
+        // entries. The behavior is the same as the empty-strip bail —
         // clear the indicator, persist a moved anchor, emit nothing.
         // Deliberately no focusWindowAfter activation on this exit either:
         // the only window that could be activated is the one under the
@@ -871,7 +871,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
         // the strip's view offset to the pills in the same paint pass that
         // slides the columns, so an indicator dropped the moment its column's
         // final rect left the work area would vanish while the column it
-        // labels is still on screen travelling. Translating by +viewDelta
+        // labels is still on screen traveling. Translating by +viewDelta
         // undoes the slide, which is where the column was before this batch
         // moved the view.
         //
@@ -973,7 +973,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     // re-rasterises the band and re-uploads its texture per tick. That is
     // correct as it stands; a position-only fast path in the painter (detect
     // a uniform translation, re-blit the texture) would be an optional
-    // optimisation for a small band.
+    // optimization for a small band.
     if (!strips.isEmpty()) {
         const QString payload = QString::fromUtf8(QJsonDocument(strips).toJson(QJsonDocument::Compact));
         if (m_lastTabStripPayload.value(screenId) != payload) {

@@ -390,7 +390,7 @@ overlayOverrideForScreen(PhosphorZones::IZoneLayoutRegistry* layoutRegistry, con
 
 /// Write the common zone color/opacity appearance settings to a QML window.
 /// Used by the main overlay, zone selector, snap assist, and layout picker to
-/// avoid duplicating the 5 colour/opacity property writes.
+/// avoid duplicating the 5 color/opacity property writes.
 ///
 /// When @p overlayOverride is non-null, each property it fills wins over the
 /// global @p settings value — a context overlay-appearance rule (SetOverlay*)

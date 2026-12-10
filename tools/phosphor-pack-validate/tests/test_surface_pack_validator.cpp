@@ -345,7 +345,7 @@ private Q_SLOTS:
         const QString rangeLine = QStringLiteral("outside its own declared range");
 
         // Second declaration out of range: only the duplicate line. This leg fails if the raw loop
-        // stops honouring the seen-id set.
+        // stops honoring the seen-id set.
         const QJsonObject secondBad =
             surfacePack(QStringLiteral("sf-dup-second"),
                         QJsonArray{surfaceParam(QStringLiteral("width"), QStringLiteral("float"), 2.0, 0.0, 8.0),
@@ -526,7 +526,7 @@ private Q_SLOTS:
         QVERIFY2(r.report.contains(QStringLiteral("bufferWraps declares repeat")), qPrintable(r.report));
         QVERIFY2(r.report.contains(QStringLiteral("bufferFilter declares nearest")), qPrintable(r.report));
 
-        // The token the compositor DOES honour draws no lint, so a pack that
+        // The token the compositor DOES honor draws no lint, so a pack that
         // states the default explicitly is not nagged for it.
         obj.insert(QStringLiteral("bufferWraps"), QJsonArray{QStringLiteral("clamp")});
         obj.insert(QStringLiteral("bufferFilter"), QStringLiteral("linear"));
@@ -713,7 +713,7 @@ private Q_SLOTS:
         QVERIFY(r.errors > 0);
     }
 
-    /// The registry drops every colour parameter past the budget with a journal
+    /// The registry drops every color parameter past the budget with a journal
     /// warning and emits no p_<id> for it, so a pack reading one fails its bake
     /// with an undeclared identifier whose name IS declared. The animation arm
     /// has had this lint all along.
@@ -738,7 +738,7 @@ private Q_SLOTS:
     /// A depth pack pins every pass to the single bufferScale on the daemon,
     /// because the passes share one depth attachment. That is correct, but a pack
     /// declaring a DIFFERENT per-pass scale gets it flattened there while the
-    /// compositor honours it, and before this lint that shipped green. The arm
+    /// compositor honors it, and before this lint that shipped green. The arm
     /// needs real divergence, so the fixture states both values rather than
     /// leaning on `bufferScale` defaulting to 1.0, which is how it used to
     /// diverge by accident.
@@ -767,7 +767,7 @@ private Q_SLOTS:
 
     /// The depthBuffer NOTE and the single-pass depthBuffer LINT used to contradict each other in
     /// one report: the lint said the key is never read on a single-pass pack, and the note two lines
-    /// below said the daemon honours it. The lint is the true half — the registry's coherence block
+    /// below said the daemon honors it. The lint is the true half — the registry's coherence block
     /// sets useDepthBuffer = false for any pack it resolves to single-pass, so the daemon never sees
     /// the flag. The note is now gated on the chain actually running at load.
     void theDepthBufferNoteIsOnlyPrintedWhenTheChainRuns()
@@ -783,7 +783,7 @@ private Q_SLOTS:
         QVERIFY2(one.report.contains(QStringLiteral("single-pass pack")), qPrintable(one.report));
         QVERIFY2(!one.report.contains(note), qPrintable(one.report));
 
-        // `multipass: true` with NO bufferShaders, which the registry normalises back to
+        // `multipass: true` with NO bufferShaders, which the registry normalizes back to
         // single-pass, so the daemon does not see the flag there either.
         QJsonObject bare = surfacePack(QStringLiteral("sf-depth-bare"), QJsonArray{});
         bare.insert(QStringLiteral("depthBuffer"), true);
@@ -1024,14 +1024,14 @@ private Q_SLOTS:
 
     /// bufferScales is the field this whole change introduced and NOTHING
     /// asserted any of its lints. Each of the four arms answers a different
-    /// load-time behaviour, and the messages are not interchangeable because
+    /// load-time behavior, and the messages are not interchangeable because
     /// the consequences are not: a short array falls back per pass, a non-number
     /// falls back to the single bufferScale, an out-of-range value is CLAMPED,
     /// and an entry past the pass budget is DROPPED rather than clamped.
     ///
     /// Positional alignment is why the length arm matters: bufferScales[i] is
     /// the scale of pass i, so an array one short does not mean "the last pass
-    /// has no scale", it means every later pass is reading a neighbour's.
+    /// has no scale", it means every later pass is reading a neighbor's.
     void bufferScalesLintsCoverLengthTypeRangeAndTheBudget()
     {
         QTemporaryDir tmp;

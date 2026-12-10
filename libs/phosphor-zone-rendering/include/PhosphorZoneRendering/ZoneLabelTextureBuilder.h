@@ -17,7 +17,7 @@ namespace PhosphorZoneRendering {
  *        texture pass.
  *
  * Each zone number is rendered into its own small ARGB32-premultiplied tile
- * (glyph bounds plus outline/decoration margin) positioned at the zone centre;
+ * (glyph bounds plus outline/decoration margin) positioned at the zone center;
  * the render node composites the tiles into a screen-addressed texture at upload
  * time. This keeps only a few hundred KB of glyph pixels resident instead of a
  * full-overlay-sized (~99% transparent) image. Uses QPainter with an outline for

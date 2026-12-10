@@ -41,7 +41,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // would each rebuild it.
     const QVariantMap screenOverrides = overridesForScreen(screenId);
 
-    // Fixed-size / oversized windows cannot honour a column slot: float them
+    // Fixed-size / oversized windows cannot honor a column slot: float them
     // at their native size instead of forcing a tile (the min size is the
     // only constraint the compositor reports; a rule `float` action covers
     // the rest).
@@ -52,7 +52,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // live params on such a strip measure an area that is gone the moment
     // this window opens a second column, and a minimum that fits only the
     // ungapped area passed the verdict and then tiled at a size no column
-    // could honour. Every column-creating arm adds one, which is the common
+    // could honor. Every column-creating arm adds one, which is the common
     // case; a join keeps the count and is judged one column early, on the
     // smaller of the two areas.
     const ScrollLayoutParams verdictParams = layoutParamsForScreen(screenId, state->strip().columnCount() + 1);
@@ -231,7 +231,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // call that a join. The client-decides height gate below excludes joins —
     // a joining window shares its host column's shape, which is why the width
     // twin never reaches these arms either (insertWindowIntoActiveColumn
-    // honours @p width only on its empty-strip fallback).
+    // honors @p width only on its empty-strip fallback).
     const int columnsBeforeInsert = state->strip().columnCount();
     const char* insertArm = "none";
     // Whether the tile came back out of the mode-round-trip stash. The height
@@ -264,9 +264,9 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // A window back from its own workspace to an origin whose strip is still
     // being restored from its stash (a daemon restart while it was away: the
     // stash was written without it). Its column joins the stash right of the
-    // stashed column of its left neighbour, so the stash places it and every
+    // stashed column of its left neighbor, so the stash places it and every
     // window still to arrive among the others, whatever order they come in.
-    // Without a stashed neighbour to anchor on, the hold's own arm below
+    // Without a stashed neighbor to anchor on, the hold's own arm below
     // places it against the live strip instead.
     if (const auto hold = m_ownWorkspaceHolds.constFind(windowId);
         hold != m_ownWorkspaceHolds.constEnd() && hold->origin == currentKeyForScreen(screenId)) {
@@ -329,8 +329,8 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
                 // back in this strip, so windowFocused finds no strip to move
                 // and drops the report, and the compositor does not report it
                 // again. The strip takes the focus here instead. Without this
-                // the active column stayed on the neighbour that took it when
-                // the window left, and the view scrolled to that neighbour
+                // the active column stayed on the neighbor that took it when
+                // the window left, and the view scrolled to that neighbor
                 // while the window kept the compositor's focus.
                 if (inserted) {
                     strip.focusWindow(windowId, params);
@@ -591,7 +591,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     //
     // A window that JOINED an existing column is excluded, which is where the
     // width twin's reach ends too: that arm passes the width to
-    // insertWindowIntoActiveColumn, which honours it only on the empty-strip
+    // insertWindowIntoActiveColumn, which honors it only on the empty-strip
     // fallback, so a joining window keeps its host column's shape. Committing
     // a height there is not merely redundant, it is disruptive — the intent
     // is Fixed, so on a TABBED host setWindowHeightIntent hands the arrival
@@ -746,7 +746,7 @@ void ScrollEngine::windowOpened(const QString& rawWindowId, const QString& scree
         // column through the destination's own width verdicts (the context
         // default, the client-decided width, the open rules, the template
         // blueprint), and a width the user set on the old context was chosen
-        // against that context's work area and neighbours, which a column on
+        // against that context's work area and neighbors, which a column on
         // another output or desktop does not share. So a migration lands at
         // the destination's width, and only the height, which shapes the
         // window's share of its own column, comes across.
@@ -909,7 +909,7 @@ void ScrollEngine::windowOpened(const QString& rawWindowId, const QString& scree
         openFocusEligible() && (openParams.focused ? *openParams.focused : effectiveFocusNewWindows(screenId));
     const bool arrivalTookFocus = focusNew && state->strip().activeWindowId() == windowId;
     // Paired with the insertOpenedWindow report above: arrivalTookFocus is what
-    // decides whether the deferred/immediate applyLayout re-centres the view on
+    // decides whether the deferred/immediate applyLayout re-centers the view on
     // the arrival, so a false here with focusNew true is the signal that the
     // insert arm silently declined focus.
     qCDebug(lcScrollEngine) << "windowOpened focus:" << windowId << "focusNew=" << focusNew
@@ -944,7 +944,7 @@ void ScrollEngine::windowOpened(const QString& rawWindowId, const QString& scree
         // So ALSO put the compositor's focus back where the strip now points,
         // and mark the arrival's own report for a single consume. The mark
         // alone would leave the strip disagreeing with real focus (the window
-        // would be focused while the strip highlighted its neighbour); the
+        // would be focused while the strip highlighted its neighbor); the
         // activation alone would race the arrival's report. Together they
         // agree.
         //
@@ -1070,7 +1070,7 @@ void ScrollEngine::endArrivalBurst()
             }
         }
         // A restored focus is a focus move in its own right, so the apply has
-        // to treat it as one — otherwise the arm that re-centres the view is
+        // to treat it as one — otherwise the arm that re-centers the view is
         // skipped for exactly the case this restore exists to fix.
         applyLayout(key.screenId, pending.value(key) || restoredFocus);
     }

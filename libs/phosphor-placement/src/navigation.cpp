@@ -30,7 +30,7 @@ namespace PhosphorPlacement {
 // PhosphorGeometry::insetRect helper (the autotile path is deliberately
 // un-inset and does not call it) with the
 // inset from IGeometryResolver::snapBorderInset, which returns 0 in all
-// configurations today: the KWin effect's border shader recolours the window's
+// configurations today: the KWin effect's border shader recolors the window's
 // own outermost band INSIDE the frame, so frames are not inset and a snapped
 // window fills its zone exactly (no border-width gap between tiles). insetRect
 // is retained as the seam for a future per-window-border design that would draw
@@ -322,7 +322,7 @@ QRect WindowTrackingService::zoneGeometry(const QString& zoneId, const QString& 
     QRect geo =
         PhosphorZones::GeometryUtils::getZoneGeometryForScreen(m_screenManager, zone, screen, screenId, layout, zp, og);
     // Reserved snap-border inset seam: snapBorderInset() returns 0 in every
-    // config today (the border shader recolours the window's own band, no
+    // config today (the border shader recolors the window's own band, no
     // geometry inset), so this is currently a no-op. Single chokepoint for
     // actual window frames — snap-assist previews use getZoneGeometryWithGaps
     // directly (buildEmptyZoneList) and bypass this, so previews stay un-inset.

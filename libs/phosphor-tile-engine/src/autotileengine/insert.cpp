@@ -367,7 +367,7 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
                     // (daemon-wired autotileRestoreFloatedWindowsOnLogin setting +
                     // per-window RestorePosition rule). When the predicate is unset
                     // (tests / no daemon) the move always fires, preserving
-                    // historical behaviour.
+                    // historical behavior.
                     // Hint with the screen the window is being inserted onto: the
                     // hint stamps the rule query's ScreenId / ActiveLayout, which
                     // ask where the window is landing now. (In this branch the
@@ -539,7 +539,7 @@ void AutotileEngine::purgeFromPendingOrders(const QString& windowId)
     }
     // Resolution re-check AFTER the walk: cleanupPendingOrderIfResolved can
     // erase OTHER map entries, and erasing anything but the iterator's own
-    // element mid-iteration relies on undocumented QHash rehash behaviour.
+    // element mid-iteration relies on undocumented QHash rehash behavior.
     for (const QString& screen : std::as_const(survivingScreens)) {
         cleanupPendingOrderIfResolved(screen);
     }

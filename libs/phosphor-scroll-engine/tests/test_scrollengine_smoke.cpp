@@ -20,7 +20,7 @@
 // crop mode), test_scrollengine_verbs.cpp owns the niri-parity verb
 // vocabulary (column focus polarity, tile-end focus, absolute width/height
 // intents, the float moves and the layer switch),
-// test_scrollengine_behaviour.cpp owns the per-screen BEHAVIOUR overrides,
+// test_scrollengine_behaviour.cpp owns the per-screen BEHAVIOR overrides,
 // test_scrollengine_snapshot.cpp owns stripSnapshot and its index contract,
 // test_scrollengine_template.cpp owns the strip-template seed and its
 // blueprint progress, and test_scrollengine_maximize.cpp owns the
@@ -309,7 +309,7 @@ void TestScrollEngineSmoke::capturePlacementReportsSlot()
 
 // Named for handoffRelease but covers the RELEASE-then-RECEIVE round trip:
 // the release half asserts the window leaves tracking without disturbing its
-// neighbour, and the receive half asserts it comes back tracked on the new
+// neighbor, and the receive half asserts it comes back tracked on the new
 // screen. Kept as one slot because the two halves only mean anything
 // together — a release that drops tracking is only correct if something can
 // pick the window back up.
@@ -724,7 +724,7 @@ void TestScrollEngineSmoke::columnMaximizeTargetsTheNamedWindowsColumn()
     // request arrives for a single window — a client maximizing itself from
     // the background, a titlebar click that does not raise first — and the
     // active column is frequently a different one. Aimed at the active column
-    // it cancelled the clicked window's maximize and then resized somebody
+    // it canceled the clicked window's maximize and then resized somebody
     // else's column, which is two wrong things at once.
     QObject owner;
     ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
@@ -929,7 +929,7 @@ void TestScrollEngineSmoke::minSizeOutgrowingWorkAreaFloatsTheWindow()
     // windowMinSizeUpdated re-runs insertOpenedWindow's oversized verdict:
     // a client that pins its min size AFTER mapping (the Wine late-pin
     // pattern) must reach the same float the open path would have chosen,
-    // instead of staying tiled at a size no column slot can honour. Driven
+    // instead of staying tiled at a size no column slot can honor. Driven
     // through the provider fixture so the 1200x800 work area is valid — the
     // verdict deliberately skips an invalid one.
     QObject owner;
@@ -1071,7 +1071,7 @@ void TestScrollEngineSmoke::seedAdoptionClampsViewToStripEnd()
     // column parked off-screen and dead space at the trail end (the "toggle
     // into scrolling shows one window" bug). Work area 1200 along the strip by
     // 800 across it, gap 0, three 600px half columns: the clamped view must
-    // show the active column c at main 600 with its lead neighbour b visible
+    // show the active column c at main 600 with its lead neighbor b visible
     // at main 0.
     QObject owner;
     ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
@@ -1096,7 +1096,7 @@ void TestScrollEngineSmoke::parkingAvoidsNeighbourOutputs()
     // preference, and no boxed-in degraded case. The departure side travels
     // separately as scrollEdge (pinned by parkingReportsDepartureEdge), so the
     // park position carries no direction meaning. A resolver reporting a
-    // trail-side neighbour is installed here to pin exactly that irrelevance:
+    // trail-side neighbor is installed here to pin exactly that irrelevance:
     // its presence must not move the park.
     //
     // The two geometries are deliberately DIFFERENT: a 100px panel at each end
@@ -1181,7 +1181,7 @@ void TestScrollEngineSmoke::parkingReportsDepartureEdge()
     // could not both be satisfied on an adjacent monitor pair. Under the
     // current contract the park position carries NO direction at all: it lands
     // below the union of every output no matter which end the column left by,
-    // and a neighbour cannot move it. This test installs a neighbour and pins
+    // and a neighbor cannot move it. This test installs a neighbor and pins
     // both halves anyway — the park below the union AND the trail-edge report
     // that travels beside it.
     ScrollTestUtils::TrailNeighbourResolver resolver;
@@ -1249,7 +1249,7 @@ void TestScrollEngineSmoke::parkingReportsDepartureEdge()
             // Parked entries are excluded: parkRect is deliberately PHYSICAL
             // (it means "off every output"), so a parked column sits below
             // the canvas whichever way the strip runs and its main extent
-            // there says nothing about the neighbour boundary.
+            // there says nothing about the neighbor boundary.
             if (o.value(QLatin1String("y")).toInt() > defaultScreenRect().bottom()) {
                 continue;
             }
@@ -1598,7 +1598,7 @@ void TestScrollEngineSmoke::aDepartingColumnKeepsItsTabIndicator()
     // because the compositor slides the indicator surface by the same offset
     // it slides the columns — an indicator dropped the moment its column's
     // final rect left the work area would vanish while the column it labels is
-    // still on screen travelling.
+    // still on screen traveling.
     //
     // This is the case the all-parked skip used to swallow: a departing
     // column has every tile parked by the same work-area test that makes it
@@ -2244,7 +2244,7 @@ void TestScrollEngineSmoke::perOutputDesktopSurvivesScrollingSetLeave()
 void TestScrollEngineSmoke::orderedOpenForwardArrivalsKeepSeedOrder()
 {
     // Forward arrivals are the accounting-sensitive sequence: each arrival
-    // must COUNT its already-arrived seeded neighbours to land after them.
+    // must COUNT its already-arrived seeded neighbors to land after them.
     // A consume that shrank the seed list would zero every index and build
     // the strip reversed (c, b, a) — the regression this pins.
     QObject owner;

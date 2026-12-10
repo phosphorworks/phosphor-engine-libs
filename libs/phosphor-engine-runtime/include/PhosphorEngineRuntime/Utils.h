@@ -151,11 +151,11 @@ inline std::optional<QUuid> parseUuid(const QString& uuidString)
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-// Path Sanitisation
+// Path Sanitization
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /**
- * @brief Sanitise a filesystem path arriving from an untrusted boundary
+ * @brief Sanitize a filesystem path arriving from an untrusted boundary
  *
  * This is the PRIMARY defence for any path that crosses a process boundary and
  * is then opened or written: the D-Bus import/export methods take a caller-
@@ -168,7 +168,7 @@ inline std::optional<QUuid> parseUuid(const QString& uuidString)
  *   * Empty, or containing NUL (POSIX path corruption / D-Bus marshalling break).
  *   * Beginning with `~` (untilde resolution is the caller's responsibility).
  *   * Relative-traversal segments AFTER cleanPath, so `/home/x/../../etc/passwd`
- *     doesn't survive normalisation, AND leading-`..` shapes (`../foo`, plain
+ *     doesn't survive normalization, AND leading-`..` shapes (`../foo`, plain
  *     `..`) that cleanPath preserves verbatim.
  *   * Non-absolute paths, which would otherwise resolve against the callee's cwd.
  *

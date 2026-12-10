@@ -540,7 +540,7 @@ private:
     ///
     /// The seat being idle is a FACT (the ladder reports it whenever the compositor
     /// supports idle notification). Pausing on it is a CHOICE (the PauseWhenIdle setting).
-    /// This is the single place the two are combined, so the toggle cannot be honoured on
+    /// This is the single place the two are combined, so the toggle cannot be honored on
     /// one publishing path and forgotten on another.
     [[nodiscard]] bool sessionIdleNow() const;
 
@@ -631,7 +631,7 @@ private:
      * engine pointer. An absent or non-scrolling engine answers false, the
      * horizontal depiction.
      *
-     * Deliberately UNGATED on liveness: its callers are the effect-behaviour
+     * Deliberately UNGATED on liveness: its callers are the effect-behavior
      * push and the OSD cards, which already know the screen is in scrolling
      * mode and want the engine's resolved axis for it. The two providers in
      * init_engines.cpp keep their own isActiveOnScreen-gated form, because
@@ -653,7 +653,7 @@ private:
      *
      * Returns true when the handler should silently no-op — either the
      * resolver is null (shutdown window) or the focused (monitor,
-     * desktop, activity) is on the user's disable list. Centralises
+     * desktop, activity) is on the user's disable list. Centralizes
      * the inline gate every geometry-side-effect handler must carry so
      * the discussion #461 bug class can't recur when a new handler is
      * added. Handlers that only manipulate focus (no geometry side
@@ -731,15 +731,15 @@ private:
     /// The same pass splits off the params the ENGINE has no use for and
     /// pushes each to its own consumer, since only presentation depends on
     /// them: the per-screen tab-indicator PAINT overrides (tabStyle, gaps,
-    /// corner radius and the three tab colours) to the Tiling adaptor, which
+    /// corner radius and the three tab colors) to the Tiling adaptor, which
     /// the KWin effect reads to paint the pills; the drop-indicator paint
     /// overrides to the OverlayService; and the focus-follows-mouse,
     /// crop-straddlers and vertical-axis screen lists to the Scrolling
-    /// adaptor as one behaviour map, alongside the window list the
+    /// adaptor as one behavior map, alongside the window list the
     /// focus-follows-mouse scroll cap refuses.
     void updateScrollingScreens(const QSet<QString>& scrollingScreens);
     /// Re-push the focus-follows-mouse block list, and ONLY that list: the
-    /// behaviour map beside it is not touched, because this path cannot
+    /// behavior map beside it is not touched, because this path cannot
     /// have changed a setting or a rule. That separation is why the list
     /// has its own property — sharing one made a strip that merely
     /// scrolled republish three screen lists that had not moved.
@@ -849,7 +849,7 @@ private:
      * screens whose current-desktop assignment is still snapping, skipping
      * scrolling screens, the snapping opt-out, and a screen with nothing to
      * convert to. Screens already on autotile (including ones the restore
-     * just flipped) keep their per-screen algorithm customisation. The
+     * just flipped) keep their per-screen algorithm customization. The
      * conversion is persisted, and switching snapping back on does not undo
      * it: a converted screen stays on tiling until the user assigns it
      * snapping again. That is deliberate (2.3.3 made the conversion run
@@ -993,7 +993,7 @@ private:
 
     /**
      * @brief React to an input that may have altered active assignments: a rule
-     *        edit, a colour-scheme flip or a change of a screen's shape.
+     *        edit, a color-scheme flip or a change of a screen's shape.
      *
      * Only a change to the ACTIVE context's resolved assignment needs windows
      * moved, so the screens the diff reports drive the legacy resnap/OSD path
@@ -1042,7 +1042,7 @@ private:
      * Compressed under @ref m_reconcileAssignmentsPending, so a burst of
      * triggers in one turn reconciles once, and gated on m_shuttingDown. Used
      * by the inputs that move an assignment verdict without an explicit
-     * assignment write and can wait a turn: a rule-set change, a colour-scheme
+     * assignment write and can wait a turn: a rule-set change, a color-scheme
      * flip, a logical geometry change that reshaped a screen whose pixel size
      * is unknown, and a seed change that reshaped a screen whose report is
      * parked. An applied compositor pixel-size report reconciles
@@ -1056,7 +1056,7 @@ private:
      *        shown overlay properties) for the next event-loop pass.
      *
      * For a non-rule-set input that moves context verdicts the overlay has
-     * already applied: a colour-scheme flip, an applied compositor pixel-size
+     * already applied: a color-scheme flip, an applied compositor pixel-size
      * report that changed a screen's shape (@ref onCompositorPixelSizeChanged),
      * a logical geometry change that did, and a virtual-screen reconfigure or
      * region change that reshaped a virtual screen
@@ -1101,7 +1101,7 @@ private:
      * An APPLIED report is accepted (ScreenManager::acceptCompositorPixelSize)
      * and re-seeded and persisted under that screen's identifier alone, then
      * the connector's effective screens whose shape actually moved, the
-     * virtual sub-screens included, are reconciled after cancelling a live
+     * virtual sub-screens included, are reconciled after canceling a live
      * drag-insert preview on the output. Synchronous, unlike the deferred
      * reconcile triggers: the effect pushes its sizes as soon as its bridge
      * registers, ahead of its window announce, and a deferred pass would
@@ -1340,17 +1340,17 @@ private:
     // member (stable address) so the bound RuleEvaluator's per-revision cache
     // stays valid across back-to-back resolves.
     PhosphorRules::RuleSet m_excludeRuleSet;
-    /// Coalescing latch for the all-windows tab-colour broadcast. A KCM batch
+    /// Coalescing latch for the all-windows tab-color broadcast. A KCM batch
     /// save emits rulesChanged once per committed rule, and every emission
     /// would otherwise make the effect re-query scrollTabColors for every tab
     /// it paints. Consumed by the 0 ms single shot armed in init_engines.cpp,
     /// which fires the one broadcast for the whole batch.
     bool m_scrollTabColorsBroadcastPending = false;
     /// Last TabColor* slice of m_ruleStore (rules carrying at least one of the
-    /// three per-window tab-colour actions), the equality guard for that
+    /// three per-window tab-color actions), the equality guard for that
     /// broadcast. Rules changes outside that surface (a rename of a rule the
     /// slice does not hold, a snapping rule edit) leave this equal and are
-    /// dropped instead of invalidating every tab's colours; any edit to a
+    /// dropped instead of invalidating every tab's colors; any edit to a
     /// held rule, including its name or priority, trips it. The slice also
     /// holds the terminal Exclude / ExcludePlacement rules, since those cut
     /// the evaluator's walk ahead of a TabColor rule. Only the rules LIST is
@@ -1543,7 +1543,7 @@ private:
     QList<QMetaObject::Connection> m_scrollingShortcutConnections;
     /// Handles for every connection installed by initLayoutAndSettingsWiring(),
     /// plus the settings-driven wiring initEnginesAndWiring() installs later in
-    /// the SAME init() pass (the system colour-scheme re-resolve). One list is
+    /// the SAME init() pass (the system color-scheme re-resolve). One list is
     /// correct for both because the drop happens at the top of
     /// initLayoutAndSettingsWiring, which runs first — every handle in here is
     /// therefore from the previous cycle by the time it is severed.
@@ -1632,7 +1632,7 @@ private:
     // m_layoutManager — see the DECLARATION ORDER INVARIANT comment there.
     std::unique_ptr<PhosphorTiles::ScriptedAlgorithmLoader> m_scriptedAlgorithmLoader;
 
-    // Shared neighbour-output / neighbour-desktop resolver injected into both
+    // Shared neighbor-output / neighbor-desktop resolver injected into both
     // engines. Declared BEFORE the engines so it is destroyed AFTER them (they
     // borrow it), and after m_screenManager / m_virtualDesktopManager (which it
     // borrows) so those outlive it.
@@ -1976,7 +1976,7 @@ private:
     QHash<QString, QString> m_lastAnnouncedTemplateByScreen;
 
     // Compression latch for the deferred reconcile pass (scheduleReconcileActiveAssignments),
-    // fed by rulesChanged, the colour-scheme flip and a logical geometry change that
+    // fed by rulesChanged, the color-scheme flip and a logical geometry change that
     // reshaped a screen. For rulesChanged the deferral is what matters: the store emits it
     // synchronously from inside every mutation, and the daemon's own assignment writes
     // (mode toggle, quick layouts, KCM batch) are stored as rules, so reconciling inline
@@ -2004,7 +2004,7 @@ private:
     SnapGapTracker m_snapGapTracker;
 
     // Compression latch for the deferred context overlay refresh
-    // (scheduleContextOverlayRefresh, fed by the colour-scheme flip and screen-shape
+    // (scheduleContextOverlayRefresh, fed by the color-scheme flip and screen-shape
     // changes). Separate from m_reconcileAssignmentsPending on purpose: the two
     // coalesce independent work, and sharing one flag let whichever fired first in an
     // event-loop turn swallow the other's pass. The refresh is deferred rather than run

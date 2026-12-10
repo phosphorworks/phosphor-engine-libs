@@ -13,7 +13,7 @@ import Phosphor.Components as Components
  * shortcut grouped by category, filtered by the tiling mode and the layout
  * capability of the screen the sheet opened on.
  *
- * The search field EMPHASISES rather than filters: a query dims the rows that
+ * The search field EMPHASIZES rather than filters: a query dims the rows that
  * do not answer it and leaves them in place, so the card's size and the
  * position of every row are fixed for as long as the sheet is open.
  *
@@ -183,7 +183,7 @@ Item {
     /// part of the haystack, so "meta alt" answers "what is on this chord?"
     /// as well as the action names do.
     ///
-    /// This does NOT remove anything. The filter emphasises rather than
+    /// This does NOT remove anything. The filter emphasizes rather than
     /// subtracts: dropping rows as the user typed repacked the columns and
     /// resized the card on every keystroke, so the sheet flinched under the
     /// cursor and a row could move out from under the eye that was reading
@@ -452,7 +452,7 @@ Item {
         anchors.centerIn: parent
         // Clamped to the screen as well as to the content. columnWidth carries
         // a minimum so a column never becomes unreadably narrow, and on an
-        // output too small to honour it the card would otherwise be centred
+        // output too small to honor it the card would otherwise be centered
         // while overhanging both edges, taking the search field's counter off
         // screen with it. Clipping the card is the better failure.
         width: Math.min(root.width, metrics.contentWidth + metrics.paddingSide * 2)
@@ -591,7 +591,7 @@ Item {
                 visible: root.groups.length > 0
                 // Normally the columns are sized to fit, so contentWidth is the
                 // viewport and there is nothing to pan. The exception is an
-                // output too narrow to honour the column minimum, where the
+                // output too narrow to honor the column minimum, where the
                 // card is clamped to the screen: taking the content width from
                 // the row there keeps the overflowing columns reachable by
                 // flick instead of clipping them away permanently.

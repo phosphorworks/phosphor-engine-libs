@@ -233,7 +233,7 @@ void TestScrollEngineDragInsert::beginDetachesFromStrip()
     QCOMPARE(engine->dragInsertPreviewWindowId(), QStringLiteral("b"));
     QCOMPARE(engine->dragInsertPreviewScreenId(), QStringLiteral("S1"));
 
-    // The window left the strip model (neighbours closed up once); it stays
+    // The window left the strip model (neighbors closed up once); it stays
     // TRACKED so daemon routing keeps answering, and no geometry batch can
     // carry it — KWin's interactive move owns the frame.
     QVERIFY(!state->strip().containsWindow(QStringLiteral("b")));
@@ -252,7 +252,7 @@ void TestScrollEngineDragInsert::beginDetachesFromStrip()
         }
         QVERIFY(!payload.contains(QStringLiteral("\"b\"")));
     }
-    // ...and the batch really carried the surviving neighbours, so the absence
+    // ...and the batch really carried the surviving neighbors, so the absence
     // of "b" above is the detach rather than an empty or unrelated payload.
     QVERIFY(sawSurvivingWindow);
     engine->cancelDragInsertPreview();
@@ -559,7 +559,7 @@ void TestScrollEngineDragInsert::hitTestResolvesTargets()
     const DragTarget join = engine->computeDragInsertTargetAtPoint(QStringLiteral("S1"), rectB.center());
     QCOMPARE(join.primary, 0);
     QVERIFY(!join.newSlot);
-    // Cursor at b's centre resolves the before-the-cross-midpoint arm: insert BEFORE b.
+    // Cursor at b's center resolves the before-the-cross-midpoint arm: insert BEFORE b.
     QCOMPARE(join.secondary, 0);
 
     // b's LEAD edge band: a new column before it — b is the first visible
@@ -1071,9 +1071,9 @@ void TestScrollEngineDragInsert::midDragCancelReinsertsWithoutEmittingDraggedRec
     // The cancel's ignored dragStillActive parameter is safe BECAUSE of the
     // interactive-drag mark: a mid-drag cancel (trigger released, pointer
     // still holding the window) re-inserts the window into the strip MODEL
-    // and reflows the neighbours, while the dragged window's own rect is
+    // and reflows the neighbors, while the dragged window's own rect is
     // never emitted — the daemon holds the mark for the whole drag. This is
-    // the niri-style behaviour the definition-site comment describes.
+    // the niri-style behavior the definition-site comment describes.
     QObject owner;
     ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
     openWindows(engine, QStringLiteral("S1"), {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
@@ -1092,7 +1092,7 @@ void TestScrollEngineDragInsert::midDragCancelReinsertsWithoutEmittingDraggedRec
     QVERIFY(state->strip().containsWindow(QStringLiteral("b")));
     QVERIFY(engine->isWindowTiled(QStringLiteral("b")));
 
-    // The re-insert relayout reflows neighbours (their columns shrank back),
+    // The re-insert relayout reflows neighbors (their columns shrank back),
     // and the non-empty-batch guard keeps the no-"b" scan from passing
     // vacuously, mirroring beginDetachesFromStrip's idiom.
     QVERIFY(tiledSpy.count() >= 1);
@@ -1168,7 +1168,7 @@ void TestScrollEngineDragInsert::cancelRestoresADefensivelyDetachedWindow()
     QVERIFY(!engine->isWindowTracked(QStringLiteral("ghost")));
 
     QVERIFY(engine->beginDragInsertPreview(QStringLiteral("ghost"), QStringLiteral("S1")));
-    // begin took it out, which is the behaviour being relied on.
+    // begin took it out, which is the behavior being relied on.
     QVERIFY(!state->strip().containsWindow(QStringLiteral("ghost")));
 
     engine->cancelDragInsertPreview();
@@ -1205,7 +1205,7 @@ void TestScrollEngineDragInsert::reentrantBeginRestoresPriorWindow()
 
 void TestScrollEngineDragInsert::neighbourCloseInvalidatesStaleTarget()
 {
-    // A NEIGHBOUR closing mid-hold shifts the structure the remembered
+    // A NEIGHBOR closing mid-hold shifts the structure the remembered
     // indexes were aimed at, and a stationary cursor never re-aims. The
     // stale target must be discarded so commit takes the restore-slot
     // fallback instead of silently landing at a shifted index.
@@ -1249,7 +1249,7 @@ void TestScrollEngineDragInsert::windowedFullscreenSurvivesCancelAndCommit()
     QVERIFY(state->strip().isWindowedFullscreen(QStringLiteral("b")));
 
     // Cancel path: begin detaches (flag leaves with the tile), cancel
-    // restores tile AND flag. The neighbour is the negative control on both
+    // restores tile AND flag. The neighbor is the negative control on both
     // exits: the flag must ride the dragged tile, never leak to a sibling.
     QVERIFY(engine->beginDragInsertPreview(QStringLiteral("b"), QStringLiteral("S1")));
     QVERIFY(!state->strip().containsWindow(QStringLiteral("b")));
@@ -1442,7 +1442,7 @@ void TestScrollEngineDragInsert::edgeAutoScrollStampsItsBatchesImmediate()
             ++verbCarried;
         }
     }
-    // The control arm only proves something if the verb actually travelled:
+    // The control arm only proves something if the verb actually traveled:
     // viewImmediate is only ever written beside a viewDelta, so a batch with
     // no view travel satisfies the no-immediate scan vacuously.
     QVERIFY2(verbCarried > 0, "the control verb must actually travel, or the no-viewImmediate scan proves nothing");
@@ -1808,7 +1808,7 @@ void TestScrollEngineDragInsert::edgeAutoScrollDisableMidHoldReleasesTheTarget()
     QVERIFY(!engine->dragAutoScrollActive());
     QCOMPARE(viewX(engine, QStringLiteral("S1")), settled);
 
-    // Flipping it back on restores the ordinary arm-and-delay behaviour.
+    // Flipping it back on restores the ordinary arm-and-delay behavior.
     settings->dragScrollEnabled = true;
     engine->refreshConfigFromSettings();
     armBand(engine, leftBandX());
@@ -2085,17 +2085,17 @@ void TestScrollEngineDragInsert::commitLandsTheDropWhereTheIndicatorPromised()
 {
     // The regression this whole family fixes: under a centering policy the
     // commit's structural reanchor centered a column too wide to share the
-    // viewport with either neighbour, pushing EVERY other window off screen
+    // viewport with either neighbor, pushing EVERY other window off screen
     // — the drop read as the window flying away from the strip. The drop
     // re-anchor instead lands the column where the indicator promised and
-    // moves only as far as full visibility requires, keeping the neighbour's
+    // moves only as far as full visibility requires, keeping the neighbor's
     // near edge on screen.
     QObject owner;
     auto* settings = new ScrollTestUtils::StubScrollSettings(&owner);
     // 900px columns on the 1200px viewport: no two fit together, which is
     // exactly the overflow the centering arm fires on. OnOverflow rather than
     // Always, because Always is the user asking for the middle in so many
-    // words and the drop honours it (commitCentersTheDropUnderAlwaysCentering);
+    // words and the drop honors it (commitCentersTheDropUnderAlwaysCentering);
     // this policy is the one whose centering is a WIDTH verdict, and that is
     // the verdict the drop overrides.
     settings->widthValue = 0.75;
@@ -2127,7 +2127,7 @@ void TestScrollEngineDragInsert::commitLandsTheDropWhereTheIndicatorPromised()
     // leaves the column no longer fully visible — from handing the view back
     // to the centering policy.
     QVERIFY(state->strip().viewDetached());
-    // The neighbour's near edge is on screen (its column starts at 900 on a
+    // The neighbor's near edge is on screen (its column starts at 900 on a
     // 1200px viewport), which is what "the strip did not fly away" means.
     const QRect neighbour = tileRectOn(engine, QStringLiteral("S1"), QStringLiteral("a"));
     QVERIFY(!neighbour.isNull());
@@ -2236,7 +2236,7 @@ void TestScrollEngineDragInsert::floatedAtOpenDropTakesTheConfiguredWidth()
 
 void TestScrollEngineDragInsert::cancelOfTheActiveColumnsWindowRestoresFocusAndView()
 {
-    // Begin's take hands the focus to a neighbour when the dragged window was
+    // Begin's take hands the focus to a neighbor when the dragged window was
     // the active one, and the view anchor is stored relative to the active
     // column. An Escape that put the window back without making it active
     // again left the strip's focus disagreeing with the compositor's, and the

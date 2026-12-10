@@ -113,7 +113,7 @@ void SnapEngine::applyFloatGeometryUnlessMinimized(const QString& windowId, cons
     // A NULL registry also fails open (geometry applies): production always
     // wires the registry before any float traffic (daemon init), so null only
     // occurs in reduced test wirings, where suppressing the apply would hide
-    // the very behaviour those tests exercise.
+    // the very behavior those tests exercise.
     if (m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false)) {
         return;
     }
@@ -233,7 +233,7 @@ bool SnapEngine::unfloatToZone(const QString& windowId, const QString& screenId,
             // must record the assignment on that same desktop — otherwise a
             // SnapToZone + RouteToDesktop rule lands zones from the routed desktop's
             // layout under the current desktop. Mirrors the open path (lifecycle.cpp);
-            // 0 ⇒ current desktop, the historical behaviour for unrouted rules.
+            // 0 ⇒ current desktop, the historical behavior for unrouted rules.
             if (ruleSnap.zoneIds.size() > 1) {
                 commitMultiZoneSnap(windowId, ruleSnap.zoneIds, ruleSnap.screenId, SnapIntent::UserInitiated,
                                     ruleSnap.virtualDesktop);
@@ -371,7 +371,7 @@ bool SnapEngine::applyGeometryForFloat(const QString& windowId, const QString& s
 // SnapEngine::clearFloatingStateForSnap was removed — its two callers
 // (windowOpened in lifecycle.cpp, unfloatToZone above) now go through
 // SnapEngine::commitSnap which handles clearing floating
-// state as step 1 of its orchestration. The D-Bus-visible behaviour is
+// state as step 1 of its orchestration. The D-Bus-visible behavior is
 // identical: commitSnap emits windowFloatingClearedForSnap, WTA relays
 // it as windowFloatingChanged on the same D-Bus interface.
 

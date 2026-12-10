@@ -167,7 +167,7 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
     // Pre-tile / pre-float geometry captures are preserved by handoffRelease
     // for the receiving side to consult on a future return handoff.
     //
-    // Not on an externally cancelled drag: KWin is putting the window back
+    // Not on an externally canceled drag: KWin is putting the window back
     // where it started, so it never left its monitor (F1041), as the pending
     // arm in endDrag skips dragEndedOnScreen on a cancel.
     if (releaseScreen && m_windowTracking && !capturedExternallyCancelled) {
@@ -359,7 +359,7 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
                         // Refuse to commit a synthetic non-UUID id: it would
                         // propagate into zoneAssignments + persistence verbatim
                         // and break every downstream consumer that parses zone
-                        // ids as QUuid (navigation, restore-by-id, serialisation
+                        // ids as QUuid (navigation, restore-by-id, serialization
                         // round-trips). Skip the commit entirely and let the
                         // window float-drop at the release cursor.
                         qCWarning(lcDbusWindow) << "Could not resolve zone UUID from selector — skipping snap commit"
@@ -535,7 +535,7 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
     // the commit branches above skipped, shouldApplyGeometry is false and a
     // previously-snapped window would fall straight into "drag-out" — so the
     // obvious fix of reusing m_snapCancelled would unsnap and float the window
-    // on EVERY externally cancelled drag, which is worse than the bug. KWin is
+    // on EVERY externally canceled drag, which is worse than the bug. KWin is
     // restoring the window to where it started; it is not being dragged out.
     if (!shouldApplyGeometry && capturedWasSnapped && !capturedExternallyCancelled) {
         qCInfo(lcDbusWindow) << "Drag-out unsnap for" << windowId << "releaseScreen:" << releaseScreenId;

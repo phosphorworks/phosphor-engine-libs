@@ -73,7 +73,7 @@ inline QString workspaceFocusSlotId(int slotZeroBased)
 // consumer of the declarations uses. The prefixes live here with the rest of
 // the vocabulary because they are on-disk record keys under the
 // host's component and must never be renamed, and because the
-// cheatsheet catalog recognises the family by them.
+// cheatsheet catalog recognizes the family by them.
 inline constexpr auto kWorkspaceNamedFocusPrefix = "workspace_named_focus:";
 inline constexpr auto kWorkspaceNamedMovePrefix = "workspace_named_move:";
 /// @p entryKey is the entry's id, or its trimmed name when it has none.

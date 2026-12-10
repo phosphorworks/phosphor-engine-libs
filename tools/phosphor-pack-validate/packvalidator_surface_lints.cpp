@@ -70,7 +70,7 @@ QStringList surfaceMetadataLints(const QJsonObject& meta, const SurfaceShaderEff
         }
     }
     // Slot budget, mirroring the animation arm. translateSurfaceParams drops
-    // every scalar past kMaxParameterSlots and every colour past
+    // every scalar past kMaxParameterSlots and every color past
     // kMaxCustomColors at load with a journal warning, and buildParamPreamble
     // emits no p_<id> for them, so a pack that READS such a parameter fails its
     // bake with a bare undeclared-identifier error the did-you-mean hint cannot
@@ -250,7 +250,7 @@ QStringList surfaceMetadataLints(const QJsonObject& meta, const SurfaceShaderEff
         // BOUNDED TO WHAT THE LOADER KEEPS, and bounded THE WAY THE LOADER DOES IT: fromJson's cap
         // is a break at the TOP of its own loop, so once the slots are full it reads nothing
         // further — not the path, not the wrap, not even whether the entry is an object. So every
-        // message below, INCLUDING the two shape lints, would otherwise name a load behaviour that
+        // message below, INCLUDING the two shape lints, would otherwise name a load behavior that
         // does not happen: a surplus entry is not "dropped at load" for being a bare path or for
         // having a blank one, and it shifts nothing, because no later texture loads either.
         //

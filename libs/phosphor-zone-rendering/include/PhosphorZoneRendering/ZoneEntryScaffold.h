@@ -26,7 +26,7 @@ namespace PhosphorZoneRendering {
 /// generated `main()` calls), and the fragment in/out. Newline-terminated.
 PHOSPHORZONERENDERING_EXPORT QString zoneEntryPrologue();
 
-/// The entry candidates the harness recognises, in priority order: `pZone`
+/// The entry candidates the harness recognizes, in priority order: `pZone`
 /// (per-zone dispatch loop) then `pImage` (full-frame). Each carries the
 /// `main()` the harness appends when that function is defined.
 PHOSPHORZONERENDERING_EXPORT QList<PhosphorShaders::EntryCandidate> zoneEntryCandidates();
@@ -37,8 +37,8 @@ PHOSPHORZONERENDERING_EXPORT QList<PhosphorShaders::EntryCandidate> zoneEntryCan
 ///   • Raw source that already defines `main()` → returned unchanged (every
 ///     bundled pack today; the escape hatch).
 ///   • Otherwise the prologue is prepended and, if the body defines a
-///     recognised entry function, the matching `main()` is appended.
-///   • A body with neither `main()` nor a recognised entry → prologue +
+///     recognized entry function, the matching `main()` is appended.
+///   • A body with neither `main()` nor a recognized entry → prologue +
 ///     body, leaving the missing-`main()` error for the compiler (mapped back
 ///     to the author via the resolver `#line` legend).
 ///

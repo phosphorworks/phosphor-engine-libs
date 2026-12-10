@@ -463,7 +463,7 @@ std::optional<CompositorStage> assembleCompositorStage(QTextStream& out, const Q
     result.label = label;
     result.stage = stage;
     result.glesExtraDefines = assembly.glesExtraDefines;
-    // The scaffold's prologue and the colour block both land above the pack's
+    // The scaffold's prologue and the color block both land above the pack's
     // first line, and each holds declarations.
     result.compositorDeclarationsFirst = assembled != raw || assembly.finalizeColor;
     QString err;

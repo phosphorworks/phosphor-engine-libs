@@ -417,7 +417,7 @@ private Q_SLOTS:
         // hand-authored rule carrying BOTH on the same `actions` list.
         // The current contract: a multi-action rule with both action
         // types appears in BOTH slices. Pin this so a future "disjoint
-        // slices" optimisation can't silently change the resolution
+        // slices" optimization can't silently change the resolution
         // shape — that change would have to update this assertion AND
         // gate one of the slicers / action validator to refuse the
         // combination on input.

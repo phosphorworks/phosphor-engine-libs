@@ -56,8 +56,8 @@ QString LayoutService::importLayout(const QString& filePath)
     }
 
     // The path comes off the bus, which any session process can reach, and the
-    // registry opens it verbatim. Sanitise here: this is the only chokepoint all
-    // callers share (the settings app sanitises too, but the editor client and
+    // registry opens it verbatim. Sanitize here: this is the only chokepoint all
+    // callers share (the settings app sanitizes too, but the editor client and
     // direct bus calls do not).
     const QString safePath = Utils::sanitizeIOPath(filePath);
     if (safePath.isEmpty()) {

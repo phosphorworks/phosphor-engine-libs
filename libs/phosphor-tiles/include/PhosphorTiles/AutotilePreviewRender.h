@@ -20,7 +20,7 @@ namespace PhosphorTiles {
 /// Convert a single TilingAlgorithm into a renderer-ready LayoutPreview.
 ///
 /// Pure projection that runs the algorithm at @p windowCount windows
-/// against a canvas, normalises the resulting zone rects to 0..1
+/// against a canvas, normalizes the resulting zone rects to 0..1
 /// space, and packages them with the algorithm's display metadata.
 ///
 /// @p algorithmId is the registry id for @p algorithm — embedded into the
@@ -41,7 +41,7 @@ namespace PhosphorTiles {
 ///                 algorithms whose split decisions depend on aspect
 ///                 ratio (BSP, fibonacci, …) produce a preview matching
 ///                 what the live tiler will actually render. Only the
-///                 ratio matters; output zones are normalised regardless.
+///                 ratio matters; output zones are normalized regardless.
 ///
 /// Provided as a free function so consumers that already hold a
 /// TilingAlgorithm* can build a preview without going through

@@ -8,8 +8,8 @@
 // evaluator constructor, the mode-neutral screen resolver, the contextual
 // query builder, the floated-position / zone / size restore predicates, the
 // unfloat-fallback predicate, the screen and mode context stampers, the
-// open-float gate, the tab-colour / drop-indicator / scrolling-open param
-// builders, and the colour-scheme memo invalidator. The placement-zone
+// open-float gate, the tab-color / drop-indicator / scrolling-open param
+// builders, and the color-scheme memo invalidator. The placement-zone
 // resolution and screen/desktop open-routing half lives in
 // rules_placement.cpp; the admission tests both halves share are in
 // rules_admission.h.
@@ -85,15 +85,15 @@ QString modeMatchToken(PhosphorZones::AssignmentEntry::Mode mode)
     return QStringLiteral("snapping");
 }
 
-/// Read one hex-colour action slot into @p out under @p key. Shared by the
-/// tab-colour and drop-indicator param builders. An empty value means "no
-/// override" on these paths, not "clear to nothing" — an empty colour
+/// Read one hex-color action slot into @p out under @p key. Shared by the
+/// tab-color and drop-indicator param builders. An empty value means "no
+/// override" on these paths, not "clear to nothing" — an empty color
 /// reaching the overlay would read as the theme fallback anyway, so
 /// dropping it keeps the map honest about what matched. Shape-checked for
 /// the same reason the zones-layer twin is
 /// (layoutregistry_contextresolve.cpp): the value goes through to a QML
 /// `color` property verbatim, where anything unparseable renders as an
-/// invalid colour rather than falling back to the theme; the descriptors
+/// invalid color rather than falling back to the theme; the descriptors
 /// already enforce hex-only, so this only catches a payload that reached
 /// the store without passing them.
 void readHexColorSlot(const PhosphorRules::ResolvedActions& resolved, QLatin1StringView slot, const QString& key,
@@ -328,7 +328,7 @@ bool WindowTracker::shouldRestoreSizeOnUnsnap(const QString& windowId)
     // revision) and returns the OPEN-TIME verdict on a hit, so a rule whose WHEN
     // references a property the registry refreshes mid-session (VirtualDesktop /
     // Activity, re-pushed on desktopsChanged / activitiesChanged) would resolve
-    // stale. resolve() honours the freshly built query and does not pollute the
+    // stale. resolve() honors the freshly built query and does not pollute the
     // open-path cache. (Properties the effect does not re-push on a dedicated
     // maximize / geometry change — e.g. IsMaximized / width — are only as fresh as
     // the registry's last extended push, so resolve() reads that same value either
@@ -498,9 +498,9 @@ QVariantMap WindowTracker::tabColorRuleParams(const QString& windowId)
     // and the per-window title relay, both of which know the window but not
     // which screen's resolve it belongs to, and a wrong stamp is worse than none —
     // it would make a ScreenId-conditioned rule match the wrong monitor. A
-    // rule pairing a tab colour with a ScreenId or Mode condition is therefore
-    // inert on this path by design; the per-CONTEXT colour actions are the
-    // spelling for "recolour tabs on this screen".
+    // rule pairing a tab color with a ScreenId or Mode condition is therefore
+    // inert on this path by design; the per-CONTEXT color actions are the
+    // spelling for "recolor tabs on this screen".
     ensureRuleEvaluator();
     // This path uses its OWN memo and never touches the shared one. Two
     // separate reasons, and the shared memo cannot satisfy either:
@@ -562,7 +562,7 @@ QVariantMap WindowTracker::tabColorRuleParams(const QString& windowId)
 
 void WindowTracker::invalidateRuleMemosForColorSchemeChange()
 {
-    // Only the tab-colour memo. This deliberately does NOT clear the shared
+    // Only the tab-color memo. This deliberately does NOT clear the shared
     // RuleEvaluator cache, and that restraint is load-bearing: the six cached
     // resolvers seed one memo keyed on (windowId, revision), and the ordering
     // invariant documented above shouldRestoreFloatedPosition requires a
@@ -576,7 +576,7 @@ void WindowTracker::invalidateRuleMemosForColorSchemeChange()
     // four open-time verdicts and the two restore predicates keep the verdict
     // they had until the rules change.
     //
-    // The tab-colour memo is the one that genuinely needs a flip to re-drive,
+    // The tab-color memo is the one that genuinely needs a flip to re-drive,
     // and its key now carries the scheme token, so this clear is a
     // determinism belt rather than the correctness mechanism.
     m_tabColorMemo.clear();
@@ -604,17 +604,17 @@ QVariantMap WindowTracker::dropIndicatorRuleParams(const QString& windowId)
         return {};
     }
     // Same NO-screen-stamp reasoning as tabColorRuleParams, and the same
-    // consequence: a rule pairing a per-window drop colour with a ScreenId or
+    // consequence: a rule pairing a per-window drop color with a ScreenId or
     // Mode condition is inert here by design, because the caller (drag start)
     // knows the window but the indicator can move between screens during the
-    // drag it is being resolved for. "Recolour the indicator on this screen"
+    // drag it is being resolved for. "Recolor the indicator on this screen"
     // is spelled with the per-CONTEXT actions instead.
     //
-    // NO memo either, unlike the tab colours: this resolves ONCE per drag
+    // NO memo either, unlike the tab colors: this resolves ONCE per drag
     // rather than per tab per effect query, so a cache would cost more in
     // invalidation correctness than the single resolve it saves.
     ensureRuleEvaluator();
-    // admitNothingStamped: same no-stamp shape as the tab colours above.
+    // admitNothingStamped: same no-stamp shape as the tab colors above.
     const PhosphorRules::ResolvedActions resolved =
         m_ruleEvaluator->resolveFiltered(*query, admitWith(&admitNothingStamped, *query));
     QVariantMap out;

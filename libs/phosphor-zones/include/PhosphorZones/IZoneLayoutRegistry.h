@@ -268,7 +268,7 @@ public:
     /// both engine modes) so a locked context refuses layout switches. Mode-
     /// agnostic and never persisted. The default returns false (no rule lock); a
     /// registry that does not model context rules — e.g. a fixture stub — keeps
-    /// only the persisted manual-lock behaviour.
+    /// only the persisted manual-lock behavior.
     virtual bool resolveContextLocked(const QString& screenId, int virtualDesktop, const QString& activity) const
     {
         Q_UNUSED(screenId);
@@ -284,7 +284,7 @@ public:
     /// false suppresses it, and @c std::nullopt means no rule fills the slot
     /// and the context follows the global toggle. The default returns
     /// @c std::nullopt; a registry that does not model context rules — e.g.
-    /// a fixture stub — keeps the toggle-only behaviour.
+    /// a fixture stub — keeps the toggle-only behavior.
     virtual std::optional<bool> resolveContextDragSelectorEnabled(const QString& screenId, int virtualDesktop,
                                                                   const QString& activity) const
     {

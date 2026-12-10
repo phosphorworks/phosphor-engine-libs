@@ -245,10 +245,10 @@ private Q_SLOTS:
     void anIntPresetValueMustBeIntegralAndAColourMustParse()
     {
         // An int-typed parameter reaches the shader through a cast that
-        // TRUNCATES, and an unparseable colour becomes an INVALID QColor, which
+        // TRUNCATES, and an unparseable color becomes an INVALID QColor, which
         // the uniform receives as transparent black. Both read as "the preset did
         // nothing" rather than "the preset has a typo", and both were invisible:
-        // the lint checked an int value was numeric and a colour value was a
+        // the lint checked an int value was numeric and a color value was a
         // string, which each bad value here already is.
         QTemporaryDir tmp;
         REQUIRE_ANIMATION_FIXTURE(tmp);
@@ -287,9 +287,9 @@ private Q_SLOTS:
         // 2. The int parameter's OWN range, independent of any declared one. The
         //    declared bounds are optional, so `1e18` under an int parameter with
         //    no min/max linted clean and then hit a static_cast<int>, which is
-        //    undefined behaviour rather than a clamp.
-        // 3. The non-string branch for colour and image values. A number under a
-        //    colour parameter cannot be parsed as a colour name at all, and the
+        //    undefined behavior rather than a clamp.
+        // 3. The non-string branch for color and image values. A number under a
+        //    color parameter cannot be parsed as a color name at all, and the
         //    `isValidColorName` check above it only ever sees strings.
         QTemporaryDir tmp;
         REQUIRE_ANIMATION_FIXTURE(tmp);
@@ -549,7 +549,7 @@ private Q_SLOTS:
         // containment half of it to be DEAD: parsePackPresets refuses an escaping
         // value and drops the entry, so the lint never sees it. Both halves are
         // asserted here — the dropped values produce no report line, which is the
-        // behaviour to notice rather than the behaviour to want, and the existence
+        // behavior to notice rather than the behavior to want, and the existence
         // check catches the case that does survive the parse.
         QTemporaryDir tmp;
         QVERIFY(tmp.isValid());

@@ -177,7 +177,7 @@ inline constexpr QLatin1StringView SetOpacity{"setOpacity"};
 inline constexpr QLatin1StringView OverrideOverlayShader{"overrideOverlayShader"};
 inline constexpr QLatin1StringView OverrideOverlayStyle{"overrideOverlayStyle"};
 /// Context-domain overrides of the active layout's zone-overlay APPEARANCE —
-/// the colours, opacities, border dimensions and zone-number visibility that
+/// the colors, opacities, border dimensions and zone-number visibility that
 /// the global `Snapping.Zones.*` config sets. Each is its own slot so
 /// independent rules cascade per-property, mirroring the per-window border
 /// family. A matched context rule (screen / desktop / activity) overrides the
@@ -185,9 +185,9 @@ inline constexpr QLatin1StringView OverrideOverlayStyle{"overrideOverlayStyle"};
 /// falls through to the global config value (config stays authoritative — these
 /// only layer on top). Resolved daemon-side via
 /// `LayoutRegistry::resolveContextOverlay` and consumed by the overlay service.
-/// Colours carry a `#AARRGGBB` hex (`ActionParam::Value`); opacities a [0,1]
+/// Colors carry a `#AARRGGBB` hex (`ActionParam::Value`); opacities a [0,1]
 /// double; widths/radii a number; show-zone-numbers a bool. Unlike the border
-/// colour actions there is NO accent sentinel — the overlay consumer resolves
+/// color actions there is NO accent sentinel — the overlay consumer resolves
 /// no token, so the value is always a concrete hex.
 inline constexpr QLatin1StringView SetOverlayHighlightColor{"setOverlayHighlightColor"};
 inline constexpr QLatin1StringView SetOverlayInactiveColor{"setOverlayInactiveColor"};
@@ -214,7 +214,7 @@ inline constexpr QLatin1StringView ExcludeAnimations{"excludeAnimations"};
 /// ExcludeDecorations), so the blanket `Exclude` keeps stripping decorations
 /// while this action strips ONLY decorations — placement and animations are
 /// untouched (full-store evaluators enforce this by scoping which terminal
-/// actions they honour, see RuleEvaluator::setTerminalActionScope, so a
+/// actions they honor, see RuleEvaluator::setTerminalActionScope, so a
 /// mixed rule carrying this action cannot cancel placement or animation
 /// resolution). Like ExcludeAnimations it deliberately omits `Tag::Effect`:
 /// carrying it would admit the rule into the effect's animation rule set,
@@ -277,18 +277,18 @@ inline constexpr QLatin1StringView SetWindowLayer{"setWindowLayer"};
 // ── Per-window border / title-bar appearance overrides (domain Window) ──
 // Effect-side per-window overrides of the global snap appearance. Each is its
 // own slot so independent rules cascade per-property (a width rule and a
-// colour rule on separate rules both apply). Applied to ANY matched window
+// color rule on separate rules both apply). Applied to ANY matched window
 // (snapped or floating), mirroring SetOpacity.
 inline constexpr QLatin1StringView SetHideTitleBar{"setHideTitleBar"};
 inline constexpr QLatin1StringView SetBorderVisible{"setBorderVisible"};
 inline constexpr QLatin1StringView SetBorderWidth{"setBorderWidth"};
 inline constexpr QLatin1StringView SetBorderRadius{"setBorderRadius"};
-// Two single-colour border actions, one per focus state, each its own slot so
-// independent rules cascade per-state. Each carries a single colour param
+// Two single-color border actions, one per focus state, each its own slot so
+// independent rules cascade per-state. Each carries a single color param
 // (`ActionParam::Value`): a hex string OR the `BorderColorToken::Accent`
-// sentinel. The effect's updateWindowDecoration reads the focused colour from
-// SetBorderColorActive and the unfocused colour from SetBorderColorInactive;
-// when the inactive action is absent the active colour is mirrored. The
+// sentinel. The effect's updateWindowDecoration reads the focused color from
+// SetBorderColorActive and the unfocused color from SetBorderColorInactive;
+// when the inactive action is absent the active color is mirrored. The
 // internal active/inactive naming matches KWin and the effect's
 // activeColor/inactiveColor; the user-facing labels say focused/unfocused.
 inline constexpr QLatin1StringView SetBorderColorActive{"setBorderColorActive"};
@@ -301,11 +301,11 @@ inline constexpr QLatin1StringView SetBorderColorInactive{"setBorderColorInactiv
 // cascade per-property). The layer's opacity keeps the existing `SetOpacity`
 // slot and is layer-backed, full stop: when the layer renders, its value
 // folds into the pack's opacity param (rule wins over the config value).
-// Custom chains do not honour it — packs dim through their own parameters
+// Custom chains do not honor it — packs dim through their own parameters
 // (frost/glass `contentOpacity`) — and neither does an undecorated window.
-// SetTintColor carries a single colour param (`ActionParam::Value`): a hex
+// SetTintColor carries a single color param (`ActionParam::Value`): a hex
 // string OR the `BorderColorToken::Accent` sentinel, resolved to the live
-// system accent like the border colours.
+// system accent like the border colors.
 inline constexpr QLatin1StringView SetOpacityTintVisible{"setOpacityTintVisible"};
 inline constexpr QLatin1StringView SetTintStrength{"setTintStrength"};
 inline constexpr QLatin1StringView SetTintColor{"setTintColor"};
@@ -359,7 +359,7 @@ inline constexpr QLatin1StringView SetAlgorithmParam{"setAlgorithmParam"};
 /// numeric `ActionParam::Value` (the stored wire value is the fraction; the editor
 /// shows a percent).
 inline constexpr QLatin1StringView SetScrollDefaultColumnWidth{"setScrollDefaultColumnWidth"};
-/// When the scroll viewport re-centres on the focused column. Closed enum token
+/// When the scroll viewport re-centers on the focused column. Closed enum token
 /// (`ActionParam::Value`, CenterFocusedColumnToken).
 inline constexpr QLatin1StringView SetCenterFocusedColumn{"setCenterFocusedColumn"};
 /// How a newly-opened column displays its windows: side by side, or stacked as
@@ -372,16 +372,16 @@ inline constexpr QLatin1StringView SetScrollInsertPosition{"setScrollInsertPosit
 /// work-area height (numeric `ActionParam::Value`, edited as a percent;
 /// committed as a fixed pixel intent against the live work area).
 inline constexpr QLatin1StringView SetScrollDefaultWindowHeight{"setScrollDefaultWindowHeight"};
-/// Whether a lone column centres on the strip regardless of the centering
+/// Whether a lone column centers on the strip regardless of the centering
 /// policy. Boolean `ActionParam::Value`. Rides the per-screen override map to
 /// `ScrollLayoutParams::alwaysCenterSingleColumn`, beside CenterFocusedColumn.
 inline constexpr QLatin1StringView SetScrollAlwaysCenterSingleColumn{"setScrollAlwaysCenterSingleColumn"};
-/// Whether a column whose windows do not fill the work area is centred on the
+/// Whether a column whose windows do not fill the work area is centered on the
 /// cross axis instead of hugging the start edge. Boolean `ActionParam::Value`.
 /// Rides the per-screen override map to
 /// `ScrollLayoutParams::centerShortColumns`, beside AlwaysCenterSingleColumn.
 inline constexpr QLatin1StringView SetScrollCenterShortColumns{"setScrollCenterShortColumns"};
-/// Whether the strip honours each window's declared minimum size when sizing
+/// Whether the strip honors each window's declared minimum size when sizing
 /// its column. Boolean `ActionParam::Value`. Off lets a column go narrower
 /// than the client asked for, which the compositor then clamps on commit.
 inline constexpr QLatin1StringView SetScrollRespectMinimumSize{"setScrollRespectMinimumSize"};
@@ -430,7 +430,7 @@ inline constexpr QLatin1StringView SetScrollStripAxis{"setScrollStripAxis"};
 // ── Per-context tab-indicator overrides (domain Context) ──
 // niri's `tab-indicator` layout block, one action per property so independent
 // context rules cascade per-property (a layout rule can set the position while
-// a theme rule sets the colours, and neither clobbers the other). The GEOMETRY
+// a theme rule sets the colors, and neither clobbers the other). The GEOMETRY
 // half reaches the scrolling engine through its per-screen override map; the
 // PAINT half never reaches that engine at all — the daemon pushes it to the
 // KWin effect through TilingAdaptor::setScrollTabPaintOverrides, and the
@@ -451,7 +451,7 @@ inline constexpr QLatin1StringView SetTabIndicatorHideWhenSingleTab{"setTabIndic
 inline constexpr QLatin1StringView SetTabIndicatorPlaceWithinColumn{"setTabIndicatorPlaceWithinColumn"};
 /// Gap between indicator and window in px. Numeric `ActionParam::Value`, and
 /// the one numeric action here whose range is SIGNED — a negative gap draws
-/// the indicator over the window, which is niri's behaviour.
+/// the indicator over the window, which is niri's behavior.
 inline constexpr QLatin1StringView SetTabIndicatorGap{"setTabIndicatorGap"};
 /// Indicator thickness in px. Numeric `ActionParam::Value`.
 inline constexpr QLatin1StringView SetTabIndicatorWidth{"setTabIndicatorWidth"};
@@ -463,7 +463,7 @@ inline constexpr QLatin1StringView SetTabIndicatorGapsBetweenTabs{"setTabIndicat
 /// Per-tab corner radius in px. Numeric `ActionParam::Value`, signed like the
 /// gap: -1 is the "fully rounded" sentinel the config layer uses.
 inline constexpr QLatin1StringView SetTabIndicatorCornerRadius{"setTabIndicatorCornerRadius"};
-/// Tab colours. Hex `ActionParam::Value`, same shapes as the border colours.
+/// Tab colors. Hex `ActionParam::Value`, same shapes as the border colors.
 inline constexpr QLatin1StringView SetTabIndicatorActiveColor{"setTabIndicatorActiveColor"};
 inline constexpr QLatin1StringView SetTabIndicatorInactiveColor{"setTabIndicatorInactiveColor"};
 inline constexpr QLatin1StringView SetTabIndicatorUrgentColor{"setTabIndicatorUrgentColor"};
@@ -494,9 +494,9 @@ inline constexpr QLatin1StringView SetTabIndicatorFontStrikeout{"setTabIndicator
 // straight to the overlay, never through the engine's per-screen override map.
 /// Whether the drop indicator is painted at all. Boolean `ActionParam::Value`.
 inline constexpr QLatin1StringView SetDropIndicatorEnabled{"setDropIndicatorEnabled"};
-/// Fill and border colours. Hex `ActionParam::Value`. EMPTY is not expressible
-/// as a rule value — a rule that does not set the colour simply leaves the
-/// setting (and through it the "follow the colour scheme" sentinel) in place.
+/// Fill and border colors. Hex `ActionParam::Value`. EMPTY is not expressible
+/// as a rule value — a rule that does not set the color simply leaves the
+/// setting (and through it the "follow the color scheme" sentinel) in place.
 inline constexpr QLatin1StringView SetDropIndicatorColor{"setDropIndicatorColor"};
 inline constexpr QLatin1StringView SetDropIndicatorBorderColor{"setDropIndicatorBorderColor"};
 /// Fill opacity, 0.0-1.0. Numeric `ActionParam::Value` (stored fraction,
@@ -521,21 +521,21 @@ inline constexpr QLatin1StringView SetDropIndicatorBorderRadius{"setDropIndicato
 inline constexpr QLatin1StringView OpenColumnWidth{"openColumnWidth"};
 /// Whether the opening window's column starts tabbed. Boolean `ActionParam::Value`.
 inline constexpr QLatin1StringView OpenTabbed{"openTabbed"};
-/// Per-window tab colours — niri's `tab-indicator` WINDOW rule, which recolours
-/// only the matched window's own tab. These outrank the per-context colours
+/// Per-window tab colors — niri's `tab-indicator` WINDOW rule, which recolors
+/// only the matched window's own tab. These outrank the per-context colors
 /// above, which in turn outrank the config, which falls back to the theme:
 /// niri's exact resolution order. Hex `ActionParam::Value`.
 inline constexpr QLatin1StringView TabColorActive{"tabColorActive"};
 inline constexpr QLatin1StringView TabColorInactive{"tabColorInactive"};
 inline constexpr QLatin1StringView TabColorUrgent{"tabColorUrgent"};
-/// Per-window drop-indicator colours, keyed on the DRAGGED window. The only
+/// Per-window drop-indicator colors, keyed on the DRAGGED window. The only
 /// per-window slice of the drop indicator that has a coherent referent: while
 /// a drag is in flight exactly one window is being dragged, so "show this
-/// colour when dragging Firefox" resolves unambiguously at drag start. The
+/// color when dragging Firefox" resolves unambiguously at drag start. The
 /// remaining four properties stay context-only — a per-window opacity or
 /// border width would name the same slot the context rule already describes
-/// with no added meaning. These outrank the per-context colours, which outrank
-/// the config, which falls back to the theme: the tab colours' exact order.
+/// with no added meaning. These outrank the per-context colors, which outrank
+/// the config, which falls back to the theme: the tab colors' exact order.
 /// Hex `ActionParam::Value`.
 inline constexpr QLatin1StringView DropIndicatorColor{"dropIndicatorColor"};
 inline constexpr QLatin1StringView DropIndicatorBorderColor{"dropIndicatorBorderColor"};

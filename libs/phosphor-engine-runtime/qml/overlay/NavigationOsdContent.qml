@@ -70,7 +70,7 @@ Item {
     // The master ratio/count producers report success=false at the clamp
     // bound while carrying the clamped value ("increased:NN") — that copy is
     // informational ("here is your value at its limit"), not an error, so
-    // the label must not paint it in the error colour beside genuine
+    // the label must not paint it in the error color beside genuine
     // failures like "No window is focused".
     readonly property bool atClampBound: !success && (action === "master_ratio" || action === "master_count") && reason.split(":").length >= 2
     // Get target zone number (first highlighted zone)
@@ -295,7 +295,7 @@ Item {
                 return qsTr("Virtual screen no longer exists");
 
             // Internal write/validation errors are not a topology fact;
-            // only no_sibling means there is genuinely no neighbour.
+            // only no_sibling means there is genuinely no neighbor.
             if (reason === "swap_failed" || reason === "settings_rejected" || reason === "no_config_store" || reason === "invalid_direction")
                 return qsTr("Virtual screen swap failed");
 
@@ -476,7 +476,7 @@ Item {
             return glyphed(spanArrow, qsTr("Span reduced"));
         } else if (action === "focus") {
             // A directional press whose focus was not in the tiled set enters
-            // at the master rather than travelling, and says so.
+            // at the master rather than traveling, and says so.
             if (reason === "master")
                 return qsTr("Focus on the master window");
 
@@ -720,7 +720,7 @@ Item {
         anchors.centerIn: parent
         // Text-only: size based on message content, clamped to the output so
         // long copy at a large font scale (fontSizeScale reaches 3.0) wraps
-        // inside the screen instead of clipping at both centred ends. The
+        // inside the screen instead of clipping at both centered ends. The
         // label wraps against the same bound, and the height follows its
         // wrapped implicitHeight, so the card grows downward as lines wrap.
         width: Math.min(Math.max(messageLabel.implicitWidth + Kirigami.Units.gridUnit * 3, Kirigami.Units.gridUnit * 10), root.width > 0 ? root.width - Kirigami.Units.gridUnit * 2 : Number.MAX_VALUE)
@@ -729,7 +729,7 @@ Item {
         // regardless of how Text's implicit-size machinery treats a wrap.
         // Clamped to the output like the width above — many wrapped lines at
         // fontSizeScale 3.0 on a portrait output would otherwise extend the
-        // centred card past both screen edges (the label's maximumLineCount
+        // centered card past both screen edges (the label's maximumLineCount
         // degrades the clamped case to an ellipsis instead of a cut line).
         height: Math.min(messageLabel.contentHeight + Kirigami.Units.gridUnit * 3, root.height > 0 ? root.height - Kirigami.Units.gridUnit * 2 : Number.MAX_VALUE)
         backgroundColor: root.backgroundColor
@@ -750,7 +750,7 @@ Item {
             // exactly implicitWidth in the unclamped case invites a
             // sub-pixel spurious wrap of the last word, while this leaves a
             // gridUnit of slack (the card is implicitWidth + 3 gridUnits
-            // when unclamped) and AlignHCenter centres short copy anyway.
+            // when unclamped) and AlignHCenter centers short copy anyway.
             width: container.width - Kirigami.Units.gridUnit * 2
             wrapMode: Text.WordWrap
             // Belt for the card's height clamp: cap the line count to what

@@ -382,7 +382,7 @@ QRect WindowTrackingService::adjustGeometryToScreen(const QRect& geometry) const
             if (!screenGeo.isValid()) {
                 continue;
             }
-            // Nearest by distance from the centre to each screen's rect, the
+            // Nearest by distance from the center to each screen's rect, the
             // QScreen fallback's metric (F219)
             const qint64 dist = squaredDistanceToRect(center, screenGeo);
             if (dist < minDist) {

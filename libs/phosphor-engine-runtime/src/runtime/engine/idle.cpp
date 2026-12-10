@@ -161,7 +161,7 @@ bool EngineRuntime::sessionIdleNow() const
 {
     // The seat being idle is a FACT; pausing on it is a CHOICE. The ladder always reports
     // the fact (see setupIdleService), and this is where the choice is applied — one
-    // place, so the toggle cannot be honoured on one path and forgotten on another.
+    // place, so the toggle cannot be honored on one path and forgotten on another.
     return m_idleService && m_idleService->isIdle() && m_settings && m_settings->decorationPauseWhenIdle();
 }
 

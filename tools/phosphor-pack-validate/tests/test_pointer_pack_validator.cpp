@@ -176,7 +176,7 @@ private Q_SLOTS:
         {
             // 0 is the documented "no threshold" case: pointerSpeedGate
             // short-circuits to 1.0, which is what the packs shipping the
-            // parameter at 0 rely on to keep their old behaviour.
+            // parameter at 0 rely on to keep their old behavior.
             const PackResult r = validatePointer(tmp, QStringLiteral("pt-zero"),
                                                  pointerPackWithGate(QStringLiteral("pt-zero"), 0.0), body);
             QVERIFY2(!r.report.contains(marker), qPrintable(r.report));

@@ -201,7 +201,7 @@ void OverlayService::hideCheatsheet()
     // is the one overlay that takes keyboard focus for its search field (see
     // the anyKeyboardGrabbing derivation in shellhost_bridge.cpp), and the
     // slot stays visible for the whole hide animation. A compositor that
-    // honours a runtime release hands focus back at once; KWin does not, and
+    // honors a runtime release hands focus back at once; KWin does not, and
     // returns focus when the shell unmaps after the fade (the note at
     // anyKeyboardGrabbing). m_cheatsheetVisible is already false above, so
     // this recomputes to kbd-None while leaving the mapped/input-region state

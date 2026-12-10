@@ -318,7 +318,7 @@ bool ScrollEngine::dragAutoScrollTick(const QString& screenId, const QPoint& cur
     // applyLayout's own anchorMoved gate cannot see this: updateViewForFocus
     // is skipped for the whole hold (dragPreviewSteersView), so the anchor it
     // compares never changes there. Without an explicit emit, scrolling and
-    // then cancelling the drag loses the scrolled view across a restart.
+    // then canceling the drag loses the scrolled view across a restart.
     Q_EMIT placementChanged(targetScreenId);
     return true;
 }

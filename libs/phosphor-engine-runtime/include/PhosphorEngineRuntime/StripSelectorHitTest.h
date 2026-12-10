@@ -30,7 +30,7 @@
 //
 // Gaps are checked FIRST and derived from the cards themselves — the QML
 // row renders no width-taking gap items, so the space between two adjacent
-// cards (inflated by `gapInflate` into each neighbour, so the thin spacing
+// cards (inflated by `gapInflate` into each neighbor, so the thin spacing
 // strip is actually hittable) is the boundary band. The leading and
 // trailing boundaries band around the outer card edges (raw gapInflate on
 // the outside, the clamped per-card inflate on the inside — on a narrow
@@ -69,7 +69,7 @@ struct StripSelectorHit
 /// ends. @p tabbed is the per-card tabbed flag, same indexing
 /// (a shorter vector deliberately degrades the surplus cards to top/bottom
 /// halves rather than asserting). @p gapInflate is how far a gap band
-/// reaches into each neighbouring card (clamped so a card always keeps a
+/// reaches into each neighboring card (clamped so a card always keeps a
 /// hittable middle). An EMPTY @p cardRects yields no hit at all: the
 /// empty-strip "whole bar opens the first column" target is the CALLER's
 /// branch (selector_strip.cpp), not this function's.
@@ -118,14 +118,14 @@ inline StripSelectorHit classifyStripSelectorPoint(const QVector<QRectF>& cardRe
     auto laidOut = [&](int i) {
         return i >= 0 && i < count && !cardRects.at(i).isEmpty();
     };
-    // A gap band may not reach past a third of either neighbour: a single
+    // A gap band may not reach past a third of either neighbor: a single
     // narrow card must keep a hittable middle between its two boundaries.
     auto inflateFor = [&](int i) {
         return std::min(gapInflate, cardRects.at(i).width() / 3.0);
     };
 
     // Interior boundaries first: the strip spacing between adjacent
-    // laid-out cards, inflated into both neighbours.
+    // laid-out cards, inflated into both neighbors.
     for (int i = 1; i < count; ++i) {
         if (!laidOut(i - 1) || !laidOut(i)) {
             continue;

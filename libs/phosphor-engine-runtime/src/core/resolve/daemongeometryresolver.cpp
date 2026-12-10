@@ -64,9 +64,9 @@ int DaemonGeometryResolver::defaultBorderRadius() const
 
 int DaemonGeometryResolver::snapBorderInset() const
 {
-    // No inset. The KWin effect's border shader recolours the window's OWN
+    // No inset. The KWin effect's border shader recolors the window's OWN
     // outermost band (inside the frame), for decorated and borderless windows
-    // alike, so the border never extends past the frame edge into the neighbour.
+    // alike, so the border never extends past the frame edge into the neighbor.
     // A snapped window therefore fills its zone exactly; any visible separation
     // between tiles must come from the zone gap/padding settings, not from a
     // border-width inset (which previously assumed the border was drawn OUTSIDE

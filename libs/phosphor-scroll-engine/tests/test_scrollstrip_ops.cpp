@@ -11,7 +11,7 @@
 // rather than grown into this file; only the pan's own delta-clamp slot below
 // predates that file. The view suite shares the screen fixture's constants
 // but no strip fixture: every slot there builds its own strip. The
-// ENGINE-level behaviour is already split across the sibling
+// ENGINE-level behavior is already split across the sibling
 // test_scrollengine_* files (deliberately uncounted here: the split grows,
 // and a stale number reads as a claim about coverage).
 
@@ -130,7 +130,7 @@ void TestScrollStripOps::consumePullsNextColumnsWindow()
     const ResolvedStrip r = strip.relayout(params);
     QCOMPARE(Ax::mainPos(rectOf(r, QStringLiteral("b"))), Ax::mainPos(rectOf(r, QStringLiteral("c"))));
     QVERIFY(Ax::crossPos(rectOf(r, QStringLiteral("b"))) < Ax::crossPos(rectOf(r, QStringLiteral("c"))));
-    // No neighbour on the TRAIL side: nothing to consume.
+    // No neighbor on the TRAIL side: nothing to consume.
     QVERIFY(!strip.consumeWindowIntoColumn(params));
 }
 
@@ -181,7 +181,7 @@ void TestScrollStripOps::consumeOrExpelLeadTrail()
     QCOMPARE(strip.activeWindowId(), QStringLiteral("c"));
     QCOMPARE(strip.windowsInOrder(), (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}));
 
-    // Leadmost lone column with no lead neighbour: no-op.
+    // Leadmost lone column with no lead neighbor: no-op.
     QVERIFY(strip.focusFirstColumn(params));
     QVERIFY(!strip.consumeOrExpel(-1, params));
 }
@@ -775,7 +775,7 @@ void TestScrollStripOps::rotateCarriesMaximizeToEdgesWithTheWindow()
     // The compositor mirrors maximizedToEdges onto each window's OWN maximize
     // bit, so the flag is the window's even though it lives on its column.
     // Left on the slot, a rotate un-maximized the window the user maximized
-    // and maximized whichever neighbour rotated into its slot.
+    // and maximized whichever neighbor rotated into its slot.
     const auto params = defaultParams();
     ScrollStrip strip = threeColumns(params);
     QCOMPARE(strip.columnCount(), 3);
@@ -1126,7 +1126,7 @@ void TestScrollStripOps::centerActiveColumnCentersAndReports()
     const QRect b = rectOf(resolved, QStringLiteral("b"));
     QCOMPARE(Ax::mainPos(b), (Ax::mainLen(params.workArea) - Ax::mainLen(b)) / 2);
 
-    // Already centred: the verb reports NO change, which is what makes its
+    // Already centered: the verb reports NO change, which is what makes its
     // return value worth anything — a centerActiveColumn that answered true
     // unconditionally would drive a relayout and a success OSD every press.
     QVERIFY(!strip.centerActiveColumn(params));
@@ -1271,7 +1271,7 @@ void TestScrollStripOps::minimizePicksNearestVisibleSibling()
     }
 
     // Cross-leadward fallback again: with "c" still minimized, minimizing "b"
-    // resolves at dist=1 via the cross-LEAD branch (the cross-trail neighbour
+    // resolves at dist=1 via the cross-LEAD branch (the cross-trail neighbor
     // is already hidden) and lands on "a".
     QVERIFY(strip.setWindowMinimized(QStringLiteral("b"), true, params));
     {
@@ -1279,7 +1279,7 @@ void TestScrollStripOps::minimizePicksNearestVisibleSibling()
         QCOMPARE(col.tiles.at(col.activeTileIdx).windowId, QStringLiteral("a"));
     }
 
-    // GENUINE dist=2 widening needs both immediate neighbours hidden: five
+    // GENUINE dist=2 widening needs both immediate neighbors hidden: five
     // tiles a..e, minimize b and d, focus c, minimize c — the dist-1 probes
     // (d cross-trailward, b cross-leadward) both miss and dist=2 lands
     // cross-trailward on "e".
@@ -1477,14 +1477,14 @@ void TestScrollStripOps::leadOfActiveRemovalHoldsTheActiveColumnStill()
     // position"): closing a column on the LEAD side of the active one holds
     // the active column pixel-stationary — the anchor is kept, so the
     // lead-side survivors slide trailward to close the gap while the column
-    // the user is looking at never moves. The pre-parity behaviour re-derived
+    // the user is looking at never moves. The pre-parity behavior re-derived
     // the anchor from the old viewOffset, sliding the WHOLE visible strip
     // leadward; in this scenario that landed c at the lead edge (main pos 0),
     // so the two contracts are cleanly told apart.
     auto params = defaultParams();
     params.centerFocusedColumn = CenterFocusedColumn::OnOverflow;
     {
-        // Wide surviving LEAD neighbour: the kept anchor needs no clamp, so
+        // Wide surviving LEAD neighbor: the kept anchor needs no clamp, so
         // the active column is EXACTLY stationary. The pre-parity slide
         // landed c at main pos 0 here, so the contracts cannot be confused.
         ScrollStrip strip;
@@ -1508,12 +1508,12 @@ void TestScrollStripOps::leadOfActiveRemovalHoldsTheActiveColumnStill()
         const ResolvedStrip after = strip.relayout(params);
         QVERIFY(resolveContains(after, QStringLiteral("c")));
         // The active column holds its exact screen position, and its LEAD
-        // neighbour keeps its relative offset.
+        // neighbor keeps its relative offset.
         QCOMPARE(rectOf(after, QStringLiteral("c")), cBefore);
         QCOMPARE(Ax::mainPos(rectOf(after, QStringLiteral("b"))), Ax::mainPos(bBefore));
     }
     {
-        // Narrow surviving LEAD neighbour: the surviving strip on c's lead
+        // Narrow surviving LEAD neighbor: the surviving strip on c's lead
         // side is shorter than c's old screen offset, so the lead-edge rule
         // (never expose space before the first column) clamps the kept anchor
         // — the active column moves only as far leadward as that rule
@@ -1550,7 +1550,7 @@ void TestScrollStripOps::onOverflowAnchorsLeftOfActiveInsertAgainstTheShiftedPre
     // arrived — which IS the active one, so the OnOverflow arm is skipped
     // entirely and the policy silently degrades to Never.
     //
-    // Two wide neighbours put the new column far enough into the strip that
+    // Two wide neighbors put the new column far enough into the strip that
     // centering genuinely scrolls the view; at the strip head the centered
     // anchor and the LEAD-edge pin coincide and the two outcomes cannot be
     // told apart (see firstInsertAnchorsAtTheStripHead).
@@ -1579,10 +1579,10 @@ void TestScrollStripOps::onOverflowAnchorsLeftOfActiveInsertAgainstTheShiftedPre
 
 void TestScrollStripOps::firstInsertAnchorsAtTheStripHead()
 {
-    // The companion position. First had no behavioural coverage at all, so
+    // The companion position. First had no behavioral coverage at all, so
     // this pins what it actually does: the new column heads the strip and
     // takes focus. Index 0 is not a special case for the anchor — the new
-    // column overflows against its neighbour exactly like the LeftOfActive
+    // column overflows against its neighbor exactly like the LeftOfActive
     // row above, so OnOverflow centers it rather than pinning it flush left.
     auto params = defaultParams();
     params.centerFocusedColumn = CenterFocusedColumn::OnOverflow;

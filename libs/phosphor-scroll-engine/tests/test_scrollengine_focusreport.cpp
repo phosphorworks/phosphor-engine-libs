@@ -76,13 +76,13 @@ void TestScrollEngineFocusReport::closeEchoAfterTheCompositorsOwnPickWinsTheStri
 {
     // The close of the middle column races two activations: the compositor
     // picks its own successor and reports it, and the engine asks for the
-    // right neighbour. The compositor's report is in flight first (it is
+    // right neighbor. The compositor's report is in flight first (it is
     // queued before the daemon even hears the close), so the strip moves onto
     // its pick; the engine's activation then really takes focus, and its echo
     // is the last word. The echo filter must let that final echo through.
-    // Swallowing it left the strip centred on the compositor's pick while the
+    // Swallowing it left the strip centered on the compositor's pick while the
     // focus ring sat on the engine's (the "right one has focus, left one is
-    // centred" report).
+    // centered" report).
     QObject owner;
     ScrollEngine* engine = threeWindows(&owner);
     ScrollState* state = stateFor(engine);

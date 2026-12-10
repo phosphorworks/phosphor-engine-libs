@@ -236,9 +236,9 @@ void OverlayService::applyDecoration(QObject* slot, const QString& surfacePath)
     //
     // Per-pack parameter overrides come from the resolved profile (shape
     // { packId -> { paramId -> value } }). p_useSystemAccent is a
-    // host-consumed flag; the overlay path passes the pack's declared colour
-    // params through translateSurfaceParams unchanged (system-accent colour
-    // resolution is performed by the daemon's colour pipeline, not
+    // host-consumed flag; the overlay path passes the pack's declared color
+    // params through translateSurfaceParams unchanged (system-accent color
+    // resolution is performed by the daemon's color pipeline, not
     // synthesised here). Each stage's vertexSource satisfies the warm-bake
     // HOST-WIRING PRECONDITION (daemon.cpp): a pack declaring its own vertex
     // stage keys the same vert here as the warm bake; the empty-URL case
@@ -249,7 +249,7 @@ void OverlayService::applyDecoration(QObject* slot, const QString& surfacePath)
     double outerPadding = 0.0;
     bool chainWantsAudio = false;
     bool chainWantsBackdrop = false;
-    // Theme colours for the pack flag resolver, read once for the whole chain.
+    // Theme colors for the pack flag resolver, read once for the whole chain.
     const QPalette pal = QGuiApplication::palette();
     // The blur-quality tier the composer folds into every declared buffer scale.
     // m_settings is non-null here: this function early-returns above when it is.
@@ -321,14 +321,14 @@ void OverlayService::applyDecoration(QObject* slot, const QString& surfacePath)
         // margin-less chain) keeps the classic 1:1 geometry.
         outerPadding = qMax(outerPadding, PhosphorSurfaceShaders::paddingRequest(effect, friendlyParams));
 
-        // Theme colour resolution: packs that opt into theme-derived colours
+        // Theme color resolution: packs that opt into theme-derived colors
         // (border useThemeNeutral/useSystemAccent, glow/shadow useThemeTint) have
         // them synthesised into their friendly params here, before translation —
         // the flags are host-consumed and never reach the shader. Shared with the
         // KWin window-decoration path via resolveThemeParamColors so both resolve
-        // identically. The daemon sources its theme colours from the live palette
+        // identically. The daemon sources its theme colors from the live palette
         // (background / foreground) plus its accent settings; resolved on every
-        // show, so a colour-scheme change is picked up on the next OSD.
+        // show, so a color-scheme change is picked up on the next OSD.
         // m_settings is guaranteed non-null here — applyDecoration early-returns
         // above when it (or the registry) is null.
         QVariantMap resolvedParams = friendlyParams;

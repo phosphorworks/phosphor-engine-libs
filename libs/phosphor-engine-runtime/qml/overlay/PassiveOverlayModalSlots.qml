@@ -106,7 +106,7 @@ Item {
             // to 1.0, and the content + decoration then mount mid-leg as a
             // STATIC fully-decorated surface that pops at completion. The
             // mount jank a sync load costs is the OSD loader's long-proven
-            // behaviour; a correct entrance animation outranks it.
+            // behavior; a correct entrance animation outranks it.
             sourceComponent: snapAssistContentComp
             onLoaded: {
                 if (snapAssistLoader.item) {

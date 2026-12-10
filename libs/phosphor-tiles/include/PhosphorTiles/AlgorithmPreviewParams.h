@@ -24,7 +24,7 @@ struct PHOSPHORTILES_EXPORT AlgorithmPreviewParams
     qreal splitRatio = -1.0; ///< -1 = use algorithm default
 
     /// Per-algorithm saved settings (masterCount, splitRatio).
-    /// Generalised replacement for hard-coded centered-master fields.
+    /// Generalized replacement for hard-coded centered-master fields.
     /// Key = algorithm ID, value = QVariantMap with @c "masterCount"
     /// (int) and @c "splitRatio" (qreal).
     QHash<QString, QVariantMap> savedAlgorithmSettings;

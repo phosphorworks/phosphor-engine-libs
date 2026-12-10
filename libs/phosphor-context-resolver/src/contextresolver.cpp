@@ -70,7 +70,7 @@ ContextHandle ContextResolver::globalHandle() const
 
 ContextHandle ContextResolver::handleForMode(const QString& screenId, PhosphorZones::AssignmentEntry::Mode mode) const
 {
-    // Specialised entry point for handlers that already know the mode
+    // Specialized entry point for handlers that already know the mode
     // they want — typically an autotile-only shortcut handler. Skips
     // the mode provider call (the only reason callers would prefer this
     // overload) but otherwise mirrors handleFor's snapshot semantics.

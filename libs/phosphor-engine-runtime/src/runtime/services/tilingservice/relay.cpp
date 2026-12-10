@@ -214,7 +214,7 @@ void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
     // the effect cannot tell the two apart: it applied the first entry,
     // then the announce landed and the guard dropped the rest. Three
     // columns, focus the middle one from another desktop, and the focused
-    // column sat at its old rect while its neighbour had already moved —
+    // column sat at its old rect while its neighbor had already moved —
     // and the engine's emit-on-change baseline believed the batch landed,
     // so nothing ever re-sent it. Holding the batch until the announce has
     // gone out puts the two on the wire in the order the effect's guard

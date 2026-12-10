@@ -107,7 +107,7 @@ buildUnifiedLayoutList(PhosphorZones::IZoneLayoutRegistry* layoutManager,
  *
  * @p includeNoneRow adds the synthetic "None" picker row (the sort pins it
  * last). On a template list (@p includeScrollingTemplates true) it is the
- * template-flavoured opt-out, store-independent — it appears even when the
+ * template-flavored opt-out, store-independent — it appears even when the
  * store is empty or null (see appendScrollingTemplatePreviews in the .cpp).
  * On every other list it is the generic no-layout row: one row however many
  * families the list mixes, because the opt-out belongs to the context, not

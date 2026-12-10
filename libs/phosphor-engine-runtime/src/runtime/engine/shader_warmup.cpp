@@ -54,7 +54,7 @@ void EngineRuntime::setupAnimationShaderEffects()
     if (!animDirs.contains(userAnimDir))
         animDirs.append(userAnimDir);
 
-    // Materialise the user dir BEFORE registering so the watcher attaches
+    // Materialize the user dir BEFORE registering so the watcher attaches
     // a direct watch instead of a parent-watch proxy. Without this, on a
     // fresh install (where `~/.local/share/phosphor-works/shaders/animations` does
     // not yet exist) the watcher would climb to the user data root —
@@ -92,7 +92,7 @@ void EngineRuntime::setupSurfaceShaderEffects()
     if (!surfaceDirs.contains(userSurfaceDir))
         surfaceDirs.append(userSurfaceDir);
 
-    // Materialise the user dir BEFORE registering so the watcher attaches a
+    // Materialize the user dir BEFORE registering so the watcher attaches a
     // direct watch instead of a parent-watch proxy (mirrors the animation /
     // curve / profile setup). Failures are non-fatal — the on-demand scan still
     // runs without a watch.
@@ -439,7 +439,7 @@ void EngineRuntime::setupShaderWarmBakes()
     //
     // Shares m_shaderBakePool with the zone-shader warm-bake. The
     // pool is single-threaded (QShaderBaker / glslang isn't thread-
-    // safe), so animation and zone bakes serialise without interfering.
+    // safe), so animation and zone bakes serialize without interfering.
     //
     // Include-path resolution mirrors `SurfaceAnimator::runLeg`
     // (surfaceanimator.cpp): every animation search-path's `/shared`
@@ -565,7 +565,7 @@ void EngineRuntime::setupShaderWarmBakes()
     // Warm-bake SURFACE shaders (window border / rounded corners / glow) the
     // same way zone + animation shaders are warmed above, so the first surface
     // paint never blocks the render thread on a cold glslang compile. Shares the
-    // single-threaded m_shaderBakePool, so all three categories serialise.
+    // single-threaded m_shaderBakePool, so all three categories serialize.
     //
     // Like the zone/animation warm-bakes, the surface bake installs the same
     // fragment entry-point scaffold the live loader uses (the

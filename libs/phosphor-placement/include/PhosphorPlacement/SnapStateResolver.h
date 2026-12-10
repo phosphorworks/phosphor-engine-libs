@@ -28,7 +28,7 @@ namespace PhosphorPlacement {
 /// still-global last-used-zone / user-snapped scalars, and `allStates`
 /// enumerates every store (including the global holder) for whole-store views.
 /// When unset (unit tests / early init) every resolver is empty and the facade
-/// degrades to the historical "no SnapState wired" no-op behaviour.
+/// degrades to the historical "no SnapState wired" no-op behavior.
 struct SnapStateResolver
 {
     /// Owning state for a window (reverse-map lookup). Non-null by

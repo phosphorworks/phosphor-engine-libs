@@ -38,7 +38,7 @@ struct ZoneSelectorConfig
     // it stamps layoutMode Horizontal, and computeZoneSelectorLayout
     // consults both fields only under the Grid branch. A retuned
     // ConfigDefaults maxRows()/gridColumns() therefore still cannot change
-    // strip behaviour, only default-constructed instances no resolver
+    // strip behavior, only default-constructed instances no resolver
     // touched.
     int position = 1; // ZoneSelectorPosition enum value (Top)
     int layoutMode = 0; // ZoneSelectorLayoutMode enum value (Grid)
@@ -223,9 +223,9 @@ public:
     virtual OverlayDisplayMode overlayDisplayMode() const = 0;
     virtual void setOverlayDisplayMode(OverlayDisplayMode mode) = 0;
 
-    // Appearance settings. The four zone colours are theme-fallback keys:
-    // the getters return RESOLVED colours (palette-derived while the stored
-    // string is empty), the setters pin a concrete colour (an INVALID QColor
+    // Appearance settings. The four zone colors are theme-fallback keys:
+    // the getters return RESOLVED colors (palette-derived while the stored
+    // string is empty), the setters pin a concrete color (an INVALID QColor
     // stores the sentinel, i.e. resumes following). The stored-string
     // surface lives on the concrete Settings class for the settings UI.
     // Their NOTIFYs also fire on a palette change while following — see the

@@ -13,7 +13,7 @@ namespace PhosphorEngine {
 /// cursorScreenChanged) before dispatching through the placement engine.
 /// Both fields may be empty on very-early-startup shortcuts or when no
 /// window is focused — each IPlacementEngine method documents its
-/// behaviour when the fields are empty.
+/// behavior when the fields are empty.
 struct NavigationContext
 {
     QString windowId;

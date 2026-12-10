@@ -96,7 +96,7 @@ Item {
     // `osd.hide` profile JSONs; tune the JSONs to adjust the
     // appear/disappear feel rather than re-introducing per-window duration
     // overrides here.
-    // A zone preview is recognised at a glance; an empty-state caption has to
+    // A zone preview is recognized at a glance; an empty-state caption has to
     // be READ. Same card, two different tasks, so the empty state gets longer.
     readonly property int displayDuration: root.stripEmptyCaption !== "" ? 2500 : 1500
     // Theme colors
@@ -129,7 +129,7 @@ Item {
     // "dialog-cancel" for a requested change that had no effect or was
     // undone, and showInfoOsd writes "dialog-information" for a hint that
     // reports something done on the user's behalf, not a refusal. The glyph
-    // below is tinted grey only for "dialog-cancel". A layout
+    // below is tinted gray only for "dialog-cancel". A layout
     // or mode announcement must NOT reuse this card — it renders its own
     // content type instead (the scrolling mode switch, which briefly reused
     // it, now shows its strip preview).
@@ -228,8 +228,8 @@ Item {
                 visible: root.stripEmptyCaption === ""
                 zones: root.zones
                 stripAxisHint: root.stripAxisHint
-                // The card's own text colour, not theme text: the daemon
-                // pushes a colour here and the ticks belong to this card.
+                // The card's own text color, not theme text: the daemon
+                // pushes a color here and the ticks belong to this card.
                 stripAxisHintColor: root.textColor
                 highlightColor: root.highlightColor
                 inactiveColor: root.inactiveColor
@@ -268,7 +268,7 @@ Item {
                 visible: root.stripEmptyCaption !== ""
                 verticalAxis: root.stripAxisHint === "vertical"
                 caption: root.stripEmptyCaption
-                // The daemon-pushed card colour, matching the name label
+                // The daemon-pushed card color, matching the name label
                 // below and the sibling host in LayoutCard. Left to its own
                 // theme default the arrow drifted off the card's palette.
                 contentColor: root.textColor
@@ -303,8 +303,8 @@ Item {
                 source: root.disabledIcon
                 width: Kirigami.Units.iconSizes.large
                 height: Kirigami.Units.iconSizes.large
-                // Grey for a refusal only; the information glyph keeps the
-                // normal text colour (see the disabledIcon note above).
+                // Gray for a refusal only; the information glyph keeps the
+                // normal text color (see the disabledIcon note above).
                 color: root.disabledIcon === "dialog-cancel" ? Kirigami.Theme.disabledTextColor : Kirigami.Theme.textColor
             }
         }

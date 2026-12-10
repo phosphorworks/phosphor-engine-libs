@@ -36,7 +36,7 @@ namespace {
 
 /// S2 sits one step along the CROSS axis — the topology the cross-axis output
 /// crossings need: a focus or move that exhausts its COLUMN continues onto
-/// that output (and the no-neighbour directions still refuse). Cross rather
+/// that output (and the no-neighbor directions still refuse). Cross rather
 /// than main is the whole point of these tests, so the token comes from
 /// crossTrail: on a vertical strip the exhausted-column press is "right", not
 /// "down", and "down" would walk the strip instead.
@@ -589,7 +589,7 @@ void TestScrollEngineVerbs::refocusingTheActiveWindowHandsAPannedViewBack()
     // (applyLayout skipped) emits only the report's own.
     QVERIFY(placement.count() >= 1);
 
-    // And the re-attach is the POLICY's answer, not a forced re-centre: under
+    // And the re-attach is the POLICY's answer, not a forced re-center: under
     // Never a pan that leaves the focused column fully visible is left exactly
     // where the user put it (updateViewForFocus's own early return). KWin
     // re-fires windowActivated on restacking and fullscreen exit as well as on
@@ -744,9 +744,9 @@ void TestScrollEngineVerbs::equalizeAndMinimizeReportTheirFeedback()
 void TestScrollEngineVerbs::equalizeAfterAUserWidenRestoresTheSplit()
 {
     // The commonest way columns become unequal: the user drags one column's
-    // trailing edge wider, which pushes its neighbour part way past the
+    // trailing edge wider, which pushes its neighbor part way past the
     // screen edge. Equalize must still split the screen between the two,
-    // since the neighbour intersects the viewport; counting only fully
+    // since the neighbor intersects the viewport; counting only fully
     // visible columns left one column in the group and the verb refused.
     // Run on the GAPPED fixture so the split's gap term is observable at the
     // engine layer too.
@@ -962,7 +962,7 @@ void TestScrollEngineVerbs::registryMinimizedStateGatesTheLayerVerbs()
     QVERIFY(state->floatingHasFocus());
     registry->upsert(inst(QStringLiteral("app|b")), minimizedMeta);
 
-    // moveFocusedToTiling refuses: a minimized float must not materialise as
+    // moveFocusedToTiling refuses: a minimized float must not materialize as
     // a visible strip tile.
     QSignalSpy feedback(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback);
     engine->moveFocusedToTiling(QStringLiteral("S1"));
@@ -1050,7 +1050,7 @@ void TestScrollEngineVerbs::crossAxisFocusCrossesToTheNeighbourOutput()
     engine->windowOpened(QStringLiteral("app|a"), QStringLiteral("S1"), 0, 0);
     engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S2"), 0, 0);
 
-    // A CROSS-axis press that exhausts the column crosses onto the neighbour
+    // A CROSS-axis press that exhausts the column crosses onto the neighbor
     // output, riding the same boundary machinery as the along-the-strip walk:
     // entryWindowForCrossing's PERPENDICULAR arm stands the target's own
     // focused window in for the strip edge a cross-axis press does not have.
@@ -1067,7 +1067,7 @@ void TestScrollEngineVerbs::crossAxisFocusCrossesToTheNeighbourOutput()
     QCOMPARE(feedback.last().at(5).toString(), QStringLiteral("S2"));
     QCOMPARE(stateFor(engine, QStringLiteral("S2"))->strip().activeWindowId(), QStringLiteral("app|b"));
 
-    // With no neighbour in the pressed direction (this resolver only offers
+    // With no neighbor in the pressed direction (this resolver only offers
     // the cross-TRAIL side), the exhausted walk still answers no_target.
     engine->windowFocused(QStringLiteral("app|a"), QStringLiteral("S1"));
     engine->focusInDirection(Ax::crossLead(), ctx);
@@ -1087,7 +1087,7 @@ void TestScrollEngineVerbs::crossAxisMoveCrossesToTheNeighbourOutput()
     engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S2"), 0, 0);
 
     // A CROSS-axis move that exhausts the column carries the window onto the
-    // neighbour output, entering as an APPENDED column (a cross-axis crossing
+    // neighbor output, entering as an APPENDED column (a cross-axis crossing
     // has no facing strip edge — the handoffReceive convention).
     QSignalSpy feedback(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback);
     PhosphorEngine::NavigationContext ctx;
@@ -1113,7 +1113,7 @@ void TestScrollEngineVerbs::crossAxisSwapCrossesToTheNeighbourOutput()
     engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S2"), 0, 0);
 
     // A CROSS-axis SWAP that exhausts the column trades places with the
-    // neighbour output: the mover joins S2 and the partner — S2's entry
+    // neighbor output: the mover joins S2 and the partner — S2's entry
     // window, its focused tile standing in for the strip edge a cross-axis
     // crossing does not have — comes back to S1. This is the leg that
     // exercises entryWindowForCrossing's PERPENDICULAR arm feeding the
@@ -1142,11 +1142,11 @@ void TestScrollEngineVerbs::emptyScreenFocusCrossesInsteadOfDeadEnding()
     QObject owner;
     ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1"), QStringLiteral("S2")});
     engine->setCrossSurfaceResolver(&resolver);
-    // S1 stays EMPTY; only the neighbour holds a window.
+    // S1 stays EMPTY; only the neighbor holds a window.
     engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S2"), 0, 0);
 
     // niri parity: a directional focus press on an empty monitor walks onto
-    // the neighbour instead of dead-ending with no_windows — the boundary
+    // the neighbor instead of dead-ending with no_windows — the boundary
     // is the whole verb when there is nothing local to prefer.
     QSignalSpy activate(engine, &PhosphorEngine::PlacementEngineBase::activateWindowRequested);
     QSignalSpy feedback(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback);
@@ -1160,7 +1160,7 @@ void TestScrollEngineVerbs::emptyScreenFocusCrossesInsteadOfDeadEnding()
     QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("screen:") + Ax::navTrail());
     QCOMPARE(feedback.last().at(5).toString(), QStringLiteral("S2"));
 
-    // No neighbour that way and nothing local: the empty screen still
+    // No neighbor that way and nothing local: the empty screen still
     // answers no_windows (this resolver offers only the strip-TRAIL side).
     engine->focusInDirection(Ax::navLead(), ctx);
     QVERIFY(!feedback.isEmpty());
@@ -1171,7 +1171,7 @@ void TestScrollEngineVerbs::emptyScreenFocusCrossesInsteadOfDeadEnding()
 
 void TestScrollEngineVerbs::focusEdgeWithNoNeighbourReportsNoTarget()
 {
-    TrailNeighbourResolver resolver; // no LEAD-side neighbour
+    TrailNeighbourResolver resolver; // no LEAD-side neighbor
     QObject owner;
     ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
     engine->setCrossSurfaceResolver(&resolver);
@@ -1191,7 +1191,7 @@ void TestScrollEngineVerbs::focusOntoAForeignModeNeighbourDefersToTheDaemon()
 {
     TrailNeighbourResolver resolver;
     QObject owner;
-    // S2 exists as a neighbour but is NOT a scrolling screen — a
+    // S2 exists as a neighbor but is NOT a scrolling screen — a
     // different-mode context this engine holds no state for.
     ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
     engine->setCrossSurfaceResolver(&resolver);
@@ -1204,7 +1204,7 @@ void TestScrollEngineVerbs::focusOntoAForeignModeNeighbourDefersToTheDaemon()
     ctx.screenId = QStringLiteral("S1");
     // NO handler connected: the daemon-side verdict (the bool* out-param)
     // stays false, so the engine must report no_target on the SOURCE rather
-    // than announcing a crossing nothing performed — the empty-neighbour
+    // than announcing a crossing nothing performed — the empty-neighbor
     // case this contract exists for.
     engine->focusInDirection(Ax::navTrail(), ctx);
     QCOMPARE(crossFocus.count(), 1);
@@ -1300,7 +1300,7 @@ void TestScrollEngineVerbs::windowedFullscreenRefusesWhileTheFloatLayerHoldsFocu
     QVERIFY(!state->floatingHasFocus());
     const QString active = state->strip().activeWindowId();
     // Pinned: an empty id would let isWindowedFullscreen decide the assertion
-    // below instead of the behaviour under test.
+    // below instead of the behavior under test.
     QVERIFY(!active.isEmpty());
     engine->toggleWindowedFullscreen(QStringLiteral("S1"));
     QCOMPARE(feedback.count(), 3);

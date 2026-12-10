@@ -8,7 +8,7 @@
 namespace PhosphorEngine {
 
 /**
- * @brief Resolves the neighbouring surface — output or virtual desktop — in a
+ * @brief Resolves the neighboring surface — output or virtual desktop — in a
  *        direction, for cross-surface window navigation.
  *
  * Implemented daemon-side over the screen-topology and virtual-desktop services

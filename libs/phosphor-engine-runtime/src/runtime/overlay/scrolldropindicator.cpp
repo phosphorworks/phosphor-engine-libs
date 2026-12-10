@@ -6,7 +6,7 @@
 //
 // Why this exists at all, when autotile shows drop feedback without any
 // overlay: autotile's feedback IS its live restructure — it moves the window
-// in the tiling state on every tick and retiles, so neighbours visibly open a
+// in the tiling state on every tick and retiles, so neighbors visibly open a
 // gap. The scroll engine deliberately cannot do that. It detaches the window
 // once at drag start and applies structure at drop (DETACH-ONCE), because
 // restructuring live slid the strip out from under a stationary cursor. That
@@ -96,7 +96,7 @@ void OverlayService::updateScrollDropIndicator(const QString& screenId, const QR
     // this rect only exists for the duration of a drag, and toggling the
     // setting mid-drag to see it appear is not a real workflow.
     // The enable gate layers too, and only over the CONTEXT map: the window
-    // family is colours only, so there is no per-drag enable to consult.
+    // family is colors only, so there is no per-drag enable to consult.
     // Deliberate — a rule that silences the indicator is a property of where
     // you are working, not of the window you happened to pick up.
     bool indicatorEnabled = !m_settings || m_settings->scrollingDropIndicatorEnabled();
@@ -245,13 +245,13 @@ void OverlayService::updateScrollDropIndicator(const QString& screenId, const QR
     // a mid-drag settings edit lands on the next target change rather than
     // immediately — deliberate, per the no-replay note at the top). A drag is short enough that a settings change
     // almost never lands mid-drag, but writing an unchanged QML property emits no change notification, so the cost of
-    // being correct here is five compares. Every colour that reaches the content item is CONCRETE: the
+    // being correct here is five compares. Every color that reaches the content item is CONCRETE: the
     // follow-the-theme sentinel is resolved in Settings, and both override tiers are shape-checked hex.
     if (m_settings) {
         // Three layers, narrowest first: the DRAGGED WINDOW's rule beats the
         // screen's CONTEXT rule, which beats the setting, which Settings has
         // already resolved against the palette when it holds the empty
-        // sentinel. That is the tab colours' order, and niri's.
+        // sentinel. That is the tab colors' order, and niri's.
         const QVariantMap& ctx = screenOverrides;
         const QVariantMap& win = m_scrollDropIndicatorWindowOverrides;
         const auto layered = [&ctx, &win](const QString& key, const QVariant& fromSettings) {
@@ -263,11 +263,11 @@ void OverlayService::updateScrollDropIndicator(const QString& screenId, const QR
             }
             return fromSettings;
         };
-        // The two colour slots read their spelling from WindowColorKeys, which
+        // The two color slots read their spelling from WindowColorKeys, which
         // is both the override-map key the daemon writes and the QML property
         // name this slot exposes — the same string in both argument positions,
         // which is exactly the pair a typo used to break silently. The three
-        // non-colour properties below carry no shared key and stay literal.
+        // non-color properties below carry no shared key and stay literal.
         //
         // The settings values arrive RESOLVED (Settings owns the theme
         // fallback), so they are spelled back as #AARRGGBB to keep every tier

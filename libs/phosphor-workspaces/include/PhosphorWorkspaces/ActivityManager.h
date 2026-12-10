@@ -44,7 +44,7 @@ public:
     bool isAvailable() const;
 
     /// Returns @p manager's current activity, or an empty string when @p
-    /// manager is null OR has no activities (isAvailable). Centralises the
+    /// manager is null OR has no activities (isAvailable). Centralizes the
     /// `(mgr && isAvailable()) ? mgr->currentActivity() : QString()` guard
     /// shared by the daemon's context-resolution sites.
     static QString currentActivityOrEmpty(const ActivityManager* manager);

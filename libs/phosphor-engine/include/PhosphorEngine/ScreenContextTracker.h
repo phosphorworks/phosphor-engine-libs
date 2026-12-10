@@ -42,7 +42,7 @@ struct ContextChange
 /// the precedence: sticky-pin override > per-output desktop > global desktop;
 /// activity is always the current activity.
 ///
-/// Extracted verbatim (in behaviour) from AutotileEngine so the snap engine can
+/// Extracted verbatim (in behavior) from AutotileEngine so the snap engine can
 /// share it. Plain value/helper type — no QObject, no signals; engines read it
 /// synchronously when resolving keys.
 class PHOSPHORENGINE_EXPORT ScreenContextTracker
@@ -99,7 +99,7 @@ public:
     ///
     /// Kept excluding the pin on purpose — releaseScreenOwnership's contract is
     /// written in terms of this falling back to the global value, and the
-    /// tracker's tests pin that behaviour.
+    /// tracker's tests pin that behavior.
     int screenDesktop(const QString& screenId) const
     {
         if (const auto perOut = m_screenCurrentDesktop.constFind(screenId);

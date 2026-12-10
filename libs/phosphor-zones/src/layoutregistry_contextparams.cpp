@@ -3,7 +3,7 @@
 //
 // The two UNCACHED per-engine context parameter resolvers for LayoutRegistry:
 // resolveContextTilingParams (autotile) and resolveContextScrollingParams
-// (the scrolling strip, its tab / drop indicators and its behaviour toggles).
+// (the scrolling strip, its tab / drop indicators and its behavior toggles).
 // Split out of layoutregistry_contextresolve.cpp on the natural seam: that file
 // answers the CACHED, mode-agnostic cascade questions (assignment, gaps, lock,
 // default assignment, OSD, overlay), while these two answer a single engine's
@@ -454,7 +454,7 @@ ContextScrollingParams LayoutRegistry::resolveContextScrollingParams(const QStri
     readBool(PhosphorEngineRules::ActionSlot::TabIndicatorFontStrikeout, params.tabIndicatorFontStrikeout);
 
     // Drop indicator. Same per-property cascade as the tab indicator above, so
-    // a theme rule can set the colours while a separate rule turns it off.
+    // a theme rule can set the colors while a separate rule turns it off.
     readBool(PhosphorEngineRules::ActionSlot::DropIndicatorEnabled, params.dropIndicatorEnabled);
     readColor(PhosphorEngineRules::ActionSlot::DropIndicatorColor, params.dropIndicatorColor);
     readColor(PhosphorEngineRules::ActionSlot::DropIndicatorBorderColor, params.dropIndicatorBorderColor);
@@ -493,11 +493,11 @@ ContextScrollingParams LayoutRegistry::resolveContextScrollingParams(const QStri
         }
     }
 
-    // ── scrolling behaviour toggles ──
+    // ── scrolling behavior toggles ──
     // Read last so they share readBool's reject-and-fall-through policy: a
     // hand-edited non-bool leaves the field unset and the engine keeps its
     // configured value, rather than coercing to false and silently disabling
-    // a behaviour the user never turned off.
+    // a behavior the user never turned off.
     readBool(PhosphorEngineRules::ActionSlot::ScrollAlwaysCenterSingleColumn, params.alwaysCenterSingleColumn);
     readBool(PhosphorEngineRules::ActionSlot::ScrollCenterShortColumns, params.centerShortColumns);
     readBool(PhosphorEngineRules::ActionSlot::ScrollRespectMinimumSize, params.respectMinimumSize);
@@ -523,7 +523,7 @@ ContextScrollingParams LayoutRegistry::resolveContextScrollingParams(const QStri
     if (const auto action = resolved.slot(QString(PhosphorEngineRules::ActionSlot::ScrollStripAxis))) {
         // Wire token → the Scrolling.StripAxis config int (auto 0 /
         // horizontal 1 / vertical 2). Same closed-vocabulary fall-through as
-        // its neighbours: an unrecognized token leaves the field unset.
+        // its neighbors: an unrecognized token leaves the field unset.
         const QString token = action->params.value(PhosphorEngineRules::ActionParam::Value).toString();
         if (token == PhosphorEngineRules::StripAxisToken::Auto) {
             params.stripAxis = 0;

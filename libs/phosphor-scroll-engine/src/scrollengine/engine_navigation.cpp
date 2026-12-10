@@ -40,7 +40,7 @@ int verticalDelta(const QString& direction)
 /// PHYSICAL direction token -> ROLE step, resolved against the screen's axis.
 ///
 /// The token stays physical end to end: it is shared with the geometric
-/// neighbour resolver, forwarded verbatim to the snap and autotile engines,
+/// neighbor resolver, forwarded verbatim to the snap and autotile engines,
 /// and rendered as an arrow by the navigation OSD. Only its INTERPRETATION
 /// here depends on which way this screen's strip runs.
 ///
@@ -137,9 +137,9 @@ void ScrollEngine::focusInDirectionResolved(const QString& direction, const Phos
     const int crossStep = crossDelta(direction, params.axis);
     if (!state || state->strip().isEmpty()) {
         // An EMPTY screen still crosses (niri parity): a directional focus
-        // press on a monitor with no strip walks onto the neighbour instead
+        // press on a monitor with no strip walks onto the neighbor instead
         // of dead-ending — there is no in-strip candidate to prefer, so the
-        // boundary IS the whole verb here. Only when no neighbour exists (or
+        // boundary IS the whole verb here. Only when no neighbor exists (or
         // the crossing found nothing to focus) does the empty screen answer
         // no_windows. Direction-gated like the non-empty arm below: this is
         // exported LGPL surface, and an embedder resolver that answers a
@@ -192,7 +192,7 @@ void ScrollEngine::focusInDirectionResolved(const QString& direction, const Phos
     // parity twin of moveFocusedInDirection's boundary arm — and of
     // autotile's plain focus, which already crosses outputs on the same
     // generic chord. Vertical crossings ride the same machinery: the
-    // resolver answers "up"/"down" neighbours and entryWindowForCrossing's
+    // resolver answers "up"/"down" neighbors and entryWindowForCrossing's
     // vertical arm stands the target's own focused window in for the strip
     // edge a vertical press does not have.
     if ((mainStep != 0 || crossStep != 0) && focusAcrossBoundary(screen, direction, focusedBefore)) {
@@ -212,11 +212,11 @@ bool ScrollEngine::focusAcrossBoundary(const QString& screenId, const QString& d
     }
     const QString action = QStringLiteral("focus");
     if (!m_scrollingScreens.contains(target)) {
-        // Different-mode neighbour: the daemon asks that engine for its
+        // Different-mode neighbor: the daemon asks that engine for its
         // entry-edge window and activates it. The connection is
         // DirectConnection (enginewiring.cpp), so the handler has fully run
         // by the next line and the out-param carries its verdict — an empty
-        // neighbour output is an everyday state for a focus, and announcing
+        // neighbor output is an everyday state for a focus, and announcing
         // a success card over a crossing that never happened is exactly what
         // the same-mode arm below refuses to do.
         bool handled = false;
@@ -237,7 +237,7 @@ bool ScrollEngine::focusAcrossBoundary(const QString& screenId, const QString& d
     if (!targetState) {
         return false;
     }
-    // focusWindow may answer false (the entry IS the neighbour's focused
+    // focusWindow may answer false (the entry IS the neighbor's focused
     // window) — the crossing still happens: applyLayout's activation arm
     // activates the target strip's active window either way, with the
     // self-activation echo bookkeeping for free.
@@ -330,7 +330,7 @@ QString ScrollEngine::entryWindowForCrossing(const QString& screenId, const QStr
     // Resolved BEFORE the entry-edge decision, because that decision needs
     // this screen's axis.
     const ScrollLayoutParams params = layoutParamsForScreen(screenId);
-    // The entry edge faces back toward the source: a crossing travelling in
+    // The entry edge faces back toward the source: a crossing traveling in
     // the target's +main direction enters its LOW main edge, and vice versa.
     //
     // Keyed on the TARGET's axis, never the source's — screenId here is the
@@ -437,7 +437,7 @@ bool ScrollEngine::moveActiveWindowAcrossBoundary(ScrollState* state, const QStr
         *landingScreen = target;
     }
     if (!m_scrollingScreens.contains(target)) {
-        // Different-mode neighbour: the daemon relinquishes us and hands the
+        // Different-mode neighbor: the daemon relinquishes us and hands the
         // window to the owning engine (DirectConnection — synchronous). The
         // swap variant trades with the target's entry-edge window; the
         // daemon degrades it to a move when the entry slot is empty. Unlike
@@ -553,7 +553,7 @@ bool ScrollEngine::moveActiveWindowAcrossBoundary(ScrollState* state, const QStr
     }
     state->strip().takeWindow(windowId, sourceParams);
 
-    // Entering from the facing edge: travelling in the target's +main
+    // Entering from the facing edge: traveling in the target's +main
     // direction arrives as its FIRST column, the reverse as its last — unless
     // it takes the swap partner's slot, which for a STACKED partner is a slot
     // inside that partner's column rather than a column position.
@@ -761,7 +761,7 @@ bool ScrollEngine::moveActiveWindowAcrossBoundary(ScrollState* state, const QStr
 
 void ScrollEngine::swapFocusedInDirection(const QString& direction, const PhosphorEngine::NavigationContext& ctx)
 {
-    // Within the strip, exchanging with the neighbour IS the move; the
+    // Within the strip, exchanging with the neighbor IS the move; the
     // difference shows at the boundary, where a swap trades with the
     // adjacent surface's entry window instead of just leaving.
     P_SCROLL_RESOLVE(ctx.screenId);
@@ -828,7 +828,7 @@ void ScrollEngine::moveFocusedToPosition(int position, const PhosphorEngine::Nav
     }
     // 1-based, and an out-of-range digit is REJECTED rather than clamped
     // (SnapEngine's convention): silently retargeting a position the strip
-    // cannot honour moves a window the user never asked to move. Checked
+    // cannot honor moves a window the user never asked to move. Checked
     // before the subtraction so an INT_MIN off the wire cannot underflow.
     if (position < 1 || position > tiles.size()) {
         // invalid_zone_number renders "No zone with that number" in the OSD,
@@ -838,7 +838,7 @@ void ScrollEngine::moveFocusedToPosition(int position, const PhosphorEngine::Nav
                                   screen);
         return;
     }
-    // The window the CALLER named is the one that moves (autotile honours
+    // The window the CALLER named is the one that moves (autotile honors
     // ctx.windowId the same way); the strip's own active window is only the
     // fallback for a screen-hinted press carrying no window.
     const QString requested = canonicalizeForLookup(ctx.windowId);
@@ -992,11 +992,11 @@ void ScrollEngine::snapAllWindows(const PhosphorEngine::NavigationContext& ctx)
     // successful pull needs no OSD — the windows visibly moving is the
     // feedback. Like the snap handler's candidate walk, MINIMIZED floats are
     // not candidates: the daemon models minimize as a float, so m_floating
-    // holds them, and pulling one would materialise a hidden window as a
+    // holds them, and pulling one would materialize a hidden window as a
     // strip tile. The registry's isMinimized is re-pushed on every
     // minimizedChanged edge; an unknown value counts as visible so a window
     // the compositor never reported on is still pulled (the pre-filter
-    // behaviour).
+    // behavior).
     QStringList candidates = state->floatingWindows();
     if (m_windowRegistry) {
         candidates.erase(std::remove_if(candidates.begin(), candidates.end(),

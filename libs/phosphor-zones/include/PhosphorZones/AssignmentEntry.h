@@ -100,7 +100,7 @@ inline size_t qHash(const LayoutAssignmentKey& key, size_t seed = 0)
 /// A deliberately non-UUID word. Every consumer that RESOLVES the field to a
 /// template parses it with QUuid::fromString, so a resolver that has not been
 /// taught about the token degrades to a null UUID, which is the no-template
-/// answer anyway. That safety argument covers behaviour and NOT presentation:
+/// answer anyway. That safety argument covers behavior and NOT presentation:
 /// a reader that displays the field without parsing shows the word itself, so
 /// any new display surface has to translate it (see the ones that already do,
 /// below).
@@ -391,11 +391,11 @@ struct ContextGapOverride
  * the overlay service); it is only meaningful when @c shaderId is set and is
  * empty when the rule overrides only the shader id (shader defaults apply).
  *
- * The appearance fields (colours / opacities / border dimensions / zone-number
+ * The appearance fields (colors / opacities / border dimensions / zone-number
  * visibility) layer over the global @c Snapping.Zones.* config: each is filled
  * only by its @c SetOverlay* context action, and an unset field means "use the
  * global config value" — config stays authoritative, the rule only overrides.
- * Colours are concrete (no accent sentinel). Opacities are [0, 1].
+ * Colors are concrete (no accent sentinel). Opacities are [0, 1].
  */
 struct ContextOverlayOverride
 {
@@ -475,7 +475,7 @@ struct ContextTilingParams
  * slot (SetScrollDefaultColumnWidth / SetCenterFocusedColumn /
  * SetScrollDefaultColumnDisplay / SetScrollInsertPosition /
  * SetScrollDefaultWindowHeight / SetScrollStripAxis, the eight scrolling
- * behaviour toggles and the focus-follows-mouse scroll cap beside them,
+ * behavior toggles and the focus-follows-mouse scroll cap beside them,
  * the eighteen SetTabIndicator* slots and the six
  * SetDropIndicator* slots, each documented in its own block below); an unset
  * field means "use the config value".
@@ -489,7 +489,7 @@ struct ContextScrollingParams
     /// Width a newly-opened column takes, as a fraction of the work area
     /// (0.05-1.0). The wire value is the fraction; the editor shows a percent.
     std::optional<double> defaultColumnWidth;
-    /// When the viewport re-centres on the focused column (0 = never,
+    /// When the viewport re-centers on the focused column (0 = never,
     /// 1 = always, 2 = on overflow); the resolver maps the wire token to this
     /// int so the daemon stores the same value the config store uses.
     std::optional<int> centerFocusedColumn;
@@ -502,7 +502,7 @@ struct ContextScrollingParams
     /// height (0.05-1.0); the engine commits it as fixed pixels at relayout.
     std::optional<double> defaultWindowHeight;
 
-    /// The scrolling BEHAVIOUR toggles, filled by the SetScroll* actions of
+    /// The scrolling BEHAVIOR toggles, filled by the SetScroll* actions of
     /// the same names. Most are layered onto the engine's per-screen override
     /// map exactly like the sizing fields above, where each `effective*` reader
     /// falls back to the global config value. Two are not purely engine-side:
@@ -515,7 +515,7 @@ struct ContextScrollingParams
     std::optional<bool> cropStraddlers;
     std::optional<bool> focusNewWindows;
     std::optional<bool> smartGaps;
-    /// EFFECT-consumed, unlike its neighbours: the daemon collects the
+    /// EFFECT-consumed, unlike its neighbors: the daemon collects the
     /// resolved per-screen verdict into a set and pushes it to the KWin
     /// effect, which owns focus-follows-mouse entirely.
     std::optional<bool> focusFollowsMouse;
@@ -533,7 +533,7 @@ struct ContextScrollingParams
     /// space (auto 0 / horizontal 1 / vertical 2 — auto resolves from the
     /// work-area shape at relayout). Layered onto the engine's per-screen
     /// override map over the settings-channel seed, so the collapse is
-    /// rule > per-screen setting > global. Not a behaviour toggle: it is a
+    /// rule > per-screen setting > global. Not a behavior toggle: it is a
     /// geometry intent, so it sits beside the sizing fields rather than in
     /// hasBehaviourOverrides.
     std::optional<int> stripAxis;
@@ -605,9 +605,9 @@ struct ContextScrollingParams
             || tabIndicatorFontItalic || tabIndicatorFontUnderline || tabIndicatorFontStrikeout;
     }
 
-    /// True when at least one of the eight behaviour toggles resolved, or the
+    /// True when at least one of the eight behavior toggles resolved, or the
     /// scroll cap did. The cap is a percent rather than a toggle, but it is a
-    /// behaviour override like the rest and isEmpty() has to see it.
+    /// behavior override like the rest and isEmpty() has to see it.
     bool hasBehaviourOverrides() const
     {
         return alwaysCenterSingleColumn || centerShortColumns || respectMinimumSize || cropStraddlers || focusNewWindows

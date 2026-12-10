@@ -351,8 +351,8 @@ Zone* Zone::fromJson(const QJsonObject& json, QObject* parent)
         zone->m_geometryMode = ZoneGeometryMode::Relative;
     }
 
-    // Appearance — colours fall back to ZoneDefaults when missing or invalid so
-    // a partial appearance block (one good colour, one malformed) still yields a
+    // Appearance — colors fall back to ZoneDefaults when missing or invalid so
+    // a partial appearance block (one good color, one malformed) still yields a
     // fully-populated zone instead of a default-constructed QColor for the bad key.
     const auto appearance = json[Appearance].toObject();
     if (!appearance.isEmpty()) {

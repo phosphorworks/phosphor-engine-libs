@@ -421,7 +421,7 @@ private Q_SLOTS:
     }
 
     /// The slot budget: the registry drops every scalar past the flat slot
-    /// count and every colour past the colour count at load, and the preamble
+    /// count and every color past the color count at load, and the preamble
     /// emits no p_<id> for them. A pack at the budget is clean; one past it
     /// is told which pool overflowed. The texture and buffer caps have had
     /// this lint all along; the parameter pools did not.
@@ -488,7 +488,7 @@ private Q_SLOTS:
                  qPrintable(r.report));
         QVERIFY(r.errors > 0);
 
-        // A neighbouring id that merely CONTAINS the reserved word is fine —
+        // A neighboring id that merely CONTAINS the reserved word is fine —
         // the collision is on the whole name, not a substring.
         QJsonObject ok = basePack(QStringLiteral("param-nearby"));
         ok.insert(QStringLiteral("parameters"),
@@ -678,7 +678,7 @@ private Q_SLOTS:
         QVERIFY(writePackFile(dir, QStringLiteral("metadata.json"), QJsonDocument(obj).toJson()));
         // pImage, not pZone: this needs no per-zone context and the whole-canvas
         // entry keeps the body to the thing under test. Every one of the four is
-        // SAMPLED, because a declared-but-unsampled sampler is optimised out at
+        // SAMPLED, because a declared-but-unsampled sampler is optimized out at
         // link and the bake would then reflect an empty set.
         QVERIFY(writePackFile(dir, QStringLiteral("zone.frag"),
                               "#include <textures.glsl>\n"

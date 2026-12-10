@@ -378,7 +378,7 @@ void AutotileEngine::applyTiling(const QString& screenId)
     // cancelDragInsertPreview(dragStillActive = true)), and the daemon-set
     // interactive-drag mark (m_interactiveDragWindow), which covers every
     // OTHER retile that lands during a drag — a deferred geometry-retry, a
-    // neighbour opening or closing, an engine-internal preview self-cancel.
+    // neighbor opening or closing, an engine-internal preview self-cancel.
     // Neither the cancel filter nor the mark is screen-scoped — the window
     // is mid-drag on exactly one screen and its id cannot collide elsewhere.
     const bool previewOnScreen = m_dragInsertPreview
@@ -533,9 +533,9 @@ void AutotileEngine::applyTiling(const QString& screenId)
             // rect never applied must not become the float-back comparand.
             continue;
         }
-        // No inset: the KWin effect's border shader recolours each window's own
+        // No inset: the KWin effect's border shader recolors each window's own
         // outermost band (inside the frame), so a tiled window fills its zone
-        // exactly and the border never pushes past the slot into the neighbour
+        // exactly and the border never pushes past the slot into the neighbor
         // (mirrors the snap side, DaemonGeometryResolver::snapBorderInset == 0).
         // Tile spacing comes from the zone gap/padding settings, not the border.
         const bool maximizedToEdges = maximizeArea.isValid() && m_maximizedToEdgesWindows.contains(windows[i]);
@@ -698,7 +698,7 @@ QRect AutotileEngine::screenGeometry(const QString& screenId) const
 
     // Physical screens: resolve through the manager's cache-backed string
     // overload, which reads the tracked-screen snapshot (from the screen
-    // provider) rather than a live QScreen. This is behaviourally identical to
+    // provider) rather than a live QScreen. This is behaviorally identical to
     // the old findByIdOrName + actualAvailableGeometry(QScreen*) path on a real
     // system (both feed the same available-geometry/strut cache) AND resolves
     // synthetic, QScreen-less screens from a test provider — without it,
@@ -729,7 +729,7 @@ bool AutotileEngine::isKnownScreen(const QString& screenId) const
     }
     // Physical screens: resolve via the manager's tracked-screen snapshot
     // (the screen provider), which is equivalent to a live-QScreen lookup on a
-    // real system but also recognises synthetic, QScreen-less screens from a
+    // real system but also recognizes synthetic, QScreen-less screens from a
     // test provider — keeping this consistent with screenGeometry() above.
     // Fall back to findByIdOrName for a not-yet-tracked hotplug race.
     if (m_screenManager->screenGeometry(screenId).isValid()) {

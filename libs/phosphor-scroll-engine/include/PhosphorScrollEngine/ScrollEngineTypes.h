@@ -30,7 +30,7 @@
 
 namespace PhosphorScrollEngine {
 
-/// Per-window open-behaviour overrides resolved from window rules
+/// Per-window open-behavior overrides resolved from window rules
 /// (openColumnWidth / openTabbed / openColumnPlacement). Unset fields fall
 /// through to the engine's config-backed defaults — config stays the
 /// authoritative base, rules layer on top.
@@ -79,7 +79,7 @@ struct ScrollOpenParams
 /// digit naming a stack-mate of the operated window reorders that window
 /// inside its column, but a digit naming a tile in ANOTHER column moves the
 /// whole active COLUMN to that column's strip position — the deliberate
-/// pre-tile-numbering behaviour, kept because the column is the strip's unit
+/// pre-tile-numbering behavior, kept because the column is the strip's unit
 /// of travel. The consequence is real and is not a bug: stack-mates travel
 /// along, and after a cross-column move the operated window's own number may
 /// differ from the digit pressed (any stacked column shifts the walk, and
@@ -213,7 +213,7 @@ struct ScrollStripSnapshot
     QVector<ScrollStripSnapshotColumn> columns;
     /// Snapshot position of the strip's active column. When the exclusion
     /// empties the active column, this re-points to the column that takes
-    /// its place (the right neighbour, or the new last column), matching the
+    /// its place (the right neighbor, or the new last column), matching the
     /// real detach; -1 only when the snapshot ends up with no columns.
     int activeColumnIndex = -1;
     /// False when the screen has no strip state or no valid work area —
@@ -273,7 +273,7 @@ struct ScrollStripModel
     StripAxis axis = StripAxis::horizontal();
     /// The viewport's leading edge in strip coordinates. Can be negative or
     /// past the strip's end: the centering policy deliberately stores an
-    /// anchor whose derived offset overhangs when a short strip is centred.
+    /// anchor whose derived offset overhangs when a short strip is centered.
     int viewOffsetPx = 0;
     /// The viewport's extent along the strip (the work area's main extent).
     int viewportPx = 0;

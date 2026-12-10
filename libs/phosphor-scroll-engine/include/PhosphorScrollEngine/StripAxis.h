@@ -19,7 +19,7 @@ namespace PhosphorScrollEngine {
 /// axis. MAIN is the strip — columns lie along it and the view scrolls along
 /// it. CROSS is the within-column stack. For Horizontal, main = x and
 /// cross = y, and every accessor below is the identity mapping, which is what
-/// makes the transposition rewrite land behaviour-preserving.
+/// makes the transposition rewrite land behavior-preserving.
 ///
 /// A call site that still needs a physical x or y is by definition NOT
 /// transposing and must say so in a comment. There are two legitimate cases:

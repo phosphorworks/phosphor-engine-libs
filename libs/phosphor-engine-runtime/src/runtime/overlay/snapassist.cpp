@@ -793,7 +793,7 @@ void OverlayService::showLayoutPicker(const QString& screenId)
     writeQmlProperty(slot, QStringLiteral("activeLayoutId"), activeId);
     writeQmlProperty(slot, QStringLiteral("screenAspectRatio"), aspectRatio);
     // Auto badges advertise snap-to-empty-zone; suppressed on Templates
-    // screens where that behaviour cannot happen (see showLayoutOsdImpl).
+    // screens where that behavior cannot happen (see showLayoutOsdImpl).
     const bool templatesScreenForBadges =
         m_layoutSupportResolver && m_layoutSupportResolver(resolvedId) == LayoutSupportTemplates;
     writeQmlProperty(slot, QStringLiteral("globalAutoAssign"),
@@ -944,7 +944,7 @@ void OverlayService::onLayoutPickerSelected(const QString& layoutId)
     // its whole fade-out, so a card click after Escape or a backdrop dismiss,
     // or the second click of a double-click, still reaches here. hideLayoutPicker
     // has already cleared the bound screen by then, and applying the pick would
-    // apply a layout the user cancelled, on whatever screen is current.
+    // apply a layout the user canceled, on whatever screen is current.
     if (!m_layoutPickerVisible) {
         return;
     }

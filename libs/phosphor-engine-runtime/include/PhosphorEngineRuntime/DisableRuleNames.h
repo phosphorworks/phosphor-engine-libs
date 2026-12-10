@@ -28,7 +28,7 @@ namespace PhosphorEngineRuntime {
 // These are NOT translated. `Rule::name` is the persisted identity
 // surface in rules.json; running the app under different locales must
 // not change its on-disk text. The rule editor surfaces the name verbatim,
-// matching the historic behaviour.
+// matching the historic behavior.
 inline QString autotileDisableRulePrefix()
 {
     return QStringLiteral("Autotile off · ");

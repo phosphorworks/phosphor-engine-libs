@@ -111,12 +111,12 @@ static_assert(ConfigDefaults::scrollingTabIndicatorFontStrikeout()
               "ConfigDefaults and ISettings disagree on the tab label strikeout default");
 // The drop indicator's paint keys, same story: the overlay service reads them
 // through ISettings, so a stub answering from the interface body must agree.
-// The two COLOUR defaults have no assert here and cannot get one: QColor is not
+// The two COLOR defaults have no assert here and cannot get one: QColor is not
 // a literal type, so neither ConfigDefaults::scrollingDropIndicatorFallbackColor()
 // nor the isettings_detail twin it must agree with is a constant expression.
 // That agreement is pinned at runtime instead, by
 // dropIndicatorFallbackMatchesInterfaceDefault in test_settings_core.cpp.
-// The three tab-indicator colours are unasserted here for the same
+// The three tab-indicator colors are unasserted here for the same
 // non-constexpr reason, and test_scrolling_settings.cpp pins their SCHEMA
 // defaults (via ConfigDefaults) at runtime. Their ISettings-body agreement
 // still rests on the doc comment in isettings.h.
@@ -365,7 +365,7 @@ P_STORE_SET_BOOL(setScrollingWheelFocusInverted, scrollingGroup, wheelFocusInver
 // Its own group rather than more Tab*-prefixed leaves on Scrolling, so the
 // page reset manifest and the rule slots address one subtree. The schema
 // validators own the enum closed sets (validIntOr) and the numeric clamps; the
-// colours are free-form strings whose EMPTY value means "follow the theme", so
+// colors are free-form strings whose EMPTY value means "follow the theme", so
 // they carry canonicalThemeFallbackColor (empty or QColor-parseable) rather
 // than a closed set — the schema validator is the ONLY guard on the
 // hand-edited-config path, where an unsanitized string would reach QML as an
@@ -379,7 +379,7 @@ P_STORE_GET(int, scrollingTabIndicatorStyle, scrollingTabIndicatorGroup, styleKe
 
 // Hand-written style setter, the setScrollingDefaultColumnWidthKind shape: one
 // stored Width key serves both styles, and the thickness that suits one is
-// unusable for the other. A bar is a few pixels of colour; a chip has to hold a
+// unusable for the other. A bar is a few pixels of color; a chip has to hold a
 // title. Flipping style without re-seeding leaves a 28 px bar (a stripe) or a
 // 4 px chip run (no readable title at all), which is what the setting looks
 // broken as.
@@ -462,7 +462,7 @@ P_STORE_SET_STRING(setScrollingTabIndicatorUrgentColor, scrollingTabIndicatorGro
 // The tab labels' own font. Empty family means the system font, and there is
 // no size key: Width gives the pill its thickness and the painter fits the
 // label to it. The family default is a QString, unassertable here for the same
-// reason as the colour trio above; the weight and the three flags are pinned.
+// reason as the color trio above; the weight and the three flags are pinned.
 P_STORE_GET(QString, scrollingTabIndicatorFontFamily, scrollingTabIndicatorGroup, fontFamilyKey, QString)
 P_STORE_SET_STRING(setScrollingTabIndicatorFontFamily, scrollingTabIndicatorGroup, fontFamilyKey,
                    scrollingTabIndicatorFontFamilyChanged)
@@ -486,15 +486,15 @@ P_STORE_SET_BOOL(setScrollingTabIndicatorFontStrikeout, scrollingTabIndicatorGro
 // ── Scrolling drop indicator (Scrolling.DropIndicator) ──────────────────────
 // The drop-target highlight painted during a drag re-insert. Paint-only: the
 // engine never reads these, it resolves the indicator's rect from the same
-// layout math the drop uses. Like the tab colours above, each colour is stored
+// layout math the drop uses. Like the tab colors above, each color is stored
 // as a free-form string whose EMPTY value means "follow the theme", so it
 // carries canonicalThemeFallbackColor rather than a closed set (the disk path's
 // only guard against a black-painting unparseable string).
 //
-// UNLIKE the tab colours, the sentinel is resolved HERE rather than in the
+// UNLIKE the tab colors, the sentinel is resolved HERE rather than in the
 // overlay's QML: the Raw accessors own the stored string and the ISettings
-// getters hand every consumer a concrete colour, which is the zone quartet's
-// split (settings/storescalars.cpp). Both colours resolve through the same
+// getters hand every consumer a concrete color, which is the zone quartet's
+// split (settings/storescalars.cpp). Both colors resolve through the same
 // DropIndicator role — one drop target, one palette answer — and the fill's
 // alpha is replaced by the opacity slider downstream either way.
 
@@ -514,7 +514,7 @@ QColor Settings::scrollingDropIndicatorColor() const
 {
     return resolveThemeColor(scrollingDropIndicatorColorRaw(), SystemColorRole::DropIndicator);
 }
-// Invalid means "no colour", which here is the follow-the-theme sentinel —
+// Invalid means "no color", which here is the follow-the-theme sentinel —
 // same guard and same reasoning as the zone quartet's QColor setters, where an
 // invalid QColor's name() would otherwise pin opaque black.
 void Settings::setScrollingDropIndicatorColor(const QColor& color)

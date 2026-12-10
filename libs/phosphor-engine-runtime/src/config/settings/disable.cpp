@@ -97,7 +97,7 @@ std::optional<DisableAxis> axisOf(const PhosphorRules::MatchExpression& match)
 // entry string for @p axis. The ONE place the entry shape is spelled, shared by
 // the getter (disableEntriesFor) and the write path's kept-walk — the two have
 // to agree on what "the entry for this rule" is, or the kept-walk would fail to
-// recognise the very entries the getter produced.
+// recognize the very entries the getter produced.
 QString disableEntryFor(DisableAxis axis, const QString& screenId, int desktop, const QString& activity)
 {
     switch (axis) {
@@ -123,7 +123,7 @@ QStringList Settings::disableEntriesFor(PhosphorZones::AssignmentEntry::Mode mod
         if (!rule.enabled) {
             // A disabled rule does not gate anything. The evaluator skips
             // !enabled before filling any slot, and these lists ARE the gate
-            // (isMonitorDisabled reads them straight), so honouring a disabled
+            // (isMonitorDisabled reads them straight), so honoring a disabled
             // rule here would keep an engine switched off that the user had
             // explicitly toggled off in the rule editor. The rule itself is
             // preserved — see the kept-walk in writeDisableEntries, which must
@@ -171,7 +171,7 @@ void Settings::writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, in
     // over (screenId, desktop, activity, modeToken), so the ids match
     // byte-for-byte and setAllRules would correctly detect "no change"),
     // but walking every rule in the store and allocating fresh Rule
-    // copies just to discover that is wasted work. Pure micro-optimisation,
+    // copies just to discover that is wasted work. Pure micro-optimization,
     // not a correctness guard against UUID churn.
     if (before == after) {
         return;

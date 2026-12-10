@@ -40,7 +40,7 @@ struct SeedScope
 /// Where @p windowId is now, as a seed judges it: the screen a tiling engine
 /// holds it on in view, else snap's tracked screen, else the screen under
 /// its last known frame. The engines answer first because a maximized
-/// window's frame on a split monitor centres on the wrong virtual screen
+/// window's frame on a split monitor centers on the wrong virtual screen
 /// (F715).
 PHOSPHORENGINERUNTIME_EXPORT QString seedWindowScreen(
     const QString& windowId, const QList<const PhosphorEngine::IPlacementEngine*>& tilingEngines,
@@ -75,7 +75,7 @@ PHOSPHORENGINERUNTIME_EXPORT QString seedWindowScreen(
  * @p targetEngineId names the engine being seeded, and the minimized drop
  * reads THAT engine's durable slot. This parameter is load-bearing, not
  * cosmetic: reading a fixed slot here would re-break the per-engine float
- * invariant the non-minimized arm above is careful to honour. Seeding the
+ * invariant the non-minimized arm above is careful to honor. Seeding the
  * scroll engine while the window carries a floating SNAP slot must not drop
  * it (it has no scrolling float verdict, so it belongs in the strip), and
  * seeding after a scrolling float must not admit it just because its snap

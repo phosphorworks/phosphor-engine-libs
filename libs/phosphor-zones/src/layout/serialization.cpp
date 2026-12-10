@@ -134,7 +134,7 @@ void Layout::initFromJson(const QJsonObject& json)
     // Boundary validation — flag missing/blank required fields with a single
     // breadcrumb per layout so a hand-edited or corrupted file is visible in
     // the log instead of silently producing a default-constructed shell.
-    // Behaviour is preserved (synthesise an Id, accept an empty name) so we
+    // Behavior is preserved (synthesise an Id, accept an empty name) so we
     // don't break round-trips of older layouts that were tolerated previously,
     // but every defaulted boundary now leaves a trail.
     //
@@ -217,7 +217,7 @@ void Layout::initFromJson(const QJsonObject& json)
     // "no prefixes, allow anything" would hand that case the widest answer
     // instead of the narrowest. The cost of dropping is bounded and visible:
     // the layout keeps working and only loses its "restore system original"
-    // origin, which that environment could not have honoured anyway. Nothing
+    // origin, which that environment could not have honored anyway. Nothing
     // in the suite exercises this field, so no fixture depends on the check
     // being skipped. Skip only when the path is empty (no override tracked).
     if (!m_systemSourcePath.isEmpty()) {

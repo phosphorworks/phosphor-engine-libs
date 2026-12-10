@@ -187,7 +187,7 @@ public:
     ///    describes a different, living window, never this window's history.
     ///    A claim through plain peek() moved a fresh second instance onto its
     ///    open sibling's screen on every open.
-    ///  - It honours the open claim (claimForOpen): a record another opening
+    ///  - It honors the open claim (claimForOpen): a record another opening
     ///    window reserved is read past, so the claim answers with the same
     ///    record the claimer's take consumes.
     ///  - It scans ONLY the @p appId bucket (the window's own record included
@@ -220,10 +220,10 @@ public:
     /// re-drives could answer from a different record than its own open used.
     ///
     /// The fix has to be a RESERVATION, never a predicate. "Skip non-same-instance
-    /// records" looks right and destroys the behaviour: after a logout NO record
+    /// records" looks right and destroys the behavior: after a logout NO record
     /// is same-instance, so such a predicate refuses the whole bucket. Instead the
     /// first daemon-side touch of an opening window claims one record, and every
-    /// later reader honours that claim.
+    /// later reader honors that claim.
     ///
     /// Non-consuming and idempotent: repeat calls for the same instance return
     /// the same record for the life of the claim. Selection is the same-instance
@@ -443,7 +443,7 @@ private:
     ///
     /// FAILS OPEN by design. A claim naming a record that is no longer in the
     /// store (evicted, collapsed, consumed elsewhere) is ignored rather than
-    /// honoured, because honouring it would make the instance permanently
+    /// honored, because honoring it would make the instance permanently
     /// unpairable and restore NOTHING — strictly worse than the disagreement
     /// this whole mechanism exists to fix.
     bool pairingAllows(const QString& windowId, const WindowPlacement& candidate) const;

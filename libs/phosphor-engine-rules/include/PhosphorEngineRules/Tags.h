@@ -31,7 +31,7 @@ namespace PhosphorEngineRules::Tag {
 /// @ref EffectVerdict, not here.
 inline constexpr QLatin1StringView Effect{"effect"};
 /// Compositor-consumed one-shot verdicts that are NOT appearance overrides and
-/// must not be cancelled by ExcludeAnimations.
+/// must not be canceled by ExcludeAnimations.
 ///
 /// The actions carrying it (OpenFullscreen, ScrollFactor, KeepPlacement) are
 /// delivered to the compositor exactly like an @ref Effect action, but through

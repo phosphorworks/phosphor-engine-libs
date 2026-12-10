@@ -108,7 +108,7 @@ void VirtualDesktopManager::subscribeToSource()
         // A live grid reshape (e.g. 1×4 → 2×2) changes the rows WITHOUT
         // changing the desktop count, so it fires neither countChanged nor
         // created/removed — without this the cached row count goes stale and
-        // cross-desktop directional navigation computes neighbours against the
+        // cross-desktop directional navigation computes neighbors against the
         // wrong grid shape.
         connect(source, &IVirtualDesktopBackend::rowsChanged, this, &VirtualDesktopManager::onSourceRowsChanged),
     };
@@ -254,7 +254,7 @@ bool VirtualDesktopManager::commitDesktopList(QList<DesktopEntry> desktops, cons
     //
     // SILENTLY, with no screenDesktopChanged, and the reason is worth keeping:
     // that signal means "this output switched desktops" and its subscriber
-    // runs the whole context-switch pass — cancelling drag previews,
+    // runs the whole context-switch pass — canceling drag previews,
     // re-pinning sticky screens, pushing the desktop into all three engines,
     // re-announcing the screen set and showing the switch OSD. Emitting it
     // here would run that pass against engine state that has NOT been

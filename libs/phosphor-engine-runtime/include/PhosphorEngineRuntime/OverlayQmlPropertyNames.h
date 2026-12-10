@@ -7,7 +7,7 @@
 
 /**
  * @file qml_property_names.h
- * @brief Centralised QML dynamic-property name constants for the daemon
+ * @brief Centralized QML dynamic-property name constants for the daemon
  *        <-> overlay QML wiring.
  *
  * The daemon writes per-overlay state to QML windows via
@@ -66,7 +66,7 @@ inline constexpr QLatin1String HighlightedCount{"highlightedCount"};
 
 /// QUuid string of the single hovered zone, or empty when no zone
 /// is hovered. Read by per-zone hover-only update path (single-zone
-/// optimisation when only the hover state changed).
+/// optimization when only the hover state changed).
 inline constexpr QLatin1String HighlightedZoneId{"highlightedZoneId"};
 
 /// QVariantList of zone-id strings for batch highlight scenarios

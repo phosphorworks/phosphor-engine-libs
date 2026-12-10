@@ -111,8 +111,8 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
     // The effect seeds the frame shadow before this first prune, on the same
     // connection. Two records stay: one on an output that is absent now
     // (parked for its return), and one of a window that fills its output,
-    // compared at output level, because that frame's centre lands in whichever
-    // virtual screen holds the output's centre.
+    // compared at output level, because that frame's center lands in whichever
+    // virtual screen holds the output's center.
     if (!m_startupLeaveSweepDone) {
         m_startupLeaveSweepDone = true;
         PhosphorScreens::ScreenManager* screens = m_service->screenManager();
@@ -121,7 +121,7 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
                 || !aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(it.key()))) {
                 continue;
             }
-            // A centre on no output (a window hanging past an edge) says
+            // A center on no output (a window hanging past an edge) says
             // nothing about which screen the window is on, so it left none.
             const QString frameScreen = WindowTrackingInternal::screenContaining(screens, it.value().center());
             if (frameScreen.isEmpty()) {
@@ -204,7 +204,7 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
     }
     // Fan the prune out, in the same instance-id key space the local sweeps
     // use, to TilingService::pruneStaleFloatBroadcasts, which sweeps its
-    // float-broadcast and tab-colour relay dedups, m_unclaimedOpens and
+    // float-broadcast and tab-color relay dedups, m_unclaimedOpens and
     // m_pendingOpens. It only erases from its own maps, so nothing here
     // depends on emit-vs-sweep ordering.
     Q_EMIT m_lifecycleRelay->stalePruned(QStringList(aliveInstances.cbegin(), aliveInstances.cend()));
@@ -241,7 +241,7 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
     for (const QString& windowId : std::as_const(deadEvacuees)) {
         dropEvacueeParks(windowId);
     }
-    // And the tab-colour rule memo, for the same reason and in the same key
+    // And the tab-color rule memo, for the same reason and in the same key
     // space — it is keyed on canonical ids too, so a raw sweep would erase a
     // class-mutating app's live entry every pass.
     for (auto it = m_tabColorMemo.begin(); it != m_tabColorMemo.end();) {

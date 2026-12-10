@@ -5,7 +5,7 @@
 // follows a change of KWin's desktop list, a removal, an insert or a reorder,
 // through the one old-to-new position map (PhosphorEngine::DesktopRemap,
 // F763, F787). Moved out of context.cpp when the single-removal shift was
-// generalised; the scroll engine's engine_desktopremap.cpp is the twin.
+// generalized; the scroll engine's engine_desktopremap.cpp is the twin.
 
 #include <PhosphorTileEngine/AutotileEngine.h>
 

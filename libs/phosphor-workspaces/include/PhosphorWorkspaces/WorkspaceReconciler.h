@@ -369,7 +369,7 @@ Q_SIGNALS:
     void foreignSwitchDetected(const QString& screenId, const QString& desktopId, const QString& ownerScreenId);
     /// A window populated `desktopId` while our removeDesktop for it was in
     /// flight (plan §4.3 destroy step 4): KWin will sweep its windows to an
-    /// arbitrary neighbour when the removal lands. The controller snapshots
+    /// arbitrary neighbor when the removal lands. The controller snapshots
     /// the census and re-routes those windows to the owner's current
     /// workspace once the desktop is gone.
     void removalRaceDetected(const QString& desktopId, const QString& ownerScreenId);
@@ -504,7 +504,7 @@ private:
     void requestCreateAt(const QString& screenId, int declaredPosition, const QString& name,
                          const QString& namedId = QString());
     /// KWin's 0-based insert position for slot `sliceIndex` of a screen's
-    /// slice, derived from the KWin position of the slot's slice neighbour and
+    /// slice, derived from the KWin position of the slot's slice neighbor and
     /// corrected for creates and removes KWin will have applied first.
     uint kwinPositionForInsert(const QString& screenId, int sliceIndex) const;
     bool isDesktopEmpty(const QString& desktopId) const;

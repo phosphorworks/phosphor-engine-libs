@@ -237,7 +237,7 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
                     // later re-float (or logout→login) had no freeGeometry to restore,
                     // snapping the window back to a default instead of the user's last
                     // floated size/position. Fall back to the screen the live frame
-                    // actually sits on (resolved from its centre) so a free/floating
+                    // actually sits on (resolved from its center) so a free/floating
                     // window's geometry is ALWAYS captured. Stamp it back onto
                     // p->screenId so the merged record carries a real managed screen too
                     // (the capture's engine slot makes record() adopt p->screenId).
@@ -491,7 +491,7 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
     // misses and the real screen would be lost; the capture falls back to this screen
     // for the float-back. Validate it first (a stale id, from an output unplugged
     // mid-close or a virtual screen a subdivision change removed, would poison the
-    // reopen screen), falling back to the live frame's centre; an empty result
+    // reopen screen), falling back to the live frame's center; an empty result
     // keeps the record's prior screen, which beats a dead one.
     QString closeScreen = screenId;
     if (!closeScreen.isEmpty() && m_service->screenManager()) {
@@ -499,7 +499,7 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
         // screen's suffix, so one a subdivision change removed read as known.
         const QString known = resolveBusScreen(closeScreen, windowId);
         if (known.isEmpty()) {
-            // No primary-screen fallback for a centre on no output: that
+            // No primary-screen fallback for a center on no output: that
             // would file the close on a screen the window was never on.
             const QRect closeFrame = m_frameGeometry.value(shadowWindowId(windowId));
             closeScreen = closeFrame.isValid()
@@ -831,7 +831,7 @@ void WindowTracker::setFrameGeometry(const QString& windowId, int x, int y, int 
     const QRect frame(x, y, width, height);
     m_frameGeometry[shadowId] = frame;
     // The frame a managed window settled at, which can differ from the rect
-    // the engine emitted (a size-constrained client centred in its tile, a
+    // the engine emitted (a size-constrained client centered in its tile, a
     // size-increment client short of its zone). Never from a drag: the drag
     // subject's frames are drop positions, a genuine float-back (F452).
     if (shadowId != m_interactiveDragWindow && m_service

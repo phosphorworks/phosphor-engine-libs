@@ -191,7 +191,7 @@ void WindowTrackingService::assignWindowToZones(const QString& windowId, const Q
         // so the next save rewrites exactly one JSON field instead of all
         // ten. Gated on a real diff for the same reason the signal is — a
         // no-op assign call shouldn't churn the dirty mask and force a
-        // redundant serialise on the next save.
+        // redundant serialize on the next save.
         markDirty(DirtyZoneAssignments);
     }
 }
@@ -497,7 +497,7 @@ std::optional<QRect> WindowTrackingService::validatedUnmanagedGeometry(const QSt
     }
     // THIS SCREEN only. There is no cross-screen fallback: a position remembered
     // on another monitor is not a float-back for this one. The fallback used to
-    // re-centre such a rect onto screenId, which sounds harmless and is not —
+    // re-center such a rect onto screenId, which sounds harmless and is not —
     // it silently relocates a window the user put here, and it only ever
     // guessed, since a window that has never floated on this screen has no
     // remembered spot here to return to. A caller that finds nothing leaves the
@@ -524,7 +524,7 @@ std::optional<QRect> WindowTrackingService::validatedUnmanagedGeometry(const QSt
     // screen's own output with thresholds sized to the window. The generic rescue
     // measures against any one virtual screen with a flat 100 px floor, so it read a
     // small window, or one across a virtual-screen edge, as off-screen and clamped it
-    // into whichever screen's centre was nearest, the neighbouring monitor included
+    // into whichever screen's center was nearest, the neighboring monitor included
     // (F219). Only where the overlap test fails open, with no ScreenManager or an
     // output it cannot measure, is the rescue still needed.
     if (m_screenManager
@@ -699,7 +699,7 @@ void WindowTrackingService::recordFloatingClose(const QString& windowId, const Q
     // collapse below are why this path exists, and an early return would
     // forfeit all three to fix a field none of them reads. geometryOverlapsScreen
     // fails OPEN with no ScreenManager, so an embedder without one keeps
-    // today's behaviour instead of silently losing every close capture.
+    // today's behavior instead of silently losing every close capture.
     const bool minimized = m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false);
     const bool fillsOutput = m_windowRegistry && m_windowRegistry->fillsOutputState(windowId).value_or(false);
     if (!geometryOverlapsScreen(geometry, screenId)) {
@@ -1114,7 +1114,7 @@ const QSet<QString>& WindowTrackingService::userSnappedClasses() const
     //
     // The HOLD wins while it is engaged. setUserSnappedClasses stashes the
     // disk-loaded classes when no SnapState is wired yet, and saveState
-    // serialises UserSnappedClasses by iterating exactly this getter — so
+    // serializes UserSnappedClasses by iterating exactly this getter — so
     // reading past the hold meant a save landing between the adaptor's
     // loadState() and setSnapStateResolver() wrote the EMPTY set back over
     // the user's auto-snap-by-class list. Reading it here closes the window

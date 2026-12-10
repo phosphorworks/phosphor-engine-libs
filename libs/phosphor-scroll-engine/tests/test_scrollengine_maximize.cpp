@@ -14,7 +14,7 @@
 // verb's targeting (including the window-addressed tab expel), and the
 // compositions no single-step test covers.
 //
-// Three neighbours ride along: the stash-latch slots at the tail (shown tab
+// Three neighbors ride along: the stash-latch slots at the tail (shown tab
 // and extent owner across a mode round trip) share this file's tabbed-column
 // fixtures.
 //
@@ -27,7 +27,7 @@
 // The flag is deliberately published for tiles the user cannot see (parked
 // columns, hidden tabs). Suppressing it there cycled the client's maximize bit
 // on every scroll past a maximized column, so the "invisible tile" cases below
-// are pinning intended behaviour, not an accident.
+// are pinning intended behavior, not an accident.
 
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorScrollEngine/ScrollState.h>
@@ -309,7 +309,7 @@ void TestScrollEngineMaximize::aWindowAddressedMaximizeExpelsTheActiveTabAndMaxi
     QVERIFY(!columnFlagged(engine, QStringLiteral("app|a")));
 }
 
-// A BACKGROUND tab's request keeps the column-wide behaviour. The strip's expel
+// A BACKGROUND tab's request keeps the column-wide behavior. The strip's expel
 // removes the active tile and takes no window id, so expelling on behalf of a
 // tab that is not the active tile would move the wrong window.
 void TestScrollEngineMaximize::aBackgroundTabsMaximizeTakesTheWholeColumn()
@@ -486,7 +486,7 @@ void TestScrollEngineMaximize::flagRidesTilesTheUserCannotSee()
     QVERIFY2(maximizedInBatch(tiled).contains(QStringLiteral("app|a")),
              "a parked maximized column must still publish maximizedToEdges");
 
-    // Now the tabbed half. Fold a neighbour into the first column and tab it,
+    // Now the tabbed half. Fold a neighbor into the first column and tab it,
     // so one of the two tabs is hidden.
     engine->focusColumnFirst(QStringLiteral("S1"));
     QCoreApplication::processEvents();
@@ -530,7 +530,7 @@ void TestScrollEngineMaximize::twoColumnsCanBeMaximizedAtOnce()
 {
     // The strip keeps ONE pre-maximize slot, so maximizing a second column
     // discards the first's stored width. That is a real, reachable state and
-    // the behaviour on the way back out is what this pins: the first column
+    // the behavior on the way back out is what this pins: the first column
     // un-maximizes to the DEFAULT width rather than to the width it had, and
     // says so honestly rather than silently restoring something else.
     QObject owner;
@@ -582,7 +582,7 @@ void TestScrollEngineMaximize::twoColumnsCanBeMaximizedAtOnce()
     // presses moved real rects so a batch must exist, and it must publish
     // maximizedToEdges for nobody. The width verb lighting the wire flag would
     // put the titlebar button back on a plain full-width column, which is the
-    // behaviour the split removed.
+    // behavior the split removed.
     QVERIFY2(!tiled.isEmpty(), "the maximize presses must emit a batch");
     QVERIFY(maximizedInBatch(tiled).isEmpty());
 
@@ -716,7 +716,7 @@ void TestScrollEngineMaximize::maximizeSurvivesAModeRoundTripWithoutItsRestoreSl
     // The slot did NOT survive, so this press takes the no-usable-slot arm,
     // which restores the context DEFAULT rather than the user's old width.
     // Asserted on BOTH counts: "narrower than full" alone also passes for a
-    // correct restore-to-old-width, which is the behaviour this slot exists to
+    // correct restore-to-old-width, which is the behavior this slot exists to
     // show did NOT survive the round trip.
     engine->toggleMaximizeColumn(QStringLiteral("S1"), QStringLiteral("app|a"));
     QCoreApplication::processEvents();
@@ -761,7 +761,7 @@ void TestScrollEngineMaximize::verbReportsWhetherTheStripActuallyChanged()
 
     // NOT probed here: an unowned screen id. resolveOperationScreen falls back
     // to the active scrolling screen (then to the lexicographic minimum) for
-    // any id it does not recognise, so a bogus one acts on S1 and reports true
+    // any id it does not recognize, so a bogus one acts on S1 and reports true
     // — by design, and unreachable as a negative through this entry point. The
     // screen-ownership refusal is the ADAPTOR's (refusesScreenVerb), which is
     // where the D-Bus boundary tests cover it.
@@ -1207,8 +1207,8 @@ void TestScrollEngineMaximize::anOwnWorkspaceReturnTakesTheStripFocus_data()
 // focus report reaches the engine before the window is back in the origin
 // strip, so the report names a window that no strip holds. The strip must
 // still end with the window as its active column and the window in view. It
-// kept the neighbour that took the focus when the window left, and the view
-// scrolled to that neighbour while the window had the compositor's focus.
+// kept the neighbor that took the focus when the window left, and the view
+// scrolled to that neighbor while the window had the compositor's focus.
 void TestScrollEngineMaximize::anOwnWorkspaceReturnTakesTheStripFocus()
 {
     QFETCH(bool, fullscreen);

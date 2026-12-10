@@ -288,11 +288,11 @@ bool SettingsService::setSetting(const QString& key, const QVariant& value)
     // pointers, exotic Q_DECLARE_METATYPE payloads) fall through to the
     // full setter to avoid false negatives from a non-structural operator==.
     //
-    // For the RESOLVING colour keys (the zone quartet, the three window
-    // colours and the scrolling drop indicator's fill and border, whose
+    // For the RESOLVING color keys (the zone quartet, the three window
+    // colors and the scrolling drop indicator's fill and border, whose
     // getters resolve the empty theme-fallback sentinel to a concrete
-    // colour) this guard gives echo writes a defined meaning:
-    // writing back the currently-resolved colour keeps the key FOLLOWING
+    // color) this guard gives echo writes a defined meaning:
+    // writing back the currently-resolved color keeps the key FOLLOWING
     // the theme rather than pinning it. That is deliberate — it is what
     // makes a get→set echo non-destructive — and a caller that wants an
     // exact pin (or an un-pin) has the unambiguous *Raw companion keys.
@@ -543,7 +543,7 @@ bool SettingsService::setPerScreenSetting(const QString& screenId, const QString
                 .arg(category));
     }
     // SettingsService normalizes a wire value exactly as the batch twin's,
-    // so both write paths honour one conversion policy.
+    // so both write paths honor one conversion policy.
     (m_settings->*dispatch->set)(screenId, key, value);
     scheduleSave();
     return true;

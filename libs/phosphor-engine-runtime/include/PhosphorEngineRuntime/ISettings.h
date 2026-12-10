@@ -24,7 +24,7 @@
 #include <PhosphorEngineRuntime/Enums.h>
 #include <PhosphorEngineRuntime/SettingsInterfaces.h>
 
-// Explicit rather than transitive: the drop indicator's no-palette colour IS
+// Explicit rather than transitive: the drop indicator's no-palette color IS
 // the zone overlay's highlight, so this header genuinely depends on that
 // symbol.
 #include <PhosphorZones/ZoneDefaults.h>
@@ -43,8 +43,8 @@ namespace PhosphorEngineRuntime {
 class OverlayShaderTree;
 
 namespace isettings_detail {
-/// The drop indicator's colour when nothing can resolve one: the shipped zone
-/// highlight forced opaque. Shared by the two colour defaults below so the
+/// The drop indicator's color when nothing can resolve one: the shipped zone
+/// highlight forced opaque. Shared by the two color defaults below so the
 /// value is written once. See scrollingDropIndicatorColor() for why opaque.
 inline QColor opaqueDropIndicatorFallback()
 {
@@ -247,7 +247,7 @@ public:
     virtual double decorationBlurScaleMultiplier() const = 0;
     virtual void setDecorationBlurScaleMultiplier(double value) = 0;
 
-    /// The system colour scheme as a "light" / "dark" token, or empty when the
+    /// The system color scheme as a "light" / "dark" token, or empty when the
     /// process cannot observe a palette (no GUI application, or an off-GUI-thread
     /// caller). Pairs with the systemColorSchemeChanged signal below: the signal
     /// says "it flipped", this says "to what".
@@ -256,7 +256,7 @@ public:
     /// that stamps the ColorScheme match field through its INJECTED settings
     /// (the WindowTracker query builder) can have a test double
     /// substitute a fixed scheme. Not every consumer takes that path: the
-    /// daemon's registry colour-scheme provider calls the static
+    /// daemon's registry color-scheme provider calls the static
     /// Settings::systemColorSchemeToken() directly. Settings implements this by
     /// delegating to that static derivation, which stays the one place the
     /// palette is classified.
@@ -290,12 +290,12 @@ public:
     virtual void setWindowBorderWidth(int width) = 0;
     virtual int windowBorderRadius() const = 0;
     virtual void setWindowBorderRadius(int radius) = 0;
-    // The two border colours are theme-fallback strings: an #AARRGGBB hex,
+    // The two border colors are theme-fallback strings: an #AARRGGBB hex,
     // or EMPTY meaning "follow the system" (active → the zone highlight,
-    // inactive → the zone inactive colour). An empty return is meaningful,
+    // inactive → the zone inactive color). An empty return is meaningful,
     // not "unset". The daemon's D-Bus getter resolves the sentinel before
     // the value crosses the wire, so the effect only ever sees concrete
-    // colours; the rules vocabulary keeps its separate "accent" token.
+    // colors; the rules vocabulary keeps its separate "accent" token.
     virtual QString windowBorderColorActive() const = 0;
     virtual void setWindowBorderColorActive(const QString& color) = 0;
     virtual QString windowBorderColorInactive() const = 0;
@@ -312,8 +312,8 @@ public:
     // Plain opacity+tint layer (Windows.* ShowOpacityTint/Opacity/Tint*): the
     // opacity analogue of the plain border, rendered by the built-in
     // "opacity-tint" surface pack and suppressed by any user decoration pack.
-    // Opacity and tint strength are [0.0, 1.0]; the tint colour carries the
-    // same theme-fallback contract as the border colours above (#AARRGGBB
+    // Opacity and tint strength are [0.0, 1.0]; the tint color carries the
+    // same theme-fallback contract as the border colors above (#AARRGGBB
     // hex, or EMPTY meaning "follow the zone highlight", resolved by the
     // daemon before D-Bus).
     virtual bool showWindowOpacityTint() const = 0;
@@ -384,7 +384,7 @@ public:
     // The defaulted scrolling getters below answer these constants rather
     // than calling their ConfigDefaults twins, because this interface header
     // deliberately does not depend on the config layer. A stub answering the
-    // opposite of what the real Settings would is a silent behaviour split,
+    // opposite of what the real Settings would is a silent behavior split,
     // so settings/scrolling.cpp (a TU that sees both) static_asserts each
     // constant here against its ConfigDefaults twin. An edit on EITHER side
     // breaks the build until the other follows.
@@ -438,8 +438,8 @@ public:
     // Each NUMERIC default below answers one of the constants above, pinned
     // against its ConfigDefaults twin the way the toggle's is (that covers the
     // drop-indicator opacity, border width and radius further down too). Six
-    // defaults below cannot be: the five colours and the tab label's font
-    // family. The tab colour trio and the family return a
+    // defaults below cannot be: the five colors and the tab label's font
+    // family. The tab color trio and the family return a
     // non-constexpr QString from ConfigDefaults, and their SCHEMA defaults are
     // pinned at runtime by test_scrolling_settings.cpp. The drop-indicator
     // pair below returns a QColor, which is not a literal type either; its
@@ -473,7 +473,7 @@ public:
     virtual void setScrollingTabIndicatorCornerRadius(int /*px*/)
     {
     }
-    /// Tab colours; empty means "follow the theme" (see ConfigDefaults).
+    /// Tab colors; empty means "follow the theme" (see ConfigDefaults).
     virtual QString scrollingTabIndicatorActiveColor() const
     {
         return QString();
@@ -495,13 +495,13 @@ public:
     virtual void setScrollingTabIndicatorUrgentColor(const QString& /*color*/)
     {
     }
-    /// The tab labels' own font. Paint-only like the colours above, so it
+    /// The tab labels' own font. Paint-only like the colors above, so it
     /// lives on this interface for the same two readers. Empty family means
     /// the system font; there is no size key because Width drives the pill's
     /// thickness and the painter fits the label to it (see ConfigDefaults).
     /// The family default is a QString, so it cannot be static_asserted; its
     /// SCHEMA default is pinned at runtime by test_scrolling_settings.cpp the
-    /// way the colour trio's is. The weight and the three flags are pinned in
+    /// way the color trio's is. The weight and the three flags are pinned in
     /// settings/scrolling.cpp.
     virtual QString scrollingTabIndicatorFontFamily() const
     {
@@ -549,21 +549,21 @@ public:
     virtual void setScrollingDropIndicatorEnabled(bool /*enabled*/)
     {
     }
-    /// Fill and border colours. Theme-fallback keys resolved the way the zone
+    /// Fill and border colors. Theme-fallback keys resolved the way the zone
     /// quartet's are (settings_interfaces.h documents that contract): the
-    /// getters return RESOLVED colours, palette-derived while the stored string
-    /// is empty, and the setters pin a concrete colour, with an INVALID QColor
+    /// getters return RESOLVED colors, palette-derived while the stored string
+    /// is empty, and the setters pin a concrete color, with an INVALID QColor
     /// storing the follow-the-theme sentinel. The stored-string surface lives
     /// on the concrete Settings as scrollingDropIndicator*ColorRaw, for the
     /// settings UI. Resolving here rather than in the overlay's QML keeps the
     /// sentinel inside the config layer, so every consumer of this interface
-    /// gets a colour it can paint without knowing the fallback rule.
+    /// gets a color it can paint without knowing the fallback rule.
     ///
     /// The default is the shipped zone highlight at full alpha, which is what
     /// Settings resolves to with no palette to read (ConfigDefaults spells the
     /// same value as scrollingDropIndicatorFallbackColor, unreachable from here
     /// because config depends on core and not the other way round). A backend
-    /// that cannot resolve still hands the overlay a paintable colour rather
+    /// that cannot resolve still hands the overlay a paintable color rather
     /// than the invalid one that renders as black.
     virtual QColor scrollingDropIndicatorColor() const
     {
@@ -580,7 +580,7 @@ public:
     {
     }
     /// Fill opacity. Applies to the fill only: the border's transparency comes
-    /// from its own colour's alpha channel, which nothing downstream replaces.
+    /// from its own color's alpha channel, which nothing downstream replaces.
     virtual double scrollingDropIndicatorOpacity() const
     {
         return ScrollingDropIndicatorOpacityDefault;
@@ -792,12 +792,12 @@ Q_SIGNALS:
     void showNavigationOsdChanged();
     void osdStyleChanged();
     void overlayDisplayModeChanged();
-    // The four zone-colour NOTIFYs fire on a user edit AND on a system
-    // palette change while the colour follows the theme (the resolved value
+    // The four zone-color NOTIFYs fire on a user edit AND on a system
+    // palette change while the color follows the theme (the resolved value
     // moved with no write). An ISettings-holding consumer cannot tell the
     // two apart; the concrete Settings exposes isAnnouncingPaletteChange()
     // for the one consumer that needs to. The drop indicator's fill and
-    // border NOTIFYs further down share this dual-source behaviour.
+    // border NOTIFYs further down share this dual-source behavior.
     void highlightColorChanged();
     void inactiveColorChanged();
     void borderColorChanged();
@@ -1150,8 +1150,8 @@ Q_SIGNALS:
 
     // Scrolling drop indicator (Scrolling.DropIndicator)
     void scrollingDropIndicatorEnabledChanged();
-    // These two are dual-source in exactly the way the zone-colour block
-    // above describes: a user edit, or a palette change while the colour
+    // These two are dual-source in exactly the way the zone-color block
+    // above describes: a user edit, or a palette change while the color
     // follows the theme.
     void scrollingDropIndicatorColorChanged();
     void scrollingDropIndicatorBorderColorChanged();
@@ -1224,12 +1224,12 @@ Q_SIGNALS:
     // are kept apart from the key-backed signals above, which all announce a
     // stored value.
 
-    /// The system colour scheme flipped between light and dark. Derived from
+    /// The system color scheme flipped between light and dark. Derived from
     /// QEvent::ApplicationPaletteChange in the config layer (the process's one
     /// palette observer). Consumed by the daemon to re-resolve context rules
     /// matching the ColorScheme field and to drop the per-window rule memos
     /// keyed on it; carries no payload because consumers re-read the scheme
-    /// through colorSchemeToken() (or the registry's colour-scheme provider).
+    /// through colorSchemeToken() (or the registry's color-scheme provider).
     void systemColorSchemeChanged();
 };
 

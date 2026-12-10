@@ -251,7 +251,7 @@ void TestWorkspaceMap::serialization_roundTrip()
     QCOMPARE(restored.entryFor(id(3)).homeScreenId, QStringLiteral("C"));
     QVERIFY(restored == map);
 
-    // The wire flavour omits homeScreen.
+    // The wire flavor omits homeScreen.
     const QString wireJson = map.toJson(8, current, indexOf, /*includeState=*/false);
     QVERIFY(!wireJson.contains(QStringLiteral("homeScreen")));
 }

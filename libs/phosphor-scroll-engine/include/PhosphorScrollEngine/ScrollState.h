@@ -221,7 +221,7 @@ public:
     ///
     /// The floor is a lower bound on spent-ness, not a substitute for it: it
     /// recovers only as many entries as there are live columns, so a strip
-    /// that LOST a column before travelling through a non-consuming path
+    /// that LOST a column before traveling through a non-consuming path
     /// comes back under-counted. That is why the cursor rides the strip stash
     /// (StashedStrip::blueprintCursor) across a mode round trip rather than
     /// being rebuilt from the column count on the far side.

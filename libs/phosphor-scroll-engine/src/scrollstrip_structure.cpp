@@ -227,7 +227,7 @@ bool ScrollStrip::insertWindow(const QString& windowId, const ColumnWidth& width
     // prevIdx was captured BEFORE the insert shifted the columns at and past
     // insertAt (m_preMaximizeColumnIdx is adjusted for the same reason just
     // above). Left stale, it can sit on the wrong SIDE of the new active
-    // index, which flips the neighbour the OnOverflow arm measures against —
+    // index, which flips the neighbor the OnOverflow arm measures against —
     // or, for a First/LeftOfActive insert, name the column that just arrived,
     // so prevIdx == active and OnOverflow degrades to Never.
     int shiftedPrevIdx = prevIdx;
@@ -366,9 +366,9 @@ bool ScrollStrip::insertWindowAt(int columnIndex, const QString& windowId, const
     // column parked off-screen and dead space on the right (the "toggle
     // into scrolling shows one window" bug). On a strip that fits the
     // viewport the clamp pins the view at the strip's start, so it also
-    // flattens the overhang a centred anchor carries (centerActiveColumn
+    // flattens the overhang a centered anchor carries (centerActiveColumn
     // stores one by design); under Always or the lone-column rule the next
-    // layout pass re-centres it.
+    // layout pass re-centers it.
     if (params.workArea.isValid()) {
         m_viewAnchor = clampedAnchor(m_viewAnchor, params);
     }
@@ -433,7 +433,7 @@ bool ScrollStrip::removeWindowInternal(const QString& windowId, const ScrollLayo
         // prevIdx is consumed by reanchorAfterFocusChange AFTER the removal
         // shifted indices — adjust it too, or it names a DIFFERENT column,
         // which can put it on the wrong side of the active index and invert
-        // both the entering-edge test and OnOverflow's neighbour pick.
+        // both the entering-edge test and OnOverflow's neighbor pick.
         if (prevIdx > colIdx) {
             --prevIdx;
         } else if (prevIdx == colIdx) {
@@ -443,7 +443,7 @@ bool ScrollStrip::removeWindowInternal(const QString& windowId, const ScrollLayo
             --m_activeColumnIdx;
         } else if (m_activeColumnIdx == colIdx) {
             // The active column vanished: focus the column that took its
-            // place (the right neighbour), or the new last column when the
+            // place (the right neighbor), or the new last column when the
             // closed one was rightmost. That is a focus change, and only
             // one of the three re-anchor arms below reaches
             // reanchorAfterFocusChange, so the re-attach happens here where
@@ -462,7 +462,7 @@ bool ScrollStrip::removeWindowInternal(const QString& windowId, const ScrollLayo
     // on-screen offset, so keeping it holds the column the user is looking
     // at pixel-stationary while the left-side survivors slide right to
     // close the gap. Re-deriving from the old viewOffset here (the previous
-    // behaviour) slid the WHOLE visible strip left instead, active column
+    // behavior) slid the WHOLE visible strip left instead, active column
     // included.
     //
     // AT or RIGHT of active — re-derive from the pre-removal viewOffset. The
@@ -547,7 +547,7 @@ bool ScrollStrip::setWindowMinimized(const QString& windowId, bool minimized, co
     // guard) keeps answering with the tile's PRE-minimize rect for as long as
     // it stays minimized. That retention is wanted — a minimized window's
     // frame is still the tile rect, which is exactly what the guard must
-    // recognise — but it also means the engine's emit-on-change gate sees no
+    // recognize — but it also means the engine's emit-on-change gate sees no
     // movement when a restore resolves back to that same rect, and issues no
     // geometry for it.
     const int colIdx = columnOfWindow(windowId);
@@ -633,7 +633,7 @@ bool ScrollStrip::setWindowMinimumSize(const QString& windowId, int minWidth, in
     // negatives away, but nothing capped the top, and these values are added
     // to gaps and to sibling floors in the relayout slack math — a client
     // reporting a minimum near INT_MAX makes those sums overflow, which is
-    // undefined behaviour rather than a merely silly layout.
+    // undefined behavior rather than a merely silly layout.
     //
     // The cap is deliberately far above any real display (100000px is roughly
     // eight 8K panels side by side), because this is an overflow guard and
@@ -656,7 +656,7 @@ bool ScrollStrip::moveActiveColumn(int delta, const ScrollLayoutParams& params)
 {
     // The header promises delta is -1/+1 and the sibling verbs reject any
     // other value; without this a caller-side slip swapped the active column
-    // with a NON-neighbour, which is moveActiveColumnTo's job.
+    // with a NON-neighbor, which is moveActiveColumnTo's job.
     if (delta != -1 && delta != 1) {
         return false;
     }
@@ -786,7 +786,7 @@ bool ScrollStrip::consumeWindowIntoColumn(const ScrollLayoutParams& params)
     if (m_activeColumnIdx < 0 || m_activeColumnIdx + 1 >= m_columns.size()) {
         return false;
     }
-    // A fully-minimized neighbour is invisible (every focus verb skips it);
+    // A fully-minimized neighbor is invisible (every focus verb skips it);
     // pulling a hidden tile out of it would surprise. Match the focus
     // verbs and refuse.
     if (m_columns.at(m_activeColumnIdx + 1).isFullyMinimized()) {
@@ -795,7 +795,7 @@ bool ScrollStrip::consumeWindowIntoColumn(const ScrollLayoutParams& params)
     const int oldViewOffset = viewOffsetFor(params);
     Column& source = m_columns[m_activeColumnIdx + 1];
     int takeIdx = qBound(0, source.activeTileIdx, source.tiles.size() - 1);
-    // The neighbour is not fully minimized (guarded above), but its ACTIVE
+    // The neighbor is not fully minimized (guarded above), but its ACTIVE
     // tile still can be — taking that one would pull an invisible window into
     // this column and make it the active tile. Walk to the nearest visible
     // tile instead. Ties break DOWNWARD, matching setWindowMinimized's
@@ -820,7 +820,7 @@ bool ScrollStrip::consumeWindowIntoColumn(const ScrollLayoutParams& params)
         source.activeTileIdx = qMax(0, source.tiles.size() - 1);
     }
     // The take is by INDEX, so it bypasses removeWindowInternal's chokepoint:
-    // consuming the neighbour's owning tab would leave heightOwnerId naming a
+    // consuming the neighbor's owning tab would leave heightOwnerId naming a
     // window that is no longer in that column.
     handOffTabbedHeightOwner(source, taken.windowId);
     Column& dest = m_columns[m_activeColumnIdx];
@@ -910,7 +910,7 @@ bool ScrollStrip::consumeOrExpel(int delta, const ScrollLayoutParams& params)
         return true;
     }
 
-    // Alone in its column: consume into the neighbour on the delta side.
+    // Alone in its column: consume into the neighbor on the delta side.
     const int neighbourIdx = m_activeColumnIdx + delta;
     if (neighbourIdx < 0 || neighbourIdx >= m_columns.size()) {
         return false;
@@ -1003,7 +1003,7 @@ int ScrollStrip::rotateVisibleColumns(bool clockwise, const ScrollLayoutParams& 
     // maximizedToEdges travels WITH THE TILES: it is declared per window as
     // far as the compositor is concerned (the effect mirrors it onto each
     // window's own maximize bit), so leaving it on the slot would un-maximize
-    // the user's window and maximize whichever neighbour rotated in.
+    // the user's window and maximize whichever neighbor rotated in.
     //
     // heightOwnerId names one of the tiles, so it travels with them too, and
     // is then reconciled against the slot's display, which stayed put. A
@@ -1063,7 +1063,7 @@ int ScrollStrip::rotateVisibleColumns(bool clockwise, const ScrollLayoutParams& 
     // Width/display intents stayed with the slot, but a column's RESOLVED
     // width also carries its tiles' floors along the strip (the declared
     // minimum and any committed floor, both of which travel with the window)
-    // and the maximize-to-edges flag that travelled above — so a rotate that
+    // and the maximize-to-edges flag that traveled above — so a rotate that
     // lands a wide-floored or maximized window in a narrow slot really does
     // change pixel widths, and the total strip width with them. Re-clamp so
     // the view cannot be stranded past the end of a strip that just SHRANK —

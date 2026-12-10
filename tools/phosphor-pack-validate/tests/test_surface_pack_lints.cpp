@@ -179,7 +179,7 @@ private Q_SLOTS:
 
     /// bufferWraps and bufferFilters are POSITIONALLY aligned to bufferShaders,
     /// so a list of the wrong length does not mean "the rest are unset", it means
-    /// every later pass reads a neighbour's value. Both keys, because the lint is
+    /// every later pass reads a neighbor's value. Both keys, because the lint is
     /// generated per key and one could be wired and the other not.
     void aMisalignedBufferArrayLengthIsLinted()
     {
@@ -201,7 +201,7 @@ private Q_SLOTS:
     /// An unrecognised wrap or filter token is cleared to empty at load with only
     /// a journal warning, so the pack renders at the default and the author's
     /// typo is invisible. Distinct from the daemon-only-token lint the sibling
-    /// file covers, which is about a token that IS recognised.
+    /// file covers, which is about a token that IS recognized.
     void anUnrecognisedBufferTokenIsLinted()
     {
         QTemporaryDir tmp;
@@ -222,7 +222,7 @@ private Q_SLOTS:
     /// the daemon ping-pongs a single buffer pass between two targets so it can read its own
     /// previous frame, and every line that implements that sits inside ShaderNodeRhi's
     /// single-buffer branch. The compositor's surface fold never reads the key at all. (The
-    /// compositor does honour it on the POINTER path, which is why grepping the effect for
+    /// compositor does honor it on the POINTER path, which is why grepping the effect for
     /// the name is misleading.) So the message has to split: with one pass the two hosts
     /// genuinely diverge, and with more than one the key is inert on BOTH and there is
     /// nothing to look for. The old single message sent an author hunting a
@@ -452,8 +452,8 @@ private Q_SLOTS:
     /// The daemon-only wrap/filter arm, given the WRONG JSON SHAPE for each spelling. It used to
     /// sniff the shape from the value — string branch, array fallback — which is right for whichever
     /// key it happens to be and wrong for the other, so a plural key given a string and a singular
-    /// key given an array both drew "which the DAEMON honours" for a value the loader reads as empty
-    /// and honours not at all, printed beside the type lint saying it is ignored.
+    /// key given an array both drew "which the DAEMON honors" for a value the loader reads as empty
+    /// and honors not at all, printed beside the type lint saying it is ignored.
     void aMistypedDaemonOnlyTokenDoesNotClaimTheDaemonHonoursIt()
     {
         QTemporaryDir tmp;
@@ -509,7 +509,7 @@ private Q_SLOTS:
     /// and validatedFilter CLEAR a token their vocabulary guard rejects, so the daemon falls back to
     /// the same clamp/linear the compositor uses and there is no divergence to report — but the arm
     /// collected any token that merely differed from the default, so an invalid one drew the
-    /// "DAEMON honours" claim two lines under the vocabulary lint saying the value was cleared.
+    /// "DAEMON honors" claim two lines under the vocabulary lint saying the value was cleared.
     void anInvalidDaemonOnlyTokenDoesNotClaimTheDaemonHonoursIt()
     {
         QTemporaryDir tmp;
@@ -827,7 +827,7 @@ private Q_SLOTS:
 
     /// The wrap/filter arrays were read UNCAPPED, so an entry past the pass budget drew a claim
     /// about a value fromJson DROPS rather than keeps: the vocabulary line for an invalid token, or
-    /// the daemon-honours claim for a valid non-default one. Not both for one entry — those two
+    /// the daemon-honors claim for a valid non-default one. Not both for one entry — those two
     /// arms are mutually exclusive, since the second requires the token to BE valid. The
     /// buffer-shader loop and the bufferScales loop were already bounded to what the loader keeps;
     /// these two were missed. The over-length arm still reports the surplus by count, which is the

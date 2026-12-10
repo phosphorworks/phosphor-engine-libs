@@ -3,7 +3,7 @@
 
 #pragma once
 
-// Canonical serialisation of PhosphorLayout::LayoutPreview to the QML /
+// Canonical serialization of PhosphorLayout::LayoutPreview to the QML /
 // D-Bus wire shapes.  Both @c toVariantMap and @c toJson emit the SAME
 // shape (member-for-member mirror of the LayoutPreview struct); they
 // differ only in container type.  There is no second QML-legacy or D-Bus-

@@ -131,7 +131,7 @@ ScrollLayoutParams ScrollEngine::layoutParamsForKey(const PhosphorEngine::Placem
     // Accepted quirk: while a drag-insert preview holds the dragged window
     // DETACHED, a two-column strip counts as one here, so the outer gaps
     // drop for the duration of the hold and snap back at commit/cancel.
-    // That is one settle each way, consistent with the neighbours-close-up
+    // That is one settle each way, consistent with the neighbors-close-up
     // settle detach-once already makes, and gating on the preview would
     // give the opposite artifact (gaps around a visually single column).
     // The override map is fetched here rather than at its old site further

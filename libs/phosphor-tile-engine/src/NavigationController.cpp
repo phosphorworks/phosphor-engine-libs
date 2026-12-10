@@ -217,10 +217,10 @@ QString NavigationController::directionalNeighborWindow(PhosphorTiles::TilingSta
     }
 
     // requireOverlap: in-surface navigation only treats a window as a
-    // left/right/up/down neighbour when it overlaps the focus on the
+    // left/right/up/down neighbor when it overlaps the focus on the
     // perpendicular axis. A purely diagonal tile (e.g. the top-right window when
     // moving "right" from a wider bottom-right tile in a tatami/pinwheel layout)
-    // is NOT a neighbour — returning empty here makes the caller hit the surface
+    // is NOT a neighbor — returning empty here makes the caller hit the surface
     // boundary and cross to the next output instead of swapping the window
     // up/down.
     const int pick = PhosphorGeometry::directionalNeighbor(QRectF(focusRect), candidates, *dir,
@@ -290,7 +290,7 @@ void NavigationController::swapFocusedInDirection(const QString& direction, cons
         // The cross-MODE leg of crossOutputMove defers to the daemon's
         // direct-connected handoff handlers, which can no-op (target engine
         // unavailable, or per-desktop mode resolution disagreeing with this
-        // engine's neighbour check). This success OSD is therefore optimistic
+        // engine's neighbor check). This success OSD is therefore optimistic
         // for that leg — the same documented convention as the snap engine's
         // tryCrossModeOutput. A daemon-side failure emit cannot fix it: the
         // handler runs synchronously inside the Q_EMIT, so its OSD would be
@@ -319,7 +319,7 @@ void NavigationController::swapFocusedInDirection(const QString& direction, cons
         return;
     }
 
-    // Geometry not computed yet: fall back to order-based neighbour with wrap.
+    // Geometry not computed yet: fall back to order-based neighbor with wrap.
     // The focused-window discriminator runs FIRST: a window that is tracked
     // but absent from tiledWindows() is floating, not unfocused, and reporting
     // "nothing to swap" for it would hide the real reason whenever the screen
@@ -362,9 +362,9 @@ void NavigationController::focusInDirection(const QString& direction, const QStr
     if (windows.isEmpty() || !state) {
         // An EMPTY autotile surface still crosses (parity with the scroll
         // engine's empty-screen arm): a directional press with nothing local
-        // walks onto the neighbour instead of dead-ending — the boundary is
+        // walks onto the neighbor instead of dead-ending — the boundary is
         // the whole verb when there is nothing local to prefer.
-        // crossOutputFocusTarget degrades to the neighbour's first tiled
+        // crossOutputFocusTarget degrades to the neighbor's first tiled
         // window for the empty focused id. Deliberately OUTPUT-only, like
         // the scroll twin's empty arm: crossing DESKTOPS from an empty
         // surface is not a spatial gesture. Only when nothing was activated
@@ -374,7 +374,7 @@ void NavigationController::focusInDirection(const QString& direction, const QStr
         // hint), NOT `screenId`: on the total-miss path
         // tiledWindowsForFocusedScreen homes its out-param on the PRIMARY
         // screen so the failure OSD has an output, and crossing from the
-        // primary's edge would walk a neighbour of a screen the user never
+        // primary's edge would walk a neighbor of a screen the user never
         // pressed on. `screenId` stays the OSD-homing id.
         const QString pressedScreen =
             (!m_engine->m_activeScreen.isEmpty() && m_engine->isAutotileScreen(m_engine->m_activeScreen))
@@ -421,7 +421,7 @@ void NavigationController::focusInDirection(const QString& direction, const QStr
         // Both spellings behave identically downstream —
         // directionalNeighborWindow bails before reporting geometry, and the
         // order-cycling fallback then clamps indexOf(-1) to 0 and activates an
-        // arbitrary neighbour as if the press had travelled. Enter at the
+        // arbitrary neighbor as if the press had traveled. Enter at the
         // master instead, which is where a directional press from "nowhere"
         // belongs, and report it as a master entry rather than as travel in
         // the pressed direction, which never happened.
@@ -451,12 +451,12 @@ void NavigationController::focusInDirection(const QString& direction, const QStr
                                                 QString(), neighbor.isEmpty() ? screenId : neighbor);
             return;
         }
-        // Different-MODE neighbour output: the probe above only knows autotile
-        // state, so a scrolling or snapping neighbour answered empty. Defer to
+        // Different-MODE neighbor output: the probe above only knows autotile
+        // state, so a scrolling or snapping neighbor answered empty. Defer to
         // the daemon the way the move/swap verbs already do — it asks the
         // target engine for its entry-edge window and activates it. The
         // connection is DirectConnection (enginewiring.cpp), so the out-param
-        // carries the handler's verdict on return: an empty neighbour surface
+        // carries the handler's verdict on return: an empty neighbor surface
         // is an everyday state for a focus, and the cross-desktop / no_neighbor
         // fallthrough below must still run when nothing was activated.
         if (!neighbor.isEmpty() && neighbor != screenId && !m_engine->isAutotileScreen(neighbor)) {
@@ -525,7 +525,7 @@ void NavigationController::moveFocusedToPosition(int position, const QString& ex
 
     // position is 1-based (from snap-to-zone-N shortcuts). An out-of-range
     // digit is REJECTED rather than clamped (the scroll and snap twins'
-    // convention: silently retargeting a position the layout cannot honour
+    // convention: silently retargeting a position the layout cannot honor
     // moves a window the user never asked to move, and the success OSD then
     // names the digit rather than where the window went). Checked before the
     // subtraction so an INT_MIN off the exported surface cannot underflow.

@@ -137,7 +137,7 @@ return pluau.algorithm {
 
         -- Min-aware horizontal strip: columns sized with the members' minimum
         -- widths so a wide-minimum window takes space from its strip
-        -- neighbours instead of spilling over them.
+        -- neighbors instead of spilling over them.
         local function stripColumns(x, y, w, h, start, n)
             local mins = {}
             for k = 0, n - 1 do

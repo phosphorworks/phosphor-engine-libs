@@ -50,7 +50,7 @@ public:
     /// the KWin effect restarts after a window's WM_CLASS mutated and re-derives
     /// a different composite for the same window (issue #628). Borrowed pointer,
     /// not owned (the daemon owns the registry); null in unit tests, in which
-    /// case the accessors key on the raw id verbatim (today's behaviour).
+    /// case the accessors key on the raw id verbatim (today's behavior).
     void setWindowRegistry(PhosphorEngine::IWindowRegistry* registry)
     {
         m_windowRegistry = registry;
@@ -250,7 +250,7 @@ public:
     /// leaves a phantom copy behind (see SnapEngine::stateForWindowOnScreen). An
     /// evicted phantom was never a legitimate resident here, so firing
     /// windowUnassigned/stateChanged for it would be wrong. windowClosed() is the
-    /// signalling wrapper for the genuine "this window went away" case.
+    /// signaling wrapper for the genuine "this window went away" case.
     bool removeWindowData(const QString& windowId);
 
     // ═══════════════════════════════════════════════════════════════════════════

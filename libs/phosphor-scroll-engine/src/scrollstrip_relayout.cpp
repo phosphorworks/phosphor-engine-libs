@@ -36,17 +36,17 @@ QRect rawAreaFor(const ScrollLayoutParams& params)
 }
 
 /// Where a column's content starts on the CROSS axis given the extent it
-/// actually resolved to. With the centre policy off, or with a column that
+/// actually resolved to. With the center policy off, or with a column that
 /// fills (or overflows) the cross extent, this is the area's start edge and
 /// the layout is unchanged. With it on and slack left over, the content is
-/// centred in that slack, which is what puts a half-height solo window in the
+/// centered in that slack, which is what puts a half-height solo window in the
 /// middle of the screen instead of against the top.
 ///
 /// Takes the whole RECT rather than a start edge, so the low edge and the
-/// extent it is centred within always come from the same place and cannot
+/// extent it is centered within always come from the same place and cannot
 /// disagree. That matters here beyond tidiness: a maximized-to-edges column
 /// resolves against the RAW work area, which is wider than the gapped one, so
-/// deriving the extent from params would centre it in the wrong slack.
+/// deriving the extent from params would center it in the wrong slack.
 int crossStartFor(int contentCross, const ScrollLayoutParams& params, const QRect& areaRect)
 {
     const int crossLow = params.axis.crossLow(areaRect);
@@ -291,7 +291,7 @@ int ScrollStrip::tabbedColumnCrossPx(const Column& c, const ScrollLayoutParams& 
             break;
         case WindowHeight::Auto:
             // Unreachable: the scan above only ever takes a non-Auto tab.
-            // Kept as a labelled arm with no default, so a new WindowHeight
+            // Kept as a labeled arm with no default, so a new WindowHeight
             // kind is a compiler warning here rather than silently resolving
             // to the work area.
             break;
@@ -361,7 +361,7 @@ int ScrollStrip::columnMinExtentPx(const Column& c, const ScrollLayoutParams& pa
         // committed TILE width would land below the client's declared
         // minimum — the exact commit-a-width-the-client-refuses hazard the
         // peek floor documents (KWin then regrows the frame from x). Raise
-        // the floor by the reservation so the tile, not the column, honours
+        // the floor by the reservation so the tile, not the column, honors
         // the minimum (best-effort: the workArea cap at the tail still wins
         // when minWidth plus the reservation exceeds the output, the same
         // way it already overrode a bare minWidth wider than the screen).
@@ -446,7 +446,7 @@ int ScrollStrip::centeredAnchorFor(int columnIndex, const ScrollLayoutParams& pa
     }
     const Column& col = m_columns.at(columnIndex);
     const int colMain = columnExtentPx(col, params);
-    // A maximized-to-edges column is centred in the extent it RESOLVES
+    // A maximized-to-edges column is centered in the extent it RESOLVES
     // against, which is the raw work area, not the gapped one. relayout
     // already shifts such a column low by the outer gap so that an anchor of
     // "column sits at the strip cursor" lands it on the raw area exactly, so
@@ -597,7 +597,7 @@ int ScrollStrip::focusAnchorFor(int targetIdx, int prevIdx, int oldViewOffset, c
         // niri centers.
         //
         // Zero-extent (fully minimized) columns hold no strip position, so
-        // they cannot be the neighbour that crowds the target; walk past them
+        // they cannot be the neighbor that crowds the target; walk past them
         // to the first column that actually occupies space, the same skip
         // columnStripPos and stripExtentPx apply. niri has no such state and
         // so no opinion here. When that side holds no such column the target
@@ -687,7 +687,7 @@ void ScrollStrip::restoreViewAnchor(int anchor, const ScrollLayoutParams& params
     // Raw, deliberately UNCLAMPED: a captured centered anchor implies an
     // out-of-range derived viewOffset by design (centerActiveColumn stores the
     // same shape), and clamping here mangled exactly those anchors. Later
-    // structural inserts re-clamp when the strip genuinely cannot honour
+    // structural inserts re-clamp when the strip genuinely cannot honor
     // the view (insertWindowAt's anchor re-clamp).
     m_viewAnchor = anchor;
 }
@@ -711,7 +711,7 @@ void ScrollStrip::reanchorForDropCommit(int oldViewOffset, const ScrollLayoutPar
     // The minimal fit below still owns every other policy, and with it the
     // regression this function was written for: under OnOverflow a column too
     // wide to share the viewport centers on focus, which after a drop pushed
-    // every neighbour off screen and read as the window flying away from the
+    // every neighbor off screen and read as the window flying away from the
     // strip. That column reaches the fit arm exactly as before.
     if (isCenteringActiveColumn(params)) {
         // Through the verb, so the re-attach and the anchor stay one decision
@@ -731,7 +731,7 @@ void ScrollStrip::reanchorForDropCommit(int oldViewOffset, const ScrollLayoutPar
     // updateViewForFocus's own fully-visible early-return covers that for
     // every non-centering policy (a probe that cleared the latch here still
     // left commitLandsTheDropWhereTheIndicatorPromised's view at 0). What the
-    // latch buys is every LATER pass — a work-area change, a neighbour
+    // latch buys is every LATER pass — a work-area change, a neighbor
     // closing, any relayout that leaves the column no longer fully visible
     // would otherwise re-apply the policy and undo the drop's position under
     // a user who has not touched the strip since. Whatever re-attaches a pan
@@ -756,7 +756,7 @@ void ScrollStrip::reanchorForDropCommit(int oldViewOffset, const ScrollLayoutPar
     // position minus that view offset IS the promised on-screen position. The
     // Never fit then moves the view only as far as full visibility requires —
     // an in-view drop stays put, an off-view one lands flush at the entering
-    // edge with the neighbour on the other side still visible.
+    // edge with the neighbor on the other side still visible.
     int pos = columnStripPos(m_activeColumnIdx, params) - oldViewOffset;
     if (colMain >= viewMain || pos < 0) {
         pos = 0;
@@ -1119,7 +1119,7 @@ ResolvedStrip ScrollStrip::relayout(const ScrollLayoutParams& params) const
             // Maximize-to-edges wins over the owner's height intent: the flag
             // declares the full raw cross extent, so the default rect above
             // stands and the intent survives untouched for the restore. A
-            // column that IS short then takes the centre policy, which is why
+            // column that IS short then takes the center policy, which is why
             // the start edge comes from crossStartFor rather than the area.
             if (!toEdges) {
                 const int tabbedCross = tabbedColumnCrossPx(col, params);
@@ -1176,7 +1176,7 @@ ResolvedStrip ScrollStrip::relayout(const ScrollLayoutParams& params) const
                 // Fixed/Preset tile is resolved as Auto (sharing by weight)
                 // and its stored intent survives untouched for the restore.
                 // Without this a lone Fixed/Preset tile kept its short height
-                // and the centre policy floated it mid-screen while the
+                // and the center policy floated it mid-screen while the
                 // column's main extent — and the compositor's maximize state —
                 // said full, which is the "maximize only widens" report.
                 if (toEdges) {
@@ -1321,7 +1321,7 @@ ResolvedStrip ScrollStrip::relayout(const ScrollLayoutParams& params) const
             } // respectMinimumSize
 
             // The stack is laid out from the column's start edge unless the
-            // centre policy is on and it came out short — see crossStartFor.
+            // center policy is on and it came out short — see crossStartFor.
             // Measured from the RESOLVED heights, so every arm above (the
             // Fixed/Preset renormalize, the Auto share, the min-size clamp
             // and its rebalance) is already folded in, and an overflowing

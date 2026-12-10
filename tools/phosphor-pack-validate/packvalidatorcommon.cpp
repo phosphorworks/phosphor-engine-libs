@@ -215,7 +215,7 @@ std::optional<PackModel> modelFromSharedDir(const QDir& shared)
 
 QStringList packSharedRoots(const QString& packDir)
 {
-    // Normalised once: a trailing slash makes QFileInfo::absolutePath() answer
+    // Normalized once: a trailing slash makes QFileInfo::absolutePath() answer
     // the pack itself rather than its parent, which would derive the sibling
     // as `<pack>/shared` and the family as the pack id.
     const QString dir = QDir::cleanPath(QDir(packDir).absolutePath());
@@ -284,7 +284,7 @@ std::optional<PackModel> detectPackModel(const QString& packDir)
 /// own file, the one place it cannot mean.
 ///
 /// Leaves the line untouched when the legend does not cover the id, which is the
-/// behaviour every caller had before.
+/// behavior every caller had before.
 QString nameDiagnosticSource(const QString& line, const QString& label, const QStringList& sourcePaths)
 {
     static const QRegularExpression sourceIdRe(QStringLiteral("^(ERROR|WARNING): (\\d*):"));
@@ -318,8 +318,8 @@ QString padLabel(const QString& label)
 //
 // SCOPE, because the word "every" is doing less work than it looks: reflection
 // reports what the compiled stage actually READS. A sampler declared and never
-// sampled is optimised out before it reaches here, so this cannot lint a
-// declaration the shader does not use. That is the right behaviour, since an
+// sampled is optimized out before it reaches here, so this cannot lint a
+// declaration the shader does not use. That is the right behavior, since an
 // unread declaration binds nothing either, but it does mean a clean report is
 // a statement about the stage's live resources rather than about its text. A contract sampler (iChannelN, uTextureN,
 // uAudioSpectrum, uWallpaper / uBackdrop, uDepthBuffer, uCursorSprite,
@@ -447,7 +447,7 @@ int reportCompile(QTextStream& out, const QString& label, const ShaderCompiler::
     // oversight. Putting a deliberate error at surface_lib.glsl:388 and running
     // both arms: the compositor arm, which drives glslang directly, reported
     // `1:388`, so its id is real and reportCompositorCompile resolves it to a
-    // filename. QShaderBaker reported `:388` for the same error, so it HONOURS
+    // filename. QShaderBaker reported `:388` for the same error, so it HONORS
     // the `#line` line number (388 is that header's own line, not a line in the
     // flattened blob) and DROPS the source string. There is no id to resolve
     // here, so passing the legend in would be plumbing that cannot fire.
@@ -738,7 +738,7 @@ QStringList presetLints(const QString& packDir, const QMap<QString, QVariantMap>
                 continue;
             }
             if (param.type == QLatin1String("color") || param.type == QLatin1String("image")) {
-                // COLOUR only. An image-typed value cannot fail this test, because
+                // COLOR only. An image-typed value cannot fail this test, because
                 // parsePackPresets coerces every image value with
                 // `.toVariant().toString()` before the lint ever sees the map — so
                 // `"tex": 7` arrives as the string "7" and is reported below as a
@@ -750,8 +750,8 @@ QStringList presetLints(const QString& packDir, const QMap<QString, QVariantMap>
                     lints << QStringLiteral("preset '%1' sets '%2' to a non-color value").arg(presetName, vit.key());
                     continue;
                 }
-                // A colour-typed value is parsed with QColor at runtime, and an
-                // unparseable one becomes an INVALID colour rather than an error.
+                // A color-typed value is parsed with QColor at runtime, and an
+                // unparseable one becomes an INVALID color rather than an error.
                 // Both consuming registries then fall back to the parameter's
                 // DECLARED DEFAULT, so the pack renders exactly as if the preset had
                 // never mentioned the parameter — "the preset did nothing" rather
@@ -789,7 +789,7 @@ QStringList presetLints(const QString& packDir, const QMap<QString, QVariantMap>
                 // EXISTENCE this can check, and nothing did: a value that survives the
                 // parse is an absolute in-pack path, and a preset naming a texture the
                 // pack does not ship binds nothing at runtime and falls back to the
-                // parameter's default — the same silent no-op as an unparseable colour
+                // parameter's default — the same silent no-op as an unparseable color
                 // above, and the same check an image param's `default` already gets.
                 if (param.type == QLatin1String("image") && !packDir.isEmpty()) {
                     const QString declaredPath = value.toString();
@@ -857,7 +857,7 @@ QStringList presetLints(const QString& packDir, const QMap<QString, QVariantMap>
             // And inside int's own range, independently of the pack's declared one.
             // The declared bounds are optional, so `{"count": 1e18}` under an int
             // parameter with no min/max linted clean and then hit a
-            // static_cast<int> at runtime, which is undefined behaviour rather than
+            // static_cast<int> at runtime, which is undefined behavior rather than
             // a clamp. The type is the bound when the author gave none.
             if (param.type == QLatin1String("int")
                 && (v < double(std::numeric_limits<int>::min()) || v > double(std::numeric_limits<int>::max()))) {

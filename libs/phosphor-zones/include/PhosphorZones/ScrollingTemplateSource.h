@@ -28,7 +28,7 @@ class ScrollingTemplateStore;
 /// way depicts a shape that screen will never show. A template carries no axis
 /// of its own (a column vocabulary is fractions along the strip, whichever way
 /// it runs), so the axis comes from the SCREEN, and the callers that have no
-/// screen in scope (the screen-agnostic management catalogue, this file's
+/// screen in scope (the screen-agnostic management catalog, this file's
 /// ILayoutSource) keep the horizontal default deliberately.
 ///
 /// PRECONDITION: @p templ is normalized (every template the store hands out

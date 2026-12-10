@@ -145,11 +145,11 @@ public:
     Q_PROPERTY(int overlayDisplayMode READ overlayDisplayModeInt WRITE setOverlayDisplayModeInt NOTIFY
                    overlayDisplayModeChanged)
 
-    // Appearance (ricer-friendly). The four zone colours are theme-fallback
+    // Appearance (ricer-friendly). The four zone colors are theme-fallback
     // keys: stored as strings where the EMPTY string means "follow the system
     // palette". The QColor properties read RESOLVED — palette-derived while
     // the stored value is empty — so every consumer keeps seeing a concrete
-    // colour. The *Raw string twins expose the stored value for the settings
+    // color. The *Raw string twins expose the stored value for the settings
     // UI's theme-fallback rows and carry their own NOTIFY: a store write
     // fires both (the resolved view reads through the same stored value),
     // while a palette change fires only the resolved signal, since the raw
@@ -578,9 +578,9 @@ public:
     // Scrolling.DropIndicator
     Q_PROPERTY(bool scrollingDropIndicatorEnabled READ scrollingDropIndicatorEnabled WRITE
                    setScrollingDropIndicatorEnabled NOTIFY scrollingDropIndicatorEnabledChanged)
-    // The two indicator colours are theme-fallback keys with the same resolved
+    // The two indicator colors are theme-fallback keys with the same resolved
     // + Raw pair as the zone quartet above, and for the same reason: the
-    // overlay paints a concrete colour while the settings UI edits the stored
+    // overlay paints a concrete color while the settings UI edits the stored
     // sentinel.
     Q_PROPERTY(QColor scrollingDropIndicatorColor READ scrollingDropIndicatorColor WRITE setScrollingDropIndicatorColor
                    NOTIFY scrollingDropIndicatorColorChanged)
@@ -1076,11 +1076,11 @@ public:
     // Appearance — backed by PhosphorConfig::Store (see settingsschema.cpp).
     // Getters read through the store on demand with validator-driven
     // clamping; setters go through the store so persistence is immediate.
-    // The four zone colours resolve their empty theme-fallback sentinel to
-    // palette-derived colours (see resolvedSystemColor) — on that branch the
+    // The four zone colors resolve their empty theme-fallback sentinel to
+    // palette-derived colors (see resolvedSystemColor) — on that branch the
     // QColor getter returns a palette value the store validator never sees;
     // only the Raw string surface is validator-covered. The QColor setters
-    // store the concrete colour as an #AARRGGBB string, and the Raw accessors
+    // store the concrete color as an #AARRGGBB string, and the Raw accessors
     // read/write the stored string itself, including the empty sentinel.
     QColor highlightColor() const override;
     void setHighlightColor(const QColor& color) override;
@@ -1750,8 +1750,8 @@ public:
     QStringList scrollingPresetWindowHeights() const override;
     QString scrollingPresetWindowHeightsString() const;
     void setScrollingPresetWindowHeights(const QString& presets);
-    // IScrollSettings gap/behaviour forwards — the strip reads the shared
-    // Tiling gap model and the shared focus-new-windows behaviour.
+    // IScrollSettings gap/behavior forwards — the strip reads the shared
+    // Tiling gap model and the shared focus-new-windows behavior.
     int scrollingInnerGap() const override
     {
         return innerGap();
@@ -1781,9 +1781,9 @@ public:
         return outerGapRight();
     }
     // Smart gaps is NOT a forward. The gap VALUES are shared (mode-neutral
-    // Gaps group, forwarded above), but smart gaps is a per-mode behaviour
+    // Gaps group, forwarded above), but smart gaps is a per-mode behavior
     // living under each mode's own group — it used to read the tiling value
-    // for want of a scrolling home, which leaked a tiling behaviour into
+    // for want of a scrolling home, which leaked a tiling behavior into
     // scrolling and defaulted it on there. Declared out-of-line with the
     // other store-backed scrolling scalars.
 
@@ -2506,7 +2506,7 @@ public:
     /// — in that case nothing was staged and no signal fired.
     bool applyConfigOverlayStaged(const QJsonObject& fullConfigBlob);
 
-    /// The system colour scheme as a "light" / "dark" token, derived from
+    /// The system color scheme as a "light" / "dark" token, derived from
     /// the live application palette's window-background lightness. Empty
     /// with no GUI application (headless tools) and off the GUI thread
     /// (QGuiApplication::palette() is not documented thread-safe, matching
@@ -2556,7 +2556,7 @@ Q_SIGNALS:
     /// refresh also runs, and save() / reset()), so a listener needs no other
     /// hook to keep a "cannot be read" indication current.
     void configUnreadableChanged();
-    /// NOTIFYs for the four raw theme-fallback colour strings. Distinct from
+    /// NOTIFYs for the four raw theme-fallback color strings. Distinct from
     /// the resolved QColor twins' ISettings signals so a palette change
     /// (which moves only the resolved view) does not announce a raw change;
     /// the raw setters emit both.
@@ -2634,7 +2634,7 @@ Q_SIGNALS:
     // here — see src/core/interfaces/isettings.h.
 
 protected:
-    /// Re-announces the palette-following colours whose stored value is the
+    /// Re-announces the palette-following colors whose stored value is the
     /// empty theme-fallback sentinel when the application palette changes at
     /// runtime (theme switch). That is the zone quartet plus the scrolling
     /// drop indicator's fill and border. Resolution happens in the getters, so
@@ -2718,7 +2718,7 @@ private:
     // NOTIFY-able Q_PROPERTY value (index-aligned to the metaobject) BEFORE the
     // mutation; emitChangedNotifyProperties() fires the NOTIFY of each property
     // whose value changed and returns whether any fired. One added
-    // precondition since the theme-fallback colours: the six resolved
+    // precondition since the theme-fallback colors: the six resolved
     // QColor properties are palette-derived, so the snapshot/compare span
     // must stay synchronous — an event-loop spin between the two calls could
     // let a palette change masquerade as (or mask) a store mutation.
@@ -2872,7 +2872,7 @@ private:
     QVector<QVariant> snapshotHostValues() const;
     bool emitChangedHostValues(const QVector<QVariant>& before);
 
-    // Palette-following colours: resolve one of the theme-fallback roles from
+    // Palette-following colors: resolve one of the theme-fallback roles from
     // the live application palette (with the ZoneDefaults alphas), falling back
     // to the ConfigDefaults constants when the process cannot observe a palette
     // — no GUI application (headless config tools), or a caller off the GUI
@@ -2890,7 +2890,7 @@ private:
     static QColor resolvedSystemColor(SystemColorRole role);
 
     // Shared body of the six resolved QColor getters: the stored raw string
-    // when it names a colour Qt can parse, otherwise the palette-derived role.
+    // when it names a color Qt can parse, otherwise the palette-derived role.
     // Unparseable counts as the empty "follow the palette" sentinel — see the
     // definition in settings/storescalars.cpp for why.
     static QColor resolveThemeColor(const QString& raw, SystemColorRole role);
@@ -2986,7 +2986,7 @@ private:
     // key, keyed group → {key → value}. Refreshed by captureBaseline() (see
     // there for when). Backs per-page Discard (revert to baseline)
     // and value-based per-page dirty checks (isKeyModified). A runtime theme
-    // switch never touches it: the palette-following zone colours store the
+    // switch never touches it: the palette-following zone colors store the
     // empty sentinel and resolve in their getters, so nothing is written.
     QHash<QString, QVariantMap> m_baseline;
 
@@ -3019,13 +3019,13 @@ private:
     // Empty otherwise.
     std::optional<MemberState> m_standInMembers;
 
-    // The last-announced resolved values of the theme-fallback colours
+    // The last-announced resolved values of the theme-fallback colors
     // (Highlight, Inactive, Border, LabelFont, then the drop indicator's fill
     // and border — in that order), seeded by trackSystemPaletteChanges().
     // eventFilter() compares against these so an ApplicationPaletteChange that
     // moved no relevant role stays silent instead of re-running the aggregate
     // consumers. The last two share one role and so always hold the same
-    // colour; they are separate slots because their stored sentinels are
+    // color; they are separate slots because their stored sentinels are
     // independent, and the gate is per key, not per role.
     std::array<QColor, 6> m_paletteBaseline{};
 

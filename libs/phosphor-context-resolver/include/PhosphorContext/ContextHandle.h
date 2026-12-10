@@ -23,7 +23,7 @@ namespace PhosphorContext {
  *
  *   2. **Pay-once cost.** `currentVirtualDesktop()` and `currentActivity()`
  *      each cross a virtual into PhosphorWorkspaces; resolving `modeFor()`
- *      crosses into ScreenModeRouter. The handle materialises those three
+ *      crosses into ScreenModeRouter. The handle materializes those three
  *      reads exactly once per consumer call site instead of once per gate
  *      or value query inside that site.
  *

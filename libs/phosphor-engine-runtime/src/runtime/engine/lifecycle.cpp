@@ -293,7 +293,7 @@ void EngineRuntime::stop()
     // The next run starts from a fresh effect that assumes an active session. Leaving this
     // true would make the re-armed service's first publish look redundant and swallow it.
     m_publishedSessionIdle = false;
-    // And the arm-retry budget, for the same reason its two neighbours here are reset: the
+    // And the arm-retry budget, for the same reason its two neighbors here are reset: the
     // race it covers is a STARTUP race, so a restarted daemon needs its full budget. Spent
     // in run 1, it would otherwise send run 2 straight to the give-up branch on the very
     // first attempt.
@@ -306,7 +306,7 @@ void EngineRuntime::stop()
     // NOT a blanket disconnect(m_settings.get(), nullptr, this, nullptr). That severs
     // EVERY m_settings→this connection: the gap-resnap sweep, the
     // batch settingsChanged handler, the adjacent-threshold handler, the
-    // animation-profile republish, the system colour-scheme re-resolve, the two
+    // animation-profile republish, the system color-scheme re-resolve, the two
     // idle-timeout handlers this function is actually here for, and the
     // snapping/autotile/scrolling enable deltas. No count is quoted on purpose —
     // the list grows, and a stale number reads as an audit of a set nobody
@@ -603,7 +603,7 @@ void EngineRuntime::stop()
         // RouteToDesktop rules). The tiling open path no-ops on a null WTA, so
         // a D-Bus open landing in the teardown gap can't drive routing against
         // half-torn-down state. Symmetric with the resolver / router clears above
-        // and honours the shutdown-nullptr contract documented in tilingadaptor.h.
+        // and honors the shutdown-nullptr contract documented in tilingadaptor.h.
         m_tilingService->setWindowTrackingAdaptor(nullptr);
         // Same contract for the registry subscription: a metadata push landing
         // in the teardown gap must not walk engines that are being reset.
@@ -761,7 +761,7 @@ void EngineRuntime::stop()
     m_reconcileAssignmentsPending = false;
     // Its overlay-refresh twin, same shape and same reasoning.
     m_contextOverlayRefreshPending = false;
-    // And the tab-colour broadcast latch, same shape (its single shot gates on m_shuttingDown).
+    // And the tab-color broadcast latch, same shape (its single shot gates on m_shuttingDown).
     m_scrollTabColorsBroadcastPending = false;
     // Per-session restore staging: entries computed against the pre-stop
     // window set must not feed a post-restart KCM apply with dead geometry.

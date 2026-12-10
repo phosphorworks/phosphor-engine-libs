@@ -118,7 +118,7 @@ bool ScrollEngine::floatWindowInternal(ScrollState* state, const PhosphorEngine:
         restore.tileIndex = tileIdx;
         restore.leaveSequence = ++m_floatLeaveSequence;
         // Anchor on a surviving sibling so the stack can be re-located even
-        // after column indices shift (prefer the neighbour above, else below).
+        // after column indices shift (prefer the neighbor above, else below).
         restore.stackAnchor = sourceColumn.anchorSiblingFor(restore.tileIndex);
     }
     // The strip's active tile is the engine's focus proxy: pulling it into
@@ -498,7 +498,7 @@ bool ScrollEngine::setWindowFullscreenFloat(const QString& rawWindowId, bool flo
     }
     if (floating) {
         // The tile stays in its column for the hold (#1266). Taking it out
-        // made the neighbours close up behind the fullscreen surface: the next
+        // made the neighbors close up behind the fullscreen surface: the next
         // column slid into the slot the window left, and slid back on the
         // exit. The column keeps its extent, so nothing else moves and the
         // view stays where it is. The compositor ignores rects for a
@@ -533,7 +533,7 @@ bool ScrollEngine::setWindowFullscreenFloat(const QString& rawWindowId, bool flo
     // The return is the compositor's, so it re-runs the oversized verdict the
     // open path and the min-size report apply: a client that pinned a minimum
     // past the work area during the hold, or whose committed floor no longer
-    // fits it, would otherwise sit tiled at a size no column can honour, and
+    // fits it, would otherwise sit tiled at a size no column can honor, and
     // the compositor re-reports a minimum only when it changes. Ahead of the
     // apply, the open path's order: a window that floats never has its column
     // configured first, and its float relayouts the strip itself.

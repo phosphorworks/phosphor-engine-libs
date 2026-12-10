@@ -134,13 +134,13 @@ PHOSPHORENGINERUNTIME_EXPORT QVariant canonicalWheelTriggerList(const QVariant& 
 /// list is accepted: it clears the binding on purpose.
 PHOSPHORENGINERUNTIME_EXPORT bool isWholeTriggerList(const QVariant& v, QVariant (*canonical)(const QVariant&));
 
-/// Canonicalize a theme-fallback colour: keep EMPTY (the "follow the colour
+/// Canonicalize a theme-fallback color: keep EMPTY (the "follow the color
 /// scheme" sentinel) and any string QColor can parse, and drop anything else
-/// back to empty. The D-Bus boundary already refuses an unparseable colour,
+/// back to empty. The D-Bus boundary already refuses an unparseable color,
 /// but the DISK path does not go through it — a hand-edited config reached
 /// QML unchecked and Qt paints an invalid QColor as black. Shared by every
-/// theme-fallback colour key: the zone colours, the Windows border/tint
-/// colours, the tab indicator's three, and the drop indicator's two.
+/// theme-fallback color key: the zone colors, the Windows border/tint
+/// colors, the tab indicator's three, and the drop indicator's two.
 PHOSPHORENGINERUNTIME_EXPORT QVariant canonicalThemeFallbackColor(const QVariant& v);
 
 /// Bound the animation-shader assignment tree at the persistence boundary:

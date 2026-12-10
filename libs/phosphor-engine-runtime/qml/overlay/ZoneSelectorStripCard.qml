@@ -26,7 +26,7 @@ import org.kde.kirigami as Kirigami
  * boolean activeTab (stripcardserialize.cpp inserts all of them
  * unconditionally). The geometry bindings below rely on that — a missing
  * field would propagate as NaN into item geometry with no diagnostic — so
- * any second producer must honour the same shape.
+ * any second producer must honor the same shape.
  */
 Item {
     id: card
@@ -133,7 +133,7 @@ Item {
         height: card.verticalAxis ? card.alongExtent : card.previewHeight
         // A min-height-overflowing stack legitimately resolves tail tiles
         // past the column (relRect y > 1); clip so they cannot paint over
-        // the caption or a neighbouring card.
+        // the caption or a neighboring card.
         clip: true
 
         // Tab strip for a tabbed column: one segment per tab.
@@ -165,8 +165,8 @@ Item {
                     height: tabStrip.height
                     radius: card.tileBorderRadius
                     // Single-apply alpha, ZonePreview's contract: the
-                    // configured opacity is baked into the FILL colour
-                    // (discarding the colour's own carried alpha so the two
+                    // configured opacity is baked into the FILL color
+                    // (discarding the color's own carried alpha so the two
                     // don't multiply), and item `opacity` stays 1 so it
                     // cannot multiply into the border.
                     color: {
@@ -241,7 +241,7 @@ Item {
         height: card.selectedHalf === 2 ? card.height : (card.verticalAxis ? preview.height : preview.height / 2)
         radius: card.selectedHalf === 2 ? cardBackground.radius : card.tileBorderRadius
         // Baked alpha, same single-apply contract as the tiles above; the
-        // border keeps the highlight colour's own carried alpha, exactly as
+        // border keeps the highlight color's own carried alpha, exactly as
         // ZonePreview does.
         color: Qt.rgba(card.highlightColor.r, card.highlightColor.g, card.highlightColor.b, card.activeOpacity)
         border.width: 2
@@ -255,7 +255,7 @@ Item {
         anchors.horizontalCenter: parent.horizontalCenter
         // Bounded + elided, LayoutCard's caption contract: the card is
         // variable-width, and an unbounded caption on a narrow-share card
-        // painted over the neighbouring card (the card root deliberately
+        // painted over the neighboring card (the card root deliberately
         // does not clip — the whole-card highlight is sized to it).
         width: Math.max(0, card.width - card.cardSidePadding * 2)
         horizontalAlignment: Text.AlignHCenter

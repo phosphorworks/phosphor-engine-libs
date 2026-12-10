@@ -8,7 +8,7 @@
 namespace PhosphorZones {
 
 /**
- * @brief JSON wire-format keys for zone & layout serialisation.
+ * @brief JSON wire-format keys for zone & layout serialization.
  *
  * Defined in phosphor-layout-api (PhosphorLayout::ZoneJsonKeys), so a reader
  * of layout files needs no placement engine. This alias keeps every

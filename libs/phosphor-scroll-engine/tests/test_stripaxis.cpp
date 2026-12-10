@@ -20,7 +20,7 @@ class TestStripAxis : public QObject
 private Q_SLOTS:
     /// Horizontal is the historical layout, so every accessor must be the
     /// plain identity. This is the property that lets the rewrite land
-    /// behaviour-preserving ahead of any vertical support.
+    /// behavior-preserving ahead of any vertical support.
     void horizontalIsTheIdentityMapping()
     {
         constexpr StripAxis axis = StripAxis::horizontal();
@@ -197,7 +197,7 @@ private Q_SLOTS:
 
     /// Both halves of the int mapping: the two valid codes map to their own
     /// axis, and out-of-range ints (version skew, a malformed caller) degrade
-    /// to the historical behaviour rather than to a vertical strip.
+    /// to the historical behavior rather than to a vertical strip.
     void intMappingCoversInRangeAndOutOfRange()
     {
         QCOMPARE(PhosphorProtocol::scrollAxisFromInt(0), ScrollAxis::Horizontal);

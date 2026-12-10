@@ -142,7 +142,7 @@ void parkRect(QRect& rect, const QRect& screenRect, int parkTop, ParkAlign align
 /// ParkResult::rememberedEdge.
 ///
 /// Keying either arm on a PHYSICAL axis rather than a role silently swaps
-/// those behaviours on a vertical strip: a stack overflow would emit a
+/// those behaviors on a vertical strip: a stack overflow would emit a
 /// departure edge the effect then animates as strip motion, and a genuine
 /// strip departure would be suppressed by the absence of crop mode.
 ///

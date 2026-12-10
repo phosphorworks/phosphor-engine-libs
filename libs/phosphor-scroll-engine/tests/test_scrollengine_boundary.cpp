@@ -10,19 +10,19 @@
  * park lands below the union of all outputs. These are the applyLayout
  * branches the smoke fixtures cannot reach (their columns are either fully on
  * screen or fully off), driven here by an always-center settings stub so the
- * neighbours of the focused column genuinely straddle.
+ * neighbors of the focused column genuinely straddle.
  *
  * Also the boundary's other edges: a rotation re-resolving the strip axis, a
  * stack whose minimums overflow the work area parking its tail across the
  * strip (in crop mode too), the hidden tabs of an on-screen tabbed column and
  * the tab bar of a fully parked one, and a user resize that overshoots the
  * work area across the strip being committed back. And a user resize of a
- * column the relayout centres, along the strip (the focused column under
+ * column the relayout centers, along the strip (the focused column under
  * Always or a lone one under alwaysCenterSingleColumn) or across it (a short
  * column under centerShortColumns): the column keeps the width or height it
- * was released at, centred, stopped at the work area, also past the centre,
+ * was released at, centered, stopped at the work area, also past the center,
  * at the window's minimum and under a view the user panned away. Under a view
- * that centres nothing the focused column keeps its trailing edge, so a drag
+ * that centers nothing the focused column keeps its trailing edge, so a drag
  * of its leading edge lands at the release. A resize the strip refuses within a
  * rounding pixel of the rect it offered schedules no retile, and the next
  * resize still lands. A client that commits a frame other than its column is
@@ -76,7 +76,7 @@ ScrollTestUtils::StubScrollSettings* makeBoundarySettings(QObject* owner)
     // the 1000px inset work area of the clamp case.
     settings->widthValue = 0.5;
     // Always-center is the straddler generator — it is what makes BOTH
-    // neighbours of the focused column cross a screen edge.
+    // neighbors of the focused column cross a screen edge.
     settings->centerFocused = static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Always);
     // Off by default so the geometry tests stay indicator-free; the orphan
     // tab-bar test flips it on, since a null tabIndicatorRect would gate the
@@ -264,7 +264,7 @@ private Q_SLOTS:
                                 .arg(portraitA.height())));
     }
 
-    // Default mode: BOTH neighbours of a centered column straddle, and both
+    // Default mode: BOTH neighbors of a centered column straddle, and both
     // are committed clamped at the SCREEN edge — deleting either clamp
     // branch, or substituting the work area for the screen rect, fails this.
     void clampModeClampsBothEdgesAtTheScreenRect()
@@ -445,7 +445,7 @@ private Q_SLOTS:
         for (const QString& id : {QStringLiteral("app|b1"), QStringLiteral("app|b2"), QStringLiteral("app|b3")}) {
             engine->windowOpened(id, kS2, 0, 0);
         }
-        // Center the middle column on each screen, so its two neighbours
+        // Center the middle column on each screen, so its two neighbors
         // straddle (the always-center stub is the straddler generator).
         engine->windowFocused(QStringLiteral("app|a2"), kS1);
         engine->windowFocused(QStringLiteral("app|b2"), kS2);
@@ -712,13 +712,13 @@ private Q_SLOTS:
         QCOMPARE(corrected, applied);
     }
 
-    // A user resize along the strip, on a column the relayout centres, keeps
-    // the width the user released it at, and the relayout centres the column
+    // A user resize along the strip, on a column the relayout centers, keeps
+    // the width the user released it at, and the relayout centers the column
     // at that width: a drag of one edge moves each edge by half the drag.
-    // Reading a one-edge drag as a drag from the centre made the column twice
+    // Reading a one-edge drag as a drag from the center made the column twice
     // the drag wider or narrower than the frame the user saw. Only the
-    // focused column centres, under Always or under alwaysCenterSingleColumn
-    // on a lone column. Under Never nothing re-centres, so the column also
+    // focused column centers, under Always or under alwaysCenterSingleColumn
+    // on a lone column. Under Never nothing re-centers, so the column also
     // keeps its low edge.
     void aResizeOfACentredColumnKeepsTheReleasedWidth()
     {
@@ -736,12 +736,12 @@ private Q_SLOTS:
         };
         constexpr int always = static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Always);
         const int never = static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Never);
-        // The centred position of a column @p width wide on the 1200px screen.
+        // The centered position of a column @p width wide on the 1200px screen.
         const auto centredAt = [](int width) {
             return (1200 - width) / 2;
         };
 
-        // Precondition the arithmetic below leans on: a centred 600px column
+        // Precondition the arithmetic below leans on: a centered 600px column
         // on the 1200px screen.
         const ResizeOutcome grown = resized(always, false, -200, 0);
         QVERIFY2(!grown.applied.isEmpty() && grown.held, "precondition: the column is committed before the resize");
@@ -749,12 +749,12 @@ private Q_SLOTS:
         QCOMPARE(Ax::mainLen(grown.applied), 600);
 
         // The left edge dragged out from 300 to 100: the column keeps the
-        // 800 it was released at, centred.
+        // 800 it was released at, centered.
         QCOMPARE(Ax::mainLen(grown.settled), 800);
         QCOMPARE(Ax::mainPos(grown.settled), centredAt(800));
         QVERIFY(isFixedWidth(grown.width, 800));
 
-        // The left edge dragged in by 100: 500, centred.
+        // The left edge dragged in by 100: 500, centered.
         const ResizeOutcome shrunkLow = resized(always, false, 100, 0);
         QVERIFY(!shrunkLow.applied.isEmpty());
         QCOMPARE(Ax::mainLen(shrunkLow.settled), 500);
@@ -781,7 +781,7 @@ private Q_SLOTS:
                                 .arg(static_cast<int>(wide.width.kind))
                                 .arg(wide.width.fixedPx)));
 
-        // Both edges dragged out by 100: 800, and centred both edges are
+        // Both edges dragged out by 100: 800, and centered both edges are
         // where the user let go.
         const ResizeOutcome both = resized(always, false, -100, 100);
         QVERIFY(!both.applied.isEmpty() && both.held);
@@ -789,7 +789,7 @@ private Q_SLOTS:
         QCOMPARE(Ax::mainPos(both.settled), Ax::mainPos(both.applied) - 100);
         QVERIFY(isFixedWidth(both.width, 800));
 
-        // alwaysCenterSingleColumn centres the lone column under Never, so the
+        // alwaysCenterSingleColumn centers the lone column under Never, so the
         // drag lands the same way it does under Always.
         const ResizeOutcome single = resized(never, true, -200, 0);
         QVERIFY(!single.applied.isEmpty());
@@ -807,9 +807,9 @@ private Q_SLOTS:
     }
 
     // The released width holds at the limits that used to change it: a
-    // shrink past the centre, a frame held at the window's declared minimum,
+    // shrink past the center, a frame held at the window's declared minimum,
     // and a view the user panned away (detached), which the relayout does not
-    // centre.
+    // center.
     void aCentredResizeKeepsTheReleasedWidthAtItsLimits()
     {
         const QString lone = QStringLiteral("app|a");
@@ -818,7 +818,7 @@ private Q_SLOTS:
             settings->centerFocused = always;
         };
 
-        // Past the centre: the frame's 250, centred.
+        // Past the center: the frame's 250, centered.
         const ResizeOutcome pastCentre = resizeOneWindow(alwaysCentred, {lone}, lone, lone, EdgeDrag{0, -350, 0, 0});
         QVERIFY(!pastCentre.applied.isEmpty() && pastCentre.held);
         QCOMPARE(Ax::mainLen(pastCentre.applied), 600);
@@ -898,7 +898,7 @@ private Q_SLOTS:
         QCOMPARE(Ax::mainLen(tileRectOn(engine, kS1, a)), 400);
     }
 
-    // Under a view that does not centre, the focused column's leading edge
+    // Under a view that does not center, the focused column's leading edge
     // sits at the view anchor and the relayout grows the column from there,
     // so the view moves by what the column grew: the dragged leading edge
     // lands at the release and the trailing edge stays where it was.
@@ -944,14 +944,14 @@ private Q_SLOTS:
         QCOMPARE(Ax::mainPos(unfocused.settled), Ax::mainPos(unfocused.applied));
     }
 
-    // Only the FOCUSED column centres, so a column beside it takes a drag of
+    // Only the FOCUSED column centers, so a column beside it takes a drag of
     // one edge as it is. Its low edge still lands at the release, since it
-    // packs against the centred column, which did not move.
+    // packs against the centered column, which did not move.
     void oneEdgeResizeOfAnUnfocusedColumnIsTakenAsItIs()
     {
         const ResizeOutcome outcome = resizeOneWindow(
             [](ScrollTestUtils::StubScrollSettings* settings) {
-                // 300px columns, so the lead neighbour of the centred one is
+                // 300px columns, so the lead neighbor of the centered one is
                 // fully on screen and is committed at its true rect.
                 settings->widthValue = 0.25;
             },
@@ -968,8 +968,8 @@ private Q_SLOTS:
     }
 
     // The twin across the strip: with centerShortColumns on, a column whose
-    // content comes out short is centred across, and a resize of one of its
-    // edges keeps the height the user released it at, centred.
+    // content comes out short is centered across, and a resize of one of its
+    // edges keeps the height the user released it at, centered.
     void aResizeOfAShortColumnKeepsTheReleasedHeight()
     {
         const QString first = QStringLiteral("app|t0");
@@ -991,7 +991,7 @@ private Q_SLOTS:
         };
 
         // A lone tile filling the 800px cross extent, its bottom edge dragged
-        // up 100px: it keeps 700, centred across.
+        // up 100px: it keeps 700, centered across.
         const ResizeOutcome shrunk = resized(true, 1, 0, -100);
         QVERIFY2(!shrunk.applied.isEmpty() && shrunk.held, "precondition: the tile is committed before the resize");
         QCOMPARE(Ax::crossLen(shrunk.applied), 800);
@@ -999,7 +999,7 @@ private Q_SLOTS:
         QCOMPARE(Ax::crossPos(shrunk.settled), Ax::crossPos(shrunk.applied) + 50);
         QVERIFY(isFixedHeight(shrunk.height, 700));
 
-        // The top edge the same way: dragged down 100px, 700, centred.
+        // The top edge the same way: dragged down 100px, 700, centered.
         const ResizeOutcome fromTop = resized(true, 1, 100, 0);
         QVERIFY(!fromTop.applied.isEmpty());
         QCOMPARE(Ax::crossLen(fromTop.settled), 700);
@@ -1015,7 +1015,7 @@ private Q_SLOTS:
                                 .arg(static_cast<int>(tall.height.kind))
                                 .arg(tall.height.fixedPx)));
 
-        // Not centred, the frame is the answer too, and its top stays.
+        // Not centered, the frame is the answer too, and its top stays.
         const ResizeOutcome plain = resized(false, 1, 0, -100);
         QVERIFY(!plain.applied.isEmpty());
         QCOMPARE(Ax::crossLen(plain.settled), 700);

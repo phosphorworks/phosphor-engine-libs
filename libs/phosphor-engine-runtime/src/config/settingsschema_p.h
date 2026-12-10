@@ -38,7 +38,7 @@ using PhosphorConfig::clampIntOrDefault;
 /// Snap-to-default enum validator: accept a value only if it appears in the
 /// explicit valid set, otherwise return @p fallback. Used for enums where
 /// qBound would silently reinterpret out-of-range values as the nearest
-/// neighbour — that's the exact bug the effect-side cache loader avoids,
+/// neighbor — that's the exact bug the effect-side cache loader avoids,
 /// and both readers must agree (see testAutotile*_unknownValueClampsToFloat).
 inline auto validIntOr(std::initializer_list<int> valid, int fallback)
 {

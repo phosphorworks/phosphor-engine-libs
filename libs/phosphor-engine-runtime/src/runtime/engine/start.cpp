@@ -363,7 +363,7 @@ void EngineRuntime::connectScreenSignals()
                 // actually moved, which keeps its forced retile off every
                 // reposition. The geometry pass above only recomputes zones
                 // and never diffs the assignment, so a shape that did move is
-                // re-driven here, as a colour-scheme flip is. A report still
+                // re-driven here, as a color-scheme flip is. A report still
                 // parked after this change is pending and reads nowhere, so it
                 // neither causes nor masks a reshape here: the shape compared
                 // is the one every rule reads.
@@ -604,7 +604,7 @@ void EngineRuntime::connectDesktopActivity()
     //    all context + OSD work scoped to the ONE screen that switched. The effect
     //    does NOT report this on cursor movement, so the per-desktop context thrash
     //    and the spurious all-screens OSD of #648 are gone. In single-desktop mode
-    //    the effect fans this out to every screen, so behaviour is unchanged.
+    //    the effect fans this out to every screen, so behavior is unchanged.
     connect(m_virtualDesktopManager.get(), &PhosphorWorkspaces::VirtualDesktopManager::screenDesktopChanged, this,
             [this](const QString& screenId, int desktop) {
                 // [SEQ A] Cancel any active drag-insert preview before the engine's

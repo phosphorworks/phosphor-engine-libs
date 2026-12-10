@@ -117,7 +117,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     }
 
     // Detach the snap restore predicate from the outgoing engine before dropping
-    // the reference. The predicate captures `this`; clearing it honours the engine
+    // the reference. The predicate captures `this`; clearing it honors the engine
     // header's detach contract ("clear via setShouldRestorePredicate({}) before
     // destroying the captured object") instead of relying on daemon destruction
     // order.
@@ -143,7 +143,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         m_cachedAutotileEngine->setFloatPredicate({});
     }
     // Scroll twin: all three closures capture `this` (WTA) and ScrollEngine.h
-    // documents the clear-before-destroy contract they must honour.
+    // documents the clear-before-destroy contract they must honor.
     if (m_cachedScrollEngine) {
         m_cachedScrollEngine->setFloatPredicate({});
         m_cachedScrollEngine->setRestorePositionPredicate({});
@@ -344,7 +344,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         // Both autotile predicates ask UNCACHED (useCache=false). Unlike the snap
         // engine, which consults them once on the open path, the autotile engine
         // reaches both from insertWindow, which backfillWindows drives mid-session
-        // on an algorithm switch, a maxWindows increase and an overflow-behaviour
+        // on an algorithm switch, a maxWindows increase and an overflow-behavior
         // change. The memoised entry carries the ScreenId / ActiveLayout the window
         // opened with, so a cached answer there would depend on which resolver
         // happened to seed the entry rather than on the layout assigned now.
@@ -444,8 +444,8 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     }
 
     // Cross-MODE directional focus from an autotile boundary: autotile's plain
-    // focus probes its own same-mode neighbour first and defers here only when
-    // the neighbour context runs a different mode. DirectConnection so the
+    // focus probes its own same-mode neighbor first and defers here only when
+    // the neighbor context runs a different mode. DirectConnection so the
     // handler's out-param verdict is readable on return (see the scroll twin
     // below).
     if (m_autotileEngine) {
@@ -532,7 +532,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         connect(m_scrollEngine, &PhosphorEngine::PlacementEngineBase::crossModeSwapRequested, this,
                 &WindowTracker::handleCrossModeSwap, Qt::DirectConnection);
         // Cross-MODE directional FOCUS: emitted by scroll (here), autotile and
-        // snap (above); each probes its own same-mode neighbour first and
+        // snap (above); each probes its own same-mode neighbor first and
         // defers only for a different-mode one. DirectConnection so the
         // activation lands within the navigation call, like the move/swap.
         connect(m_scrollEngine, &PhosphorEngine::PlacementEngineBase::crossModeFocusRequested, this,
@@ -600,7 +600,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
             // A non-ScrollEngine in the scroll slot leaves m_cachedScrollEngine
             // null, so the float predicate and the open-params resolver are
             // silently skipped while all eight generic signals stay wired —
-            // every scrolling Float rule and every open-behaviour rule becomes
+            // every scrolling Float rule and every open-behavior rule becomes
             // inert with nothing in the log to say why. The snap slot qFatals
             // on the same mistake; this is at least loud.
             qCWarning(lcDbusWindow) << "setEngines: the scroll slot holds a non-ScrollEngine — scrolling Float and "

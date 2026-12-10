@@ -18,13 +18,13 @@ namespace PhosphorContext {
  * own — every snapshot is computed fresh from the bound adapters at the
  * moment `handleFor()` is called. This is the only concrete resolver the
  * project ships; tests subclass it (or implement @ref IContextResolver
- * directly with their own fakes) when they need to inject behaviour the
+ * directly with their own fakes) when they need to inject behavior the
  * adapter shims do not surface.
  *
  * The three adapter pointers are all non-null preconditions of the
  * constructor. Passing `nullptr` is an assertion failure in debug builds
  * and a documented crash in release builds — the resolver has no useful
- * behaviour without all three axes.
+ * behavior without all three axes.
  */
 class PHOSPHORCONTEXTRESOLVER_EXPORT ContextResolver : public IContextResolver
 {

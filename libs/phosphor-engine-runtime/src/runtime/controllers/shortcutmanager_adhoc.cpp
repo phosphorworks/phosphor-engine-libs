@@ -196,7 +196,7 @@ void ShortcutManager::unregisterAdhocShortcut(const QString& id)
             });
         erasePendingAdhocOps(id);
         // Only queue an Unregister if the id hasn't already been seen as a
-        // pending Register — cancelling a never-sent register is a no-op and
+        // pending Register — canceling a never-sent register is a no-op and
         // queuing Unregister for it would send a spurious release to the
         // backend for an id it never heard of.
         if (!hadPendingRegister) {

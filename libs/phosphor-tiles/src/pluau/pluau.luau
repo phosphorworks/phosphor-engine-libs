@@ -1007,7 +1007,7 @@ end
 
 -- ── Shared algorithm helpers ───────────────────────────────────────────────
 -- Extracted from the bundled algorithms so many scripts share one copy. Each is
--- behaviour-preserving: identical output to the inline code it replaces.
+-- behavior-preserving: identical output to the inline code it replaces.
 
 -- Standard tile() preamble: no windows → empty; a work area below the minimum
 -- tile size → pluau fillArea. Returns the early-out list, or nil to proceed:
@@ -1031,7 +1031,7 @@ local function clamp(v, lo, hi)
     return v
 end
 
--- Centred start for a `size`-long span inside a `total`-long region beginning at
+-- Centered start for a `size`-long span inside a `total`-long region beginning at
 -- `start` (integer floor, matching the inline `start + floor((total - size) / 2)`).
 local function center(start, total, size)
     return start + math.floor((total - size) / 2)

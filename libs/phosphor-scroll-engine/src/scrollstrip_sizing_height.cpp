@@ -302,7 +302,7 @@ bool ScrollStrip::toggleMaximizeActiveWindowHeight(const ScrollLayoutParams& par
     // their frame minimums renders short, reads as "not maximized", and gets
     // its proportional anchor overwritten with a Fixed of the identical
     // extent: success reported, nothing moved, and the anchor a later
-    // work-area change would have honoured is gone.
+    // work-area change would have honored is gone.
     const bool maximizedByIntent = tile->height.kind == WindowHeight::Fixed ? tile->height.fixedPx >= budget
                                                                             : tile->height.kind == WindowHeight::Preset
             && qMin(budget,
@@ -394,7 +394,7 @@ bool ScrollStrip::minimizeActiveWindowHeight(const ScrollLayoutParams& params)
     // beats the engine floor when a list exists: a Preset intent follows the
     // vocabulary if the list is later edited, where a Fixed at the floor would
     // be stranded at a value nothing else uses. The list is NOT sorted (see
-    // minimizeActiveColumnWidth for who does and does not normalise it), so
+    // minimizeActiveColumnWidth for who does and does not normalize it), so
     // the minimum is searched for rather than read off the front.
     //
     // The empty-list fallback is Fixed pixels rather than a fraction because

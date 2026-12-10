@@ -571,7 +571,7 @@ private Q_SLOTS:
     /// The horizontal-span half of its contract is asserted too. Dropping to
     /// parkTop alone would satisfy the vertical claim while leaving a parked
     /// rect hanging off the side of its own screen, which is the case that
-    /// puts it under a NEIGHBOUR output instead of under nothing.
+    /// puts it under a NEIGHBOR output instead of under nothing.
     void parkIsPhysicalAndStaysInItsScreensSpan()
     {
         const QRect screen = screenFor(ScrollAxis::Horizontal);

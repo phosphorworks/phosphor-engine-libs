@@ -180,7 +180,7 @@ void LayoutService::onActiveLayoutChanged(PhosphorZones::Layout* layout)
     m_cachedActiveLayoutJson.clear();
     if (layout) {
         const QString layoutIdStr = layout->id().toString();
-        // Compact serialisation: this is the hottest layoutChanged emit path
+        // Compact serialization: this is the hottest layoutChanged emit path
         // (fires on every active-layout switch). Pretty-printing drops ~30%
         // of the payload over the bus with no functional difference —
         // QJsonDocument::fromJson round-trips either form identically.
@@ -574,7 +574,7 @@ void LayoutService::setLayoutAspectRatioClass(const QString& layoutId, int aspec
     }
 
     // The bus hands us a raw int and any session process can reach it, so
-    // normalise once, up front, and use that single value for the change check,
+    // normalize once, up front, and use that single value for the change check,
     // the store, the log and the signal. setAspectRatioClassInt clamps
     // internally, so anything derived from the raw argument past this point
     // would broadcast a class that was never stored (e.g. 99 → Any) and that
@@ -629,7 +629,7 @@ void LayoutService::applyQuickLayout(int mode, int number, const QString& screen
     // documents it as such. applyLayoutToScreen skips the per-screen assignment
     // and just updates the global active layout, which is what the caller with no
     // focused screen wants (LayoutRegistry::cycleLayoutImpl relies on the same
-    // behaviour).
+    // behavior).
     m_layoutManager->applyQuickLayout(*slotMode, number, PhosphorScreens::ScreenIdentity::idForName(screenId));
 }
 
@@ -943,7 +943,7 @@ void LayoutService::setLayoutSource(PhosphorLayout::ILayoutSource* source)
     // The daemon/editor/settings each call setLayoutSource exactly once
     // during init(); allow idempotent re-assignment with the same pointer
     // but trip on a silent swap that would leave stale connections wired.
-    // Release-build behaviour is intentionally lenient: the disconnect-
+    // Release-build behavior is intentionally lenient: the disconnect-
     // by-receiver block below already drops the prior connection, so a
     // re-wire that escapes debug only loses the OLD source's coalesced
     // emissions (the new source's are wired on the next branch). Asserts

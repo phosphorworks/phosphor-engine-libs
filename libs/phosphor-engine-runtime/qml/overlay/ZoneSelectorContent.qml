@@ -519,9 +519,9 @@ Item {
                             // through the call; the list is replaced
                             // wholesale on every strip reshape. The FIRST and
                             // LAST bars sit inside the adjacent card's
-                            // footprint (there is no inter-card gap to centre
+                            // footprint (there is no inter-card gap to center
                             // in at the strip ends) — deliberate, not drift
-                            // from the interior bars' centred placement.
+                            // from the interior bars' centered placement.
                             /// Offset ALONG the strip; the axis decides whether
                             /// it lands on x or y. The three cases are
                             /// unchanged from the horizontal-only form.

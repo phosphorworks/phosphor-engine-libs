@@ -14,7 +14,7 @@
  * desktop, a user resize, a lowered minimum, a work-area shrink, close,
  * handoff, a cross-output or cross-desktop move, the last membership going,
  * a renumber displacing the window, the aliveness prune) and every one that
- * keeps it (float round trips, the fullscreen hold, a cancelled drag, a drag
+ * keeps it (float round trips, the fullscreen hold, a canceled drag, a drag
  * reorder, consume, Retile, the evacuee park). Plus the strip-level verbs
  * whose honesty the floor tests:
  * the preset cycles and minimize-width.
@@ -75,7 +75,7 @@ QSize roleSize(int main, int cross)
     return Ax::t(QSize(main, cross));
 }
 
-/// Quarter-width (300px) columns that never centre, so a column's extent is
+/// Quarter-width (300px) columns that never center, so a column's extent is
 /// a clean function of its width and its floor. Minimum sizes are respected
 /// unless @p respectMinimumSize says otherwise, since that is the setting the
 /// committed floor rides; the tab indicator is off so nothing reserves.
@@ -855,7 +855,7 @@ private Q_SLOTS:
     void aStraddlerKeepsThePeekUntilItIsOfferedWhole()
     {
         // 700 learned and satisfied at 0.75 of the 1200 area, then the area
-        // shrinks to 900 with b centred: the column is 675, less than the 700
+        // shrinks to 900 with b centered: the column is 675, less than the 700
         // remembered, and 225 of it straddles the leading screen edge.
         const auto straddleAtNarrowedColumn = [](QObject* owner, const std::shared_ptr<QRect>& available) {
             ScrollEngine* engine = makeStraddleEngine(
@@ -924,7 +924,7 @@ private Q_SLOTS:
         {
             // A window under an interactive move is offered nothing, so a
             // pass that shows its tile whole on the strip ends nothing: a is
-            // focused mid-drag, which centres it whole, and straddles again
+            // focused mid-drag, which centers it whole, and straddles again
             // before the drop, whose relayout keeps the memory and parks it.
             QObject owner;
             auto available = std::make_shared<QRect>(defaultScreenRect());
@@ -1123,7 +1123,7 @@ private Q_SLOTS:
 
     // The memory is judged on the view the batch commits, after the
     // re-anchor. Here the column sits whole under the view the pass starts
-    // from and straddles only once the pass re-centres b in a narrower work
+    // from and straddles only once the pass re-centers b in a narrower work
     // area. Judged on the old view, the memory would end on a pass that
     // clamps the tile.
     void thePeekIsJudgedAfterTheReanchor()
@@ -1141,11 +1141,11 @@ private Q_SLOTS:
         answer(engine, kA, 700);
         engine->setColumnWidth(ColumnWidth::makeProportion(0.6), kS1); // 720: satisfied, the floor goes
         QCoreApplication::processEvents();
-        engine->windowFocused(kB, kS1); // b centred at 300, a parked off the leading edge
+        engine->windowFocused(kB, kS1); // b centered at 300, a parked off the leading edge
         QCoreApplication::processEvents();
 
         // At 480 the columns are 288 and 240. Under the view the pass starts
-        // from, b still sits at 300 and a whole at 12; re-centred, b sits at
+        // from, b still sits at 300 and a whole at 12; re-centered, b sits at
         // 120 and a straddles the leading screen edge with 120 on screen.
         *available = Ax::t(QRect(0, 0, 480, 300));
         engine->retile(kS1);
@@ -1265,7 +1265,7 @@ private Q_SLOTS:
     // untabbed column nothing is added to the floor, so an extent left uncut
     // would float the window the same way. The bound is what keeps the sums
     // that do add to it (the tab reservation, the relayout's floors) inside
-    // int, and an overflow there is undefined behaviour no assertion here can
+    // int, and an overflow there is undefined behavior no assertion here can
     // be trusted to observe.
     void anAbsurdCommitIsBoundedAndFloats()
     {
@@ -1802,7 +1802,7 @@ private Q_SLOTS:
 
     // The compositor's return re-runs the oversized verdict: a client that
     // pinned a minimum past the work area during the hold floats again rather
-    // than sitting tiled at a size no column can honour.
+    // than sitting tiled at a size no column can honor.
     // The verdict runs before the strip is laid out, the open path's order,
     // so no batch ever configures the column of a window about to float
     // again.
@@ -1881,7 +1881,7 @@ private Q_SLOTS:
         QVERIFY(!engine->isWindowFloatingInScroll(kA));
     }
 
-    // A cancelled drag is a round trip too, and the drop indicator draws the
+    // A canceled drag is a round trip too, and the drop indicator draws the
     // slot at the floor the drop will land at.
     void aFloorSurvivesACancelledDragAndShapesTheIndicator()
     {
@@ -2643,7 +2643,7 @@ private Q_SLOTS:
 
     // A lone tile with a Fixed height shorter than its client's answer is
     // raised to the answer and placed the way a declared minimum places it:
-    // centred here, since short columns centre, and tiled.
+    // centered here, since short columns center, and tiled.
     void aLoneFixedTileIsRaisedToTheCommit()
     {
         QObject owner;

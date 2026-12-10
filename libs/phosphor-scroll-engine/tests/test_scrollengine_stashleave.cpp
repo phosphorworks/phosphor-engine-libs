@@ -581,7 +581,7 @@ private Q_SLOTS:
 
     // The lone-column rule centers the focused window's column while it is
     // the only one, which leaves the view before the strip's leading edge.
-    // Once its neighbours land the rule no longer holds, and the rebuilt
+    // Once its neighbors land the rule no longer holds, and the rebuilt
     // strip shows the first column at the leading edge instead of keeping
     // the dead space before it (C116).
     void loneColumnCenteringEndsWhenNeighboursLand()
@@ -1104,7 +1104,7 @@ private:
         }
     }
 
-    /// Metadata whose frame is centred on @p centre.
+    /// Metadata whose frame is centered on @p centre.
     static PhosphorEngine::WindowMetadata frameAt(const QPoint& centre)
     {
         PhosphorEngine::WindowMetadata meta;

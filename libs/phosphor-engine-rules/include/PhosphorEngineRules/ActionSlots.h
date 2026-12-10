@@ -143,7 +143,7 @@ inline constexpr QLatin1StringView CenterFocusedColumn{"center-focused-column"};
 inline constexpr QLatin1StringView ScrollDefaultColumnDisplay{"scroll-default-column-display"};
 inline constexpr QLatin1StringView ScrollInsertPosition{"scroll-insert-position"};
 inline constexpr QLatin1StringView ScrollDefaultWindowHeight{"scroll-default-window-height"};
-/// Per-context scrolling BEHAVIOUR slots — the knobs that had no rule seam
+/// Per-context scrolling BEHAVIOR slots — the knobs that had no rule seam
 /// until now; this block holds ten. Eight ride the same per-screen
 /// override map as the sizing slots above, each read through an
 /// `effective*` accessor that falls back to the global config value —
@@ -161,7 +161,7 @@ inline constexpr QLatin1StringView ScrollRespectMinimumSize{"scroll-respect-mini
 inline constexpr QLatin1StringView ScrollCropStraddlers{"scroll-crop-straddlers"};
 inline constexpr QLatin1StringView ScrollFocusNewWindows{"scroll-focus-new-windows"};
 inline constexpr QLatin1StringView ScrollSmartGaps{"scroll-smart-gaps"};
-/// Effect-consumed, unlike the six neighbours above it: the daemon resolves
+/// Effect-consumed, unlike the six neighbors above it: the daemon resolves
 /// it per screen and pushes the resolved set to the compositor.
 inline constexpr QLatin1StringView ScrollFocusFollowsMouse{"scroll-focus-follows-mouse"};
 /// Effect-consumed like the toggle it caps, but through a different channel:
@@ -215,12 +215,12 @@ inline constexpr QLatin1StringView DropIndicatorBorderRadius{"drop-indicator-bor
 // pointer hovers the window. Both carry Tag::EffectVerdict for that reason.
 inline constexpr QLatin1StringView OpenColumnWidth{"open-column-width"};
 inline constexpr QLatin1StringView OpenTabbed{"open-tabbed"};
-/// Per-window tab-colour slots, filled by the TabColor* window actions and
+/// Per-window tab-color slots, filled by the TabColor* window actions and
 /// resolved per tab when the daemon builds the tab-indicator model.
 inline constexpr QLatin1StringView TabColorActive{"tab-color-active"};
 inline constexpr QLatin1StringView TabColorInactive{"tab-color-inactive"};
 inline constexpr QLatin1StringView TabColorUrgent{"tab-color-urgent"};
-/// Per-window drop-indicator colour slots, filled by the DropIndicator*
+/// Per-window drop-indicator color slots, filled by the DropIndicator*
 /// window actions and resolved at drag start from the DRAGGED window's rules.
 inline constexpr QLatin1StringView DragDropIndicatorColor{"drag-drop-indicator-color"};
 inline constexpr QLatin1StringView DragDropIndicatorBorderColor{"drag-drop-indicator-border-color"};

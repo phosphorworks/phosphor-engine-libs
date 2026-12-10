@@ -195,7 +195,7 @@ void WindowPlacementStore::deserialize(const QJsonObject& stored, const OutputOr
     // inverting the FIFO head take() consumes. Per-bucket positions keep each
     // bucket's order self-referential; a record merged in from ANOTHER bucket
     // (rename with no entry in the destination) has no key here and sorts
-    // last, i.e. newest — matching the runtime rename-append behaviour.
+    // last, i.e. newest — matching the runtime rename-append behavior.
     QHash<QPair<QString, QString>, int> firstPersistedPos;
     for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
         if (it.key().isEmpty() || it.key().contains(QLatin1Char('|'))) {

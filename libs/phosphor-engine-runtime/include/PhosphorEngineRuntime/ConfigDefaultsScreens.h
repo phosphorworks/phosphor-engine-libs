@@ -23,7 +23,7 @@ public:
     }
 
     // ── Virtual Screen Defaults ───────────────────────────────────────
-    /// Deliberately untranslated: this catalogue takes no i18n dependency
+    /// Deliberately untranslated: this catalog takes no i18n dependency
     /// (matching the layering note on defaultLayoutVisibilitySettings), and
     /// the name doubles as the stored fallback, which must not vary by locale.
     static QString defaultVirtualScreenName(int index)

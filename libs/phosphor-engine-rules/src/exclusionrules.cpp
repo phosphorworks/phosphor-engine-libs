@@ -60,7 +60,7 @@ RuleSet rulesWithAction(const RuleSet& source, QLatin1StringView actionType)
 
 // Two-action variant for the decoration union slice (Exclude ∪
 // ExcludeDecorations). Kept separate from rulesWithAction rather than
-// generalised to a list parameter: one caller with exactly two types, and
+// generalized to a list parameter: one caller with exactly two types, and
 // the flat second check keeps the per-rule cost at two non-allocating
 // comparisons. (The placement union walks its own loop through
 // isPlacementExclusion below, because its membership predicate is shared

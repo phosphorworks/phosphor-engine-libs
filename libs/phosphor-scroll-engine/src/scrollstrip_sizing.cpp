@@ -490,7 +490,7 @@ bool ScrollStrip::toggleMaximizeToEdgesAt(int columnIndex, const ScrollLayoutPar
     // intent while rendering identical pixels), and no pre-maximize slot
     // (clearing the flag IS the restore). A column whose frame minimum is
     // wider than the raw area still moves when toggled, since the flag swaps
-    // the gapped, floored extent for the raw one and its neighbours shift
+    // the gapped, floored extent for the raw one and its neighbors shift
     // with it, but its client overhangs the column either way. The toggle
     // also moves the mirrored KWin bit, which is the half the titlebar button
     // needs.
@@ -556,7 +556,7 @@ bool ScrollStrip::expandActiveColumnToAvailableWidth(const ScrollLayoutParams& p
     // counted as taking space. A straddler's on-screen pixels are reclaimable
     // — the expansion pushes it out of view — which is the whole difference
     // between this and measuring the strip's covered interval, the form that
-    // let a clipped neighbour eat the leftover it was about to be pushed out
+    // let a clipped neighbor eat the leftover it was about to be pushed out
     // of. The active column must itself be fully visible: for a straddler
     // there is no meaningful answer, since the leftover is measured against a
     // position the column does not fully occupy.
@@ -585,7 +585,7 @@ bool ScrollStrip::expandActiveColumnToAvailableWidth(const ScrollLayoutParams& p
         // Same pixels: rewriting the intent (a Proportion(1.0) becoming a
         // Fixed of the identical extent) moves nothing on screen but would
         // report success and destroy the proportional anchor a later
-        // work-area change would have honoured.
+        // work-area change would have honored.
         return reattachViewIf(clearedEdges);
     }
     col->width = ColumnWidth::makeFixed(target);
@@ -615,15 +615,15 @@ bool ScrollStrip::equalizeVisibleColumnWidths(const ScrollLayoutParams& params)
     // Drop the ACTIVE column's maximize-to-edges override BEFORE measuring —
     // expandActiveColumnToAvailableWidth's drop-then-measure order. A
     // maximized active column measures at the RAW main extent, which pushes
-    // the neighbours it is drawn over along the strip and out of the group,
-    // and those neighbours are exactly what the user asked to share the
+    // the neighbors it is drawn over along the strip and out of the group,
+    // and those neighbors are exactly what the user asked to share the
     // screen with. The drop is itself the change, the rule
     // setActiveColumnWidth states.
     //
     // The other members are measured AS DRAWN, override and all, and their
     // overrides drop in the write loop below. Two rules, deliberately: the
     // active column's override is the one this verb is asked to undo, while
-    // a maximized neighbour that is drawn at the raw extent is a column the
+    // a maximized neighbor that is drawn at the raw extent is a column the
     // user sees at that size, and the view it covers is the view the group is
     // taken from.
     //
@@ -646,7 +646,7 @@ bool ScrollStrip::equalizeVisibleColumnWidths(const ScrollLayoutParams& params)
     // Every column whose strip span intersects the viewport, clipped ones
     // included. Counting only the fully visible ones left the verb dead after
     // the commonest way columns become unequal, a hand resize that widens one
-    // and pushes its neighbour part way past the edge, since one fully
+    // and pushes its neighbor part way past the edge, since one fully
     // visible column has nothing to equalize against. The re-anchor below
     // lands the group's lead column at the lead edge, so a clipped column
     // taken in ends up whole on screen.
@@ -746,7 +746,7 @@ bool ScrollStrip::equalizeVisibleColumnWidths(const ScrollLayoutParams& params)
         // reason: a Proportion that already renders to the share must not be
         // rewritten as a Fixed of the identical extent, which would move
         // nothing on screen while reporting success and destroying the
-        // proportional anchor a later work-area change would honour.
+        // proportional anchor a later work-area change would honor.
         if (columnExtentPx(col, params) == extents.at(k)) {
             continue;
         }
@@ -811,7 +811,7 @@ bool ScrollStrip::minimizeActiveColumnWidth(const ScrollLayoutParams& params)
     // the settings schema's canonicalProportionList deduplicates but keeps the
     // order the user typed, and neither parsePresets nor the per-screen override
     // PARSER sorts or deduplicates. A template list arrives already sorted,
-    // having been normalised upstream in phosphor-zones before it rides that
+    // having been normalized upstream in phosphor-zones before it rides that
     // same override transport. So the minimum has to be searched for rather
     // than read off the front.
     const QList<qreal>& presets = params.presetColumnWidths;

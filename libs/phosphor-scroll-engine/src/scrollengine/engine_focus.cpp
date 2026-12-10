@@ -67,10 +67,10 @@ void ScrollEngine::windowFocused(const QString& rawWindowId, const QString& scre
         // → applyLayout's focusWindowAfter), so the genuine report moves the
         // strip onto the compositor's pick, and the echo of the engine's pick
         // is the LAST word — the window really holding focus now. Swallowing
-        // it left the strip centred on the compositor's interim pick while
+        // it left the strip centered on the compositor's interim pick while
         // the focus ring sat on the engine's (close the middle of three under
         // CenterFocusedColumn: the right column took focus, the left one was
-        // centred). The queue's tail being empty and the strip's active slot
+        // centered). The queue's tail being empty and the strip's active slot
         // disagreeing with the echo is exactly that state, so adopt it.
         // Stripping the reclaim (995f135ea) fixed the anchor ping-pong by
         // making the echo invisible; this keeps it invisible whenever a later
@@ -167,7 +167,7 @@ void ScrollEngine::windowFocused(const QString& rawWindowId, const QString& scre
     // alone, so a pan that kept the focused column on screen survives an
     // incidental activation — KWin re-fires windowActivated on restacking,
     // fullscreen exit and desktop switches, not only on real focus moves.
-    // Under Always it re-centres, which is what that setting asks for.
+    // Under Always it re-centers, which is what that setting asks for.
     //
     // The report must NAME the active window: a minimized tile in the active
     // column is refused by focusWindow without becoming the column's active

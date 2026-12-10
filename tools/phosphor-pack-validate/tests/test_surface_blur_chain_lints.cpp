@@ -450,7 +450,7 @@ private Q_SLOTS:
 
     /// THE RADIUS SCAN MUST DROP A REPEATED ID the way the loader does. fromJson keeps the
     /// FIRST entry for an id and discards every later one, and the slot assignment then runs
-    /// over the survivors — so a pack declaring the same id first as a colour and then as a
+    /// over the survivors — so a pack declaring the same id first as a color and then as a
     /// float has no scalar parameter at all. The raw scan named that id as the first scalar
     /// while --emit-preamble put it in customColors[0] and wrote no scalar define, which is
     /// two outputs of one binary contradicting each other about the same pack.
@@ -474,7 +474,7 @@ private Q_SLOTS:
 
         const PackResult r =
             validateSurface(tmp, QStringLiteral("sf-gauss-dupe"), obj, surfaceBodyReading({QStringLiteral("tint")}));
-        // The truthful arm: the surviving `tint` is the COLOUR, so the chain has no scalar.
+        // The truthful arm: the surviving `tint` is the COLOR, so the chain has no scalar.
         QVERIFY2(r.report.contains(QStringLiteral("blurs by 0")), qPrintable(r.report));
         QVERIFY2(!r.report.contains(QStringLiteral("and that is 'tint' here")), qPrintable(r.report));
         // Two: the no-scalar arm above, plus the duplicate-id lint that makes the pack

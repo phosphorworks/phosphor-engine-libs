@@ -365,7 +365,7 @@ void PerScreenConfigResolver::updatePerScreenOverride(const QString& screenId, c
     (*it)[key] = value;
     // Every other mutator of this map routes an effective-algorithm change
     // through the wipe, and the comments on that helper claim it sees them all.
-    // This one takes an arbitrary key, so it has to honour the same contract
+    // This one takes an arbitrary key, so it has to honor the same contract
     // rather than rely on today's callers only ever passing SplitRatio and
     // MasterCount. No-ops for every other key, and for an Algorithm write that
     // does not move the effective id.
@@ -581,7 +581,7 @@ std::optional<::PhosphorLayout::EdgeGaps> PerScreenConfigResolver::contextOuterG
     // Resolve the per-context (window-rule) outer-gap override as ONE atomic
     // layer via the shared PhosphorEngine::GapResolution (the snapping
     // pipeline's resolveOuterGapsFromMap in src/core/geometryutils.cpp calls
-    // the same helper): per-side values are honoured only when the rule set
+    // the same helper): per-side values are honored only when the rule set
     // UsePerSideOuterGap, and if the layer yields any outer gap it wins
     // wholesale — no per-key blending with the static per-screen layer below.
     // Autotile clamps every map-sourced value; missing sides fall back to the

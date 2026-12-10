@@ -47,7 +47,7 @@ PhosphorProtocol::DragPolicy DragResolver::computeDragPolicy(const ISettings* se
     //    Hard-coding Snapping would have routed an autotile-mode screen with
     //    Snapping-disabled-but-Autotile-enabled into the dead-drag branch
     //    instead of the EngineOwnedScreen bypass below, hiding the autotile
-    //    placement behaviour the user actually configured.
+    //    placement behavior the user actually configured.
     if (resolver && !screenId.isEmpty() && resolver->isDisabled(resolver->handleFor(screenId))) {
         policy.bypassReason = PhosphorProtocol::DragBypassReason::ContextDisabled;
         return policy;
@@ -68,7 +68,7 @@ PhosphorProtocol::DragPolicy DragResolver::computeDragPolicy(const ISettings* se
         policy.bypassReason = PhosphorProtocol::DragBypassReason::EngineOwnedScreen;
         policy.captureGeometry = true; // preserve pre-autotile size for unfloat restore
         // GRAB THE KEYBOARD, but only in reorder mode: here the Reorder drag
-        // behaviour, on the scrolling branch below its always re-insert.
+        // behavior, on the scrolling branch below its always re-insert.
         // Escape has to reach the daemon to cancel the preview, and without a
         // grab it reaches KWin's MoveResizeFilter instead and aborts the whole
         // move.
@@ -82,7 +82,7 @@ PhosphorProtocol::DragPolicy DragResolver::computeDragPolicy(const ISettings* se
         // A grab swallows every key for the drag's duration, so it is not
         // worth taking where a cheaper exit always exists. Tiling's always
         // re-insert does NOT reach here as reorderMode (effectiveReorderMode
-        // reads the drag behaviour only), so under the Float behaviour its
+        // reads the drag behavior only), so under the Float behavior its
         // preview runs with nothing held and takes no grab.
         //
         // This is the premise that expired: skipping the grab on engine
@@ -331,7 +331,7 @@ PhosphorProtocol::DragPolicy DragResolver::beginDrag(const QString& windowId, in
         m_cachedSnapAssistTriggers = parseTriggers(m_settings->snapAssistTriggers());
     }
 
-    // Per-window drop-indicator colours, resolved from THIS window's rules and
+    // Per-window drop-indicator colors, resolved from THIS window's rules and
     // held for the drag. Resolved once here, not per tick, since the answer
     // cannot change while a single window is in hand, and pushed by BOTH
     // branches below AFTER their resetDragState: that shared teardown clears
@@ -414,7 +414,7 @@ PhosphorProtocol::DragPolicy DragResolver::beginDrag(const QString& windowId, in
         // keep-out trigger held from the drag's start under always re-insert
         // (#1162). A begin here would detach the tile and the first tick,
         // which does see the trigger, would re-attach it, reflowing the
-        // neighbours twice. Two cases follow from the begin waiting for a
+        // neighbors twice. Two cases follow from the begin waiting for a
         // tick. A drop that no tick reached (a click, a flick inside the
         // first tick's 32 ms, a move with no pointer) puts the tile back, or
         // floats it when the drop's own report shows the keep-out held
@@ -495,7 +495,7 @@ bool DragResolver::activateSnapDragIfNeeded(int modifiers, int mouseButtons, int
     if (!m_draggedWindowId.isEmpty()) {
         return true;
     }
-    // No pending drag to activate, or one Escape cancelled (or whose promotion
+    // No pending drag to activate, or one Escape canceled (or whose promotion
     // was refused), which stays pending until its endDrag.
     if (m_pendingSnapDragWindowId.isEmpty() || m_pendingSnapDragCancelled) {
         return false;
@@ -650,12 +650,12 @@ void DragResolver::clearPendingSnapDragState()
     m_pendingSnapDragFillsOutput = false;
     m_pendingSnapDragWasSnapped = false;
     m_dragReorderActive = false;
-    // The strip popup's card exclusion and the drop-indicator colour
+    // The strip popup's card exclusion and the drop-indicator color
     // overrides belong to the pending drag too: beginDrag's pending branch
     // pushes both, and the exits that end a pending drag (endDrag's pending
     // branch, handleWindowClosed) route here without resetDragState. Left
     // set, the next popup show would silently drop a bystander's card, and
-    // the overlay would hold this window's colours until the next drag's
+    // the overlay would hold this window's colors until the next drag's
     // reset.
     if (m_overlayService) {
         m_overlayService->setActiveDragWindowId(QString());
@@ -741,7 +741,7 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // interactive-drag mark (a leftover mark silently exempts a window
         // from layout until the next beginDrag). A PENDING drag counts as
         // live here: its compositor move is still running with the mark set
-        // for the whole gesture (an Escape-cancelled pending drag keeps its
+        // for the whole gesture (an Escape-canceled pending drag keeps its
         // identity for the same reason), so the sweep must not fire off a
         // stray endDrag for a different window while one is pending.
         if (m_draggedWindowId.isEmpty() && m_pendingSnapDragWindowId.isEmpty()) {
@@ -773,7 +773,7 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
     qCInfo(lcDbusWindow) << "endDrag:" << windowId << "cursor=" << cursorX << cursorY << "cancelled=" << cancelled
                          << "bypass=" << bypassReason;
 
-    // Cancelled drags on any path: plugin should simply clean up. For
+    // Canceled drags on any path: plugin should simply clean up. For
     // autotile bypass, there's no zone/snap state to unwind. For snap path,
     // we still delegate to legacy dragStopped so it can reset its own
     // internal state machine, then emit CancelSnap back.
@@ -781,13 +781,13 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // BOTH arms cancel any live drag-insert preview FIRST. The snap arm
         // delegates to dragStopped, whose first action is
         // settleDragInsertPreviewAt — a COMMIT when the preview's screen
-        // matches the cursor. A cancelled drag durably reordering the strip
+        // matches the cursor. A canceled drag durably reordering the strip
         // is exactly what "cancelled" must not do; with the preview gone,
         // the settle finds nothing and dragStopped proceeds to its normal
         // overlay/zone teardown.
         cancelDragInsertIfActive();
         if (bypassReason == PhosphorProtocol::DragBypassReason::None) {
-            // Snap path cancelled — run dragStopped through the legacy
+            // Snap path canceled — run dragStopped through the legacy
             // adaptor so overlay/zone-state cleanup happens, but discard
             // the geometry outputs.
             //
@@ -856,7 +856,7 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // alone when its drag mark clears. Begin then cancel does that and is
         // an exact undo, restoring the slot, the focus and the view the strip
         // had, where a commit would refocus the window and detach the view.
-        // On a strip the begin closes the neighbours up and the cancel puts
+        // On a strip the begin closes the neighbors up and the cancel puts
         // them back, two batches from this one call, as the earlier begin at
         // drag start and commit at the drop also sent.
         //
@@ -869,7 +869,7 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // armed for; a drop on another screen floats where it lands. Once a
         // tick ran, the tick decided: a preview it began was settled above,
         // and none means the trigger kept the drag out, the begin was
-        // refused, or the preview was cancelled since, all of which float.
+        // refused, or the preview was canceled since, all of which float.
         if (reorderArmed && !engineTicked) {
             const QString releaseScreenId = resolveScreenAt(QPointF(cursorX, cursorY)).screenId;
             PhosphorEngine::IPlacementEngine* startEngine =
@@ -919,7 +919,7 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // release must not run the snap dispatch below.
         //
         // A live drag-insert preview still has to be torn down. This is the
-        // one non-cancelled exit that never reached settleDragInsertPreviewAt,
+        // one non-canceled exit that never reached settleDragInsertPreviewAt,
         // so a drag that armed a preview on an engine screen and then crossed
         // onto a suppressed one ended here with the preview alive and the
         // window detached.
@@ -931,7 +931,7 @@ PhosphorProtocol::DragOutcome DragResolver::endDrag(const QString& windowId, int
         // snap path's setup that records it.
         {
             const bool wasSnapped = m_windowTracking && !m_windowTracking->getZoneForWindow(windowId).isEmpty();
-            // No cancelled test: a cancelled drag returned above the switch.
+            // No canceled test: a canceled drag returned above the switch.
             const bool left = m_windowTracking
                 && m_windowTracking->dragEndedOnScreen(windowId, resolveScreenAt(QPointF(cursorX, cursorY)).screenId,
                                                        /*floatIfSnapped=*/false);

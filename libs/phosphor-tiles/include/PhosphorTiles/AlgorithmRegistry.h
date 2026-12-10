@@ -143,7 +143,7 @@ private:
      */
     void registerBuiltInAlgorithms();
 
-    /// Storage + lifetime are now decomposed: the id-keyed catalogue is a
+    /// Storage + lifetime are now decomposed: the id-keyed catalog is a
     /// PhosphorRegistry::Registry<TileAlgorithmEntry> (each entry owns its
     /// algorithm via a shared_ptr whose deleter defers to deleteLater while
     /// Qt is alive), and the preview-param config is a plain field — neither
@@ -167,7 +167,7 @@ struct PHOSPHORTILES_EXPORT PendingAlgorithmRegistration
  * @brief Global list of pending algorithm registrations.
  *
  * Separate from the template so every registrar instantiation appends
- * to the same list regardless of template specialisation.
+ * to the same list regardless of template specialization.
  *
  * @warning Callers MUST hold @c pendingAlgorithmRegistrationsMutex()
  * across every access. The list is append-only at static-init time

@@ -36,7 +36,7 @@ QStringList sorted(QStringList list)
 } // namespace
 
 /// The window registry's record listing and the bounds of its desktop
-/// renumber snapshot. The full behaviour suite lives in the app tier
+/// renumber snapshot. The full behavior suite lives in the app tier
 /// (test_window_registry); these pin the library-level contracts.
 class TestWindowRegistry : public QObject
 {

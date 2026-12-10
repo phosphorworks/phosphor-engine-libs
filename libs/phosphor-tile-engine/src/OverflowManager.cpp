@@ -70,7 +70,7 @@ QStringList OverflowManager::applyOverflow(const QString& screenId, const QStrin
     // so the two coincide. Under AsMaster or AfterFocused the newcomer is
     // placed earlier and an EXISTING window falls past the cap instead — which
     // is the correct reading of those settings: the user asked for new windows
-    // to take the master slot, so honouring the placement and floating the
+    // to take the master slot, so honoring the placement and floating the
     // displaced tail is what they chose. Floating the newcomer would quietly
     // cancel the insert position it was just given.
     //

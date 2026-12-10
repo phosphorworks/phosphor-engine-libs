@@ -39,12 +39,12 @@ namespace PhosphorEngineRuntime {
  * generation token is bumped from a single monotonic counter on every
  * @ref insert so QML's own QQuickPixmap cache re-fetches when a fresh capture
  * arrives. Handles arrive from KWin in braced form
- * (`{xxxxxxxx-xxxx-...}`); we normalise to the unbraced UUID form before
+ * (`{xxxxxxxx-xxxx-...}`); we normalize to the unbraced UUID form before
  * composing the URL so the path component contains only RFC-3986
  * unreserved characters and survives any QUrl percent-encoding policy
  * change unchanged. Cache keys are stored in the same unbraced form so
  * @ref insert, @ref urlFor and @ref requestImage accept either spelling
- * from callers. A handle that is empty after normalisation or contains a
+ * from callers. A handle that is empty after normalization or contains a
  * '/' is REJECTED at insert (empty URL → producer sees accepted=false):
  * requestImage splits its id at the first '/', so such a handle could be
  * stored but never looked up — see ThumbnailUrl::isValidHandleKey.

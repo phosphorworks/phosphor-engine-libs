@@ -213,7 +213,7 @@ public:
     /// tracking MUST prefer this over its own tracked association, which
     /// can be stale after a floating window drifts across monitors — using
     /// the stale screen makes the unfloat's cross-monitor guard
-    /// non-deterministic (snap and scroll honour it for exactly that
+    /// non-deterministic (snap and scroll honor it for exactly that
     /// reason). AutotileEngine deliberately resolves from its own tracking
     /// instead: its focus-driven migration keeps the association current,
     /// and the parameter can lag it mid-handoff. Empty (the default) means
@@ -412,7 +412,7 @@ public:
     ///
     /// Reports the PIN specifically, not the engine's resolved desktop, so a
     /// caller comparing against its own desktop cannot be tripped by the two
-    /// merely LABELLING a screen differently — an engine and a caller can hold
+    /// merely LABELING a screen differently — an engine and a caller can hold
     /// consistent but differently-numbered views of the same screen (a virtual
     /// sub-screen resolves through its parent for one and not the other), and
     /// that costs nothing as long as each is self-consistent.
@@ -541,7 +541,7 @@ public:
     };
 
     // Contract shared by the preview verbs, which the two implementations
-    // honour with OPPOSITE internal shapes:
+    // honor with OPPOSITE internal shapes:
     //  - begin MAY mutate managed state, and MAY adopt the window from
     //    another screen, from a floating set, or from untracked entirely
     //    (both engines do all three).
@@ -594,7 +594,7 @@ public:
     /// drag crossed outputs, and the two together are what a caller needs to
     /// decide whether an output going away concerns this preview: cancel
     /// restores the window to the PRIOR screen, so a preview whose prior
-    /// screen is disappearing can no longer be cancelled meaningfully even
+    /// screen is disappearing can no longer be canceled meaningfully even
     /// though its target survives.
     virtual QString dragInsertPreviewPriorScreenId() const
     {
@@ -718,7 +718,7 @@ public:
     /// applyLayout emission and ack reconciliation on it, AutotileEngine
     /// gates applyTiling's geometry emission — its preview/cancel filters
     /// cover only the preview's own lifecycle, and retiles from other
-    /// sources (a deferred geometry-retry, a neighbour opening or closing)
+    /// sources (a deferred geometry-retry, a neighbor opening or closing)
     /// need this drag-long mark (discussion #1028).
     virtual void setInteractiveDragWindow(const QString& windowId)
     {
@@ -811,7 +811,7 @@ public:
     /// GitHub #652). @p oldFrame / @p newFrame are the window's frame geometry
     /// before and after the resize; @p screenId is the screen the daemon
     /// resolved the window to. Default is a no-op for engines (e.g. snap) that
-    /// have no neighbour-reflow model.
+    /// have no neighbor-reflow model.
     virtual void onWindowResized(const QString& windowId, const QRect& oldFrame, const QRect& newFrame,
                                  const QString& screenId)
     {
@@ -915,7 +915,7 @@ public:
     /// Implementations should:
     /// - Remove the window from per-screen/per-state tracking.
     /// - Clear zone assignments (if any) WITHOUT triggering a resnap of
-    ///   neighbours — that's the receiving engine's job once it places the
+    ///   neighbors — that's the receiving engine's job once it places the
     ///   window in its layout.
     /// - Preserve any pre-tile / pre-float captured geometry that should
     ///   survive the cross-engine move (the receiving engine may consult
@@ -978,7 +978,7 @@ public:
     /// model selection. Default false: the screen's drag popup speaks the
     /// zone-layout vocabulary instead (snap screens keep the classic zone
     /// selector; an ENGINE-owned screen without this capability suppresses
-    /// the popup entirely — the pre-existing autotile behaviour — because
+    /// the popup entirely — the pre-existing autotile behavior — because
     /// the engine owns placement there and has no picker of its own).
     virtual bool providesDragInsertSelector() const
     {
@@ -1038,7 +1038,7 @@ public:
     {
         Q_UNUSED(activity)
     }
-    /// Inject the cross-surface resolver used to find a neighbouring output /
+    /// Inject the cross-surface resolver used to find a neighboring output /
     /// desktop when directional navigation reaches a surface boundary. The
     /// resolver is borrowed, not owned; the caller must keep it alive for the
     /// engine's lifetime (in the daemon it outlives both engines by member

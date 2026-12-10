@@ -158,7 +158,7 @@ inline QPoint pointIn(const QRect& r, qreal mainFraction, qreal crossFraction)
 //
 // Strip travel runs lead -> trail along the MAIN axis; the within-column
 // stack runs crossLead -> crossTrail. Under a transpose the two vocabularies
-// swap physical words, which is why no assertion about BEHAVIOUR should ever
+// swap physical words, which is why no assertion about BEHAVIOR should ever
 // spell "left" or "up" directly.
 
 inline QString edgeLead()
@@ -180,7 +180,7 @@ inline QString crossTrail()
 
 /// The NAVIGATION token that walks the strip, which is a different vocabulary
 /// from edgeLead/edgeTrail above even though both name the main axis: the
-/// navigation verbs and the neighbour resolver speak up/down/left/right, while
+/// navigation verbs and the neighbor resolver speak up/down/left/right, while
 /// a park edge and a tab indicator speak top/bottom/left/right. On a
 /// horizontal strip the two coincide and the distinction is invisible, which
 /// is exactly why it has to be spelled out here — passing edgeTrail() to
@@ -291,7 +291,7 @@ using GeometryFn = std::function<QRect(const QString&)>;
 /// @p availableGeometry defaults to @p screenGeometry — pass a DIFFERENT one
 /// (a panel inset) when the test needs to tell the work area apart from the
 /// screen rect, which is what the parking bounds are measured against.
-/// @p windowTracker is null for every suite but the behaviour one: the sticky
+/// @p windowTracker is null for every suite but the behavior one: the sticky
 /// gate and the client-decides width and height all short-circuit on a null
 /// tracker, so those paths need a stub (scrollstubtracking.h) to be
 /// observable at all.
@@ -362,7 +362,7 @@ inline PhosphorScrollEngine::ScrollEngine* makeGappedProviderEngine(QObject* par
 }
 
 /// S2 sits one step further ALONG THE STRIP, so a walk that runs off the far
-/// strip edge continues onto it. Every other direction has no neighbour.
+/// strip edge continues onto it. Every other direction has no neighbor.
 /// Shared by the smoke suite's parking tests and the verbs suite's main-axis
 /// crossings, so the topology the pixel expectations assume cannot drift
 /// between files. It answers the navigation token for the main axis rather

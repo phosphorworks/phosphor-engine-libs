@@ -14,7 +14,7 @@ void ensureScreenIdResolver()
     // Function-local static — Meyer's singleton, C++11-guaranteed thread-safe.
     // First call across the process installs the resolver; subsequent calls
     // are no-ops. Used by daemon, editor, and settings composition roots so
-    // layouts loaded from disk normalise connector names identically.
+    // layouts loaded from disk normalize connector names identically.
     static const bool installed = [] {
         PhosphorZones::Layout::setScreenIdResolver([](const QString& name) -> QString {
             if (name.isEmpty() || !PhosphorScreens::ScreenIdentity::isConnectorName(name)) {

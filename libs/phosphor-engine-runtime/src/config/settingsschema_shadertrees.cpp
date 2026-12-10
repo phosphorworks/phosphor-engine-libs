@@ -62,7 +62,7 @@
  *
  * What it buys is that the motion setter is ALSO the canonicaliser: it drops an
  * empty `overrides` list so the key stays equal to its default, and that
- * normalisation has to happen on the same pass as the bound or the stored value
+ * normalization has to happen on the same pass as the bound or the stored value
  * and the compared value are different shapes. Splitting the two across a
  * sanitizer and a setter is what would make them drift.
  *
@@ -80,9 +80,9 @@
  * happens on each read of the key and on every settings-profile export, not
  * only when the user next edits decorations. A
  * decoration setting made by a newer build therefore does not survive a
- * downgrade. That is the long-standing behaviour of the decoration tree's parser
+ * downgrade. That is the long-standing behavior of the decoration tree's parser
  * rather than something introduced here, and it matches the project's
- * no-ad-hoc-back-compat rule, but it is a real behaviour change in WHEN the drop
+ * no-ad-hoc-back-compat rule, but it is a real behavior change in WHEN the drop
  * lands and it should not be discovered by accident.
  */
 #include "config/settingsschema_shaderbounds.h"

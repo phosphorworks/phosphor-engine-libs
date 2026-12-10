@@ -10,7 +10,7 @@
 // center), so a resolved rect is a clean function of the ONE value a case
 // drives. Every engine suite that needs configured globals reads it, among
 // them the default-channel tests (test_scrollengine_perscreen) and the
-// behaviour-toggle tests (test_scrollengine_behaviour), which layer per-screen
+// behavior-toggle tests (test_scrollengine_behaviour), which layer per-screen
 // override maps over exactly these globals — a second copy of the stub would
 // let the suites' notion of "the configured default" drift apart, which is
 // the one thing those tests are comparing against.
@@ -41,7 +41,7 @@ public:
     QStringList widthPresets{QStringLiteral("0.25"), QStringLiteral("0.5"), QStringLiteral("0.75")};
     QStringList heightPresets{QStringLiteral("0.25"), QStringLiteral("0.5"), QStringLiteral("0.75")};
 
-    // The behaviour globals the per-screen override keys layer over. Seeded
+    // The behavior globals the per-screen override keys layer over. Seeded
     // to the inert answer, so a case that flips one on a single screen is
     // asserting the OVERRIDE and not the global.
     bool focusNewWindows = true;

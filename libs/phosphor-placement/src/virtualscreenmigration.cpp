@@ -202,7 +202,7 @@ void WindowTrackingService::migrateScreenAssignmentsToVirtual(const QString& phy
 
         // Projected onto the rect the layout is actually laid out against (the
         // available area unless the layout uses the full screen), so a panel's
-        // thickness does not shift the centre into a neighbouring virtual
+        // thickness does not shift the center into a neighboring virtual
         // screen near a split.
         const QRectF frame = PhosphorZones::GeometryUtils::effectiveScreenGeometry(mgr, layout, physicalScreenId);
         const QRectF absGeo =
@@ -218,7 +218,7 @@ void WindowTrackingService::migrateScreenAssignmentsToVirtual(const QString& phy
     };
 
     // The virtual screen a float-back rect on this monitor sits in, by its
-    // centre. A centre off every virtual screen (a rect dragged partly off
+    // center. A center off every virtual screen (a rect dragged partly off
     // the output) answers the nearest one, since ScreenManager::virtualScreenAt
     // falls back to the closest edge. Empty only for an invalid rect or an
     // output the manager cannot place a split on. A rect is kept in the frame of the

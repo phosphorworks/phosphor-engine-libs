@@ -210,12 +210,12 @@ public:
     // through the same merged tree the Decoration pages edit, so a user can
     // retune them (a parameters-only retune keeps the seed chain) or clear
     // them (remove every pack, which persists an explicit empty chain). The border
-    // colour resolves from the theme in OverlayService::applyDecoration
+    // color resolves from the theme in OverlayService::applyDecoration
     // (useThemeNeutral, at frameContrast 0.2) so it tracks light and dark;
     // edgeSoftness 0.5 keeps the 1px border a crisp hairline. The shadow pack is
     // a proper drop shadow (offset, edge-feathered so it never cuts off in a
     // hard rectangle), tinted with the theme background (useThemeTint,
-    // PopupFrame's original glow colour) so the halo tracks light and dark too.
+    // PopupFrame's original glow color) so the halo tracks light and dark too.
 
     /// The SCHEMA default for the stored decoration tree, which is the empty tree.
     /// A fresh config stores nothing, because the seed tree below is overlaid on read

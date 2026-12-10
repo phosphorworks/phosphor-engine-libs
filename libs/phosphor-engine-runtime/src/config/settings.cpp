@@ -1341,7 +1341,7 @@ bool Settings::applyConfigOverlayStaged(const QJsonObject& fullConfigBlob)
     // captureBaseline() — the store must diverge from the committed baseline so
     // the settings app reports the staged keys as unsaved edits.
     //
-    // Zone colours need no special handling here: a profile captures the
+    // Zone colors need no special handling here: a profile captures the
     // STORED theme-fallback strings (concrete hex, or the empty
     // follow-the-palette sentinel), and the resolved getters re-read the live
     // palette on every call, so staged sentinel values track the current

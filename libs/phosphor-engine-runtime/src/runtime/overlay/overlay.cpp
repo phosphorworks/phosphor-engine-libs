@@ -602,7 +602,7 @@ void OverlayService::restampZoneHighlights()
         // active (updateOverlayWindow writes both from the same value); leaving
         // it behind would keep the miniature previews on the stale highlight.
         // Decided from `patched`, which is already in hand, rather than by reading the QML
-        // property back: same answer, on fresher data, without materialising the list.
+        // property back: same answer, on fresher data, without materializing the list.
         if (anyZoneUsesLayoutPreview(patched)) {
             writeQmlProperty(slot, QStringLiteral("previewZones"), patched);
         }
@@ -726,7 +726,7 @@ void OverlayService::updateMousePosition(int cursorX, int cursorY)
         // Skipping them loses nothing: mousePosition's only reader lives inside the slot's content
         // Loader, whose `active` binding follows `loaded`, and every dismiss path clears that, so
         // the content item is destroyed and there is no reader at all. The first tick after a
-        // re-show refreshes it. Behaviour-neutral besides, because a null overlayPhysScreen always
+        // re-show refreshes it. Behavior-neutral besides, because a null overlayPhysScreen always
         // accompanies a cleared overlayGeometry, so these entries already took the continue below.
         if (!it.value().overlayPhysScreen) {
             continue;

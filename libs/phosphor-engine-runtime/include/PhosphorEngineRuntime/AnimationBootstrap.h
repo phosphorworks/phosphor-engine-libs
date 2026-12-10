@@ -38,7 +38,7 @@ extern PHOSPHORENGINERUNTIME_EXPORT const QLatin1StringView kShellAnimationFamil
 /// priority first), with the user-writable dir appended last, giving
 /// `sys-lowest, ..., sys-highest, user`. The scan reverse-iterates that and
 /// applies first-registration-wins, so the user dir claims its keys
-/// first. The user dirs are materialised on disk so live-reload watchers
+/// first. The user dirs are materialized on disk so live-reload watchers
 /// attach via `WatchedDirectorySet`'s parent-watch climb on fresh installs.
 ///
 /// Returned alongside the loader pair from
@@ -66,11 +66,11 @@ struct AnimationLoaderHandles
     AnimationLoaderDirs dirs;
 };
 
-/// Discover the XDG `phosphor-works/curves` directories, materialise the
+/// Discover the XDG `phosphor-works/curves` directories, materialize the
 /// user-writable ones, and construct the CurveLoader bound to
 /// @p curveRegistry.
 ///
-/// The `phosphor-works/profiles` directory is materialised too, but is NOT
+/// The `phosphor-works/profiles` directory is materialized too, but is NOT
 /// discovered or watched: it holds the user's saved-curve preset library, which
 /// the animations page creates on demand, and the pre-v8 override files the v8
 /// migration reads once.
@@ -170,7 +170,7 @@ PHOSPHORENGINERUNTIME_EXPORT void seedShellAnimationFamilies(PhosphorAnimation::
 /// `AnimationBootstrap` is the lightweight shape for processes that don't
 /// need the rest of the runtime.
 ///
-/// This is the suite-flavoured wrapper — it scans
+/// This is the suite-flavored wrapper — it scans
 /// `${XDG_DATA_DIRS}/phosphor-works/{curves,profiles}` and the user-writable
 /// equivalents, mirroring the daemon. Library-level loaders stay
 /// consumer-agnostic per Phase-4 decision U.

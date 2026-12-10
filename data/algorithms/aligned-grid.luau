@@ -13,7 +13,7 @@
 local pluau = pluau
 
 -- Smallest fraction a column/row may shrink to, so a drag can never collapse a
--- neighbour to zero width/height.
+-- neighbor to zero width/height.
 local MIN_FRAC = 0.05
 
 local function uniformFractions(n)

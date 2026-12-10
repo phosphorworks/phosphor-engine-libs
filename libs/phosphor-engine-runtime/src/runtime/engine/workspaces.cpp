@@ -288,7 +288,7 @@ void EngineRuntime::initializeWorkspaces()
                 }
             });
     // A window mapped onto a workspace during its removal window and KWin
-    // swept it to an arbitrary neighbour; the controller re-issued a move to
+    // swept it to an arbitrary neighbor; the controller re-issued a move to
     // the owner's current workspace (plan §4.3 destroy step 4).
     connect(controller, &WorkspaceController::windowDisplacedByRemoval, wiring,
             [this, showWorkspaceHint](const QString& screenId) {

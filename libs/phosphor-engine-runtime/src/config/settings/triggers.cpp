@@ -181,7 +181,7 @@ void Settings::setDefaultLayoutId(const QString& layoutId)
     // hit the malformed-input no-op guard, making the sentinel unwritable.
     // Same exemption class as setAssignmentEntry's canonicalizer bypass.
     const QString normalized = layoutId == PhosphorZones::NoSnappingLayout ? layoutId : normalizeUuidString(layoutId);
-    // A non-empty input that normalised to empty is a malformed UUID
+    // A non-empty input that normalized to empty is a malformed UUID
     // (the normaliser logs a warning at that point). Treat as a no-op
     // rather than silently clearing a previously-valid stored value —
     // a typo in the KCM picker should not wipe the user's configured

@@ -191,7 +191,7 @@ struct StashedStrip
     /// only as far as the qMax(cursor, columnCount) floor reaches — which is
     /// the LIVE column count. A strip that had opened four columns and closed
     /// two came back believing it had spent two, and handed entries 2 and 3
-    /// out for a second time. Travelling with the structure is what makes the
+    /// out for a second time. Traveling with the structure is what makes the
     /// round trip lossless, exactly as focusedWindowId and viewAnchor do for
     /// focus and view.
     ///
@@ -273,7 +273,7 @@ struct FloatRestore
     /// extent when it left. Carried because leaving hands the ownership to the
     /// tab that came on show, so coming back has to take it again or the
     /// column keeps the substitute's height — a float round trip (which the
-    /// effect's minimize machinery drives) or a cancelled drag would otherwise
+    /// effect's minimize machinery drives) or a canceled drag would otherwise
     /// resize the column and leave it resized.
     bool ownedTabbedHeight = false;
     /// The source column's maximize-to-edges state when the window left as
@@ -461,7 +461,7 @@ struct DragInsertPreview
     /// begin's removeFloating, which clears both halves when this window
     /// holds them; the cancel float-restore arms re-seed the pair from it,
     /// mirroring unfloatWindowInternal's insert-refused arm. Without the
-    /// capture, cancelling a floating preview permanently deadens the
+    /// capture, canceling a floating preview permanently deadens the
     /// float/tiling focus-switch verbs — the window keeps compositor focus
     /// across begin/cancel, so no focus report ever re-learns the pair.
     bool priorFloatHadFocus = false;
@@ -476,7 +476,7 @@ struct DragInsertPreview
     /// The window each strip involved called active when the hold began, the
     /// target strip's and, for a cross-key drag, the prior strip's. A captured
     /// view anchor is relative to the active column, and begin's take hands
-    /// the focus to a neighbour when the dragged window held it, so a cancel
+    /// the focus to a neighbor when the dragged window held it, so a cancel
     /// makes this window active again before it restores the anchor.
     QString targetActiveAtBegin;
     QString priorActiveAtBegin;

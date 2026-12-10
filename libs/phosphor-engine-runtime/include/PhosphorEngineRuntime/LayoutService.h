@@ -163,7 +163,7 @@ public Q_SLOTS:
     /**
      * @brief Source-agnostic preview for one entry.
      *
-     * @p id from getLayoutPreviewList. @p windowCount is honoured by
+     * @p id from getLayoutPreviewList. @p windowCount is honored by
      * autotile sources (algorithm runs at that count); manual sources
      * ignore it. Returns "{}" when @p id is unknown to the wired
      * source or no source is set.

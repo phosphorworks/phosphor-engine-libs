@@ -252,7 +252,7 @@ void appendAutotilePreviews(QVector<LayoutPreview>& list, PhosphorTiles::ITileAl
 // section field can express.
 bool defaultPreviewLessThan(const LayoutPreview& a, const LayoutPreview& b)
 {
-    // The None row (template-flavoured or the generic no-layout one — both
+    // The None row (template-flavored or the generic no-layout one — both
     // spell the same reserved word) is an ESCAPE from the list rather than a
     // member of it, so it sorts to the very end instead of taking its
     // alphabetical place. Tested before every other term, including
@@ -388,7 +388,7 @@ QVector<LayoutPreview> buildUnifiedLayoutList(PhosphorZones::IZoneLayoutRegistry
     }
 
     // No None row on this overload: it is the flat management list (the
-    // settings app's catalogue over D-Bus), where a row standing for the
+    // settings app's catalog over D-Bus), where a row standing for the
     // absence of a template has nothing to manage. It is screen-agnostic for
     // the same reason, so its template cards keep the horizontal depiction —
     // there is no screen here whose axis they could mirror.
@@ -537,7 +537,7 @@ QVector<LayoutPreview> buildUnifiedLayoutList(
         appendScrollingTemplatePreviews(list, templateStore, includeNoneRow, stripVerticalAxis);
     } else if (includeNoneRow) {
         // Snapping/autotile picker: the generic no-layout row instead of the
-        // template-flavoured one. One row regardless of how many families the
+        // template-flavored one. One row regardless of how many families the
         // list mixes — the opt-out is a property of the context, not of a
         // family — and the controller's apply path resolves which slot it
         // clears from the context's current mode.

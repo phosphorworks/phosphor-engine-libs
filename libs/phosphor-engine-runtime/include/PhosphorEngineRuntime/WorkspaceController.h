@@ -151,7 +151,7 @@ public:
                                int delta);
     /// Reorder the current workspace within its slice.
     void moveWorkspace(const QString& screenId, int delta);
-    /// Re-own the current workspace to the neighbour output on the left or
+    /// Re-own the current workspace to the neighbor output on the left or
     /// right, windows riding along; focuses it there. Any other direction is
     /// ignored.
     void moveWorkspaceToOutput(const QString& screenId, NavigationDirection direction);

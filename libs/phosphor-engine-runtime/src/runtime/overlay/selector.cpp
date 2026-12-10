@@ -500,7 +500,7 @@ void OverlayService::updateSelectorPosition(int cursorX, int cursorY)
                 //
                 // What makes it true here is the property's KIND. `layouts` is declared in QML
                 // as `property var` (PassiveOverlayShell.qml), a VME property held as a JS
-                // value, so each read materialises a fresh unshared QVariantList. This spelling
+                // value, so each read materializes a fresh unshared QVariantList. This spelling
                 // is therefore consistency with the site that does pay, not a saving.
                 QVariantMap layoutMap = layouts.at(i).toMap();
                 QString layoutId = layoutMap.value(QLatin1String("id")).toString();
@@ -531,7 +531,7 @@ void OverlayService::updateSelectorPosition(int cursorX, int cursorY)
                 // layout's aspectRatioClass (letterboxing it inside the indicator
                 // box), insets ZonePreview by smallSpacing in card mode, applies
                 // edgeGap only at the preview's outer edges (zonePadding/2
-                // between neighbours), and drops both gaps entirely for
+                // between neighbors), and drops both gaps entirely for
                 // overlapping layouts. Reading the delegates keeps this in step
                 // with QML by construction — the same reason the card walk above
                 // reads back rendered geometry instead of predicting origins.
@@ -721,7 +721,7 @@ void OverlayService::hideZoneSelectorSlotOnScreen(const QString& effectiveId)
                           });
 }
 
-// targetGeom BY VALUE, deliberately, and this changes no behaviour. Its only caller passes it
+// targetGeom BY VALUE, deliberately, and this changes no behavior. Its only caller passes it
 // straight out of the m_screenStates node this function then mutates, so as a reference the
 // parameter aliased storage updateZoneSelectorWindow overwrites further down. That was never
 // observable (the self-assignment is harmless, every read precedes the overwrite, and no

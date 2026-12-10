@@ -271,9 +271,9 @@ void AutotileEngine::focusInDirection(const QString& direction, const Navigation
 
 void AutotileEngine::moveFocusedInDirection(const QString& direction, const NavigationContext& ctx)
 {
-    // In autotile, "move in direction" is implemented as swap-with-neighbour
+    // In autotile, "move in direction" is implemented as swap-with-neighbor
     // in the tiling order — the only way to move is to trade places with
-    // the neighbour. OSD label "move" keeps the user-facing wording.
+    // the neighbor. OSD label "move" keeps the user-facing wording.
     m_navigation->swapFocusedInDirection(direction, QStringLiteral("move"), canonicalizeForLookup(ctx.windowId));
 }
 

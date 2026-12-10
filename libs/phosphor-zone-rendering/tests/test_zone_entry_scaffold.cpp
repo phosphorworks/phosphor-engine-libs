@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // The entry scaffold a zone pack without its own main() is assembled with:
-// the prologue goes on top, the recognised entry's main() goes underneath,
+// the prologue goes on top, the recognized entry's main() goes underneath,
 // and a pack that writes its own main() is left as it is.
 
 #include <PhosphorZoneRendering/ZoneEntryScaffold.h>

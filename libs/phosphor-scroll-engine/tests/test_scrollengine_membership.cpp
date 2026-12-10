@@ -275,7 +275,7 @@ private Q_SLOTS:
     }
 
     // The mirror of the adoption case: a release from the strip IN VIEW
-    // closes up the neighbours, and the batch that says so has to reach the
+    // closes up the neighbors, and the batch that says so has to reach the
     // compositor. (A mutation run without the release's force-emit still
     // passed this: the relayout after a removal emits on its own, so the
     // force is belt and braces here, not the thing this slot isolates.)

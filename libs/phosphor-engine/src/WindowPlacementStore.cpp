@@ -408,7 +408,7 @@ std::optional<WindowPlacement> WindowPlacementStore::take(const QString& windowI
                 releaseOpenClaim(windowId);
                 return p;
             };
-            // Both passes additionally honour an open claim: this window may
+            // Both passes additionally honor an open claim: this window may
             // consume the record it claimed at open, and may not consume one a
             // SIBLING claimed. Without it an already-home window consumed its
             // sibling's record here and the sibling never restored.
@@ -596,7 +596,7 @@ std::optional<WindowPlacement> WindowPlacementStore::peek(const QString& windowI
     if (!appId.isEmpty()) {
         const auto it = m_byApp.constFind(appId);
         if (it != m_byApp.constEnd()) {
-            // Honours the same open claim take() does, so the desktop this
+            // Honors the same open claim take() does, so the desktop this
             // read decides and the zone the engine restores come from ONE
             // record. These two disagreeing is what paired a window's desktop
             // with a sibling's zone.
@@ -677,7 +677,7 @@ bool WindowPlacementStore::releaseEngineSlot(const QString& windowId, const QStr
                 continue;
             }
             // Downgrade in place: the slot stays present (so takeForReopen's
-            // exact-final gate still recognises this instance as one the
+            // exact-final gate still recognizes this instance as one the
             // engine has seen) while ceasing to be managed (so the reopen
             // claim no longer reads it as a restorable home).
             slotIt->state = QString(WindowPlacement::stateReleased());

@@ -8,7 +8,7 @@
 namespace PhosphorEngineRuntime {
 
 // Chain link 8: the Shortcuts.Scrolling chord defaults. Split out of
-// configdefaults_scrolling.h; the engine's own Scrolling defaults stay there (link 6) and its behaviour
+// configdefaults_scrolling.h; the engine's own Scrolling defaults stay there (link 6) and its behavior
 // tunables in configdefaults_scrolling_behavior.h (link 7). Every accessor here
 // reaches call sites through the ConfigDefaults leaf as before, so no consumer
 // changes.
@@ -269,9 +269,9 @@ public:
     {
         // Unbound by default: the generic focus chords already walk columns
         // and cross monitors at the strip edge. These plain variants exist
-        // for users who want niri's exact stop-at-the-edge behaviour; a
+        // for users who want niri's exact stop-at-the-edge behavior; a
         // default would spend two letters from the shrinking Meta+Alt pool
-        // on a behaviour nothing defaults to. NOTE an unbound entry never
+        // on a behavior nothing defaults to. NOTE an unbound entry never
         // registers with KGlobalAccel (the registry skips empty sequences),
         // so it does NOT appear in the system Shortcuts KCM — binding one
         // means writing its Shortcuts.Scrolling key in

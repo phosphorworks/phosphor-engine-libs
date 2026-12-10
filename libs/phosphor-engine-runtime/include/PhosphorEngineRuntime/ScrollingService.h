@@ -43,7 +43,7 @@ namespace PhosphorEngineRuntime {
  * its column), the blueprintProgressJson template-seed report, the
  * stripChanged wake-up that tells a preview its strip is worth re-reading, the
  * stripContextChanged announcement of which strip a screen is currently
- * showing, the compositor-owned behaviour map and the focus-follows-mouse
+ * showing, the compositor-owned behavior map and the focus-follows-mouse
  * blocked-window list with their change signals, and the
  * setWindowFullscreenFloat hold the effect sends when a strip tile enters or
  * leaves its own fullscreen.
@@ -109,7 +109,7 @@ public:
     /// screen and publishes the RESOLVED membership, which keeps the effect
     /// free of any config knowledge: it answers each question with a set lookup
     /// and needs no fallback of its own. A screen absent from a list has that
-    /// behaviour OFF (for verticalAxis, a horizontal strip); a screen absent
+    /// behavior OFF (for verticalAxis, a horizontal strip); a screen absent
     /// from the daemon's scrolling set appears in none of the three screen
     /// lists.
     ///
@@ -118,7 +118,7 @@ public:
     /// really one push.
     QVariantMap scrollEffectBehaviour() const;
 
-    /// Replace the published behaviour map and broadcast on a real change.
+    /// Replace the published behavior map and broadcast on a real change.
     /// Driven by the daemon's per-screen scrolling pass, which resolves all
     /// three while it is already walking the scrolling screens. Emit-on-change:
     /// the compositor's copy is a plain cache it can re-query, so a redundant
@@ -143,7 +143,7 @@ public:
     /// Its own property rather than a fourth key on @ref
     /// scrollEffectBehaviour because it updates on a different clock: which
     /// windows are past the cap depends on where each strip's view sits, so
-    /// the daemon re-derives it on every relayout, while the behaviour map
+    /// the daemon re-derives it on every relayout, while the behavior map
     /// answers settings and rules. Sharing one property made every scroll
     /// re-publish the three screen lists too, and the effect re-parse them
     /// to discover they had not moved.
@@ -155,7 +155,7 @@ public:
     QStringList scrollFocusScrollBlockedWindows() const;
 
     /// Replace the blocked-window list and broadcast on a real change.
-    /// Sorted and de-duplicated here for the same two reasons the behaviour
+    /// Sorted and de-duplicated here for the same two reasons the behavior
     /// map's lists are: the published contract says sorted, and the change
     /// gate below is an order-sensitive list compare, so an unsorted
     /// producer would re-broadcast the same membership.
@@ -227,7 +227,7 @@ public Q_SLOTS:
      * on a horizontal strip and up/down on a vertical one.
      *
      * A press at the strip's END CROSSES onto the adjacent output when
-     * one exists (a different-mode neighbour defers to the daemon, which
+     * one exists (a different-mode neighbor defers to the daemon, which
      * activates that engine's entry-edge window), and a press on an EMPTY
      * scrolling screen crosses the same way instead of dead-ending — so a
      * wheel notch can legitimately move focus to another monitor.
@@ -291,7 +291,7 @@ public Q_SLOTS:
      * @brief Move a column from one strip index to another (the map's drag)
      *
      * The structural twin of focusColumnAt: the map lets the user drag a
-     * column past its neighbours, and this commits where it was dropped.
+     * column past its neighbors, and this commits where it was dropped.
      * Routed to ScrollEngine::moveColumnToIndex, which leaves the moved
      * column active, re-anchors the view like the keyboard move verbs and
      * raises the navigation OSD for the move. Same silent gates as
@@ -502,7 +502,7 @@ public Q_SLOTS:
      * settles on by itself, only with no geometry configure in flight. For a
      * tile parked off screen it also reports a settled frame that equals the
      * offer along the strip. A commit longer than the tile along the strip
-     * gives the column a floor at that extent, so the neighbours are laid out
+     * gives the column a floor at that extent, so the neighbors are laid out
      * beside the window instead of under it; one longer across the strip,
      * inside the work area, holds the tile at that share of its stacked
      * column, so the tiles beside it shrink instead of lying under it. A
@@ -704,7 +704,7 @@ Q_SIGNALS:
     /// in the interface XML.
     void stripContextChanged(const QString& screenId, const QString& epoch, const QString& debugLabel);
 
-    /// The resolved per-screen effect-owned behaviour changed. Payload is the
+    /// The resolved per-screen effect-owned behavior changed. Payload is the
     /// whole map (see @ref scrollEffectBehaviour), so a receiver never has to
     /// merge a delta against a copy it might have missed an update to.
     void scrollEffectBehaviourChanged(const QVariantMap& behaviour);

@@ -159,7 +159,7 @@ public:
      * This describes the algorithm for a caller that asks, and nothing in this
      * tree reads it outside of tests. In particular the engine's focusMaster()
      * focuses the first tiled window directly rather than consulting this, so
-     * overriding it does not change any built-in behaviour. It stays on the
+     * overriding it does not change any built-in behavior. It stays on the
      * exported API because a third-party algorithm can declare it and a
      * third-party consumer can read it, which is what this library is LGPL for.
      *
@@ -300,7 +300,7 @@ public:
      * by it) for the algorithm's zones, alongside the separate
      * producesOverlappingZones() opt-out. An algorithm that declares this is
      * saying min sizes are not a concept it works in, so having the engine
-     * post-process its output into honouring them would contradict the
+     * post-process its output into honoring them would contradict the
      * declaration.
      *
      * There is no settings control keyed on it: it describes the algorithm
@@ -432,7 +432,7 @@ public:
      * Only invoked for non-memory algorithms that return true from
      * @ref supportsResizeHook. The algorithm may mutate @p state (e.g. write
      * TilingState::scriptState) so the immediately-following retile lays the
-     * windows out to honour the resize. Default no-op.
+     * windows out to honor the resize. Default no-op.
      *
      * @param state  Mutable tiling state (window list unchanged by the resize)
      * @param resize Which window/edges moved, with old/new frames
@@ -491,7 +491,7 @@ protected:
     std::function<QString(const QString&)> m_appIdResolver;
 
     // Registry id — populated by AlgorithmRegistry at registration time so
-    // preview / serialisation code holding only a TilingAlgorithm* can
+    // preview / serialization code holding only a TilingAlgorithm* can
     // recover the id without walking the registry.
     QString m_registryId;
 

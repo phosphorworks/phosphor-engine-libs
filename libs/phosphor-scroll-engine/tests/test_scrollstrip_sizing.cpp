@@ -17,7 +17,7 @@
 // resulting GEOMETRY as well as the verdict, because a verdict-only
 // assertion passes for a refusal that already mutated the model.
 //
-// The file's second concern is the centre-short-columns policy, which shares
+// The file's second concern is the center-short-columns policy, which shares
 // this fixture rather than earning its own: it is a cross-axis ORIGIN applied
 // to the very heights these verbs resolve, so it is pinned against the same
 // resolved stacks. Its block starts at aShortColumnHugsTheStartEdgeByDefault.
@@ -632,7 +632,7 @@ void TestScrollStripSizing::tabbingAStackPicksTheShownTabAndUntabbingRestoresEve
 
 // The owner is a window id, so a tab leaving the column would otherwise leave
 // it dangling. The resolver would still answer (it falls back to a scan), but
-// by STACK ORDER — so closing a neighbour could resize the column to a tab the
+// by STACK ORDER — so closing a neighbor could resize the column to a tab the
 // user is not looking at. The ownership follows the tab on show instead.
 void TestScrollStripSizing::closingTheOwningTabHandsTheExtentToTheTabOnShow()
 {
@@ -882,10 +882,10 @@ void TestScrollStripSizing::maximizeUnmaximizeSkipsAStaleFullWidthRestoreSlot()
              "restoring a stale full-width slot must fall through to the default width");
 }
 
-// The centre-short-columns policy, whose whole surface is the cross-axis
+// The center-short-columns policy, whose whole surface is the cross-axis
 // ORIGIN of a column that resolved shorter than the work area. The four slots
 // below pin both verdicts (off is the historical top-hugging layout, on is
-// the centred one), the case that must be identical under either (a column
+// the centered one), the case that must be identical under either (a column
 // that fills), and that the measurement is the stack rather than one tile.
 // Each asserts the cross EXTENT alongside the position: a policy that
 // accidentally resized instead of moving would satisfy a position-only

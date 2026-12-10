@@ -490,7 +490,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
             .nextLastHeldMs;
 
     // ── Drag-insert preview (runs even when m_snapCancelled) ────────────────
-    // This block is intentionally ABOVE the snap-cancelled early return because
+    // This block is intentionally ABOVE the snap-canceled early return because
     // Escape (cancelSnap) latches m_snapCancelled for the rest of the drag, and
     // that must not starve a drag-insert the user begins afterwards: it lives
     // on independent trigger lists, with its own trigger, so it should
@@ -571,7 +571,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
         // dropped rather than kept: rawInsertHeld is false there by
         // construction, and a return to an engine screen inside the window must
         // not read as held without a physical press (the leave already
-        // cancelled the preview).
+        // canceled the preview).
         if (!insertEngine) {
             m_dragInsertLastHeldMs = -1;
         }
@@ -864,7 +864,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
         } else if (previewEngine) {
             // Trigger released, cursor left the engine-owned screen mid-drag,
             // or under always re-insert the keep-out trigger held or toggled.
-            // Cancel so neighbours snap back to their original order. Logged:
+            // Cancel so neighbors snap back to their original order. Logged:
             // a cancel on the LAST tick before release is otherwise
             // indistinguishable from "never began" at drop time.
             qCDebug(lcDbusWindow) << "drag-insert cancel:" << windowId << "screen=" << insertScreenId
@@ -891,7 +891,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
         // Reads rawTriggerHeld, NOT the graced triggerHeld: this gesture is a
         // deliberate physical release-then-press, which is the very thing the
         // grace papers over. Gated on the graced value, a cycle faster than the
-        // grace never latches and the drag stays cancelled for good.
+        // grace never latches and the drag stays canceled for good.
         if (!rawTriggerHeld) {
             m_triggerReleasedAfterCancel = true;
         } else if (m_triggerReleasedAfterCancel) {
@@ -903,7 +903,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
             m_triggerReleasedAfterCancel = false;
             // Fall through to normal processing
         } else {
-            return; // Trigger still held from before Escape — stay cancelled
+            return; // Trigger still held from before Escape — stay canceled
         }
 
         if (m_snapCancelled) {

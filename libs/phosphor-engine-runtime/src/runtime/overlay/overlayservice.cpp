@@ -175,7 +175,7 @@ OverlayService::OverlayService(PhosphorScreens::ScreenManager* screenManager, Sh
     // to the engine once it exists. Until then the unique_ptr keeps the
     // provider alive - there is no longer any window where a D-Bus
     // setSnapAssistThumbnail call would silently drop because the engine
-    // hasn't materialised yet.
+    // hasn't materialized yet.
     m_thumbnailProviderOwned = std::make_unique<SnapAssistThumbnailProvider>();
     m_thumbnailProvider.store(m_thumbnailProviderOwned.get(), std::memory_order_release);
 
@@ -445,7 +445,7 @@ PhosphorLayer::Surface* OverlayService::createWarmedOsdSurface(const PhosphorLay
     // sized warm-up. That is paid only while the shell is mapped, once per
     // effective screen, and the swapchain stays while the shell is unmapped
     // (see below). Damage tracking keeps the per-frame cost low while mapped:
-    // a fullscreen surface with a small centred card only repaints the card
+    // a fullscreen surface with a small centered card only repaints the card
     // region.
     QRect screenGeom;
     if (!screenId.isEmpty() && m_screenManager) {
@@ -1072,7 +1072,7 @@ QVariantList OverlayService::buildLayoutsList(const QString& screenId, QSize aut
         m_layoutManager ? m_layoutManager->scrollingTemplateStore() : nullptr,
         // The None row: this list is a PICKER of the context's layout (or
         // template), so it carries the opt-out alongside the real choices —
-        // template-flavoured on a Templates screen, the generic no-layout row
+        // template-flavored on a Templates screen, the generic no-layout row
         // everywhere else. Derived from the include resolution, NOT passed
         // unconditionally: a LayoutSupport::None screen zeroes all three
         // family flags precisely so the picker's show bails on the empty
