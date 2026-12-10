@@ -5,6 +5,8 @@
 
 #include "packvalidatorcommon.h"
 
+#include "britishspelling.h"
+
 #include <PhosphorZoneRendering/ZoneEntryScaffold.h>
 
 #include <PhosphorFsLoader/PackPathGuard.h>
@@ -927,23 +929,15 @@ QStringList paramDescriptionLints(const QJsonObject& root)
 
 namespace {
 
-/// The British spellings that the text of a pack must not use. One word list for
-/// every field: the "-our" and "-re" words, the doubled consonants before "-ed"
-/// and "-ing", and the "-ise" and "-yse" verbs. The "-ise" verbs are listed by
-/// stem, because "noise", "rise" and "promise" end the same way and are correct.
+/// The British spellings that the text of a pack must not use: the list of the
+/// suite in tools/british-spelling.txt, which britishspelling.h carries. The "-ise"
+/// verbs are listed by stem, because "noise", "rise" and "promise" end the same
+/// way and are correct.
 const QRegularExpression& britishSpelling()
 {
-    static const QRegularExpression re(
-        QStringLiteral("\\b(\\w*colour\\w*|grey\\w*|centre[sd]?|\\w*behaviour\\w*|favourite\\w*|neighbour\\w*"
-                       "|honour\\w*|harbour\\w*|vapour\\w*|flavour\\w*|labour\\w*|armour\\w*|rumour\\w*"
-                       "|metres?|fibres?|theatres?|catalogue[sd]?"
-                       "|(?:travel|model|signal|cancel|dial|level|label|bevel|fuel|tunnel)l(?:ed|ing|er|ers)"
-                       "|(?:optim|normal|initial|organ|recogn|visual|custom|random|stabil|material|dematerial|minim"
-                       "|maxim|synchron|summar|priorit|serial|categor|emphas|real|final|personal|central|util"
-                       "|author|capital|sanit|special|general|harmon|polar|equal|neutral"
-                       "|anodis|energ|textur|stylis)is(?:e|ed|es|ing|ation|ations)"
-                       "|(?:anal|paral)ys(?:e|ed|es|ing))\\b"),
-        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression re(QStringLiteral("\\b(") + QLatin1String(kBritishSpellingAlternatives)
+                                           + QStringLiteral(")\\b"),
+                                       QRegularExpression::CaseInsensitiveOption);
     return re;
 }
 
