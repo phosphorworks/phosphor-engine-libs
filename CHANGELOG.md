@@ -14,6 +14,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - `phosphor-pack-validate` reports a parameter description of more than 20 words or of more than one sentence, in
   the surface, animation and pointer packs. The settings app shows each description under the parameter name.
+- `phosphor-pack-validate` reports a pack description of more than 40 words or with a sentence of more than 25
+  words, and British spelling (such as "colour", "grey", "centre" or "randomise") in the pack name and description and
+  in each parameter name, group and description. It checks the packs of every family, the overlay packs too. The
+  report prints these lints and the parameter description lints under one `text` header.
 
 ### Changed
 

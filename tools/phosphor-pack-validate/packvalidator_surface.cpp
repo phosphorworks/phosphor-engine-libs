@@ -248,8 +248,8 @@ int validateSurfacePack(const QString& packDir, QTextStream& out)
     // Same gap as the animation arm, same reason: presets parse before sourceDir.
     errors += reportPresetLints(
         out, rawPresetLints(root) + imageParamPresetLints(root) + presetLints(packDir, eff.presets, eff.parameters));
-    // The settings app shows each parameter description under its name.
-    errors += reportParamDescriptionLints(out, paramDescriptionLints(root));
+    // The settings app shows the descriptions and the names of the pack.
+    errors += reportTextLints(out, paramDescriptionLints(root) + packTextLints(root));
 
     // ── stage compile (reproduce the daemon runtime fragment assembly) ──
     //

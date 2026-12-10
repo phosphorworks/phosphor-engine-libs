@@ -400,6 +400,9 @@ int validatePack(const QString& packDir, QTextStream& out)
     // matching the other three arms. Run before it, this printed `presets ERROR`
     // above `metadata OK`.
     errors += reportPresetLints(out, rawPresetLints(rawRoot) + presetLints(packDir, info.presets, info.parameters));
+    // The settings app shows the descriptions and the names of the pack. The overlay
+    // schema allows no parameter description, so only the pack text is checked.
+    errors += reportTextLints(out, packTextLints(rawRoot));
 
     // ── stage compiles (reproduce the runtime assembly) ──
     const QString packsRoot = QFileInfo(packDir).absolutePath();

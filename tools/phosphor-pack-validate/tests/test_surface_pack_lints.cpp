@@ -1142,8 +1142,8 @@ private Q_SLOTS:
         QVERIFY2(reportLineHas(report, QStringLiteral("pass0.frag"), QStringLiteral("ERROR")), qPrintable(report));
         QVERIFY2(errors > 0, qPrintable(report));
     }
-    /// The parameter description lint runs on this arm too. The clean pack beside
-    /// it draws no `descriptions` section.
+    /// The text lints run on this arm too. The clean pack beside it draws no
+    /// `text` section.
     void theSurfaceArmLintsParameterDescriptions()
     {
         QTemporaryDir tmp;
@@ -1151,19 +1151,23 @@ private Q_SLOTS:
 
         QJsonObject param = surfaceParam(QStringLiteral("gain"), QStringLiteral("float"), 1.0, 0.0, 2.0);
         param.insert(QStringLiteral("description"), QStringLiteral("Gain of the scene. 1.0 keeps it"));
+        param.insert(QStringLiteral("group"), QStringLiteral("Colour"));
         const PackResult r = validateSurface(tmp, QStringLiteral("sf-description"),
                                              surfacePack(QStringLiteral("sf-description"), QJsonArray{param}),
                                              surfaceBodyReading({QStringLiteral("gain")}));
-        QVERIFY2(r.report.contains(QStringLiteral("descriptions   ERROR")), qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("text           ERROR")), qPrintable(r.report));
         QVERIFY2(r.report.contains(QStringLiteral("parameter 'gain': the description has more than one sentence")),
+                 qPrintable(r.report));
+        QVERIFY2(r.report.contains(QStringLiteral("parameter 'gain' group: 'Colour' is British spelling")),
                  qPrintable(r.report));
         QVERIFY(r.errors > 0);
 
         param.insert(QStringLiteral("description"), QStringLiteral("Gain of the scene, where 1.0 keeps it"));
+        param.insert(QStringLiteral("group"), QStringLiteral("Color"));
         const PackResult clean = validateSurface(tmp, QStringLiteral("sf-description-ok"),
                                                  surfacePack(QStringLiteral("sf-description-ok"), QJsonArray{param}),
                                                  surfaceBodyReading({QStringLiteral("gain")}));
-        QVERIFY2(!clean.report.contains(QStringLiteral("descriptions")), qPrintable(clean.report));
+        QVERIFY2(!clean.report.contains(QStringLiteral("text           ERROR")), qPrintable(clean.report));
     }
 };
 

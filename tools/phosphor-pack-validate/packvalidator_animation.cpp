@@ -640,8 +640,8 @@ int validateAnimationPack(const QString& packDir, QTextStream& out)
     // runs. Report the declaration instead.
     errors += reportPresetLints(
         out, rawPresetLints(root) + imageParamPresetLints(root) + presetLints(packDir, eff.presets, eff.parameters));
-    // The settings app shows each parameter description under its name.
-    errors += reportParamDescriptionLints(out, paramDescriptionLints(root));
+    // The settings app shows the descriptions and the names of the pack.
+    errors += reportTextLints(out, paramDescriptionLints(root) + packTextLints(root));
 
     // ── fragment stage ──
     // Read once for every arm, so an unreadable or empty fragment is one error
