@@ -37,7 +37,9 @@ namespace PhosphorEngineRuntime {
  * request (and reports back whether the strip changed, so the effect can put
  * KWin's maximize bit back to the engine's state when it did not), the
  * clearWindowedFullscreen reconciliation call (inbound, effect to daemon, when
- * a client leaves fullscreen on its own), the reapplyWindowGeometry repair
+ * a client leaves fullscreen on its own), the centeredResizeSpan read that
+ * the effect makes when the user starts to resize a window, the
+ * reapplyWindowGeometry repair
  * call (inbound too, for a fullscreen exit whose strip rects never moved), the
  * reportCommittedSize call (inbound, the size a client settled on instead of
  * its column), the blueprintProgressJson template-seed report, the
@@ -604,6 +606,26 @@ public Q_SLOTS:
      * @return JSON array string
      */
     QString visibleStripJson(const QString& screenId) const;
+
+    /**
+     * @brief The span of a symmetric resize of a window (compositor read)
+     *
+     * The KWin effect asks this when the user starts an interactive resize of
+     * @p windowId. When the strip centers the window's column after the
+     * resize, the answer is the span the column is centered in, and the effect
+     * moves the other edge of a one-edge drag by the same distance during the
+     * drag (PhosphorEngine::CenteredResize). See
+     * PhosphorScrollEngine::ScrollEngine::centeredResizeSpan for the
+     * condition.
+     *
+     * A read, so no ownership or context gate: the engine answers for the
+     * context the screen shows only.
+     *
+     * @param windowId The window under the resize
+     * @return The span as PhosphorEngine::CenteredResize::toVariantMap writes
+     *         it, empty when the strip does not center the column
+     */
+    QVariantMap centeredResizeSpan(const QString& windowId) const;
 
     /**
      * @brief The whole strip as a placement map draws it

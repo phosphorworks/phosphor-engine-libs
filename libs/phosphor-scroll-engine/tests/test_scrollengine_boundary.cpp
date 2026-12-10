@@ -128,17 +128,25 @@ struct ResizeOutcome
     bool held = false; ///< the strip still holds the window, so the intents below are its own
     PhosphorScrollEngine::ColumnWidth width; ///< the resized column's stored width intent
     PhosphorScrollEngine::WindowHeight height; ///< the resized tile's stored height intent
+    /// centeredResizeSpan for the target before the resize
+    PhosphorEngine::CenteredResize::Span span;
+    /// the frame the resize released, after the compositor's symmetric resize when it ran
+    QRect released;
 };
 
 /// Opens @p windows on kS1 under the boundary settings @p configure adjusts,
 /// focuses @p focused (and makes its column tabbed when @p tabbed), runs
 /// @p prepare on the laid-out strip when given, then has the user resize
-/// @p target from its committed rect by @p drag. The engine and its settings
-/// die with the call, so everything a case asserts on is read out here.
+/// @p target from its committed rect by @p drag. With @p symmetric, the drag
+/// along the strip goes through the compositor's symmetric resize
+/// (PhosphorEngine::CenteredResize) under the span the engine gives for the
+/// target, as the KWin effect does it during the drag. The engine and its
+/// settings die with the call, so everything a case asserts on is read out
+/// here.
 ResizeOutcome resizeOneWindow(const std::function<void(ScrollTestUtils::StubScrollSettings*)>& configure,
                               const QStringList& windows, const QString& focused, const QString& target,
                               const EdgeDrag& drag, bool tabbed = false,
-                              const std::function<void(ScrollEngine*)>& prepare = {})
+                              const std::function<void(ScrollEngine*)>& prepare = {}, bool symmetric = false)
 {
     QObject owner;
     auto* settings = makeBoundarySettings(&owner);
@@ -172,7 +180,17 @@ ResizeOutcome resizeOneWindow(const std::function<void(ScrollTestUtils::StubScro
     settled.setRight(settled.right() + drag.mainHigh);
     settled.setTop(settled.top() + drag.crossLow);
     settled.setBottom(settled.bottom() + drag.crossHigh);
-    engine->onWindowResized(target, outcome.applied, Ax::t(settled), kS1);
+    outcome.span = engine->centeredResizeSpan(target);
+    if (symmetric) {
+        const QRect start = Ax::t(outcome.applied);
+        if (const auto mirrored = PhosphorEngine::CenteredResize::symmetricExtent(
+                start.x(), start.width(), settled.x(), settled.width(), 0, 0, outcome.span)) {
+            settled.moveLeft(mirrored->low);
+            settled.setWidth(mirrored->size);
+        }
+    }
+    outcome.released = Ax::t(settled);
+    engine->onWindowResized(target, outcome.applied, outcome.released, kS1);
     QCoreApplication::processEvents();
 
     outcome.settled = tileRectOn(engine, kS1, target);
@@ -852,6 +870,102 @@ private Q_SLOTS:
         QVERIFY2(Ax::mainPos(detached.applied) != 300, "precondition: the pan moved the centered column");
         QCOMPARE(Ax::mainLen(detached.settled), 800);
         QVERIFY(isFixedWidth(detached.width, 800));
+    }
+
+    // The span of a symmetric resize is the gapped work area along the strip,
+    // for the column that the relayout centers after the resize, and for no
+    // other column. A compositor that mirrors a one-edge drag in that span
+    // releases the frame that the relayout lays out, so nothing moves at the
+    // release: the column takes twice the drag, centered, stops at the work
+    // area, and keeps that width.
+    void aSymmetricResizeOfACentredColumnReleasesWhereTheRelayoutLaysItOut()
+    {
+        const QString lone = QStringLiteral("app|a");
+        constexpr int always = static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Always);
+        const int never = static_cast<int>(PhosphorScrollEngine::CenterFocusedColumn::Never);
+        const auto centred = [](int centerFocused, bool centerSingle) {
+            return [centerFocused, centerSingle](ScrollTestUtils::StubScrollSettings* settings) {
+                settings->centerFocused = centerFocused;
+                settings->alwaysCenterSingleColumn = centerSingle;
+            };
+        };
+        const auto symmetric = [&](int centerFocused, bool centerSingle, int lowDrag, int highDrag) {
+            return resizeOneWindow(centred(centerFocused, centerSingle), {lone}, lone, lone,
+                                   EdgeDrag{lowDrag, highDrag, 0, 0}, false, {}, true);
+        };
+
+        // The span: the 1200px work area along the strip, on the strip's axis.
+        const ResizeOutcome grown = symmetric(always, false, 0, 100);
+        QVERIFY(!grown.applied.isEmpty() && grown.held);
+        QCOMPARE(grown.span.low, 0);
+        QCOMPARE(grown.span.extent, 1200);
+        QCOMPARE(grown.span.vertical, Ax::vertical());
+        // The high edge out by 100: 800 wide, both edges out by 100, and the
+        // relayout leaves the column where the drag released it.
+        QCOMPARE(Ax::mainPos(grown.released), 200);
+        QCOMPARE(Ax::mainLen(grown.released), 800);
+        QCOMPARE(grown.settled, grown.released);
+        QVERIFY(isFixedWidth(grown.width, 800));
+
+        // The low edge in by 50: 500 wide, centered, and nothing moves.
+        const ResizeOutcome shrunk = symmetric(always, false, 50, 0);
+        QCOMPARE(Ax::mainLen(shrunk.released), 500);
+        QCOMPARE(Ax::mainPos(shrunk.released), 350);
+        QCOMPARE(shrunk.settled, shrunk.released);
+
+        // Past the work area: the column stops at the 1200 it can hold.
+        const ResizeOutcome full = symmetric(always, false, 0, 400);
+        QCOMPARE(Ax::mainLen(full.released), 1200);
+        QCOMPARE(Ax::mainPos(full.released), 0);
+        QCOMPARE(full.settled, full.released);
+        QVERIFY(isFixedWidth(full.width, 1200));
+
+        // A lone column under alwaysCenterSingleColumn has the span too.
+        const ResizeOutcome single = symmetric(never, true, -100, 0);
+        QVERIFY(single.span.isValid());
+        QCOMPARE(Ax::mainLen(single.released), 800);
+        QCOMPARE(single.settled, single.released);
+
+        // Under Never the relayout centers nothing: no span, so the drag is
+        // taken one-sided, and the low edge stays.
+        const ResizeOutcome plain = symmetric(never, false, 0, 200);
+        QVERIFY(!plain.span.isValid());
+        QCOMPARE(Ax::mainPos(plain.released), Ax::mainPos(plain.applied));
+        QCOMPARE(Ax::mainLen(plain.released), Ax::mainLen(plain.applied) + 200);
+
+        // An unfocused column is not centered after its resize: no span.
+        const QString a = QStringLiteral("app|a");
+        const QString b = QStringLiteral("app|b");
+        const ResizeOutcome unfocused = resizeOneWindow(centred(always, false), {a, b, QStringLiteral("app|c")}, b, a,
+                                                        EdgeDrag{0, 100, 0, 0}, false, {}, true);
+        QVERIFY(!unfocused.applied.isEmpty());
+        QVERIFY(!unfocused.span.isValid());
+
+        // A panned (detached) view is not centered either: no span.
+        const ResizeOutcome detached = resizeOneWindow(
+            centred(always, false), {a, b, QStringLiteral("app|c")}, b, b, EdgeDrag{0, 100, 0, 0}, false,
+            [](ScrollEngine* engine) {
+                engine->scrollViewByPx(100, kS1);
+            },
+            true);
+        QVERIFY(!detached.applied.isEmpty());
+        QVERIFY(!detached.span.isValid());
+
+        // A floating window, or one the strip does not hold, has no span.
+        QObject owner;
+        auto* settings = makeBoundarySettings(&owner);
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setEngineSettings(settings);
+        engine->refreshConfigFromSettings();
+        engine->windowOpened(lone, kS1, 0, 0);
+        engine->windowFocused(lone, kS1);
+        engine->retile(kS1);
+        QCoreApplication::processEvents();
+        QVERIFY(engine->centeredResizeSpan(lone).isValid());
+        QVERIFY(!engine->centeredResizeSpan(QStringLiteral("app|unknown")).isValid());
+        engine->setWindowFloat(lone, true);
+        QCoreApplication::processEvents();
+        QVERIFY(!engine->centeredResizeSpan(lone).isValid());
     }
 
     // A user resize the strip refuses, with a frame within a pixel of the
