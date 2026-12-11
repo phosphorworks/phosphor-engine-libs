@@ -29,12 +29,18 @@ settings app and the pack tooling (a shader renderer, the pack validator) also u
 
 ## Use
 
-Link `PhosphorZoneRendering::PhosphorZoneRenderingQml` and `PhosphorZoneRenderingQmlplugin`. This is a static
-module, in this tree only. Import the plugin one time:
+The module has two forms. A program that links it links `PhosphorZoneRendering::PhosphorZoneRenderingQml` and
+`PhosphorZoneRenderingQmlplugin`. This is a static module, in this tree only. Import the plugin one time:
 
 ```cpp
 Q_IMPORT_QML_PLUGIN(org_phosphor_zonerenderingPlugin)
 ```
+
+A program that loads plugins links no QML module. It loads the SHARED form, `PhosphorZoneRenderingQmlShared`, from a
+QML import directory, and each plugin imports the module by URI. The SHARED form is built when
+`PHOSPHOR_ZONE_RENDERING_QML_INSTALL` is on (the default). An app that embeds the libraries installs it in its own
+import directory with phosphor-libs' `phosphor_install_embedded(FOR <program> QML_MODULES org.phosphor.zonerendering)`.
+Both forms register `ZoneShaderItem` of the library as a foreign type, so the class has one copy in a process.
 
 Then use the types from QML:
 

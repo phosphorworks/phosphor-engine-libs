@@ -34,7 +34,9 @@ were split out of phosphor-libs, with their history, in November 2026.
   namespace `PhosphorX`. `phosphor-context-resolver` uses `<PhosphorContext/...>`, the namespace `PhosphorContext` and
   `PHOSPHORCONTEXTRESOLVER_EXPORT`. `phosphor-workspaces` also builds `PhosphorWorkspacesPlasma`
   (`PHOSPHORWORKSPACESPLASMA_EXPORT`, `PhosphorWorkspaces::Plasma`) when PlasmaActivities is found.
-- QML module: `org.phosphor.zonerendering`. The engine runtime ships the overlay QML and a translation catalog.
+- QML module: `org.phosphor.zonerendering`, STATIC for a program that links it and SHARED
+  (`PhosphorZoneRenderingQmlShared`) for a program that loads plugins. The engine runtime ships the overlay QML and a
+  translation catalog.
 - `data/` holds the data the engines load: the snapping layouts (`layouts/`), the Luau tiling algorithms
   (`algorithms/`, with the `.luaurc` that declares the `pluau` global) and the scrolling templates
   (`scrolling-templates/`), with their schemas in `data/schemas/`. The root `CMakeLists.txt` installs them to
@@ -70,11 +72,17 @@ were split out of phosphor-libs, with their history, in November 2026.
   app is a parameter or a registration that the app supplies. `tools/check-app-names.py`, which `workspace/tools/sync`
   writes from the workspace repository, fails the `App names` CI job on an app name. The release history of
   `CHANGELOG.md` is the only exception.
-- The engine QML firewall in the root `CMakeLists.txt` fails the configure when a target in
-  `PHOSPHOR_ENGINE_TARGETS` (zones, the three engines, `PhosphorEngine`, workspaces, placement) reaches `Qt6::Qml` or
-  `Qt6::Quick` anywhere in its link closure, and names the chain. It also fails for a list entry that matches no
-  target. Add a new engine library to that list. Today only `phosphor-zone-rendering` and `phosphor-engine-runtime` link
-  Qml or Quick.
+- The engine QML firewall fails the configure when a target in `PHOSPHOR_ENGINE_TARGETS` (zones, the three engines,
+  `PhosphorEngine`, workspaces, placement) reaches `Qt6::Qml` or `Qt6::Quick` anywhere in its link closure, and names
+  the chain. Add a new engine library to that list. Today only `phosphor-zone-rendering` and `phosphor-engine-runtime`
+  link Qml or Quick.
+- The placement module firewall fails the configure when a target in `PHOSPHOR_PLACEMENT_MODULE_TARGETS` reaches a
+  target of the app that adds this tree, or compiles with an include directory of that app. It guards
+  `PhosphorEngineRuntime` and the zone rendering, the libraries that a settings module plugin may build on. Add the
+  target of each such plugin to that list.
+- Both firewalls are in `cmake/PhosphorEngineFirewalls.cmake`, on phosphor-libs' `phosphor_link_firewall()`. They run
+  at the end of the configure, and fail for a list entry that matches no target. `tests/firewalls` applies them to
+  fixture targets and shows that each one fails the configure.
 
 ### License
 
