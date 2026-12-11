@@ -156,3 +156,4 @@ were split out of phosphor-libs, with their history, in November 2026.
 | `phosphor-context-resolver` | Frozen per-screen snapshot of the effective mode and the disable and lock cascade |
 | `phosphor-zone-rendering` | Zone overlays drawn with shader packs (`ZoneShaderItem`, `org.phosphor.zonerendering`) |
 | `phosphor-engine-runtime` | Runtime a host embeds (settings, window tracking, services, overlays, `EngineRuntime`) |
+| `phosphor-placement-settings` | The code of the `placement` settings control module (stores, services, shader preview), a static library |

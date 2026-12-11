@@ -18,6 +18,12 @@
 
 #include "phosphorengineruntime_export.h"
 
+#include <QtGlobal>
+
+QT_BEGIN_NAMESPACE
+class QJsonObject;
+QT_END_NAMESPACE
+
 namespace PhosphorEngineRuntime {
 
 struct ConfigMigrationHost
@@ -31,6 +37,27 @@ struct ConfigMigrationHost
     /// constructor). Returns false when the migration failed. Null when the
     /// host has nothing to migrate.
     bool (*ensureConfig)() = nullptr;
+    /// The oldest schema version of a settings profile file that
+    /// migrateProfile can bring up to schemaVersion. A settings module
+    /// refuses an older profile file, and a profile file newer than
+    /// schemaVersion. It is between 1 and schemaVersion.
+    int oldestProfileVersion = 1;
+    /// Brings the config delta of one settings profile up to schemaVersion,
+    /// and stamps that version on it. The delta is held in memory, in the
+    /// nested shape of the config file, and holds only the keys that the
+    /// profile changes. @p hasParent is true for a profile under another
+    /// profile, whose delta is relative to the parent's resolved config and
+    /// not to the defaults. The function reads no other file and writes
+    /// nothing, so the state of this machine never enters the delta.
+    ///
+    /// The caller gives the whole delta of the file, old keys included, so
+    /// that a step can rename them. After the call it keeps only the groups
+    /// and keys of the current schema. The delta is sparse: a value that a
+    /// step retires becomes the new default written explicitly, never a
+    /// removed key, because a removed key reads as "not changed". Returns
+    /// false when the migration failed. Null when the host has nothing to
+    /// migrate.
+    bool (*migrateProfile)(QJsonObject& delta, bool hasParent) = nullptr;
 };
 
 /// Install the host's config history. Call once at startup, before the first
@@ -44,5 +71,8 @@ PHOSPHORENGINERUNTIME_EXPORT const ConfigMigrationHost& configMigrationHost();
 PHOSPHORENGINERUNTIME_EXPORT int configSchemaVersion();
 /// Run the host's migration. True when there is none.
 PHOSPHORENGINERUNTIME_EXPORT bool ensureHostConfig();
+/// Run the host's migration of a profile delta (migrateProfile) on @p delta.
+/// True, with @p delta unchanged, when the host has none.
+PHOSPHORENGINERUNTIME_EXPORT bool migrateHostProfile(QJsonObject& delta, bool hasParent);
 
 } // namespace PhosphorEngineRuntime

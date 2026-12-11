@@ -19,6 +19,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -52,6 +53,15 @@ int s_ensureConfigCalls = 0;
 bool countEnsureConfig()
 {
     ++s_ensureConfigCalls;
+    return true;
+}
+
+// The test host's migration of a profile delta: it stamps the version and
+// records whether the profile has a parent, so a test sees what it got.
+bool stampTestProfile(QJsonObject& delta, bool hasParent)
+{
+    delta[ConfigDefaults::versionKey()] = TestSchemaVersion;
+    delta[QStringLiteral("_hasParent")] = hasParent;
     return true;
 }
 
@@ -99,6 +109,38 @@ private Q_SLOTS:
     void cleanup()
     {
         m_home.reset();
+    }
+
+    /// A profile delta goes through the host's migrateProfile when the host
+    /// has one, with the parent flag, and is left as it is when it has none.
+    void profileMigrationRunsTheHostFunction()
+    {
+        QJsonObject untouched{{ConfigDefaults::versionKey(), 1}};
+        QVERIFY(migrateHostProfile(untouched, false));
+        QCOMPARE(untouched, (QJsonObject{{ConfigDefaults::versionKey(), 1}}));
+
+        setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig, 2, &stampTestProfile});
+        const auto restoreHost = qScopeGuard([] {
+            setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig});
+        });
+        QCOMPARE(configMigrationHost().oldestProfileVersion, 2);
+        QJsonObject child{{ConfigDefaults::versionKey(), 2}};
+        QVERIFY(migrateHostProfile(child, true));
+        QCOMPARE(child.value(ConfigDefaults::versionKey()).toInt(), TestSchemaVersion);
+        QVERIFY(child.value(QStringLiteral("_hasParent")).toBool());
+    }
+
+    /// A host whose oldest profile version is above its schema version is
+    /// a wiring mistake, and the install says so.
+    void oldestProfileVersionOutOfRangeWarns()
+    {
+        const auto restoreHost = qScopeGuard([] {
+            setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig});
+        });
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("oldest profile version")));
+        setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig, TestSchemaVersion + 1, nullptr});
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("oldest profile version")));
+        setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig, 0, nullptr});
     }
 
     void savedValueReadsBackInANewSettings()

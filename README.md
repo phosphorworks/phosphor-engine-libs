@@ -27,6 +27,7 @@ for each library, in three areas.
 | [`phosphor-context-resolver`](libs/phosphor-context-resolver/README.md) | Models | A frozen snapshot of the mode, desktop, activity, disable and lock state that applies to each screen. |
 | [`phosphor-engine-runtime`](libs/phosphor-engine-runtime/README.md) | Hosting | The runtime that a host embeds: the host of the engines, with its services, overlays and settings. |
 | [`phosphor-zone-rendering`](libs/phosphor-zone-rendering/README.md) | Hosting | `ZoneShaderItem`, the Qt Quick item that draws a zone-overlay shader pack over the zones of a layout. |
+| [`phosphor-placement-settings`](libs/phosphor-placement-settings/README.md) | Hosting | The code of the `placement` settings control module: its stores, services, shader preview and value labels. |
 
 `phosphor-layout-api`, in phosphor-libs, is the layout contract that these libraries share with other readers of
 layout files. It holds `ILayoutSource`, `LayoutPreview`, the zone JSON keys and the per-side gap keys.

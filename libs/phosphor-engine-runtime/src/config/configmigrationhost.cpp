@@ -27,6 +27,10 @@ void setConfigMigrationHost(const ConfigMigrationHost& host)
         qCWarning(lcConfig) << "setConfigMigrationHost: installed after the schema version" << configSchemaVersion()
                             << "was read. Install it at the start of main().";
     }
+    if (host.oldestProfileVersion < 1 || host.oldestProfileVersion > host.schemaVersion) {
+        qCWarning(lcConfig) << "setConfigMigrationHost: the oldest profile version" << host.oldestProfileVersion
+                            << "is not between 1 and the schema version" << host.schemaVersion;
+    }
     installedConfigMigrationHost() = host;
 }
 
@@ -45,6 +49,12 @@ bool ensureHostConfig()
 {
     const auto ensure = configMigrationHost().ensureConfig;
     return ensure ? ensure() : true;
+}
+
+bool migrateHostProfile(QJsonObject& delta, bool hasParent)
+{
+    const auto migrate = configMigrationHost().migrateProfile;
+    return migrate ? migrate(delta, hasParent) : true;
 }
 
 } // namespace PhosphorEngineRuntime
