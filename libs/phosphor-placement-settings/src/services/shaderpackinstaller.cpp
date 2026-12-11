@@ -21,7 +21,7 @@ namespace PhosphorPlacementSettings::ShaderPackInstaller {
 
 namespace {
 
-/// metadata.json filename constant — pack-validation gates check for
+/// metadata.json filename constant. Pack-validation gates check for
 /// this file's presence and reject symlinked copies. Centralized so a
 /// future schema rename happens in one place.
 constexpr QLatin1String kMetadataFilename{"metadata.json"};
@@ -29,7 +29,7 @@ constexpr QLatin1String kMetadataFilename{"metadata.json"};
 /// Sensitive directory prefixes that a shader-pack source must NEVER
 /// canonicalize into. Resolving a symlinked source whose canonical
 /// path lives under one of these would copy arbitrary readable system
-/// files into the user shader dir — a privilege-disclosure footgun.
+/// files into the user shader dir, a privilege-disclosure footgun.
 /// Listed minimally; the per-entry symlink rejection inside the
 /// recursive copy is the second line of defense.
 constexpr std::array<QLatin1String, 5> kSensitivePrefixes{QLatin1String{"/etc"}, QLatin1String{"/sys"},
@@ -63,8 +63,8 @@ enum class CopyOutcome {
 
 /// Recursive directory copy with symlink protection. Returns OK on success,
 /// TooLarge if the source exceeds the byte / file caps, IoFailed on any
-/// disk-level failure. Symlinks (file or dir) are explicitly skipped —
-/// without that, a dropped pack containing `metadata.json -> /etc/passwd`
+/// disk-level failure. Symlinks (file or dir) are explicitly skipped.
+/// Without that, a dropped pack containing `metadata.json -> /etc/passwd`
 /// or `assets -> /etc` would silently follow the link during traversal
 /// and smuggle arbitrary readable filesystem content into the user
 /// shader dir under deceptive names. A shader pack contains regular
@@ -103,7 +103,7 @@ CopyOutcome copyDirRecursive(const QString& sourcePath, const QString& destPath,
             ++totalFiles;
             if (totalFiles > kMaxPackFileCount)
                 return CopyOutcome::TooLarge;
-            // QFile::copy refuses to overwrite — caller's collision
+            // QFile::copy refuses to overwrite. The caller's collision
             // check already guarantees a clean destination, but
             // defend against a partial failed previous run leaving
             // stale files.
@@ -112,8 +112,8 @@ CopyOutcome copyDirRecursive(const QString& sourcePath, const QString& destPath,
             if (!QFile::copy(entry.absoluteFilePath(), destEntryPath))
                 return CopyOutcome::IoFailed;
             // TOCTOU: the entrySize captured at enumeration could
-            // have been swapped under us between size-check and copy
-            // — a malicious source could replace the file with a
+            // have been swapped under us between size-check and copy.
+            // A malicious source could replace the file with a
             // larger one to evade kMaxPackTotalBytes. Re-check from
             // the destination after copy and roll back if the budget
             // is exceeded.
@@ -125,7 +125,7 @@ CopyOutcome copyDirRecursive(const QString& sourcePath, const QString& destPath,
                 return CopyOutcome::TooLarge;
             }
         }
-        // Devices, FIFOs, sockets, etc. fall through silently — same
+        // Devices, FIFOs, sockets, etc. fall through silently, with the same
         // intent as the symlink skip above.
     }
     return CopyOutcome::Ok;
@@ -144,7 +144,7 @@ Result install(const QString& sourceUrl, const QString& userShaderDir)
     if (sourcePath.startsWith(QLatin1String("file://")))
         sourcePath = QUrl(sourceUrl).toLocalFile();
 
-    // Normalize trailing slashes and `.`/`..` components — without
+    // Normalize trailing slashes and `.`/`..` components. Without
     // this, a drop URL like `file:///path/to/pack/` produces an empty
     // fileName() below and the destDir collapses onto the user shader
     // dir itself, surfacing as a confusing "destination already exists"
@@ -162,7 +162,7 @@ Result install(const QString& sourceUrl, const QString& userShaderDir)
     // symlinked HOME setups (e.g. `~/Downloads -> /mnt/data/Downloads`).
     //
     // The real threat is a source that canonicalizes INTO a sensitive
-    // system area (`/etc`, `/sys`, `/proc`, `/dev`, `/boot`) — accepting
+    // system area (`/etc`, `/sys`, `/proc`, `/dev`, `/boot`). Accepting
     // such a drop would copy arbitrary readable system files into the
     // user shader dir. So we accept the canonical path as authoritative
     // and only reject when canonicalization lands in a sensitive prefix.
@@ -172,8 +172,8 @@ Result install(const QString& sourceUrl, const QString& userShaderDir)
     // `/etc` etc. are still skipped during the copy walk.
     const QString sourceCanonical = sourceInfo.canonicalFilePath();
     if (sourceCanonical.isEmpty()) {
-        // canonicalFilePath() returns empty when the path doesn't exist
-        // — a hard fail, since we already passed sourceInfo.exists().
+        // canonicalFilePath() returns empty when the path doesn't exist.
+        // That is a hard fail, since we already passed sourceInfo.exists().
         // Treat the racing-delete case as InvalidSource.
         qCWarning(lcConfig) << "ShaderPackInstaller: rejecting source — empty canonical path (raced delete?). source="
                             << sourceInfo.absoluteFilePath();
@@ -195,7 +195,7 @@ Result install(const QString& sourceUrl, const QString& userShaderDir)
     if (sourceBasename.isEmpty())
         return Result::InvalidSource;
 
-    // Validate metadata.json — without it the registry won't pick up
+    // Validate metadata.json. Without it the registry won't pick up
     // the pack, so accepting the drop would silently be a no-op.
     // Reject symlinked metadata so a malicious pack can't smuggle a
     // non-shader JSON file's content past validation.
@@ -209,7 +209,7 @@ Result install(const QString& sourceUrl, const QString& userShaderDir)
     if (!QDir().mkpath(userShaderDir))
         return Result::InvalidUserDir;
 
-    // Refuse a source that lives INSIDE the user shader directory — a
+    // Refuse a source that lives INSIDE the user shader directory. A
     // re-drop of an already-installed pack would otherwise trip
     // DestinationExists by accident, and a symlinked path back into the
     // user dir would copy onto self.
@@ -246,7 +246,7 @@ Result install(const QString& sourceUrl, const QString& userShaderDir)
     // existing dest paths means whoever wrote last wins per-file). By
     // copying into a unique `<basename>.installing-<pid>-<counter>` dir
     // first and atomically renaming at the end, the conflict surfaces
-    // as a clean DestinationExists at rename time — symmetric with the
+    // as a clean DestinationExists at rename time, symmetric with the
     // existing pre-copy QFileInfo::exists() refusal.
     //
     // The temp dir lives next to the final destination so the rename is
@@ -257,7 +257,7 @@ Result install(const QString& sourceUrl, const QString& userShaderDir)
     const QString tempDir = userShaderDir + QLatin1Char('/') + sourceBasename
         + QStringLiteral(".installing-%1-%2").arg(QCoreApplication::applicationPid()).arg(counterValue);
     if (QFileInfo::exists(tempDir)) {
-        // Stale temp dir from a prior crashed run — clean it up so
+        // Stale temp dir from a prior crashed run. Clean it up so
         // QFile::rename below doesn't fail on an existing target.
         // Best-effort: if removal fails we get CopyFailed downstream,
         // which surfaces the issue cleanly.
@@ -297,7 +297,7 @@ Result install(const QString& sourceUrl, const QString& userShaderDir)
 
 QString errorMessage(Result r)
 {
-    // User-facing strings — these reach the chrome toast via
+    // User-facing strings. These reach the chrome toast via
     // toastRequested() when the install button surfaces the failure, so
     // route through PlacementI18n::tr for the user's locale.
     switch (r) {

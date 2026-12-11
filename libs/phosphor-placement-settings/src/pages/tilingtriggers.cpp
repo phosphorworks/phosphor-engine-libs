@@ -44,8 +44,8 @@ QVariantList TilingTriggers::autotileDragInsertTriggers() const
 {
     // Strip the AlwaysActive sentinel BEFORE converting so QML never sees
     // a phantom "no-modifier, no-mouse-button" chip when the master
-    // toggle is on. Mirrors SnappingTriggers::dragActivationTriggers
-    // — both surfaces use the AlwaysActive bit as a master-toggle proxy
+    // toggle is on. Mirrors SnappingTriggers::dragActivationTriggers.
+    // Both surfaces use the AlwaysActive bit as a master-toggle proxy
     // stored in the trigger list, and the chip widget would render the
     // sentinel as an empty trigger row otherwise. convertTriggersForQml
     // is lossy on AlwaysActive (modifier=8 → bitmask=0), so this strip
@@ -64,7 +64,7 @@ void TilingTriggers::setAlwaysReinsertIntoStack(bool enabled)
     if (alwaysReinsertIntoStack() == enabled) {
         return;
     }
-    // See SnappingTriggers::setAlwaysActivateOnDrag — both
+    // See SnappingTriggers::setAlwaysActivateOnDrag. Both
     // master-toggle setters share the helper to keep the sentinel-cap +
     // empty-list-fallback semantics in lockstep.
     const QVariantList next = TriggerUtils::applyAlwaysActiveToggle(m_settings->autotileDragInsertTriggers(), enabled,

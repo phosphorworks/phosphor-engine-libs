@@ -2,18 +2,18 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // The lifecycle of SettingsSession:
-//   * adoptOnDiskState() — adopt whatever is on disk as the session state
+//   * adoptOnDiskState(): adopt whatever is on disk as the session state
 //                   (settings, local rule store, daemon rules, screens,
 //                   layouts) and drop every staged edit. Shared by load()
 //                   and the config-import success path.
-//   * load()      — delegate the whole reload to adoptOnDiskState() and
+//   * load():       delegate the whole reload to adoptOnDiskState() and
 //                   clear the dirty state when it comes back clean.
-//   * save()      — flush dirty settings to disk, notify the daemon to
+//   * save():       flush dirty settings to disk, notify the daemon to
 //                   reload, and push the three staged D-Bus surfaces
 //                   (virtual screens, quick slots, assignments). Per-page
 //                   stagers (animations + rules) commit through the
 //                   framework's own domain walk, not from here.
-//   * defaults()  — restore factory defaults, stage the daemon-backed
+//   * defaults():   restore factory defaults, stage the daemon-backed
 //                   clears the config reset cannot cover, and recompute
 //                   the dirty set.
 // The dirty tracking and the value truth are settingssession_pagestate.cpp,
@@ -88,7 +88,7 @@ void SettingsSession::connectSettingsEdits()
     // QMetaMethod::fromSignal over a private forwarder signal, not a
     // string-based indexOfSlot lookup: routing through a signal-to-signal hop
     // keeps the connect(QMetaMethod, QMetaMethod) overload (the only path that
-    // lets us connect a property notifySignal — discovered reflectively — to a
+    // lets us connect a property notifySignal (discovered reflectively) to a
     // sink) while making the sink side PMF-typed at compile time. A rename of
     // `onSettingsPropertyChanged` or `_settingsPropertyNotifyForwarder` fails
     // compilation instead of silently no-op'ing the entire dirty-tracking loop.
@@ -100,16 +100,16 @@ void SettingsSession::connectSettingsEdits()
 
     // Per-screen override maps have no Q_PROPERTY, so the meta-object loop
     // above never wires their change signals. Connect them explicitly. The
-    // Settings layer emits these ONLY when an override actually changes — a
+    // Settings layer emits these ONLY when an override actually changes. A
     // no-op write (same value) or a rejected key early-returns without
-    // emitting — so routing them through onValueBlindSettingsChanged() gives
+    // emitting. So routing them through onValueBlindSettingsChanged() gives
     // change-only dirty tracking while SUSPENDING the value-based reconcile:
     // per-screen values live outside every page manifest, so the reconcile
     // would otherwise clear a page whose edit is real but invisible to it
     // (load() populates the maps directly, never via the setters, so this
     // stays quiet during load).
     // The `overrides` parts (PerScreenOverrides) do NOT mark dirty or emit
-    // themselves — this change signal is the single source of truth, which is
+    // themselves. This change signal is the single source of truth, which is
     // also why clicking a value already set no longer flips the page to
     // "unsaved changes".
     for (void (Settings::*signal)() :
@@ -166,7 +166,7 @@ void SettingsSession::adoptOnDiskState()
         m_s.animations->revertPending();
     m_s.settings->load();
     // Settings borrows the shared local rule store, so Settings::load() above
-    // deliberately does NOT reload it (the owner drives reloads — see the
+    // deliberately does NOT reload it (the owner drives reloads, see the
     // borrowed-store note in Settings::load()). As that owner, re-read
     // rules.json here so the store matches its on-disk state.
     // Idempotent: RuleStore::load() only emits when the content differs,
@@ -206,7 +206,7 @@ QString SettingsSession::configFilePath() const
 void SettingsSession::load()
 {
     // A full load adopts the on-disk state wholesale, which is everything a
-    // reload deferred by onExternalSettingsChanged() would have done — clear
+    // reload deferred by onExternalSettingsChanged() would have done. Clear
     // the flag so the clean transition at the end of this load doesn't
     // schedule a redundant second reload.
     m_pendingExternalReload = false;
@@ -217,7 +217,7 @@ void SettingsSession::load()
 void SettingsSession::save()
 {
     m_saving = true;
-    // Released on EVERY exit — normal or exceptional — and still deferred by
+    // Released on EVERY exit (normal or exceptional) and still deferred by
     // one event-loop turn (see the comment on the deferral below; the guard
     // posts the reset rather than performing it). save() raises a suppression
     // flag and then runs code that can throw (the config write, five D-Bus
@@ -274,7 +274,7 @@ void SettingsSession::save()
     // above). The verdict feeds the same commitOk gate as the D-Bus flushes:
     // Settings::save() deliberately leaves the committed baseline UNMOVED on
     // a failed disk write so the values stay discardable and the next save
-    // retries — taking the clean transition anyway made the footer report a
+    // retries. Taking the clean transition anyway made the footer report a
     // save that never landed while the manifest pages' value-based dirty
     // still read staged against the unmoved baseline.
     bool commitOk = virtualScreensPersisted;
@@ -373,7 +373,7 @@ void SettingsSession::save()
                 return m_s.layoutStore->hasTemplate(templateId);
             };
             // StagingService is not a QObject, so a refusal cannot raise its
-            // own signal — it hands the ids back and this owns telling the
+            // own signal. It hands the ids back and this owns telling the
             // user. Without a message the only trace would be the re-lit badge
             // below, and the pick is gone from the staging map by design (the
             // template was deleted, so retrying it could never succeed).
@@ -406,7 +406,7 @@ void SettingsSession::save()
                 commitOk = false;
             }
             // Only drop batch mode if we actually entered it. ALWAYS attempt
-            // to drop — leaving the daemon in batch mode after a failure
+            // to drop, because leaving the daemon in batch mode after a failure
             // would break the next save attempt.
             QDBusMessage batchOff =
                 DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
@@ -459,12 +459,12 @@ void SettingsSession::save()
     // no longer dispatches window-rule pushes (see comment above) so
     // there is no commit-result to re-flag here.
     if (!commitOk) {
-        // Surface the failed daemon commit to the user — same shape
+        // Surface the failed daemon commit to the user, in the same shape
         // as the rules retry path. Without this, a failed batch
         // looks "saved" in the UI while the daemon never applied the
         // edits, so the next launch silently shows stale assignments.
-        // MUST wrap in an external-edit envelope targeting "overview" —
-        // assignments are edited from MonitorStatePage (Overview), so
+        // MUST wrap in an external-edit envelope targeting "overview",
+        // because assignments are edited from MonitorStatePage (Overview), so
         // re-flagging the active page would dirty whatever page the user
         // happens to be viewing at save time, not the page that actually
         // has the unsaved data. Same shape as the rules block above.
@@ -488,7 +488,7 @@ void SettingsSession::defaults()
     // Hold m_loading = true through the ENTIRE reset cleanup, not just
     // the reset() call. revertPending() emits pendingChangesChanged
     // synchronously and the staged-order reset transitions through
-    // optional<>::reset() emit NOTIFY signals — all of which route via
+    // optional<>::reset() emit NOTIFY signals, all of which route via
     // onSettingsPropertyChanged and would otherwise re-mark the active
     // page dirty before the final dirty-set computation below. Keeping the
     // gate engaged for the full body matches the load()/save() pattern and
@@ -527,7 +527,7 @@ void SettingsSession::defaults()
     // Drop the animations page's in-memory dirty memo so the page matches the
     // reset settings. The per-event timing overrides themselves are config
     // keys since schema v8, so `m_s.settings->reset()` above has already cleared
-    // them — there is nothing left for a separate "reset all animation
+    // them. There is nothing left for a separate "reset all animation
     // customizations" entry point to do.
     //
     // The return is deliberately ignored: revertPending() drops a memo and
@@ -539,14 +539,14 @@ void SettingsSession::defaults()
 
     // Quick-layout slots are daemon-backed (mode-keyed LayoutRegistry), so
     // m_s.settings->reset() above did not touch them and clearAll() only dropped
-    // whatever was staged. Stage the clears the same way per-page Reset does —
-    // through the same helper — so "Restore Defaults" actually unassigns the
+    // whatever was staged. Stage the clears the same way per-page Reset does
+    // (through the same helper), so "Restore Defaults" actually unassigns the
     // slots instead of leaving the user's assignments behind on the three
     // per-mode Quick Shortcuts pages (the Workspaces one holds config keys,
     // which reset() above already cleared). The clears flush on the next Save, which is what
     // leaves those pages legitimately dirty below.
     //
-    // The loop runs over WIRE MODES, matching AssignmentEntry::Mode — the same
+    // The loop runs over WIRE MODES, matching AssignmentEntry::Mode, the same
     // enumeration stageQuickSlotClears and flushQuickSlotsToDaemon key on.
     bool quickSlotsStaged = false;
     for (const int wireMode : {QuickSlotModeSnapping, QuickSlotModeTiling, QuickSlotModeScrolling}) {
@@ -560,13 +560,13 @@ void SettingsSession::defaults()
     if (quickSlotsStaged)
         Q_EMIT quickLayoutSlotsChanged();
 
-    // Refresh screen list — symmetric with load(), which calls this
+    // Refresh screen list, symmetric with load(), which calls this
     // immediately after m_s.settings->load(). reset() can change screen
     // assignments (per-screen overrides cleared) so QML monitor pages
     // need a fresh snapshot too.
     m_s.screens->refreshScreens();
 
-    // Notify daemon to reload — reset() wrote defaults to disk
+    // Notify daemon to reload, because reset() wrote defaults to disk
     DaemonDBus::notifyReload();
 
     // Reset the daemon's managed baseline rules to factory and drop any staged
@@ -582,7 +582,7 @@ void SettingsSession::defaults()
     // point and a load() now would re-read exactly what is already in memory. The
     // daemon's rulesChanged broadcast is what carries the rewrite back, through
     // reloadLocalRuleStore (wired in subscribeToDaemon), and the
-    // RuleStoreWatcher covers the file for a session with no daemon at all — a
+    // RuleStoreWatcher covers the file for a session with no daemon at all, a
     // session where this reset never reaches the daemon either.
     if (m_s.rules) {
         m_s.rules->resetManagedDefaults();
@@ -592,7 +592,7 @@ void SettingsSession::defaults()
     // Drop a staged profile activation the same way the rules staging is
     // dropped. The pointer half of an activation lives in
     // ProfilePageController (staged vs committed active id), OUTSIDE the
-    // config store this reset just rewrote — its config half died with the
+    // config store this reset just rewrote. Its config half died with the
     // baseline re-capture, but the pointer would survive as a dirty staging
     // domain and the next Save would commit "profile X is active" over a
     // factory configuration that no longer matches it. discard() reverts the
@@ -606,7 +606,7 @@ void SettingsSession::defaults()
     // A factory reset is APPLIED, not staged: m_s.settings->reset() wrote the
     // cleared configuration to disk and reloaded from it, and the daemon has
     // been notified. So the config pages are clean, and the blanket "mark every
-    // page dirty" this used to do was unbacked — every one of those pages
+    // page dirty" this used to do was unbacked. Every one of those pages
     // reports its dirty state value-based (owned keys against the committed
     // baseline, which reset() re-captured), so they read CLEAN no matter what
     // the dirty marks say. All the mark achieved was lighting the footer over a
@@ -615,7 +615,7 @@ void SettingsSession::defaults()
     // What IS genuinely unsaved after this is the staged quick-slot clears
     // above: they are daemon-backed and only reach the daemon on the next Save.
     // Those pages therefore compute dirty on their own, through the same
-    // isPageDirty the rest of the app uses — no special-casing needed here, and
+    // isPageDirty the rest of the app uses. No special-casing is needed here, and
     // no exclusion list to keep in step with the page tree either (the old
     // "rules" carve-out existed only because the blanket mark would have badged
     // a live, daemon-persisted page it could never clear).

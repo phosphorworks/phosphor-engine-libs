@@ -22,9 +22,9 @@ import org.phosphor.placementsettings
 Item {
     id: root
 
-    /// The rule entries — `[{ ruleId, name, enabled, ... }, ...]`.
+    /// The rule entries, as `[{ ruleId, name, enabled, ... }, ...]`.
     required property var rules
-    /// The RuleController — supplies match-field/operator tables to each row's
+    /// The RuleController. It supplies match-field/operator tables to each row's
     /// expansion view and owns `moveRule` for drag commits.
     required property var controller
     required property var matchFieldOptions

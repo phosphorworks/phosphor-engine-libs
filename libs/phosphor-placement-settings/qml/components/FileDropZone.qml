@@ -29,7 +29,7 @@ import org.phosphor.placementsettings
  * `implicitHeight` default, which a host overrides through its own layout
  * (e.g. `Layout.preferredHeight`).
  *
- * The signal hands over the raw URL string — callers that need a local path
+ * The signal hands over the raw URL string. Callers that need a local path
  * convert via `FileUrl.toLocalFile`.
  */
 Rectangle {

@@ -11,8 +11,8 @@ import org.phosphor.placementsettings
 /**
  * @brief One monitor tile in the RulesPage MONITORS strip.
  *
- * Visual style mirrors `DisplayMap`'s per-screen tile — monitor
- * icon (rotated for portrait), display label, "Primary" badge — so the
+ * Visual style mirrors `DisplayMap`'s per-screen tile (monitor
+ * icon rotated for portrait, display label, "Primary" badge), so the
  * page reads consistently with the rest of the app. A small caption row
  * carries the rule-count / assignment summary unique to this view.
  *
@@ -43,7 +43,7 @@ Rectangle {
     // "NaN rules" in the caption.
     readonly property int _ruleCount: (tile.tileData !== undefined && tile.tileData.ruleCount !== undefined ? Number(tile.tileData.ruleCount) : 0) || 0
     readonly property bool _isPrimary: tile.screenData.isPrimary === true
-    /// True when a LockContext rule pins this monitor's layout — drives the lock badge.
+    /// True when a LockContext rule pins this monitor's layout. Drives the lock badge.
     readonly property bool _locked: tile.tileData !== undefined && tile.tileData.locked === true
 
     signal clicked
@@ -82,7 +82,7 @@ Rectangle {
                 // field-empty case so the tile (and the Accessible.name
                 // interpolation that reads this label) never becomes blank.
                 // displayLabel already carries the connector (see
-                // screenInfoListToVariantList) — the primary badge below covers
+                // screenInfoListToVariantList). The primary badge below covers
                 // the primary indicator.
                 return tile.screenData.displayLabel || tile.screenData.name || (tile.tileData ? tile.tileData.screenId : "") || PlacementI18n.i18n("Unknown monitor");
             }
@@ -114,13 +114,13 @@ Rectangle {
             }
         }
 
-        // Rule-count / assignment caption — small, secondary line beneath the
+        // Rule-count / assignment caption: a small, secondary line beneath the
         // primary badge so the visual hierarchy still leads with the monitor.
         RowLayout {
             Layout.alignment: Qt.AlignHCenter
             spacing: Kirigami.Units.smallSpacing
 
-            // Lock badge — shown when a LockContext rule pins this monitor's
+            // Lock badge, shown when a LockContext rule pins this monitor's
             // layout, mirroring the "object-locked" icon used by the lock-layout
             // rule template and the overlay lock affordances.
             Kirigami.Icon {
@@ -146,7 +146,7 @@ Rectangle {
                 Layout.maximumWidth: Kirigami.Units.gridUnit * 13
                 text: {
                     // The KI18n placeholder for the implicit count argument is
-                    // `%n`, not `%1` — using `%1` here leaves the literal
+                    // `%n`, not `%1`. Using `%1` here leaves the literal
                     // "%1 rule(s)" in the rendered label.
                     var n = tile._ruleCount;
                     var countLabel = PlacementI18n.i18np("%n rule", "%n rules", n);
@@ -178,7 +178,7 @@ Rectangle {
         activeFocusOnTab: true
         // a11y role lives on the focusable item (this MouseArea), so assistive
         // tech sees the role and the focus together. CheckBox role rather than
-        // RadioButton — radio buttons imply that exactly one option is selected
+        // RadioButton. Radio buttons imply that exactly one option is selected
         // and that clicking the active item is a no-op, but this tile supports
         // click-to-clear (deselection) so a checkable-button affordance is the
         // correct semantics for screen readers ("checked" / "unchecked" toggles

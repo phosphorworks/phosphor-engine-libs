@@ -18,26 +18,26 @@ import org.phosphor.placementsettings
  * ## What it renders
  *
  * A DecorationPreviewCard (the stand-in window) decorated by the real
- * SurfaceDecoration chain host — the same component the daemon runs. It is not
+ * SurfaceDecoration chain host, the same component the daemon runs. It is not
  * a preview-shaped imitation of that host: the chain it feeds comes from
  * DecorationPreviewController, which composes stages through the same builder
  * OverlayService::applyDecoration uses. Everything that makes a decoration look
- * the way it does — the extended-FBO padding for outer effects, the left-to-
- * right stage fold, the multipass buffer set — therefore behaves here exactly
+ * the way it does (the extended-FBO padding for outer effects, the left-to-
+ * right stage fold, the multipass buffer set) therefore behaves here exactly
  * as it does on screen, because it IS the same code.
  *
  * ## Focus
  *
  * Packs that mix an active against an inactive appearance key on
  * `uSurfaceFocused`, which no other preview surface exposes. The toggle drives
- * that uniform and NOTHING else — the stand-in card holds still across it, so
+ * that uniform and NOTHING else. The stand-in card holds still across it, so
  * everything that moves is the pack's doing rather than the subject's.
  */
 Item {
     id: root
 
     /// DecorationPreviewController, handed down by the detail dialog. This
-    /// pane never touches the page controller itself — the dialog owns that
+    /// pane never touches the page controller itself. The dialog owns that
     /// relationship, which is why this file is not a shader-browser route
     /// file (see everyBridgeCallFromTheShaderBrowserIsReachable).
     required property QtObject previewController
@@ -46,7 +46,7 @@ Item {
     /// Live (transient) friendly parameter map from the dialog's editor.
     property var liveParams: ({})
     /// Gated by the dialog: false while the pane is hidden. Gates the chain's
-    /// EXISTENCE, so it must track visibility only — never focus, which is
+    /// EXISTENCE, so it must track visibility only, never focus, which is
     /// what `animationsPaused` below is for.
     property bool active: false
     /// Dropped-focus freeze, forwarded through to the chain host: the preview
@@ -126,7 +126,7 @@ Item {
             // Covers the preview until the chain has actually compiled, the way
             // the zone pane's placeholder covers its renderer's load. Without it
             // the pane shows the plain undecorated card, then a gap while the
-            // stages compile, and the decoration snaps in — the preview appears
+            // stages compile, and the decoration snaps in. The preview appears
             // to pop into place.
             //
             // COVERS rather than hides: the preview underneath has to keep
@@ -137,12 +137,12 @@ Item {
                 anchors.fill: parent
                 anchors.margins: 1
                 // Shown while the preview is still arriving, and kept up when a
-                // stage failed to compile — that settles the chain, so `ready`
+                // stage failed to compile. That settles the chain, so `ready`
                 // goes true with nothing worth showing underneath.
                 // `showable`, not `ready`: ready can still be TRUE for the
                 // PREVIOUS pack on an instance that survived a pack switch,
-                // and a cover bound to it lifts over the old pixels first —
-                // the stale frame at the front of the flicker. showable drops
+                // and a cover bound to it lifts over the old pixels first.
+                // That is the stale frame at the front of the flicker. showable drops
                 // the same frame the pack changes. See its doc.
                 visible: !stage.showable || stage.hasError
                 text: stage.hasError ? PlacementI18n.i18nc("@info:placeholder shader preview", "This pack's shader did not compile.") : PlacementI18n.i18nc("@info:placeholder shader preview", "Preview unavailable")

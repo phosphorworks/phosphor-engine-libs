@@ -45,9 +45,9 @@ SettingsFlickable {
     property bool hideZeroBadge: false
     // What the badge counts: "zone" (layouts/algorithms) or "width"
     // (scrolling templates, whose zoneCount is the number of bands the
-    // preview draws — starting columns, or width presets, or the single
-    // fallback band; LayoutComboBox documents why "widths" is the honest
-    // noun for that count)
+    // preview draws: starting columns, or width presets, or the single
+    // fallback band. LayoutComboBox documents why "widths" is the honest
+    // noun for that count.)
     property string countNoun: "zone"
     property bool _rebuilding: false
     property bool _movingLocally: false
@@ -56,7 +56,7 @@ SettingsFlickable {
     function rebuildModel() {
         _rebuilding = true;
         // A rebuild destroys every delegate, including the MouseArea that
-        // owns the only drag-state reset path — clear the drag state first,
+        // owns the only drag-state reset path. Clear the drag state first,
         // or a rebuild landing mid-drag (an ungated layoutsChanged from the
         // daemon) strands isDragging/from/to on orderContainer and every
         // freshly built row picks up a permanent visualOffset shift.
@@ -80,7 +80,7 @@ SettingsFlickable {
                 cache[source.id] = source[key];
             // ListModel locks its role set on the first append when
             // dynamicRoles is off, and the serializer omits `description`
-            // for rows without one — stamp it so every row carries the same
+            // for rows without one. Stamp it so every row carries the same
             // keys and the description label cannot go blank for rows that
             // follow a description-less first row.
             if (copy.description === undefined)
@@ -265,7 +265,7 @@ SettingsFlickable {
                                     // The page scrolls on the same axis the rows drag on.
                                     // Without this the enclosing SettingsFlickable can
                                     // steal the grab mid-drag (every other drag surface
-                                    // in a scroller here sets it — see EasingPreview).
+                                    // in a scroller here sets it, as EasingPreview does).
                                     preventStealing: true
                                     onPressed: {
                                         orderContainer.dragFromIndex = delegateRoot.index;
@@ -280,8 +280,8 @@ SettingsFlickable {
                                             root.moveLocal(from, to);
                                     }
                                     // Grab loss (window deactivation, another handler
-                                    // taking the grab) fires canceled, not released —
-                                    // without teardown here the stranded drag state
+                                    // taking the grab) fires canceled, not released.
+                                    // Without teardown here the stranded drag state
                                     // keeps every row between from and to shifted a
                                     // full rowHeight for the lifetime of the page.
                                     onCanceled: endDrag()
@@ -348,7 +348,7 @@ SettingsFlickable {
                                             anchors.fill: parent
                                             anchors.margins: Math.round(Kirigami.Units.smallSpacing * 0.75)
                                             zones: root._zoneCache[delegateRoot.model.id] || []
-                                            // Always render zones highlighted — the inactive fill
+                                            // Always render zones highlighted. The inactive fill
                                             // is near-invisible on the alternate-background
                                             // thumbnail, so hover-gating it hid what each row is.
                                             // Same convention as the other static settings
@@ -380,7 +380,7 @@ SettingsFlickable {
 
                                         Label {
                                             // Guard against a transient undefined role while the
-                                            // ordering model is (re)populated — assigning undefined
+                                            // ordering model is (re)populated. Assigning undefined
                                             // to the QString `text` warns otherwise.
                                             text: delegateRoot.model[root.nameKey] || ""
                                             elide: Text.ElideRight
@@ -428,7 +428,7 @@ SettingsFlickable {
                                         opacity: enabled ? 1 : 0.3
                                         onClicked: {
                                             // Reaching the top disables this button, and Qt
-                                            // drops active focus from a disabled item — hand
+                                            // drops active focus from a disabled item. Hand
                                             // focus to the sibling so a keyboard-driven
                                             // reorder is not stranded on the last press.
                                             const handOff = activeFocus && delegateRoot.index - 1 === 0;

@@ -19,7 +19,7 @@ import org.phosphor.placementsettings
  * Neither commit reads a return value, and neither needs to: since schema v8
  * the write path has no refusal left to report. What differs between them is
  * refresh, not failure handling. Duration is drag-rate, so it deliberately
- * does not re-seed the slider per tick — the handle would fight the pointer.
+ * does not re-seed the slider per tick, or the handle would fight the pointer.
  * Curve is discrete, so it refreshes through `_setOverrideMerged`'s finally
  * and picks up whatever actually landed.
  */
@@ -53,10 +53,10 @@ QtObject {
             // With a default fallback, matching the duration line below and
             // inheritSummaryText's read of the same value: without the else,
             // an absent curve (mid-warmup {} resolution, or resolvedProfile's
-            // empty-path early return) kept the property's PREVIOUS value —
-            // which after a revert is exactly the just-reverted curve, the
-            // stale-view class this card's fix exists to close — while the
-            // italic "Current:" line already showed the default.
+            // empty-path early return) kept the property's PREVIOUS value,
+            // while the italic "Current:" line already showed the default.
+            // After a revert that value is exactly the just-reverted curve
+            // (the stale-view class this card's fix exists to close).
             card.currentEasingCurve = (typeof curve === "string" && curve.length > 0) ? curve : CurvePresets.defaultEasingCurve;
         }
         card.currentDuration = effective.duration !== undefined ? effective.duration : CurvePresets.defaultDurationMs;
@@ -70,7 +70,7 @@ QtObject {
         //
         // The merged writer overlays only the fields in `profile`, and the
         // `undefined` curve means "each path keeps its own curve, or keeps
-        // inheriting" — decided PER PATH so a mirror that owns a curve is
+        // inheriting". It is decided PER PATH, so a mirror that owns a curve is
         // preserved and one that inherits stays inheriting.
         card._setOverrideMerged({
             "duration": card.currentDuration
@@ -82,7 +82,7 @@ QtObject {
         // stored duration (or its absence) survives the merge untouched.
         //
         // Discrete (a combo activation or the curve dialog accepting), so it
-        // refreshes afterwards — via `_setOverrideMerged`'s own `finally`,
+        // refreshes afterwards through `_setOverrideMerged`'s own `finally`,
         // which always calls `refreshFromTree(true)`. The `selfDriven` flag
         // matters there: it keeps a revert that happens to clear the last
         // field from folding the timing editor away under the user who just

@@ -55,7 +55,7 @@ private Q_SLOTS:
     /// that and return one fixed `~/.qttest/config` for the whole process. So
     /// every slot shared a single config file, and since schema v8 put the
     /// per-event overrides IN config, one slot's overrides leaked into the
-    /// next — quietly satisfying assertions that were supposed to be testing
+    /// next, quietly satisfying assertions that were supposed to be testing
     /// their own slot's setup. `test_animations_motion_sets` removed the same
     /// call for the same reason.
     ///
@@ -106,7 +106,7 @@ private Q_SLOTS:
         // so driving it here would leave the assertion below true no matter
         // what the library filtered. The file is what a pre-v8 build left
         // behind, and it is still sitting in the profiles dir the preset
-        // library reads — the migration copies those files, it does not remove
+        // library reads. The migration copies those files and does not remove
         // them.
         //
         // This is the KNOWN-path case, which the orphan slot below does not
@@ -181,7 +181,7 @@ private Q_SLOTS:
         c.setUserProfilesDirOverride(tmp.path());
 
         QSignalSpy spy(&c, &AnimationsPageController::userPresetsChanged);
-        // "editor.snapIn" is a known event path — would shadow the
+        // "editor.snapIn" is a known event path that would shadow the
         // override slot.
         QVERIFY(!c.addUserPreset(QStringLiteral("editor.snapIn"), {{QStringLiteral("duration"), 100}}));
         QCOMPARE(spy.count(), 0);
@@ -252,7 +252,7 @@ private Q_SLOTS:
         //
         // Planted rather than written through setOverride: since v8 that
         // writes to CONFIG, so the profiles dir would stay empty and the
-        // remove-by-name walk — which only ever touches files — could not
+        // remove-by-name walk (which only ever touches files) could not
         // collateral-damage anything no matter how broken it was. Asserted
         // that way this slot could not fail; deleting the guard it names left
         // it green.
@@ -281,7 +281,7 @@ private Q_SLOTS:
 
     /// Plant an unparseable JSON file in the profiles dir; userPresets()
     /// should skip it AND log a warning at the qCWarning level. The
-    /// emission is the load-bearing piece — pre-fix the parse error was
+    /// emission is the load-bearing piece. Pre-fix, the parse error was
     /// silently swallowed.
     void userPresets_malformedJsonLogsAndSkips()
     {
@@ -357,7 +357,7 @@ private Q_SLOTS:
 
     /// Preset CRUD is IMMEDIATE, matching the decoration page's set files.
     /// Creating or deleting one is not a staged edit and Discard does not undo
-    /// it — the same footer button used to mean two different things on the two
+    /// it. The same footer button used to mean two different things on the two
     /// pages, silently reverting an animation preset a user had just saved.
     void presetCrudIsImmediateAndDoesNotDirtyThePage()
     {
@@ -369,7 +369,7 @@ private Q_SLOTS:
 
         // Dirty the page FIRST with a real staged timing edit. Asserting
         // `!hasPendingChanges()` on a page that was never dirty is an
-        // assertion that cannot fail — it would hold just as well if preset
+        // assertion that cannot fail. It would hold just as well if preset
         // CRUD staged nothing because it did nothing. What the slot is
         // actually about is that preset CRUD leaves the page's dirty state
         // exactly as it found it, so there has to be a state to leave.

@@ -76,7 +76,7 @@ private Q_SLOTS:
         // overread. It matches a LITERAL `receiver.name` only, so it is blind
         // to bracket access (`bridge["previewChain"]`), to a JS-local rebind
         // (`const b = bridge; b.foo()`), and to names reached through a
-        // `Connections { target: bridge }` handler — signal names are never
+        // `Connections { target: bridge }` handler. Signal names are never
         // checked at all. It also checks existence by NAME, so an arity or
         // parameter-type change is invisible: reducing
         // `previewChain(packId, params)` to `previewChain(packId)` passes here
@@ -107,7 +107,7 @@ private Q_SLOTS:
             QDirIterator dirIt(rootDir, QStringList{QStringLiteral("*.qml")}, QDir::Files,
                                QDirIterator::Subdirectories);
             while (dirIt.hasNext()) {
-                // Comments stripped first — LINE and BLOCK alike: this tree's
+                // Comments stripped first, LINE and BLOCK alike: this tree's
                 // comments (including /** doc blocks */) name controller
                 // methods freely, and a comment mentioning a method that was
                 // since removed would fail the slot for prose.
@@ -127,7 +127,7 @@ private Q_SLOTS:
                 // The alias receiver, scraped TREE-WIDE rather than only in the
                 // file that declares it. The sole alias today is RulesPage.qml's
                 // `animationsController`, and RulesPage.qml never calls anything
-                // on it — the real call sites are in ActionParamEditors.qml, via
+                // on it. The real call sites are in ActionParamEditors.qml, via
                 // `row.appSettings.animationsController`. Scraping same-file only
                 // therefore contributed ZERO names and left three live calls
                 // (eventSections, eventLabel, availableShaderEffectsForPath)
@@ -146,12 +146,12 @@ private Q_SLOTS:
         QVERIFY2(used.size() >= 15,
                  qPrintable(QStringLiteral("scraped only %1 animationsPage names from the QML tree").arg(used.size())));
         // The names reached through an alias are covered by the tree-wide
-        // `animationsController` receiver scraped above — but ONLY because every
+        // `animationsController` receiver scraped above, but ONLY because every
         // alias to animationsPage is in fact named `animationsController`. Use
         // the captured alias names to hold that assumption honest: a new alias
         // under a different name would slip past the hardcoded receiver above and
         // leave its call sites unchecked, so assert every captured name is the
-        // one the scrape covers. This also floors non-vacuity — an empty set
+        // one the scrape covers. This also floors non-vacuity: an empty set
         // means the alias regex matched nothing.
         QVERIFY2(!aliasNames.isEmpty(), "the alias regex matched nothing — the alias receiver name may have changed");
         for (const QString& alias : aliasNames) {
@@ -198,7 +198,7 @@ private Q_SLOTS:
 
         // Brace-COUNTED, not regex-captured. A lazy `\\{(.*?)\\}\\s*else\\s*\\{`
         // stops at the first nested `} else {`, so a plain `if/else` inside the
-        // arm hides everything after it — a direct controller write past that
+        // arm hides everything after it. A direct controller write past that
         // point scans clean while `hasMatch()` still reports success.
         // The handler's parameter name is CAPTURED and back-referenced rather
         // than hardcoded, so renaming it (QML permits any name) does not redden
@@ -214,7 +214,7 @@ private Q_SLOTS:
         // follows it, then to the OFF arm's closing `}`. Both arms are scanned:
         // the ON arm stages the empty override, and the OFF arm carries the
         // refusal-gated `_editingTiming` reset, which is pure QML that no
-        // controller call can distinguish — reverting it to an unconditional
+        // controller call can distinguish. Reverting it to an unconditional
         // reset is invisible to every other test in the suite.
         const auto scanBlock = [&src](int from, int* endOut) {
             int depth = 1;
@@ -236,7 +236,7 @@ private Q_SLOTS:
 
         // Strip comments before comparing the handler's code.
         //
-        // Trailing comments are stripped too, not just whole lines — a
+        // Trailing comments are stripped too, not just whole lines. A
         // `// latch only` after the statement is a comment, and reddening the
         // build for one would make this slot a nuisance rather than a guard.
         // That is only safe while the arm holds no string or template literal,
@@ -248,7 +248,7 @@ private Q_SLOTS:
         QString code = QString(arm).remove(commentRe);
         // Checked AFTER stripping, like the OFF arm's twin below. Checking BEFORE
         // meant an ordinary apostrophe in an ON-arm comment ("the user's intent")
-        // failed the build claiming "the ON arm now contains a string literal" —
+        // failed the build claiming "the ON arm now contains a string literal",
         // a message that was simply false about the code. Post-strip, a surviving
         // quote of any kind really can only come from a literal.
         QVERIFY2(!code.contains(QLatin1Char('"')) && !code.contains(QLatin1Char('\''))
@@ -266,7 +266,7 @@ private Q_SLOTS:
         // ── OFF arm ────────────────────────────────────────────────────────
         // Not an equality check: this arm legitimately carries several
         // statements and will grow. What is pinned is the one property a
-        // controller-driven test cannot see — that closing the timing editor is
+        // controller-driven test cannot see: that closing the timing editor is
         // GATED on the clear being accepted. Unconditional, a refusal during an
         // async discard leaves the toggle visibly off beside a toast saying it
         // could not be changed.
@@ -292,7 +292,7 @@ private Q_SLOTS:
         // prose legitimately contains apostrophes, so a pre-strip check would
         // reject ordinary comments; post-strip, a surviving quote can only come
         // from a literal. The residual risk is a `//` inside a string literal,
-        // which would take the stripper past the closing quote — narrower than
+        // which would take the stripper past the closing quote. That is narrower than
         // the case being guarded, and it fails loudly rather than passing.
         QVERIFY2(!offCode.contains(QLatin1Char('"')) && !offCode.contains(QLatin1Char('\''))
                      && !offCode.contains(QLatin1Char('`')),
@@ -368,7 +368,7 @@ private Q_SLOTS:
     /// None of these is reachable from C++. `setShaderOverrideOnPaths` receives
     /// an already-chosen parameter map, so no controller-level slot can tell
     /// "the card decided to carry the event's own values" from "the card decided
-    /// to carry nothing" — the decision itself is the thing under test, and it
+    /// to carry nothing". The decision itself is the thing under test, and it
     /// is made here. The caption and the remove button's arm are the same shape:
     /// derived properties feeding a label, with no observable that leaves the
     /// QML layer. A source scrape is what is left, and this suite already keeps
@@ -394,7 +394,7 @@ private Q_SLOTS:
         // (1) A promotion carries what the event STORES, never the resolved
         // map. `currentShaderParams` is the resolved one, so on an event that
         // tuned nothing it holds the ANCESTOR's values, and carrying it pins a
-        // frozen copy of them — severing the cascade this whole branch exists
+        // frozen copy of them, which severs the cascade this whole branch exists
         // to preserve. Reading the stored map answers both cases at once:
         // empty means there is nothing of this event's own to keep.
         QVERIFY2(card.contains(QStringLiteral(
@@ -408,7 +408,7 @@ private Q_SLOTS:
 
         // (2) The remove control's two inputs stay group-aware. The label names
         // a pack only when EVERY path the click writes holds it, and the arm it
-        // takes keys on whether any path owns one at all — a per-path spelling
+        // takes keys on whether any path owns one at all. A per-path spelling
         // would name one member's pack on a button that clears several.
         QVERIFY2(card.contains(QStringLiteral("shaderPackRemovable: root._anyWritePathOwnsShaderPack")),
                  "the remove button's arm is no longer chosen by the GROUP predicate");
@@ -419,7 +419,7 @@ private Q_SLOTS:
         // it existed for: since schema v8 no writer this card calls on a user
         // gesture can return the -1 that armed it, and the repeat-toast problem
         // it solved is handled controller-side by m_mergedWriteFailureToasted.
-        // Pinned as an ABSENCE so a reintroduction has to be deliberate — a
+        // Pinned as an ABSENCE so a reintroduction has to be deliberate. A
         // latch that can never arm is dead code that reads as live safety.
         QVERIFY2(!card.contains(QStringLiteral("_writesRefused")),
                  "the refusal latch is back; it cannot arm, so it must not exist");
@@ -448,7 +448,7 @@ private Q_SLOTS:
     /// ShaderBrowserPage's `typeCatalog` labels the shader browser's type
     /// axis, one entry per event class. There is no way to derive it from the
     /// C++ SSOT (ProfilePaths::allEventClassTokens) inside QML, so it is a
-    /// hand-maintained list — and a class added without an entry here ships
+    /// hand-maintained list. A class added without an entry here ships
     /// an untranslated raw token sorted last, which is exactly how the strip
     /// class first shipped. Pin the key set against the same literal
     /// vocabulary test_animationshadereffect pins on the C++ side.
@@ -459,7 +459,7 @@ private Q_SLOTS:
         // scrape in this file. Without it a commented-out or merely
         // explanatory `// "key": "..."` inside the block satisfies the
         // coverage check for a class that has no real catalog entry, and
-        // inverts the negative assertion below — the exact false pass this
+        // inverts the negative assertion below. That is the exact false pass this
         // slot exists to prevent.
         const QString src = PlacementTest::stripComments(readFile(qmlPath));
         QVERIFY2(!src.isEmpty(), qPrintable(QStringLiteral("could not read ") + qmlPath));
@@ -472,11 +472,11 @@ private Q_SLOTS:
 
         // The C++ SSOT itself, not a mirror: a hand-copied literal here passed
         // green when a class was added to the vocabulary and NEITHER the QML
-        // catalog nor the copy was updated — the exact failure this slot
+        // catalog nor the copy was updated. That is the exact failure this slot
         // exists to prevent. Reading the SSOT makes a new class fail here
         // until typeCatalog grows its entry. "universal" is deliberately
         // absent from the vocabulary: it is the synthetic order-0 bucket the
-        // helpers resolve, not a declared class — pinned below.
+        // helpers resolve, not a declared class. It is pinned below.
         const QStringList classTokens = PhosphorAnimation::ProfilePaths::allEventClassTokens();
         QVERIFY(!classTokens.contains(QStringLiteral("universal")));
         QVERIFY2(!block.contains(QStringLiteral("\"key\": \"universal\"")),
@@ -497,7 +497,7 @@ private Q_SLOTS:
     /// its metadata happens to list its classes. Reading `appliesTo[0]` made
     /// two behaviorally identical hybrids badge and sort into different
     /// buckets, and it was the last consumer anywhere that observed the
-    /// declaration order — AnimationShaderEffect::operator== now compares
+    /// declaration order. AnimationShaderEffect::operator== now compares
     /// appliesTo as a set on the strength of that. A regression here would
     /// silently reintroduce the asymmetry, so guard the shape.
     void shaderBrowserTypeKeyIsIndependentOfDeclarationOrder()
@@ -530,7 +530,7 @@ private Q_SLOTS:
 
     /// The Animations → Shaders page routes AnimationsPageController through
     /// ShaderBrowserPage as `bridge`, so names the browser tree calls on
-    /// `bridge.` must resolve on the controller — except the documented
+    /// `bridge.` must resolve on the controller, except the documented
     /// optional surface (`previewController` and `previewKind`), which the
     /// detail dialog guards and treats as "no preview pane" / "the zone pane"
     /// respectively (see the set built at the top of the slot).
@@ -539,14 +539,14 @@ private Q_SLOTS:
         // `previewKind` joins `previewController` as documented-optional: the
         // detail dialog reads it to choose between the zone/overlay and
         // decoration preview panes, and guards the read
-        // (`bridge && bridge.previewKind ? … : …`). A bridge that omits it —
-        // the animations controller here, and the zone/overlay controllers
-        // that predate the property — falls back to the zone pane, which is
+        // (`bridge && bridge.previewKind ? … : …`). A bridge that omits it
+        // (the animations controller here, and the zone/overlay controllers
+        // that predate the property) falls back to the zone pane, which is
         // exactly what keeps those routes unchanged.
         // `previewControllerFor` and `previewKindFor` join them, and for a
         // sharper reason: a bridge that serves TWO pack families cannot answer
-        // with one constant, so the decoration bridge — which now carries both
-        // the surface packs and the pointer packs — resolves per pack instead.
+        // with one constant, so the decoration bridge (which now carries both
+        // the surface packs and the pointer packs) resolves per pack instead.
         // The dialog asks for those methods by `typeof … === "function"` and
         // falls back to the constant properties above, so a single-family
         // bridge like this one is answered exactly as before. The capability
@@ -569,7 +569,7 @@ private Q_SLOTS:
         // Completeness guard against the hardcoded list drifting: any OTHER
         // *.qml in this directory that talks to `bridge.` is a browser-route
         // file the list forgot, and its calls would go unchecked. The
-        // ShaderSetsPage route is the documented exception — a different route
+        // ShaderSetsPage route is the documented exception: a different route
         // whose set-capable bridge (applySet/removeSet/updateSet/…) the
         // animations controller never provides. ShaderSetsPage.qml and its
         // ShaderSetCard delegate both belong to it.
@@ -720,7 +720,7 @@ private Q_SLOTS:
     ///
     /// Both halves fail silently without this. A path that is not in
     /// allBuiltInPaths() is refused by AnimationsPageController's writers, so the
-    /// card renders normally and every control on it no-ops — the user toggles the
+    /// card renders normally and every control on it no-ops. The user toggles the
     /// override, picks a shader, drags the duration, and the card snaps back to
     /// inherited each refresh because nothing was ever written. A path that IS
     /// built-in but sits outside the page's scope writes fine and is then
@@ -753,7 +753,7 @@ private Q_SLOTS:
             {"AnimationsDesktopsPage.qml", "animations-desktops", 3, nullptr},
             {"AnimationsSidePanelsPage.qml", "animations-side-panels", 5, nullptr},
             // Widgets hosts two `cursor.*` cards as well as its own `widget.*`
-            // ones, and NO page scope names `cursor` — so those two overrides can
+            // ones, and NO page scope names `cursor`. So those two overrides can
             // be set here but are reached by no page's Reset and seen by no page's
             // dirty walk, only by the whole-tree library pages. That is a real gap
             // and it predates this table; it is recorded here rather than papered
@@ -824,12 +824,12 @@ private Q_SLOTS:
     ///     other side, because it dragged the zone renderer's arm along with
     ///     it. Creating a ZoneShaderItem compiles and links a shader, and doing
     ///     that before the popup is visible spent it on a window nobody could
-    ///     see — the dialog appeared only once the compile had finished, with
+    ///     see. The dialog appeared only once the compile had finished, with
     ///     no placeholder phase at all.
     ///
     /// So: state in onAboutToShow, arm in onOpened. This pins the split by
     /// where the call sites are, because neither failure shows up in a headless
-    /// test — both are timing, and the zone renderer needs a GPU.
+    /// test. Both are timing, and the zone renderer needs a GPU.
     ///
     /// Source-scrape, with the limitations this file documents elsewhere: it
     /// checks WHERE the arm is called from, not what it does.
@@ -976,7 +976,7 @@ private Q_SLOTS:
                  "the previous pack's pane alive under the new effect");
 
         // Focus may FREEZE a preview, never tear it down. Focus loss is not
-        // occlusion — the window is fully exposed under a Plasma applet — and
+        // occlusion (the window is fully exposed under a Plasma applet), and
         // an `active:` gated on frontmost made every decoration preview
         // vanish while the overlay previews carried on drawing. The frontmost
         // check belongs only on pause-class properties (animating /
@@ -989,7 +989,7 @@ private Q_SLOTS:
              {QStringLiteral("/ShaderBrowserPage.qml"), QStringLiteral("/ShaderBrowserCard.qml")}) {
             const QString bsrc = readFile(browserDir + browserFile);
             // Checked before the negations below, which a missing file would
-            // otherwise satisfy vacuously — the exact case they exist to catch
+            // otherwise satisfy vacuously. The exact case they exist to catch
             // is one of these files being renamed or moved.
             QVERIFY2(!bsrc.isEmpty(), qPrintable(QStringLiteral("could not read ") + browserFile));
             QVERIFY2(!bsrc.contains(QLatin1String("previewLive: groupCard.bodyLive && root._appActive"))

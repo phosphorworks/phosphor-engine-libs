@@ -23,7 +23,7 @@ namespace PhosphorPlacementSettings {
 /// millisecond duration, a virtual-desktop number, or an enum, and each reads
 /// differently.
 enum class ValueKind {
-    /// No special handling — render the value as-is.
+    /// No special handling. Render the value as-is.
     Plain,
     /// One of a closed set. Resolve through the schema's choices to a token,
     /// then through enumLabel() to a word.
@@ -84,8 +84,8 @@ struct ValueDescriptor
 namespace SettingsValueLabels {
 
 /// How @p key in @p group should be presented. Returns a Plain descriptor for
-/// any key without a declared presentation, which renders the raw value — the
-/// same fallback discipline the rule views use, so an undescribed key shows
+/// any key without a declared presentation, which renders the raw value. This is
+/// the same fallback discipline the rule views use, so an undescribed key shows
 /// something rather than nothing.
 ValueDescriptor descriptorFor(const QString& group, const QString& key);
 
@@ -127,7 +127,7 @@ QVariantList allEnumLabels();
 QStringList uiChoiceSubset(const QString& group, const QString& key);
 
 /// Every key carrying a declared presentation, as `{group, key}` maps. Exists so
-/// a test can assert each one names a key the schema actually declares — a
+/// a test can assert each one names a key the schema actually declares. A
 /// mistyped pair would otherwise never match and silently render raw forever.
 QVariantList allDescribedKeys();
 

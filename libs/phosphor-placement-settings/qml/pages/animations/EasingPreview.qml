@@ -39,7 +39,7 @@ Item {
     // Y range: [-1, 2] mapped to canvas, allowing overshoot
     readonly property real yMin: -1
     readonly property real yMax: 2
-    // Default curve string (Ease Out Cubic) — matches ConfigDefaults via
+    // Default curve string (Ease Out Cubic). It matches ConfigDefaults via
     // CurvePresets singleton (single-source-of-truth for the QML side).
     readonly property string defaultCurve: CurvePresets.defaultEasingCurve
     // Parsed control point values (internal state, bezier only)
@@ -47,7 +47,7 @@ Item {
     property real cp1y: 1
     property real cp2x: 0.68
     property real cp2y: 1
-    // Named curve state — set imperatively by parseCurve(), not via binding,
+    // Named curve state. It is set imperatively by parseCurve(), not via binding,
     // to avoid reading stale _parsedCurveType before parseCurve() runs.
     property string curveType: "bezier"
     property real curveAmplitude: 1
@@ -56,7 +56,7 @@ Item {
     // Known named curve types for validation
     readonly property var _knownCurveTypes: ["elastic-in", "elastic-out", "elastic-in-out", "bounce-in", "bounce-out", "bounce-in-out"]
     readonly property bool isBezier: curveType === "bezier"
-    // Replay/animation cadence — hoisted so the magic numbers live with
+    // Replay/animation cadence. Hoisted so the magic numbers live with
     // their semantic name instead of inline on the Timer bindings below.
     readonly property int _replayDelayMs: 80
     readonly property int _animTickMs: 16 // ~60fps
@@ -101,7 +101,7 @@ Item {
             bouncesCount = 3;
             if (params) {
                 var parts = params.split(",");
-                // Read the raw amplitude but do NOT clamp it yet — elastic's
+                // Read the raw amplitude but do NOT clamp it yet. Elastic's
                 // amplitude is its peak, and the reachable floor depends on the
                 // period, which is the NEXT field. Clamping in field order would
                 // bound it against the default period rather than the parsed one.
@@ -177,7 +177,7 @@ Item {
     }
 
     // Newton's method: find parameter t where Bx(t) = x. Clamping is
-    // deferred until AFTER the loop — clamping inside on every step
+    // deferred until AFTER the loop. Clamping inside on every step
     // freezes a divergent iteration at the boundary forever (the
     // gradient terms after a clamped step do nothing).
     function solveBezierX(x1, x2, x) {
@@ -381,8 +381,8 @@ Item {
                         ctx.lineTo(pad + gw, py);
                         ctx.stroke();
                     }
-                    // Vertical grid lines at 0.2 increments. Integer loop —
-                    // adding 0.2 accumulates float error so gx overshoots 1.0
+                    // Vertical grid lines at 0.2 increments. Integer loop,
+                    // because adding 0.2 accumulates float error so gx overshoots 1.0
                     // and the x=1.0 line never draws.
                     for (var gi = 0; gi <= 5; gi++) {
                         var px = pad + (gi / 5) * gw;
@@ -580,7 +580,7 @@ Item {
                         activeHandle = 0;
                         root.replay();
                         // Emit the update only once at the end of the drag to ensure
-                        // stability, and only if the curve actually changed — a plain
+                        // stability, and only if the curve actually changed. A plain
                         // click on a handle must not rewrite/dirty the value, and it
                         // must not snap the drawn curve away from the stored string.
                         if (dragStarted) {

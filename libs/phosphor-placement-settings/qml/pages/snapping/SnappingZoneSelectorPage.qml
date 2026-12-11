@@ -11,7 +11,7 @@ import org.phosphor.placementsettings
 
 // Snapping → Zone Selector. The edge-triggered layout-picker popup: enabled,
 // trigger distance, on-screen position, arrangement and preview size. Kept as a
-// single page (not split into Behavior/Appearance) — its behavior is just the
+// single page (not split into Behavior/Appearance) because its behavior is just the
 // enable toggle + trigger distance, too small to warrant its own page. Gaps
 // moved to Window → Appearance; the per-screen popup overrides are scoped by the
 // header scope chip on each of ZoneSelectorSection's per-monitor cards.

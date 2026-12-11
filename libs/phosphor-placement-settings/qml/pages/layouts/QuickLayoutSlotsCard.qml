@@ -125,7 +125,7 @@ SettingsCard {
                     visible: slotDelegate.index > 0
                 }
 
-                // Slot row — matches SettingsRow layout: title+description left, control right
+                // Slot row. It matches the SettingsRow layout: title+description left, control right
                 RowLayout {
                     Layout.fillWidth: true
                     Layout.margins: Kirigami.Units.smallSpacing
@@ -163,7 +163,7 @@ SettingsCard {
                     }
 
                     // Right: layout combo + clear button. Use a CONSTANT preferred
-                    // width — binding the width to any enclosing layout's width (the
+                    // width. Binding the width to any enclosing layout's width (the
                     // row above or the delegate) feeds this child's size back into
                     // that layout mid-pass, which is the "recursive rearrange" Qt
                     // Quick Layouts aborts on. The left column is fillWidth and takes

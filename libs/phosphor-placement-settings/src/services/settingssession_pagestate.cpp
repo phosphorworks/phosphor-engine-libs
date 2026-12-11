@@ -4,10 +4,10 @@
 // Per-page dirty tracking of SettingsSession: the value truth of each
 // page and the hooks that turn settings changes into dirty marks.
 //   * onSettings/ExternalSettingsChanged, onExternalEditorSettingsChanged,
-//     adoptExternalConfigKeepingEdits — NOTIFY → dirty / reload hooks
-//   * maybeDrainPendingExternalReload — adopt a reload deferred while dirty
-//   * setNeedsSave / isPageDirty — the dirty marks and the value truth
-//   * reconcilePagesDirty / reconcilePageDirty / reconcileRuleBackedDirty —
+//     adoptExternalConfigKeepingEdits: NOTIFY → dirty / reload hooks
+//   * maybeDrainPendingExternalReload: adopt a reload deferred while dirty
+//   * setNeedsSave / isPageDirty: the dirty marks and the value truth
+//   * reconcilePagesDirty / reconcilePageDirty / reconcileRuleBackedDirty:
 //     re-attribute the marks from the value-based truth
 //
 // The active page, the mode, the marks themselves and the external-edit
@@ -59,8 +59,8 @@ void SettingsSession::onSettingsPropertyChanged()
     if (!m_saving && !loading() && !m_s.settings->isAnnouncingPaletteChange() && !m_s.settings->isAnnouncingReload()) {
         setNeedsSave(true);
         // A value edited BACK to its committed state would otherwise strand
-        // its page in the dirty marks forever — nothing else reconciles on a
-        // plain change — leaving needsSave() true with every badge clean and
+        // its page in the dirty marks forever (nothing else reconciles on a
+        // plain change), leaving needsSave() true with every badge clean and
         // maybeDrainPendingExternalReload() permanently bailing on a deferred
         // external reload. Reconcile the dirty set against value truth,
         // coalesced through a queued single-shot so a slider drag's NOTIFY
@@ -69,7 +69,7 @@ void SettingsSession::onSettingsPropertyChanged()
         // to their dirty mark, so the reconcile keeps them; the
         // one blind spot is a MANIFEST page dirtied by an edit its manifest
         // cannot see (the per-screen overrides), which the value-blind
-        // latch below suspends the reconcile for entirely — clearing such a
+        // latch below suspends the reconcile for entirely. Clearing such a
         // page would silently drop the unsaved edit and un-park a deferred
         // external reload over it.
         scheduleDirtyReconcile();
@@ -248,9 +248,13 @@ void SettingsSession::refreshConfigUnreadable()
 
 void SettingsSession::setNeedsSave(bool needs)
 {
-    // Mark the page that the edit belongs to, or clear every mark.
+    // Mark the page that the edit belongs to, or clear every mark. An edit
+    // with no page to mark (the host shows another module) falls back to the
+    // value truth of every page, so that it is not lost.
     if (needs) {
-        m_s.pages->markEdited();
+        m_s.pages->markEdited([this](const QString& page) {
+            return isPageDirty(page);
+        });
     } else {
         m_s.pages->clearDirty();
     }
@@ -260,7 +264,7 @@ void SettingsSession::maybeDrainPendingExternalReload()
 {
     // Drain a reload that onExternalSettingsChanged() deferred while edits
     // were pending. Wired to dirtyPagesChanged (the one signal every
-    // clean-transition path emits — footer save/discard via setNeedsSave,
+    // clean-transition path emits: footer save/discard via setNeedsSave,
     // per-page kebab Discard via reconcilePageDirty, the virtual-screens
     // branch's direct removal), so an externally-changed sibling page is
     // adopted as soon as the app is fully clean instead of staying stale.
@@ -276,7 +280,7 @@ void SettingsSession::maybeDrainPendingExternalReload()
 
 bool SettingsSession::isPageDirty(const QString& page) const
 {
-    // Manifest-backed leaf: value-based — dirty iff any owned config key
+    // Manifest-backed leaf: value-based, dirty iff any owned config key
     // differs from the committed baseline. This stays correct across a
     // per-page Discard/Reset (which mutate the store directly) without relying
     // on the active-page heuristic.
@@ -290,7 +294,7 @@ bool SettingsSession::isPageDirty(const QString& page) const
         return false;
     }
 
-    // Condensed SimpleOnly pages own no keys — their dirty state is the
+    // Condensed SimpleOnly pages own no keys. Their dirty state is the
     // value-based union of their backing advanced pages, so a revert through
     // either surface (this page's kebab, the backing page's kebab, or a
     // global Discard) reads the same truth. Checked BEFORE the dirty marks
@@ -382,7 +386,7 @@ bool SettingsSession::isPageDirty(const QString& page) const
     // committed baseline, so a revert on one surface never lights another's
     // badge. The non-surface leaves (sets
     // library, read-only shaders browser) have no root of their own, so they fall
-    // back to whole-tree dirty — any decoration edit shows there. The
+    // back to whole-tree dirty, so any decoration edit shows there. The
     // manifest-owned window-appearance leaf is handled by the manifest branch
     // above.
     if (isDecorationPage(page)) {
@@ -400,14 +404,14 @@ bool SettingsSession::isPageDirty(const QString& page) const
 
     // Library pages are never dirty: their stores (layouts / algorithms /
     // templates) write immediately rather than staging, and their one config
-    // write — set the family's default from a card's context menu — is
+    // write (set the family's default from a card's context menu) is
     // attributed to the key's owner page through an external-edit envelope
     // (see pageOwnedConfigKeys' defaultLayoutIdKey / defaultTemplateKey
     // entries). Answered BEFORE the dirty marks fallthrough because for
     // fallthrough pages membership IS the truth: a stray entry (an
     // un-enveloped edit made while a library page was active) would otherwise
     // be self-confirming, and with pageSupportsReset false the page offers no
-    // Discard to clear it — a badge only the global footer could remove. This
+    // Discard to clear it: a badge only the global footer could remove. This
     // way the value-based reconcile drops such an entry on the next pass.
     // resetPage/discardPage need no matching branch: pageSupportsReset is
     // false for these ids, so the kebab never offers the actions and the
@@ -420,7 +424,7 @@ bool SettingsSession::isPageDirty(const QString& page) const
     // Parent / virtual-parent category: dirty if any child leaf in
     // the group is dirty. Single direct-membership lookup against
     // `pageGroupChildren()` rather than the old prefix-walk-or-hash-
-    // lookup branch — top-level parents (snapping / tiling /
+    // lookup branch. Top-level parents (snapping / tiling /
     // animations) and virtual mid-level parents (animations-transitions /
     // animations-motion / animations-library) share the same code path now.
     // Recurse through
@@ -429,9 +433,9 @@ bool SettingsSession::isPageDirty(const QString& page) const
     // Condensed simple pages that DECLARE backing pages are skipped: their
     // dirty state is by definition the union of backing pages that are
     // siblings in this same set, so visiting them re-walks those pages' key
-    // lists for no new information (this is a hot path — see
+    // lists for no new information (this is a hot path, see
     // pageGroupChildren's note). animations-simple is deliberately not in the
-    // backing map — it scopes its own event roots rather than delegating — so
+    // backing map (it scopes its own event roots rather than delegating), so
     // it is visited like any other leaf.
     const auto& groups = pageGroupChildren();
     const auto it = groups.constFind(page);
@@ -468,8 +472,8 @@ PlacementOrder* SettingsSession::placementOrderFor(const QString& page) const
 void SettingsSession::reconcilePagesDirty(const QSet<QString>& pages)
 {
     // Batched reconcilePageDirty: adjust every page's dirty mark
-    // against its value-based truth, then emit dirtyPagesChanged AT MOST once —
-    // the shared-domain reset paths reconcile every leaf of a group and would
+    // against its value-based truth, then emit dirtyPagesChanged AT MOST once.
+    // The shared-domain reset paths reconcile every leaf of a group and would
     // otherwise fire one NOTIFY per flipped leaf (the discard paths already
     // batch this way).
     //
@@ -478,6 +482,7 @@ void SettingsSession::reconcilePagesDirty(const QSet<QString>& pages)
     // caller can pick either on batching grounds alone. Re-syncing a simple
     // leaf is idempotent: syncDirtyMembership matches it to its own
     // value-based truth, whichever backing page led us to it.
+    const PageRegistry::BatchScope batch(*m_s.pages);
     bool changed = false;
     const auto sync = [this, &changed](const QString& p) {
         if (m_s.pages->syncDirtyMembership(p, isPageDirty(p))) {
@@ -495,6 +500,17 @@ void SettingsSession::reconcilePagesDirty(const QSet<QString>& pages)
     if (changed) {
         m_s.pages->announceDirtyPages();
     }
+    // An edit with no page is not unsaved once the store holds no edit: a
+    // value set back before the queued reconcile ran, or a Discard, which
+    // runs while the session loads, so no queued reconcile follows it.
+    dropUnattributedEdit();
+}
+
+void SettingsSession::dropUnattributedEdit()
+{
+    m_s.pages->dropUnattributedEdit([this]() {
+        return m_s.settings->hasModifiedKeys();
+    });
 }
 
 void SettingsSession::reconcilePageDirty(const QString& page)
@@ -504,6 +520,7 @@ void SettingsSession::reconcilePageDirty(const QString& page)
     // snapping-overlay-behavior must also clear a stale snapping-simple
     // entry (the simple leaf is where setNeedsSave attributed the edit while
     // the user was in simple mode). Batched into one NOTIFY.
+    const PageRegistry::BatchScope batch(*m_s.pages);
     bool changed = false;
     const auto sync = [this, &changed](const QString& p) {
         if (m_s.pages->syncDirtyMembership(p, isPageDirty(p))) {
@@ -519,6 +536,7 @@ void SettingsSession::reconcilePageDirty(const QString& page)
     if (changed) {
         m_s.pages->announceDirtyPages();
     }
+    dropUnattributedEdit();
 }
 
 void SettingsSession::reconcileRuleBackedDirty()
@@ -528,7 +546,7 @@ void SettingsSession::reconcileRuleBackedDirty()
     // The Rules page stages user rules into the shared RuleController model;
     // attribute its dirty state from the value-based user-rules query so a user-rule
     // edit badges Rules even when the shared dirty bit does not transition. (The
-    // Windows appearance page is a plain config page now — its dirtiness comes from
+    // Windows appearance page is a plain config page now. Its dirtiness comes from
     // the config manifest via isPageDirty, not from the rule model.)
     if (m_s.pages->syncDirtyMembership(QStringLiteral("rules"), m_s.rules->userRulesDirty())) {
         m_s.pages->announceDirtyPages();

@@ -11,8 +11,8 @@ import "../../js/ProfileDiffTree.js" as DiffTree
 import org.phosphor.placementsettings
 
 /**
- * @brief Read-only display of one half of a profile's diff — the SETTINGS or
- *        RULES section of the profile preview.
+ * @brief Read-only display of one half of a profile's diff (the SETTINGS or
+ *        RULES section of the profile preview).
  *
  * Rows arrive as a PATH (`segments`) rather than a finished label, and this
  * view nests them: everything sharing a prefix hangs off one parent node, so a
@@ -24,7 +24,7 @@ import org.phosphor.placementsettings
  * row strokes the ancestor verticals, and the immediate-parent column also
  * strokes an L-stub into the row's content edge.
  *
- * A leaf carries a sequence of `LABEL value-pill` pairs — FROM / TO for a
+ * A leaf carries a sequence of `LABEL value-pill` pairs: FROM / TO for a
  * changed setting, CHANGE for a rule. A value that parses as a color gets a
  * swatch inside its pill, the way ActionListView renders `color`-kind params.
  */
@@ -40,13 +40,13 @@ ColumnLayout {
     required property var rows
 
     /// When true, every leaf row grows a trailing Revert button that emits
-    /// revertRequested with the row's original `source` map — the host decides
+    /// revertRequested with the row's original `source` map. The host decides
     /// what reverting means (the profile store drops that override).
     property bool revertable: false
 
     signal revertRequested(var source)
 
-    /// Fixed COLUMN widths — the pills inside them still hug their content, the
+    /// Fixed COLUMN widths. The pills inside them still hug their content, the
     /// way the rule preview's value pills do.
     ///
     /// That preview holds its columns with a minimum width, which works because
@@ -61,11 +61,11 @@ ColumnLayout {
     readonly property real captionColumnWidth: Kirigami.Units.gridUnit * 4
     readonly property real valueColumnWidth: Kirigami.Units.gridUnit * 10
 
-    /// Tree visualization constants — kept in lockstep with MatchExpressionView's
+    /// Tree visualization constants, kept in lockstep with MatchExpressionView's
     /// and ActionListView's equivalents so all three trees look like one.
     readonly property real _indentStep: Kirigami.Units.gridUnit * 1.5
     readonly property color _guideColor: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-    // 1 device-independent px — matches MatchExpressionView's guide thickness.
+    // 1 device-independent px. It matches MatchExpressionView's guide thickness.
     readonly property int _guideThickness: 1
 
     /// Flattened tree: one entry per rendered row, depth-first, each carrying
@@ -78,7 +78,7 @@ ColumnLayout {
         return typeof value === "string" && /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value);
     }
 
-    // Spacing 0 — each delegate carries its own internal vertical padding, and
+    // Spacing 0. Each delegate carries its own internal vertical padding, and
     // zero spacing lets the tree verticals join across rows without gaps.
     spacing: 0
 
@@ -205,7 +205,7 @@ ColumnLayout {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Kirigami.Units.largeSpacing
 
-                // Bullet — accent on a leaf, muted on a grouping node, so the
+                // Bullet: accent on a leaf, muted on a grouping node, so the
                 // rows carrying an actual value stand out from the scaffolding.
                 Rectangle {
                     Layout.alignment: Qt.AlignVCenter
@@ -221,7 +221,7 @@ ColumnLayout {
                 // indent, so the captions and pills of every row line up
                 // regardless of depth. A GROUPING row has no captions or pills
                 // to line up with, so holding it to that column only truncated
-                // it for nothing — it takes the whole row instead.
+                // it for nothing. It takes the whole row instead.
                 //
                 // Leaves elide in the MIDDLE. A folded path keeps its meaning at
                 // both ends ("Animations › … › Effect id"); eliding the tail
@@ -287,8 +287,8 @@ ColumnLayout {
                                 border.width: 1
                                 border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
 
-                                // Long-form payload on hover — the pill elides at the
-                                // column edge, the tooltip carries the whole value.
+                                // Long-form payload on hover. The pill elides at the
+                                // column edge, and the tooltip carries the whole value.
                                 HoverHandler {
                                     id: pillHover
 

@@ -33,7 +33,7 @@ import org.phosphor.placementsettings
  * psHelper.writeSetting(overrideKey, value, globalSetter).
  *
  * Resetting a monitor's overrides is owned by the card's MonitorScopeChip,
- * not this helper — the helper reloads reactively when the overrides change
+ * not this helper. The helper reloads reactively when the overrides change
  * (see the Connections below).
  */
 QtObject {
@@ -74,7 +74,7 @@ QtObject {
             // The setter emits the change signal of the domain synchronously,
             // so reload() reinstalls the authoritative (validated, possibly
             // clamped) override map before this returns. Don't write an
-            // optimistic local copy — it would clobber that with the raw input
+            // optimistic local copy. It would clobber that with the raw input
             // and diverge from the backend on any clamped/rejected value.
             overrides.setOverride(selectedScreenName, key, value);
         } else {

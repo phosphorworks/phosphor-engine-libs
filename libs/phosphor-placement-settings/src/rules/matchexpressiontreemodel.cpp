@@ -17,7 +17,7 @@ void MatchExpressionTreeModel::setMatchJson(const QVariantMap& json)
     if (m_json == json) {
         return;
     }
-    // Full reset — the structural shape of the tree may have changed
+    // Full reset. The structural shape of the tree may have changed
     // arbitrarily (a composite kind flip / a child count change), so
     // emitting per-row signals here is more fragile than just rebuilding.
     // The host TreeView re-applies expandRecursively from `matchJson`'s
@@ -45,7 +45,7 @@ std::unique_ptr<MatchExpressionTreeModel::Node> MatchExpressionTreeModel::buildN
         return node;
     }
 
-    // Composite — pick the first recognized group key so a hand-edited
+    // Composite: pick the first recognized group key so a hand-edited
     // JSON with multiple group keys (e.g. both `all` and `any`) folds onto
     // a single deterministic shape. The shipped writers only ever emit one
     // group key per node, so this is a defensive load-time normalizer.
@@ -58,7 +58,7 @@ std::unique_ptr<MatchExpressionTreeModel::Node> MatchExpressionTreeModel::buildN
         groupKind = QStringLiteral("none");
         children = json.value(QLatin1String("none")).toList();
     } else {
-        // Default to `all` for an empty / unrecognized composite — same
+        // Default to `all` for an empty / unrecognized composite. This is the same
         // catch-all shape MatchExpression() defaults to in the library.
         groupKind = QStringLiteral("all");
         children = json.value(QLatin1String("all")).toList();
@@ -77,8 +77,8 @@ QModelIndex MatchExpressionTreeModel::index(int row, int column, const QModelInd
         return {};
     }
     if (!parentIndex.isValid()) {
-        // The model exposes a single top-level row pointing at m_root —
-        // every other row sits under it. Returning a fresh index keyed off
+        // The model exposes a single top-level row pointing at m_root.
+        // Every other row sits under it. Returning a fresh index keyed off
         // the m_root pointer keeps the parent() walk straightforward (a
         // child's parent is its `parent` back-pointer, including the
         // top-level child whose parent is null).
@@ -142,7 +142,7 @@ QVariant MatchExpressionTreeModel::data(const QModelIndex& index, int role) cons
         return node->value;
     case IsLastChildRole:
         // The synthetic top-level row (m_root) has no parent, so it is
-        // trivially "the only child of nothing" — treat it as last so the
+        // trivially "the only child of nothing". Treat it as last so the
         // delegate doesn't draw a continuation line past it.
         return !node->parent || node->row == static_cast<int>(node->parent->children.size()) - 1;
     case DepthRole: {

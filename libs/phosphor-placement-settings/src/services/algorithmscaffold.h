@@ -14,8 +14,8 @@ namespace PhosphorPlacementSettings {
 namespace AlgorithmScaffold {
 
 /// Capability flags the New Algorithm wizard can request for a blank scaffold.
-/// Template-based creation ignores these — a template's own metadata already
-/// declares the capabilities its code depends on.
+/// Template-based creation ignores these, because a template's own metadata
+/// already declares the capabilities its code depends on.
 struct Capabilities
 {
     bool masterCount = false;
@@ -34,8 +34,8 @@ struct Capabilities
 QString sanitizeMetadataString(QString value);
 
 /// Rewrite the top-level `name` / `id` fields of a `.luau` algorithm's
-/// `metadata = { ... }` table, leaving the rest of the file — header,
-/// comments, other metadata fields, code — exactly as it was. Line endings
+/// `metadata = { ... }` table, leaving the rest of the file (header,
+/// comments, other metadata fields, code) exactly as it was. Line endings
 /// are normalized to LF.
 ///
 /// A top-level name/id field is rewritten when it is the whole line. The value
@@ -84,7 +84,7 @@ QString sanitizeMetadataString(QString value);
 /// a backtick literal whose interpolation spans lines.
 ///
 /// @p displayName must already be sanitizeMetadataString()'d and
-/// @p id must be a bare `[A-Za-z0-9_-]` basename — both are embedded in Luau
+/// @p id must be a bare `[A-Za-z0-9_-]` basename. Both are embedded in Luau
 /// string literals without further escaping.
 QString rewriteMetadataNameId(const QString& content, const QString& displayName, const QString& id);
 
@@ -96,7 +96,7 @@ QString rewriteMetadataNameId(const QString& content, const QString& displayName
 /// an onWindowResized stub documenting the half of the return contract that
 /// capability reaches: splitRatio for the reserved control key, scriptState
 /// for the persistent bag. @p displayName must already be
-/// sanitizeMetadataString()'d — it is embedded in a Luau string literal
+/// sanitizeMetadataString()'d, because it is embedded in a Luau string literal
 /// without further escaping.
 QString buildBlankScaffold(const QString& header, const QString& displayName, const QString& id,
                            const Capabilities& caps);
@@ -111,7 +111,7 @@ QString buildBlankScaffold(const QString& header, const QString& displayName, co
 /// copyright, then its license, which the copy inherits rather than being
 /// restamped. A template already carrying @p newCopyrightLine verbatim (a
 /// copy of a copy) does not repeat it, and a template with no license line
-/// yields a copy with none — this function never invents a license for
+/// yields a copy with none. This function never invents a license for
 /// someone else's code. Other leading comments, e.g. a template's doc block,
 /// carry over verbatim.
 ///

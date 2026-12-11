@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// Overlay sets — the OverlaysPageController half of the shared ShaderSetStore.
+// Overlay sets: the OverlaysPageController half of the shared ShaderSetStore.
 //
 // A set is a named snapshot of the zone-overlay shader assignments: the global
 // default plus the per-layout overrides. All the file machinery (read, write,
@@ -13,7 +13,7 @@
 // straight to disk and are NOT staged behind the page's Apply/Discard, exactly
 // as decoration sets are. That is enforced structurally rather than by a flag:
 // the store contains no staging code at all, so there is nothing for a Discard
-// to unwind. Do not reintroduce one — the animation domain grew a
+// to unwind. Do not reintroduce one. The animation domain grew a
 // snapshot/rollback/mutation-guard trio for this and every hook was deleted
 // again as unreachable once its state moved into config, because nothing in a
 // staging path can restore a file the user has already replaced or deleted.
@@ -21,7 +21,7 @@
 // APPLY is the one operation that stages, and only because of WHAT it writes:
 // it calls ISettings::setOverlayShaderTree() once and nothing else, so it rides
 // the ordinary settings dirty/apply/discard loop like any other setter and
-// Discard undoes it. One write, not one per layout — a write per entry would
+// Discard undoes it. One write, not one per layout, because a write per entry would
 // emit overlayShaderTreeChanged per entry, refreshing every assignment card and
 // re-running the whole set-row active sweep against each intermediate tree.
 
@@ -76,7 +76,7 @@ bool isGlobalPath(const QString& path)
 }
 
 /// A layout UUID in the braced form the project uses everywhere, or the
-/// reserved global token. The structural test only — whether the layout still
+/// reserved global token. The structural test only. Whether the layout still
 /// EXISTS is a separate question, and deliberately not a refusal (see
 /// entryApplicable).
 bool isWellFormedPath(const QString& path)
@@ -164,7 +164,7 @@ void OverlaysPageController::initSetsStore()
                 entry.insert(kSetPathKey, layoutId);
                 // NOT gated on the profile being non-empty. An override whose
                 // shaderId is empty explicitly suppresses the baseline for that
-                // layout — a present-but-empty node is the whole point, and
+                // layout. A present-but-empty node is the whole point, and
                 // pruning it here would silently drop the user's "no overlay on
                 // this layout" from every set. (This is the shape that dropped
                 // an explicit empty parameter map from motion sets.)
@@ -229,7 +229,7 @@ void OverlaysPageController::initSetsStore()
             // treat a pack this build does not have: the write would refuse it
             // anyway, so accepting it here would mean passing validation and
             // then failing mid-commit. Unlike a layout, a pack id is a global
-            // name — a set naming one this machine lacks is a set this machine
+            // name. A set naming one this machine lacks is a set this machine
             // genuinely cannot honor, not merely one describing other layouts.
             const QString shaderId = shaderIdValue.toString();
             if (!shaderId.isEmpty() && m_shaderRegistry && m_shaderRegistry->shaderInfo(shaderId).isEmpty())
@@ -241,8 +241,8 @@ void OverlaysPageController::initSetsStore()
     // ── Applicability ────────────────────────────────────────────────────────
     // A layout UUID is per-installation, so a set shared between machines names
     // layouts the other has never seen even when it has the same layouts by
-    // name. Refusing the set — what decoration and motion do for a path they do
-    // not recognize — would make shared overlay sets useless, so apply skips
+    // name. Refusing the set (what decoration and motion do for a path they do
+    // not recognize) would make shared overlay sets useless, so apply skips
     // those entries instead. This predicate tells the store the same thing, so
     // an entry apply skipped cannot hold the active badge dark.
     //
@@ -284,7 +284,7 @@ void OverlaysPageController::initSetsStore()
             }
             tree.setOverride(path, profile);
         }
-        // ONE write for the whole set — see the file header.
+        // ONE write for the whole set. See the file header.
         //
         // Deliberately NOT through writeTreeAnnouncing: that names a single
         // node for the assignment cards to filter on, and a set moves many. The

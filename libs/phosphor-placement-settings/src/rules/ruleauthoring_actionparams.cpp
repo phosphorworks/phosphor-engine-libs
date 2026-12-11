@@ -34,7 +34,7 @@ namespace ActionType = PhosphorEngineRules::ActionType;
 /// `ActionDescriptor` in PhosphorRules; the GPL settings layer adds
 /// the user-visible label per `(type, key)` pair so translation runs
 /// through `PlacementI18n::tr` and `lupdate` extracts the strings. A missing
-/// entry falls back to the wire key — visible in the picker, so a missing
+/// entry falls back to the wire key. That is visible in the picker, so a missing
 /// entry stands out for the next translator pass.
 QString paramLabel(const QString& type, const QString& key)
 {
@@ -184,7 +184,7 @@ QString paramLabel(const QString& type, const QString& key)
     if (type == ActionType::SetTabIndicatorCornerRadius && key == ActionParam::Value) {
         return PlacementI18n::tr("Corner radius (px, -1 is fully rounded)");
     }
-    // Tab label font. No size param anywhere in this family — the label is
+    // Tab label font. No size param anywhere in this family, because the label is
     // fitted to the pill's thickness, so a size would fight the auto-fit.
     if (type == ActionType::SetTabIndicatorFontFamily && key == ActionParam::Value) {
         return PlacementI18n::tr("Font (leave empty for the system font)");
@@ -270,7 +270,7 @@ QString paramLabel(const QString& type, const QString& key)
     // Border / title-bar overrides (all single-value, keyed ActionParam::Value).
     // SetHideTitleBar is tri-state at the effect: rule absent = mode decides,
     // ON = hide, OFF = force the title bar visible even where the mode hides
-    // it — the label spells that out so the off position doesn't read as inert.
+    // it. The label spells that out so the off position doesn't read as inert.
     if (type == ActionType::SetHideTitleBar && key == ActionParam::Value) {
         return PlacementI18n::tr("Hide title bars (off = force visible)");
     }
@@ -401,11 +401,11 @@ QString paramLabel(const QString& type, const QString& key)
     return key;
 }
 
-/// Optional translated input hint for action @p type, param @p key — a short line
+/// Optional translated input hint for action @p type, param @p key: a short line
 /// of guidance shown beneath the editor for params whose accepted input format is
 /// not obvious from the control itself (e.g. the free-text zone-ordinal list).
 /// Returns an empty string for params that need no hint (pickers, spin boxes,
-/// toggles, color swatches are self-explanatory). Mirrors paramLabel — keyed on
+/// toggles, color swatches are self-explanatory). Mirrors paramLabel, keyed on
 /// `(type, key)` so the hint stays next to the label it explains.
 QString paramHint(const QString& type, const QString& key)
 {
@@ -439,7 +439,7 @@ QString paramHint(const QString& type, const QString& key)
 }
 
 /// Whether @p typeWire's color param accepts the "accent" sentinel
-/// (PhosphorEngineRules::BorderColorToken::Accent) — the trio whose validator is
+/// (PhosphorEngineRules::BorderColorToken::Accent): the trio whose validator is
 /// hasHexColorOrAccent and whose consumer resolves the token. The SINGLE
 /// source for this set: defaultPayloadFor seeds the sentinel from it, and
 /// paramsForActionType publishes it to QML as `acceptsAccent` so the
@@ -485,8 +485,8 @@ QVariantList paramsForActionType(const QString& type)
         return params;
     }
     for (const PhosphorRules::ParamSchema& schema : descriptor->params) {
-        // A `ParamSchema` with an empty `key` is a misregistered descriptor
-        // — the strict-key check in `RuleAction::fromJson` would reject any
+        // A `ParamSchema` with an empty `key` is a misregistered descriptor.
+        // The strict-key check in `RuleAction::fromJson` would reject any
         // payload built against it, leaving the editor with a permanently
         // un-savable row. Skip silently: rendering the row would just
         // expose a no-op input to the user with no recovery path.
@@ -550,7 +550,7 @@ QVariantMap defaultPayloadFor(const QString& typeWire)
 {
     // Walk the action's parameter descriptor and seed each entry with a
     // kind-appropriate default. The QML side previously open-coded this in a
-    // `_defaultParamValue` helper inside ActionListEditor — moving it here
+    // `_defaultParamValue` helper inside ActionListEditor. Moving it here
     // makes the descriptor + its defaults the single source of truth, so a
     // newly-appended action and a type-switched action both land on the same
     // shape (which prevents the type-switch leaving the SpinBox at 0 with
@@ -567,7 +567,7 @@ QVariantMap defaultPayloadFor(const QString& typeWire)
         }
         const QString kind = p.value(QStringLiteral("kind")).toString();
         if (kind == QLatin1String("enum")) {
-            // Enum options carry `{value, label}` pairs — wire form is `value`.
+            // Enum options carry `{value, label}` pairs. The wire form is `value`.
             // Tolerate the legacy bare-string shape so a future descriptor that
             // skips the wrap doesn't silently default to "".
             const QVariantList options = p.value(QStringLiteral("options")).toList();
@@ -586,7 +586,7 @@ QVariantMap defaultPayloadFor(const QString& typeWire)
             // safe-but-not-`min` starting value) → `min` → 0.0. `min` and
             // `defaultDisplay` are both expressed in *display* units (see
             // `ParamSchema` doc in RuleAction.h). For `percent` the wire
-            // value is `display * scale` — so the seed must run through
+            // value is `display * scale`, so the seed must run through
             // that same conversion or the rule lands with a wire value
             // far outside the validator's range. `defaultDisplay` lets a
             // descriptor like SetOpacity start at 100% (no visible change)
@@ -600,7 +600,7 @@ QVariantMap defaultPayloadFor(const QString& typeWire)
                 // Percent kind requires `scale` per the ParamSchema doc
                 // (`stored = display * scale`). A descriptor declaring
                 // `percent` without `scale` is a programmer error in the
-                // registry — fall back to `0.0` (scale-invariant safe
+                // registry. Fall back to `0.0` (scale-invariant safe
                 // default) rather than seeding the un-scaled display
                 // value, which would reintroduce the exact bug the
                 // scale multiplication was added to fix.
@@ -624,7 +624,7 @@ QVariantMap defaultPayloadFor(const QString& typeWire)
             // double). The border-color actions seed the accent sentinel so a
             // fresh rule follows the system accent until the user picks a color.
             // The overlay-color actions have NO accent concept (their consumer
-            // resolves no token — validator is plain hex), so seed a concrete
+            // resolves no token, and the validator is plain hex), so seed a concrete
             // hex (the Plasma default blue, matching the color picker's own
             // empty-value fallback) that passes `hasHexColor`.
             payload[key] = actionAcceptsAccent(typeWire) ? QString(PhosphorEngineRules::BorderColorToken::Accent)

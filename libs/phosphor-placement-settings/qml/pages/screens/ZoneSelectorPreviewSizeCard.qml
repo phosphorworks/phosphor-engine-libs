@@ -38,7 +38,7 @@ Item {
         // Auto mode's ILLUSTRATIVE width, for the miniature preview only.
         // The popup's real Auto width is qBound(120, screenWidth / 10, 280)
         // in computeZoneSelectorLayout, which needs the monitor's pixel
-        // width this page does not have — so the preview scales the Medium
+        // width this page does not have, so the preview scales the Medium
         // preset by the aspect ratio instead. Do not read it as the popup's
         // actual size.
         if (effectiveSizeMode === 0)
@@ -111,7 +111,7 @@ Item {
                         // (2px inset, 1px inter-zone gap, 2px corner radius,
                         // 1px borders, the 20px label-visibility threshold)
                         // are intentional fixed drawing dimensions of this
-                        // miniature preview — diagram detail, not layout
+                        // miniature preview. They are diagram detail, not layout
                         // spacing, so they are deliberately not theme-scaled.
                         Row {
                             anchors.fill: parent
@@ -236,7 +236,7 @@ Item {
 
                     // The activeFocus guard keeps a keyboard-driven Custom
                     // edit from being yanked away, but the slider retains
-                    // activeFocus after a finished drag — so it must not
+                    // activeFocus after a finished drag, so it must not
                     // suppress the scope-switch path, or switching monitors
                     // would keep a stale Custom chip for the new scope.
                     if (!fromScopeSwitch && customSizeSlider.activeFocus)

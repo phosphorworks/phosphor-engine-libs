@@ -210,7 +210,7 @@ private Q_SLOTS:
 
         QCOMPARE(c.chainAt(QString()), QStringList{QStringLiteral("border")});
         QCOMPARE(c.chainAt(QStringLiteral("window.tiled")), QStringList{QStringLiteral("glow")});
-        // window.snapped has no override — inherits the baseline chain.
+        // window.snapped has no override, so it inherits the baseline chain.
         QCOMPARE(c.chainAt(QStringLiteral("window.snapped")), QStringList{QStringLiteral("border")});
     }
 
@@ -281,7 +281,7 @@ private Q_SLOTS:
         QVERIFY(c.clearOverride(QStringLiteral("window.tiled")));
         QVERIFY(!c.hasOverride(QStringLiteral("window.tiled")));
 
-        // Baseline is the root — clearing it is rejected.
+        // Baseline is the root, so clearing it is rejected.
         QVERIFY2(!c.clearOverride(QString()), "the baseline override cannot be cleared");
         // Clearing a surface with no override reports nothing removed.
         QVERIFY(!c.clearOverride(QStringLiteral("window.snapped")));
@@ -289,7 +289,7 @@ private Q_SLOTS:
 
     /// A surface that ships a seed chain (the OSD / PopupFrame card chrome in
     /// ConfigDefaults::decorationProfileTree) cannot be turned off by a bare
-    /// clear — the read-side seed overlay puts the override straight back. OFF
+    /// clear, because the read-side seed overlay puts the override straight back. OFF
     /// therefore persists the explicit empty chain, which the overlay's master
     /// gate honors, and the card reads that marker as OFF via
     /// isExplicitlyUndecorated. Turning the surface back ON drops the marker so
@@ -305,7 +305,7 @@ private Q_SLOTS:
         QVERIFY(stored.hasOverride(path));
         QVERIFY(stored.directOverride(path).chain.has_value());
         QVERIFY(stored.directOverride(path).chain->isEmpty());
-        // The marker survives the read-side seed overlay — the whole point of
+        // The marker survives the read-side seed overlay. That is the whole point of
         // writing it rather than clearing. TreeStubSettings stores the tree
         // raw, so the overlay Settings::decorationProfileTree() applies on
         // every read is applied here explicitly; without it this case would
@@ -327,7 +327,7 @@ private Q_SLOTS:
 
     /// The shipped card chrome arrives as an INJECTED override at its seed
     /// paths, so an untouched seed must not read as a descendant that shadows
-    /// its parent — that put an unclearable "3 surfaces shadow this parent"
+    /// its parent. That put an unclearable "3 surfaces shadow this parent"
     /// warning on the popup card of a config nobody had edited. A seeded path
     /// the user actually edited counts again.
     void overrideDescendantCount_ignoresUntouchedSeeds()
@@ -347,7 +347,7 @@ private Q_SLOTS:
     /// the seed off and the injection arrives partial (chain only). That is
     /// still an untouched seed at the leaf, and a whole-profile compare
     /// against the shipped seed would miscount all three popups as shadowing
-    /// their parent — the exact phantom warning this exclusion removes.
+    /// their parent. That is the exact phantom warning this exclusion removes.
     void overrideDescendantCount_ignoresPartiallyGatedSeeds()
     {
         TreeStubSettings settings;
@@ -367,8 +367,8 @@ private Q_SLOTS:
         QCOMPARE(c.overrideDescendantCount(QStringLiteral("popup")), 0);
     }
 
-    /// An engaged-but-empty chain at an UNSEEDED path is a real user look —
-    /// the documented way for a leaf to disable an ancestor's chain — not the
+    /// An engaged-but-empty chain at an UNSEEDED path is a real user look
+    /// (the documented way for a leaf to disable an ancestor's chain), not the
     /// OFF marker. Reading it as undecorated would mislabel the card and let
     /// the toggle's ON path delete the user's choice.
     void isExplicitlyUndecorated_onlyAtSeededPaths()
@@ -400,7 +400,7 @@ private Q_SLOTS:
         QVERIFY(!c.isExplicitlyUndecorated(path));
     }
 
-    /// setChain on an unsupported path is a no-op guard — no override is
+    /// setChain on an unsupported path is a no-op guard. No override is
     /// created and the tree stays put.
     void setChain_rejectsUnsupportedPath()
     {
@@ -434,7 +434,7 @@ private Q_SLOTS:
             QVERIFY(params.contains(QStringLiteral("border")));
         }
 
-        // Drop glow from the chain — its params must be pruned, border's kept.
+        // Drop glow from the chain. Its params must be pruned, border's kept.
         c.setChain(path, QStringList{QStringLiteral("border")});
         const QVariantMap params = c.rawProfile(path).value(QStringLiteral("parameters")).toMap();
         QVERIFY2(!params.contains(QStringLiteral("glow")), "dropped pack's parameters must be pruned");
@@ -442,7 +442,7 @@ private Q_SLOTS:
     }
 
     /// setChain also prunes the disabledPacks entry of a dropped pack, the
-    /// parallel of the parameters prune above — a re-added pack starts enabled
+    /// parallel of the parameters prune above. A re-added pack starts enabled
     /// rather than resurrecting a stale disabled flag.
     void setChain_prunesDisabledPacksOfDroppedPacks()
     {
@@ -454,7 +454,7 @@ private Q_SLOTS:
         c.setChainLayerEnabled(path, QStringLiteral("glow"), false);
         QVERIFY2(c.disabledPacksAt(path).contains(QStringLiteral("glow")), "glow should be disabled after the toggle");
 
-        // Drop glow from the chain — its disabled flag must be pruned too.
+        // Drop glow from the chain. Its disabled flag must be pruned too.
         c.setChain(path, QStringList{QStringLiteral("border")});
         QVERIFY2(!c.disabledPacksAt(path).contains(QStringLiteral("glow")),
                  "dropped pack's disabledPacks entry must be pruned");
@@ -489,7 +489,7 @@ private Q_SLOTS:
         QVERIFY(!c.disabledPacksAt(QStringLiteral("window.tiled")).contains(QStringLiteral("border")));
     }
 
-    /// disabledPacksAt resolves through inheritance like chainAt does — a leaf
+    /// disabledPacksAt resolves through inheritance like chainAt does. A leaf
     /// with no own disabledPacks override reports its ancestor's disabled set.
     void disabledPacksAt_resolvesThroughInheritance()
     {
@@ -502,7 +502,7 @@ private Q_SLOTS:
         QVERIFY(c.disabledPacksAt(QStringLiteral("window.floating")).contains(QStringLiteral("glow")));
     }
 
-    /// The window.floating leaf resolves its overlay like the other leaves — a
+    /// The window.floating leaf resolves its overlay like the other leaves. A
     /// direct override wins over the inherited baseline chain.
     void windowFloating_resolvesOverlayOverBaseline()
     {
@@ -517,7 +517,7 @@ private Q_SLOTS:
     }
 
     /// setChain with the EMPTY path edits the baseline chain itself (the
-    /// "All Windows"-style root card's edit path) — the empty path skips the
+    /// "All Windows"-style root card's edit path). The empty path skips the
     /// supported-path guard by design and lands on the tree's baseline.
     void setChain_emptyPathEditsBaseline()
     {
@@ -533,7 +533,7 @@ private Q_SLOTS:
     }
 
     /// setChain with an EMPTY chain engages an explicit "no decoration"
-    /// override — the engaged-empty chain wins over the inherited baseline
+    /// override. The engaged-empty chain wins over the inherited baseline
     /// rather than falling through to it.
     void setChain_emptyChainEngagesNoDecorationOverride()
     {
@@ -554,7 +554,7 @@ private Q_SLOTS:
     }
 
     /// setChainParams merges its keys into the pack's existing parameter
-    /// map — a prior single-key setChainParam value is preserved.
+    /// map. A prior single-key setChainParam value is preserved.
     void setChainParams_mergesIntoExistingPackParams()
     {
         TreeStubSettings settings;
@@ -621,7 +621,7 @@ private Q_SLOTS:
     // ─── Reload propagation ─────────────────────────────────────────────────
 
     /// profilesChanged re-fires whenever the underlying ISettings emits
-    /// decorationProfileTreeChanged — both from the controller's own
+    /// decorationProfileTreeChanged, both from the controller's own
     /// write-back and from an external tree swap (a global reload).
     void profilesChanged_firesOnSettingsTreeChanged()
     {
@@ -745,7 +745,7 @@ private Q_SLOTS:
     /// A providesOpacityTint pack newly added to a chain gets opacity /
     /// tintStrength / tintColor seeded from the plain opacity+tint setting,
     /// mirroring the border seeding. The plain border layer being off does not
-    /// block it — each contract seeds under its own toggle.
+    /// block it, because each contract seeds under its own toggle.
     void setChain_seedsOpacityTintPackParamsFromPlainLayerSetting()
     {
         QTemporaryDir tmp;
@@ -850,7 +850,7 @@ private Q_SLOTS:
 
     /// First direct edit at a path with NO override: prevChain falls back to
     /// the resolved effective chain, so a pack the user was already
-    /// previewing via inheritance is not "new" and must not be seeded — the
+    /// previewing via inheritance is not "new" and must not be seeded. The
     /// inherited preview showed the pack's own values, and seeding would
     /// change its look on a chain edit that kept it.
     void setChain_inheritedPreviewPackNotReseeded()
@@ -945,7 +945,7 @@ private Q_SLOTS:
 
     /// A providesBorder pack that declares only a subset of the shared
     /// contract ids (the border-rgb / border-double shapes) is seeded for
-    /// exactly the ids it declares — the missing ids are skipped, not
+    /// exactly the ids it declares. The missing ids are skipped, not
     /// inserted.
     void setChain_seedSkipsUndeclaredParamIds()
     {
@@ -1073,7 +1073,7 @@ private Q_SLOTS:
     /// The route token the shader browser switches its preview pane on.
     ///
     /// The literal is duplicated across this controller and the QML that
-    /// compares against it (ShaderBrowserDetailDialog's pane choice — the
+    /// compares against it (ShaderBrowserDetailDialog's pane choice, because the
     /// browser cards render no preview and no longer carry the token), and
     /// the QML side reads it through a guarded `bridge.previewKind ? ... :
     /// "zone"` fallback. So changing it here does not fail anything loudly:

@@ -18,7 +18,7 @@ QVariantList convertTriggersForQml(const QVariantList& triggers)
         const int modifierValue = map.value(ConfigDefaults::triggerModifierField(), 0).toInt();
         // The header contract requires callers to strip the
         // AlwaysActive sentinel (DragModifier::AlwaysActive == 8)
-        // first — `dragModifierToBitmask(8)` returns 0, which would
+        // first. `dragModifierToBitmask(8)` returns 0, which would
         // surface as a phantom "no-modifier" chip in QML. Skip the
         // entry defensively so a forgetful caller can't silently
         // poison the QML view.
@@ -62,7 +62,7 @@ bool hasAlwaysActiveTrigger(const QVariantList& triggers)
         // apply, and the daemon's own effectiveDragReorderModeFor already
         // spells the same pair. No in-tree writer produces one
         // (makeAlwaysActiveTriggerList always writes 0), so this only ever
-        // sees a hand-edited config — which is exactly when the two halves
+        // sees a hand-edited config, which is exactly when the two halves
         // must not disagree.
         if (map.value(ConfigDefaults::triggerMouseButtonField(), 0).toInt() == 0) {
             return true;
@@ -127,7 +127,7 @@ QVariantList applyAlwaysActiveToggle(const QVariantList& currentStored, bool ena
 QVariantList normaliseExplicitEdit(const QVariantList& fromQml, bool masterToggleOn)
 {
     // Strip the sentinel from the QML-authored edit (the widget shouldn't
-    // include it — the master toggle owns that bit), then re-merge if the
+    // include it, because the master toggle owns that bit), then re-merge if the
     // master toggle is currently on. Without the re-merge, the sentinel-
     // free explicit list would silently flip the master toggle off as a
     // side effect of the user editing the non-sentinel chips.

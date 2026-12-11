@@ -212,7 +212,7 @@ bool OverlaysPageController::acceptableShaderEffectId(const QString& effectId) c
     if (effectId.isEmpty())
         return true;
     // The schema validator already bounds the length, but it deliberately does
-    // not judge the shape or the membership, so both are checked here — the
+    // not judge the shape or the membership, so both are checked here. This is the
     // same gate the animations sibling applies for the same reason.
     if (effectId.size() > 256 || effectId.contains(QLatin1Char('/')) || effectId.contains(QLatin1Char('\\'))
         || effectId.contains(QLatin1String("..")) || effectId.contains(QLatin1Char('\0'))) {
@@ -238,8 +238,8 @@ void OverlaysPageController::setShaderOverride(const QString& path, const QStrin
     OverlayShaderTree tree = m_settings->overlayShaderTree();
     // What the path RESOLVES to, not its direct override. For an inheriting layout the
     // direct override is a default-constructed profile, so the carry below could never
-    // fire and promoting such a layout destroyed the preset it was resolving with —
-    // which the card reaches on every slider edit AND from its Revert control, the one
+    // fire and promoting such a layout destroyed the preset it was resolving with.
+    // The card reaches that on every slider edit AND from its Revert control, the one
     // documented as "every value then resolves from the preset again". This tree is
     // whole-node and one step, so resolve() is the baseline for an un-overridden path,
     // exactly as setShaderPreset already seeds from it.
@@ -272,14 +272,14 @@ void OverlaysPageController::setShaderPreset(const QString& path, const QString&
     // Seed from what the layout RESOLVES to, not from its direct override, when it
     // has none. `directOverride` answers a default-constructed profile for an
     // unoverridden layout, so engaging only `presetId` on it stored
-    // `{shaderId: "", presetId: X}` — and an empty shaderId is the "None" sentinel
+    // `{shaderId: "", presetId: X}`, and an empty shaderId is the "None" sentinel
     // that SUPPRESSES the baseline shader for that layout (see
     // acceptableShaderEffectId). Picking a preset on a card that was showing the
     // inherited shader therefore turned that layout's overlay off. The card offers
     // the preset row whenever a shader resolves, inherited or not, so this was
     // reachable in one click.
     //
-    // `resolve()` is one step on this tree — an override or the baseline — so this
+    // `resolve()` is one step on this tree (an override or the baseline), so this
     // carries the pack and its parameters down from the baseline exactly as the card
     // was already displaying them, which is what the user is tuning.
     OverlayShaderProfile node = path.isEmpty() ? tree.baseline() : tree.resolve(path);
@@ -321,7 +321,7 @@ QVariantList OverlaysPageController::shaderParameters(const QString& effectId) c
     // shaderInfo() is the keyed lookup and returns the same row shape as the
     // flattened list, so it carries the pack's ParameterInfo maps too. The
     // list form rebuilds every installed pack's row from scratch on each call,
-    // which is a whole-registry walk to read one pack's parameters — and a
+    // which is a whole-registry walk to read one pack's parameters. And a
     // card calls this on every refresh.
     return m_shaderRegistry->shaderInfo(effectId).value(QLatin1String("parameters")).toList();
 }
@@ -361,7 +361,7 @@ void OverlaysPageController::openUserShaderDirectory()
 {
     if (!m_shaderRegistry)
         return;
-    // Forward to the registry's create-and-open primitive — keeps the
+    // Forward to the registry's create-and-open primitive. This keeps the
     // mkpath / openUrl pair in one place so `installShaderPack` and the
     // "Open Folder" button can never drift apart on what counts as the
     // user shader directory.
@@ -378,14 +378,14 @@ bool OverlaysPageController::installShaderPack(const QString& sourceUrl)
     if (result != ShaderPackInstaller::Result::Success) {
         const QString message = ShaderPackInstaller::errorMessage(result);
         qCWarning(lcConfig) << "installShaderPack (overlay):" << message << "— source:" << sourceUrl;
-        // Surface the reason via the chrome toast — the InlineMessage
-        // in the drop zone is generic; the underlying failure reason
+        // Surface the reason via the chrome toast. The InlineMessage
+        // in the drop zone is generic, and the underlying failure reason
         // (DestinationExists, MissingMetadata, PackTooLarge…) gives
         // the user a concrete next step.
         Q_EMIT toastRequested(message);
         return false;
     }
-    // The registry's filewatcher rescans on its own — `shadersChanged`
+    // The registry's filewatcher rescans on its own. `shadersChanged`
     // fires automatically and reaches QML through this controller's
     // forwarded `shaderEffectsChanged` signal.
     return true;

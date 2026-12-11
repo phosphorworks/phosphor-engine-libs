@@ -15,10 +15,11 @@ class SettingsSession;
 /// save()/load() lifecycle so the framework's UnsavedChangesFooter can
 /// trigger them.
 ///
-/// The module tracks dirty state centrally (the dirty marks of PageRegistry),
-/// not per-page. This domain is the single source of dirty/apply/discard that
-/// ApplicationController orchestrates; per-page PageAdapters report clean
-/// alongside it.
+/// The module tracks dirty state centrally, in the dirty marks of
+/// PageRegistry. This domain applies and discards the whole session when the
+/// ApplicationController applies or discards. Each ConfigPage reports the
+/// dirty mark of its own page from the session, and its apply and discard only
+/// answer. A PageAdapter reports clean.
 class SettingsStagingDomain : public PhosphorControl::StagingDomain
 {
     Q_OBJECT
@@ -40,7 +41,7 @@ private:
     bool m_lastDirty = false;
     /// Re-entrancy guard for apply()/discard(). A second invocation
     /// while the session's save()/load() is still flushing would
-    /// run against stale staging state — short-circuit until the
+    /// run against stale staging state. Short-circuit until the
     /// outer call returns.
     bool m_inFlight = false;
 };

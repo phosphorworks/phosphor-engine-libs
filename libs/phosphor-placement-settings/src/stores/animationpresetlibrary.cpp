@@ -102,7 +102,7 @@ QVariantList AnimationPresetLibrary::userPresets() const
         // routes through `slugify`, which replaces every non-alnum
         // (including '.') with '-', so a legitimate preset basename
         // never contains a dot. Any file whose basename has a dot is
-        // therefore an override file — valid ones are already skipped
+        // therefore an override file. Valid ones are already skipped
         // by the `knownPathSet.contains(name)` check above, leaving
         // only orphans (paths from a previous taxonomy that this build
         // no longer recognizes). Without this check, an orphan override
@@ -130,7 +130,7 @@ bool AnimationPresetLibrary::addUserPreset(const QString& name, const QVariantMa
         return false;
     }
 
-    // Reject names that match a built-in event path — the file would
+    // Reject names that match a built-in event path, because the file would
     // collide with an override slot. Check both the original name and
     // the slug because slugify lowercases.
     const QString slug = animfileutil::slugify(name);
@@ -188,7 +188,7 @@ bool AnimationPresetLibrary::removeUserPreset(const QString& name)
     // edge case where the slug rule changes between writes.
     QString filePath = presetFilePath(name);
     if (!filePath.isEmpty()) {
-        // Refuse to operate on a file whose stem is an override path —
+        // Refuse to operate on a file whose stem is an override path,
         // even if the user's display name slugifies to it. Preset CRUD
         // does not own override files.
         const QString stem = QFileInfo(filePath).completeBaseName();
@@ -202,7 +202,7 @@ bool AnimationPresetLibrary::removeUserPreset(const QString& name)
         QDir dir(profilesDir());
         const auto entries = dir.entryInfoList(QStringList{QStringLiteral("*.json")}, QDir::Files);
         for (const QFileInfo& info : entries) {
-            // Skip override files outright — their stem is the path,
+            // Skip override files outright. Their stem is the path,
             // and a hand-edited override embedding `"name": "<the
             // preset name we're searching for>"` would otherwise be
             // deleted here (the original bug).

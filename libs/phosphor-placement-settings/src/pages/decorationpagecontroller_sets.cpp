@@ -7,7 +7,7 @@
 // ~/.local/share/phosphor-works/decorationsets. Unlike motion sets (which
 // snapshot per-path override FILES), the decoration tree is config-backed, so
 // apply mutates ONE tree and persists it through
-// ISettings::setDecorationProfileTree — dirty / apply / discard ride the normal
+// ISettings::setDecorationProfileTree. Dirty / apply / discard ride the normal
 // settings staging flow with no extra snapshot plumbing. The generic store
 // handles the envelope (name / description / version), the coverage summary,
 // and every file operation.
@@ -71,7 +71,7 @@ bool stageEntries(const QJsonObject& root, const UnresolvableFn& unresolvable, Q
     staged->clear();
     // Decoration sets do NOT carry a baseline, for the same reason the Decoration
     // nav has no General surface page: there is no meaningful global default (see
-    // app/compositionroot_pages.cpp — borders and title bars are
+    // app/compositionroot_pages.cpp: borders and title bars are
     // window-only, and the daemon surfaces default to no decoration). The tree
     // still HAS a baseline, reachable over D-Bus, but no settings page binds it, so
     // a baseline in a set file could only ever ARRIVE through an import and could

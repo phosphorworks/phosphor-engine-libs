@@ -18,12 +18,12 @@
 #include <algorithm>
 #include <array>
 #include <utility>
-#include <cmath> // std::isfinite — guards the NaN/inf clamp in setCustomParam
+#include <cmath> // std::isfinite guards the NaN/inf clamp in setCustomParam
 
 namespace PhosphorPlacementSettings {
 
 namespace {
-// Custom-param def schema field names — the wire contract between
+// Custom-param def schema field names: the wire contract between
 // PhosphorTiles::TilingAlgorithm::customParamDefList() and this
 // controller. Centralized here so a typo in one branch can't silently
 // fall through to the default-value path (which would look like a
@@ -122,7 +122,7 @@ QVariantList AlgorithmTuning::customParamsForAlgorithm(const QString& algorithmI
             } else if (type == ParamTypes::Bool) {
                 // Coerce to bool so a saved string "true"/"false" (older
                 // schema or hand-edited config) round-trips into QML as
-                // a bool — QML switches/checkboxes read string values
+                // a bool, because QML switches/checkboxes read string values
                 // as truthy regardless of the content, which would
                 // silently turn a `"false"` storage entry into a
                 // checked switch in the UI.
@@ -170,7 +170,7 @@ void AlgorithmTuning::setCustomParam(const QString& algorithmId, const QString& 
             return;
         }
         // QString::toDouble accepts "inf"/"-inf"/"nan" with ok=true,
-        // and std::clamp(NaN, ...) returns NaN unchanged — silently
+        // and std::clamp(NaN, ...) returns NaN unchanged. Silently
         // persisting NaN would crash the downstream tiling algorithm.
         if (!std::isfinite(num)) {
             qCWarning(lcCore) << "setCustomParam: refusing non-finite value" << num << "for" << paramName;
@@ -205,7 +205,7 @@ void AlgorithmTuning::setCustomParam(const QString& algorithmId, const QString& 
     QVariantMap algoEntry = perAlgo.value(algorithmId).toMap();
     QVariantMap customParams = algoEntry.value(PhosphorTiles::AutotileJsonKeys::CustomParams).toMap();
 
-    // No-op if the coerced value already matches what's stored — avoids
+    // No-op if the coerced value already matches what's stored. This avoids
     // emitting NOTIFY + flipping the dirty flag for slider re-emits that
     // resolve to the same snapped value.
     if (customParams.contains(paramName) && customParams.value(paramName) == coerced) {
@@ -258,7 +258,7 @@ QVariantMap AlgorithmTuning::algorithmSettingsFor(const QString& algorithmId) co
     // return either) and ok=false for missing or non-numeric entries, in which
     // case the seeded default is kept rather than collapsing to 0 (mirrors
     // customParamsForAlgorithm's `ok` guard). Clamp each saved value in the
-    // double domain BEFORE narrowing to int — a hand-edited out-of-int-range
+    // double domain BEFORE narrowing to int. A hand-edited out-of-int-range
     // value would otherwise hit undefined behavior in the double→int cast. The
     // seeded defaults are already in range, so clamping only the saved value is
     // sufficient.
@@ -327,7 +327,7 @@ bool AlgorithmTuning::writeAlgorithmField(const QString& algorithmId, QLatin1Str
     // answers null for it). A drag then persisted a fully materialized slot
     // under "none" that no reader ever resolves. Narrowed to the reserved word
     // rather than a registry-membership test on purpose: editing the slot of a
-    // legitimately dangling id — an uninstalled Luau algorithm — stays
+    // legitimately dangling id (an uninstalled Luau algorithm) stays
     // possible. setCustomParam already refuses unregistered ids via its own
     // registry lookup, so only the built-in field setters needed this.
     if (algorithmId == PhosphorZones::NoTilingAlgorithm)
@@ -347,7 +347,7 @@ bool AlgorithmTuning::writeAlgorithmField(const QString& algorithmId, QLatin1Str
     // into a silent no-op that never reached the daemon). Store fully
     // materialized slots instead, filling untouched fields with the
     // algorithm's own defaults, and express "no customization" as whole-slot
-    // absence — the one state the sanitizer preserves, and the one every
+    // absence: the one state the sanitizer preserves, and the one every
     // reader (engine restore, refresh fallback, this page) already resolves
     // to the algorithm's own defaults.
     entry[key] = value;

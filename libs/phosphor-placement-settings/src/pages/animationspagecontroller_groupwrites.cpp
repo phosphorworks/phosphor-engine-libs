@@ -86,12 +86,12 @@ QByteArray comparableStateKey(const QVariantMap& profile, const QVariantMap& sha
 ///
 /// QML builds a card's write group as `[eventPath].concat(mirrorPaths)` with no
 /// dedup, so a card naming its own event path as a mirror hands the same file in
-/// twice — which double-counts `changed`, pays a second write, and inflates the
+/// twice. That double-counts `changed`, pays a second write, and inflates the
 /// divergence banner. Order is preserved because the primary must stay first.
 ///
 /// LINEAR, via a seen-set. The obvious `if (!out.contains(path))` shape is
 /// O(n^2) in the CALLER's list, and it runs before `isValidEventPath` can
-/// reject anything — so it would be the one step a 20k-entry Q_INVOKABLE call
+/// reject anything. So it would be the one step a 20k-entry Q_INVOKABLE call
 /// could still make quadratic on the GUI thread, which is exactly the dedup the
 /// header calls free. Most writers run it as their first statement;
 /// `applyShaderGroupWrite` runs it after its refusal gates instead, so a call
@@ -103,23 +103,23 @@ QByteArray comparableStateKey(const QVariantMap& profile, const QVariantMap& sha
 // clearShaderOverrideOnPaths, clearShaderOverrideDescendantsOnPaths) and
 // the group readers (shaderOverrideDescendantCountForPaths,
 // anyPathOwnsShaderPack, anyPathSupportsShaderLeg) all SKIP a non-built-in
-// path — the last through `supportsShaderLeg`, whose supported set is built
-// from ProfilePaths constants and so cannot contain one, rather than
-// through an isValidEventPath call — while setOverrideMergedOnPaths
+// path. The last does it through `supportsShaderLeg`, whose supported set is
+// built from ProfilePaths constants and so cannot contain one, rather than
+// through an isValidEventPath call. setOverrideMergedOnPaths instead
 // checks isValidEventPath itself before staging the edit, so that path is
-// absent from the returned count and the call toasts — a caller bug surfaces
+// absent from the returned count and the call toasts. A caller bug surfaces
 // instead of being silently dropped.
 // allPathsHoldShaderEffect is the one that neither skips nor counts: it
 // RETURNS FALSE on an invalid path, because "every path holds this id"
 // cannot be true of a path that cannot hold anything. Either way the WORK is
 // bounded by `ProfilePaths::allBuiltInPaths()` rather than by the
-// caller's list — a repeat costs nothing and an unrecognized entry costs
+// caller's list. A repeat costs nothing and an unrecognized entry costs
 // one lookup, never a disk read or a shader-tree rebuild. The dedup
 // matters because QML builds a group as `[eventPath].concat(mirrorPaths)`
 // and does not dedupe. (The scoped reverts declared elsewhere in this
-// header animationspagecontroller.h — clearOverridesUnder /
-// clearOverridesForPaths — do NOT dedupe;
-// they are safe against duplicates anyway because the second visit to a
+// header animationspagecontroller.h, clearOverridesUnder and
+// clearOverridesForPaths, do NOT dedupe.
+// They are safe against duplicates anyway because the second visit to a
 // path classifies as Absent and is skipped.)
 QStringList distinctPaths(const QStringList& paths)
 {
@@ -164,7 +164,7 @@ int AnimationsPageController::setOverrideMergedOnPaths(const QStringList& rawPat
     const QString editedCurve = curveEdited ? curveFromCommit.toString() : QString();
 
     // Only the fields a Profile actually has. `writeOverrideOnly` persists
-    // `profileJson` RAW — it strips `name` and nothing else — so a stray key
+    // `profileJson` RAW (it strips `name` and nothing else), so a stray key
     // here lands in the user's timing tree and stays there until some later
     // write happens to rewrite the entry. Inert (rawProfile drops it on read)
     // but it accumulates in config, and both sibling writers guard their input
@@ -181,7 +181,7 @@ int AnimationsPageController::setOverrideMergedOnPaths(const QStringList& rawPat
     // ALLOWLIST FIRST, then bound the survivors. Order matters: bounding first
     // would let junk keys consume the entry cap, and because a QVariantMap
     // iterates in sorted key order, 256 keys sorting before "curve" would make
-    // the cap stop before the user's real edit was ever reached — dropping it
+    // the cap stop before the user's real edit was ever reached, dropping it
     // with one generic warning where the allowlist would have discarded the
     // junk for free. Allowlisting first caps the map at six by construction, so
     // only the value-length bound still has work to do.
@@ -190,7 +190,7 @@ int AnimationsPageController::setOverrideMergedOnPaths(const QStringList& rawPat
     // this loop sees the caller's whole map, so a buggy or hostile Q_INVOKABLE
     // caller with twenty thousand keys would otherwise put twenty thousand
     // lines through the logging category on the GUI thread. Name the first few
-    // — which is what a developer debugging a real typo needs — then count.
+    // (which is what a developer debugging a real typo needs), then count.
     constexpr int kMaxNamedUnknownFields = 8;
     int unknownFields = 0;
     for (auto it = fields.constBegin(); it != fields.constEnd(); ++it) {
@@ -209,7 +209,7 @@ int AnimationsPageController::setOverrideMergedOnPaths(const QStringList& rawPat
     // Keys are allowlisted, VALUES are bounded. The allowlist alone left
     // `presetName` free to carry an arbitrarily long string straight to disk,
     // and a profile file pushed past the read cap is skipped whole on the way
-    // back in — so the card would render every field as inherited while
+    // back in. So the card would render every field as inherited while
     // `hasOverride` still reported true, until some later write repaired it.
     acceptedFields = boundedWrittenMap(acceptedFields, QLatin1String("setOverrideMergedOnPaths"));
 
@@ -228,8 +228,8 @@ int AnimationsPageController::setOverrideMergedOnPaths(const QStringList& rawPat
     // `setMotionProfileTree` refreshes the backend, writes the store and emits
     // `motionProfileTreeChanged` synchronously, which this controller turns
     // into `pendingChangesChanged`. Writing per path therefore let every card
-    // observe the group HALF-WRITTEN, N times per slider tick — the exact
-    // atomicity the shader side buys with its single write. Classification
+    // observe the group HALF-WRITTEN, N times per slider tick. That breaks the
+    // exact atomicity the shader side buys with its single write. Classification
     // happens here rather than from the writer's return value, because
     // `writeOverridesBatch` reports one bool for the whole batch.
     const QLatin1String curveKey(PhosphorAnimation::Profile::JsonFieldCurve);
@@ -295,7 +295,7 @@ int AnimationsPageController::setOverrideMergedOnPaths(const QStringList& rawPat
 
     if (!edits.isEmpty() && !writeOverridesBatch(edits)) {
         // The batch reports false only for a missing settings object, in which
-        // case nothing landed — so nothing may be announced as written.
+        // case nothing landed. So nothing may be announced as written.
         allWritten = false;
         written.clear();
     }
@@ -347,7 +347,7 @@ int AnimationsPageController::clearFieldOnPaths(const QStringList& rawPaths, con
     if (m_settings == nullptr) {
         // -1 is "nothing was attempted", and with no settings object nothing
         // can be. Without this the loop below reads an empty rawProfile for
-        // every path, builds an empty edit list, and reports 0 cleared — a
+        // every path, builds an empty edit list, and reports 0 cleared. That is a
         // refusal dressed as a no-op, and the reason the failure arm that used
         // to live at the end of this function could never run.
         qCWarning(lcConfig) << "clearFieldOnPaths: no settings object";
@@ -367,7 +367,7 @@ int AnimationsPageController::clearFieldOnPaths(const QStringList& rawPaths, con
 
     // Classified, then applied in ONE write, then announced. Emitting a
     // path's signal mid-batch would let a handler read the store while the
-    // rest of the batch is still to come — and `resolvedProfile` falls through
+    // rest of the batch is still to come. And `resolvedProfile` falls through
     // to the registry exactly when a path's override has just gone, which is
     // the stale-inherited-value bug the config-first read exists to close.
     QStringList toRemove;
@@ -446,7 +446,7 @@ bool AnimationsPageController::allPathsHoldShaderEffect(const QStringList& rawPa
     const ShaderProfileTree& tree = shaderTree();
     // Whether any member was actually compared. A group in which every path is
     // skipped below would otherwise fall through to `return true` having tested
-    // nothing — the same vacuous true the empty-list guard above refuses,
+    // nothing: the same vacuous true the empty-list guard above refuses,
     // reached through a different door.
     bool compared = false;
     for (const QString& path : paths) {
@@ -455,7 +455,7 @@ bool AnimationsPageController::allPathsHoldShaderEffect(const QStringList& rawPa
         if (!isValidEventPath(path))
             return false;
         // SKIPPED, not failed, mirroring setShaderOverrideOnPaths: a mixed
-        // group (supporting primary + non-supporting mirror — the exact shape
+        // group (supporting primary + non-supporting mirror, the exact shape
         // anyPathSupportsShaderLeg exists for) must be able to report true
         // right after a successful group write, and the setter never wrote to
         // the non-supporting member in the first place.
@@ -465,7 +465,7 @@ bool AnimationsPageController::allPathsHoldShaderEffect(const QStringList& rawPa
         const QVariantMap raw = tree.hasOverride(path) ? shaderProfileToMap(tree.directOverride(path)) : QVariantMap();
         const auto it = raw.constFind(JsonEffectIdKey);
         // Absent effectId means no direct override, which is never equal to a
-        // stored one — not even to the engaged-empty sentinel.
+        // stored one, not even to the engaged-empty sentinel.
         if (it == raw.constEnd() || it.value().metaType().id() != QMetaType::QString)
             return false;
         if (it.value().toString() != effectId)
@@ -500,7 +500,7 @@ int AnimationsPageController::applyShaderGroupWrite(
 
     // ONE tree read, every path applied into it, ONE write. Going through
     // `setShaderOverride` per path instead cost a full tree rebuild AND a full
-    // settings write per path — and each write fires a path-agnostic
+    // settings write per path. And each write fires a path-agnostic
     // `shaderProfileChanged("")` that refreshes every visible card. The
     // parameter sliders reach setShaderParametersOnPaths through here, so this
     // runs at drag rate.
@@ -550,7 +550,7 @@ int AnimationsPageController::applyShaderGroupWrite(
         // Suppress the tree-changed handler's path-agnostic broadcast for THIS
         // write, and announce the paths actually touched instead.
         //
-        // Without this a parameter drag — which reaches here per pointer move —
+        // Without this a parameter drag (which reaches here per pointer move)
         // made every visible card re-run its whole shader and timing refresh,
         // several steps of which rebuild the ShaderProfileTree from the store.
         // Only the writing card is excluded by its own latch; every other card
@@ -581,7 +581,7 @@ int AnimationsPageController::setShaderOverrideOnPaths(const QStringList& rawPat
     //
     // A caller that merely PROMOTES the pack already showing (same id,
     // inherited becoming owned) passes parameters in rather than relying on
-    // this to keep them — and passes its OWN stored ones, or an empty map when
+    // this to keep them. It passes its OWN stored ones, or an empty map when
     // it has none. Empty is not a lossy shortcut there: the builder below
     // leaves `parameters` unengaged for an empty map, and overlay only replaces
     // an engaged field, so the promoted event keeps resolving whatever its
@@ -610,7 +610,7 @@ int AnimationsPageController::setShaderOverrideOnPaths(const QStringList& rawPat
             // Carry the preset reference across a RE-WRITE of the pack this path already
             // OWNS: the profile is rebuilt fresh, so without this every slider edge on an
             // owned pack dropped the preset. `stored` is the DIRECT override, so this
-            // cannot fire on a genuine promotion from an inherited pack — there an
+            // cannot fire on a genuine promotion from an inherited pack. There an
             // inherited preset survives through ShaderProfile::overlay's per-slot cascade
             // instead, which is why the animation tree needs no seeding step here and the
             // overlay tree does. A genuine pack SWITCH still drops the reference, because
@@ -626,7 +626,7 @@ int AnimationsPageController::setShaderOverrideOnPaths(const QStringList& rawPat
 // keys, so whatever this stores becomes the complete parameter set at that path
 // and stops following the ancestor's parameter edits. That is the documented
 // model rather than a defect, and the descendant's card discloses it through
-// the shader row's ownership caption — see also shaderParamsAreStale below for
+// the shader row's ownership caption. See also shaderParamsAreStale below for
 // what an ancestor pack SWITCH then leaves behind.
 //
 // The two empty-map outcomes are deliberate, and differ from
@@ -646,7 +646,7 @@ int AnimationsPageController::setShaderParametersOnPaths(const QStringList& rawP
     // whichever write put it there.
     //
     // The MAP still needs bounding. The id is the only half of a shader write
-    // that was gated, and this call is all map — persisted close to verbatim,
+    // that was gated, and this call is all map, persisted close to verbatim
     // and copied back in without validation on read.
     const QVariantMap bounded = boundedWrittenMap(parameters, QLatin1String("setShaderParametersOnPaths"));
     return applyShaderGroupWrite(rawPaths, QLatin1String("setShaderParametersOnPaths"), {},
@@ -665,7 +665,7 @@ int AnimationsPageController::setShaderParametersOnPaths(const QStringList& rawP
                                      // Nothing engaged means there is no override left to store, so
                                      // the entry goes rather than becoming an empty one. This is also
                                      // how "revert my parameters to inherited" lands, and how
-                                     // "revert to preset" lands — which is why `presetId` has to be
+                                     // "revert to preset" lands. That is why `presetId` has to be
                                      // in this test. Without it, reverting the parameters on an event
                                      // that inherits its pack cleared the whole entry and took the
                                      // preset reference with it, so the obvious button unassigned the
@@ -690,9 +690,9 @@ int AnimationsPageController::setShaderParameterOnPaths(const QStringList& rawPa
     // A slider used to go through that sibling, handing it the card's DISPLAYED
     // map. That was correct only because the displayed map comes from a tree
     // walk-up that never consults the preset registry, so it held nothing but
-    // stored values. The moment it holds the EFFECTIVE values — binding it to the
+    // stored values. The moment it holds the EFFECTIVE values (binding it to the
     // merged map, or moving the flatten into the walk-up the way the daemon side
-    // already does — one slider nudge would write every value the preset supplies
+    // already does), one slider nudge would write every value the preset supplies
     // into the assignment as its own delta, pinning the whole pack to the preset's
     // current tuning with no signal of any kind. Writing the key the user actually
     // moved cannot do that, whatever the display holds.
@@ -713,8 +713,8 @@ int AnimationsPageController::setShaderParameterOnPaths(const QStringList& rawPa
             const QVariantMap bounded = boundedWrittenMap(params, QLatin1String("setShaderParameterOnPaths"));
             // Prune to nullopt when bounding left nothing, exactly as the two
             // siblings do. `boundedWrittenMap` drops an over-long key or string
-            // value, so the single key the user moved can be the one dropped —
-            // and assigning the resulting EMPTY map engaged it, which is the
+            // value, so the single key the user moved can be the one dropped.
+            // And assigning the resulting EMPTY map engaged it, which is the
             // statement "no parameters here, and do not inherit any". That
             // blocks every inherited parameter at this path and below, from a
             // slider move that was refused.
@@ -771,13 +771,14 @@ int AnimationsPageController::setShaderPresetOnPaths(const QStringList& rawPaths
                                      if (presetId.isEmpty()) {
                                          // An empty id is the BLOCKING sentinel when the path would
                                          // otherwise inherit a preset, and a plain clear when it would
-                                         // not — the same two meanings "None" already has on the pack
-                                         // axis, where engaged-empty blocks what an ancestor supplies.
+                                         // not. These are the same two meanings "None" already has on
+                                         // the pack axis, where engaged-empty blocks what an ancestor
+                                         // supplies.
                                          //
                                          // Without the blocking half this control was dead on exactly
                                          // the cards that need it: the combo shows the RESOLVED preset,
                                          // so an inheriting event displays its ancestor's, and picking
-                                         // None reset a presetId the path did not have — a no-op, after
+                                         // None reset a presetId the path did not have: a no-op, after
                                          // which the refresh re-resolved the inherited id and the combo
                                          // snapped back with no feedback.
                                          if (blockInherited && !stored.presetId.has_value()) {
@@ -886,13 +887,13 @@ int AnimationsPageController::clearStaleParamDescendantsOnPaths(const QStringLis
     if (stale.isEmpty())
         return 0;
     // The parameter map goes. The whole ENTRY goes only when nothing else is
-    // engaged at that path — a params-only override IS its parameter map, so with
+    // engaged at that path. A params-only override IS its parameter map, so with
     // the values gone there is nothing worth an entry and clearOverride is what
     // returns the event to plain inheritance.
     //
     // A path carrying a PRESET keeps its entry. `collectParamsOnlyDescendants`
     // selects on "no own pack, non-empty parameters", which includes a path that
-    // also stores a preset reference — and clearing the whole entry there threw
+    // also stores a preset reference. And clearing the whole entry there threw
     // away a reference the user chose, which this sweep has no business touching.
     // It is the stale VALUES it exists to remove.
     for (const QString& path : stale) {
@@ -919,7 +920,7 @@ int AnimationsPageController::shaderOverrideDescendantCountForPaths(const QStrin
     const PhosphorAnimationShaders::ShaderProfileTree& tree = shaderTree();
     // Unioned, not summed. A group holding both an ancestor and one of its
     // descendants would count a shadowing override beneath both of them twice,
-    // while the paired clear removes it once — and a count that disagrees with
+    // while the paired clear removes it once. And a count that disagrees with
     // what its own button does is the defect this accessor exists to serve.
     // No group is shaped that way today (a card's group is its event path plus
     // sibling mirrors), which is exactly why it is worth making structural
@@ -950,7 +951,7 @@ bool AnimationsPageController::anyPathOwnsShaderPack(const QStringList& rawPaths
             continue;
         // By value, not by reference. Lifetime extension DOES cover a reference
         // bound to a member subobject of a prvalue in an initialization, so the
-        // reference form was correct — but it is a rule easy to lose in a
+        // reference form was correct. But it is a rule easy to lose in a
         // refactor (grow the initializer a call in between, or have
         // `directOverride` start returning a reference, and it stops holding).
         // The copy is one refcount bump and depends on nothing.
@@ -991,7 +992,7 @@ int AnimationsPageController::clearShaderOverrideDescendantsOnPaths(const QStrin
     const QStringList paths = distinctPaths(rawPaths);
     if (!m_settings)
         return 0;
-    // ONE tree read, one write back, one broadcast — the same contract every
+    // ONE tree read, one write back, one broadcast: the same contract every
     // other group entry point in this file keeps. Looping the per-path
     // Q_INVOKABLE instead cost a full tree rebuild, a settings write and a
     // path-agnostic broadcast PER PATH, and applied the group non-atomically,
@@ -1026,7 +1027,7 @@ int AnimationsPageController::clearShaderOverrideDescendantsOnPaths(const QStrin
 // Measures STORED state, while the card renders RESOLVED state, and the two
 // agree only while a group's members share a parent chain. Two mirrors that
 // both store nothing compare equal here and report 0, even if their different
-// ancestors resolve to different durations, curves or packs — so the card would
+// ancestors resolve to different durations, curves or packs. So the card would
 // show one value and animate two.
 //
 // Sound for every group that exists today: the tree's only mirror declaration
@@ -1053,7 +1054,7 @@ int AnimationsPageController::divergentPathCount(const QString& primaryPath, con
     //
     // MIRRORS ARE VALIDATED TOO. Only the primary used to be, and an unrecognized
     // mirror yields the all-empty comparison key (no stored profile, no shader
-    // leg), which differs from any primary holding real state — so it counted as
+    // leg), which differs from any primary holding real state. So it counted as
     // divergence over a path no edit could ever converge, latching the banner. That
     // is the same failure the primary gate above exists to prevent, and the header's
     // "skips any entry that is not a built-in event path" claim covers this
@@ -1078,7 +1079,7 @@ int AnimationsPageController::divergentPathCount(const QString& primaryPath, con
     // the whole stored map out of the settings store. This runs from
     // refreshFromTree for every visible card, at drag rate, so a per-path read
     // here made the cost (visible cards x group size) whole-tree copies per
-    // tick — the read-in-a-loop shape this file's own header forbids.
+    // tick. That is the read-in-a-loop shape this file's own header forbids.
     const QVariantMap timingTree = motionTree();
 
     const auto keyFor = [this, compareCurve, &tree, &timingTree](const QString& path) {

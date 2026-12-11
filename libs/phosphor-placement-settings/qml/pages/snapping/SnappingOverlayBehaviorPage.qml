@@ -64,7 +64,7 @@ SettingsFlickable {
 
                 SettingsSeparator {}
 
-                // Shared row — also hosted on SnappingSimplePage. It owns the
+                // Shared row, also hosted on SnappingSimplePage. It owns the
                 // dual-purpose inversion (#249): when "Activate on every drag"
                 // is on, the same triggers DEACTIVATE the overlay. The Toggle
                 // mode row below inverts with it (tap to flip off the
@@ -118,7 +118,7 @@ SettingsFlickable {
         // =================================================================
         // ZONE SPAN
         // =================================================================
-        // Shared card — also hosted on SnappingSimplePage.
+        // Shared card, also hosted on SnappingSimplePage.
         SnappingZoneSpanCard {
             Layout.fillWidth: true
             controller: root.controller

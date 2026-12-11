@@ -54,7 +54,7 @@ ComboBox {
     property bool showExplicitNoneOption: false
     property string explicitNoneText: PlacementI18n.i18nc("the explicit no-layout choice", "None")
     /// The value the explicit-none row carries. Never empty when the row is
-    /// shown — an empty token would collide with the Default row and make the
+    /// shown, because an empty token would collide with the Default row and make the
     /// two indistinguishable to updateSelection's value match.
     property string explicitNoneValue: ""
     // Filter layouts by category: -1 = show all, 0 = manual/zone only,
@@ -140,8 +140,8 @@ ComboBox {
             // The configured default can BE the explicit opt-out (the library
             // card's Clear Default writes the reserved word). findLayoutById
             // then resolves nothing, which without this flag rendered the
-            // same "No layout assigned" subtitle a stale default gets — a
-            // warning wording for a state the user chose on purpose. The
+            // same "No layout assigned" subtitle a stale default gets. That is
+            // a warning wording for a state the user chose on purpose. The
             // delegate reads the flag to caption the row like the explicit
             // None row instead.
             let defaultIsNone = root.resolvedDefaultId === "none" || root.resolvedDefaultId === "autotile:none";
@@ -158,7 +158,7 @@ ComboBox {
             // No `layout`, deliberately: this row stands for the ABSENCE of
             // one, so the preview delegate has nothing to draw and falls back
             // to its no-layout rendering, exactly as it would for a row whose
-            // layout was deleted. isDefaultOption stays false — this is a real
+            // layout was deleted. isDefaultOption stays false, because this is a real
             // pick the user is making, not the inherit-the-default row.
             items.push({
                 "text": root.explicitNoneText,
@@ -169,7 +169,7 @@ ComboBox {
             });
         }
         if (appSettings && appSettings.layouts) {
-            let layouts = appSettings.layouts; // cache locally — avoid repeated QVariant→JS conversion
+            let layouts = appSettings.layouts; // cache locally to avoid repeated QVariant→JS conversion
             let layoutItems = [];
             for (let i = 0; i < layouts.length; i++) {
                 let layout = layouts[i];
@@ -186,8 +186,8 @@ ComboBox {
                     "isDefaultOption": false
                 });
             }
-            // Sort by category ascending — manual (0), then dynamic (1), then
-            // scrolling templates (2) — and alphabetically within each group.
+            // Sort by category ascending (manual (0), then dynamic (1), then
+            // scrolling templates (2)), and alphabetically within each group.
             // A filtered combo holds one category, so the category term only
             // matters on the unfiltered (-1) view.
             layoutItems.sort(function (a, b) {
@@ -205,11 +205,11 @@ ComboBox {
         return items;
     }
 
-    // Compare visible fields only — ignore zone preview data which changes
+    // Compare visible fields only. Ignore zone preview data which changes
     // every D-Bus round-trip but doesn't affect what the user sees in the
     // closed combo or the item text/badges. When showPreview is on the mini
     // previews do render zone geometry, so a cheap geometry fingerprint is
-    // compared as well — otherwise a geometry-only zone edit would leave the
+    // compared as well. Otherwise a geometry-only zone edit would leave the
     // previews stale.
     //
     // Cheap deterministic fingerprint of a layout's zone geometry. Mirrors
@@ -251,7 +251,7 @@ ComboBox {
                 return false;
 
             // Aspect ratio class is rendered as a delegate badge, so a
-            // change must invalidate the model — otherwise the badge
+            // change must invalidate the model. Otherwise the badge
             // stays stale on the live view even though `appSettings.layouts`
             // reflects the new class.
             if ((old.layout && old.layout.aspectRatioClass) !== (nw.layout && nw.layout.aspectRatioClass))
@@ -273,7 +273,7 @@ ComboBox {
 
             // A default flipping between the explicit opt-out and any other
             // unresolvable id keeps layout === null on both sides, so the id
-            // compare above cannot see it — but the subtitle differs ("No
+            // compare above cannot see it. But the subtitle differs ("No
             // layout" vs "No layout assigned"), so the model must invalidate.
             if (old.isDefaultOption && (old.defaultIsNone === true) !== (nw.defaultIsNone === true))
                 return false;
@@ -299,7 +299,7 @@ ComboBox {
         let items = _buildItems();
         if (_modelMatchesItems(items)) {
             // Model didn't change visually, but currentLayoutId may have
-            // changed while the rebuild was coalesced — always re-sync.
+            // changed while the rebuild was coalesced, so always re-sync.
             updateSelection();
             return;
         }
@@ -320,7 +320,7 @@ ComboBox {
             return;
         // Unmatched id → -1 (no selection), not 0. Coercing to row 0
         // silently rewrites a stale / deleted layout id to whatever
-        // happens to be first in the list — when `showNoneOption: false`
+        // happens to be first in the list. When `showNoneOption: false`
         // (used by the rule editor's action pickers) that means the
         // user's saved value gets clobbered the moment they re-open the
         // rule. The empty-id case (no value set) still maps to row 0
@@ -357,8 +357,8 @@ ComboBox {
     onNoneTextChanged: rebuildModel()
     // Every property _buildItems() reads needs a rebuild trigger, or a
     // consumer that changes one after construction is left with a stale
-    // model — and, for the two leading rows, a stale updateSelection /
-    // clearSelection invariant, since both branch on which rows exist. The
+    // model (and, for the two leading rows, a stale updateSelection /
+    // clearSelection invariant, since both branch on which rows exist). The
     // current consumers all set these once declaratively, so this is closing
     // an asymmetric surface rather than a live bug.
     onShowNoneOptionChanged: rebuildModel()
@@ -417,7 +417,7 @@ ComboBox {
         target: root.appSettings ?? null
     }
 
-    // Outside-click closer — mirror of the WideComboBox pattern. While the
+    // Outside-click closer, a mirror of the WideComboBox pattern. While the
     // popup is open, a transparent MouseArea fills the application overlay,
     // closes the popup on any outside press, and consumes the event when
     // the press lands on the ComboBox button itself (so the button can't
@@ -459,7 +459,7 @@ ComboBox {
     // Override the default popup to use a plain ListView instead of the
     // KDE desktop style's Menu-based popup.  The Menu popup has its own
     // internal ListView (bound to contentModel, not delegateModel) which
-    // causes positionViewAtIndex to target the wrong view — making the
+    // causes positionViewAtIndex to target the wrong view, which makes the
     // dropdown appear scrolled to the wrong position.
     // Popup follows the WideComboBox z-stacking pattern so the dropdown
     // renders correctly when LayoutComboBox is hosted inside a
@@ -480,7 +480,7 @@ ComboBox {
         modal: false
         dim: false
         closePolicy: T.Popup.CloseOnEscape
-        // Position is set imperatively in `onAboutToShow` — a declarative
+        // Position is set imperatively in `onAboutToShow`, because a declarative
         // `mapToItem` binding doesn't re-evaluate when the ComboBox's
         // ancestors move (e.g. while a hosting OverlaySheet animates into
         // place), leaving the popup pinned at overlay-origin (0, 0).
@@ -558,13 +558,13 @@ ComboBox {
         readonly property bool hasLayout: modelData.layout != null
         readonly property bool isDefaultOption: modelData.isDefaultOption === true
         readonly property bool isCurrentSelection: root.currentIndex === index
-        // The subtitle the sighted user reads under the row name — hoisted to
+        // The subtitle the sighted user reads under the row name. It is hoisted to
         // the delegate so the screen reader gets it too: the two leading rows
         // ("Default" and "None") are otherwise indistinguishable by name
         // alone.
         readonly property string subtitleText: {
             if (isDefaultOption && !hasLayout && modelData.defaultIsNone === true) {
-                // The configured default IS the explicit opt-out — caption it
+                // The configured default IS the explicit opt-out. Caption it
                 // with the same per-family wording as the explicit None row,
                 // not the unresolved-default warning below.
                 if (root.layoutFilter === 2)
@@ -576,7 +576,7 @@ ComboBox {
                 // "Default" with nothing to resolve to. Worded per family like
                 // the branches around it: the template family clears its
                 // default to an EMPTY value rather than the reserved word, so
-                // this branch — not the opt-out branch above — is what the
+                // this branch (not the opt-out branch above) is what the
                 // Monitors page's template selector shows in its ordinary
                 // cleared state, and a flat "No layout assigned" named the
                 // wrong family there.
@@ -587,7 +587,7 @@ ComboBox {
                 return PlacementI18n.i18n("No layout assigned");
             } else if (!hasLayout && root.explicitNoneValue !== "" && modelData.value === root.explicitNoneValue) {
                 // The explicit-none row means "deliberately none", not an
-                // unresolved default — without this branch it fell into the
+                // unresolved default. Without this branch it fell into the
                 // wording below and read as a configuration warning. Worded
                 // per family now that all three carry the row.
                 if (root.layoutFilter === 2)
@@ -617,7 +617,7 @@ ComboBox {
         Accessible.name: modelData.text || ""
         Accessible.description: subtitleText
         // Reserve the scrollbar's gutter so the row content ends at the
-        // scrollbar's left edge instead of running underneath it — otherwise
+        // scrollbar's left edge instead of running underneath it. Otherwise
         // the seam between the full-width delegate and the floating scrollbar
         // shows as a stray vertical line beside the handle (mirrors the
         // FontPickerDialog list pattern).
@@ -625,7 +625,7 @@ ComboBox {
         implicitHeight: Kirigami.Units.gridUnit * 6
         // Only highlight the hovered/keyboard-navigated item (standard ComboBox UX).
         // The current selection is shown with a checkmark, not a second highlight
-        // band — two simultaneous highlight bands look like a rendering glitch.
+        // band, because two simultaneous highlight bands look like a rendering glitch.
         highlighted: root.highlightedIndex === index
 
         // Opaque background prevents the ComboBox's closed-state display text
@@ -651,7 +651,7 @@ ComboBox {
                 color: Kirigami.Theme.textColor
             }
 
-            // Spacer when no checkmark — keeps text aligned
+            // Spacer when no checkmark, to keep text aligned
             Item {
                 Layout.preferredWidth: Kirigami.Units.iconSizes.small
                 Layout.preferredHeight: Kirigami.Units.iconSizes.small
@@ -673,7 +673,7 @@ ComboBox {
                     anchors.fill: parent
                     anchors.margins: Math.round(Kirigami.Units.smallSpacing * 0.75)
                     zones: (modelData.layout && modelData.layout.zones) || []
-                    // Always render zones highlighted — the inactive fill is
+                    // Always render zones highlighted. The inactive fill is
                     // near-invisible on the alternate-background thumbnail, so
                     // gating it on the row highlight hid what each entry is.
                     // Same convention as OrderingPage and the other static

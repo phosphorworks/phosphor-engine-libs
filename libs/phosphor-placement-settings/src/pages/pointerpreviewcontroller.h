@@ -38,9 +38,9 @@ namespace PhosphorPlacementSettings {
  * with the same sampling rule and the same velocity model, as the trail the
  * compositor will draw.
  *
- * Several previews can be live at once — the chain editor expands one per
+ * Several previews can be live at once (the chain editor expands one per
  * open layer row and the browser's detail dialog draws through this same
- * instance — so the simulated pointer is kept per canvas rather than shared.
+ * instance), so the simulated pointer is kept per canvas rather than shared.
  * The registry is borrowed and may be null (the unit-test / degraded
  * construction path), in which case every accessor returns an empty result
  * rather than crashing.
@@ -51,7 +51,7 @@ class PointerPreviewController : public QObject
 
     /// Bumped when the registry rescans. A COUNTER rather than a bare signal
     /// because the QML bindings are over Q_INVOKABLE calls, which record no
-    /// dependency — referencing this property inside them is what puts them in
+    /// dependency. Referencing this property inside them is what puts them in
     /// the dependency set. Same idiom as the decoration and animation
     /// controllers.
     Q_PROPERTY(int previewRevision READ previewRevision NOTIFY previewRevisionChanged)
@@ -72,7 +72,7 @@ public:
     /// pack's fragment and vertex sources, splice the `#define p_<id>`
     /// preamble, install the `pPointer` entry scaffold, wire the include
     /// search paths and the multipass buffer set, then upload the translated
-    /// parameters. Returns false — leaving the item unconfigured — for an
+    /// parameters. Returns false (and leaves the item unconfigured) for an
     /// unknown or invalid pack.
     ///
     /// The extension goes on BEFORE the sources, mirroring the animation
@@ -133,8 +133,8 @@ private:
     /// through this same controller, so several canvases can be driving at
     /// once; a single shared sampler would have each one resetting the others'
     /// ring every frame, and none of them would ever hold more than one
-    /// sample. Keyed on the item because that is what identifies a canvas —
-    /// the pointer is only ever compared and used as a key, never
+    /// sample. Keyed on the item because that is what identifies a canvas.
+    /// The pointer is only ever compared and used as a key, never
     /// dereferenced. Entries are dropped when their item is destroyed, which a
     /// preview does on every collapse and every refresh pulse, so a stale ring
     /// cannot outlive the canvas that owned it.

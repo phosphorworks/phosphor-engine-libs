@@ -49,7 +49,7 @@ public:
     using DirFn = std::function<QString()>;
 
     /// Capture the current live state as a set payload (the envelope above,
-    /// minus name/description/version — the store stamps those). Must be
+    /// minus name/description/version, which the store stamps). Must be
     /// deterministic: it is compared against saved payloads to decide which
     /// set is active. A payload carrying no overrides means "nothing to
     /// save", and the save is refused.
@@ -64,7 +64,7 @@ public:
     /// set does not cover keep their current values).
     using ApplyFn = std::function<bool(const QJsonObject& /*root*/)>;
 
-    /// True when @p live already holds everything @p setProfile would write —
+    /// True when @p live already holds everything @p setProfile would write,
     /// i.e. applying that one entry would change nothing at its path.
     ///
     /// Optional. The default is exact equality, which is right for a domain
@@ -75,7 +75,7 @@ public:
     /// A domain whose entry has independent HALVES, either of which may be
     /// absent, has to supply one. Motion is that case: an entry carries a
     /// timing half, a pack half, or both, and `apply` writes only the halves
-    /// present — a pack-only entry deliberately leaves the path's timing
+    /// present. A pack-only entry deliberately leaves the path's timing
     /// alone. Under exact equality such an entry can never match a path that
     /// legitimately carries timing the set never mentioned, so the whole set
     /// reads as inactive because of one field it does not own.
@@ -96,7 +96,7 @@ public:
     /// predicate is what keeps the `active` badge honest under that rule:
     /// without it, a set carrying one absent layout can never be contained and
     /// so reads dark forever, immediately after an apply that did everything it
-    /// could — the same shape as the motion bug where one field a set did not
+    /// could. That is the same shape as the motion bug where one field a set did not
     /// own kept the whole set dark. A payload whose entries are ALL
     /// inapplicable is never active, or a set of purely foreign layouts would
     /// light up on a machine that applied none of it.
@@ -138,7 +138,7 @@ public:
     /// `{ name, description, slug, coverage: [section…], coverageCount,
     ///    active, modified }`
     /// `active` is true when every entry the set carries is already satisfied
-    /// live (containment, not equality — apply merges, so unrelated live
+    /// live (containment, not equality, because apply merges, so unrelated live
     /// overrides must not clear the badge). What "satisfied" means for one
     /// entry is the domain's, via Config::entrySatisfied; the default is
     /// exact equality. `modified` is the set file's mtime.
@@ -157,8 +157,8 @@ public:
     /// Capture live state as a set.
     ///
     /// Re-saving over an existing name is how the user updates a set after
-    /// tweaking their look, so it must stay possible — but it destroys the
-    /// stored payload and no Discard brings a set file back — set CRUD is
+    /// tweaking their look, so it must stay possible. But it destroys the
+    /// stored payload and no Discard brings a set file back, because set CRUD is
     /// immediate on every domain. So it requires explicit consent:
     /// @p overwrite defaults to false and the call is REFUSED (with a toast)
     /// when the name is taken. QML checks existingSetName() first and passes

@@ -6,7 +6,7 @@
  * @brief Shared spring physics evaluation matching C++ Spring::evaluate().
  *
  * Single source of truth for all QML spring calculations (SpringPreview,
- * CurveThumbnail, etc.) — keeps the damped harmonic oscillator formula
+ * CurveThumbnail, etc.). It keeps the damped harmonic oscillator formula
  * in one place instead of duplicated across components.
  *
  * The C++ implementation is `Spring::evaluate()` in
@@ -22,7 +22,7 @@
  * Evaluate spring position at time t (seconds). Returns 0→1 (may overshoot).
  *
  * @param t real seconds since the spring was released
- * @param stiffness omega² — the C++ side stores `omega` directly; pass
+ * @param stiffness omega². The C++ side stores `omega` directly, so pass
  *        `omega * omega` here for parity
  * @param dampingRatio zeta ∈ [0, 10]; 0 = undamped, 1 = critical, >1 = over
  * @param initialVelocity optional v0; defaults to 0
@@ -94,12 +94,12 @@ function isSettled(t, stiffness, dampingRatio, epsilon) {
  * Settle-time estimate, matching C++ `Spring::settleTime()` in
  * `libs/phosphor-animation/src/spring.cpp` analytically rather than by
  * sampling. The previous sampling-based implementation walked the spring
- * at 0.005s steps for up to 10s — ~2000 evaluate() calls per request,
- * with isSettled() invoking evaluate() twice per step (~4000 calls).
+ * at 0.005s steps for up to 10s (~2000 evaluate() calls per request,
+ * with isSettled() invoking evaluate() twice per step, ~4000 calls).
  * Each repaint of CurveThumbnail / SpringPreview triggered this, and the
  * C++ side already exposes the closed-form solution: switch to it.
  *
- * Each branch bounds the RESIDUAL — amplitude and decay — not the bare
+ * Each branch bounds the RESIDUAL (amplitude and decay), not the bare
  * exponential, mirroring C++ Spring::settleTime():
  *
  * Underdamped (ζ < 1):     T = [-ln(eps) - ½·ln(1-ζ²)] / (ζ · ω)
@@ -107,7 +107,7 @@ function isSettled(t, stiffness, dampingRatio, epsilon) {
  * Overdamped (ζ > 1):      T = [-ln(eps) + ln(c₁)] / (ω · (ζ - √(ζ²-1))),
  *                          c₁ = (ζ + √(ζ²-1)) / (2√(ζ²-1))
  *
- * `epsilon` is the settling band and defaults to 0.005 — the same band
+ * `epsilon` is the settling band and defaults to 0.005, the same band
  * C++ Spring uses (SettleBand in spring.cpp). It IS honored: this used to
  * hardcode 0.02 and discard the argument, so after the C++ band was tightened
  * the tuner told the user "~408ms" for a spring that actually ran 552ms, and
@@ -119,12 +119,12 @@ function estimateSettleTime(stiffness, dampingRatio, epsilon) {
     var eps = (epsilon !== undefined && epsilon > 0) ? epsilon : 0.005;
     // 30, matching C++ Spring::MaxSettleSeconds. It was 10, so at the slider's own
     // bottom-left corner (omega=1, zeta=0.1) the tuner reported ~10000ms for a spring
-    // the runtime runs for 30000ms — a 3x lie. It also truncated the preview canvas
+    // the runtime runs for 30000ms (a 3x lie). It also truncated the preview canvas
     // (drawn over settleTime * 1.3) so the curve appeared to settle when it had not,
     // and stopped the animated box 20 seconds before the real window would stop ringing.
     var maxT = 30;
 
-    // Critical-damping epsilon — match C++ Spring::CriticalDampingEpsilon. A wider
+    // Critical-damping epsilon. Match C++ Spring::CriticalDampingEpsilon. A wider
     // band here would produce a settle time on a different ζ partition than
     // evaluate() does, causing visible canvas-width stutter in SpringPreview.
     var critBand = 1e-3;

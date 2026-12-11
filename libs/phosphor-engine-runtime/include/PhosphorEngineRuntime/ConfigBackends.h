@@ -18,6 +18,13 @@
 
 namespace PhosphorEngineRuntime {
 
+/// A config file of the app's shape at @p path: the backend of
+/// createDefaultConfigBackend(), with the same per-screen path resolver, root
+/// group and version stamp, for another file. A settings module opens its
+/// config file through it when the host gives the path, and a test opens a
+/// file in its own directory.
+PHOSPHORENGINERUNTIME_EXPORT std::unique_ptr<PhosphorConfig::IBackend> createConfigBackend(const QString& path);
+
 /// Primary user config (~/.config/phosphor-works/<app>/config.json, where <app>
 /// is PhosphorPaths::appDirectoryName()).
 PHOSPHORENGINERUNTIME_EXPORT std::unique_ptr<PhosphorConfig::IBackend> createDefaultConfigBackend();

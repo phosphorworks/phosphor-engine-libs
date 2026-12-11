@@ -38,7 +38,7 @@ namespace {
 /// a NEWER file on apply / import.
 ///
 /// 2 adds the `shader` half of each entry (see makeConfig's header). Reading a
-/// format-1 set still works — it simply carries no shader key — but the bump
+/// format-1 set still works (it simply carries no shader key), but the bump
 /// is what stops an OLDER build from opening a format-2 set, dropping the
 /// shader half on parse and applying a silently halved look.
 constexpr int kSetFormatVersion = 2;
@@ -122,7 +122,7 @@ bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged,
     // Motion has no baseline: there is no global default profile to apply one
     // to. A file carrying the key at all is a foreign or hand-edited set, and
     // accepting it would half-apply the set. Refuse the KEY, not just a
-    // non-empty value — the same rule the decoration validator applies, so the
+    // non-empty value. This is the same rule the decoration validator applies, so the
     // two domains cannot drift on what the shared envelope may carry.
     if (root.contains(kBaselineKey)) {
         qCWarning(lcConfig) << "motionset: rejecting a set that carries a baseline";
@@ -141,7 +141,7 @@ bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged,
         }
         const QJsonObject entry = v.toObject();
         const QString path = entry.value(kPathKey).toString();
-        // Membership in `allBuiltInPaths()` is the single source of truth —
+        // Membership in `allBuiltInPaths()` is the single source of truth,
         // the same rule the controller's setOverride enforces. It also
         // rejects empty and traversal-attempting paths.
         if (path.isEmpty() || !knownEventPaths().contains(path)) {
@@ -169,11 +169,11 @@ bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged,
             // The shader tree is a THREE-state model and a set has to round-trip
             // all of it, so both fields are optional and only their types are
             // pinned here:
-            //   effectId "pack"  — this event runs that pack
-            //   effectId ""      — engaged-empty: explicitly NO pack, which also
+            //   effectId "pack":   this event runs that pack
+            //   effectId "":       engaged-empty, explicitly NO pack, which also
             //                      blocks inheritance from an ancestor. Distinct
             //                      from having no override at all.
-            //   no effectId, but parameters — the event inherits its pack from an
+            //   no effectId, but parameters: the event inherits its pack from an
             //                      ancestor and overrides only the parameter map.
             // An object carrying neither is a no-op override the tree itself
             // refuses to store, so it is malformed here too.
@@ -192,7 +192,7 @@ bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged,
             // BOUNDED here, where a refusal still fails the whole set. The controller's
             // writer refuses an over-long id and returns -1, and an imported set that got
             // that far would commit its timing and pack halves and silently lose the
-            // preset — the mid-commit partial this validator exists to prevent.
+            // preset. That is the mid-commit partial this validator exists to prevent.
             if (shader.value(kPresetIdKey).toString().size() > kMaxPresetIdChars) {
                 qCWarning(lcConfig) << "motionset: shader presetId is too long for path" << path;
                 return false;
@@ -220,7 +220,7 @@ bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged,
             // Same argument one step further out: the WRITE refuses an effectId
             // this build does not have installed, so a set naming a pack the
             // sender has and the recipient does not passed validation and then
-            // failed mid-commit — the entries before it already written, the
+            // failed mid-commit, with the entries before it already written and the
             // event that failed left carrying the set's new timing over its old
             // pack. Refuse the whole set here instead, which is the promise the
             // header makes and the only outcome a user can act on.
@@ -237,7 +237,7 @@ bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged,
         // entry's `profile` takes in the timing tree, pruned to the recognized
         // fields rather than taken verbatim. What is
         // left after this is exactly what the write stores, because the
-        // persistence boundary applies the same allowlist — so a hand-edited
+        // persistence boundary applies the same allowlist. So a hand-edited
         // set carrying junk alongside a real field no longer has that junk
         // survive into the staged entry, get compared against a stored profile
         // that never had it, and read as permanently inactive.
@@ -252,7 +252,7 @@ bool stageEntries(const QJsonObject& root, QList<StagedEntry>* staged,
             }
             if (!raw.isEmpty()) {
                 // Judge what the timing half actually SAYS, not merely that it
-                // is non-empty — decoration's rule, adapted.
+                // is non-empty (decoration's rule, adapted).
                 const bool anyRecognised = !out.timing.isEmpty();
                 if (!anyRecognised) {
                     qCWarning(lcConfig) << "motionset: timing half carries no recognized field for path" << path
@@ -375,8 +375,8 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
         // decoration set captures every surface that has a look, whether the
         // user chose it or the build shipped it, which is what lets the set
         // reproduce that look on the recipient. Motion has per-path defaults of
-        // exactly the same kind — window-morph on the geometry legs, a fade on
-        // the OSD and popup legs — supplied at resolve time rather than stored.
+        // exactly the same kind (window-morph on the geometry legs, a fade on
+        // the OSD and popup legs), supplied at resolve time rather than stored.
         //
         // Capturing only stored overrides meant a user on defaults saved a set
         // that was nearly empty (or was told there was nothing to capture on a
@@ -389,7 +389,7 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
         // the default it was chosen to suppress.
         // Resolved ONCE for the whole sweep, like readShaders above. Resolving
         // a single path rebuilds the entire ShaderProfileTree out of the store
-        // — a read, a fromVariantMap, a fromJson and a prune walk — so asking
+        // (a read, a fromVariantMap, a fromJson and a prune walk), so asking
         // per path made this a full rebuild per supported path, on the GUI
         // thread, on every setsChanged.
         const QVariantMap resolved = resolvedShaderIds ? resolvedShaderIds() : QVariantMap{};
@@ -423,7 +423,7 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
 
     // ── Active: an entry is satisfied when the halves it CARRIES match. An
     //    entry may hold a timing half, a pack half, or both, and `apply` below
-    //    writes only the ones present — a pack-only entry deliberately leaves
+    //    writes only the ones present. A pack-only entry deliberately leaves
     //    the path's timing alone, and a timing-only entry leaves its pack
     //    alone. The store's default check is exact equality, which is right
     //    for a domain whose apply replaces the whole profile (decoration) and
@@ -455,7 +455,7 @@ ShaderSetStore::Config makeConfig(std::function<QVariantMap()> readTimings, std:
     // ── Apply: validate everything up-front, then write each entry. Both
     //    halves are config keys, so a mid-batch failure leaves the settings
     //    baseline untouched and Discard reverts the whole page in one
-    //    `Settings::load()` — the same guarantee decoration has.
+    //    `Settings::load()`. This is the same guarantee decoration has.
     config.apply = [writeOverrides = std::move(writeOverrides), writeShader = std::move(writeShader),
                     knowsEffectId](const QJsonObject& root) -> bool {
         if (!writeOverrides || !writeShader) {

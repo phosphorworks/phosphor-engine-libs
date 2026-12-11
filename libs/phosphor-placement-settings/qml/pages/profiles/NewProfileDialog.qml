@@ -11,8 +11,8 @@ import org.phosphor.placementsettings
  * @brief Small form dialog for renaming and reparenting a profile.
  *
  * Reused across two flows via `mode`:
- *   "rename"  — name + description (no parent picker) → accepted(name, desc, "")
- *   "parent"  — parent picker only → accepted("", "", parentId)
+ *   "rename": name + description (no parent picker) → accepted(name, desc, "")
+ *   "parent": parent picker only → accepted("", "", parentId)
  *
  * Creating is NOT here: the Profiles page takes a new profile through an inline
  * form on its "Save current settings" card, the way the sets pages do.
@@ -68,7 +68,7 @@ Kirigami.Dialog {
         // Seed the parent picker imperatively on every open. A declarative
         // currentIndex binding would be severed the first time the user picks
         // an item (ComboBox assigns currentIndex internally), and this dialog
-        // is a single reused instance — a severed binding would show, and
+        // is a single reused instance. A severed binding would show, and
         // silently commit, the previous invocation's parent. Reset the
         // recorded pick too, so a mid-open model refresh re-seeds from THIS
         // invocation's parentId and not a previous invocation's choice.
@@ -135,11 +135,11 @@ Kirigami.Dialog {
             Layout.minimumWidth: Kirigami.Units.gridUnit * 18
             model: root._parentModel
             Accessible.name: PlacementI18n.i18n("Parent profile")
-            // currentIndex is seeded imperatively in root.onOpened — see the
-            // note there; a binding here would not survive the first user pick.
+            // currentIndex is seeded imperatively in root.onOpened (see the
+            // note there). A binding here would not survive the first user pick.
             // If the profile list refreshes while the dialog is open (a
             // debounced settings-edit re-read), the model rebuild resets
-            // currentIndex — re-seed from the user's pick (or the original
+            // currentIndex. Re-seed from the user's pick (or the original
             // parent when nothing was picked yet), mirroring the save form.
             property string chosenParentId: ""
             onActivated: chosenParentId = currentValue !== undefined ? currentValue : ""

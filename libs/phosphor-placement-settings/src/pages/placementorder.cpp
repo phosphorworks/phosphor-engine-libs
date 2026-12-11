@@ -29,8 +29,8 @@ QVariantList applyCustomOrder(const QStringList& customOrder, const QHash<QStrin
     }
 
     // Then: remaining items in default order (name-alphabetical). The label
-    // key differs per family — layout/template rows from toVariantMap stamp
-    // "displayName", algorithm rows from AlgorithmService stamp "name" — so
+    // key differs per family (layout/template rows from toVariantMap stamp
+    // "displayName", algorithm rows from AlgorithmService stamp "name"), so
     // read whichever is present.
     const auto labelOf = [](const QVariantMap& map) {
         const QString displayName = map.value(QStringLiteral("displayName")).toString();
@@ -45,7 +45,7 @@ QVariantList applyCustomOrder(const QStringList& customOrder, const QHash<QStrin
     std::sort(remaining.begin(), remaining.end(), [&labelOf](const auto& a, const auto& b) {
         // Tie-break equal labels on the id (the map key): the vector is built
         // from QHash iteration, whose order is randomized per process, and
-        // std::sort is unstable — without the tie-break two items sharing a
+        // std::sort is unstable. Without the tie-break two items sharing a
         // display name would swap positions between launches.
         const int cmp = labelOf(a.second).compare(labelOf(b.second), Qt::CaseInsensitive);
         if (cmp != 0)
@@ -179,7 +179,7 @@ void PlacementOrder::move(int fromIndex, int toIndex)
         if (id.isEmpty()) {
             // A resolved entry missing its "id" key indicates an upstream
             // wiring bug. Refuse the move rather than staging a list that
-            // contains an empty-id slot — persisting that would round-trip
+            // contains an empty-id slot. Persisting that would round-trip
             // back as a phantom entry on next load.
             qCWarning(lcCore) << "moveOrderedItem: resolved entry at index" << ids.size()
                               << "has empty id; refusing to stage reorder";
@@ -196,7 +196,7 @@ void PlacementOrder::move(int fromIndex, int toIndex)
 void PlacementOrder::reset()
 {
     // Skip the staged-empty write, the NOTIFY and the dirty mark when the
-    // effective order is ALREADY empty — there's no observable change. Two
+    // effective order is ALREADY empty, because there's no observable change. Two
     // cases: (a) the staged order is engaged and empty, so a re-Reset is a
     // no-op; (b) nothing is staged AND the saved order is empty, where a
     // Reset would otherwise stamp nullopt→{} and surface an unsaved-changes

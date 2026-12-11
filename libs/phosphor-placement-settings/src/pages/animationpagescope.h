@@ -17,7 +17,7 @@ namespace PhosphorPlacementSettings {
 /// list of them, and is the only place that list should live), General owns only the
 /// config keys, and the presets / motion sets / shaders library leaves act on the whole
 /// editable tree. Scoping keeps a Reset on one surface from wiping the
-/// others (mirrors the decoration domain — see decorationpagescope.h).
+/// others (mirrors the decoration domain, see decorationpagescope.h).
 struct AnimationPageScope
 {
     enum Kind {
@@ -28,8 +28,8 @@ struct AnimationPageScope
     Kind kind = WholeTree;
     /// For EventSubtree: a path is in scope iff it is under an `include`
     /// root AND not under an `exclude` root. window.movement (Motion)
-    /// EXCLUDES window.movement.move, which the Dragging page owns — the
-    /// one carve-out.
+    /// EXCLUDES window.movement.move, which the Dragging page owns. That is
+    /// the one carve-out.
     QStringList include;
     QStringList exclude;
     // The config keys that a page acts on beside its subtree (the simple page
@@ -48,15 +48,15 @@ bool animationPathUnderAny(const QString& path, const QStringList& roots);
 /// root, clear of every exclude root).
 bool animationPathInScope(const QString& path, const AnimationPageScope& scope);
 
-/// Built-in event paths that fall inside @p scope — the file-backed paths a
+/// Built-in event paths that fall inside @p scope: the file-backed paths a
 /// surface leaf's Reset/Discard/dirty acts on.
 ///
 /// PRECONDITION: EventSubtree scopes only. Both this and shaderTreeScopeDiffers
 /// funnel through animationPathInScope, which requires a non-empty `include`,
 /// so a WholeTree or ConfigOnly scope yields the EMPTY set here and "no
-/// difference" below — NOT "everything", which is what WholeTree's name
+/// difference" below, NOT "everything", which is what WholeTree's name
 /// suggests. Every caller pre-branches on scope.kind, which is why that is
-/// safe today; call these only on an EventSubtree scope.
+/// safe today. Call these only on an EventSubtree scope.
 QStringList animationScopedBuiltInPaths(const AnimationPageScope& scope);
 
 /// @p scope's built-in paths, plus any path in @p storedPaths that falls in

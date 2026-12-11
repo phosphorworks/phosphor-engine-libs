@@ -11,7 +11,7 @@ import org.phosphor.placementsettings
 import org.phosphor.control
 
 /**
- * @brief One leaf predicate row — `{ field, op, value }`.
+ * @brief One leaf predicate row: `{ field, op, value }`.
  *
  * The field is a categorized picker and the operator is a dropdown; the value
  * editor is chosen by the field's value kind (see the Loader below): a text
@@ -21,7 +21,7 @@ import org.phosphor.control
 RowLayout {
     id: leaf
 
-    /// The leaf JSON object — `{ field: "appId", op: "equals", value: ... }`.
+    /// The leaf JSON object: `{ field: "appId", op: "equals", value: ... }`.
     required property var node
     /// The RuleController: operator lists, value hints and the zone options.
     required property QtObject controller
@@ -29,13 +29,13 @@ RowLayout {
     /// activities, desktops and layouts the pickers list, and the shared
     /// running-windows picker.
     required property QtObject appSettings
-    // Each entry carries `{ value, wire, label, valueKind }` — the controller
-    // owns the enum↔wire-string table; this component never reconstructs it.
+    // Each entry carries `{ value, wire, label, valueKind }`. The controller
+    // owns the enum↔wire-string table, and this component never reconstructs it.
     // Cached once at RuleEditorSheet (matchFields() is a Q_INVOKABLE that
     // allocates a fresh list per call) and threaded down via MatchExpressionEditor.
     required property var fieldOptions
-    // Widest operator label across the FULL operator vocabulary, in pixels —
-    // the operator dropdown is sized to this (not to the current field's
+    // Widest operator label across the FULL operator vocabulary, in pixels.
+    // The operator dropdown is sized to this (not to the current field's
     // operator subset) so the operator column lines up on every condition row
     // and doesn't resize when the field changes. Measured once in
     // RuleEditorBody and threaded down, because the sweep is field-independent
@@ -48,7 +48,7 @@ RowLayout {
     // field so the picker shows its placeholder and the user must select one;
     // the operator / value editors stay hidden until then (mirroring how an
     // action row shows no param editors until its type is picked). Keyed on
-    // the field STRING being non-empty — not on `_fieldEntry` — so a legacy /
+    // the field STRING being non-empty, not on `_fieldEntry`, so a legacy /
     // unknown field (non-empty but unrecognized) still shows its editors.
     readonly property bool _hasField: leaf.node.field !== undefined && String(leaf.node.field).length > 0
     // Operator options depend on the current field's enum value.
@@ -56,7 +56,7 @@ RowLayout {
     readonly property string _valueKind: leaf._fieldEntry !== undefined ? leaf._fieldEntry.valueKind : "string"
 
     /// True when this condition may be removed. False at the ROOT of a match,
-    /// where there is no enclosing group to remove it from — `removeRequested`
+    /// where there is no enclosing group to remove it from. `removeRequested`
     /// has no handler there, so the button would do nothing at all. Every
     /// guided starting point seeds a bare leaf as the whole match, so the root
     /// case is the common one rather than an edge.
@@ -92,7 +92,7 @@ RowLayout {
         return undefined;
     }
 
-    /// The index of @p wire in @p options, or -1 when unknown — an unknown
+    /// The index of @p wire in @p options, or -1 when unknown. An unknown
     /// (legacy) value must surface as no selection, never coerce to index 0.
     function _indexForWire(options, wire) {
         for (var i = 0; i < options.length; ++i) {
@@ -111,8 +111,8 @@ RowLayout {
     }
 
     /// True when the running-windows picker has a mode that fills @p wire
-    /// — AppId, WindowClass, DesktopFile and Title all have a 1:1 mode in
-    /// the WindowPickerDialog. Other string fields (e.g. WindowRole on a
+    /// (AppId, WindowClass, DesktopFile and Title all have a 1:1 mode in
+    /// the WindowPickerDialog). Other string fields (e.g. WindowRole on a
     /// rare X11 client) stay freeform.
     function _fieldIsPickable(wire) {
         return wire === "appId" || wire === "windowClass" || wire === "desktopFile" || wire === "title";
@@ -121,12 +121,12 @@ RowLayout {
     /// Open the running-windows picker on the leaf's behalf in the mode
     /// that maps to the current field. The picker lives at the page level
     /// (hosting it inside the OverlaySheet collapsed its content area),
-    /// shared across every leaf in every open rule editor — so we
+    /// shared across every leaf in every open rule editor, so we
     /// dynamically wire a one-shot `picked` handler that fills THIS leaf
     /// and then disconnects itself, instead of permanently binding the
     /// dialog's `onPicked`. A matching `closed` listener disconnects the
     /// handler when the user dismisses the dialog without picking
-    /// (Escape / outside-click) — without it the stale handler would
+    /// (Escape / outside-click). Without it the stale handler would
     /// still be wired the next time ANY leaf opened the picker, and one
     /// pick would fan out to every previously-canceled leaf.
     function _openWindowPicker() {
@@ -208,7 +208,7 @@ RowLayout {
         }
     }
 
-    // Categorized field picker — the same cascading category-menu button the
+    // Categorized field picker: the same cascading category-menu button the
     // shader choosers use (Components.CategoryMenuButton). The field list is long,
     // so it's grouped into Identity / State / Size / Context. Keyed on the
     // field's `wire` string, matching `leaf.node.field`.
@@ -270,7 +270,7 @@ RowLayout {
     WideComboBox {
         id: opCombo
 
-        // Hidden until a field is chosen — a field-less placeholder has no
+        // Hidden until a field is chosen, because a field-less placeholder has no
         // operator vocabulary to offer yet.
         visible: leaf._hasField
         Layout.alignment: Qt.AlignTop
@@ -294,7 +294,7 @@ RowLayout {
 
     Loader {
         Layout.fillWidth: true
-        // Hidden until a field is chosen — there is no value to type against a
+        // Hidden until a field is chosen. There is no value to type against a
         // field-less placeholder (mirrors the operator combo above).
         visible: leaf._hasField
         active: leaf._hasField
@@ -350,7 +350,7 @@ RowLayout {
     // fillWidth item (the value Loader above) is invisible and absorbs no
     // stretch. QtQuick.Layouts then hands the leftover width to the remaining
     // cells that carry a Layout.alignment (the info icon, field picker and
-    // trash), inflating each cell and left-aligning its item inside — which
+    // trash), inflating each cell and left-aligning its item inside. That
     // pushes the field picker rightward (the "Choose…" inset) and un-pins the
     // trash. This empty fillWidth item soaks up that slack instead, so the
     // picker stays at its natural left position and the trash stays hard right.
@@ -377,7 +377,7 @@ RowLayout {
         // ColumnLayout root so an operator-specific input hint (regex syntax /
         // app-id-match semantics) can sit beneath the freeform field. The inner
         // RowLayout keeps the "pick from running windows" button next to the
-        // field — that button only appears for fields where a live-window lookup
+        // field. That button only appears for fields where a live-window lookup
         // makes sense (typing an AppId / windowClass from memory is the friction
         // the picker existed to solve).
         ColumnLayout {
@@ -470,7 +470,7 @@ RowLayout {
                 // Numeric fields include Pid; the kernel pid_max ceiling is
                 // 4194304, so 5e6 covers every possible PID with headroom. It is
                 // written in scientific form because qmlformat rewrites large
-                // decimal literals to 6-significant-figure scientific notation —
+                // decimal literals to 6-significant-figure scientific notation.
                 // 5e6 is exact under that rounding (a plain 2147483647 is not).
                 // The signed floor mirrors the ceiling so a coordinate has the same
                 // range in both directions.
@@ -514,7 +514,7 @@ RowLayout {
         // bounds, but the hosting Loader is Layout.fillWidth (for the text /
         // combo editors), which would stretch the toggle into a full-width pill.
         // Host it in a fill wrapper and keep the toggle at its implicit size,
-        // left- and vertically-centered — the same control and wrapper the
+        // left- and vertically-centered. This is the same control and wrapper the
         // action editor's bool param uses (ActionRow's _boolParamEditor), so
         // a WHEN bool value and a THEN bool value share one widget.
         Item {
@@ -540,8 +540,8 @@ RowLayout {
     }
 
     // Virtual-desktop picker for the VirtualDesktop condition. The wire value stays
-    // the 1-based desktop NUMBER (so the operator semantics — equals / greater /
-    // less — are unchanged); the user just picks "2: Work" instead of typing a
+    // the 1-based desktop NUMBER, so the operator semantics (equals / greater /
+    // less) are unchanged. The user just picks "2: Work" instead of typing a
     // number. Mirrors the screen picker, and the RouteToDesktop action editor.
     Component {
         id: virtualDesktopValueEditor

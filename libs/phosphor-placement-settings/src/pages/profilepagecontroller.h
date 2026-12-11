@@ -32,10 +32,10 @@ class RuleController;
 ///
 /// The store writes profile FILES immediately (create / rename / delete /
 /// duplicate / import / export / reparent). Only two things follow the footer:
-///   * the applied config — activation stages it via
+///   * the applied config: activation stages it via
 ///     Settings::applyConfigOverlayStaged, so the owning config pages badge
 ///     dirty (value-based) and the global Save commits it through Settings;
-///   * the active-profile pointer — this controller holds the STAGED active id
+///   * the active-profile pointer: this controller holds the STAGED active id
 ///     and reports itself dirty while it differs from the committed pointer in
 ///     index.json. apply() writes index.json; discard() reverts to it (the
 ///     config itself reverts through the global Settings reload).

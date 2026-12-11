@@ -3,16 +3,16 @@
 
 /**
  * @file test_rule_controller_vocabulary.cpp
- * @brief Coverage for RuleController's authoring vocabulary — the engine-mode
+ * @brief Coverage for RuleController's authoring vocabulary (the engine-mode
  *        picker tokens, the per-param input hints, the rule templates, the
- *        action-type domains, and the default payload seeding — plus the
+ *        action-type domains, and the default payload seeding), plus the
  *        SnapToZone zone-name list helpers the editor parses and formats
  *        through.
  *
  * Split out of test_rule_controller_overview.cpp for file-size; the monitor
  * overview projections and the curve-label resolver bridge stay there, the
  * staging CRUD / dirty-tracking contract stays with TestRuleController. Like
- * both, every test here constructs its own RuleController — in a headless
+ * both, every test here constructs its own RuleController. In a headless
  * unit run the daemon is absent, so the model starts empty and the surfaces
  * are exercised against locally-staged rules.
  */
@@ -21,6 +21,7 @@
 #include <QTest>
 
 #include "rules/ruleauthoring.h"
+#include "pageids.h"
 #include "rules/rulecontroller.h"
 
 #include <PhosphorEngineRules/MatchFields.h>
@@ -58,14 +59,14 @@ private Q_SLOTS:
 void TestRuleControllerVocabulary::engineModePickerExposesAllVocabularyTokens()
 {
     // Pin that the SetEngineMode + DisableEngine pickers expose exactly
-    // three options — snapping / autotile / scrolling — with non-empty
+    // three options (snapping / autotile / scrolling) with non-empty
     // localized labels. A regression that dropped the Scrolling enum
     // option from `engineModeOptions()` or the GPL settings-layer label
     // map would surface here.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     const QVariantList types = controller.actionTypes();
     // Each entry in `actionTypes()` carries its own `params` list (see the
-    // `actionTypes()` docstring in rulecontroller.h — cited by name rather
+    // `actionTypes()` docstring in rulecontroller.h, cited by name rather
     // than by line, which drifts). For each
     // param of kind="enum", the `options` list contains `{value, label}`
     // pairs. We walk to the `mode` param of each action and extract its
@@ -89,7 +90,7 @@ void TestRuleControllerVocabulary::engineModePickerExposesAllVocabularyTokens()
         const QVariantList options = findModeOptions(actionWire);
         // QVERIFY2 with the action name rather than a bare QCOMPARE: the
         // failure aborts the slot either way, so this buys the report, not
-        // the second iteration — without the message neither the line nor
+        // the second iteration. Without the message neither the line nor
         // the count says WHICH action was short.
         QVERIFY2(options.size() == 3,
                  qPrintable(QStringLiteral("%1 exposes %2 mode options").arg(actionWire).arg(options.size())));
@@ -109,14 +110,14 @@ void TestRuleControllerVocabulary::engineModePickerExposesAllVocabularyTokens()
 
 void TestRuleControllerVocabulary::inputHints()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // Match-condition value hints are keyed on the operator wire token: the
     // operators whose value editor is a plain text box AND whose syntax /
-    // matching semantics aren't obvious carry a hint; the self-explanatory ones
-    // (and the picker / spin-box operators) carry none. Pins the QML contract —
-    // MatchLeafEditor calls matchValueHint(node.op) and shows the result beneath
-    // the value field — so a regression that drops or widens it is caught.
+    // matching semantics aren't obvious carry a hint. The self-explanatory ones
+    // (and the picker / spin-box operators) carry none. Pins the QML contract
+    // (MatchLeafEditor calls matchValueHint(node.op) and shows the result beneath
+    // the value field), so a regression that drops or widens it is caught.
     QVERIFY2(!controller.matchValueHint(QStringLiteral("regex")).isEmpty(),
              "the regex operator must carry an input hint");
     QVERIFY2(!controller.matchValueHint(QStringLiteral("appIdMatches")).isEmpty(),
@@ -129,7 +130,7 @@ void TestRuleControllerVocabulary::inputHints()
 
     // The SnapToZone action's `zones` param carries an input hint (its free-text
     // ordinal-list syntax isn't discoverable from the field). The hint rides on
-    // the param descriptor in actionTypes() — ActionRow reads `param.hint`.
+    // the param descriptor in actionTypes(), and ActionRow reads `param.hint`.
     const QVariantList actions = controller.actionTypes();
     bool sawSnapToZoneZones = false;
     bool sawSnapToZoneNames = false;
@@ -162,9 +163,9 @@ void TestRuleControllerVocabulary::inputHints()
 
 void TestRuleControllerVocabulary::templateCatalogueCarriesUiFields()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
-    // The catalog surfaced to the AddRuleSheet — every template entry
+    // The catalog surfaced to the AddRuleSheet. Every template entry
     // must carry the four UI fields the QML grid binds against. A missing
     // field would render a tile with a blank label or no icon.
     const QVariantList templates = controller.ruleTemplates();
@@ -172,7 +173,7 @@ void TestRuleControllerVocabulary::templateCatalogueCarriesUiFields()
     QSet<QString> seenIcons;
     for (const QVariant& v : templates) {
         const QVariantMap t = v.toMap();
-        // QVERIFY2 with the id so a failing entry names ITSELF — a bare
+        // QVERIFY2 with the id so a failing entry names ITSELF. A bare
         // QVERIFY here reported only a line number, and the abort hid any
         // further bad entries behind the first.
         const QByteArray id = t.value(QStringLiteral("id")).toString().toUtf8();
@@ -183,7 +184,7 @@ void TestRuleControllerVocabulary::templateCatalogueCarriesUiFields()
         QVERIFY2(!icon.isEmpty(), id.constData());
         // No two tiles may share an icon. Three of them once shared the
         // generic edit-delete-remove red X, which made that whole block of the
-        // grid read as one card repeated — the reason the catalog was culled.
+        // grid read as one card repeated. That is the reason the catalog was culled.
         QVERIFY2(!seenIcons.contains(icon), qPrintable(QString::fromUtf8(id) + QLatin1String(" reuses icon ") + icon));
         seenIcons.insert(icon);
         // Every cataloged id must actually materialize. `newRuleFromTemplate`
@@ -202,7 +203,7 @@ void TestRuleControllerVocabulary::templateCatalogueCarriesUiFields()
 
     // The reverse direction: a `newRuleFromTemplate` branch left behind by the
     // cull, with no tile to reach it, is dead code nothing else would catch.
-    // Checked by pinning the count — the loop above proves catalog → branch,
+    // Checked by pinning the count. The loop above proves catalog → branch,
     // so an equal count proves the two sets match.
     QCOMPARE(templates.size(), 8);
 
@@ -222,11 +223,11 @@ void TestRuleControllerVocabulary::templateCatalogueCarriesUiFields()
 // own siblings, not the whole catalog.
 void TestRuleControllerVocabulary::templatesProduceSeededRules_context()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // `layoutOnMonitor` mirrors the old MonitorStatePage assignment flow:
     // ScreenId leaf + SetEngineMode("snapping") + SetSnappingLayout (empty
-    // layoutId — the user fills it in the editor). The seeded action shape
+    // layoutId, which the user fills in the editor). The seeded action shape
     // is the rule editor's contract; regression there silently breaks the
     // quick-start flow.
     const QVariantMap layoutRule = controller.newRuleFromTemplate(QStringLiteral("layoutOnMonitor"));
@@ -239,7 +240,7 @@ void TestRuleControllerVocabulary::templatesProduceSeededRules_context()
     QCOMPARE(layoutActions.at(0).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("snapping"));
     QCOMPARE(layoutActions.at(1).toMap().value(QStringLiteral("type")).toString(), QStringLiteral("setSnappingLayout"));
 
-    // `algorithmOnMonitor` is the autotile mirror — same screen leaf,
+    // `algorithmOnMonitor` is the autotile mirror: same screen leaf,
     // SetEngineMode("autotile") + SetTilingAlgorithm.
     const QVariantMap algoRule = controller.newRuleFromTemplate(QStringLiteral("algorithmOnMonitor"));
     const QVariantList algoActions = algoRule.value(QStringLiteral("actions")).toList();
@@ -275,11 +276,11 @@ void TestRuleControllerVocabulary::templatesProduceSeededRules_context()
 // The window-domain templates (per-app exclusion and float).
 void TestRuleControllerVocabulary::templatesProduceSeededRules_window()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // `excludeApp` is the per-app exclusion template (Application subject +
-    // ExcludePlacement action — placement-only, as the template's title and
-    // description promise; decorations and animations stay). Single action,
+    // ExcludePlacement action, placement-only, as the template's title and
+    // description promise, so decorations and animations stay). Single action,
     // no params required.
     const QVariantMap excludeRule = controller.newRuleFromTemplate(QStringLiteral("excludeApp"));
     QCOMPARE(excludeRule.value(QStringLiteral("match")).toMap().value(QStringLiteral("field")).toString(),
@@ -301,7 +302,7 @@ void TestRuleControllerVocabulary::templatesProduceSeededRules_window()
 // unknown-id contract.
 void TestRuleControllerVocabulary::templatesProduceSeededRules_placement()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // `snapAppToZone` is the flagship per-app placement rule: AppId leaf +
     // SnapToZone seeded with ordinal 1. The template deliberately seeds an
@@ -328,7 +329,7 @@ void TestRuleControllerVocabulary::templatesProduceSeededRules_placement()
     QCOMPARE(routeActions.size(), 1);
     QCOMPARE(routeActions.at(0).toMap().value(QStringLiteral("type")).toString(), QStringLiteral("routeToScreen"));
 
-    // An unknown id must return an empty map — the AddRuleSheet would
+    // An unknown id must return an empty map. The AddRuleSheet would
     // otherwise commit a UUID-less rule on a typo in the template id.
     const QVariantMap bogus = controller.newRuleFromTemplate(QStringLiteral("nonexistentTemplate"));
     QVERIFY(bogus.isEmpty());
@@ -337,10 +338,10 @@ void TestRuleControllerVocabulary::templatesProduceSeededRules_placement()
 void TestRuleControllerVocabulary::actionTypesCarryDomain()
 {
     // The action row keys off this field to flag context-domain actions when
-    // the match references window-property leaves — a regression that drops
+    // the match references window-property leaves. A regression that drops
     // the domain would silently lose the warning for the silently-never-fires
     // combination.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     const QVariantList actions = controller.actionTypes();
     QVERIFY(!actions.isEmpty());
     QHash<QString, QString> domainOf;
@@ -352,7 +353,7 @@ void TestRuleControllerVocabulary::actionTypesCarryDomain()
                  qPrintable(QStringLiteral("action %1 has unexpected domain %2").arg(id, domain)));
         domainOf.insert(id, domain);
     }
-    // Spot-check the canonical pairs — the context actions and a sample of
+    // Spot-check the canonical pairs: the context actions and a sample of
     // window actions. A typo in the descriptor would flip these.
     QCOMPARE(domainOf.value(QStringLiteral("setEngineMode")), QStringLiteral("context"));
     QCOMPARE(domainOf.value(QStringLiteral("setSnappingLayout")), QStringLiteral("context"));
@@ -361,10 +362,10 @@ void TestRuleControllerVocabulary::actionTypesCarryDomain()
     QCOMPARE(domainOf.value(QStringLiteral("lockContext")), QStringLiteral("context"));
     QCOMPARE(domainOf.value(QStringLiteral("float")), QStringLiteral("window"));
     QCOMPARE(domainOf.value(QStringLiteral("exclude")), QStringLiteral("window"));
-    // The scoped exclusion siblings. These rows are the REAL domain guard —
-    // the generic loop above is unfalsifiable by construction (the
+    // The scoped exclusion siblings. These rows are the REAL domain guard,
+    // because the generic loop above is unfalsifiable by construction (the
     // controller's two-way enum map can only ever produce "context" or
-    // "window") — and `domainOf.value()` returns an empty string for an
+    // "window"). And `domainOf.value()` returns an empty string for an
     // absent key, so each row also pins that the action is surfaced by
     // actionTypes() at all.
     QCOMPARE(domainOf.value(QStringLiteral("excludePlacement")), QStringLiteral("window"));
@@ -377,7 +378,7 @@ void TestRuleControllerVocabulary::actionTypesCarryDomain()
 /// action without a label shows up here.
 void TestRuleControllerVocabulary::everyRegisteredActionIsListedWithItsLabel()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     const QVariantList actions = controller.actionTypes();
     QSet<QString> listed;
     for (const QVariant& v : actions) {
@@ -409,17 +410,17 @@ void TestRuleControllerVocabulary::everyRegisteredActionIsListedWithItsLabel()
 void TestRuleControllerVocabulary::defaultPayloadForSeedsParams()
 {
     // The QML action row uses `defaultPayloadFor` when the user switches the
-    // type picker to a new action — a stale regression that returned a bare
+    // type picker to a new action. A stale regression that returned a bare
     // `{type: X}` map would leave SpinBoxes anchored at 0 and `canSave`
     // would gate the rule on params the user never had a chance to fill.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
-    // Float carries no params — payload is exactly `{type: float}`.
+    // Float carries no params, so the payload is exactly `{type: float}`.
     const QVariantMap floatPayload = controller.defaultPayloadFor(QStringLiteral("float"));
     QCOMPARE(floatPayload.value(QStringLiteral("type")).toString(), QStringLiteral("float"));
     QCOMPARE(floatPayload.size(), 1);
 
-    // The scoped exclusions share Float's param-less shape — the type picker
+    // The scoped exclusions share Float's param-less shape. The type picker
     // can now land on either, and neither had ever been driven through this
     // path before they shipped.
     for (const QString& wire : {QStringLiteral("excludePlacement"), QStringLiteral("excludeDecorations")}) {
@@ -428,9 +429,9 @@ void TestRuleControllerVocabulary::defaultPayloadForSeedsParams()
         QCOMPARE(payload.size(), 1);
     }
 
-    // SetOpacity stores `display * scale`; the descriptor declares
+    // SetOpacity stores `display * scale`. The descriptor declares
     // defaultDisplay=100 with scale=0.01, so the seeded wire value is
-    // 1.0 (100% — no visible change). A future change to the descriptor's
+    // 1.0 (100%, no visible change). A future change to the descriptor's
     // defaultDisplay would automatically flow through here. The earlier
     // seed-at-`min`=0 behavior was a bug: a SetOpacity rule was savable
     // immediately at 0% (invisible window) before the user adjusted.
@@ -439,7 +440,7 @@ void TestRuleControllerVocabulary::defaultPayloadForSeedsParams()
     QVERIFY(opacityPayload.contains(QStringLiteral("value")));
     QCOMPARE(opacityPayload.value(QStringLiteral("value")).toDouble(), 1.0);
 
-    // SetEngineMode's `mode` is an enum — seeded to the first option's wire
+    // SetEngineMode's `mode` is an enum, seeded to the first option's wire
     // value. The engineModeOptions list begins with snapping, so the default
     // pre-selects that. Changing the order in the descriptor would
     // automatically change this default.
@@ -447,14 +448,14 @@ void TestRuleControllerVocabulary::defaultPayloadForSeedsParams()
     QCOMPARE(modePayload.value(QStringLiteral("type")).toString(), QStringLiteral("setEngineMode"));
     QCOMPARE(modePayload.value(QStringLiteral("mode")).toString(), QStringLiteral("snapping"));
 
-    // SetSnappingLayout uses the `snappingLayout` picker kind — no implicit
+    // SetSnappingLayout uses the `snappingLayout` picker kind, with no implicit
     // default (the user must pick a layout), so the seeded value is an
     // empty string. `canSave` will then explicitly surface "layout missing".
     const QVariantMap layoutPayload = controller.defaultPayloadFor(QStringLiteral("setSnappingLayout"));
     QVERIFY(layoutPayload.contains(QStringLiteral("layoutId")));
     QCOMPARE(layoutPayload.value(QStringLiteral("layoutId")).toString(), QString());
 
-    // OverrideAnimationCurve has two picker-kind params — both empty.
+    // OverrideAnimationCurve has two picker-kind params, both empty.
     const QVariantMap curvePayload = controller.defaultPayloadFor(QStringLiteral("overrideAnimationCurve"));
     QVERIFY(curvePayload.contains(QStringLiteral("event")));
     QVERIFY(curvePayload.contains(QStringLiteral("curve")));
@@ -475,7 +476,7 @@ void TestRuleControllerVocabulary::defaultPayloadForSeedsParams()
     QCOMPARE(borderColorInactivePayload.value(QStringLiteral("value")).toString(), QStringLiteral("accent"));
 
     // LockContext's `value` is a bool with defaultDisplay=1.0, so a freshly
-    // type-switched lock action seeds to `value: true` — the picker opens
+    // type-switched lock action seeds to `value: true`. The picker opens
     // value-on (the meaningful "lock" default). A descriptor regression that
     // dropped defaultDisplay would seed `false` here, silently authoring a
     // lock action that doesn't lock.
@@ -500,7 +501,7 @@ void TestRuleControllerVocabulary::defaultPayloadForSeedsParams()
     for (const BoolSeed& s : {
              // Global snapUnfloatFallbackToZone defaults OFF, so the rule opts in.
              BoolSeed{QStringLiteral("setUnfloatFallbackToZone"), true},
-             // No global counterpart — the rule exists to maximize, so it opens on.
+             // No global counterpart. The rule exists to maximize, so it opens on.
              BoolSeed{QStringLiteral("openMaximized"), true},
              // Global focus-new-windows defaults ON, so the rule opts out.
              BoolSeed{QStringLiteral("openFocused"), false},
@@ -547,7 +548,7 @@ void TestRuleControllerVocabulary::zoneNameListParsesAndFormatsRoundTrip()
     // dropped, deduplicated case-insensitively keeping the first spelling, and
     // a name containing a separator or a quote rides inside straight double
     // quotes so the formatted string parses back to the same list.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     QCOMPARE(controller.parseZoneNameList(QStringLiteral("Editor, Terminal ;Browser")),
              (QStringList{QStringLiteral("Editor"), QStringLiteral("Terminal"), QStringLiteral("Browser")}));
@@ -561,7 +562,7 @@ void TestRuleControllerVocabulary::zoneNameListParsesAndFormatsRoundTrip()
              (QStringList{QStringLiteral("Left, Right"), QStringLiteral("Main")}));
     QCOMPARE(controller.parseZoneNameList(QStringLiteral("\"Say \"\"hi\"\"\"")),
              QStringList{QStringLiteral("Say \"hi\"")});
-    // Unterminated quote — the likeliest real input, because the user is
+    // Unterminated quote: the likeliest real input, because the user is
     // mid-typing in a free-text field. The parser leaves `inQuotes` true to
     // end of string, so the separators are swallowed and the remainder is one
     // token. Pinned so that behavior cannot drift silently.
@@ -598,7 +599,7 @@ void TestRuleControllerVocabulary::modeScopedInertHintNamesActionsDecidedBeforeT
     // the mode is known, gets no hint.
     using namespace PhosphorRules;
     using namespace PhosphorEngineRules;
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     const auto ruleWith = [](const MatchExpression& match, const QList<QLatin1StringView>& types) {
         QJsonArray actions;
@@ -643,7 +644,7 @@ void TestRuleControllerVocabulary::modeScopedInertHintJoinsInTheTranslationLangu
     const auto restoreLocale = qScopeGuard([previous] {
         QLocale::setDefault(previous);
     });
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     QJsonArray actions;
     actions.append(QJsonObject{{QStringLiteral("type"), QString(ActionType::RouteToScreen)}});

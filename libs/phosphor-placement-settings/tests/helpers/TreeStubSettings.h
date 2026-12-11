@@ -12,7 +12,7 @@
 ///
 /// The base StubSettings now genuinely stores the tree and emits
 /// decorationProfileTreeChanged on a real change (it was upgraded from a no-op
-/// setter — see StubSettings::setDecorationProfileTreeJson), so these overrides
+/// setter, see StubSettings::setDecorationProfileTreeJson), so these overrides
 /// mirror the base rather than adding behavior. They are kept only as the named
 /// seam; a test could equally use StubSettings directly.
 class TreeStubSettings : public PhosphorPlacementSettings::StubSettings

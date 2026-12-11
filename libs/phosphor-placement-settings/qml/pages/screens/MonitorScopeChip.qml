@@ -33,7 +33,7 @@ Item {
     // (the popover's DisplayMap is physical-only, so every value written here
     // is physical-collapsed). The override poll below keys by it directly, so a
     // future caller that writes a virtual ("id/vs:N") scope would break the
-    // override-dot lookup — keep scope physical.
+    // override-dot lookup. Keep scope physical.
     readonly property string screenName: scope.scopeScreenName
     readonly property bool isPerScreen: screenName !== ""
     property bool _hasOverride: false
@@ -57,7 +57,7 @@ Item {
         // _refresh() runs from onScreenNameChanged, and on the ""→monitor
         // transition the isPerScreen binding has not necessarily recomputed
         // yet when this handler fires. Reading a stale isPerScreen (false)
-        // would leave _hasOverride false — hiding the override dot and the
+        // would leave _hasOverride false, which hides the override dot and the
         // "Reset this monitor" action when switching from "All Monitors" to a
         // scoped monitor that has overrides (discussion #661).
         if (screenName === "")
@@ -192,8 +192,8 @@ Item {
             // A colorSet pinned on the Popup node itself is inert: the theme
             // attachment resolves through the *item* parent chain, and both
             // contentItem and background reparent to the popup item (under
-            // Overlay), never to the Popup object. So — matching upstream
-            // qqc2 ToolTip.qml — the View set is pinned here and on the
+            // Overlay), never to the Popup object. So (matching upstream
+            // qqc2 ToolTip.qml) the View set is pinned here and on the
             // background Rectangle so DisplayMap, the Reset button, and the
             // frame all resolve content-surface colors.
             Kirigami.Theme.colorSet: Kirigami.Theme.View

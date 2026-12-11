@@ -9,7 +9,7 @@
 namespace PhosphorPlacementSettings {
 
 // The scrolling kind vocabularies and value bounds, read straight from
-// ConfigDefaults — the C++ side is the single home for these numbers. The
+// ConfigDefaults. The C++ side is the single home for these numbers. The
 // scrolling pages bind this map instead of re-spelling the literals in QML,
 // which would otherwise duplicate the kind ints, the slider and spin ranges,
 // and the preset ceiling across the C++/QML boundary.
@@ -47,16 +47,16 @@ QVariantMap scrollingConstants()
         {QStringLiteral("heightFixedMin"), ConfigDefaults::scrollingDefaultWindowHeightMin()},
         {QStringLiteral("heightFixedMax"), ConfigDefaults::scrollingDefaultWindowHeightMax()},
         {QStringLiteral("heightFixedStep"), ConfigDefaults::scrollingDefaultWindowHeightStep()},
-        // Tab indicator (Scrolling.TabIndicator). Bounds and steps only — the
-        // style and position VOCABULARIES are deliberately absent: both combos
-        // build their model from the options of their ConfigPage, with
-        // valueRole "value", so they never read a wire value from here.
+        // Tab indicator (Scrolling.TabIndicator). Bounds and steps only. The
+        // style and position VOCABULARIES are deliberately absent, because
+        // both combos build their model from the options of their ConfigPage,
+        // with valueRole "value", so they never read a wire value from here.
         // Exporting them would be the unread entry this function's own policy
         // note above forbids.
         //
         // The gap floor is NEGATIVE on purpose (it draws the indicator over
         // the window) and the corner-radius floor IS the "fully rounded"
-        // sentinel — the page spells that one as a toggle, not as -1 in a spin
+        // sentinel. The page spells that one as a toggle, not as -1 in a spin
         // box, so it needs the sentinel value as well as the range.
         {QStringLiteral("tabGapMin"), ConfigDefaults::scrollingTabIndicatorGapMin()},
         {QStringLiteral("tabGapMax"), ConfigDefaults::scrollingTabIndicatorGapMax()},

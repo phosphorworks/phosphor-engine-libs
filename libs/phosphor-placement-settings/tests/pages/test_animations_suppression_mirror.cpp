@@ -89,7 +89,7 @@ private Q_SLOTS:
 
         // No tree assignment: the two placement nodes are still owned, through
         // their built-in window-morph default (the compositor resolves the same
-        // way, so KDE's maximize effect is unloaded on a fresh config — the
+        // way, so KDE's maximize effect is unloaded on a fresh config, and the
         // native maximize morph rides those nodes). Minimize has no default and
         // is not owned.
         const QStringList placement{PhosphorAnimation::ProfilePaths::WindowPlaceIn,
@@ -123,8 +123,8 @@ private Q_SLOTS:
         QCOMPARE(c.stockSuppressedEvents(), minimizeAndPlacement);
 
         // A per-event "None" (an explicit empty override) beats the built-in
-        // default — on BOTH placement nodes, since owning either is enough to
-        // suppress — and drops them from the owned set.
+        // default (on BOTH placement nodes, since owning either is enough to
+        // suppress) and drops them from the owned set.
         PhosphorAnimationShaders::ShaderProfile none;
         none.effectId = QString();
         tree.setOverride(PhosphorAnimation::ProfilePaths::WindowPlaceIn, none);
@@ -200,7 +200,7 @@ private Q_SLOTS:
         QVERIFY(c.stockSuppressedEvents().isEmpty());
 
         // Third NOTIFY input: a committed rescan re-fires the chip rebind
-        // signal — but only when the rescan actually CHANGES the suppression
+        // signal, but only when the rescan actually CHANGES the suppression
         // verdict (the NOTIFY is flip-gated, matching every other dirty
         // signal in the controller). The tree still points minimize at
         // desktop-pack (not owned, list empty); rewrite that pack as

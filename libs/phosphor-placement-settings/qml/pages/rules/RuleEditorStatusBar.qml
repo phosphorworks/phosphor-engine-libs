@@ -18,7 +18,7 @@ import org.phosphor.placementsettings
 ColumnLayout {
     id: root
 
-    /// True iff the working rule is currently saveable — drives whether the
+    /// True iff the working rule is currently saveable. It drives whether the
     /// Information completeness gate ("Add at least one action…") fires.
     required property bool canSave
     /// Per-rule validation issues from the controller's
@@ -26,7 +26,7 @@ ColumnLayout {
     /// actionType, actionLabel, message }`. Non-empty triggers the Warning
     /// message.
     required property var validationIssues
-    /// The working rule itself — read to disambiguate the completeness
+    /// The working rule itself, read to disambiguate the completeness
     /// message between "no actions", "action without a type" and "blank
     /// match leaf".
     required property var workingRule
@@ -55,7 +55,7 @@ ColumnLayout {
     // conditions / actions) can't push it out of view on a small window.
     // `Layout.preferredWidth: 0` is the canonical anti-binding-loop guard
     // for wrap-text labels inside OverlaySheet/Dialog implicit-height
-    // chains — without it the host complains about implicitHeight loops.
+    // chains. Without it the host complains about implicitHeight loops.
     Label {
         Layout.fillWidth: true
         Layout.preferredWidth: 0
@@ -65,7 +65,7 @@ ColumnLayout {
         text: PlacementI18n.i18n("The first rule (by priority) to fill each action slot wins that slot. Actions in different slots stack.")
     }
 
-    // Completeness gate — shown when Save is blocked for a structural
+    // Completeness gate, shown when Save is blocked for a structural
     // reason (missing action / blank leaf) that is NOT a semantic
     // validation issue.
     Kirigami.InlineMessage {
@@ -84,9 +84,9 @@ ColumnLayout {
         }
     }
 
-    // Semantic-validation surface — lifts the rule library's diagnostics into the
+    // Semantic-validation surface. It lifts the rule library's diagnostics into the
     // editor. Each line is localized here from the issue `code` (the lib's
-    // `message` is English-only, for logging — see PhosphorRules::Rule.h). Save is
+    // `message` is English-only and for logging, as PhosphorRules::Rule.h says). Save is
     // also gated on this list via canSave.
     Kirigami.InlineMessage {
         Layout.fillWidth: true

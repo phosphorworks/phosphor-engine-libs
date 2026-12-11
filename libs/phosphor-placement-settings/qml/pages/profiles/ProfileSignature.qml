@@ -12,7 +12,7 @@ import org.phosphor.placementsettings
  * profile's fully-resolved config + rules) as a small symmetric pattern chip:
  * a 5x5 grid mirrored about its vertical center, inked cells drawn in the
  * theme's highlight color and the rest left as a faint wash of the same
- * color. Deliberately monochrome — the mark takes its color from the active
+ * color. Deliberately monochrome: the mark takes its color from the active
  * color scheme so it never fights the palette, and profiles are told apart by
  * pattern alone.
  *

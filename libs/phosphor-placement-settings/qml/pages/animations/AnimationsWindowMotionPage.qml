@@ -15,7 +15,7 @@ import org.phosphor.placementsettings
 // `window.movement.move` lives on its own Window Dragging page: the held
 // interactive drag is its own opt-in shader class (`move`) and takes no
 // inherited shader, so a row here under "All Windows" would misrepresent the
-// cascade — see AnimationsWindowDraggingPage.qml. There are no resize rows:
+// cascade (see AnimationsWindowDraggingPage.qml). There are no resize rows:
 // the interactive-resize and snapResize events were dropped from the taxonomy
 // (held resizes have nothing to animate; discrete resizes are the placed /
 // released / layout-switch events). There is no separate maximize row: a

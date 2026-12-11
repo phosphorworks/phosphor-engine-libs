@@ -1,0 +1,153 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+/**
+ * @file test_search_providers.cpp
+ * @brief The search providers of the module put each entry on the scoped id
+ *        of its page.
+ *
+ * The host keeps only the entries on the pages of the module, which it knows
+ * by their scoped ids ("placement:rules"). These cases give each provider one
+ * item and check the page and the anchor of its entry.
+ */
+
+#include <QTest>
+
+#include "helpers/IsolatedConfigGuard.h"
+#include "pageids.h"
+#include "pages/profilepagecontroller.h"
+#include "placementsettingsnamespace.h"
+#include "rules/rulecontroller.h"
+#include "search/searchproviders.h"
+#include "services/layoutstore.h"
+#include "stores/profilestore.h"
+
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/LayoutBundleBuilder.h>
+#include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorLayoutApi/LayoutSourceBundle.h>
+#include <PhosphorRules/RuleStore.h>
+#include <PhosphorTiles/AlgorithmRegistry.h>
+#include <PhosphorZones/Layout.h>
+#include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/ScrollingTemplateStore.h>
+#include <PhosphorZones/Zone.h>
+
+using namespace PhosphorPlacementSettings;
+using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
+
+namespace {
+
+/// The in-process registry, its source bundle and the template store, as the
+/// composition of the module builds them.
+struct Registries
+{
+    PhosphorTiles::AlgorithmRegistry algorithms{nullptr};
+    PhosphorZones::ScrollingTemplateStore templates{ConfigDefaults::scrollingTemplatesSubdir()};
+    PhosphorRules::RuleStore rules{ConfigDefaults::rulesFilePath()};
+    PhosphorZones::LayoutRegistry layouts{&rules, ConfigDefaults::layoutsSubdir()};
+    PhosphorLayout::LayoutSourceBundle sources;
+
+    Registries()
+    {
+        templates.loadTemplates();
+        PhosphorEngineRuntime::buildStandardLayoutSourceBundle(sources, &layouts, &algorithms, &templates);
+        layouts.setScrollingTemplateStore(&templates);
+    }
+};
+
+} // namespace
+
+class TestSearchProviders : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void scopedPageId_roundTrips()
+    {
+        QCOMPARE(scopedPageId(QStringLiteral("general")), QStringLiteral("placement:general"));
+        QCOMPARE(localPageId(QStringLiteral("placement:general")), QStringLiteral("general"));
+        QCOMPARE(localPageId(scopedPageId(QStringLiteral("snapping-layouts"))), QStringLiteral("snapping-layouts"));
+        QCOMPARE(scopedPageId(QString()), QString());
+        // An id of another module, or with no scope, is not a page of this
+        // module.
+        QCOMPARE(localPageId(QStringLiteral("other:general")), QString());
+        QCOMPARE(localPageId(QStringLiteral("placementx:general")), QString());
+        QCOMPARE(localPageId(QStringLiteral("general")), QString());
+        QCOMPARE(localPageId(QStringLiteral("placement:")), QString());
+    }
+
+    /// A rule is on the Rules page, at the anchor of its row.
+    void rules_areOnTheScopedRulesPage()
+    {
+        RuleController controller{scopedPageId(QStringLiteral("rules"))};
+        QCOMPARE(controller.id(), QStringLiteral("placement:rules"));
+        QVariantMap rule = controller.newEmptyRule(QStringLiteral("application"));
+        rule[QStringLiteral("name")] = QStringLiteral("Editor");
+        rule[QStringLiteral("actions")] = QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("float")}}};
+        const QString id = controller.addRuleFromJson(rule);
+        QVERIFY(!id.isEmpty());
+
+        const RulesSearchProvider provider(&controller);
+        const auto entries = provider.searchEntries();
+        QCOMPARE(entries.size(), 1);
+        QCOMPARE(entries.at(0).pageId, QStringLiteral("placement:rules"));
+        QCOMPARE(entries.at(0).anchor, QStringLiteral("rule:") + id);
+    }
+
+    /// A profile is on the Profiles page, at the anchor of its row.
+    void profiles_areOnTheScopedProfilesPage()
+    {
+        IsolatedConfigGuard guard;
+        Settings settings;
+        RuleController rules{scopedPageId(QStringLiteral("rules"))};
+        ProfilePageController profiles(settings, rules);
+        QVERIFY(profiles.bridge());
+        const QString id = profiles.bridge()->createProfile(QStringLiteral("Work"), QString(), QString());
+        QVERIFY(!id.isEmpty());
+
+        const ProfilesSearchProvider provider(&profiles);
+        const auto entries = provider.searchEntries();
+        QVERIFY(!entries.isEmpty());
+        bool found = false;
+        for (const auto& entry : entries) {
+            QCOMPARE(entry.pageId, QStringLiteral("placement:profiles"));
+            found = found || entry.anchor == QStringLiteral("profile:") + id;
+        }
+        QVERIFY(found);
+    }
+
+    /// A snapping layout is on the scoped page of the snapping layouts.
+    void layouts_areOnTheScopedLibraryPage()
+    {
+        IsolatedConfigGuard guard;
+        Registries r;
+        auto* layout = new PhosphorZones::Layout(QStringLiteral("Pinned"));
+        // A layout with no zone is not saved.
+        auto* zone = new PhosphorZones::Zone(layout);
+        zone->setZoneNumber(1);
+        zone->setRelativeGeometry(QRectF(0, 0, 1, 1));
+        layout->addZone(zone);
+        r.layouts.addLayout(layout);
+        r.layouts.saveLayout(layout);
+        const QString id = layout->id().toString();
+
+        LayoutStore store(r.layouts, r.sources, r.templates);
+        store.loadLocal();
+
+        const LayoutsSearchProvider provider(&store);
+        const auto entries = provider.searchEntries();
+        bool found = false;
+        for (const auto& entry : entries) {
+            QVERIFY2(entry.pageId.startsWith(QStringLiteral("placement:")), qPrintable(entry.pageId));
+            if (entry.anchor == QStringLiteral("layout:") + id) {
+                QCOMPARE(entry.pageId, QStringLiteral("placement:snapping-layouts"));
+                found = true;
+            }
+        }
+        QVERIFY(found);
+    }
+};
+
+QTEST_MAIN(TestSearchProviders)
+#include "test_search_providers.moc"

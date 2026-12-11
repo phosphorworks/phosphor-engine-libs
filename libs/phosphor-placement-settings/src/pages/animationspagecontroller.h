@@ -51,7 +51,7 @@ class AnimationPreviewController;
 ///
 /// Per-event overrides live in ONE config key,
 /// `Animations/MotionProfileTree`, beside the pack assignment in
-/// `Animations/ShaderProfileTree` — so one animation event is one unit in one
+/// `Animations/ShaderProfileTree`, so one animation event is one unit in one
 /// store, the way a decorated surface always has been. Each composition root
 /// installs that tree into its `PhosphorProfileRegistry` on start-up and on
 /// every change (`installMotionProfileTree`), so a write here updates QML
@@ -95,7 +95,7 @@ class AnimationsPageController : public PhosphorControl::PageController
     /// The motion-set store, bound by AnimationsMotionSetsPage as its `bridge`.
     Q_PROPERTY(PhosphorPlacementSettings::ShaderSetStore* setsBridge READ setsBridge CONSTANT)
 
-    /// Live-preview data source for the shader browser's detail dialog —
+    /// Live-preview data source for the shader browser's detail dialog:
     /// an AnimationPreviewController, typed QObject* for the shared dialog.
     /// See DecorationPageController's twin for the bridge contract.
     Q_PROPERTY(QObject* previewController READ previewController CONSTANT)
@@ -111,17 +111,17 @@ class AnimationsPageController : public PhosphorControl::PageController
     Q_PROPERTY(QStringList stockSuppressedEvents READ stockSuppressedEvents NOTIFY stockSuppressedEventsChanged)
 
 public:
-    /// @param shaderRegistry Optional — when null, all `*ShaderEffects()` /
+    /// @param shaderRegistry Optional. When null, all `*ShaderEffects()` /
     ///        `*ShaderProfile()` Q_INVOKABLEs return empty results so unit
     ///        tests can construct the controller without an animation
     ///        bootstrap.
-    /// @param settings Optional — when null, shader-tree CRUD is a no-op.
+    /// @param settings Optional. When null, shader-tree CRUD is a no-op.
     explicit AnimationsPageController(PhosphorAnimationShaders::AnimationShaderRegistry* shaderRegistry = nullptr,
                                       ISettings* settings = nullptr, QObject* parent = nullptr);
     ~AnimationsPageController() override;
 
     /// PhosphorControl::StagingDomain contract. The animations page's
-    /// own pendingChanges API is the per-page staging — wire it through.
+    /// own pendingChanges API is the per-page staging, so wire it through.
     /// dirtyChanged() (inherited from StagingDomain) is emitted alongside
     /// pendingChangesChanged() so ApplicationController can react.
     bool isDirty() const override;
@@ -135,7 +135,7 @@ public:
     // settles in well under ~75 ms (visually instant), and zeta > ~4 is a
     // barely-moving overdamped crawl. zeta is floored at 0.1 (not 0) so the
     // edited spring always settles rather than oscillating forever. A
-    // hand-edited config outside this band still parses — the engine clamp,
+    // hand-edited config outside this band still parses. The engine clamp,
     // not the slider, is the validity boundary.
     qreal springOmegaMin() const;
     qreal springOmegaMax() const;
@@ -172,7 +172,7 @@ public:
     /// Whether a per-window Rule can reach @p path. Forwards to
     /// `ProfilePaths::eventPathResolvesPerWindow()` and so mirrors the
     /// `acceptsWindowRules` flag on each `eventSections()` entry, for the
-    /// callers that hold a path rather than a model row — notably a rule that
+    /// callers that hold a path rather than a model row. Notably, this covers a rule that
     /// ALREADY stores a windowless event, which the picker no longer lists and
     /// which therefore has no row to read the flag from.
     Q_INVOKABLE bool eventPathAcceptsWindowRules(const QString& path) const;
@@ -213,7 +213,7 @@ public:
     /// every `shell.*` event.
     ///
     /// Exposed rather than re-derived in QML from a path prefix, which is what
-    /// `ShaderProfileTree.h` explicitly asks callers not to do — a second copy
+    /// `ShaderProfileTree.h` explicitly asks callers not to do. A second copy
     /// of "where does inheritance start" drifts from the resolver. The
     /// decoration twin is `DecorationPageController::isBaselineIsolated`; this
     /// one returns the ROOT rather than a bool because the card has to name it.
@@ -237,9 +237,9 @@ public:
     /// Wider than `isValidEventPath` in exactly one direction: a path already
     /// carrying an entry in the live or committed tree qualifies even when it
     /// is outside the built-in taxonomy. The tree is one hand-editable config
-    /// key, so such an entry exists; with the strict gate on every walk it was
-    /// unreachable from inside the app — never dirty, never discarded, never
-    /// reset. This never invents a path, it only lets a stored one be removed
+    /// key, so such an entry exists. With the strict gate on every walk it was
+    /// unreachable from inside the app: never dirty, never discarded, never
+    /// reset. This never invents a path. It only lets a stored one be removed
     /// or restored, and the traversal characters stay refused either way.
     ///
     /// NOT usable for writes that CREATE an entry. `setOverride` and the batch
@@ -253,7 +253,7 @@ public:
     Q_INVOKABLE bool hasOverride(const QString& path) const;
 
     /// Per-path stored timing override as a QVariantMap, normalized exactly as
-    /// `resolvedProfile` normalizes it — otherwise a card would show a live
+    /// `resolvedProfile` normalizes it. Otherwise a card would show a live
     /// revert link beside the INHERITED value it claims is overridden. The
     /// `name` field is stripped.
     ///
@@ -281,9 +281,9 @@ public:
     /// Write @p profileJson as the user override at @p path. The map
     /// follows `Profile::toJson()` shape (curve / duration / minDistance /
     /// sequenceMode / staggerInterval / presetName); a top-level `name`
-    /// field is STRIPPED — the tree keys entries by path, so a name carried
+    /// field is STRIPPED, because the tree keys entries by path, so a name carried
     /// over from a preset would be dead weight. Emits `overrideChanged(path)` on
-    /// success. Rejects any @p path that isn't a built-in event path —
+    /// success. Rejects any @p path that isn't a built-in event path, so
     /// path traversal (`../etc/passwd`) and arbitrary names cannot reach
     /// the disk.
     /// @return true when the entry was written.
@@ -368,11 +368,11 @@ public:
     ///
     /// Survival is of the SANITIZED form: the base comes from `rawProfile`, so
     /// a hand-edited out-of-range value is normalized by an unrelated Duration
-    /// nudge. No resolved value changes — the sanitizer mirrors the daemon's own
-    /// parser — but the rewrite is real. clearFieldOnPaths says the same.
+    /// nudge. No resolved value changes (the sanitizer mirrors the daemon's own
+    /// parser), but the rewrite is real. clearFieldOnPaths says the same.
     ///
-    /// @p fields is ALLOWLISTED to six keys — the four named above plus curve
-    /// and duration — because a stray one would land in the user's profile file
+    /// @p fields is ALLOWLISTED to six keys (the four named above plus curve
+    /// and duration), because a stray one would land in the user's profile file
     /// and stay until some later write rewrote the object. Values are bounded
     /// as well; see `boundedWrittenMap`.
     ///
@@ -387,7 +387,7 @@ public:
     /// @return the number of paths written. Never negative: with no settings
     /// object the batch write fails and this reports 0. A partial failure
     /// TOASTS and reports the count that did land, exactly as clearFieldOnPaths
-    /// does. A caller must not branch on -1 — the refusal that once produced it
+    /// does. A caller must not branch on -1. The refusal that once produced it
     /// went with the per-event files.
     ///
     /// A path whose merged object already matches disk comes back Unchanged and
@@ -395,7 +395,7 @@ public:
     /// state returns 0. That is the clearFieldOnPaths convention, and the
     /// OPPOSITE of the two applyShaderGroupWrite-backed setters
     /// (setShaderOverrideOnPaths, setShaderParametersOnPaths), which count an
-    /// already-satisfied path as written. The shader CLEARS do not — they count
+    /// already-satisfied path as written. The shader CLEARS do not. They count
     /// removals, so a path with nothing to clear is skipped uncounted, the same
     /// way this one skips an Unchanged write. Test success with `>= 0`, never
     /// with `> 0`.
@@ -465,13 +465,13 @@ public:
     /// pinned the inherited id as a direct override: the leaf stopped following
     /// its parent, and the parent's card immediately raised a "descendant
     /// shadows this parent" warning whose clear action deleted the tweak the
-    /// user had just made. Here `effectId` is left exactly as stored — engaged
-    /// where the path owns a pack, unengaged where it inherits one — so a
+    /// user had just made. Here `effectId` is left exactly as stored (engaged
+    /// where the path owns a pack, unengaged where it inherits one), so a
     /// params-only override rides the cascade instead of severing it.
     ///
     /// An EMPTY @p parameters means "own no parameter values", which strips the
     /// parameters off a path that owns a pack and REMOVES the entry outright
-    /// from one that owned only parameters — so it is also the vehicle for
+    /// from one that owned only parameters. So it is also the vehicle for
     /// "revert my parameters to inherited". That, and why this replaces rather
     /// than merges the map, are written up beside the implementation.
     ///
@@ -479,7 +479,7 @@ public:
     /// counts a path whose stored value already matched and a path that had
     /// nothing to clear, not just the ones mutated. -1, and only -1, means
     /// nothing was attempted because there is no settings object (it
-    /// toasts). A missing ISettings returns 0, not -1 — a caller that must
+    /// toasts). A missing ISettings returns 0, not -1. A caller that must
     /// distinguish "refused" from "no-op" gets that from -1 alone.
     Q_INVOKABLE int setShaderParametersOnPaths(const QStringList& rawPaths, const QVariantMap& parameters);
 
@@ -520,7 +520,7 @@ public:
     /// path's own reference and lets an ancestor's flow in again; with it true it
     /// stores the engaged-EMPTY sentinel, which blocks what an ancestor would have
     /// supplied. The caller knows which, because it knows whether the preset it is
-    /// showing is this path's own or inherited — and the combo shows the RESOLVED
+    /// showing is this path's own or inherited. The combo shows the RESOLVED
     /// one, so on an inheriting event only the blocking reading does anything.
     /// Write the engaged-EMPTY preset sentinel at @p rawPaths, unconditionally.
     ///
@@ -528,7 +528,7 @@ public:
     /// difference is why this exists. That one's `blockInherited` is a HEURISTIC for the
     /// interactive combo: it writes the sentinel only where nothing is stored, because
     /// picking "None" on a path that already owns a preset means "clear mine". A motion
-    /// set apply has no heuristic to apply — it has to reproduce what the capture
+    /// set apply has no heuristic to apply. It has to reproduce what the capture
     /// recorded, and an empty `presetId` in a set IS the sentinel, so applying one onto a
     /// path that owns a preset must store the block rather than reset the slot and let an
     /// ancestor's preset back in.
@@ -540,7 +540,7 @@ public:
 
     /// Number of DISTINCT shadowing descendant overrides beneath the paths in
     /// @p rawPaths, using the one definition of "shadowing descendant" that
-    /// clearShaderOverrideDescendantsOnPaths clears — so the count a parent
+    /// clearShaderOverrideDescendantsOnPaths clears, so the count a parent
     /// card shows is exactly what its clear action would remove. Unioned rather
     /// than summed, so a group holding both an ancestor and its descendant
     /// cannot report an override twice that the clear removes once.
@@ -639,8 +639,8 @@ public:
     /// once the restore ran, whether or not any path was in scope.
     bool revertPendingUnder(const QStringList& eventPaths);
 
-    /// True iff any of @p eventPaths differs from its committed timing entry —
-    /// the timing half of a per-page dirty check, a value comparison against
+    /// True iff any of @p eventPaths differs from its committed timing entry.
+    /// This is the timing half of a per-page dirty check, a value comparison against
     /// committedMotionProfileTree(). The shader-tree half is the same shape of
     /// comparison the caller runs against committedShaderProfileTree().
     bool hasScopedPendingOverrides(const QStringList& eventPaths) const;
@@ -651,14 +651,14 @@ public:
     /// taxonomy, which is the right default because that is what the pages
     /// render. It is not the whole universe though: the tree is one
     /// hand-editable config key, so an entry can sit at a path no page lists,
-    /// and such an entry was invisible to all three — never reported dirty,
+    /// and such an entry was invisible to all three: never reported dirty,
     /// never discarded, never reset, and so permanently stuck. Unioning this
     /// in makes the walks cover what is actually stored.
     QStringList storedTimingPaths() const;
 
     /// Library of user-saved Profile presets. Each entry is a Profile JSON
     /// (`curve`, `duration`, `name`, …) sitting in the same `profiles/`
-    /// dir as overrides — distinguished by the `name` field NOT matching
+    /// dir as overrides, distinguished by the `name` field NOT matching
     /// any `ProfilePaths::` constant. Entries with a `curve` starting
     /// with `"spring:"` are spring presets; everything else is easing.
     Q_INVOKABLE QVariantList userPresets() const;
@@ -677,7 +677,7 @@ public:
 
     // ── Motion sets ──────────────────────────────────────────────────
 
-    /// The motion-set store — the `bridge` ShaderSetsPage binds to.
+    /// The motion-set store: the `bridge` ShaderSetsPage binds to.
     /// A motion set is a file under
     /// `~/.local/share/phosphor-works/motionsets/<slug>.json` carrying both halves
     /// of each event it covers: the timing entry and the pack assignment.
@@ -697,7 +697,7 @@ public:
     /// service actually consumes as a shader-leg surface (osd.show /
     /// .hide and the `popup.<surface>.<show|hide>` family). Other
     /// paths persist a shader assignment but never produce a visible
-    /// shader leg — the QML picker hides itself on those rows so the
+    /// shader leg. The QML picker hides itself on those rows so the
     /// user gets clear "this control does nothing here" feedback rather
     /// than picking a shader and seeing no change. Single source of
     /// truth lives in @c PhosphorEngineRuntime/AnimationShaderSupportedPaths.h.
@@ -719,7 +719,7 @@ public:
     /// compatible shaders.
     Q_INVOKABLE QVariantList availableShaderEffectsForPath(const QString& path) const;
 
-    /// Just the parameters list for @p effectId — convenience for the
+    /// Just the parameters list for @p effectId, a convenience for the
     /// per-event shader-param editor.
     Q_INVOKABLE QVariantList shaderParameters(const QString& effectId) const;
 
@@ -727,7 +727,7 @@ public:
     /// is created on demand by openUserShaderDirectory() and by the pack
     /// installer, so a caller that only needs the path pays for no filesystem
     /// write.
-    /// Internal helper — not exposed to QML; the page surfaces an
+    /// Internal helper, not exposed to QML. The page surfaces an
     /// "Open Folder" button that calls `openUserShaderDirectory()`
     /// directly rather than displaying the path as a label.
     QString userShaderDirectoryPath() const;
@@ -756,11 +756,11 @@ public:
     /// there is none. Each key is present only when its optional is engaged,
     /// so all four shapes are distinguishable and a consumer must test for
     /// presence rather than indexing blind:
-    ///   - `{}`                                  — no override, inherits both
-    ///   - `{ effectId, parameters }`            — owns a pack and its values
-    ///   - `{ effectId }`                        — owns a pack; empty string
+    ///   - `{}`                                    no override, inherits both
+    ///   - `{ effectId, parameters }`              owns a pack and its values
+    ///   - `{ effectId }`                          owns a pack. An empty string
     ///                                             here is the "None" sentinel
-    ///   - `{ parameters }`                      — PARAMS-ONLY: inherits the
+    ///   - `{ parameters }`                        PARAMS-ONLY: inherits the
     ///                                             ancestor's pack, owns every
     ///                                             parameter value (see
     ///                                             setShaderParametersOnPaths)
@@ -806,7 +806,7 @@ public:
     /// path, which BLOCKS inheritance from every ancestor for it and its
     /// descendants. That is deliberately the opposite of
     /// `clearShaderOverride(path)`, which removes the entry so resolution
-    /// falls through to the parent again — the sentinel is what makes "I
+    /// falls through to the parent again. The sentinel is what makes "I
     /// disabled all popups" stick even when a parent assigns a shader. Emits
     /// `pendingChangesChanged()` whenever the call actually changed state.
     ///
@@ -826,7 +826,7 @@ public:
     /// Count of shader overrides on paths strictly DEEPER than @p path,
     /// meaning the ones that literally begin `<path>.`.
     /// Used by parent-node cards to surface "N deeper overrides shadow
-    /// this parent" — without it, a stale leaf set in a previous
+    /// this parent". Without it, a stale leaf set in a previous
     /// session silently wins the deeper-leaf-overlay merge inside
     /// `ShaderProfileTree::resolve` and the parent's value never
     /// reaches runtime even though the UI control shows it set.
@@ -834,8 +834,8 @@ public:
     /// "Deeper" is a STRING PREFIX, narrower than the cascade the resolver
     /// walks: `parentPath` sends every category root to the bare literal
     /// `global`, which is a prefix of nothing, so passing `global` always
-    /// answers 0 however many category overrides exist. Inert today — no card
-    /// is built for the global node — but it would have to be revisited first.
+    /// answers 0 however many category overrides exist. Inert today (no card
+    /// is built for the global node), but it would have to be revisited first.
     int shaderOverrideDescendantCount(const QString& path) const;
 
     /// Clear every shader override whose path is strictly DEEPER than
@@ -847,7 +847,7 @@ public:
     /// Persists the batch via a single `setShaderProfileTree`
     /// write, which fires `shaderProfileTreeChanged` once and (via the
     /// constructor's broadcast lambda) one path-agnostic
-    /// `shaderProfileChanged()` signal — NOT one per cleared path.
+    /// `shaderProfileChanged()` signal, NOT one per cleared path.
     /// Also emits `pendingChangesChanged()`. Used by parent-node
     /// cards' "Clear shadowing children" affordance.
     int clearShaderOverrideDescendants(const QString& path);
@@ -858,24 +858,24 @@ public:
     /// shaders browser to surface a "Used in:" line per shader so a
     /// user can tell at a glance which assignments would be affected if
     /// they uninstalled or replaced a pack. Inherited / resolved
-    /// references are intentionally NOT included — only direct
+    /// references are intentionally NOT included. Only direct
     /// overrides count, mirroring the existing tree-walk semantics.
     Q_INVOKABLE QVariantList shaderEffectUsages(const QString& effectId) const;
 
     /// See the stockSuppressedEvents Q_PROPERTY. Evaluates the effect's
     /// per-event ownership gate (animations enabled, tree-resolved effectId
     /// non-empty, pack applies to the event's contract class) for the
-    /// minimize and maximize events — the two whose stock effects the
+    /// minimize and maximize events, the two whose stock effects the
     /// compositor unloads while a tree pack owns them.
     QStringList stockSuppressedEvents() const;
 
     /// Test hook: redirect file I/O to @p dir instead of the XDG default.
-    /// Pass an empty string to restore the default. Not Q_INVOKABLE — QML
+    /// Pass an empty string to restore the default. Not Q_INVOKABLE, because QML
     /// callers must not redirect persistence.
     void setUserProfilesDirOverride(const QString& dir);
 
 Q_SIGNALS:
-    /// Emitted whenever this controller's view of a path changed — wider than
+    /// Emitted whenever this controller's view of a path changed. This is wider than
     /// "a write succeeded", since it includes an override found ALREADY GONE
     /// between the existence check and the clear. @p path is the affected
     /// event path.
@@ -886,7 +886,7 @@ Q_SIGNALS:
 
     /// Emitted on set/clearShaderOverride, on every write of the tree through
     /// `Settings::setShaderProfileTree` (which Discard's revert goes through),
-    /// AND on a reload or settings-profile switch that moves the tree —
+    /// AND on a reload or settings-profile switch that moves the tree.
     /// `shaderProfileTreeJson` is a NOTIFY property, so `Settings::load()`
     /// re-fires it through `emitChangedNotifyProperties` without any explicit
     /// Q_EMIT. Path-agnostic because diffing the tree to find what moved would
@@ -899,7 +899,7 @@ Q_SIGNALS:
 
     /// Emitted whenever stockSuppressedEvents may have changed: on any
     /// shader-tree change, registry rescan, or a flip of the animations
-    /// master toggle — the three inputs of the ownership gate.
+    /// master toggle. These are the three inputs of the ownership gate.
     void stockSuppressedEventsChanged();
 
     /// Emitted whenever `hasPendingChanges()` may have flipped. The
@@ -926,14 +926,14 @@ public:
     /// True iff there are unsaved changes the user could still discard.
     bool hasPendingChanges() const;
 
-    /// Advance the committed baseline — every change so far is now "saved."
+    /// Advance the committed baseline. Every change so far is now "saved."
     /// Called from apply(); SettingsSession::save() deliberately does NOT
     /// call it (that would double-dispatch, see
     /// services/settingssession.cpp).
     void commitPending();
 
     /// Re-evaluate the value-based dirty state after an external commit point the
-    /// controller cannot observe on its own — chiefly Settings::save()'s
+    /// controller cannot observe on its own, chiefly Settings::save()'s
     /// captureBaseline, which advances committedShaderProfileTree() without moving
     /// the live tree (so no shaderProfileTreeChanged fires). SettingsSession::
     /// save() calls this right after m_settings.save(); the dirtyChanged forwarder
@@ -943,7 +943,7 @@ public:
     /// Drop this page's own view of the pending edits and refresh QML.
     ///
     /// Every value this page writes is a config key, so `Settings::load()` in
-    /// the caller does the actual reverting — the same path every other
+    /// the caller does the actual reverting, the same path every other
     /// settings page rides. This exists for what Settings cannot do on its
     /// own: re-emit `overrideChanged` / `userPresetsChanged` /
     /// `pendingChangesChanged` and refresh the set store through
@@ -982,7 +982,7 @@ private:
         Failed
     };
 
-    /// The storage half of clearOverride. Emits NOTHING — the caller owns the
+    /// The storage half of clearOverride. Emits NOTHING. The caller owns the
     /// path-validity gate and every signal.
     OverrideRemoval removeOverride(const QString& path);
 
@@ -1002,7 +1002,7 @@ private:
     ///
     /// @p edits maps a path to the profile to store there; an EMPTY profile
     /// removes that path's override. Every path is assumed already validated by
-    /// the caller. Emits nothing — the caller owns `overrideChanged` per path,
+    /// the caller. Emits nothing. The caller owns `overrideChanged` per path,
     /// and the dirty signal arrives through the settings change this raises.
     ///
     /// One write, not a loop of `writeOverrideOnly`: each of those raises its
@@ -1146,11 +1146,11 @@ private:
     /// affect the suppression set stop re-running the rule editor's
     /// conflict-chip bindings.
     QStringList m_lastStockSuppressedEvents;
-    /// Memoized eventSections() result — taxonomy is static for the
+    /// Memoized eventSections() result. The taxonomy is static for the
     /// process lifetime so subsequent QML rebinds reuse the same list.
     /// Populated lazily on first call. NOTE: if `ProfilePaths::
     /// allBuiltInPaths()` ever becomes dynamic (e.g. plugin-discovered
-    /// event paths), this cache needs a clear() trigger — currently
+    /// event paths), this cache needs a clear() trigger. Currently
     /// there's nothing to invalidate it because the source is
     /// compile-time static.
     mutable QVariantList m_eventSectionsCache;

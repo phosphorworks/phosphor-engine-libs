@@ -8,7 +8,7 @@ import org.kde.kirigami as Kirigami
 import org.phosphor.placementsettings
 
 /**
- * @brief Filter bar for layout/algorithm grid — group by, sort by, filters, and text search.
+ * @brief Filter bar for layout/algorithm grid: group by, sort by, filters, and text search.
  *
  * Options are selected by viewMode (0 = Snapping, 1 = Tiling, 2 = Scrolling
  * Templates), fixed per LayoutBrowserPage instance. All three modes persist
@@ -69,7 +69,7 @@ RowLayout {
     readonly property int groupSource: 3
     readonly property int groupVisibility: 4
     readonly property int groupSnappingNone: 5
-    // Tiling. "Persistent" was dropped — it was a degenerate yes/no split already
+    // Tiling. "Persistent" was dropped. It was a degenerate yes/no split already
     // covered by the Capability grouping's "Persistent (Memory)" bucket.
     // Scrolling templates
     readonly property int groupTemplateSource: 0
@@ -94,7 +94,7 @@ RowLayout {
     readonly property var templateSortModel: [PlacementI18n.i18n("Name"), PlacementI18n.i18n("Width Count"), PlacementI18n.i18n("Priority")]
     // Guard to suppress redundant filterSettingsChanged during batch resets
     property bool _resetting: false
-    // Cached "a priority order exists for the current mode" — hasCustom*Order()
+    // Cached "a priority order exists for the current mode". hasCustom*Order()
     // is a non-reactive Q_INVOKABLE, so refresh it on completion and on the
     // staged-order signals. Drives the Priority sort option's availability
     // in the GroupSortBar (its last sort entry).
@@ -103,7 +103,7 @@ RowLayout {
     function _refreshHasPriorityOrder() {
         _hasPriorityOrder = root.order.hasCustomOrder();
         // Graying the Priority entry only blocks NEW picks (GroupSortBar makes
-        // selecting an unavailable entry a no-op) — a selection already on
+        // selecting an unavailable entry a no-op). A selection already on
         // Priority survives the order's reset, leaving the closed combo
         // reading "Priority" while the sort silently falls back to name.
         // Coerce back to Name so the displayed sort matches the applied one.
@@ -118,7 +118,7 @@ RowLayout {
         }
     }
 
-    // The state map for this instance's fixed view mode — the one authority
+    // The state map for this instance's fixed view mode. It is the one authority
     // every save/load/reset walk uses, so a third view mode cannot be missed
     // by one of them. Parameterless since the per-mode page split: viewMode is
     // a required property fixed for the instance's lifetime.
@@ -132,7 +132,7 @@ RowLayout {
     // NOTE: adding a filter requires updating ALL of: property declaration,
     // _defaultValues, the relevant _snapping/_tilingStateMap, persistedState,
     // the filter button's group entry, and the JS filter logic (see the same
-    // note above _defaultValues below — keep both lists in sync).
+    // note above _defaultValues below, and keep both lists in sync).
     // hasActiveFilters needs no update: it derives from the button's excluded.
     readonly property var _snappingStateMap: [["groupByIndex", "snappingGroupByIndex"], ["sortByIndex", "snappingSortByIndex"], ["sortAscending", "snappingSortAscending"], ["showHidden", "snappingShowHidden"], ["showAspectAny", "snappingShowAspectAny"], ["showAspectStandard", "snappingShowAspectStandard"], ["showAspectUltrawide", "snappingShowAspectUltrawide"], ["showAspectSuperUltrawide", "snappingShowAspectSuperUltrawide"], ["showAspectPortrait", "snappingShowAspectPortrait"], ["showAutoLayouts", "snappingShowAutoLayouts"], ["showManualLayouts", "snappingShowManualLayouts"], ["showBuiltInLayouts", "snappingShowBuiltInLayouts"], ["showUserLayouts", "snappingShowUserLayouts"]]
     readonly property var _templateStateMap: [["groupByIndex", "templateGroupByIndex"], ["sortByIndex", "templateSortByIndex"], ["sortAscending", "templateSortAscending"], ["showBuiltInTemplates", "templateShowBuiltIn"], ["showUserTemplates", "templateShowUser"]]
@@ -169,8 +169,8 @@ RowLayout {
 
     signal filterSettingsChanged
     // Emitted when search text is programmatically cleared (reset / view
-    // switch) so the page's search field — which now lives outside this
-    // component — can clear itself.
+    // switch) so the page's search field (which now lives outside this
+    // component) can clear itself.
     signal searchCleared
 
     // Apply the page's search field text through the debounce. Called from the
@@ -222,7 +222,7 @@ RowLayout {
     }
 
     // Resets filter and search state to defaults.
-    // Group-by and sort-by are intentionally preserved — they are visible in
+    // Group-by and sort-by are intentionally preserved. They are visible in
     // the toolbar and easy to change directly; "Reset Filters" targets the
     // hidden dropdown state only.
     function resetFilters() {
@@ -249,7 +249,7 @@ RowLayout {
 
     function loadState() {
         _resetting = true;
-        // filterText is intentionally not persisted — always start with empty search
+        // filterText is intentionally not persisted. Always start with empty search
         searchDebounce.stop();
         searchCleared();
         filterText = "";
@@ -284,7 +284,7 @@ RowLayout {
     }
 
     // Priority order can be staged on the Configuration → Priority page while
-    // this bar is alive — refresh the cached availability so the Priority sort
+    // this bar is alive. Refresh the cached availability so the Priority sort
     // option ungreys without a mode switch. The order itself is read
     // imperatively by the host's rebuildModel (order.effectiveOrder()),
     // which only reruns on filterSettingsChanged, so

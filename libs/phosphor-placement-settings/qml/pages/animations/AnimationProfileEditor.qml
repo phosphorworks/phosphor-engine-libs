@@ -18,7 +18,7 @@ import org.phosphor.control
  * for timing, effect id / parameter map for shader) and renders the
  * widget tree the per-event card needs (CurveThumbnail + Customize
  * button → CurveEditorDialog, timing-mode combo, duration slider,
- * CategoryMenuButton + ShaderParamsEditor — the shared editor + color
+ * CategoryMenuButton + ShaderParamsEditor, which is the shared editor + color
  * dialog + lock / randomize host).
  *
  * The editor emits @c valueChanged() whenever any tracked field is
@@ -41,13 +41,13 @@ ColumnLayout {
     required property QtObject animations
 
     // Collapse outright when every child is hidden (shader-unsupported leaf
-    // with the timing editor closed) — an all-hidden ColumnLayout still
+    // with the timing editor closed). An all-hidden ColumnLayout still
     // occupies a spacing slot in the hosting card's column. Same guard the
     // sibling AnimationEventCardBanners documents; the disjunction below is
     // exactly what gates every child.
     visible: root.showTimingSection || root.shaderLegSupported
 
-    // ── Working state — full read-write surface ─────────────────────
+    // ── Working state: full read-write surface ──────────────────────
     /// Easing or spring discriminator. `CurvePresets.timingModeEasing`
     /// or `CurvePresets.timingModeSpring`.
     property int timingMode: CurvePresets.timingModeEasing
@@ -59,7 +59,7 @@ ColumnLayout {
     /// `elastic-out:amp,per`, etc.). Drives the easing branch of
     /// `curveString`.
     property string easingCurve: CurvePresets.defaultEasingCurve
-    /// Spring (omega, zeta) — see `PhosphorAnimation::Spring`.
+    /// Spring (omega, zeta). See `PhosphorAnimation::Spring`.
     property real springOmega: CurvePresets.defaultSpringOmega
     property real springZeta: CurvePresets.defaultSpringZeta
     /// Currently picked shader effect id from the registry. Empty
@@ -70,7 +70,7 @@ ColumnLayout {
     /// `parameters` schema ids; values are the user's overrides.
     property var shaderParams: ({})
     /// Per-card lock state for the parameter editor's lock toolbar.
-    /// UI affordance only — not persisted. The per-event card
+    /// UI affordance only, not persisted. The per-event card
     /// rewires this on shader switch (same-named ids in different
     /// shader schemas are unrelated); App Rules leaves locking off.
     /// Aliased onto the shared ShaderParamsEditor's `lockedParams`, which
@@ -144,7 +144,7 @@ ColumnLayout {
     /// which left the combined state unspoken: an event inheriting its pack and
     /// storing both a preset and a slider nudge fell to the params-only arm, so the
     /// caption said "with settings of its own" and never mentioned the preset. Two
-    /// clicks reach it — pick a preset on an inheriting event, then move a slider.
+    /// clicks reach it: pick a preset on an inheriting event, then move a slider.
     property bool shaderOwnsPreset: shaderOwnsPresetOnly
     /// True when this event stores a shader override of ANY shape, including
     /// the engaged-empty sentinel. Gates the revert affordance, which has to
@@ -183,13 +183,13 @@ ColumnLayout {
     /// single-path contract as the property above, and with the same caveat
     /// that no consumer relies on the default today.
     property bool shaderPackNameIsExact: shaderOwnsPack
-    /// Picker model — the consumer hands in
+    /// Picker model. The consumer hands in
     /// `availableShaderEffects()` (or a registry-tick-bound
     /// equivalent) so the picker stays reactive without this editor
     /// having to subscribe. Reactivity is entirely the consumer's:
     /// re-assigning this property is what re-evaluates the picker.
     property var availableShaders: []
-    /// Parameter schema for the currently-picked shader — the consumer
+    /// Parameter schema for the currently-picked shader. The consumer
     /// hands in `shaderParameters(shaderEffectId)` (registry-tick-bound)
     /// so the editor doesn't reach a global context for it.
     property var shaderParamSchema: []
@@ -206,7 +206,7 @@ ColumnLayout {
     /// animation packs don't use it.
     property bool enableImage: false
     /// Expansion state of the shader section (full description +
-    /// parameter editor) — the SAME collapsed-row model as the
+    /// parameter editor). It uses the SAME collapsed-row model as the
     /// decoration chain packs. Collapsed by default; picking a shader
     /// expands it, whole-row click toggles it. UI-only, not persisted.
     property bool shaderSectionExpanded: false
@@ -281,7 +281,7 @@ ColumnLayout {
     /// the picker model (a pack uninstalled while its override survives, or
     /// one an ancestor set that this event's path filter excludes) renders
     /// with the SAME "(missing: …)" wording CategoryMenuButton uses for the
-    /// same state — the picker sits directly below this row, so a bare id
+    /// same state. The picker sits directly below this row, so a bare id
     /// here would read like a real pack name beside the picker's "(missing:
     /// …)" for the very same shader.
     readonly property string shaderName: {
@@ -303,7 +303,7 @@ ColumnLayout {
     /// instruction they cannot follow.
     // Boolean-coerced: `availableShaders` is untyped, and the `&&` chain
     // returns the first falsy operand, which for an undefined model is
-    // `undefined` — a typed bool property rejects that outright.
+    // `undefined`, and a typed bool property rejects that outright.
     readonly property bool _anyPackAvailable: Boolean(availableShaders && availableShaders.length > 0)
     /// The shader row's ownership caption, spelled once because both the
     /// visible Label and the row's `Accessible.description` render it and a
@@ -315,7 +315,7 @@ ColumnLayout {
     ///
     /// The two preset arms were added because the storage already had them and this
     /// caption did not. An event inheriting its pack and storing only a preset
-    /// reported "Following the inherited value", which is false — the preset changes
+    /// reported "Following the inherited value", which is false. The preset changes
     /// what renders, and the Override toggle counted the case while the caption
     /// denied it. An event storing a preset AND a parameter fell to the params arm
     /// and the preset went unmentioned, the same mistake one state along, so the
@@ -326,7 +326,7 @@ ColumnLayout {
 
         if (shaderOwnsParamsOnly) {
             // Its own settings, but for a pack that is no longer the one
-            // resolving here — an ancestor switched pack out from under them.
+            // resolving here. An ancestor switched pack out from under them.
             // Parameter ids are per-pack, so they apply to nothing now while
             // still replacing whatever the ancestor resolves. Saying "settings
             // of its own" alone would be true and useless.
@@ -361,7 +361,7 @@ ColumnLayout {
     /// side-effects like dropping the previous effect's params).
     /// `GlobalTimingDefaultsCard` is this aggregate's only consumer: it
     /// commits the whole timing state in one go. The per-event card does NOT
-    /// connect it — it listens to the per-axis signals below instead, which
+    /// connect it. It listens to the per-axis signals below instead, which
     /// is what keeps its writes per field.
     signal valueChanged
     /// Per-axis refinements of `valueChanged`, emitted alongside it (the
@@ -375,7 +375,7 @@ ColumnLayout {
     /// the spring parameters are encoded in the curve wire string.
     signal durationEdited
     signal curveEdited
-    /// Revert requests from the per-axis revert links —
+    /// Revert requests from the per-axis revert links,
     /// only reachable when `showOverrideStatus` is on. The consumer
     /// clears the corresponding field from the stored override so the
     /// event follows its ancestors (and the Global defaults) again.
@@ -449,7 +449,7 @@ ColumnLayout {
         // marker here would read better for translators, but a message is
         // keyed on source PLUS context, so adding one orphans the existing
         // string and `lupdate -no-obsolete` deletes its six approved
-        // translations outright — including the Russian one, which is the only
+        // translations outright, including the Russian one, which is the only
         // one that actually differs from the source. Not worth that for a
         // marker no user sees. The same reasoning is already written down on
         // the "Select a pack…" placeholder below.
@@ -568,7 +568,7 @@ ColumnLayout {
             visible: !root.simpleTiming
         }
 
-        // Timing mode — Easing vs Spring discriminator.
+        // Timing mode: Easing vs Spring discriminator.
         SettingsRow {
             visible: !root.simpleTiming
             title: PlacementI18n.i18n("Timing mode")
@@ -585,9 +585,9 @@ ColumnLayout {
             }
         }
 
-        // Duration (easing only — spring derives its own settle time). The
+        // Duration (easing only, because spring derives its own settle time). The
         // separator leads the row, so it hides with the timing-mode chrome
-        // in simple mode — a section must not open with a divider.
+        // in simple mode. A section must not open with a divider.
         //
         // Gated on simple mode ALONE, not on the timing mode. Exactly one of
         // the Duration row and the spring hint below occupies this slot, and
@@ -600,7 +600,7 @@ ColumnLayout {
 
         // Spring stand-in for the hidden Duration row. A spring derives its
         // own settle time from omega and zeta, so the Duration slider below
-        // hides whenever the mode is Spring — without this hint the row just
+        // hides whenever the mode is Spring. Without this hint the row just
         // vanishes with no explanation. Both modes need it, with wording
         // matched to what each can actually do about it: simple mode has no
         // curve controls of its own, so it points at the Global card and at
@@ -705,8 +705,8 @@ ColumnLayout {
     // Two different states render empty and they are NOT the same thing, so
     // they do not read the same. Nothing stored means the event simply has no
     // pack. The engaged-empty sentinel means the event was explicitly set to
-    // no shader, which also blocks whatever an ancestor would have given it —
-    // and because the pack row needs a resolved pack to render, that state has
+    // no shader, which also blocks whatever an ancestor would have given it.
+    // And because the pack row needs a resolved pack to render, that state has
     // no row of its own. Without this disclosure it looked identical to "no
     // pack anywhere", with nothing to say why an ancestor's pack was not
     // reaching the event and no way to undo it.
@@ -754,14 +754,14 @@ ColumnLayout {
         }
     }
 
-    // Selected-shader row — the same collapsed-row model as a decoration
+    // Selected-shader row. It uses the same collapsed-row model as a decoration
     // chain pack (ExpandableRowDelegate + ExpandChevron): the row names the
     // PACK, whole-row click toggles, the chevron signals state, and the
     // collapsed header shows a one-line elided description teaser while the
     // expansion body carries the full text + parameter editor. Hand-rolled
     // from the same pattern rather than reusing ExpandableRowDelegate,
     // because that shell lazy-loads its body and the editor body must stay
-    // statically instantiated — the `lockedShaderParams` alias above targets
+    // statically instantiated. The `lockedShaderParams` alias above targets
     // its id. Unlike the decoration chain this slot holds at most
     // one pack, so the picker lives in its own setter row below.
     ItemDelegate {
@@ -797,8 +797,8 @@ ColumnLayout {
                     elide: Text.ElideRight
                 }
 
-                // One-line teaser while collapsed; hidden when expanded —
-                // the expansion body shows the FULL wrapped description
+                // One-line teaser while collapsed, hidden when expanded.
+                // The expansion body shows the FULL wrapped description
                 // instead, so the text never appears twice and never
                 // truncates where the user cannot recover it.
                 Label {
@@ -832,7 +832,7 @@ ColumnLayout {
             // The params-only escape hatch, and the only one that reaches this
             // state. An event that inherits its pack but owns every parameter
             // value renders this row (a pack resolves, so the empty-state row
-            // above with its revert link is hidden), yet it owns no pack — so
+            // above with its revert link is hidden), yet it owns no pack. So
             // the remove button beside this takes its sentinel arm and would
             // BLOCK the inherited pack rather than let the event go back to
             // following it. Without this the caption could say the event has
@@ -843,7 +843,7 @@ ColumnLayout {
             // Cannot collide with the empty-state link: that row is gated on
             // `shaderEffectId.length === 0` and this one renders only when a
             // pack resolves, so the two are mutually exclusive by construction.
-            // Same string as that link deliberately — it is the same action.
+            // Same string as that link deliberately, because it is the same action.
             Kirigami.LinkButton {
                 // Matching its twin above: never squeezed, and small enough not
                 // to out-size the pack name it sits beside.
@@ -930,7 +930,7 @@ ColumnLayout {
         }
     }
 
-    // Clipped, animated expansion body — mirrors ExpandableRowDelegate's
+    // Clipped, animated expansion body. Mirrors ExpandableRowDelegate's
     // accordion/fade motion so the shader section collapses exactly like
     // a decoration pack row, but with a statically-declared body (see the
     // header comment for why no Loader).

@@ -7,7 +7,7 @@
 #include <cstdlib>
 
 /**
- * @brief RAII guard for XDG environment variables -- restores on destruction even if test fails
+ * @brief RAII guard for XDG environment variables. It restores them on destruction, also when the test fails
  */
 class XdgEnvGuard
 {

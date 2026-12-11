@@ -57,7 +57,7 @@ Item {
     property bool focused: true
     /// Master gate. False composes no chain and instantiates no shader item.
     property bool active: false
-    /// Freeze animated packs without tearing the chain down — forwarded to
+    /// Freeze animated packs without tearing the chain down. Forwarded to
     /// SurfaceDecoration.animationsPaused. This is the RIGHT lever for "the
     /// app is not frontmost": the preview stays composed and visible, exactly
     /// like the zone/overlay preview whose clock merely stops. Folding the
@@ -66,7 +66,7 @@ Item {
     /// replay the whole placeholder cycle on refocus.
     property bool animationsPaused: false
     /// Caption on the stand-in card. Exposed so the host supplies it already
-    /// translated — this file stays free of user-facing copy.
+    /// translated, so this file stays free of user-facing copy.
     property string cardTitle: ""
 
     /// Whether EVERYTHING the finished preview is made of has arrived: the
@@ -75,8 +75,8 @@ Item {
     ///
     /// All of it, not just the shaders. The ground is an asynchronous image
     /// load, so a gate that waited only on the chain lifted while the wallpaper
-    /// was still decoding and the desktop appeared underneath a moment later —
-    /// the same pop, one layer down. Anything added here that loads on its own
+    /// was still decoding and the desktop appeared underneath a moment later.
+    /// That is the same pop, one layer down. Anything added here that loads on its own
     /// clock belongs in this expression too.
     ///
     /// A host showing this preview to a user should COVER it until this is
@@ -86,12 +86,12 @@ Item {
 
     /// A stage in the chain failed to compile.
     ///
-    /// `ready` goes true either way — a failed stage has nothing left to wait
-    /// for — so a host that lifts its cover on `ready` alone cannot tell a
+    /// `ready` goes true either way (a failed stage has nothing left to wait
+    /// for), so a host that lifts its cover on `ready` alone cannot tell a
     /// broken pack from a working one. Read this alongside it to say which.
     readonly property bool hasError: decoration.chainHasError
 
-    /// What a host's cover must actually gate on — NOT `ready`.
+    /// What a host's cover must actually gate on. It is NOT `ready`.
     ///
     /// `ready` is a statement about whatever this instance last composed. On
     /// an instance that outlives a pack switch (a reused pane, a Loader whose
@@ -102,8 +102,8 @@ Item {
     /// shipped that flicker repeatedly, each time through a different leak.
     ///
     /// `showable` closes the whole class instead of the leak of the week: the
-    /// latch behind it drops SYNCHRONOUSLY in onPackIdChanged — same frame,
-    /// before anything renders — and only returns once `ready` is observed
+    /// latch behind it drops SYNCHRONOUSLY in onPackIdChanged (same frame,
+    /// before anything renders), and only returns once `ready` is observed
     /// AFTER the switch. Whatever lifecycle bug lets an instance survive a
     /// pack change, its old frame can no longer be revealed.
     readonly property bool showable: ready && _packSettled
@@ -135,8 +135,8 @@ Item {
     ///
     /// Error counts as settled, and that arm is load-bearing rather than
     /// defensive. wallpaperPath() only checks that the file EXISTS, so a path
-    /// that resolves but will not decode — an unsupported format, a wallpaper
-    /// package directory, a broken symlink, a file the user cannot read —
+    /// that resolves but will not decode (an unsupported format, a wallpaper
+    /// package directory, a broken symlink, a file the user cannot read)
     /// reaches Image.Error and stays there. Waiting only for Ready would leave
     /// the host's cover over a preview that is drawing perfectly well
     /// underneath it, for ever. The ground is just a backdrop; not having one
@@ -165,7 +165,7 @@ Item {
     /// Read by every binding below that calls into the controller.
     ///
     /// Those are Q_INVOKABLE CALLS, and QML records no dependency on a function
-    /// call — only on the properties an expression touches. Without naming this
+    /// call, only on the properties an expression touches. Without naming this
     /// one, a theme change or a pack install would leave an open preview
     /// showing its old composition until the dialog was reopened.
     ///
@@ -190,8 +190,8 @@ Item {
     /// the margin most: phosphor-motes asks 56px a side, so its card visibly
     /// snapped inward.
     ///
-    /// Nothing is saved by deferring it. This is one call returning a double —
-    /// no chain composed, no capture started, no shader item instantiated — so
+    /// Nothing is saved by deferring it. This is one call returning a double
+    /// (no chain composed, no capture started, no shader item instantiated), so
     /// an inactive preview can afford to know how big its card will be.
     ///
     /// Sanitized the same way SurfaceDecoration sanitizes the number it is
@@ -212,7 +212,7 @@ Item {
     readonly property real _cardAspect: 22 / 14
 
     /// The size EVERY decoration preview composes at, whatever size it is
-    /// shown at. Fixed — not derived from the host — and that is the point.
+    /// shown at. Fixed (not derived from the host), and that is the point.
     ///
     /// Two previews of different sizes cannot show the same pack the same way,
     /// and no amount of parameter scaling closes the gap, because the things
@@ -243,7 +243,7 @@ Item {
     /// The canvas is also WHY the pack's px parameters are previewed at their
     /// declared values, with no scaling: this canvas IS the surface the pack
     /// is being judged on. Scaling them to stand in for a larger real window
-    /// shrinks every feature the pack has — a 14px mosaic cell becomes 6px,
+    /// shrinks every feature the pack has. A 14px mosaic cell becomes 6px,
     /// which then cannot survive a thumbnail drawing it at 60% and reads as
     /// plain tinted glass instead of a mosaic. Declared values keep the effect
     /// legible at both magnifications, and the thumbnail stays a faithful
@@ -253,7 +253,7 @@ Item {
     /// Uniform fit of the canvas into whatever slot this item occupies, so the
     /// composition is never distorted; the leftover is empty on one axis.
     ///
-    /// Requires `layeredStages` on the decoration below — see that property.
+    /// Requires `layeredStages` on the decoration below (see that property).
     /// An unlayered SurfaceShaderItem ignores the clip around this fit.
     ///
     /// REDUCE-ONLY. The canvas above is deliberately a fixed size while
@@ -317,7 +317,7 @@ Item {
     }
 
     /// The wallpaper decoded for the backdrop sampler. Only fetched for a pack
-    /// that samples it — decoding a wallpaper per card otherwise would be pure
+    /// that samples it. Decoding a wallpaper per card otherwise would be pure
     /// waste, since nothing else in the chain looks at it.
     ///
     /// Reads `_rev` for the same reason `_wallpaper` does. It would re-evaluate
@@ -344,7 +344,7 @@ Item {
 
         // Ground the card sits on. The desktop wallpaper where we can resolve it:
         // a decoration is judged by how it looks ON a desktop, and flat gray
-        // flatters everything equally — a border, a glow and a drop shadow all read
+        // flatters everything equally. A border, a glow and a drop shadow all read
         // differently over a photograph, and the glass family is entirely about
         // what shows through.
         Rectangle {

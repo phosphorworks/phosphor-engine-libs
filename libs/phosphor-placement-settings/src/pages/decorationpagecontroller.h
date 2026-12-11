@@ -46,7 +46,7 @@ class PointerPreviewController;
 ///
 /// Where the previous flat surface-shader page selected ONE decoration pack
 /// for every window, this controller edits a
-/// `PhosphorSurfaceShaders::DecorationProfileTree` — a hierarchical store
+/// `PhosphorSurfaceShaders::DecorationProfileTree`, a hierarchical store
 /// of `DecorationProfile`s keyed on the dot-path surface namespace
 /// (`window.tiled`, `osd`, `popup.snapAssist`, …). Each profile carries an
 /// ordered CHAIN of surface shader packs. A baseline (global default) is overlaid by per-surface
@@ -62,8 +62,8 @@ class PointerPreviewController;
 ///
 /// NOTE that NO settings page binds "": the Decoration nav has no General surface
 /// page because there is no meaningful global default (borders and title bars are
-/// window-only, and the daemon surfaces default to no decoration — see
-/// app/compositionroot_pages.cpp). The baseline is reachable over D-Bus
+/// window-only, and the daemon surfaces default to no decoration as
+/// app/compositionroot_pages.cpp shows). The baseline is reachable over D-Bus
 /// and from tests, and the resolve walk-up honors it, but the UI edits the
 /// category root cards ("window", "osd", "popup", "shell") instead. Decoration SETS
 /// deliberately neither capture nor apply a baseline for the same reason: an
@@ -75,7 +75,7 @@ class PointerPreviewController;
 /// mutate, and write back through `setDecorationProfileTree()`. That
 /// setter's NOTIFY (`decorationProfileTreeChanged`) is routed by
 /// the meta-object loop of `SettingsSession` into the active page's dirty
-/// flag — so this controller carries NO per-page staged state:
+/// flag. So this controller carries NO per-page staged state:
 /// `isDirty()` / `apply()` / `discard()` are no-ops, exactly like
 /// `GeneralPageController`. Apply /
 /// Discard / Defaults are driven globally by `SettingsSession`.
@@ -88,7 +88,7 @@ class DecorationPageController : public PhosphorControl::PageController
 
     /// Live-preview data source for the shader browser's detail dialog. The
     /// pack-agnostic ShaderBrowserDetailDialog reads `bridge.previewController`
-    /// and shows a preview pane when it is non-null — all three shipped
+    /// and shows a preview pane when it is non-null. All three shipped
     /// browsers (zone/overlay, decoration, animation) expose one, and a
     /// bridge that leaves it null degrades to the read-only parameter list.
     /// Typed as QObject* because the dialog is
@@ -116,15 +116,15 @@ class DecorationPageController : public PhosphorControl::PageController
     Q_PROPERTY(QObject* pointerPreviewController READ pointerPreviewController CONSTANT)
 
 public:
-    /// @param registry Optional — when null, the `*ShaderEffects()`
+    /// @param registry Optional. When null, the `*ShaderEffects()`
     ///        Q_INVOKABLEs return empty results so unit tests can construct
     ///        the controller without a surface bootstrap.
-    /// @param settings Optional — when null the controller reads an empty
+    /// @param settings Optional. When null, the controller reads an empty
     ///        profile tree and every mutator is a no-op. Note that "empty tree"
     ///        is not the same as "empty result": a RESOLVED read still returns a
     ///        fully populated map, because resolution fills the library defaults
     ///        in. Only the raw reads come back empty.
-    /// @param pointerRegistry Optional — the pointer-pack registry backing the
+    /// @param pointerRegistry Optional. The pointer-pack registry backing the
     ///        `pointer` surface. When null the pointer surface simply offers no
     ///        packs, exactly as a null @p registry leaves the surface family
     ///        empty.
@@ -135,7 +135,7 @@ public:
     ~DecorationPageController() override;
 
     // ── PhosphorControl::StagingDomain contract ───────────────────────────
-    // No per-page staged state — mutations write straight to Settings and
+    // No per-page staged state. Mutations write straight to Settings and
     // the global SettingsSession dirty loop tracks them (see class doc).
     bool isDirty() const override
     {
@@ -198,7 +198,7 @@ public:
     /// tree (deeper-wins overlay), filling unset fields with library
     /// defaults so the returned map is always fully populated. For path
     /// "" returns the baseline (resolved against itself). Keys mirror
-    /// `DecorationProfile::toJson()` (chain / parameters) — border width /
+    /// `DecorationProfile::toJson()` (chain / parameters). Border width /
     /// radius / color are the "border" pack's PARAMETERS,
     /// carried inside `parameters`, not separate decoration fields.
     Q_INVOKABLE QVariantMap resolvedProfile(const QString& path) const;
@@ -221,7 +221,7 @@ public:
 
     // ── Chain mutators ────────────────────────────────────────────────────
 
-    /// The effective (resolved) chain for @p path — the ordered pack-id
+    /// The effective (resolved) chain for @p path: the ordered pack-id
     /// list after walk-up. For "" this is the baseline chain.
     Q_INVOKABLE QStringList chainAt(const QString& path) const;
 
@@ -257,7 +257,7 @@ public:
     Q_INVOKABLE QStringList disabledPacksAt(const QString& path) const;
 
     /// Toggle one chain layer on/off at @p path without touching the chain
-    /// order or the pack's parameters — the per-layer counterpart of a
+    /// order or the pack's parameters. It is the per-layer counterpart of a
     /// rule's setRuleEnabled. First direct edit at @p path seeds the set
     /// from the resolved (inherited) value, mirroring how the override
     /// editor seeds the chain. For "" edits the baseline.
@@ -280,7 +280,7 @@ public:
     /// is engaged and EMPTY, at a path the read-side seed overlay would
     /// otherwise inject into. The card reads it as OFF: an override exists,
     /// but it means "draws nothing", not "the user has a look here". An
-    /// engaged empty chain at an UNSEEDED path is not this — there it is the
+    /// engaged empty chain at an UNSEEDED path is not this. There it is the
     /// documented way for a leaf to disable an ancestor's chain, a real user
     /// look, and it keeps reading as ON.
     Q_INVOKABLE bool isExplicitlyUndecorated(const QString& path) const;
@@ -291,7 +291,7 @@ public:
     Q_INVOKABLE bool clearUndecorated(const QString& path);
 
     /// Number of descendant surfaces under @p path that carry their own
-    /// override — they SHADOW this parent node (the resolve walk stops at the
+    /// override. They SHADOW this parent node (the resolve walk stops at the
     /// descendant's own profile, so the parent's chain never reaches them).
     /// Drives the parent-node "Clear shadowing children" affordance. The same
     /// affordance as AnimationsPageController::shaderOverrideDescendantCount,
@@ -299,9 +299,9 @@ public:
     /// rather than an omission on this one: the animations walk skips
     /// leaf-isolated paths (which never consult an ancestor) and params-only
     /// overrides (which ride the ancestor's pack rather than pinning one).
-    /// Neither exclusion has an analogue here — every decoration surface
+    /// Neither exclusion has an analogue here (every decoration surface
     /// resolves through its ancestors, and this tree's `chain` is the pack
-    /// choice itself — so this counts every descendant override the USER made.
+    /// choice itself), so this counts every descendant override the USER made.
     /// The one thing it skips is an untouched seed injection: the tree read
     /// here carries the shipped card chrome as an override at its seed paths,
     /// and counting those would warn about shadowing on a config nobody has
@@ -325,13 +325,13 @@ public:
     /// file manager.
     Q_INVOKABLE void openUserShaderDirectory();
     /// Every chain that contains @p effectId, as {path, label} entries sorted
-    /// by label — the browser's "Used in" chips. That is every surface whose
+    /// by label. These are the browser's "Used in" chips. That is every surface whose
     /// DIRECT override uses it, plus a "Global default" entry (empty path) when
     /// the baseline chain does: the baseline is a real chain the resolve walk
     /// falls back to, so a pack used only there is still in use.
     Q_INVOKABLE QVariantList shaderEffectUsages(const QString& effectId) const;
 
-    /// The decoration-set store — the `bridge` ShaderSetsPage binds to.
+    /// The decoration-set store: the `bridge` ShaderSetsPage binds to.
     /// Named snapshots of the decoration profile tree, persisted as JSON
     /// under ~/.local/share/phosphor-works/decorationsets/<slug>.json.
     /// Applying merges: every entry replaces the DIRECT profile at its
@@ -358,8 +358,8 @@ public:
     /// default. Pass an empty string to restore the default. Mirrors
     /// AnimationsPageController::setUserProfilesDirOverride, and exists for the
     /// same reason: two test binaries resolving the same per-user qttest path
-    /// wipe each other's files under parallel ctest. Not Q_INVOKABLE — QML
-    /// callers must not redirect persistence.
+    /// wipe each other's files under parallel ctest. Not Q_INVOKABLE, because
+    /// QML callers must not redirect persistence.
     void setSetsDirOverride(const QString& dir);
 
 Q_SIGNALS:
@@ -407,7 +407,7 @@ private:
     /// not change identity after first read.
     DecorationPreviewController* m_preview = nullptr;
 
-    /// Same ownership and eager-construction rules as m_preview — it backs a
+    /// Same ownership and eager-construction rules as m_preview, because it backs a
     /// CONSTANT Q_PROPERTY too.
     PointerPreviewController* m_pointerPreview = nullptr;
 

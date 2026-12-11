@@ -8,7 +8,7 @@ import org.kde.kirigami as Kirigami
 import org.phosphor.placementsettings
 
 /**
- * @brief The "THEN" block — the editable action list of a rule.
+ * @brief The "THEN" block: the editable action list of a rule.
  *
  * Holds a JS array of action JSON objects. Edits emit `actionsEdited(array)`;
  * the parent (RuleEditorSheet) owns the working rule.
@@ -16,9 +16,9 @@ import org.phosphor.placementsettings
 ColumnLayout {
     id: editor
 
-    /// JS array of action objects — `[{ type, ...params }, ...]`.
+    /// JS array of action objects (`[{ type, ...params }, ...]`).
     required property var actions
-    /// The RuleController — drives `defaultPayloadFor` so a freshly
+    /// The RuleController. It drives `defaultPayloadFor` so a freshly
     /// appended action and a type-switched action share the same seeding
     /// path. Forwarded to every ActionRow.
     required property var controller
@@ -30,7 +30,7 @@ ColumnLayout {
     required property var appSettings
     /// True when the current match expression references only context fields.
     /// When false, every context-domain action (SetEngineMode, layout/tiling,
-    /// DisableEngine) silently never fires — so the type-picker dims those
+    /// DisableEngine) silently never fires. So the type-picker dims those
     /// entries with a warning tooltip. Threaded through to every ActionRow.
     required property bool matchIsContextOnly
 
@@ -51,8 +51,8 @@ ColumnLayout {
     function _append() {
         // Append a type-less placeholder so the user must explicitly choose
         // the action from the picker. Auto-seeding a concrete type (the first
-        // compatible entry) made every new action silently default to — and
-        // look like — that type. The row renders just the "Choose…" picker
+        // compatible entry) made every new action silently default to that
+        // type and look like it. The row renders just the "Choose…" picker
         // until a type is picked; ActionRow's onSelected then seeds that
         // type's param defaults via the controller's `defaultPayloadFor`
         // (the same path a type switch uses). `canSave` gates on every action
@@ -77,7 +77,7 @@ ColumnLayout {
     // array itself. Every param edit round-trips through `_replaceAt`, which
     // `.slice()`s the array and emits a NEW array reference; binding the
     // Repeater `model` to that var array makes Qt reset the model and rebuild
-    // EVERY ActionRow on each keystroke — destroying and recreating the focused
+    // EVERY ActionRow on each keystroke. That destroys and recreates the focused
     // editor (e.g. an opacity / animation-duration SpinBox) so it loses focus
     // and the user's input every time. An int `length` model only changes when
     // rows are added/removed, so a value edit re-binds each row's `action` in

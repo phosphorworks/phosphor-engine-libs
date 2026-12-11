@@ -40,7 +40,7 @@ constexpr QSize kSceneSize(1024, 576);
 /// Paint a faux window mirroring the anatomy of the DecorationPreviewCard of the pages
 /// (the same ratios: 0.2 title bar with a bold caption, four text rules at
 /// 0.055 height and 35% text color, the saturated accent block), so the
-/// composed scene textures — the desktop endpoints and the strip columns —
+/// composed scene textures (the desktop endpoints and the strip columns)
 /// show the SAME stand-in window the live card classes stage. Two subjects
 /// that read as different applications made the previews look unrelated.
 /// @p dimmed marks an outgoing subject (the old tab) so the two sides of a
@@ -75,7 +75,7 @@ void paintFauxWindow(QPainter& p, const QRectF& r, const QString& title,
     }
     p.setBrush(body);
     p.drawRoundedRect(r, rad, rad);
-    // Title bar — rounded top corners, square bottom edge, like the card's.
+    // Title bar: rounded top corners, square bottom edge, like the card's.
     const QRectF barRect(r.x(), r.y(), r.width(), qMax(2.0, base * 0.2));
     p.setBrush(bar);
     p.drawRoundedRect(barRect, rad, rad);
@@ -115,7 +115,7 @@ void paintFauxWindow(QPainter& p, const QRectF& r, const QString& title,
 }
 
 /// The wallpaper scaled onto the scene canvas, or a flat dark ground when
-/// no wallpaper resolves — the same degraded backdrop the QML panes show.
+/// no wallpaper resolves. This is the same degraded backdrop the QML panes show.
 QImage sceneGround()
 {
     QImage ground(kSceneSize, QImage::Format_RGBA8888);
@@ -231,7 +231,7 @@ QVariantMap AnimationPreviewController::packInfo(const QString& packId) const
                 effect.fboExtentKind == PhosphorAnimationShaders::AnimationShaderEffect::FboExtentKind::Surface);
     // The subject class the pane should stage. An appearance-capable pack
     // (appliesTo includes "appearance", or a universal empty appliesTo)
-    // previews the appearance leg — that is the leg the daemon actually
+    // previews the appearance leg, because that is the leg the daemon actually
     // runs it for. Otherwise the first declared transition class wins.
     QString eventClass = QStringLiteral("appearance");
     const QStringList& classes = effect.appliesTo;
@@ -323,8 +323,8 @@ void AnimationPreviewController::syncPreviewGeometry(QQuickItem* item, bool surf
     }
     // iResolution AFTER the pane's width/height bindings have run for this
     // geometry (the pane calls this from geometry-change handlers), so it
-    // wins over ShaderEffect::geometryChange's auto-reset to item bounds —
-    // the same ordering syncShaderGeometryNow relies on. Anchor extent
+    // wins over ShaderEffect::geometryChange's auto-reset to item bounds.
+    // syncShaderGeometryNow relies on the same ordering. Anchor extent
     // reports the card, surface extent the field, matching production.
     shaderItem->setIResolution(surfaceExtent ? QSizeF(fieldW, fieldH) : QSizeF(cardW, cardH));
     const auto ext =
@@ -335,7 +335,7 @@ void AnimationPreviewController::syncPreviewGeometry(QQuickItem* item, bool surf
     ext->setIAnchorSize(QSizeF(cardW, cardH));
     // Texture rect: identity when the capture holds the bare card, the
     // card's sub-rect when the capture is the padded canvas (the geometry /
-    // move framing — the same fold the compositor's padded capture carries), so
+    // move framing, the same fold the compositor's padded capture carries), so
     // surfaceColor / anchorRemap resolve card-space samples on both
     // framings. Mirrors syncShaderGeometryNow's shaderContentRect math.
     if (paddedCapture && fieldW > 0.0 && fieldH > 0.0) {
@@ -437,8 +437,8 @@ void AnimationPreviewController::driveMoveState(QQuickItem* item, qreal x, qreal
         !m_moveSimItem || (origin - m_moveLastOrigin).manhattanLength() > qMax(frame.width(), frame.height());
     if (m_moveSimItem != item || jumped) {
         m_moveSimItem = item;
-        // Grip at the titlebar's center — where a real drag holds the
-        // window — so the sheet hangs and swings below the grab the way it
+        // Grip at the titlebar's center (where a real drag holds the
+        // window), so the sheet hangs and swings below the grab the way it
         // does on screen; a center grip lags symmetrically and reads as a
         // rigid slide.
         const QPointF grip(frame.center().x(), frame.top() + frame.height() * 0.06);
@@ -531,7 +531,7 @@ void AnimationPreviewController::setSceneColors(const QColor& titleBar, const QC
     m_sceneColors = next;
     // Color changes are the only invalidation trigger: the wallpaper is a
     // deliberate per-session snapshot (see desktopFromImage), and the
-    // captions baked below stay in the startup locale — the settings app
+    // captions baked below stay in the startup locale. The settings app
     // loads translations once at startup, so a live locale switch cannot
     // happen; if it ever can, invalidate these on LanguageChange too.
     m_desktopFromCache = QImage();
@@ -542,7 +542,7 @@ void AnimationPreviewController::setSceneColors(const QColor& titleBar, const QC
 
 QImage AnimationPreviewController::desktopFromImage() const
 {
-    // The "from" endpoint: the windows scene — two faux windows over the
+    // The "from" endpoint is the windows scene: two faux windows over the
     // wallpaper, both at the card's native 22:14 aspect so the subjects
     // match the live card exactly. Cached until the theme colors move;
     // the wallpaper resolver is a snapshot anyway (see the decoration
@@ -579,7 +579,7 @@ QImage AnimationPreviewController::desktopToImage() const
 QImage AnimationPreviewController::stripSceneImage() const
 {
     // A scrolling-strip scene: a row of columns over the wallpaper, the
-    // middle one widest — what a real capture of the strip layer holds.
+    // middle one widest. That is what a real capture of the strip layer holds.
     // Columns are tall by nature; the painter's 22:14-normalized metric
     // base keeps their chrome at card scale regardless.
     if (!m_stripSceneCache.isNull()) {
@@ -651,14 +651,14 @@ void AnimationPreviewController::startAudioCapture()
         m_audio = std::make_unique<PhosphorAudio::CavaSpectrumProvider>();
         connect(m_audio.get(), &PhosphorAudio::IAudioSpectrumProvider::spectrumUpdated, this,
                 [this](const QVector<float>& spectrum) {
-                    // Unconditional emit — a capture-rate stream of float
+                    // Unconditional emit. This is a capture-rate stream of float
                     // vectors, where comparing the whole vector to spare a
                     // signal costs more than it saves.
                     m_spectrum = spectrum;
                     Q_EMIT audioSpectrumChanged();
                 });
     }
-    // Options are applied at start only — a CAVA option change (bars,
+    // Options are applied at start only. A CAVA option change (bars,
     // framerate) made while a capture runs takes effect at the next
     // start, exactly like the decoration preview twin. Deliberate: the
     // provider restarts the external process on option changes anyway.

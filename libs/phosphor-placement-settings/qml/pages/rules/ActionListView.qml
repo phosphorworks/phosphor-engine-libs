@@ -9,7 +9,7 @@ import org.phosphor.placementsettings
 import "../../js/FontUtils.js" as FontUtils
 
 /**
- * @brief Read-only display of a rule's actions list — the "THEN" half of
+ * @brief Read-only display of a rule's actions list, the "THEN" half of
  *        the rule preview.
  *
  * Mirrors `MatchExpressionView` structurally for visual consistency: each
@@ -30,17 +30,17 @@ import "../../js/FontUtils.js" as FontUtils
 ColumnLayout {
     id: root
 
-    /// The actions list — `[{ type, ...params }, ...]`.
+    /// The actions list: `[{ type, ...params }, ...]`.
     required property var actionsJson
     /// Cached `controller.actionTypes()` table. Same caching rationale
-    /// as `matchFieldOptions` in MatchExpressionView — the Q_INVOKABLE
+    /// as `matchFieldOptions` in MatchExpressionView. The Q_INVOKABLE
     /// allocates a fresh list per call.
     required property var actionTypeOptions
-    /// The composite app-settings surface — exposes `layouts` (for
+    /// The composite app-settings surface. It exposes `layouts` (for
     /// snapping / tiling resolution) and `animationsController` (for
     /// event / shader-effect resolution). Same object the rule editor
     /// receives. May be null while the page is still wiring things up
-    /// — resolution falls back to the raw wire string in that case.
+    /// (resolution falls back to the raw wire string in that case).
     property var appSettings: null
     /// Bumped whenever either preset bridge reports a change, so the summary rows
     /// below re-resolve a preset NAME they read imperatively.
@@ -65,12 +65,12 @@ ColumnLayout {
             ++root._presetRev;
         }
     }
-    /// Tree visualization constants — kept in lockstep with
+    /// Tree visualization constants, kept in lockstep with
     /// MatchExpressionView's equivalents so the WHEN and THEN trees
     /// look like one consistent tree visualization.
     readonly property real _indentStep: Kirigami.Units.gridUnit * 1.5
     readonly property color _guideColor: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-    // 1 device-independent px — matches MatchExpressionView's guide
+    // 1 device-independent px. It matches MatchExpressionView's guide
     // thickness. See the rationale comment there.
     readonly property int _guideThickness: 1
 
@@ -110,8 +110,8 @@ ColumnLayout {
     }
 
     /// The SnapToZone target entries of `action` under `param` that the
-    /// validator accepts — ordinals as integers in 1..max, names non-blank and
-    /// at most max characters after trimming — deduplicated (ordinals by value,
+    /// validator accepts (ordinals as integers in 1..max, names non-blank and
+    /// at most max characters after trimming), deduplicated (ordinals by value,
     /// names case-insensitively, first spelling kept) so the pill never claims
     /// a target the runtime discards nor counts one twice, the same bounds and
     /// dedupe the C++ summary in rulemodel_labels.cpp applies. Empty for any
@@ -172,7 +172,7 @@ ColumnLayout {
 
         var kind = param.kind;
         var rawStr = String(raw);
-        // A few params treat an explicit empty value as a real choice — the tab
+        // A few params treat an explicit empty value as a real choice. The tab
         // label font's empty family selects the system font. The descriptor
         // publishes the word for that state, so the pill names it rather than
         // rendering blank. Gated on the descriptor and NOT on the kind: every
@@ -215,7 +215,7 @@ ColumnLayout {
             // the descriptor's emptyLabel named it above.
             // Tiling-algorithm actions store the BARE registry token
             // ("bsp"), while the layouts list keys autotile entries as
-            // "autotile:<token>" — so prefix before matching, mirroring the C++
+            // "autotile:<token>", so prefix before matching, mirroring the C++
             // summary resolver (RuleController::setTilingAlgorithmLookup)
             // and the editor's `_tilingAlgorithmEditor`. Try the prefixed form
             // first, then the bare token (covering already-prefixed / bare-keyed
@@ -267,7 +267,7 @@ ColumnLayout {
             // Surface-pack ids resolve through the decoration pack catalog
             // (mirrors ActionParamEditors' _decorationChainEditor source); unknown ids
             // render verbatim. An empty chain clears the CUSTOM packs and
-            // falls back to the config-backed layers — same wording as the
+            // falls back to the config-backed layers. This is the same wording as the
             // rules-list summary; turning decorations off entirely is
             // ExcludeDecorations' job.
             var chainIds = raw || [];
@@ -312,7 +312,7 @@ ColumnLayout {
             // and register no dependency of their own.
             void root._presetRev;
             // Without this arm the value fell through to the raw string and the
-            // summary showed a machine id — a bare UUID for a user preset — in a
+            // summary showed a machine id (a bare UUID for a user preset) in a
             // view whose contract is that values resolve to the same labels the
             // editor shows. Every sibling id-valued kind has an arm.
             //
@@ -324,7 +324,7 @@ ColumnLayout {
                 if (packIds.length === 0)
                     return "";
                 // %n, never %1: PhosphorLocalizedContext's numerus path substitutes
-                // only %n, and an extra arg is silently dropped by QML — so %1
+                // only %n, and an extra arg is silently dropped by QML. So %1
                 // renders as the literal placeholder. Same bug PR #801 fixed across
                 // five call sites; every other plural string in this app uses %n.
                 return PlacementI18n.i18ncp("@info:status number of decoration layers with a preset", "%n layer with a preset", "%n layers with a preset", packIds.length);
@@ -476,7 +476,7 @@ ColumnLayout {
             return rawStr === "accent" ? PlacementI18n.i18n("Accent") : rawStr.toUpperCase();
         }
         if (kind === "bool") {
-            // Render the JSON bool as On / Off for the value pill — without this
+            // Render the JSON bool as On / Off for the value pill. Without this
             // branch it fell through to the raw lowercase "true" / "false". The
             // collapsed rule list and the action editor's toggle caption use the
             // action's polarity phrase ("Hide border") instead; this terser On /
@@ -486,7 +486,7 @@ ColumnLayout {
         return rawStr;
     }
 
-    // Spacing 0 — each delegate carries its own internal vertical
+    // Spacing 0, because each delegate carries its own internal vertical
     // padding, and zero spacing between delegates lets the col-0 tree
     // verticals join up across rows without gaps.
     spacing: 0
@@ -499,14 +499,14 @@ ColumnLayout {
 
             required property var modelData
             required property int index
-            // Snapshot of the action JSON — keeps the `modelData` name
+            // Snapshot of the action JSON. It keeps the `modelData` name
             // free for the inner param Repeater's delegates.
             readonly property var _action: actionDelegate.modelData
             readonly property var _params: root._paramsFor(_action.type)
             // Index of the first param row that renders, so the 8-gridUnit
             // label floor (which keeps the first value pill in the WHEN value
-            // column) follows the first VISIBLE param rather than index 0 —
-            // a names-only SnapToZone hides index 0.
+            // column) follows the first VISIBLE param rather than index 0,
+            // because a names-only SnapToZone hides index 0.
             readonly property int _firstVisibleParamIndex: {
                 for (var i = 0; i < _params.length; ++i) {
                     if (root._paramVisible(_params[i], _action))
@@ -514,7 +514,7 @@ ColumnLayout {
                 }
                 return -1;
             }
-            // True for the bottom-most action — its tree-line vertical
+            // True for the bottom-most action. Its tree-line vertical
             // stops at row-mid instead of running to the row bottom,
             // matching the "last child" terminator in WHEN.
             readonly property bool isLastAction: actionDelegate.index === (root.actionsJson ? root.actionsJson.length - 1 : 0)
@@ -523,7 +523,7 @@ ColumnLayout {
             implicitHeight: contentRow.implicitHeight + Kirigami.Units.gridUnit
 
             // Tree connector. Actions are flat (no nested composites),
-            // so the geometry is always the depth-1 case — one column
+            // so the geometry is always the depth-1 case: one column
             // vertical at x = indentStep/2 with an L-stub to the
             // bullet at content_left. Repaints when isLast or size
             // changes.
@@ -585,7 +585,7 @@ ColumnLayout {
                 anchors.verticalCenter: parent.verticalCenter
                 spacing: Kirigami.Units.largeSpacing
 
-                // Bullet — accent blue, same as WHEN leaf bullets.
+                // Bullet: accent blue, same as WHEN leaf bullets.
                 Rectangle {
                     Layout.alignment: Qt.AlignVCenter
                     implicitWidth: Math.round(Kirigami.Units.gridUnit / 2.5)
@@ -594,7 +594,7 @@ ColumnLayout {
                     color: Kirigami.Theme.highlightColor
                 }
 
-                // Action type label — minWidth uses the same K=13gu
+                // Action type label. minWidth uses the same K=13gu
                 // base column as WHEN's field column, minus one
                 // indentStep so the type's right edge aligns with the
                 // WHEN field's right edge at depth 1 (which is also
@@ -613,8 +613,8 @@ ColumnLayout {
                 // matches WHEN's depth-1 field width). Subsequent params
                 // (`index > 0`) drop the 8 gridUnit floor and flow at
                 // their text width so a short label like "SHADER EFFECT"
-                // doesn't push its value pill into dead space — see the
-                // index-gated `Layout.minimumWidth` on the inner Label.
+                // doesn't push its value pill into dead space (see the
+                // index-gated `Layout.minimumWidth` on the inner Label).
                 Repeater {
                     model: actionDelegate._params
 
@@ -636,7 +636,7 @@ ColumnLayout {
                             // floor so its value pill lands in the same column
                             // as WHEN's value pills (visual alignment with the
                             // operator column above). Subsequent params shrink
-                            // to their text width — leaving the 8 gu floor on
+                            // to their text width. Leaving the 8 gu floor on
                             // every param turned the gap between a short
                             // label like "SHADER EFFECT" and its value pill
                             // into dead space because the label box itself
@@ -687,7 +687,7 @@ ColumnLayout {
                                 width: Math.min(implicitWidth, parent.width - Kirigami.Units.largeSpacing * 2)
                                 spacing: Kirigami.Units.smallSpacing
 
-                                // Color swatch for `color`-kind params — the raw
+                                // Color swatch for `color`-kind params. The raw
                                 // value is a #AARRGGBB hex or the "accent" sentinel
                                 // (resolved to the live accent color for display).
                                 Rectangle {
@@ -724,7 +724,7 @@ ColumnLayout {
                     }
                 }
 
-                // Stock-animation conflict chip — same shared component (and
+                // Stock-animation conflict chip. It is the same shared component (and
                 // therefore the same predicate and tree-suppression hide
                 // condition) as the rule editor's action row, so the saved-rule
                 // summary flags the conflict too, not just the editor.

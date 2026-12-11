@@ -46,7 +46,7 @@ WideComboBox {
     /// The bridge's rows for this pack, held IMPERATIVELY.
     ///
     /// `presetsFor()` is a function call, so a declarative binding on it would never
-    /// re-evaluate when a preset is saved, renamed, deleted or a pack rescans — the
+    /// re-evaluate when a preset is saved, renamed, deleted or a pack rescans. The
     /// combo would keep listing a name that is gone, and `currentIndex` would fall
     /// through to 0 and read "None" while the action still stored the id. PresetRow
     /// holds its rows the same way and for the same reason.
@@ -60,8 +60,8 @@ WideComboBox {
     on_PackIdChanged: _refreshRows()
     Component.onCompleted: _refreshRows()
 
-    // A preset retuned, renamed or deleted anywhere — this window, another process,
-    // a text editor — has to move this combo too.
+    // A preset retuned, renamed or deleted anywhere (this window, another process,
+    // a text editor) has to move this combo too.
     Connections {
         target: _bridge
         function onPresetsChanged(packId) {
@@ -79,8 +79,8 @@ WideComboBox {
         ];
         for (const r of _rows)
             out.push(r);
-        // A rule can outlive the preset it names — deleted here, or dropped by a
-        // pack update. Without a synthetic entry the combo fell back to index 0 and
+        // A rule can outlive the preset it names, when the preset is deleted here or dropped
+        // by a pack update. Without a synthetic entry the combo fell back to index 0 and
         // read "None" while the action still stored the id, so a dangling reference
         // was indistinguishable from no reference at all. PresetRow solves it the
         // same way.

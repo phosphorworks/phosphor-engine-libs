@@ -22,7 +22,7 @@ SettingsStagingDomain::SettingsStagingDomain(SettingsSession* session, PageRegis
     , m_session(session)
 {
     if (!m_session) {
-        // Programmer error — a SettingsStagingDomain without a
+        // Programmer error. A SettingsStagingDomain without a
         // session stays permanently clean and apply/discard
         // no-op. The framework would still happily register it and
         // wire dirtyChanged through, just to a domain that can
@@ -32,7 +32,7 @@ SettingsStagingDomain::SettingsStagingDomain(SettingsSession* session, PageRegis
         return;
     }
     // PageRegistry emits dirtyPagesChanged whenever the dirty marks
-    // change — but the global needsSave() bool only flips between
+    // change, but the global needsSave() bool only flips between
     // empty/non-empty dirty-page sets. Forwarding dirtyPagesChanged
     // directly would re-fire StagingDomain::dirtyChanged for every
     // per-page transition, prompting ApplicationController to
@@ -72,7 +72,7 @@ void SettingsStagingDomain::apply()
         return;
     }
     m_inFlight = true;
-    // Hook savingFinished BEFORE save() — save() drives a singleShot(0,
+    // Hook savingFinished BEFORE save(), because save() drives a singleShot(0,
     // …) inside SettingsSession to drain queued daemon broadcasts,
     // and emits savingFinished from inside that singleShot. Releasing
     // m_inFlight on save() return (the prior pattern) raced the
@@ -86,14 +86,14 @@ void SettingsStagingDomain::apply()
     // savingFinished would leak ONE destroyed-handler connection that
     // stays live until the session dies. We track the destroyed
     // connection via a `Connection` captured by the savingFinished
-    // lambda — the lambda explicitly disconnects it after handling
+    // lambda. The lambda explicitly disconnects it after handling
     // the result so successful applies don't accumulate connections.
     //
     // The `settled` shared flag is the back-stop for the cross-
     // connection idempotency invariant: if destroyed somehow fires
     // first (the session dies during save()'s singleShot delay), the
-    // savingFinished lambda — which fires later from the queued
-    // singleShot — sees `*settled == true` and bails. The
+    // savingFinished lambda (which fires later from the queued
+    // singleShot) sees `*settled == true` and bails. The
     // shared_ptr<bool> outlives BOTH lambdas until both have run or
     // been disconnected.
     //
@@ -101,7 +101,7 @@ void SettingsStagingDomain::apply()
     // ownership invariant (SettingsStagingDomain is a QObject-child
     // of m_app, and the composition root destroys m_app BEFORE the
     // session that it declares earlier emits `destroyed()`), this
-    // branch is unreachable — the staging domain is gone by the time
+    // branch is unreachable. The staging domain is gone by the time
     // the session's destroyed signal fires, so the connection's
     // receiver is already dead and Qt auto-disconnects. Kept as
     // documented-unreachable defense: if a future refactor inverts

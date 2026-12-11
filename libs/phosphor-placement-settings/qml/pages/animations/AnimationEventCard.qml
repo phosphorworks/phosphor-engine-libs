@@ -33,9 +33,9 @@ import org.phosphor.control
  * shader row's ownership caption is where that is disclosed.
  *
  * Controls: timing-mode (Easing/Spring), curve thumbnail with
- * "Customize…" dialog, duration slider, inheritance breadcrumb, and — on
- * shader-supported paths — the shader picker and its per-shader parameter
- * editor (both wired through the shared AnimationProfileEditor). Setting
+ * "Customize…" dialog, duration slider and inheritance breadcrumb. On
+ * shader-supported paths it also has the shader picker and its per-shader
+ * parameter editor (both wired through the shared AnimationProfileEditor). Setting
  * `simpleTiming` trims that down to duration, shader and shader parameters.
  *
  * Required properties:
@@ -43,14 +43,14 @@ import org.phosphor.control
  *   - eventLabel: human-readable label
  *
  * Optional properties:
- *   - isParentNode: bool — flips the inheritance banner copy
- *   - collapsible: bool — header click collapses the body
- *   - simpleTiming: bool — hides the timing-mode combo and the curve editor
+ *   - isParentNode: bool. Flips the inheritance banner copy
+ *   - collapsible: bool. A header click collapses the body
+ *   - simpleTiming: bool. Hides the timing-mode combo and the curve editor
  *     (the per-field write rule already keeps a duration-only edit from
  *     pinning the inherited curve; simple mode just trims the chrome)
- *   - mirrorPaths: list<string> — extra event paths every write is echoed to,
+ *   - mirrorPaths: list<string>. Extra event paths every write is echoed to,
  *     so one card can front several events (open mirrored onto close)
- *   - extraComponent: Component — rows shown in the body, below the banners
+ *   - extraComponent: Component. Rows shown in the body, below the banners
  *     and above the editor
  *
  * The `current*` and `locked*` aliases, and `overrideEnabled`, are public only
@@ -83,7 +83,7 @@ Item {
     /// Extra event paths that receive every write this card makes, so one
     /// card can drive a group of analogous events (e.g. a combined
     /// "opened & closed" card writing both window.appearance.open and
-    /// .close). The card still READS from `eventPath` alone — the mirrors
+    /// .close). The card still READS from `eventPath` alone. The mirrors
     /// are write-only followers.
     ///
     /// Mirroring is intrinsic to the write, deliberately NOT implemented by
@@ -120,7 +120,7 @@ Item {
 
     /// The declared mirrors minus any the controller rejects as an event path.
     /// A misspelled entry is refused by every writer, so it can never receive
-    /// an edit and its stored state can never match the primary's — which
+    /// an edit and its stored state can never match the primary's. That
     /// latches the divergence banner on with no control able to clear it.
     /// Dropping it here is what actually prevents that; Component.onCompleted
     /// warns so the drop is not silent.
@@ -141,8 +141,8 @@ Item {
     /// its search anchor against this once the card builds, so a deep-link
     /// reveal can expand the card when it's collapsed.
     readonly property Item settingsCard: card
-    // ── Internal state — one source of truth per UX axis ────────────
-    // The on-disk schema is `Profile::toJson()` — a single `curve`
+    // ── Internal state, one source of truth per UX axis ─────────────
+    // The on-disk schema is `Profile::toJson()`: a single `curve`
     // string that's either an easing wire format ("x1,y1,x2,y2",
     // "elastic-out:amp,per", etc.) or a spring ("spring:omega,zeta").
     // The card unpacks it on read into the working state below, and
@@ -155,7 +155,7 @@ Item {
     /// inherited fields; actual field edits remain sparse.
     property bool _editingTiming: false
     /// "The timing editor is open." Spelled once, because it drives the toggle,
-    /// the section's visibility AND both edit guards — a fifth site that
+    /// the section's visibility AND both edit guards. A fifth site that
     /// remembered only one half would write while the section was hidden.
     readonly property bool _timingEditorOpen: root.overrideEnabled || root._editingTiming
     /// This path's own stored TIMING profile, assigned by refreshFromTree from
@@ -169,7 +169,7 @@ Item {
     /// and its per-path read loop are gone with it.
     ///
     /// Not `readonly` because it is assigned rather than derived, but
-    /// `refreshFromTree` is its only writer — an outside assignment is
+    /// `refreshFromTree` is its only writer. An outside assignment is
     /// overwritten on the next refresh, like every other derived value here.
     property var _primaryRaw: ({})
     /// Whether this event DIRECTLY owns each timing field. Matches the
@@ -196,8 +196,8 @@ Item {
     /// shader here" sentinel, which is a refusal rather than a pack this event
     /// chose. `_storesShaderOverride` is what covers that state.
     readonly property bool _ownsShaderPack: typeof root._primaryRawShader.effectId === "string" && root._primaryRawShader.effectId.length > 0
-    /// Whether this event inherits its pack but owns every parameter VALUE —
-    /// what a parameter slider writes on an inheriting event.
+    /// Whether this event inherits its pack but owns every parameter VALUE.
+    /// This is what a parameter slider writes on an inheriting event.
     readonly property bool _ownsShaderParamsOnly: !root._ownsShaderPack && Boolean(root._primaryRawShader.parameters) && Object.keys(root._primaryRawShader.parameters).length > 0
     /// Whether this event stores a shader override of ANY shape, sentinel
     /// included. Gates the revert affordance, which has to reach the state
@@ -209,8 +209,8 @@ Item {
     /// been inherited from an ancestor, and picking "None" against an inherited
     /// preset is a different gesture from clearing one this event stores.
     readonly property string _primaryPresetId: typeof root._primaryRawShader.presetId === "string" ? root._primaryRawShader.presetId : ""
-    /// Whether this event owns a preset reference and nothing else — the state
-    /// `setShaderPresetOnPaths` deliberately stores when a user picks a preset on
+    /// Whether this event owns a preset reference and nothing else. This is the
+    /// state that `setShaderPresetOnPaths` deliberately stores when a user picks a preset on
     /// an event that inherits its pack. It IS a stored override that changes what
     /// renders, which is why the toggle below has to count it.
     readonly property bool _ownsShaderPresetOnly: !root._ownsShaderPack && !root._ownsShaderParamsOnly && root._primaryPresetId.length > 0
@@ -245,7 +245,7 @@ Item {
     // body below) owns the timing + shader working state and the
     // dialogs / widgets that drive them. This card's existing logic
     // (`refreshFromTree`, the per-axis commits, `_writeShaderParam`, ...)
-    // reads / writes these properties unchanged — the aliases keep
+    // reads / writes these properties unchanged. The aliases keep
     // those call sites working while collapsing the per-event editor
     // body into a single shared component.
     property alias currentTimingMode: editor.timingMode
@@ -265,15 +265,15 @@ Item {
     // change (each binding dependency), so a single keystroke on the
     // duration slider drove N round-trips into C++ where N is the
     // number of cards on the page. The revision tick (_inheritRev)
-    // invalidates only when the profile chain actually changes — see
+    // invalidates only when the profile chain actually changes. See
     // the Connections block below that bumps it on overrideChanged.
     property int _inheritRev: 0
 
     // The Global timing values live on ISettings, not in a profile file, so
     // they emit no overrideChanged. Without this the inheritance breadcrumb and
     // every override-off card's seeded controls keep showing the previous
-    // Global until the page is rebuilt — visible on the simple page, where the
-    // Global card and the cards inheriting from it share one screen.
+    // Global until the page is rebuilt. This is visible on the simple page,
+    // where the Global card and the cards inheriting from it share one screen.
     Connections {
         // Route through _reseedFromInherited (cache bump plus, for a card
         // not owning both timing fields, the one chain walk the "Current:"
@@ -301,7 +301,7 @@ Item {
     /// Overrides are per field, so "owns an override" is decided per field
     /// too: a card that pins only the duration still has to track Global
     /// curve changes. Only a card owning BOTH fields short-circuits before
-    /// the walk — Global cannot reach any of its controls. The overlay of the
+    /// the walk, because Global cannot reach any of its controls. The overlay of the
     /// card's own stored fields reads `_primaryRaw`, already in hand, so the
     /// cost stays one chain walk with no file open on THIS side. resolvedProfile
     /// itself reads a per-ancestor override file first and consults the
@@ -345,7 +345,7 @@ Item {
     // `ShaderProfileTree::resolve` and shadows the parent's value at
     // runtime. Surfaced via the warning banner below with a one-click
     // "Clear shadowing children" button. Refreshed on any
-    // shaderProfileChanged signal — see `onShaderProfileChanged` in the
+    // shaderProfileChanged signal. See `onShaderProfileChanged` in the
     // `target: root.shaders` Connections block below.
     property int _shadowingChildrenCount: 0
     /// How many events below this one kept parameter values authored against a
@@ -365,7 +365,7 @@ Item {
     // a shader-registry Q_INVOKABLE (`availableShaderEffects()`,
     // `shaderParameters()`, etc.) can become reactive to registry
     // mutations by mentioning this revision tick. The Q_INVOKABLE return
-    // values are not observed by QML's binding engine — without a
+    // values are not observed by QML's binding engine. Without a
     // tracked dependency on this tick, the bindings would evaluate once
     // and stick at the initial (often empty, mid-warmup) result.
     property int _shaderRegistryRev: 0
@@ -405,8 +405,8 @@ Item {
     /// the pack inherits normally.
     ///
     /// The parent chain below is the TIMING story and is always true: ProfileTree
-    /// isolates nothing. The shader resolver does isolate — it cuts the chain at
-    /// this root and substitutes an empty baseline — so on a `shell.*` event the
+    /// isolates nothing. The shader resolver does isolate. It cuts the chain at
+    /// this root and substitutes an empty baseline, so on a `shell.*` event the
     /// two axes genuinely disagree about what is inherited, and a card that shows
     /// only the chain states something false about the pack. Asked of C++ rather
     /// than derived from a path prefix here, which is what ShaderProfileTree.h
@@ -416,7 +416,7 @@ Item {
     function parentChainText() {
         // Labels, not raw dotted paths: this text is read by the user.
         var chain = root.shaders.parentChainLabels(root.eventPath);
-        // Drop chain[0] (self) — show only ancestors as "window ← global"
+        // Drop chain[0] (self). Show only ancestors as "window ← global"
         if (chain.length <= 1)
             return "";
 
@@ -425,8 +425,8 @@ Item {
 
     // ── Timing read / writes ────────────────────────────────────────
     // Split by axis like the shader block below: the bodies live in
-    // AnimationEventCardTimingIo and these forwarders keep every call site —
-    // handlers, bindings and the QML-contract scrape — reading `root._foo(...)`.
+    // AnimationEventCardTimingIo. These forwarders keep every call site
+    // (handlers, bindings and the QML-contract scrape) reading `root._foo(...)`.
     function _applyEffective() {
         return timingIo._applyEffective.apply(timingIo, arguments);
     }
@@ -437,7 +437,7 @@ Item {
         return timingIo.commitCurveOverride.apply(timingIo, arguments);
     }
 
-    // Never read by name — see the `_shaderIo` note below.
+    // Never read by name. See the `_shaderIo` note below.
     readonly property AnimationEventCardTimingIo _timingIo: AnimationEventCardTimingIo {
         id: timingIo
 
@@ -466,7 +466,7 @@ Item {
         return shaderIo.refreshShaderFromTree.apply(shaderIo, arguments);
     }
 
-    // Never read by name — the forwarders above go through the `shaderIo` id.
+    // Never read by name. The forwarders above go through the `shaderIo` id.
     // The property exists to give the object an owner so it lives as long as
     // the card, exactly like `_writers` below.
     readonly property AnimationEventCardShaderIo _shaderIo: AnimationEventCardShaderIo {
@@ -478,7 +478,7 @@ Item {
     // ── Group writers ───────────────────────────────────────────────
     // The bodies live in AnimationEventCardWriters, beside the timing and
     // shader siblings above. These forwarders keep every `root._foo(...)` call
-    // site — handlers, bindings and the QML-contract scrape — reading exactly
+    // site (handlers, bindings and the QML-contract scrape) reading exactly
     // as before. `arguments` forwarding rather than named parameters so a
     // signature change needs no edit here.
     function _setShaderOverrideOnAll() {
@@ -522,7 +522,7 @@ Item {
         return writers._refreshMirrorDivergence.apply(writers, arguments);
     }
 
-    // Never read by name — the forwarders above go through the `writers` id.
+    // Never read by name. The forwarders above go through the `writers` id.
     // The property exists to give the object an owner so it lives as long as
     // the card. Deleting it as "unused" takes every group writer with it.
     readonly property AnimationEventCardWriters _writers: AnimationEventCardWriters {
@@ -540,7 +540,7 @@ Item {
     function refreshFromTree(selfDriven) {
         var raw = root.shaders.rawProfile(root.eventPath);
         // Every caller that can MOVE the timing chain bumps _inheritRev before
-        // calling — the three timing group writers and onOverrideChanged — so
+        // calling (the three timing group writers and onOverrideChanged), so
         // the cached walk is current here and a second C++ chain walk would be
         // redundant. The callers that do not bump cannot move it:
         // Component.onCompleted runs before the binding has ever evaluated, and
@@ -551,7 +551,7 @@ Item {
         var resolved = root._inheritResolved;
         var hasRaw = raw && Object.keys(raw).length > 0;
         // The card's "Override" toggle reflects ANY direct override at
-        // this path — timing curve, shader pack, shader parameters, or a
+        // this path: timing curve, shader pack, shader parameters, or a
         // shader PRESET. Without the shader half, a user could see an
         // event toggle "off" while a matrix shader was actively firing on
         // every fire of that event (timing override clear, shader override
@@ -569,7 +569,7 @@ Item {
         // Engaged-empty effectId is the "explicitly disabled" sentinel
         // (writes an inheritance-blocking override at this path; see
         // AnimationsPageController::setShaderOverride). The toggle should
-        // read OFF for that state — the user has explicitly turned this
+        // read OFF for that state. The user has explicitly turned this
         // event off, not configured it. Only an engaged-NON-empty
         // effectId, or any other shader-profile content (parameters
         // map), counts as "configured ON".
@@ -584,8 +584,8 @@ Item {
         var hasShaderParams = Boolean(rawShader && rawShader.parameters && Object.keys(rawShader.parameters).length > 0);
         // The preset axis counts too, and it is a THIRD axis rather than a
         // variant of the other two. `setShaderPresetOnPaths` deliberately stores
-        // a profile whose only engaged field is the preset — exactly what picking
-        // a preset on an event that inherits its pack produces — and that
+        // a profile whose only engaged field is the preset (exactly what picking
+        // a preset on an event that inherits its pack produces), and that
         // override changes what renders. Without this the toggle read OFF and the
         // banner claimed pure inheritance while a preset was actively tuning the
         // event, which is the bug class the comment above exists to prevent, and
@@ -604,8 +604,8 @@ Item {
         root._anyWritePathOwnsShaderPack = root.shaders.anyPathOwnsShaderPack(root._writePaths);
         const wasEnabled = root.overrideEnabled;
         root.overrideEnabled = root.shaders.hasOverride(root.eventPath) || hasShader;
-        // A clear that did not come through the toggle's OFF arm — a page
-        // Discard, a profile switch, another surface writing this path — drops
+        // A clear that did not come through the toggle's OFF arm (a page
+        // Discard, a profile switch, another surface writing this path) drops
         // overrideEnabled without touching the latch, leaving the toggle
         // reading ON and the timing section open over a card that stores
         // nothing.
@@ -621,15 +621,15 @@ Item {
         // Own writes are excluded via `selfDriven` on top of that: a per-field
         // revert that happens to clear the last field must not close the editor
         // under the user mid-edit. The `_committing` latches cannot stand in
-        // for it — every writer clears them before it refreshes, so they are
+        // for it. Every writer clears them before it refreshes, so they are
         // always false by the time this runs.
         if (wasEnabled && !root.overrideEnabled && !selfDriven)
             root._editingTiming = false;
         // Effective values feed the controls. With no direct override the
         // controls preview the resolved profile from the parent chain.
         // Overrides are per field, so a direct override decides only the
-        // fields it actually holds and the resolved chain fills the rest —
-        // a curve-only override (a duration revert, or a curve edit on a
+        // fields it actually holds, and the resolved chain fills the rest.
+        // A curve-only override (a duration revert, or a curve edit on a
         // path with no prior override) must NOT reset the Duration slider
         // to the library default while the caption beside it says the
         // duration is inherited.
@@ -645,7 +645,7 @@ Item {
         root._refreshMirrorDivergence();
     }
 
-    // Per-axis commits — each writes ONLY the field the user edited, so the
+    // Per-axis commits. Each writes ONLY the field the user edited, so the
     // other field keeps inheriting. currentDuration / currentCurveString are
     // seeded from the RESOLVED (inherited) profile whenever this card owns no
     // override on that field, so committing the untouched axis would pin a
@@ -677,7 +677,7 @@ Item {
         // The case this closes is a `global.json` override FILE (a motion-set
         // import writes one, and a Discard / Reset / scoped revert emits
         // overrideChanged("global") for it). Edits to the Global CARD are a
-        // different path — that writes ISettings, handled by the Connections
+        // different path. That writes ISettings, handled by the Connections
         // block above.
         if (path === "global")
             return true;
@@ -694,7 +694,7 @@ Item {
     Layout.fillWidth: true
     Component.onCompleted: {
         // Name whatever _validMirrorPaths dropped. The drop itself is the
-        // guard — it keeps a rejected mirror out of every writer and out of the
+        // guard. It keeps a rejected mirror out of every writer and out of the
         // divergence check, so the banner cannot latch on a path no edit could
         // ever converge. This turns the remaining silence into a one-line
         // console message naming the dropped path.
@@ -734,10 +734,10 @@ Item {
 
         function onShaderProfileChanged(path) {
             // Empty-string path is the controller's "tree fully reloaded"
-            // broadcast — set/clear/clearDescendants all route through
+            // broadcast. set/clear/clearDescendants all route through
             // `Settings::setShaderProfileTree` which the controller
             // relays as a single path-agnostic emit (see
-            // `animationspagecontroller.cpp` — `Q_EMIT
+            // `animationspagecontroller.cpp`: `Q_EMIT
             // shaderProfileChanged(QString())`). _pathAffectsThisCard
             // treats "" as the broadcast sentinel and returns true so
             // every card refreshes for it; per-path emits still get
@@ -795,7 +795,7 @@ Item {
         // disable and hide every row including the shader picker, so a user
         // could not drop a shader on an event without first creating a timing
         // override they did not want. Picking a shader flips the toggle on by
-        // itself, because refreshFromTree derives it from both axes — and it
+        // itself, because refreshFromTree derives it from both axes. It also
         // opens the timing section with it, because `showTimingSection` is fed
         // from `_timingEditorOpen`, which is that same two-axis reading. That
         // is not an oversight to be fixed by giving the section its own
@@ -820,7 +820,7 @@ Item {
                 //
                 // It used to write the engaged-empty shader sentinel instead.
                 // That sentinel is an explicit "None" that BLOCKS inheritance,
-                // which is a different state from having no override — so the
+                // which is a different state from having no override. So the
                 // card then rendered "Inheriting from: <parent>" while the
                 // stored tree actively refused to inherit, and the block
                 // survived toggling back on because the toggle's ON path never
@@ -896,8 +896,8 @@ Item {
             // override exists, or the toggle latched it open), while
             // the shader section is visible whenever the event
             // supports a shader leg (independent of the timing
-            // override — picking a shader doesn't require enabling
-            // the timing override).
+            // override, because picking a shader doesn't require
+            // enabling the timing override).
             AnimationProfileEditor {
                 id: editor
 
@@ -940,9 +940,9 @@ Item {
                 // is shared across every card; each one only ever asks it about
                 // the pack it is showing.
                 shaderPresetBridge: root.presets
-                // Live per-field commit — the slider's 30 Hz drag fires
+                // Live per-field commit. The slider's 30 Hz drag fires
                 // `durationEdited` on every move, writing only the duration
-                // field of the merged Profile JSON; curve edits (mode combo,
+                // field of the merged Profile JSON. Curve edits (mode combo,
                 // curve dialog, spring dialog) write only the curve field.
                 // The guard mirrors the section's own visibility so a
                 // programmatic emit can never write while the editor is
@@ -1021,8 +1021,8 @@ Item {
                     // old map means nothing to the new one. That is the
                     // long-standing behavior and it is correct.
                     //
-                    // A PROMOTION — picking the pack this event is already
-                    // showing, to own it rather than inherit it — must keep
+                    // A PROMOTION (picking the pack this event is already
+                    // showing, to own it rather than inherit it) must keep
                     // them. Passing an empty map here silently deleted the
                     // parameters the user had just tuned, because the guard
                     // above cannot short-circuit a promotion: after a
@@ -1036,7 +1036,7 @@ Item {
                     // `currentShaderParams`. That one is the RESOLVED map, so
                     // on an event that owns nothing it holds the ancestor's
                     // values, and carrying it would pin a frozen copy of them
-                    // onto an event that had tuned nothing — severing the same
+                    // onto an event that had tuned nothing. That severs the same
                     // cascade this handler exists to preserve. Reading the
                     // stored map instead answers both cases with one test:
                     // empty means there is nothing of this event's own to
@@ -1072,7 +1072,7 @@ Item {
                     if (source.length > 0)
                         root.shaders.setShaderParametersOnPaths([source], ({}));
                 }
-                // Lock-toggle handlers are no-ops here —
+                // Lock-toggle handlers are no-ops here.
                 // AnimationProfileEditor self-updates its own
                 // `lockedShaderParams` (which is aliased onto this
                 // card's `lockedShaderParams`) before emitting, so a
@@ -1088,7 +1088,7 @@ Item {
                     root._writeAllShaderParams(root.currentShaderEffectId, rolled);
                 }
                 onResetRequested: function (defaults) {
-                    // Same batch path as randomize — one
+                    // Same batch path as randomize: one
                     // setShaderParametersOnPaths carrying every param at its
                     // default.
                     //
@@ -1108,7 +1108,7 @@ Item {
                     // The comparison reads the tree, NOT `currentShaderParams`.
                     // That property is an alias onto the editor's own
                     // `shaderParams`, and the editor assigns the default map to
-                    // it BEFORE emitting this signal — so comparing against it
+                    // it BEFORE emitting this signal. So comparing against it
                     // would compare `defaults` with itself, come back true
                     // every time, and collapse this guard into "the event owns
                     // no parameters". Reset would then be a silent no-op on
@@ -1123,8 +1123,8 @@ Item {
                     const resolvedParams = (resolvedNow && resolvedNow.parameters) || ({});
                     // Asked of the whole GROUP, because the write below is a
                     // group write. Parameters reach a resolve only from a stored
-                    // override — the built-in per-event default contributes an
-                    // effectId and nothing else — so a path inheriting nothing
+                    // override (the built-in per-event default contributes an
+                    // effectId and nothing else), so a path inheriting nothing
                     // resolves an EMPTY map while its rows already render the
                     // pack's own defaults. `_groupIsAtPackDefaults` overlays
                     // what each path resolves onto the defaults and compares
@@ -1132,7 +1132,7 @@ Item {
                     // stays right for a partial ancestor map, where comparing
                     // the stored map directly is wrong in both directions.
                     // With a preset engaged the baseline is the PRESET, which is
-                    // what the rows are showing — so reset means "drop my deltas",
+                    // what the rows are showing. So reset means "drop my deltas",
                     // not "write the pack defaults". Writing the defaults would
                     // pin every parameter over a preset that stays selected, and
                     // the guard below would not even let that happen on an event

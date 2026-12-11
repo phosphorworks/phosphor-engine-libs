@@ -9,7 +9,7 @@
  * @file AnimationsControllerFixture.h
  * @brief Shared AnimationsPageController fixtures for the animations tests.
  *
- * Ten TUs now include this, covering both the shader and the timing sides —
+ * Ten TUs now include this, covering both the shader and the timing sides:
  * test_animations_shader_overrides.cpp (per-path writes, resolution, picker
  * contract, leaf isolation) and test_animations_shader_param_writes.cpp (the
  * group writers and the group readers) are the two it was written for. They
@@ -43,8 +43,8 @@ namespace PhosphorPlacementSettings::TestHelpers {
 /// Write a RAW per-event timing override straight into
 /// `Animations/MotionProfileTree`, bypassing the controller.
 ///
-/// For fixtures that need a malformed or out-of-domain value in the store —
-/// the shapes `setOverride` would normalize away — so the READ side's
+/// For fixtures that need a malformed or out-of-domain value in the store
+/// (the shapes `setOverride` would normalize away), so the READ side's
 /// sanitizing can be exercised. This is what hand-writing a profile JSON file
 /// used to do before those overrides became config.
 inline void setRawMotionOverride(Settings& settings, const QString& path, const QJsonObject& profile)
@@ -72,7 +72,7 @@ inline void setRawMotionOverride(Settings& settings, const QString& path, const 
 /// Read a per-event timing override back RAW, exactly as stored.
 ///
 /// The controller's `rawProfile` sanitizes on read, so it drops a bad key
-/// whether or not the writer did — a bound asserted through it would pass with
+/// whether or not the writer did. A bound asserted through it would pass with
 /// the writer's allowlist deleted. This reads the store.
 inline QJsonObject rawMotionOverride(const Settings& settings, const QString& path)
 {
@@ -105,7 +105,7 @@ struct ControllerFixture
 /// For the TIMING side of the page, which does not touch the pack registry at
 /// all. It still needs a Settings: since schema v8 every per-event timing
 /// override is a config key (`Animations/MotionProfileTree`), so a controller
-/// without one can read nothing and write nothing — the same as the decoration
+/// without one can read nothing and write nothing. This is the same as the decoration
 /// page controller, which has always needed its settings object.
 struct TimingControllerFixture
 {
@@ -160,7 +160,7 @@ struct PopulatedControllerFixture
 /// Key presence, not value equality, and every assertion about which state a
 /// path is in has to go through it. `QVariantMap::value()` default-constructs
 /// for a missing key, so `value("effectId").toString()` reads an ABSENT key and
-/// an engaged-EMPTY one identically as "" — and those two are different states
+/// an engaged-EMPTY one identically as "". But those two are different states
 /// (inheriting the ancestor's pack, versus explicitly refusing it). Several
 /// assertions conflated them and could not fail as written.
 ///

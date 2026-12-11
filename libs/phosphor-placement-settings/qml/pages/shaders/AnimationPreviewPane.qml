@@ -9,7 +9,7 @@ import org.phosphor.placementsettings
 import Phosphor.Components as Components
 
 /**
- * @brief Live preview pane for an ANIMATION (transition) pack — every class.
+ * @brief Live preview pane for an ANIMATION (transition) pack, for every class.
  *
  * Third sibling of the zone/overlay pane (inline in
  * ShaderBrowserDetailDialog) and DecorationPreviewPane. The pack runs on an
@@ -19,25 +19,25 @@ import Phosphor.Components as Components
  * stages around it depends on the pack's event class
  * (previewController.packInfo().eventClass):
  *
- *   appearance — the stand-in card, captured live into uTexture0, on a
+ *   appearance: the stand-in card, captured live into uTexture0, on a
  *     four-leg loop: open, minimize into a stand-in taskbar entry
- *     (iIconRect drives target-seeking packs), restore, close — each leg
+ *     (iIconRect drives target-seeking packs), restore, close. Each leg gets
  *     the exact iTime/isReversed drive SurfaceAnimator gives it.
- *   desktop — the pack's two endpoints stand in as composed scenes (a
+ *   desktop: the pack's two endpoints stand in as composed scenes (a
  *     windows scene and the bare wallpaper, fed through the UBO branch's
- *     uFromDesktop/uToDesktop aliases); the clock sweeps iTime forward and
+ *     uFromDesktop/uToDesktop aliases). The clock sweeps iTime forward and
  *     back, which is literally the peek contract and reads as switching
  *     there and back on the switch event, with iSwitchDelta following.
- *   geometry — the card plus an old-content snapshot on a padded canvas
- *     riding the card (the kwin window-canvas framing); the clock replays
+ *   geometry: the card plus an old-content snapshot on a padded canvas
+ *     riding the card (the kwin window-canvas framing). The clock replays
  *     a move from iFromRect to iToRect over the pack's vertex grid.
- *   move — a held drag: the card glides between the field's thirds on its
+ *   move: a held drag. The card glides between the field's thirds on its
  *     padded canvas while the trail ring and the wobble spring lattice
  *     are simulated per frame.
- *   tab — the card as the arriving tab, the snapshot as the outgoing one,
+ *   tab: the card as the arriving tab, the snapshot as the outgoing one,
  *     cross-faded forward on a loop.
- *   strip — the composed strip scene with a decaying scroll impulse driven
- *     into iStripMotion each frame; iTime free-runs (seconds), matching
+ *   strip: the composed strip scene with a decaying scroll impulse driven
+ *     into iStripMotion each frame. iTime free-runs (seconds), matching
  *     that pass's no-progress contract.
  */
 Item {
@@ -63,8 +63,8 @@ Item {
     /// narrower than the canvas it contains, the fit below reduces for no
     /// reason, and the reduction switches the layer on. That mattered: a
     /// layered render node whose only per-frame change is a uniform write does
-    /// not repaint, so every class that animates by driving iTime alone —
-    /// appearance (window open and close), geometry, tab, desktop — rendered a
+    /// not repaint, so every class that animates by driving iTime alone
+    /// (appearance, meaning window open and close, geometry, tab, desktop) rendered a
     /// still frame. Only move and strip kept going, because they dirty the
     /// scene graph by moving a real item or free-running the shader item.
     readonly property real chromeWidth: 2 * Kirigami.Units.smallSpacing + 2
@@ -73,7 +73,7 @@ Item {
     /// implicitWidth lands on 1:1 without knowing any of the above.
     implicitWidth: PreviewCanvas.size.width + root.chromeWidth
 
-    /// Invokable-call dependency tick — see DecorationPreviewPane._rev.
+    /// Invokable-call dependency tick. See DecorationPreviewPane._rev.
     readonly property int _rev: previewController ? previewController.previewRevision : 0
 
     /// Pack metadata, re-read when the pack changes or the registry revises.
@@ -86,7 +86,7 @@ Item {
     readonly property bool _previewable: _info.valid === true
     /// Whether the shader item rides the card as a PADDED CANVAS. On the
     /// kwin path the geometry / move classes run their grid over the
-    /// window's own padded composite canvas, anchored to the window — NOT
+    /// window's own padded composite canvas, anchored to the window, and NOT
     /// the whole output. Spanning the field here drew the sampled card
     /// stretched across the entire pane (wobble looked huge) and left the
     /// item static while the card glided (the drag read as nothing
@@ -101,7 +101,7 @@ Item {
     /// Whether a stand-in card is part of the subject at all.
     readonly property bool _hasCard: _class === "appearance" || _class === "geometry" || _class === "move" || _class === "tab"
 
-    // Percent-encode a local file path for a file:// URL — same idiom as
+    // Percent-encode a local file path for a file:// URL. This is the same idiom as
     // ShaderBrowserDetailDialog._encodeFilePath.
     readonly property string _wallpaperUrl: {
         void root._rev;
@@ -120,7 +120,7 @@ Item {
     // _info: the shader item's configuration is one-shot in its
     // Component.onCompleted, and a live item never rebakes an edited
     // source on its own. Bouncing the Loader tears the item down and
-    // reconfigures from scratch — the fresh load keys the bake cache on
+    // reconfigures from scratch. The fresh load keys the bake cache on
     // the edited files' new mtimes, so the preview shows the new sources.
     on_RevChanged: {
         if (previewLoader.active) {
@@ -141,7 +141,7 @@ Item {
             Layout.fillHeight: true
             // Never smaller than the composition it frames, on either axis.
             // The stage inside is a fixed canvas, and a frame narrower or
-            // shorter than it makes the fit below reduce — which switches on a
+            // shorter than it makes the fit below reduce, which switches on a
             // layer, and a layered render node stops repainting for every class
             // that animates by driving iTime alone. A frame that overhangs a
             // cramped host is the far smaller problem than a preview that
@@ -160,15 +160,15 @@ Item {
             Loader {
                 id: previewLoader
 
-                /// One-frame teardown pulse driven by root.on_RevChanged —
+                /// One-frame teardown pulse driven by root.on_RevChanged,
                 /// folded into the `active` binding rather than written to
                 /// `active` imperatively, which would sever the binding.
                 property bool refreshHold: false
 
                 // Pinned to the shared canvas rather than filling the frame.
                 // Every number in the staging below is derived from this
-                // item's size — the card, the canvas ring, the glide travel
-                // and the rects pushed to C++ — so a host-sized field made the
+                // item's size (the card, the canvas ring, the glide travel
+                // and the rects pushed to C++), so a host-sized field made the
                 // same pack a different shape in every slot it appeared in: at
                 // a 200 px width the move class glided a 76 px card through
                 // 39 px of free space. Pinning it makes those numbers canvas
@@ -216,13 +216,13 @@ Item {
                     property alias shaderItem: shaderItem
                     property bool configured: false
 
-                    /// The card's rect in field coordinates — the anchor the
+                    /// The card's rect in field coordinates, the anchor the
                     /// spatial uniforms describe. For field-filling classes
                     /// with no card the field itself is the anchor.
                     readonly property rect cardRect: root._hasCard ? Qt.rect(cardHolder.x, cardHolder.y, cardHolder.width, cardHolder.height) : Qt.rect(0, 0, field.width, field.height)
 
                     /// True during the minimize/restore half of the
-                    /// appearance loop — driven by the clock's
+                    /// appearance loop. It is driven by the clock's
                     /// ScriptActions, never by a user control.
                     property bool iconPhase: false
                     /// Stand-in taskbar entry: a small rect at the
@@ -233,7 +233,7 @@ Item {
                     readonly property rect iconRect: iconPhase ? Qt.rect(field.width / 2 - Kirigami.Units.gridUnit * 1.5, field.height - Kirigami.Units.gridUnit * 1.2, Kirigami.Units.gridUnit * 3, Kirigami.Units.gridUnit * 0.9) : Qt.rect(0, 0, 0, 0)
 
                     /// The margin ring around the card for the canvas
-                    /// classes — the room wobble deflections and vortex
+                    /// classes. It is the room wobble deflections and vortex
                     /// trail ghosts draw into, the preview's stand-in for
                     /// the kwin path's expanded-window composite canvas.
                     /// cardHolder IS the canvas: canvas-sized, card inset
@@ -241,7 +241,7 @@ Item {
                     /// sub-rect fold works exactly as kwin's padded capture.
                     /// Inner card width. The canvas classes take a smaller
                     /// card than the rest: their holder grows by the margin
-                    /// ring, and the move glide needs travel room — the
+                    /// ring, and the move glide needs travel room. The
                     /// shader item is a render node that does NOT respect
                     /// ancestor clipping, so everything it paints must
                     /// genuinely fit inside the field, not merely be
@@ -272,7 +272,7 @@ Item {
                             // Canvas coords: the card sits at (pad, pad)
                             // inside its own captured canvas, and the
                             // canvas is the "surface" the spatial uniforms
-                            // describe — the window-anchored framing the
+                            // describe. That is the window-anchored framing the
                             // kwin grid gives these classes.
                             root.previewController.syncPreviewGeometry(shaderItem, true, field.canvasPad, field.canvasPad, field.innerW, field.innerH, cardHolder.width, cardHolder.height, true);
                             root.previewController.driveTransitionState(shaderItem, {
@@ -350,7 +350,7 @@ Item {
                         // Glide amplitude from the actual free space, at
                         // 85% so InOutBack's turnaround overshoot (which
                         // peaks ~10% past the endpoints) still lands the
-                        // whole CANVAS inside the field — the render node
+                        // whole CANVAS inside the field. The render node
                         // paints outside any QML clip, so the field edge is
                         // a hard wall, not a crop.
                         x: root._class === "move" ? Math.round((field.width - width) / 2 + glide * Math.max(0, (field.width - width) / 2) * 0.85) : Math.round((field.width - width) / 2)
@@ -367,14 +367,14 @@ Item {
                             // Inset by the margin ring for the canvas
                             // classes (zero everywhere else), so the
                             // captured texture is the card at (pad, pad)
-                            // inside transparent room — the sub-rect the
+                            // inside transparent room, the sub-rect the
                             // anchor fold describes.
                             anchors.margins: field.canvasPad
                             title: root._class === "tab" ? PlacementI18n.i18nc("@title arriving tab in the animation preview", "New Tab") : PlacementI18n.i18nc("@title sample window in a shader preview", "Sample Window")
                         }
                     }
 
-                    // Live capture of the card for uTexture0 — the same
+                    // Live capture of the card for uTexture0, the same
                     // separate-pass FBO a real leg builds. Parked off-screen
                     // (a ShaderEffectSource is itself renderable and
                     // visible:false would starve the FBO). Only for card
@@ -396,7 +396,7 @@ Item {
 
                         // The canvas classes' holder is already canvas-sized
                         // (card + margin ring), so covering the holder IS
-                        // the padded-canvas framing — no separate rect.
+                        // the padded-canvas framing, with no separate rect.
                         x: root._fillsField ? 0 : cardHolder.x
                         y: root._fillsField ? 0 : cardHolder.y
                         width: root._fillsField ? field.width : cardHolder.width
@@ -404,7 +404,7 @@ Item {
                         sourceItem: root._hasCard ? capture : null
                         audioSpectrum: root.previewController ? root.previewController.audioSpectrum : []
                         // The strip pass's iTime is seconds-since-active, not
-                        // a progress sweep — let the item free-run it there.
+                        // a progress sweep, so let the item free-run it there.
                         playing: root._class === "strip" && root.animating
                         onWidthChanged: field.syncGeometry()
                         onHeightChanged: field.syncGeometry()
@@ -414,7 +414,7 @@ Item {
                             if (!field.configured)
                                 return;
                             // The scene textures paint stand-in windows in
-                            // the SAME Kirigami roles the live card uses —
+                            // the SAME Kirigami roles the live card uses. These are
                             // colors QPalette cannot supply (the accent
                             // has no palette role at all), so QML hands
                             // them over before the textures compose. AFTER
@@ -431,11 +431,11 @@ Item {
                     }
 
                     // ── Class clocks ────────────────────────────────────
-                    // appearance: the full four-leg tour — open, close,
+                    // appearance: the full four-leg tour (open, close,
                     // then minimize into the stand-in taskbar entry and
-                    // restore from it — with the per-leg iTime/isReversed
+                    // restore from it), with the per-leg iTime/isReversed
                     // drive a real transition gets (curves come from the
-                    // user's motion profile; the preview plays a fixed
+                    // user's motion profile, but the preview plays a fixed
                     // neutral ease rather than blessing one profile). The
                     // icon target exists only for the minimize/restore
                     // half, so target-seeking packs funnel there and the
@@ -519,8 +519,8 @@ Item {
                         }
                     }
 
-                    // desktop: there and back over the same endpoint pair —
-                    // the peek contract verbatim (its show leg IS time run
+                    // desktop: there and back over the same endpoint pair.
+                    // This is the peek contract verbatim (its show leg IS time run
                     // backwards), and a switch-and-return on the switch
                     // event. iSwitchDelta tracks the direction of travel so
                     // direction-following packs sweep the right way, and
@@ -592,7 +592,7 @@ Item {
                         }
                     }
 
-                    // move: a held DRAG, not a leg — the card glides between
+                    // move: a held DRAG, not a leg. The card glides between
                     // the field's thirds and the per-frame simulation
                     // (driveMoveState: the 15 ms trail ring and the wobble
                     // spring lattice, the compositor's own integrator)
@@ -614,7 +614,7 @@ Item {
                         // InOutBack, not a gentle sine: the sharp
                         // acceleration into each leg and the overshoot at
                         // the turnarounds are what pump energy into the
-                        // spring lattice — a smooth constant-ish glide
+                        // spring lattice. A smooth constant-ish glide
                         // barely excites it and wobble read as a rigid
                         // slide.
                         NumberAnimation {
@@ -641,15 +641,15 @@ Item {
                         }
                     }
                     // The frame tick. The class clocks above only sweep
-                    // iTime; the compositor also advances iTimeDelta and
+                    // iTime. The compositor also advances iTimeDelta and
                     // iFrame on every paint, and packs in every class
                     // integrate on those (vortex's spin, matrix and fire's
                     // drift, the desktop packs' noise). So this runs for
                     // every clock-driven class, and for move it also steps
-                    // the simulation — through the pauses too, since that
+                    // the simulation through the pauses too, since that
                     // is when the lattice visibly settles, which is half of
-                    // what wobble IS. ~60 Hz like the zone pane's clock;
-                    // the controller derives the trail cadence from the
+                    // what wobble IS. ~60 Hz like the zone pane's clock.
+                    // The controller derives the trail cadence from the
                     // accumulated delta, not the tick rate. Strip is
                     // excluded: its item free-runs through `playing`, whose
                     // auto-tick already advances all three uniforms.
@@ -679,7 +679,7 @@ Item {
                     }
 
                     // strip: a scroll impulse decaying to rest, re-fired the
-                    // other way — iStripMotion converging to zero is the
+                    // other way. iStripMotion converging to zero is the
                     // identity contract every strip pack keys off. iTime
                     // free-runs via `playing` above.
                     property real stripPhase: 0
@@ -687,9 +687,9 @@ Item {
                     onStripPhaseChanged: {
                         if (root._class !== "strip" || !configured)
                             return;
-                        // Offset decays exponentially from the impulse;
+                        // Offset decays exponentially from the impulse, and
                         // velocity is its analytic derivative. Amplitude in
-                        // field px, normalized lanes divided by the extent —
+                        // field px, normalized lanes divided by the extent:
                         // the same lane pairing the manager pushes.
                         var A = field.width * 0.35 * stripDir;
                         var k = 5.0;
@@ -723,7 +723,7 @@ Item {
             }
 
             // Covers the preview while the shader is still compiling, and
-            // stays up when it failed. Opaque and slot-colored — the item
+            // stays up when it failed. Opaque and slot-colored, because the item
             // underneath must keep rendering to compile.
             Components.ShaderPreviewPlaceholder {
                 anchors.fill: parent
@@ -735,7 +735,7 @@ Item {
             }
         }
 
-        // What the loop actually shows, per class — a pack can be assigned
+        // What the loop actually shows, per class. A pack can be assigned
         // to several events, and the preview stages exactly one subject.
         Label {
             Layout.fillWidth: true
@@ -763,7 +763,7 @@ Item {
 
         Kirigami.InlineMessage {
             Layout.fillWidth: true
-            // The PROPERTY, not the invokable of the same name — see
+            // The PROPERTY, not the invokable of the same name. See
             // DecorationPreviewPane's twin notice.
             visible: root._isAudioPack && root.previewController !== null && !root.previewController.audioVisualizerEnabled
             type: Kirigami.MessageType.Information

@@ -9,7 +9,7 @@ import org.phosphor.control
 import org.phosphor.placementsettings
 
 /**
- * @brief Animations → Presets — built-in and user curve / spring presets.
+ * @brief Animations → Presets: built-in and user curve / spring presets.
  *
  * Mirrors PR #291's two-pane layout (Easing / Spring × Built-in / User).
  * Built-ins live in the CurvePresets singleton; user presets are read
@@ -37,7 +37,7 @@ SettingsFlickable {
 
     readonly property QtObject shaders: root.controller.parts.shaders
     // Refresh hook bound to the controller signal below. The list is loaded
-    // from a Q_INVOKABLE — QML can't observe the controller's internal state
+    // from a Q_INVOKABLE. QML can't observe the controller's internal state
     // through that boundary, so the Connections block below manually
     // reassigns `userPresetsList` whenever the controller emits a change
     // signal. The cached `_easingUserPresets` / `_springUserPresets`
@@ -72,7 +72,7 @@ SettingsFlickable {
 
     /// @p duration is optional: built-in presets carry none, and a spring
     /// preset deliberately stores none (it derives its own settle time). When a
-    /// preset DOES carry one, applying it writes that duration too — otherwise
+    /// preset DOES carry one, applying it writes that duration too. Otherwise
     /// the duration a user saved with the curve was recorded and then silently
     /// ignored on every use, which is worse than not recording it.
     // The single predicate for "this preset carries a usable duration",
@@ -119,8 +119,8 @@ SettingsFlickable {
 
     /// ONE page-level dialog for both preset lists, opened with the target
     /// name captured on `presetName` (the convention LayoutBrowserPage /
-    /// ShaderSetsPage / ProfilesPage use). The previous shape — a
-    /// PromptDialog INSIDE each Repeater delegate — meant any external write
+    /// ShaderSetsPage / ProfilesPage use). The previous shape (a
+    /// PromptDialog INSIDE each Repeater delegate) meant any external write
     /// to the profiles dir rebuilt the model and destroyed a delegate with
     /// its popup still open (the Qt6 popup-teardown hazard), and its
     /// onDiscarded read modelData off a delegate possibly mid-teardown.
@@ -135,7 +135,7 @@ SettingsFlickable {
         onDiscarded: {
             // Block the row until userPresetsChanged confirms the removal.
             // removeUserPreset returns false on rare disk failures (file
-            // race / permissions) and emits no signal in that case — without
+            // race / permissions) and emits no signal in that case. Without
             // restoring the guard here the row would lock forever.
             root._deletingPresetName = presetName;
             if (!root.shaders.removeUserPreset(presetName))
@@ -192,7 +192,7 @@ SettingsFlickable {
                             // the row-shows-what-the-write-does invariant the
                             // predicate documents holds here too. quickPresets
                             // carry no duration today, so this renders the
-                            // bare curve — but a future duration-bearing
+                            // bare curve, but a future duration-bearing
                             // built-in cannot silently diverge.
                             readonly property int usableDuration: root._usableDuration(modelData.duration)
                             text: usableDuration > 0 ? PlacementI18n.i18nc("curve, then duration in milliseconds", "%1 · %2 ms", modelData.curve, usableDuration) : modelData.curve
@@ -386,7 +386,7 @@ SettingsFlickable {
                             text: PlacementI18n.i18n("Use as default")
                             // Curve only, like the built-in spring rows above.
                             // A spring settles on its own physics, so the row
-                            // shows no duration — and must not write one a
+                            // shows no duration, and must not write one a
                             // hand-edited file happens to carry.
                             onClicked: root.applyAsDefault(modelData.curve)
                         }

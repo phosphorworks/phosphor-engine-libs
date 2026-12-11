@@ -8,7 +8,7 @@ import org.kde.kirigami as Kirigami
 import org.phosphor.placementsettings
 import org.phosphor.control
 
-// Reusable "Window filtering" card — the exclude-transient toggle plus the two
+// Reusable "Window filtering" card: the exclude-transient toggle plus the two
 // minimum-size spin boxes shared by the General, Animations, and Decorations
 // pages. Each host binds the values to its own settings group and wires the
 // change signals, so the values stay independent per feature while the UI is
@@ -109,7 +109,7 @@ SettingsCard {
             SettingsSpinBox {
                 id: minWidthSpin
 
-                // Schema-driven bounds — literal bounds would silently truncate
+                // Schema-driven bounds. Literal bounds would silently truncate
                 // a saved value outside the literal range when the SpinBox
                 // clamped the bound `value` on render.
                 from: card.minWidthFrom

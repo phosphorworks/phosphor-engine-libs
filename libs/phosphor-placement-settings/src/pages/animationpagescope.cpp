@@ -39,7 +39,7 @@ AnimationPageScope animationPageScope(const QString& page)
         // the root anyway is deliberate: it is what
         // lets this page's Reset clear an override that a motion set or preset
         // wrote across the tree onto the bare path, which no other page would
-        // reach. Excluding the root instead would NOT work — the exclude list
+        // reach. Excluding the root instead would NOT work, because the exclude list
         // is subtree-matched, so it would take `scrolling.view` with it and
         // leave the page owning nothing.
         {QStringLiteral("animations-scrolling"), {{QStringLiteral("scrolling")}, {}}},
@@ -131,7 +131,7 @@ bool shaderTreeScopeDiffers(const PhosphorAnimationShaders::ShaderProfileTree& c
                             const AnimationPageScope& scope)
 {
     // Walks the union of both trees' overridden paths (so an override present
-    // in one and absent in the other counts) filtered to the scope — this also
+    // in one and absent in the other counts) filtered to the scope. This also
     // catches plugin-added paths that allBuiltInPaths() would miss.
     QSet<QString> paths;
     for (const QString& p : current.overriddenPaths())

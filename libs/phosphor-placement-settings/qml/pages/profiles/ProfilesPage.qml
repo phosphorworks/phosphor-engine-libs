@@ -16,7 +16,7 @@ import "../../js/ExportFileName.js" as ExportFileName
  *
  * A profile stores only what differs from its parent (another profile, or the
  * defaults at the root). Activating a profile STAGES its settings into the Save
- * footer — the change takes effect when the user saves, and reverts on discard.
+ * footer. The change takes effect when the user saves, and reverts on discard.
  *
  * Talks to `controller.parts.profiles` (a ProfileStore, owned by
  * the ProfilePageController that stages the active profile). PageHost passes
@@ -55,14 +55,14 @@ SettingsFlickable {
     // set.
     readonly property QtObject bridge: root.controller.parts.profiles
 
-    // Q_INVOKABLE results are not reactive across the QML boundary — refresh
+    // Q_INVOKABLE results are not reactive across the QML boundary. Refresh
     // manually on profilesChanged.
     property var profilesList: bridge.availableProfiles()
 
     contentHeight: content.implicitHeight
     clip: true
 
-    // "Defaults" (empty id) first, then every existing profile — the parent
+    // "Defaults" (empty id) first, then every existing profile: the parent
     // candidates for a new profile.
     readonly property var parentOptions: {
         const rows = [
@@ -79,7 +79,7 @@ SettingsFlickable {
     /// Ids of the profiles whose rows are expanded. Held HERE because _reload()
     /// replaces the row model wholesale, destroying every delegate along with
     /// its expansion state; rows seed from this map on creation and report
-    /// toggles back into it. Mutated in place — the object's identity is the
+    /// toggles back into it. Mutated in place, because the object's identity is the
     /// point, not change notification.
     readonly property var _expandedIds: ({})
 
@@ -130,7 +130,7 @@ SettingsFlickable {
     }
 
     // A settings edit doesn't fire profilesChanged, but it can flip the active
-    // profile's `modified` state — re-read the rows so the badge stays honest.
+    // profile's `modified` state. Re-read the rows so the badge stays honest.
     // Debounced: settingsChanged fires per property change (a slider drag emits
     // a burst), and each reload exports the whole live config to compare it
     // with the active profile, then rebuilds every row delegate. The profile
@@ -197,7 +197,7 @@ SettingsFlickable {
                     wrapMode: Text.WordWrap
                 }
 
-                // Stacked, not side-by-side — mirrors the sets pages: a 50/50
+                // Stacked, not side-by-side. Mirrors the sets pages: a 50/50
                 // row makes the description column unreadably narrow at the
                 // typical settings width. Save sits bottom-right so focus order
                 // matches typeflow (name → description → parent → save).
@@ -241,7 +241,7 @@ SettingsFlickable {
                         // The user's pick, held by id so it survives model
                         // reloads: parentOptions rebinds on every
                         // profilesChanged / debounced settings edit, and a
-                        // model reassignment resets currentIndex — without
+                        // model reassignment resets currentIndex. Without
                         // this a half-filled form silently dropped its
                         // chosen parent back to "Defaults".
                         property string chosenParentId: ""
@@ -250,7 +250,7 @@ SettingsFlickable {
                         model: root.parentOptions
                         // No `currentIndex: 0` binding: the ComboBox default is
                         // already 0, and _saveCurrent() resets the selection
-                        // imperatively after a save — a binding here would just
+                        // imperatively after a save. A binding here would just
                         // be severed by that write.
                         Accessible.name: PlacementI18n.i18n("Parent profile")
                         onActivated: chosenParentId = currentValue !== undefined ? currentValue : ""
@@ -335,7 +335,7 @@ SettingsFlickable {
                         // Seed from the page-held map: _reload() rebuilds the
                         // model wholesale, so a row mid-expansion (a per-row
                         // revert fires profilesChanged) is destroyed and
-                        // recreated — without this it snapped shut. The click
+                        // recreated. Without this it snapped shut. The click
                         // toggle severs the binding, which is fine: creation is
                         // the only moment the seed matters.
                         expanded: root._expandedIds[modelData.id] === true

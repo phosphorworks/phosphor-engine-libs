@@ -147,7 +147,7 @@ private Q_SLOTS:
     }
 
     /// A decoration set must not carry a baseline at all. The tree has one, and
-    /// D-Bus can set it, but no settings page binds it — so a baseline arriving
+    /// D-Bus can set it, but no settings page binds it. So a baseline arriving
     /// through an import could never be seen or cleared again. Refuse it, exactly
     /// as the motion domain does.
     void applySet_rejectsASetCarryingABaseline()
@@ -448,7 +448,7 @@ private Q_SLOTS:
         QCOMPARE(toastSpy.first().first().toString(),
                  PlacementI18n::tr("A set named “%1” already exists.").arg(QStringLiteral("Taken")));
 
-        // The stored set is intact — same description, same payload.
+        // The stored set is intact: same description, same payload.
         const QVariantMap row = rowFor(sets, QStringLiteral("Taken"));
         QVERIFY(!row.isEmpty());
         QCOMPARE(row.value(QStringLiteral("description")).toString(), QStringLiteral("first"));
@@ -611,7 +611,7 @@ private Q_SLOTS:
 
         // A name with nothing a filename can be built from ("!!!" slugifies to
         // nothing). The Save button only checks for non-blank text, so this
-        // reaches the store and must be refused WITH a reason — otherwise the
+        // reaches the store and must be refused WITH a reason. Otherwise the
         // user clicks Save and watches nothing happen.
         QSignalSpy toastSpy(sets, &ShaderSetStore::toastRequested);
         QVERIFY2(!sets->saveCurrentAsSet(QStringLiteral("!!!"), QString()),

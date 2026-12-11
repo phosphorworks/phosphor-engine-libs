@@ -3,12 +3,12 @@
 
 /**
  * @file test_animations_group_write_bounds.cpp
- * @brief What the group writers REFUSE, BOUND, or fail to do — the arms that
+ * @brief What the group writers REFUSE, BOUND, or fail to do: the arms that
  *        are reached when the caller misbehaves.
  *
  * Split out of test_animations_group_writes.cpp when that file reached the
  * project's size ceiling. The cut is along a real seam: everything HERE is a
- * bound, driven through the real writer rather than asserted at the guard. The converse does not hold — the sibling
+ * bound, driven through the real writer rather than asserted at the guard. The converse does not hold. The sibling
  * keeps several refusal slots of its own (the async-discard refusals, the unrecognized-field refusal, the failed
  * clear), which sit beside the success paths they contrast with.
  *
@@ -24,8 +24,8 @@
  *
  * Three slots retired with schema v8: the partial-failure count, the
  * Unchanged-path snapshot release, and the failure-toast latch reset. All
- * three drove the writer through a DISK failure — an unwritable profiles
- * directory, an outside writer restoring a file's bytes — and per-event
+ * three drove the writer through a DISK failure (an unwritable profiles
+ * directory, an outside writer restoring a file's bytes), and per-event
  * overrides are config keys now. One tree write either lands or does not, so
  * there is no per-path partial failure to count and no snapshot to strand.
  */
@@ -100,7 +100,7 @@ private Q_SLOTS:
     /// riding with them, and `presetName` takes an arbitrary string. A profile
     /// file pushed past the read cap is skipped whole on the way back in, so
     /// the card renders every field as inherited while `hasOverride` still
-    /// reports true — a card asserting something untrue about itself until the
+    /// reports true. The card asserts something untrue about itself until the
     /// next write repairs it.
     void anOverLongValueIsDroppedRatherThanWritten()
     {
@@ -130,7 +130,7 @@ private Q_SLOTS:
     /// not stringified into one.
     ///
     /// Without the type check the QVariant is converted anyway, so a numeric 5
-    /// becomes the curve "5" — an engaged curve nobody chose, pinned onto every
+    /// becomes the curve "5": an engaged curve nobody chose, pinned onto every
     /// path in the group and stopping each from inheriting.
     void aNonStringCurveIsTreatedAsUntouched()
     {

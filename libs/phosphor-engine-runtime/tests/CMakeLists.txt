@@ -16,7 +16,7 @@ else()
     # Stand-ins so the call sites below need no guard of their own.
     # phosphor_append_test_environment is reproduced EXACTLY, because it is
     # self-contained and because callers use it for things like
-    # QT_QPA_PLATFORM=offscreen that the tests need to pass at all — a no-op
+    # QT_QPA_PLATFORM=offscreen that the tests need to pass at all. A no-op
     # there would break them rather than merely un-isolate them. The isolation
     # helper degrades to nothing: its private D-Bus session and XDG sandbox need
     # module-level state that does not exist without the module.
@@ -46,6 +46,7 @@ endfunction()
 phosphorengineruntime_add_test(test_settings_model)
 phosphorengineruntime_add_test(test_trigger_list_setters)
 phosphorengineruntime_add_test(test_core_helpers)
+phosphorengineruntime_add_test(test_config_backends)
 phosphorengineruntime_add_test(test_drag_activation)
 phosphorengineruntime_add_test(test_own_workspace_decisions)
 phosphorengineruntime_add_test(test_decoration_surfaces)

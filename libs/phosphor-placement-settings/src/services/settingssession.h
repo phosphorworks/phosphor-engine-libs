@@ -77,8 +77,8 @@ public:
     static constexpr QLatin1String ReasonDaemonUnreachable{"daemon-unreachable"};
     static constexpr QLatin1String ReasonOverridesNotCleared{"overrides-not-cleared"};
     /// The cleared configuration could not be written, so nothing was reset.
-    /// Raised by the global `defaults()` with an EMPTY page id — a factory reset
-    /// is not scoped to a page.
+    /// Raised by the global `defaults()` with an EMPTY page id, because a factory
+    /// reset is not scoped to a page.
     static constexpr QLatin1String ReasonResetNotWritten{"reset-not-written"};
     /// The config file could not be read, so it was not overwritten. Carried
     /// by `pageResetFailed` (a factory reset) and `configWriteFailed`.
@@ -86,6 +86,9 @@ public:
     /// The config file could be read but the write failed. Carried by
     /// `configWriteFailed`.
     static constexpr QLatin1String ReasonConfigNotWritten{"config-not-written"};
+    /// The page cannot be reset (pageSupportsReset is false), so nothing was
+    /// reset. Carried by `pageResetFailed`, from refuseReset.
+    static constexpr QLatin1String ReasonResetUnsupported{"reset-unsupported"};
 
     /// @p services must hold settings, pages, staging and screens, and must
     /// outlive the session. The session reads the other pointers at each
@@ -104,13 +107,15 @@ public:
         return m_saving;
     }
 
-    /// Marks the page that the edit belongs to, or clears every mark.
+    /// Marks the page that the edit belongs to, or clears every mark. With
+    /// no page to mark, it marks each page that isPageDirty finds dirty
+    /// (PageRegistry::markEdited).
     void setNeedsSave(bool needs);
 
     /// Returns true if the page (or any child, for parent categories like "snapping" /
     /// "tiling") has unsaved changes. For pages in the per-page config manifest (@ref
-    /// pageOwnedConfigKeys) the answer is value-based — any owned key differing from the
-    /// committed baseline — which stays correct across a per-page Discard/Reset. The
+    /// pageOwnedConfigKeys) the answer is value-based (any owned key differing from the
+    /// committed baseline), which stays correct across a per-page Discard/Reset. The
     /// ordering, shortcuts, virtual-screens, animation and decoration pages are
     /// value-based too, each against its own staged state, and the condensed simple pages
     /// (@ref simplePageBackingPages) answer with the union of their backing pages. Only a
@@ -119,7 +124,7 @@ public:
 
     // ── Per-page Reset / Discard (kebab menu in the breadcrumb row) ──────────
     /// True when @p page can be reset to defaults: config-manifest pages (schema
-    /// defaults — this includes the Windows appearance page, whose Windows.* /
+    /// defaults, including the Windows appearance page, whose Windows.* /
     /// Gaps.* keys are plain config), the ordering pages (drop the custom order),
     /// the shortcuts pages (unassign every quick slot), the virtual screens page
     /// (unsplit every monitor), the animation pages (clear overrides + reset
@@ -138,7 +143,7 @@ public:
     /// virtual-screens / animation / decoration pages reset through their own
     /// staged machinery; a condensed simple page delegates to each backing page,
     /// which resets those pages' FULL key sets (wider than the subset the simple
-    /// page shows — see the pageSupportsReset definition); a parent category
+    /// page shows, see the pageSupportsReset definition); a parent category
     /// resets its group's resettable leaves. No-op for a page with none of those.
     void resetPage(const QString& page) override;
 
@@ -150,6 +155,10 @@ public:
     /// backing pages are siblings in that set). No-op only for a page with
     /// neither a manifest entry, a special-case branch, nor a child group.
     void discardPage(const QString& page) override;
+    /// Announce a refused Reset of @p page as pageResetFailed, with
+    /// ReasonResetUnsupported. A page that cannot reset calls it, so that the
+    /// refusal is not silent.
+    void refuseReset(const QString& page) override;
 
     void load();
     void save();
@@ -169,11 +178,15 @@ public:
     {
         return m_configUnreadable;
     }
+    const QObject* lifetimeObject() const override
+    {
+        return this;
+    }
 
     // Sync the dirty mark of @p page to its value-based dirty state
     // (isPageDirty) after a per-page Reset/Discard, emitting dirtyPagesChanged
     // when it flips so the footer's global needsSave stays consistent. Used for
-    // any page whose isPageDirty is value-based — manifest, ordering, shortcuts,
+    // any page whose isPageDirty is value-based: manifest, ordering, shortcuts,
     // animation and decoration pages.
     //
     // ALSO cascades to any condensed simple page backed by @p page (see
@@ -208,7 +221,7 @@ public Q_SLOTS:
     /// value-based dirty reconcile off until the next clean transition.
     void onValueBlindSettingsChanged();
     /// Reload deferred by onExternalSettingsChanged() while edits were
-    /// pending — fire it once the app is fully clean again. Connected to
+    /// pending. Fire it once the app is fully clean again. Connected to
     /// dirtyPagesChanged: that is the one signal every clean-transition path
     /// emits (footer save/discard, per-page kebab Discard, the
     /// virtual-screens discard branch).
@@ -220,7 +233,7 @@ Q_SIGNALS:
     /// that drains lingering daemon broadcasts. Consumers that need to
     /// chain post-save bookkeeping (e.g. SettingsStagingDomain's async
     /// applyResult emission) MUST wait for this signal rather than
-    /// inspecting state on `save()` return — the m_saving flag is still
+    /// inspecting state on `save()` return. The m_saving flag is still
     /// set when save() returns and a second apply can race the open
     /// window otherwise.
     void savingFinished();
@@ -233,21 +246,23 @@ Q_SIGNALS:
     /// that path, so without this the page reconciles CLEAN and the refusal is
     /// indistinguishable from a page already at its defaults. Its two
     /// branches emit it for unrelated reasons the shell must word differently:
-    ///   * `ReasonDaemonUnreachable` — a value resetPage must READ first is
+    ///   * `ReasonDaemonUnreachable`: a value resetPage must READ first is
     ///     unavailable, currently the daemon's quick-layout slot map.
-    ///   * `ReasonOverridesNotCleared` — a WRITE was refused: an animation or decoration
+    ///   * `ReasonOverridesNotCleared`: a WRITE was refused. An animation or decoration
     ///     override could not be cleared (an async discard still owns the snapshot map,
     ///     or a file could not be removed), with the daemon fine.
+    /// refuseReset emits it too, with `ReasonResetUnsupported`, for a page
+    /// that cannot be reset at all.
     /// @p reason is one of the Reason* constants above, NOT user-facing text:
     /// the shell wires i18n in QML and branches on the token.
     void pageResetFailed(const QString& page, const QString& reason);
-    /// Emitted when `discardPage` refuses — the Discard analogue of
+    /// Emitted when `discardPage` refuses. It is the Discard analogue of
     /// pageResetFailed. The animation branch reconciles value-based, so a
     /// refused revert leaves the page BADGED with no other word. The only
     /// refusal is a WRITE that could not complete, so `reason` is always
     /// `ReasonOverridesNotCleared`. Since schema v8 the animation revert has
-    /// no failure mode a user can reach — it refuses only with no settings
-    /// object at all — so this is effectively a wiring-bug signal there.
+    /// no failure mode a user can reach (it refuses only with no settings
+    /// object at all), so this is effectively a wiring-bug signal there.
     void pageDiscardFailed(const QString& page, const QString& reason);
     /// Emitted when `save()` could not write the config file. The values stay
     /// staged and the footer stays lit; this is the word that says why.
@@ -263,7 +278,7 @@ Q_SIGNALS:
     /// or a change in the daemon. Each QuickLayoutSlots part follows it.
     void quickLayoutSlotsChanged();
 
-    /// Internal forwarder for the Settings-NOTIFY meta-object loop — see
+    /// Internal forwarder for the Settings-NOTIFY meta-object loop. See
     /// connectSettingsEdits (QMetaMethod::fromSignal vs indexOfSlot).
     void _settingsPropertyNotifyForwarder();
 
@@ -314,7 +329,7 @@ private:
     /// map could not be read, and then NOTHING is staged: an error map reads the
     /// same as "all slots already unassigned", so reporting success would show a
     /// clean page for a reset that never happened. Shared by per-page Reset and
-    /// defaults() — quick slots are daemon-backed, so Settings::reset() cannot
+    /// defaults(). Quick slots are daemon-backed, so Settings::reset() cannot
     /// clear them. @p wireMode is an AssignmentEntry::Mode value on the wire (see
     /// the QuickSlotMode* constants in pages/pagekeys.h).
     bool stageQuickSlotClears(int wireMode, bool& stagedAny);
@@ -324,6 +339,9 @@ private:
     /// (one per event-loop turn) so a value edited back to its committed
     /// state drops its dirty mark instead of stranding needsSave().
     void scheduleDirtyReconcile();
+    /// Drop an edit with no page once the store holds no unsaved edit
+    /// (PageRegistry::dropUnattributedEdit).
+    void dropUnattributedEdit();
     /// The quarantine copies of @p configPath with their change times.
     static QHash<QString, QDateTime> quarantineCopyStamps(const QString& configPath);
 

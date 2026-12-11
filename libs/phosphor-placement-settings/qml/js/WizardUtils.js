@@ -23,7 +23,7 @@ function clampedScreenAspectRatio(screenWidth, screenHeight) {
  * Wizard color palette built from the proper Kirigami semantic tokens.
  * Centralizes the palette shared across wizard dialogs: surfaces use
  * alternateBackgroundColor, borders use the frameContrast-interpolated
- * border color, hover uses hoverColor — only the accent selection tints
+ * border color, and hover uses hoverColor. Only the accent selection tints
  * are derived from highlightColor.
  *
  * @param {color} altBg          - Kirigami.Theme.alternateBackgroundColor

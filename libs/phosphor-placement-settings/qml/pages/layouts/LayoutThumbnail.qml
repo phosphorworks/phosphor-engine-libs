@@ -8,7 +8,7 @@ import Phosphor.Components as Components
 import org.phosphor.placementsettings
 
 /**
- * Thumbnail preview of a layout — thin wrapper around the shared
+ * Thumbnail preview of a layout. It is a thin wrapper around the shared
  * Components.LayoutCard so the settings app renders the exact same stack
  * (face color, zone fills, selection state, label/badge row) as the
  * daemon's layout-picker and zone-selector popups.
@@ -19,7 +19,7 @@ import org.phosphor.placementsettings
  * as the popup cards (LayoutPickerContent metrics: 1 gridUnit side
  * padding, 3 gridUnits vertical chrome). Everything visual is LayoutCard.
  *
- * Zone colors and opacities are NOT passed explicitly — LayoutCard's
+ * Zone colors and opacities are NOT passed explicitly. LayoutCard's
  * ZoneColorDefaults preview* defaults resolve through the injected
  * `settingsSource` of the host to the same effective settings-pipeline
  * values the daemon pushes into the popup slots. Only the opacities and
@@ -54,7 +54,7 @@ Item {
     /// Replaces the well's zones with the axis arrow and this caption. See
     /// LayoutCard.stripEmptyCaption for why it sits inside the card.
     property string stripEmptyCaption: ""
-    // Zone fill opacities when no settings source is attached — the same
+    // Zone fill opacities when no settings source is attached. They are the same
     // values LayoutCard's own activeOpacity / inactiveOpacity defaults carry,
     // named here so the pair stays in step by reference rather than by luck.
     readonly property real _fallbackActiveOpacity: 0.5
@@ -66,8 +66,8 @@ Item {
     // Falls back to primary screen ratio for user-created layouts (aspectRatioClass "any" or absent).
     readonly property real fallbackAspectRatio: screenAspectRatio > 0 ? screenAspectRatio : ((Screen.width > 0 && Screen.height > 0) ? (Screen.width / Screen.height) : (16 / 9))
     readonly property real layoutAspectRatio: {
-        // If a specific screen aspect ratio was provided, use it — the preview
-        // box matches the physical monitor shape; LayoutCard letterboxes
+        // If a specific screen aspect ratio was provided, use it. The preview
+        // box matches the physical monitor shape, and LayoutCard letterboxes
         // class layouts inside it exactly like the popups do.
         if (root.screenAspectRatio > 0)
             return root.screenAspectRatio;
@@ -109,7 +109,7 @@ Item {
     // Preview-box sizing runs WIDTH first: baseHeight is the height budget, it
     // yields a width, the min/max clamp settles the final width, and the box
     // height is derived back from that width. Deriving the height last is what
-    // keeps the requested aspect ratio through both clamps — holding the height
+    // keeps the requested aspect ratio through both clamps. Holding the height
     // fixed while the max clamp narrowed the box drew an ultrawide strip in a
     // box too tall for it, so its tiles rendered wider than the windows they
     // stand for.
@@ -124,25 +124,25 @@ Item {
     readonly property real _fitWidthBudget: Math.max(1, fitWidth - _sidePadding * 2)
     readonly property real previewBoxWidth: {
         // No minThumbnailWidth floor in fit mode. The height is DERIVED from
-        // the width, so a floor that widens a portrait box also TALLENS it —
+        // the width, so a floor that widens a portrait box also TALLENS it
         // past the fitHeight budget the box was asked to honor (a 9:16
         // layout floored to 90px wide is 160px tall in a 110px budget,
         // spilling over the card). Without the floor, width ≤ calculatedWidth
         // keeps height ≤ _fitBaseHeight, which is bounded by the fit budget
-        // by construction; the fit budgets are the only bounds fit mode
+        // by construction. The fit budgets are the only bounds fit mode
         // needs.
         if (_fitMode)
             return Math.min(calculatedWidth, maxThumbnailWidth, _fitWidthBudget);
         return Math.max(minThumbnailWidth, Math.min(calculatedWidth, maxThumbnailWidth));
     }
     readonly property real previewBoxHeight: previewBoxWidth / Math.max(0.1, layoutAspectRatio)
-    // Chrome budget around the preview box — matches the popup card cell
+    // Chrome budget around the preview box. It matches the popup card cell
     // (LayoutPickerContent: cardWidth = preview + paddingSide*2,
     // cardHeight = preview + containerPadding + paddingSide).
     readonly property real _sidePadding: Kirigami.Units.gridUnit
     readonly property real _verticalChrome: Kirigami.Units.gridUnit * 3
     // Layout data with the legacy "Unnamed" fallback the old thumbnail label
-    // showed — LayoutCard renders layoutData.displayName verbatim.
+    // showed, because LayoutCard renders layoutData.displayName verbatim.
     readonly property var _cardData: {
         var l = root.layout || {};
         if (l.displayName)
@@ -183,7 +183,7 @@ Item {
         // literals are deliberate overrides of LayoutCard's own gap defaults
         // (2 / 2): the settings thumbnail draws a denser grid than a popup
         // card, so the gaps are halved. The zone floor is forwarded rather
-        // than overridden here — see the minZoneSize property, which defaults
+        // than overridden here. See the minZoneSize property, which defaults
         // below LayoutCard's own and is raised again by the scrolling host.
         showCardBackground: true
         zonePadding: 1
@@ -195,7 +195,7 @@ Item {
         masterCount: root.layout && root.layout.masterCount !== undefined ? root.layout.masterCount : 1
         stripAxisHint: root.stripAxisHint
         stripEmptyCaption: root.stripEmptyCaption
-        // Effective settings-pipeline values — the daemon pushes the same
+        // Effective settings-pipeline values. The daemon pushes the same
         // settings->activeOpacity()/inactiveOpacity()/highlightColor() into
         // the popup slots (internal.h writeColorSettings); here they come
         // from the injected settingsSource. Zone fill/border colors need no

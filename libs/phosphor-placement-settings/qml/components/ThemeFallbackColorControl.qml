@@ -17,8 +17,8 @@ import org.phosphor.control
  * SENTINEL value means "follow", the swatch previews the color actually
  * drawn while following, and Reset clears back to the sentinel.
  *
- * The picker is passed in rather than owned here — page-level, shared, with
- * transient self-disconnecting handlers — for the reasons documented on
+ * The picker is passed in rather than owned here (page-level, shared, with
+ * transient self-disconnecting handlers), for the reasons documented on
  * ThemeFallbackColorRow.
  */
 RowLayout {
@@ -58,12 +58,12 @@ RowLayout {
 
     // Qt's color.toString() drops the alpha channel when fully opaque and
     // keeps it otherwise, so the hex label's width would jump between 6 and 8
-    // digits. Always emit the full 8-digit form — the canonical #AARRGGBB
+    // digits. Always emit the full 8-digit form. It is the canonical #AARRGGBB
     // spelling every color setting stores.
     //
     // Takes a COLOR, not a string. Handing it `storedColor` reads `.a`/`.r`
     // off a QML string, which are undefined, and `Math.round(undefined * 255)`
-    // is NaN — the label rendered a literal "#NANNANNANNAN". Anything already
+    // is NaN, so the label rendered a literal "#NANNANNANNAN". Anything already
     // in string form wants _displayHex below instead.
     function _toHexArgb(c) {
         function pad(v) {
@@ -73,7 +73,7 @@ RowLayout {
     }
 
     /// The stored value as the label shows it. Picker and reset writes are
-    /// hex via _toHexArgb, so this usually only normalizes case — but the
+    /// hex via _toHexArgb, so this usually only normalizes case. But the
     /// read-side validator accepts ANY valid color NAME, so a hand-edited
     /// config can carry a named color ("red") or a short form ("#RGB");
     /// both are shown VERBATIM (uppercased) rather than silently rewritten
@@ -85,7 +85,7 @@ RowLayout {
 
     // The transient picker handlers below outlive this control if it is
     // destroyed while the dialog is open (a rules-list rebuild destroying a
-    // delegate is an EXPECTED path — it is why the picker is page-level).
+    // delegate is an EXPECTED path, and it is why the picker is page-level).
     // Track the live pair so destruction can disconnect them instead of
     // leaving stale closures on the shared dialog's signals.
     property var _disconnectPending: null
@@ -183,7 +183,7 @@ RowLayout {
             root.colorChosen(root.sentinel);
             // The button disables itself the moment the sentinel lands
             // (enabled tracks _followsTheme), which would drop keyboard
-            // focus on the floor — re-home it on the swatch.
+            // focus on the floor. Re-home it on the swatch.
             swatch.forceActiveFocus();
         }
 

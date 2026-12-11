@@ -15,7 +15,7 @@
 // units, so anything more than one settings-app TU needs lives here rather
 // than being duplicated. One definition of "which pages are animation pages"
 // is what keeps the dirty check and the reset from ever disagreeing about a
-// page's class. Consumers vary per entity — each declaration below names its
+// page's class. Consumers vary per entity. Each declaration below names its
 // own, rather than the file claiming a single pair.
 
 #include <PhosphorEngineRuntime/Settings.h>
@@ -129,13 +129,13 @@ constexpr int QUICK_LAYOUT_SLOT_COUNT = PhosphorProtocol::Service::QuickLayoutSl
 /// never dirty; the one config write their context menu performs (set the
 /// family's default) is attributed to the page that owns the key through an
 /// external-edit envelope. Consumers: isPageDirty's never-dirty early return,
-/// dirtyScopeFor's hoist count (services/pageregistry.cpp), and — through
-/// LayoutLibrary::isLibraryPage — the window-scoped layoutOperationFailed
+/// dirtyScopeFor's hoist count (services/pageregistry.cpp), and (through
+/// LayoutLibrary::isLibraryPage) the window-scoped layoutOperationFailed
 /// fallback in Main.qml.
 bool isLibraryPage(const QString& page);
 
 /// Every animation leaf shares one staging domain and one ShaderProfileTree
-/// key, but Reset/Discard/dirty are scoped per leaf — see animationPageScope.
+/// key, but Reset/Discard/dirty are scoped per leaf. See animationPageScope.
 bool isAnimationPage(const QString& page);
 
 /// The leaves of the Animations tree that read the animations controller: the
@@ -164,7 +164,7 @@ const Settings::ConfigKeyList& animationConfigKeys();
 Settings::ConfigKeyList animationPageConfigKeys(const QString& page);
 
 /// Decoration surface + library leaves, which share one DecorationProfileTree
-/// key and scope per surface root — see decorationPageScope.
+/// key and scope per surface root. See decorationPageScope.
 bool isDecorationPage(const QString& page);
 
 /// Decoration config keys shared across the decoration leaves.

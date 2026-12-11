@@ -29,12 +29,12 @@ namespace PhosphorPlacementSettings {
 ///     generateAlgorithmDefaultPreview).
 ///   * Filesystem CRUD (import, export, duplicate, delete, create-new,
 ///     openAlgorithmsFolder, openAlgorithm, openLayoutFile).
-///   * Async registration watchers — when a new script file is dropped on
+///   * Async registration watchers. When a new script file is dropped on
 ///     disk the loader's QFileSystemWatcher picks it up asynchronously; this
 ///     service bridges the "file written → algorithmCreated signal" gap and
 ///     times out after 10 s via algorithmOperationFailed.
 ///
-/// Does NOT own the registry or the scripted-algorithm loader — those stay
+/// Does NOT own the registry or the scripted-algorithm loader. Those stay
 /// as `std::unique_ptr` members of CompositionRoot. The service holds raw
 /// pointers passed in at construction time. CompositionRoot must declare
 /// the `std::unique_ptr<AlgorithmService>` AFTER the registry / loader so

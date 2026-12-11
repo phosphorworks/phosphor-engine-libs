@@ -65,7 +65,7 @@ private Q_SLOTS:
     /// notice a page that nobody had thought to add. This one derives the
     /// expected roots from decorationSupportedSurfacePaths(), so adding a
     /// surface to the taxonomy without giving it a root fails here and names
-    /// the root that is missing. An unmapped page is not a harmless gap — its
+    /// the root that is missing. An unmapped page is not a harmless gap. Its
     /// root resolves empty, which is the whole-tree sentinel, so its Reset and
     /// Discard act on every other surface's overrides.
     void testDecorationSurfaceRoot_coversTheWholeTaxonomy()
@@ -128,7 +128,7 @@ private Q_SLOTS:
     }
 
     /// The root-scoped diff sees adds, removes, and value changes under its
-    /// root — and ONLY under its root: edits in a sibling root and baseline
+    /// root, and ONLY under its root. Edits in a sibling root and baseline
     /// changes (path "", never under a surface root) are invisible.
     void testDecorationRootDiffers_scopesToRoot()
     {
@@ -152,8 +152,8 @@ private Q_SLOTS:
         QVERIFY(!decorationRootDiffers(a, b, QStringLiteral("shell")));
 
         // Shell edits are scoped exactly like the other roots: a change under
-        // shell is visible to the shell root only, and invisible to the rest —
-        // the fourth root must not re-introduce the cross-surface clobbering
+        // shell is visible to the shell root only, and invisible to the rest.
+        // The fourth root must not re-introduce the cross-surface clobbering
         // this helper exists to prevent.
         DecorationProfileTree s = a;
         s.setOverride(QStringLiteral("shell.panel"), chainProfile({QStringLiteral("glow")}));
@@ -162,7 +162,7 @@ private Q_SLOTS:
         QVERIFY(!decorationRootDiffers(a, s, QStringLiteral("popup")));
         QVERIFY(!decorationRootDiffers(a, s, QStringLiteral("window")));
 
-        // Removal counts (present in one, absent in the other) — both ways.
+        // Removal counts (present in one, absent in the other), both ways.
         DecorationProfileTree c = a;
         QVERIFY(c.clearOverride(QStringLiteral("popup.layoutPicker")));
         QVERIFY(decorationRootDiffers(a, c, QStringLiteral("popup")));

@@ -9,7 +9,7 @@
  * AlgorithmService::duplicateAlgorithm() appends a translated " (Copy)" to the
  * source algorithm's name and hands the result to
  * AlgorithmScaffold::rewriteMetadataNameId(), which embeds it in a Luau string
- * literal WITHOUT escaping — its contract is that the caller already ran
+ * literal WITHOUT escaping. Its contract is that the caller already ran
  * sanitizeMetadataString(). The source name is sanitized; the suffix has to be
  * too, or a `.qm` under ~/.local/share/locale carrying `"` or `\` in that one
  * message escapes the literal and injects Luau into the copy.

@@ -277,7 +277,7 @@ private Q_SLOTS:
 
     /// Rendering.Gpu names THIS machine's hardware: it must never be captured
     /// into a profile delta, never appear in a resolved blob (so activation
-    /// cannot overwrite the live pin — an absent key is a no-op on import),
+    /// cannot overwrite the live pin, because an absent key is a no-op on import),
     /// and never make the active profile read as modified.
     void machineScopedKeyStaysOutOfProfiles()
     {
@@ -440,7 +440,7 @@ private Q_SLOTS:
         QVERIFY(m_store->removeProfile(child));
 
         // G is rebound to R, and its resolved config is unchanged. Activate
-        // from cold — clean re-activation of the staged profile is a no-op.
+        // from cold, because clean re-activation of the staged profile is a no-op.
         QCOMPARE(storedParent(grand), root);
         m_staged.clear();
         QVERIFY(m_store->activateProfile(grand));
@@ -492,7 +492,7 @@ private Q_SLOTS:
         QCOMPARE(committedSpy.count(), 1);
         QCOMPARE(committedSpy.last().first().toString(), id);
 
-        // Re-writing the SAME pointer succeeds but announces nothing — the
+        // Re-writing the SAME pointer succeeds but announces nothing. The
         // signal fires only on a real change.
         QVERIFY(m_store->writeActiveId(id));
         QCOMPARE(committedSpy.count(), 1);
@@ -548,13 +548,13 @@ private Q_SLOTS:
         m_currentRules = {r1Reprioritised};
         const QString child = m_store->createProfile(QStringLiteral("C"), QString(), root);
 
-        // No upserts and no removals — the child inherits the rule unchanged.
+        // No upserts and no removals. The child inherits the rule unchanged.
         const QJsonObject rules = storedRules(child);
         QCOMPARE(rules.value(QStringLiteral("upserts")).toArray().size(), 0);
         QCOMPARE(rules.value(QStringLiteral("removedIds")).toArray().size(), 0);
 
         // Resolving the child still yields the rule.
-        m_staged.clear(); // activate from cold — clean re-activation is a no-op
+        m_staged.clear(); // activate from cold, because clean re-activation is a no-op
         QVERIFY(m_store->activateProfile(child));
         QCOMPARE(ruleIds(m_lastAppliedRules), (QList<QUuid>{r1.id}));
     }
@@ -577,7 +577,7 @@ private Q_SLOTS:
         QVERIFY(m_store->removeProfile(child));
 
         // G's resolved rule set is unchanged after the rebind. Activate from
-        // cold — clean re-activation of the staged profile is a no-op.
+        // cold, because clean re-activation of the staged profile is a no-op.
         m_staged.clear();
         QVERIFY(m_store->activateProfile(grand));
         QCOMPARE(ruleIds(m_lastAppliedRules), (QList<QUuid>{r1.id, r2.id, r3.id}));
@@ -798,7 +798,7 @@ private Q_SLOTS:
 
     /// setParent refuses to reparent a profile under its own descendant. The
     /// resolve walk and depth ordering carry cycle guards, but this is the door
-    /// they guard — a cycle must never be constructible through the API.
+    /// they guard. A cycle must never be constructible through the API.
     void reparentUnderDescendantRefused()
     {
         m_current = baseDefaults();
@@ -882,7 +882,7 @@ private Q_SLOTS:
         const QString id = m_store->createProfile(QStringLiteral("Deep"), QString(), QString());
         const QVariantList rows = m_store->configChanges(id);
         QCOMPARE(rows.size(), 1);
-        // The capped leaf carries the residual OBJECT, not a scalar — proof the
+        // The capped leaf carries the residual OBJECT, not a scalar. This proves the
         // walk stopped rather than descending to the buried "v".
         QVERIFY(rows.first().toMap().value(QStringLiteral("after")).toMap().size() > 0);
     }
@@ -1102,7 +1102,7 @@ private Q_SLOTS:
         }
         QCOMPARE(changeByName.size(), 2);
         QCOMPARE(changeByName.value(QStringLiteral("b")), QStringLiteral("added"));
-        // Named as the PARENT knows it — the child no longer carries the rule.
+        // Named as the PARENT knows it, because the child no longer carries the rule.
         QCOMPARE(changeByName.value(QStringLiteral("a")), QStringLiteral("removed"));
     }
 
@@ -1168,7 +1168,7 @@ private Q_SLOTS:
     }
 
     /// A colliding display name is uniquified with a numeric suffix rather than
-    /// refused — profiles are keyed by uuid, so nothing is overwritten.
+    /// refused. Profiles are keyed by uuid, so nothing is overwritten.
     void duplicateNameUniquified()
     {
         m_current = baseDefaults();

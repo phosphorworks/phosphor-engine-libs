@@ -35,7 +35,7 @@ QVariantList choiceOptions(const QString& group, const QString& key, const QVect
     }
     if (out.isEmpty()) {
         // A non-empty UI subset whose tokens match none of the declared
-        // choices filters everything out — the same silent-empty-picker
+        // choices filters everything out. That is the same silent-empty-picker
         // failure the no-choices branch above warns about.
         qCWarning(lcConfig) << "choiceOptions: the UI subset for" << group << key
                             << "matches none of the schema's choice tokens — the picker will be empty.";

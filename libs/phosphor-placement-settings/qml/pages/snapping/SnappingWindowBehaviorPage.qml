@@ -102,7 +102,7 @@ SettingsFlickable {
         }
 
         // =================================================================
-        // WINDOW HANDLING (shared card — also hosted on SnappingSimplePage)
+        // WINDOW HANDLING (shared card, also hosted on SnappingSimplePage)
         // =================================================================
         SnappingWindowHandlingCard {
             Layout.fillWidth: true
@@ -110,7 +110,7 @@ SettingsFlickable {
         }
 
         // =================================================================
-        // FOCUS (shared card — also hosted on SnappingSimplePage)
+        // FOCUS (shared card, also hosted on SnappingSimplePage)
         // =================================================================
         SnappingFocusCard {
             Layout.fillWidth: true

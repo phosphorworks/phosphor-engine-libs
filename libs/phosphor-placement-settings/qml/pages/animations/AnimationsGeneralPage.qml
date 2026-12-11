@@ -9,7 +9,7 @@ import org.phosphor.control
 import org.phosphor.placementsettings
 
 /**
- * @brief Animations → General — global defaults that apply to every event.
+ * @brief Animations → General: global defaults that apply to every event.
  *
  * This is the "global" branch of the inheritance tree: any sub-page event
  * without its own override falls back through its category up to here.
@@ -170,7 +170,7 @@ SettingsFlickable {
         // ── Window Filtering ─────────────────────────────────────────
         // Animation-global gating: which windows are eligible for any
         // animation at all. Relocated here from the old Animations App
-        // Rules page — these are global config toggles, not per-window
+        // Rules page. These are global config toggles, not per-window
         // rules, so they belong on the General page. Per-window
         // overrides now live on the unified Rules page. The card carries its
         // own explainer banner, so both hosts get it from one declaration.

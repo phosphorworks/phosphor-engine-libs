@@ -37,7 +37,7 @@ import "../js/SearchAnchorHelpers.js" as SearchAnchors
  *
  * RuleSectionList is the reference consumer (rules priority list); the
  * decoration ChainEditor is the second. See RuleSectionList for the original
- * per-comment rationale of each mechanic — the logic here is a faithful move.
+ * per-comment rationale of each mechanic. The logic here is a faithful move.
  */
 Item {
     id: root
@@ -48,7 +48,7 @@ Item {
     /// Whether drag / keyboard reordering is offered at all. Per-item pinning
     /// still applies via `reorderableOf`.
     property bool reorderingEnabled: true
-    /// Stable string id for an item — keys the height cache and the deep-link
+    /// Stable string id for an item. It keys the height cache and the deep-link
     /// anchor so reorders don't invalidate them. Default reads `item.id`.
     property var idOf: function (item) {
         return (item && item.id !== undefined) ? item.id : "";
@@ -59,7 +59,7 @@ Item {
     }
     /// Optional human-readable name resolver for assistive technology: given
     /// an item, returns the name announced for its focusable row. Falls back
-    /// to `idOf` when unset — set it whenever the model carries a display
+    /// to `idOf` when unset. Set it whenever the model carries a display
     /// name, so screen readers announce that instead of an opaque id.
     property var accessibleNameOf: null
     /// Optional deep-link anchor prefix ("rule:", …). Empty disables per-row
@@ -104,8 +104,8 @@ Item {
     // cache is: an `items` reassignment is a full model reset, so per-delegate
     // expansion state would be lost on every unrelated model change (another
     // row toggled, renamed, reordered). A row seeds itself from this map on
-    // creation and writes back on toggle, so an expanded row stays expanded —
-    // and, because the recreated body re-reads its source data, it also comes
+    // creation and writes back on toggle, so an expanded row stays expanded.
+    // Because the recreated body re-reads its source data, it also comes
     // back showing the post-edit content rather than a stale snapshot.
     property var expandedIds: ({})
 
@@ -285,7 +285,7 @@ Item {
             // The key this row registered under, captured at registration
             // time. `_itemId` is a live binding on `modelData`, and during a
             // model reset modelData detaches before Component.onDestruction
-            // runs — it would re-evaluate to "" through idOf's null-safe
+            // runs. It would re-evaluate to "" through idOf's null-safe
             // default and unregister the bare prefix instead of the real key.
             // unregisterSearchAnchor matches on item identity, so that wrong
             // key is a silent no-op and the real entry leaks, leaving the
@@ -319,7 +319,7 @@ Item {
                         // been destroyed (model churn during fast filtering
                         // or reloads); the dying context resolves ids to
                         // undefined. Bail before dereferencing rather than
-                        // throwing — same guard as the sibling delegates.
+                        // throwing (same guard as the sibling delegates).
                         if (typeof delegateRoot === "undefined" || !delegateRoot || !delegateRoot.modelData)
                             return;
                         var pg = SearchAnchors.pageFor(delegateRoot);
@@ -446,7 +446,7 @@ Item {
                 // source index falls outside its own model by the time the
                 // move arrives. No rebuild follows a decline, so no
                 // delegate can ever claim the arm, and the prune above only
-                // drops an id that has left `items` — this one is still there.
+                // drops an id that has left `items`. This one is still there.
                 // The arm would sit until some later, unrelated rebuild
                 // claimed it and yanked focus to that row. A commit always
                 // REPLACES `items` (that is what resets the Repeater and makes
@@ -479,7 +479,7 @@ Item {
                 anchors.top: parent.top
                 spacing: 0
 
-                // Drag-handle column — scoped MouseArea so clicks on the row's
+                // Drag-handle column. A scoped MouseArea, so clicks on the row's
                 // own buttons still reach them.
                 Item {
                     Layout.alignment: Qt.AlignTop
@@ -587,7 +587,7 @@ Item {
                     // Top-aligned, never centered: a row SHORTER than the grip
                     // column would otherwise render vertically centered while
                     // collapsed and snap to the top the moment its expansion
-                    // makes it the tallest child — an upward jump on expand.
+                    // makes it the tallest child (an upward jump on expand).
                     // Rows taller than the grip (every pre-existing consumer)
                     // are unaffected: the tallest child sits at the top either
                     // way.

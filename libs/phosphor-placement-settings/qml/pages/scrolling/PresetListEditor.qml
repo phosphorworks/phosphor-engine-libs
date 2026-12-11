@@ -150,7 +150,7 @@ ColumnLayout {
                     spacing: Kirigami.Units.largeSpacing
 
                     // Thumbnail: an inset screen-shaped well with the preset's
-                    // share drawn as an accent band — the same visual grammar
+                    // share drawn as an accent band. This is the same visual grammar
                     // as the Virtual Screens preset thumbnails.
                     Rectangle {
                         id: thumbnail

@@ -97,13 +97,13 @@ Kirigami.Dialog {
         searchField.forceActiveFocus();
     }
 
-    /// Pre-pruned base list — stable across keystrokes within a single mode.
+    /// Pre-pruned base list, stable across keystrokes within a single mode.
     /// Titles mode prunes captionless rows (clicking one would yield an empty
     /// leaf value with no fallback); other modes keep every row so the
     /// delegate can gray out unselectable cells (e.g. "(no desktop file)").
     /// Re-derived only when `windowList` or `mode` changes, NOT on every
-    /// search keystroke — the search filter below already walks the live
-    /// model once per keystroke; without this cache it would walk twice.
+    /// search keystroke. The search filter below already walks the live
+    /// model once per keystroke, and without this cache it would walk twice.
     readonly property var _baseRows: {
         if (!windowList || windowList.length === 0)
             return [];
@@ -156,7 +156,7 @@ Kirigami.Dialog {
     // Async refresh: show whatever we already have cached from a previous
     // fetch so the list paints instantly, then kick off a fresh request.
     // The `Connections` block below replaces `windowList` when the
-    // daemon signals runningWindowsAvailable — the dialog never blocks
+    // daemon signals runningWindowsAvailable. The dialog never blocks
     // on the D-Bus call even if the KWin effect is unloaded or slow.
     // A client-side timeout in the runningWindows part emits
     // timedOut() if no reply arrives, which flips
@@ -192,13 +192,13 @@ Kirigami.Dialog {
             // gate flips to true and the user actually sees the
             // "No response" diagnostic. Without this,
             // a prior session's cached rows survive on first open after
-            // the daemon went down — picker shows out-of-date windows
+            // the daemon went down. The picker shows out-of-date windows
             // with no error indicator until a subsequent open re-reads
             // a now-empty cache.
             dialog.windowList = [];
         }
 
-        // `target` co-located with the handlers for readability — Qt 6's
+        // `target` co-located with the handlers for readability. Qt 6's
         // `Connections` with a `var` target resolves signal names at bind
         // time so the ordering is not load-bearing the way it is when the
         // target type is statically known.
@@ -228,7 +228,7 @@ Kirigami.Dialog {
             Layout.preferredHeight: Kirigami.Units.gridUnit * 14
             clip: true
             // Don't auto-highlight the first row on open. Rows commit on
-            // click, so there's no keyboard cursor to seed — a pre-selected
+            // click, so there's no keyboard cursor to seed. A pre-selected
             // top item just reads as a mistaken default. Re-clear after every
             // model change, since reassigning the model snaps currentIndex
             // back to 0.
@@ -237,8 +237,8 @@ Kirigami.Dialog {
             model: {
                 // `_baseRows` is the mode-stable pre-pruned list (titles mode
                 // drops captionless rows; other modes keep everything). It
-                // recomputes only when `windowList` or `mode` changes —
-                // searches below filter against it once per keystroke.
+                // recomputes only when `windowList` or `mode` changes.
+                // Searches below filter against it once per keystroke.
                 const base = dialog._baseRows;
                 if (base.length === 0)
                     return [];
@@ -275,15 +275,15 @@ Kirigami.Dialog {
                 // For empty-value rows (e.g. a desktop-file pick where the
                 // window has no registered .desktop), fall back to the
                 // app name so the user can still tell which window the
-                // row represents — but disable selection so they don't
+                // row represents. But disable selection so they don't
                 // commit an empty leaf value. A window with no class at all
                 // (a client that sets no app_id) has no app name either, so
                 // its caption names the row.
                 readonly property string _fallbackName: dialog.appNameFor(modelData)
                 readonly property string primaryText: valueAvailable ? rawValue : (_fallbackName.length > 0 ? _fallbackName : (modelData.caption || ""))
-                // Subtext gives the user some disambiguation context — for
+                // Subtext gives the user some disambiguation context. For
                 // a Title pick we show the windowClass so two windows with
-                // the same caption are distinguishable; for the other
+                // the same caption are distinguishable. For the other
                 // modes we surface the caption. When the value is
                 // unavailable we replace it with an explanatory hint, which
                 // for a classless window names the way to target it. Titles
@@ -293,7 +293,7 @@ Kirigami.Dialog {
 
                 width: ListView.view.width
                 // Rows commit on click, so hovering is how a row gets
-                // "selected" — highlight on hover too, not just the keyboard
+                // "selected". Highlight on hover too, not just the keyboard
                 // current item, so the active row always reads as the target.
                 highlighted: ListView.isCurrentItem || hovered
                 enabled: valueAvailable

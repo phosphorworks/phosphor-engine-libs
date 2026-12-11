@@ -176,7 +176,7 @@ void TestShaderPresetBridge::theIdIsAUuidWithoutBracesAndIsTheFileStem()
     const QString id = m_bridge->savePreset(kPack, QStringLiteral("Soft"), {{QStringLiteral("speed"), 1.0}});
     QVERIFY(!id.isEmpty());
     // WithoutBraces, per the convention for an id that is also a path
-    // component — and it makes the stem equal the declared id, so the loader's
+    // component. And it makes the stem equal the declared id, so the loader's
     // stem fallback and the `id` field cannot disagree.
     QVERIFY(!id.contains(QLatin1Char('{')));
     QVERIFY(!id.contains(QLatin1Char('}')));
@@ -398,7 +398,7 @@ void TestShaderPresetBridge::writesRefuseAPresetDeletedUnderneathUs()
 {
     // The other half of the same race. This store still HOLDS the record, so an
     // update or rename would have written the file back out, undoing another
-    // window's delete while keeping the id — so every assignment snapped back.
+    // window's delete while keeping the id, so every assignment snapped back.
     const QString id = m_bridge->savePreset(kPack, QStringLiteral("Soft"), {{QStringLiteral("speed"), 1.0}});
     QVERIFY(!id.isEmpty());
     const QString path = m_bridge->presetDirectory() + QLatin1Char('/') + id + QStringLiteral(".json");
@@ -521,8 +521,8 @@ void TestShaderPresetBridge::everyPresetBridgeCallFromTheSettingsQmlIsReachable(
 {
     // Every `presetBridge.<name>` the settings QML calls must exist on this
     // class. A renamed or mistyped invokable is otherwise a silent runtime
-    // TypeError and a preset control that does nothing, not a build failure —
-    // and this surface is reached from five hosts across three pages, so the
+    // TypeError and a preset control that does nothing, not a build failure.
+    // And this surface is reached from five hosts across three pages, so the
     // one that breaks is not necessarily the one being edited.
     //
     // Shaped after the decoration preview's own previewController guard, and
@@ -532,10 +532,10 @@ void TestShaderPresetBridge::everyPresetBridgeCallFromTheSettingsQmlIsReachable(
     const QString qmlRoot = QStringLiteral(P_MODULE_QML_DIR);
 
     // Every spelling a host reaches a preset bridge by, not just the literal
-    // `presetBridge`. Three real call sites went unchecked under that one name —
-    // `_shaderPresetBridge` (ActionShaderParamsEditor), `_bridge` (ActionPresetEditor)
+    // `presetBridge`. Three real call sites went unchecked under that one name
+    // (`_shaderPresetBridge` in ActionShaderParamsEditor, `_bridge` in ActionPresetEditor
     // and a local in OverlayShaderAssignmentCard, since renamed to `presetBridge` so it
-    // is swept rather than special-cased — and a missed site is exactly the silent
+    // is swept rather than special-cased), and a missed site is exactly the silent
     // runtime TypeError this guard exists to catch.
     //
     // A receiver-name alternation rather than "any identifier": scraping every `x.y(`

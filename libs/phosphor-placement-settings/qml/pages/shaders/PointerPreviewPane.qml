@@ -22,7 +22,7 @@ Item {
     id: root
 
     /// PointerPreviewController, handed down by the detail dialog. This pane
-    /// never touches the page controller itself — the dialog owns that
+    /// never touches the page controller itself. The dialog owns that
     /// relationship.
     required property QtObject previewController
     /// The browsed pack's id.
@@ -90,7 +90,7 @@ Item {
             }
 
             // Covers the stage while the shader is still compiling, and stays
-            // up when it failed. Opaque and slot-colored — the item
+            // up when it failed. Opaque and slot-colored, because the item
             // underneath has to keep rendering to compile at all.
             Components.ShaderPreviewPlaceholder {
                 anchors.fill: parent

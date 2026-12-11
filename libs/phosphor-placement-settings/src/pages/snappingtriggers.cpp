@@ -21,7 +21,7 @@ SnappingTriggers::SnappingTriggers(ISettings& settings, QObject* parent)
     // alwaysActivateOnDrag is derived from the drag-trigger list, so it only
     // fires when the AlwaysActive modifier actually comes or goes. The
     // QML-facing trigger list is ALSO derived (AlwaysActive sentinel
-    // stripped) — toggling only the master flag flips the sentinel but
+    // stripped). Toggling only the master flag flips the sentinel but
     // leaves the QML-visible list unchanged, so cache the stripped list
     // and only emit when it actually differs.
     connect(m_settings, &ISettings::dragActivationTriggersChanged, this, [this]() {
@@ -47,9 +47,9 @@ bool SnappingTriggers::alwaysActivateOnDrag() const
 
 QVariantList SnappingTriggers::dragActivationTriggers() const
 {
-    // The trigger widget doesn't represent the AlwaysActive sentinel — that
+    // The trigger widget doesn't represent the AlwaysActive sentinel. That
     // bit is owned by the master "Activate on every drag" toggle. Surface
-    // only the user-configurable non-sentinel entries to QML; the same
+    // only the user-configurable non-sentinel entries to QML. The same
     // entries serve double duty as deactivation triggers in always-active
     // mode (see resolveActivationActive).
     return TriggerUtils::convertTriggersForQml(

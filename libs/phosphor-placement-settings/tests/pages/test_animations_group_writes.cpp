@@ -157,7 +157,7 @@ private Q_SLOTS:
     /// user did not touch the curve. Each path must keep its OWN: the path that
     /// owns one keeps it, and the path that inherits stays inheriting. Handing
     /// both the resolved curve instead is the defect this distinction exists to
-    /// prevent — the inheriting path would silently stop tracking its parent.
+    /// prevent. The inheriting path would silently stop tracking its parent.
     void anAbsentCurveLeavesEachPathsOwnCurveAlone()
     {
         TestHelpers::TimingControllerFixture fx;
@@ -275,7 +275,7 @@ private Q_SLOTS:
 
     /// A path whose override empties out has its FILE removed, not left as an
     /// empty object. The two resolve identically, but the card's Override toggle
-    /// and the pending-changes walk both key on the file existing — so an empty
+    /// and the pending-changes walk both key on the file existing, so an empty
     /// file leaves the toggle stuck on with nothing behind it.
     void clearingTheLastFieldRemovesTheEntryOutright()
     {
@@ -288,7 +288,7 @@ private Q_SLOTS:
         // The REMOVED path owes exactly one overrideChanged so the QML re-reads
         // through resolvedProfile and the revert link goes live. Deleting the
         // emit loop for `removed` paths in clearFieldOnPaths otherwise leaves
-        // the whole suite green — this is the only slot that pins it.
+        // the whole suite green. This is the only slot that pins it.
         QSignalSpy announced(&c, &AnimationsPageController::overrideChanged);
         QCOMPARE(c.clearFieldOnPaths(QStringList{kPrimary}, QStringLiteral("duration")), 1);
         int primaryAnnouncements = 0;
@@ -345,7 +345,7 @@ private Q_SLOTS:
 
     /// Allowlisted, not passed through to the JSON. This removes a key from a
     /// file on disk, and the only fields a card's revert links own are the
-    /// timing pair — honoring anything else could strip a motion set's fields.
+    /// timing pair. Honoring anything else could strip a motion set's fields.
     void clearingAnUnrecognisedFieldIsRefused()
     {
         TestHelpers::TimingControllerFixture fx;
@@ -411,7 +411,7 @@ private Q_SLOTS:
         TestHelpers::TimingControllerFixture fx;
         auto& c = fx.c;
 
-        // Same duration, different curves — the ONLY axis in disagreement.
+        // Same duration, different curves: the ONLY axis in disagreement.
         QVERIFY(c.setOverride(
             kPrimary,
             QVariantMap{{QStringLiteral("duration"), 500}, {QStringLiteral("curve"), QStringLiteral("0.4,0,0.2,1")}}));
@@ -464,7 +464,7 @@ private Q_SLOTS:
     /// toggle-off and show as a divergence no control could clear.
     void anyPathSupportsShaderLegAnswersForTheWholeGroup()
     {
-        // Pure taxonomy, so nothing here reads a file — isolated anyway, for
+        // Pure taxonomy, so nothing here reads a file. Isolated anyway, for
         // the reason the slot above gives.
         TestHelpers::TimingControllerFixture fx;
         auto& c = fx.c;
@@ -473,14 +473,14 @@ private Q_SLOTS:
         QVERIFY(c.anyPathSupportsShaderLeg(group()));
         // A group of paths the resolver never walks takes none.
         QVERIFY(!c.anyPathSupportsShaderLeg(QStringList{QStringLiteral("editor"), QStringLiteral("editor.snapIn")}));
-        // One supporting path among non-supporting ones is enough — that is
+        // One supporting path among non-supporting ones is enough. That is
         // exactly the case the primary-only test got wrong.
         QVERIFY(c.anyPathSupportsShaderLeg(QStringList{QStringLiteral("editor.snapIn"), kMirror}));
         QVERIFY(!c.anyPathSupportsShaderLeg(QStringList{}));
     }
 
     /// With no ISettings wired (the fixture passes none) the shader tree is
-    /// unreachable, so no path can hold an effect — this pins the !m_settings
+    /// unreachable, so no path can hold an effect. This pins the !m_settings
     /// guard specifically, not the stored-state walk. Pinned because the card
     /// asks this to decide whether its picker row is already selected, and
     /// answering "yes" from an unreadable tree would render a selection the
@@ -507,8 +507,8 @@ private Q_SLOTS:
 
         // A populated registry, so a stale entry has somewhere to be stale IN.
         // The controller reads the config tree ahead of the registry, so the
-        // registry's value must never surface for a path the tree still covers
-        // — and must surface for one it does not.
+        // registry's value must never surface for a path the tree still covers,
+        // and must surface for one it does not.
         PhosphorAnimation::PhosphorProfileRegistry registry;
         PhosphorAnimation::PhosphorProfileRegistry::setDefaultRegistry(&registry);
         const auto unpublish = qScopeGuard([]() {
@@ -554,7 +554,7 @@ private Q_SLOTS:
     /// The other half of the mixed batch: it must still announce the dirty flip.
     ///
     /// A removal defers its own signal, and the rewrite's `setOverride` samples
-    /// pending state AFTER the removal already made the page dirty — so it sees
+    /// pending state AFTER the removal already made the page dirty, so it sees
     /// no flip and stays silent too. Gating the batch's emit on "no rewrites
     /// ran" therefore loses the clean→dirty transition entirely, and the
     /// Unsaved-changes footer never appears.
@@ -736,7 +736,7 @@ private Q_SLOTS:
         // The primary naming ITSELF is asserted too, but note it is NOT the dedup
         // that absorbs it: the primary's key always equals its own, so it can never
         // increment `diverged` whether or not it is removed from the list first.
-        // This row pins the observable answer, not the `removeAll` line — deleting
+        // This row pins the observable answer, not the `removeAll` line. Deleting
         // that line leaves both of these passing, and the comment used to claim
         // otherwise.
         QCOMPARE(c.divergentPathCount(kPrimary, QStringList{kPrimary, kMirror}, /*compareCurve=*/true), baseline);
@@ -762,7 +762,7 @@ private Q_SLOTS:
     /// The primary is gated by `isValidEventPath`, the mirror list was not: a
     /// non-built-in mirror yields the all-empty comparison key (no stored profile,
     /// no shader leg), which differs from any primary holding real state and so
-    /// counted as divergence over a path no edit could ever converge — exactly the
+    /// counted as divergence over a path no edit could ever converge. That is exactly the
     /// latch the primary gate exists to prevent. Not reachable from the shipped
     /// card, which pre-filters its mirrors, but this is a Q_INVOKABLE.
     void anUnrecognisedMirrorIsNotCountedAsDivergent()

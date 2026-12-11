@@ -15,7 +15,7 @@ import org.phosphor.placementsettings
  * the rule's shader: a per-window rule cannot suppress the stock effect
  * (unloading it is global, so the runtime only does that for packs assigned
  * in the animation tree, never for rules). The chip therefore HIDES when a
- * tree-assigned pack already owns the event — the stock effect is unloaded
+ * tree-assigned pack already owns the event, because the stock effect is unloaded
  * session-wide then, and there is no double-animation left to warn about
  * (`AnimationsPageController.stockSuppressedEvents` mirrors the compositor's
  * suppression gate and notifies on tree / registry / master-toggle changes).
@@ -30,7 +30,7 @@ import org.phosphor.placementsettings
 Kirigami.Icon {
     id: chip
 
-    /// The action JSON — `{ type, event, effectId, ... }`.
+    /// The action JSON (`{ type, event, effectId, ... }`).
     required property var action
     /// AnimationsPageController, or null while the page is still wiring up.
     property var animationsController: null

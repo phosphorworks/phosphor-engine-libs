@@ -37,9 +37,9 @@ function groupByBoolKey(items, testFn, trueKey, trueLabel, falseKey, falseLabel)
     return groups;
 }
 
-// General N-bucket grouping — the multi-bucket generalization of
-// groupByBoolKey, provided by the library for reuse (no page consumes it today;
-// the library pages only need the two-bucket split). `keyFn(item)` returns
+// General N-bucket grouping. It is the multi-bucket generalization of
+// groupByBoolKey, provided by the library for reuse. (No page consumes it
+// today. The library pages only need the two-bucket split.) `keyFn(item)` returns
 // `{ key, order, label }` describing the bucket the item belongs to. Items
 // mapping to the same `key` share a bucket; the first occurrence's
 // `order`/`label` win.
@@ -59,7 +59,7 @@ function groupByKeyed(items, keyFn) {
     return groups;
 }
 
-// Single bucket — used by the "None" grouping option. `label` is the (already
+// Single bucket, used by the "None" grouping option. `label` is the (already
 // localized) header the caller wants on the lone card (e.g. "All layouts");
 // pass "" / omit for a header-less card. finalizeGroups still drops an empty
 // label, so the card only renders a header when a real label is supplied.
@@ -85,7 +85,7 @@ function applySort(groups, comparator, ascending) {
 // ── Finalization ─────────────────────────────────────────────────────────────
 
 // Flatten the group map into an ordered, non-empty `[{ label, items }]` array.
-// When only one non-empty group remains its header is dropped — UNLESS
+// When only one non-empty group remains, its header is dropped, UNLESS
 // `keepSingleLabel` is true. The library pages pass true for their "None"
 // grouping (so the lone "All layouts" card keeps its header) and false
 // otherwise (so a real grouping that happens to collapse to one group renders

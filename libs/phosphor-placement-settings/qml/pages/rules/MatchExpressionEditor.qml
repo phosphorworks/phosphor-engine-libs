@@ -9,7 +9,7 @@ import org.phosphor.placementsettings
 import org.phosphor.control
 
 /**
- * @brief Recursive match-expression tree editor — the "WHEN" block.
+ * @brief Recursive match-expression tree editor (the "WHEN" block).
  *
  * A match node is either a **leaf** `{ field, op, value }` or a **composite**
  * `{ all: [...] }` / `{ any: [...] }` / `{ none: [...] }`. This component
@@ -20,25 +20,25 @@ import org.phosphor.control
  * A leaf at the ROOT also gets Add condition / Add group buttons, which wrap
  * it into an `all` group holding the original condition plus the new one. The
  * guided starting points seed a single leaf as the whole match, so without
- * that promotion those rules could never take a second condition — see
+ * that promotion those rules could never take a second condition. See
  * `_promoteRootToGroup`.
  *
  * Because it instantiates itself, this file MUST be listed in the qml module's
- * QML_FILES — a missing entry is a runtime "not a type" load failure.
+ * QML_FILES. A missing entry is a runtime "not a type" load failure.
  *
  * Two-way: any edit emits `nodeEdited(updatedNode)`; the parent owns the tree.
  */
 ColumnLayout {
     id: matchEditor
 
-    /// The match node JSON — a leaf or a composite.
+    /// The match node JSON: a leaf or a composite.
     required property var node
     /// The RuleController, threaded down for leaf field/operator lists.
     required property QtObject controller
     /// The page controller, threaded into MatchLeafEditor so picker-kind
     /// leaves (screen / activity) can populate their dropdowns.
     required property QtObject appSettings
-    /// Cached `controller.matchFields()` from RuleEditorSheet — the Q_INVOKABLE
+    /// Cached `controller.matchFields()` from RuleEditorSheet. The Q_INVOKABLE
     /// allocates a fresh list per call, so it is cached once at the root and
     /// threaded down rather than re-invoked here.
     required property var matchFieldOptions
@@ -70,7 +70,7 @@ ColumnLayout {
     readonly property bool _canAddLeafHere: matchEditor.depth + 1 <= matchEditor._maxParseDepth
     /// Room for one more group below this node AND for a condition inside it.
     /// Gating on the group alone would allow a group at the cap whose own Add
-    /// condition then pushes a leaf past it — the same unloadable rule, one
+    /// condition then pushes a leaf past it. That is the same unloadable rule, one
     /// click later.
     readonly property bool _canAddGroup: matchEditor.depth + 2 <= matchEditor._maxParseDepth
     readonly property bool _isLeaf: matchEditor.node && matchEditor.node.field !== undefined
@@ -90,7 +90,7 @@ ColumnLayout {
     /// No registered match fields ⇒ nothing for the user to ever pick, so
     /// adding a condition would hand them an empty field picker. Held here
     /// rather than inline on the buttons because all four add-paths gate on it
-    /// — both Add condition buttons and both Add group buttons — and a guard
+    /// (both Add condition buttons and both Add group buttons), and a guard
     /// that only some of them honor is worse than no guard. A group you can
     /// never put a condition into is no more useful than an empty picker.
     readonly property bool _canAddCondition: matchEditor.matchFieldOptions ? matchEditor.matchFieldOptions.length > 0 : false
@@ -152,8 +152,8 @@ ColumnLayout {
     /// @p sibling, and hand the new composite upward.
     ///
     /// Only the root can need this. Every seeded rule whose subject implies one
-    /// condition — the Monitor / Desktop / Application / Activity start-from-
-    /// scratch subjects and most quick-start templates — arrives as a bare leaf
+    /// condition (the Monitor / Desktop / Application / Activity start-from-
+    /// scratch subjects and most quick-start templates) arrives as a bare leaf
     /// (`RuleTemplates::newEmptyRule` / `newRuleFromTemplate`), and a leaf
     /// renders no kind selector and no add-buttons. Without this the user could
     /// never give such a rule a second condition, which made every guided
@@ -262,7 +262,7 @@ ColumnLayout {
 
                 // Leading gutter the width of a leaf row's info icon, so this
                 // group's kind selector lines up with the field pickers of the
-                // sibling leaf rows at the same level — every primary control
+                // sibling leaf rows at the same level. Every primary control
                 // forms one column per nesting level. Depth is conveyed by the
                 // children block's indent + vertical rail below, not by a
                 // per-header spacer (that compounded with the child indent and
@@ -292,7 +292,7 @@ ColumnLayout {
                     valueRole: "value"
                     // storedValue, not a `currentIndex:` binding. Activating
                     // the combo commits currentIndex imperatively, which would
-                    // sever such a binding for good — and this delegate is
+                    // sever such a binding for good. This delegate is
                     // reused when a sibling group is removed, so a severed
                     // binding would leave the kind of the group that moved into
                     // this slot displayed wrongly.
@@ -329,7 +329,7 @@ ColumnLayout {
 
                 // Vertical nesting rail. fillHeight stretches it to the sibling
                 // column's height (the column carries the real implicit height,
-                // so the rail just fills — it never drives the height solve).
+                // so the rail just fills and never drives the height solve).
                 Kirigami.Separator {
                     Layout.fillHeight: true
                     // 1 device-independent px, the same hairline the other
@@ -341,7 +341,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Kirigami.Units.smallSpacing
 
-                    // Children — each recursively a MatchExpressionEditor, loaded
+                    // Children, each recursively a MatchExpressionEditor, loaded
                     // by URL via Loader. Qt 6 forbids direct self-instantiation of
                     // a type from within its own definition (the type isn't fully
                     // registered yet at compile time → "instantiated recursively"

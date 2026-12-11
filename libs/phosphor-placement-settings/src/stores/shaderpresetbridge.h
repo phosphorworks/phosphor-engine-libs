@@ -40,7 +40,7 @@ namespace PhosphorPlacementSettings {
  *
  * A preset's id is a UUID minted at save time and never reused. Renaming
  * changes only the display name, so every assignment pointing at the preset
- * keeps working — which is the whole reason assignments store a reference
+ * keeps working. That is the whole reason assignments store a reference
  * rather than a copy. The FILE is named after the id, so a rename does not
  * move it.
  *
@@ -62,7 +62,7 @@ public:
 
     /// Every preset offered for @p packId, user presets first, as
     /// `{ id, name, readOnly }` rows. Whether a preset is MODIFIED is not a
-    /// property of the preset — it depends on what the asking assignment stores —
+    /// property of the preset. It depends on what the asking assignment stores,
     /// so the editor answers that itself from its own delta map.
     Q_INVOKABLE QVariantList presetsFor(const QString& packId) const;
 
@@ -76,7 +76,7 @@ public:
     ///
     /// The ONE definition of that merge, forwarding to the same
     /// `ShaderPresetRegistry::resolveParams` the daemon and the compositor resolve
-    /// through — so a preview cannot disagree with what will actually render.
+    /// through, so a preview cannot disagree with what will actually render.
     /// Three QML sites had each reimplemented the overlay in JavaScript, which is
     /// three chances to drift from the renderer's answer and three places that
     /// silently knew nothing about clamping.
@@ -111,7 +111,7 @@ public:
     ///
     /// Assignments pointing at it are NOT rewritten: each falls back to its own
     /// parameters, which is the look it had before it pointed at a preset. The
-    /// alternative — hunting every tree and rule for references — would need
+    /// alternative (hunting every tree and rule for references) would need
     /// this to reach settings it has no business touching, and would silently
     /// rewrite the user's assignments on a delete they may undo by re-saving.
     Q_INVOKABLE bool deletePreset(const QString& presetId);

@@ -64,9 +64,9 @@ QString leafLabel(const MatchExpression::Predicate& predicate, const RuleModel::
     } else if (predicate.field == PhosphorEngineRules::MatchField::Zone) {
         lookup = &zoneLookup;
     } else if (predicate.field == Field::VirtualDesktop && predicate.op == Operator::Equals) {
-        // Resolves the desktop number to its name ("2" → "Work"); an unnamed or
+        // Resolves the desktop number to its name ("2" → "Work"). An unnamed or
         // unknown desktop falls back to the bare number via resolveOne below. Only
-        // for Equals — under GreaterThan/LessThan the value is a numeric threshold,
+        // for Equals. Under GreaterThan/LessThan the value is a numeric threshold,
         // where a name ("greater than Work") would read as nonsense, so those keep
         // the bare number and take the operator word from compose() instead,
         // which is what makes "Desktop greater than 3" legible without it.
@@ -82,7 +82,7 @@ QString leafLabel(const MatchExpression::Predicate& predicate, const RuleModel::
 
     // Every return below composes through here so the OPERATOR survives into
     // the summary. Rendering a bare "field: value" made seven of the eight
-    // operators invisible — "Title contains Firefox" and "Title is Firefox"
+    // operators invisible: "Title contains Firefox" and "Title is Firefox"
     // read identically, and "Width: 1000" could be a greater-than or a
     // less-than. Equals keeps the tight colon form (it is the common case, and
     // sparing it leaves most existing translations untouched). The word comes
@@ -94,14 +94,14 @@ QString leafLabel(const MatchExpression::Predicate& predicate, const RuleModel::
         return PlacementI18n::tr("%1 %2 %3").arg(field, RuleAuthoring::operatorLabel(predicate.op), value);
     };
 
-    // Mode is a closed wire-token vocabulary — render the friendly label
+    // Mode is a closed wire-token vocabulary. Render the friendly label
     // ("Mode: Snapping") via the same single-source table the editor dropdown uses,
     // rather than a second hardcoded copy. An unknown token round-trips verbatim.
     if (predicate.field == PhosphorEngineRules::MatchField::Mode) {
         return compose(RuleModel::fieldLabel(predicate.field), RuleAuthoring::modeLabel(predicate.value.toString()));
     }
 
-    // Screen orientation is a closed wire-token vocabulary too — resolve via the
+    // Screen orientation is a closed wire-token vocabulary too. Resolve via the
     // shared orientationLabel() table like Mode above.
     if (predicate.field == Field::ScreenOrientation) {
         return compose(RuleModel::fieldLabel(predicate.field),
@@ -136,7 +136,7 @@ QString leafLabel(const MatchExpression::Predicate& predicate, const RuleModel::
         }
     }
 
-    // Window type is the int underlying the WindowType enum — resolve it to the
+    // Window type is the int underlying the WindowType enum. Resolve it to the
     // friendly label ("Window type: Dialog") via the same single-source table the
     // editor dropdown uses, rather than showing the bare int.
     if (predicate.field == Field::WindowType) {
@@ -146,8 +146,8 @@ QString leafLabel(const MatchExpression::Predicate& predicate, const RuleModel::
     // Active layout: a snap layout id resolves via the SetSnappingLayout lookup;
     // an autotile id ("autotile:<algo>") resolves its algorithm via the tiling
     // lookup after stripping the prefix (LayoutId is the one owner of that
-    // prefix; the settings controller builds ids with the same helpers), so
-    // the collapsed summary matches the expanded tree — which resolves both id
+    // prefix, and the settings controller builds ids with the same helpers), so
+    // the collapsed summary matches the expanded tree, which resolves both id
     // shapes through appSettings.layouts. Unknown ids round-trip verbatim.
     if (predicate.field == PhosphorEngineRules::MatchField::ActiveLayout) {
         const QString value = predicate.value.toString();
@@ -200,7 +200,7 @@ QString leafLabel(const MatchExpression::Predicate& predicate, const RuleModel::
                 }
             }
         } else if (value == PhosphorZones::NoSnappingLayout) {
-            // The snapping opt-out is the bare reserved word — a lookup miss
+            // The snapping opt-out is the bare reserved word. A lookup miss
             // would print it verbatim as a layout named "none".
             label = PlacementI18n::tr("Snapping (no layout)");
         } else if (layoutLookup) {
@@ -223,7 +223,7 @@ QString leafLabel(const MatchExpression::Predicate& predicate, const RuleModel::
     }
 
     // A JSON array or object value converts to an EMPTY QString, which would
-    // render the leaf as a bare "Title: " with nothing after it — the one place
+    // render the leaf as a bare "Title: " with nothing after it. That is the one place
     // a hand-edited rule's value vanishes instead of round-tripping verbatim
     // the way every other unresolvable value in this file does. No field's
     // editor authors a container, so this is reachable only from hand-edited
@@ -264,7 +264,7 @@ QString RuleModel::matchSummary(const MatchExpression& match) const
         }
         return parts.join(QStringLiteral(" · "));
     }
-    // Any composite that is not a flat AND — count the leaves.
+    // Any composite that is not a flat AND: count the leaves.
     const int n = conditionCount(match);
     // Split at one for the reason spelled out at the SnapToZone summary in
     // rulemodel_labels.cpp:

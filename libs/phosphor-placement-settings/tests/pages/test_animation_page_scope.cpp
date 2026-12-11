@@ -13,7 +13,7 @@
  * The load-bearing case is the ONE carve-out in the taxonomy: Window Motion
  * owns `window.movement` but NOT `window.movement.move`, which the Window
  * Dragging page owns. Getting that wrong cross-wires two pages' Reset and
- * Discard — a Motion reset would silently wipe the drag effect, and a
+ * Discard. A Motion reset would silently wipe the drag effect, and a
  * Dragging edit would light Motion's dirty badge. A prefix off-by-one would
  * do the same across unrelated roots ("window.movementX" leaking into
  * "window.movement").
@@ -57,7 +57,7 @@ private Q_SLOTS:
     {
         // Presets / motion sets / shaders act on the entire editable tree, and
         // an unknown page falls back to the same. The condensed simple page is
-        // deliberately NOT here — see simplePageScopesToItsOwnCards.
+        // deliberately NOT here. See simplePageScopesToItsOwnCards.
         for (const auto* page :
              {"animations-presets", "animations-motionsets", "animations-shaders", "not-an-animation-page"}) {
             // QVERIFY2 over QCOMPARE: a bare compare in this loop names neither
@@ -87,7 +87,7 @@ private Q_SLOTS:
         }
 
         // Surfaces the page does not show stay untouched by its Reset. All real
-        // taxonomy paths (ProfilePaths) — a typo here would assert nothing,
+        // taxonomy paths (ProfilePaths). A typo here would assert nothing,
         // since any unknown string is trivially out of scope.
         for (const auto* path : {"osd.show", "popup.snapAssist.show", "panel.slideIn", "widget.fadeIn", "editor.snapIn",
                                  "desktop.peek", "window.appearance.focus"}) {
@@ -118,7 +118,7 @@ private Q_SLOTS:
         QVERIFY(shell.exclude.isEmpty());
 
         // The cascade parent the page's "All Shell Surfaces" row writes to, and
-        // both legs, are in scope — so Reset reaches what the page can set.
+        // both legs, are in scope. So Reset reaches what the page can set.
         QVERIFY(animationPathInScope(QStringLiteral("shell"), shell));
         QVERIFY(animationPathInScope(QStringLiteral("shell.appletPopup"), shell));
         QVERIFY(animationPathInScope(QStringLiteral("shell.appletPopup.show"), shell));
@@ -137,8 +137,8 @@ private Q_SLOTS:
     {
         // The one page whose scope is WIDER than the rows it displays.
         // AnimationsScrollingPage lists `scrolling.view` and
-        // `scrolling.tabSwitch` but no row for the bare `scrolling` root —
-        // a cascade parent card over so few children is noise (the Desktop
+        // `scrolling.tabSwitch` but no row for the bare `scrolling` root,
+        // because a cascade parent card over so few children is noise (the Desktop
         // page states the same rule). The scope still covers the bare root so
         // this page's Reset can clear an override a motion set or preset
         // wrote there, which no other page would reach.
@@ -181,7 +181,7 @@ private Q_SLOTS:
 
     void prefixMatchIsSegmentAware()
     {
-        // "window.movementX" must NOT count as under "window.movement" — a
+        // "window.movementX" must NOT count as under "window.movement". A
         // bare startsWith without the dot separator would leak it in.
         const QStringList roots{QStringLiteral("window.movement")};
         QVERIFY(animationPathUnderAny(QStringLiteral("window.movement"), roots));
@@ -234,8 +234,8 @@ private Q_SLOTS:
     void treeDiffIsDirectionAgnostic()
     {
         // The walk unions both trees' overridden paths, so an override
-        // present in the BASELINE and absent from current counts too —
-        // otherwise a cleared override would read as clean.
+        // present in the BASELINE and absent from current counts too.
+        // Otherwise a cleared override would read as clean.
         const AnimationPageScope motion = animationPageScope(QStringLiteral("animations-window-motion"));
         ShaderProfileTree baseline;
         baseline.setOverride(QStringLiteral("window.movement.placeIn"), effectProfile(QStringLiteral("slide")));
@@ -247,7 +247,7 @@ private Q_SLOTS:
     {
         // Both helpers funnel through animationPathInScope, which requires a
         // non-empty `include`. So a WholeTree scope yields the EMPTY path set
-        // and reports "no difference" — NOT "everything", which is what the
+        // and reports "no difference", NOT "everything", which is what the
         // name suggests and what a caller forgetting to branch on scope.kind
         // would assume. Every current caller pre-branches, so this pins the
         // degenerate contract the header documents rather than a behavior

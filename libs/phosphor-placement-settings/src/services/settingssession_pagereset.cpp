@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // Per-page Reset and Discard of SettingsSession:
-//   * pageSupportsReset / pageSupportsDiscard — which kebab items to offer
-//   * resetPage    — write schema defaults for the page's owned state
-//   * discardPage  — drop the page's staged edits back to the baseline
+//   * pageSupportsReset / pageSupportsDiscard: which kebab items to offer
+//   * resetPage:     write schema defaults for the page's owned state
+//   * discardPage:   drop the page's staged edits back to the baseline
 //
 // settingssession_pagestate.cpp answers "what is dirty", this file answers
 // "put this one page back". The page-class predicates and shared-domain key
@@ -69,8 +69,8 @@ bool clearOverridesInScope(Tree& tree, InScope&& inScope)
     return changed;
 }
 
-// Discard: restore every in-scope path of `current` to its baseline value —
-// re-added, changed, or cleared. Walks the UNION of both trees' overridden paths
+// Discard: restore every in-scope path of `current` to its baseline value
+// (re-added, changed, or cleared). Walks the UNION of both trees' overridden paths
 // so a path present in only one (a staged add, or a baseline override the user
 // cleared) is reconciled in the right direction. Out-of-scope paths keep their
 // staged edits. Returns whether anything changed.
@@ -116,7 +116,7 @@ bool SettingsSession::pageSupportsReset(const QString& page) const
     // sets/shaders leaves the whole key).
     //
     // The condensed simple pages delegate to their backing advanced pages,
-    // which resets those pages' FULL key sets — deliberately wider than the
+    // which resets those pages' FULL key sets, deliberately wider than the
     // subset the simple page displays. Narrowing is not expressible: the
     // per-algorithm tuning the tiling simple page edits lives in ONE blob key
     // (Tiling.Algorithm/perAlgorithmSettings) that also carries master count
@@ -125,7 +125,7 @@ bool SettingsSession::pageSupportsReset(const QString& page) const
     // page that IS the feature area in that mode.
     //
     // Parent categories too, PLUS the leaves. This is the single predicate for
-    // both kebab actions — pageSupportsDiscard delegates straight to it.
+    // both kebab actions. pageSupportsDiscard delegates straight to it.
     // Reset is invoked with activeDirtyScope (Main.qml / ConfirmDialogs), which
     // hoists a condensed page to its group, so "snapping" / "tiling" arrive here
     // and resetPage has a parent-category branch that resets the group's
@@ -156,7 +156,7 @@ bool SettingsSession::stageQuickSlotClears(int wireMode, bool& stagedAny)
     stagedAny = false;
     // Fetch the whole map in ONE D-Bus call. The per-slot accessors fall through
     // to the daemon for any slot with no staged value, so a per-slot loop would
-    // block the GUI thread on up to nine sequential round-trips — and an
+    // block the GUI thread on up to nine sequential round-trips. And an
     // all-default page would pay all nine to stage nothing.
     const QDBusMessage slotsReply =
         DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
@@ -171,7 +171,7 @@ bool SettingsSession::stageQuickSlotClears(int wireMode, bool& stagedAny)
         return false;
     }
     // a{sv} arrives as a QDBusArgument, and QVariant::toMap() on one yields an
-    // EMPTY map — indistinguishable from "every slot already unassigned", which
+    // EMPTY map, indistinguishable from "every slot already unassigned", which
     // would stage nothing and reconcile the page clean. qdbus_cast demarshals it
     // and degrades to qvariant_cast when the argument is already a QVariantMap
     // (an in-process caller that never crossed the bus).
@@ -237,7 +237,7 @@ void SettingsSession::resetPage(const QString& page)
         }
     }
 
-    // Condensed SimpleOnly pages own no keys — Reset delegates to each
+    // Condensed SimpleOnly pages own no keys. Reset delegates to each
     // backing advanced page in turn (each recursion reconciles itself, and
     // reconcilePageDirty cascades back to this page).
     {
@@ -268,7 +268,7 @@ void SettingsSession::resetPage(const QString& page)
 
     // Quick Shortcuts: "reset to defaults" unassigns every slot (the default is
     // no assignment). Stage an empty id ONLY for slots that currently hold an
-    // assignment — an already-empty slot needs no change, so resetting an
+    // assignment. An already-empty slot needs no change, so resetting an
     // all-default page stages nothing (stays clean) and Save flushes no no-op
     // clears. quickLayoutSlotsChanged refreshes the slot cards.
     if (isShortcutsPage(page)) {
@@ -301,7 +301,7 @@ void SettingsSession::resetPage(const QString& page)
         // report a failure: the accessor returns an empty list both for "the
         // daemon did not answer" and for "this monitor is not split", so an
         // unreachable daemon staged zero removals and the page then reported
-        // itself clean — a failed reset indistinguishable from a successful one.
+        // itself clean: a failed reset indistinguishable from a successful one.
         // The Settings map is local, is the same state save() writes back, and
         // has no failure mode to confuse with an empty result.
         m_s.virtualScreens->stageUnsplitAll(m_s.settings->virtualScreenConfigs());
@@ -310,7 +310,7 @@ void SettingsSession::resetPage(const QString& page)
         // setPendingAnchor is, for the same kind of reason). The dirty-set
         // membership may well be unchanged, but clearVirtualScreenConfigs() +
         // the restaging above always change the STAGED state, and this page has
-        // no NOTIFY of its own — dirtyPagesChanged is what drives its
+        // no NOTIFY of its own. dirtyPagesChanged is what drives its
         // _refreshConfig re-read. Gating on the membership flip would leave the
         // editor showing the pre-reset split whenever the page was already
         // dirty. If this page ever gains its own refresh signal, move the
@@ -335,7 +335,7 @@ void SettingsSession::resetPage(const QString& page)
         const AnimationPageScope scope = animationPageScope(page);
         // Set when a file clear does not complete. The reconcile and the
         // pageResetFailed emit below both run AFTER the ScopedFlag closes on
-        // every path, success or failure — reconciling while m_loading is still
+        // every path, success or failure. Reconciling while m_loading is still
         // raised skips maybeDrainPendingExternalReload, so the two paths used to
         // differ for no reason.
         bool failed = false;
@@ -399,10 +399,10 @@ void SettingsSession::resetPage(const QString& page)
     // only user edits; the built-in card chrome for the OSD and popups is a
     // read-side seed layer (Settings::decorationProfileTree overlays
     // ConfigDefaults::decorationProfileTree at lowest precedence). So a SURFACE
-    // page clears only its own root subtree's overrides — the seeds show
+    // page clears only its own root subtree's overrides. The seeds show
     // through again, restoring the default chrome for seeded surfaces and "no
-    // decoration" everywhere else — leaving the other four roots (and the
-    // global baseline) standing; a non-surface leaf (sets/shaders, empty root)
+    // decoration" everywhere else, and the other four roots (and the
+    // global baseline) stay standing. A non-surface leaf (sets/shaders, empty root)
     // resets the whole tree key.
     // Staged like ordinary edits: Save commits, Discard restores the baseline.
     // Same NOTIFY-storm suppression as the manifest path.
@@ -439,7 +439,7 @@ void SettingsSession::resetPage(const QString& page)
     // beneath it, mirroring discardPage's parent-category branch. Reset is
     // invoked with activeDirtyScope, which in advanced mode equals activePage (a
     // leaf, handled above) but in simple mode hoists a condensed page to its
-    // group — so "snapping" / "tiling" / "animations" arrive here and must reset
+    // group, so "snapping" / "tiling" / "animations" arrive here and must reset
     // the hidden advanced siblings the rail badge aggregates, or Reset visibly
     // no-ops against a still-badged group. Condensed simple children are skipped:
     // they own no keys and would only re-reset their backing pages, always
@@ -464,6 +464,12 @@ void SettingsSession::resetPage(const QString& page)
     qCWarning(PhosphorPlacementSettings::lcCore) << "resetPage: no config manifest or child group for page" << page;
 }
 
+void SettingsSession::refuseReset(const QString& page)
+{
+    qCWarning(PhosphorPlacementSettings::lcCore) << "resetPage: the page" << page << "cannot be reset";
+    Q_EMIT pageResetFailed(page, QString(ReasonResetUnsupported));
+}
+
 void SettingsSession::discardPage(const QString& page)
 {
     const auto& manifest = pageOwnedConfigKeys();
@@ -478,7 +484,7 @@ void SettingsSession::discardPage(const QString& page)
         return;
     }
 
-    // Condensed SimpleOnly pages own no keys — Discard delegates to each
+    // Condensed SimpleOnly pages own no keys. Discard delegates to each
     // backing advanced page (mirrors resetPage; reconcilePageDirty cascades
     // back to this page).
     {
@@ -546,7 +552,7 @@ void SettingsSession::discardPage(const QString& page)
         // and without suppression they reach onSettingsPropertyChanged and
         // re-dirty the active page in the middle of the discard that is
         // clearing it), and the two functions are written to be diffed against
-        // each other — three separate scopes made a reader prove the forms
+        // each other. Three separate scopes made a reader prove the forms
         // equivalent instead of see it.
         //
         // The explicit block is load-bearing: the scope MUST close before the
@@ -621,9 +627,9 @@ void SettingsSession::discardPage(const QString& page)
     }
 
     // Decoration pages: discard reverts to the committed baseline. A SURFACE page
-    // reverts only its own root subtree — each such path is restored to the
+    // reverts only its own root subtree. Each such path is restored to the
     // baseline's value (re-added, changed, or removed) while the other four
-    // roots' staged edits stand — so discarding OSDs cannot drop a pending
+    // roots' staged edits stand, so discarding OSDs cannot drop a pending
     // Windows edit.
     // A non-surface leaf (sets/shaders, empty root) reverts the whole tree key via
     // discardKeys. Either way the setDecorationProfileTree / discardKeys write
@@ -669,9 +675,9 @@ void SettingsSession::discardPage(const QString& page)
     // (they revert through their own staged machinery) yet isPageDirty recurses
     // into them, so a parent is reported dirty when only they are edited. A
     // manifest-only walk would leave those staged edits in place, and the
-    // section-disable confirm would then apply a partial edit — exactly what that
+    // section-disable confirm would then apply a partial edit. That is exactly what that
     // confirm exists to prevent. Non-discardable children (e.g. shaders browser)
-    // return false and are skipped, as are the condensed simple pages — they
+    // return false and are skipped, as are the condensed simple pages. They
     // own no keys and would only re-discard their backing pages, which are
     // always siblings in this same set. A child that is itself a group is
     // skipped for the same release-build reason the backing-page branch skips a

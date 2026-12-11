@@ -13,7 +13,7 @@
 //     shaderEffectUsages).
 //
 // All methods are members of PhosphorPlacementSettings::AnimationsPageController and use its
-// private state — same class as animationspagecontroller.cpp, separate
+// private state. Same class as animationspagecontroller.cpp, separate
 // translation unit, no API change.
 
 #include "animationspagecontroller.h"
@@ -32,8 +32,8 @@
 
 // IMPORTANT: include via the project-local path (PhosphorAnimation/),
 // not the system PhosphorAnimationShaders/ path. There are two copies
-// of this header in the dependency graph — the project's local one
-// and a system-installed companion — and unity-build batches multiple
+// of this header in the dependency graph (the project's local one
+// and a system-installed companion), and unity-build batches multiple
 // TUs into one, so mixing the two paths produces "redefinition of
 // struct" errors. The sibling animationspagecontroller.cpp picks the
 // same path.
@@ -52,7 +52,7 @@ namespace PhosphorPlacementSettings {
 
 // Bring the shared effect/parameter/profile→QVariantMap helpers from
 // animations_controller_detail.h into scope so the call sites below stay
-// unqualified — matches the sibling main TU's using-declaration.
+// unqualified. This matches the sibling main TU's using-declaration.
 using namespace animations_controller_detail;
 
 bool AnimationsPageController::supportsShaderLeg(const QString& path) const
@@ -81,7 +81,7 @@ QVariantList AnimationsPageController::availableShaderEffectsForPath(const QStri
     const auto effects = m_shaderRegistry->availableEffects();
     result.reserve(effects.size());
     for (const auto& effect : effects) {
-        // Only offer shaders whose contract matches this event's class — a
+        // Only offer shaders whose contract matches this event's class. A
         // geometry-morph on an appearance leg, or a window shader on a desktop
         // switch, would silently no-op. Filtering (rather than dimming) keeps
         // each picker to one coherent set: appearance shaders on the Appearance
@@ -111,7 +111,7 @@ QString AnimationsPageController::userShaderDirectoryPath() const
 {
     // cleanPath normalizes away any stray double-slash from a future
     // ConfigDefaults::userAnimationsSubdir() refactor that forgets to
-    // strip the leading `/` — passing a `//<app>/animations`
+    // strip the leading `/`. Passing a `//<app>/animations`
     // path to QDir / QDesktopServices on some setups surfaces as
     // confusing "directory not found" downstream.
     const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
@@ -124,7 +124,7 @@ void AnimationsPageController::openUserShaderDirectory()
     if (!QDir().mkpath(dir)) {
         // mkpath failure here is rare (XDG dir not writable, full
         // partition, etc.) but a silent swallow leaves the user with
-        // an "Open Folder" button that opens nothing — surface the
+        // an "Open Folder" button that opens nothing. Surface the
         // reason via the chrome toast so the user knows to look at the
         // file manager / disk permissions.
         qCWarning(lcConfig) << "openUserShaderDirectory: mkpath failed for" << dir;
@@ -145,7 +145,7 @@ bool AnimationsPageController::installShaderPack(const QString& sourceUrl)
     if (result != ShaderPackInstaller::Result::Success) {
         const QString message = ShaderPackInstaller::errorMessage(result);
         qCWarning(lcConfig) << "installShaderPack:" << message << "— source:" << sourceUrl;
-        // Surface the reason to the user via the chrome's toast — the
+        // Surface the reason to the user via the chrome's toast. The
         // QML drop handler shows a generic InlineMessage, but the actual
         // error (DestinationExists, MissingMetadata, PackTooLarge…) is
         // useful diagnostic context that would otherwise be lost to
@@ -153,7 +153,7 @@ bool AnimationsPageController::installShaderPack(const QString& sourceUrl)
         Q_EMIT toastRequested(message);
         return false;
     }
-    // The registry's filewatcher rescans on its own — no explicit poke
+    // The registry's filewatcher rescans on its own. No explicit poke is
     // needed. If a poke is ever required, emit `shaderEffectsChanged`
     // here.
     return true;
@@ -192,7 +192,7 @@ QVariantMap AnimationsPageController::resolvedShaderProfile(const QString& path)
         return {};
     const ShaderProfileTree& tree = shaderTree();
     // resolveShaderWithDefault (not bare resolve) so the built-in per-event
-    // default — window-morph for the window geometry events — shows as the current
+    // default (window-morph for the window geometry events) shows as the current
     // value for an unset event. A user override (incl. an explicit "None")
     // still wins; the default is computed, never persisted.
     ShaderProfile resolved = resolveShaderWithDefault(tree, path);
@@ -201,7 +201,7 @@ QVariantMap AnimationsPageController::resolvedShaderProfile(const QString& path)
     // same canonical predicate. A persisted effect that provably cannot
     // drive this event (a stale pre-split geometry pack on the drag leaf, a
     // hand-edited class mismatch) is refused at runtime, so displaying it
-    // as "current" would advertise an animation that never plays — and the
+    // as "current" would advertise an animation that never plays, and the
     // class-filtered picker could not even show it as a selectable entry.
     // Blank only the VIEW: the persisted override is untouched and the
     // user's next pick overwrites it. An id the registry doesn't know
@@ -265,7 +265,7 @@ QStringList AnimationsPageController::stockSuppressedEvents() const
     // in the compositor plugin): tree-resolved effectId non-empty AND the pack
     // applies to the event's contract class. One deliberate divergence: an
     // effectId the registry does not know yet (a user pack still scanning at
-    // startup) counts as owned here — resolvedShaderProfile grants unknown
+    // startup) counts as owned here. resolvedShaderProfile grants unknown
     // ids the same warm-up grace, and flashing the conflict chip for a pack
     // that will suppress once scanned would be a false alarm.
     const auto packOwns = [this, &tree](const QString& path) {
@@ -309,7 +309,7 @@ QStringList AnimationsPageController::stockSuppressedEvents() const
 /// whole group.
 bool AnimationsPageController::acceptableShaderEffectId(const QString& effectId, QLatin1String context) const
 {
-    // Cheap sanity check BEFORE the registry-membership gate below — that gate
+    // Cheap sanity check BEFORE the registry-membership gate below. That gate
     // is skipped during the "registry not yet populated" startup window, so
     // without this a caller could smuggle a NUL byte, a path separator, or a
     // multi-KB string into the shader-profile tree where it would surface much
@@ -323,14 +323,14 @@ bool AnimationsPageController::acceptableShaderEffectId(const QString& effectId,
         return false;
     }
 
-    // Reject unknown effect ids at the boundary — without this, a typo from QML
+    // Reject unknown effect ids at the boundary. Without this, a typo from QML
     // silently writes garbage into the shader-profile tree, and the daemon's
     // lookup at runtime returns nothing with no settings-side diagnostic (the
     // failure mode is "no shader applied, no error").
     //
     // The `effectIds().isEmpty()` guard avoids tripping the gate when the
     // registry hasn't yet scanned XDG dirs (asynchronous on some setups, and
-    // unit tests construct an empty registry on purpose) — we cannot distinguish
+    // unit tests construct an empty registry on purpose). We cannot distinguish
     // "id is unknown" from "registry not yet populated" without a separate
     // readiness signal.
     //
@@ -370,12 +370,12 @@ bool AnimationsPageController::setShaderOverride(const QString& path, const QStr
 
     // Empty effectId writes an ENGAGED-EMPTY override at this path:
     // `ShaderProfile::effectId = std::optional<QString>("")`. This is
-    // the "explicit no effect" sentinel — `ShaderProfile::overlay`
+    // the "explicit no effect" sentinel. `ShaderProfile::overlay`
     // treats it as a real value that wins over a parent's effectId,
     // so inheritance from an ancestor (e.g. `popup` → "dissolve") is
     // BLOCKED at this path and every descendant resolves to no shader.
     // Parameters PASSED ALONGSIDE an empty effectId are preserved on
-    // the disable sentinel — callers that need to clear them entirely
+    // the disable sentinel. Callers that need to clear them entirely
     // should pass `parameters = {}` (the default). This lets a future
     // re-enable inherit the previous tuning rather than starting over.
     //
@@ -384,7 +384,7 @@ bool AnimationsPageController::setShaderOverride(const QString& path, const QStr
     // to the parent. Without this distinction, an
     // AnimationEventCard's "Override OFF" toggle on `popup`
     // (cleared override) cannot stop the parent's dissolve from
-    // cascading down to every popup event — exactly the user-reported
+    // cascading down to every popup event. That is exactly the user-reported
     // "I disabled all popups but dissolve still plays" bug. The
     // engaged-empty profile gives the UI a way to express "disable
     // shader at this path AND every descendant that doesn't override".
@@ -429,7 +429,7 @@ bool AnimationsPageController::setShaderOverride(const QString& path, const QStr
     const ShaderProfile stored = tree.directOverride(path);
     if (stored.effectId.has_value() && *stored.effectId == effectId)
         profile.presetId = stored.presetId;
-    // Short-circuit when the tree is already at the requested state — avoids
+    // Short-circuit when the tree is already at the requested state. This avoids
     // a same-tree write that would cycle through Settings + the boomerang
     // and fire a spurious pendingChangesChanged.
     if (tree.directOverride(path) == profile)
@@ -494,7 +494,7 @@ QVariantList AnimationsPageController::shaderEffectUsages(const QString& effectI
         entry.insert(QStringLiteral("label"), eventLabel(p));
         out.append(entry);
     }
-    // Sort by label for deterministic UI order across runs — the tree's
+    // Sort by label for deterministic UI order across runs. The tree's
     // `overriddenPaths()` returns the tree's insertion order, which IS stable
     // across runs (it is rebuilt from the persisted `overrides` JSON array), so
     // this sort is about the UI reading alphabetically rather than about

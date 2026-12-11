@@ -39,7 +39,7 @@ QList<PhosphorScreens::ScreenInfo> fetchScreens(bool* daemonUnavailable)
 
     // Track whether ANY per-screen getScreenInfo() reply succeeded. If every
     // per-screen probe fails (daemon up enough to answer getScreens but
-    // unable to answer getScreenInfo — transient mid-startup or partial
+    // unable to answer getScreenInfo, as in a transient mid-startup or partial
     // crash), `result` would otherwise be populated with zero-geometry
     // entries that mislead the picker UI. Falling back to Qt's screen list
     // in that case yields a useful (even if D-Bus-poor) view.
@@ -109,8 +109,8 @@ QList<PhosphorScreens::ScreenInfo> fetchScreens(bool* daemonUnavailable)
                     }
                     // Surface a corrupted reply so it doesn't silently produce a
                     // 0×0 picker tile. width/height stay 0 when the geometry
-                    // object — or the whole key — is absent (QJsonValue::toInt()
-                    // of an absent key is 0); a legitimately-0 dimension would
+                    // object, or the whole key, is absent (QJsonValue::toInt()
+                    // of an absent key is 0). A legitimately-0 dimension would
                     // mean a dimensionless screen, which the daemon never
                     // reports. Runs whether or not the key was present so an
                     // entirely missing `geometry` is caught too.
@@ -127,7 +127,7 @@ QList<PhosphorScreens::ScreenInfo> fetchScreens(bool* daemonUnavailable)
                     if (jsonObj.value(JsonKeys::IsVirtualScreen).toBool()) {
                         const int idx = PhosphorIdentity::VirtualScreenId::extractIndex(screenName);
                         // Daemon claimed virtual but the screenName isn't a
-                        // parseable virtual id — treat as physical rather
+                        // parseable virtual id. Treat as physical rather
                         // than persisting a sentinel index that would render
                         // as garbage in the picker.
                         if (idx >= 0) {
@@ -205,12 +205,12 @@ bool setMonitorDisabledFor(ISettings* settings, PhosphorZones::AssignmentEntry::
     }
 
     QString id = PhosphorScreens::ScreenIdentity::idForName(screenName);
-    // Empty id means the connector name couldn't be canonicalized — bail
+    // Empty id means the connector name couldn't be canonicalized. Bail
     // rather than inserting an empty string into the disabled list (which
     // would never round-trip back to a real screen). Symmetric to the
     // warnings emitted by fetchScreens() above so a stale screenName
     // (referring to a screen that's since been unplugged, or never existed)
-    // surfaces in the journal instead of silently no-op'ing — the QML
+    // surfaces in the journal instead of silently no-op'ing. The QML
     // toggle should revert its visual state when this returns false.
     if (id.isEmpty()) {
         qCWarning(lcConfig) << "setMonitorDisabledFor: unknown screen name" << screenName

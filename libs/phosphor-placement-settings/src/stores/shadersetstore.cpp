@@ -62,7 +62,7 @@ QStringList coverageSections(const QJsonObject& root)
 /// Containment, NOT equality, in BOTH directions.
 ///
 /// Across paths: applying a set merges, so a path the set does not cover keeps
-/// its current value and must not clear the "active" badge — otherwise a set
+/// its current value and must not clear the "active" badge. Otherwise a set
 /// would fail to light up the instant after the user applied it.
 ///
 /// And WITHIN one path, which is what @p satisfied decides. A domain whose
@@ -150,8 +150,8 @@ void ShaderSetStore::notifyLiveStateChanged()
 {
     // Collapse a burst (one call per restored path during a bulk revert) into
     // a single emission on the next event-loop turn. Each setsChanged costs
-    // QML a full availableSets() — a sets-dir walk plus a live-state snapshot
-    // — so the per-path emission would put that whole walk on the GUI thread
+    // QML a full availableSets() (a sets-dir walk plus a live-state snapshot),
+    // so the per-path emission would put that whole walk on the GUI thread
     // once per path.
     if (m_liveStateNotifyQueued) {
         return;
@@ -260,7 +260,7 @@ QVariantList ShaderSetStore::availableSets() const
         return result;
     }
 
-    // Snapshot live state ONCE for the whole listing — every row's `active`
+    // Snapshot live state ONCE for the whole listing. Every row's `active`
     // flag is measured against it.
     const QJsonObject live = m_config.snapshot ? m_config.snapshot() : QJsonObject{};
 
@@ -335,7 +335,7 @@ bool ShaderSetStore::applySet(const QString& name)
     if (!m_config.validate || !m_config.validate(root)) {
         qCWarning(lcConfig) << "ShaderSetStore::applySet: validation refused" << filePath;
         // Deliberately not "wrong page": validation also refuses a set for THIS
-        // page that names something this build does not have — an event path a
+        // page that names something this build does not have: an event path a
         // newer version added, or a pack that is not installed here. Telling a
         // user they picked the wrong page when they did not sends them looking
         // in the wrong place entirely.
@@ -352,7 +352,7 @@ bool ShaderSetStore::applySet(const QString& name)
     if (!m_config.apply || !m_config.apply(root)) {
         // A failure part-way through leaves some of the set's entries applied
         // and the rest not, which on its own looks identical to "nothing
-        // happened" — the badge reads inactive either way. Say that the state
+        // happened", because the badge reads inactive either way. Say that the state
         // may be partial and name the way back, rather than making the user
         // guess from a badge. Which entries landed is in the log, at a level of
         // detail a toast cannot carry.
@@ -362,7 +362,7 @@ bool ShaderSetStore::applySet(const QString& name)
                 .arg(name));
         return false;
     }
-    // An OLDER set applies, and should — it is a valid file this build can
+    // An OLDER set applies, and should, because it is a valid file this build can
     // read. But it carries less than a current one does, and applying it
     // silently leaves the fields it never mentions on whatever the recipient
     // already had, which looks like the set only half worked. The version gate
@@ -460,7 +460,7 @@ bool ShaderSetStore::saveCurrentAsSet(const QString& rawName, const QString& des
     // Non-empty is not the same as applicable. The snapshot copies profile
     // bodies verbatim out of a config key the user can hand-edit, and the
     // domain's own validator rejects an entry whose halves carry nothing it
-    // recognizes — so without this a set could save, list as a row, and then
+    // recognizes. So without this a set could save, list as a row, and then
     // fail whole-set on every apply, export-and-reimport and import, with
     // nothing on screen explaining why. Validate with the same predicate the
     // apply path uses, so the two cannot disagree about what a valid set is.

@@ -64,7 +64,7 @@ public:
         const QString sourceAlgoDir = QStringLiteral(P_ENGINE_DATA_DIR "/algorithms");
         const QString algoLink = m_xdgRoot.path() + QStringLiteral("/phosphor-works/algorithms");
         if (!QFile::link(sourceAlgoDir, algoLink)) {
-            // Symlink failed (Windows, restricted FS) — fall back to recursive copy
+            // Symlink failed (Windows, restricted FS), so fall back to recursive copy
             QDir srcAlgoDir(sourceAlgoDir);
             QDir destDir(algoLink);
             if (!destDir.mkpath(QStringLiteral(".")))
@@ -103,7 +103,7 @@ public:
     }
 
     /// Borrowed access to the test-process algorithm registry. Same
-    /// instance as @c PhosphorPlacementSettings::TestHelpers::testRegistry() — every
+    /// instance as @c PhosphorPlacementSettings::TestHelpers::testRegistry(). Every
     /// helper-using test sees the same set of registered algorithms.
     PhosphorTiles::AlgorithmRegistry* registry() const
     {

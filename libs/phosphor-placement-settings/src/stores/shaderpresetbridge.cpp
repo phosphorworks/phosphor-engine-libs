@@ -101,8 +101,8 @@ bool pathIsInside(const QString& dir, const QString& path)
 /// bool was discarded at all three call sites. That is safe only because the settings
 /// controller loads every family: the day one is dropped from that list, commit() still
 /// returns true, QML selects the id it just saved, and `presetsFor()` still answers the old
-/// list, so the picker silently selects nothing. Not a user-facing refusal — the file IS on
-/// disk and the next watcher tick picks it up — but a log line naming the family is what
+/// list, so the picker silently selects nothing. Not a user-facing refusal (the file IS on
+/// disk and the next watcher tick picks it up), but a log line naming the family is what
 /// points a developer at the missing load().
 void rescanOrWarn(PhosphorShaders::ShaderPresetStore* store, PhosphorShaders::ShaderFamily family)
 {
@@ -165,7 +165,7 @@ bool ShaderPresetBridge::canUsePresetName(const QString& name) const
     }
     // Content, not just length. The name is rendered in the picker combo and the
     // rename dialog, so a newline, a control character or a bidi override would
-    // mangle a row rather than merely look odd — and this is the one validation the
+    // mangle a row rather than merely look odd. This is also the one validation the
     // dialog's Ok button gates on.
     for (const QChar ch : trimmed) {
         if (ch.category() == QChar::Other_Control || ch.category() == QChar::Other_Format) {
@@ -184,7 +184,7 @@ bool ShaderPresetBridge::commit(const PhosphorShaders::ShaderPreset& preset)
 {
     // Guard the id here as well as at the parse boundary. The id reaching this
     // point came from the registry, which means it came from a file the user can
-    // hand-edit, and the next line concatenates it into a filesystem path — so
+    // hand-edit, and the next line concatenates it into a filesystem path. So
     // `"id": "../../../../.config/phosphor-works/<app>/config"` would have written preset
     // JSON over an arbitrary file the moment the user pressed Rename. The
     // library refuses such an id on load now, but this bridge must not depend on
@@ -200,7 +200,7 @@ bool ShaderPresetBridge::commit(const PhosphorShaders::ShaderPreset& preset)
 
     // An UPDATE or RENAME must not RE-CREATE a preset that is already gone. Each
     // settings window owns its own store, so after another window deletes a preset
-    // this one still holds it until its watcher fires — and writing then silently
+    // this one still holds it until its watcher fires, and writing then silently
     // resurrected the file, undoing the delete while keeping the id, so every
     // assignment snapped back to it.
     if (!preset.sourcePath.isEmpty() && !QFile::exists(preset.sourcePath)) {
@@ -220,7 +220,7 @@ bool ShaderPresetBridge::commit(const PhosphorShaders::ShaderPreset& preset)
 
     // Prefer the file the record actually came from. The loader documents a
     // hand-written file whose id comes from the filename STEM, and fromJson uses
-    // the stem only when the `id` field is absent — so `my-preset.json` carrying
+    // the stem only when the `id` field is absent. So `my-preset.json` carrying
     // `"id": "abc"` is legal, and deriving the path from the id alone wrote a
     // second file named after the id while leaving the original in place. The next
     // rescan then saw two files claiming one id, and which won came down to the
@@ -288,7 +288,7 @@ QString ShaderPresetBridge::savePreset(const QString& packId, const QString& nam
 {
     if (packId.isEmpty() || packId.size() > kMaxPresetStringChars) {
         // Bounded as well as non-empty. Every other string this bridge persists is, and
-        // this one reaches disk verbatim through `commit()` — `duplicatePreset` forwards
+        // this one reaches disk verbatim through `commit()`. `duplicatePreset` forwards
         // a packId read back from a hand-editable file, so "the UI supplies it" is not
         // true of every path in.
         Q_EMIT presetWriteFailed(PlacementI18n::tr("No shader pack selected.", "@info"));
@@ -378,7 +378,7 @@ bool ShaderPresetBridge::deletePreset(const QString& presetId)
     // that signal through `setUserPresets`, whose diff sweeps the union of the packs it
     // held and the packs it just read. A pack whose last preset was the deleted one
     // therefore appears in that sweep with an empty `after`, and the pack id is
-    // recovered from the scope key — so the emission names the right pack rather than
+    // recovered from the scope key, so the emission names the right pack rather than
     // an empty one, and the rows that listed the preset refresh.
     const PhosphorShaders::ShaderPreset preset = m_store->registry().presetById(m_family, presetId);
     if (!preset.isValid()) {
@@ -388,8 +388,8 @@ bool ShaderPresetBridge::deletePreset(const QString& presetId)
         Q_EMIT presetWriteFailed(PlacementI18n::tr("This preset comes with its pack and cannot be deleted.", "@info"));
         return false;
     }
-    // A file that is already gone is a delete that already happened — another
-    // window, or a text editor. Reporting failure for it told the user something
+    // A file that is already gone is a delete that already happened (by another
+    // window, or a text editor). Reporting failure for it told the user something
     // went wrong when the end state is exactly what they asked for, and skipped the
     // rescan, so the stale row lingered until the watcher fired.
     if (!preset.sourcePath.isEmpty() && !QFile::exists(preset.sourcePath)) {
@@ -401,7 +401,7 @@ bool ShaderPresetBridge::deletePreset(const QString& presetId)
         // does today, since the loader always stamps one and a pack preset is refused
         // above as read-only). Treated as an already-completed delete, like the
         // file-is-gone case above, rather than reported as a failure the user cannot act
-        // on — the end state is what they asked for.
+        // on, because the end state is what they asked for.
         qCWarning(lcConfig) << "ShaderPresetBridge: preset" << presetId << "carries no source path; nothing to remove";
         rescanOrWarn(m_store, m_family);
         return true;

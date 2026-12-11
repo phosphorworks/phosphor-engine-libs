@@ -15,8 +15,8 @@ import org.phosphor.control
  * the app-wide rows around it.
  *
  * The chip scopes to the "axis" section of the scrolling overrides, the
- * complement of the New columns card's "sizing" chip on the Columns page —
- * the two share one per-screen entry, and the split keeps either card's
+ * complement of the New columns card's "sizing" chip on the Columns page.
+ * The two share one per-screen entry, and the split keeps either card's
  * reset off the other's override.
  * The SetScrollStripAxis context rule layers over whatever this card
  * resolves, per screen, desktop, or activity.
@@ -40,7 +40,7 @@ ScopedSettingsCard {
         id: psHelper
 
         controller: stripDirectionCard.controller
-        // Shared app-wide scope — a monitor picked on any per-monitor page
+        // Shared app-wide scope: a monitor picked on any per-monitor page
         // stays picked here.
         scope: stripDirectionCard.controller.parts.scope
         overrides: stripDirectionCard.controller.parts.overrides

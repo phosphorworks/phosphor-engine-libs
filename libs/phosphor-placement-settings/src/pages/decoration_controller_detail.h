@@ -79,12 +79,12 @@ inline QVariantMap effectToMap(const PhosphorSurfaceShaders::SurfaceShaderEffect
 
 /// Project the ENGAGED chain, parameters and presetIds fields of @p p into a sparse
 /// QVariantMap as a QVariant projection (chain as a QStringList, parameters as
-/// a nested QVariantMap). Only fields whose optional is engaged appear — an
+/// a nested QVariantMap). Only fields whose optional is engaged appear. An
 /// inherited (nullopt) field is omitted, so QML can tell "set here" from
 /// "inherited" by key presence. The remaining engaged field, disabledPacks, is
-/// deliberately NOT projected here — it is surfaced through the dedicated
+/// deliberately NOT projected here. It is surfaced through the dedicated
 /// disabledPacksAt() invokable, not this map. Border width / radius / color
-/// are NOT decoration fields — they live in `parameters["border"]` and ride
+/// are NOT decoration fields. They live in `parameters["border"]` and ride
 /// the parameters projection.
 inline QVariantMap profileToSparseMap(const PhosphorSurfaceShaders::DecorationProfile& p)
 {

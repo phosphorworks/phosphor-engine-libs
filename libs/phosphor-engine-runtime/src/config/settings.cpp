@@ -1072,6 +1072,19 @@ QList<Settings::LocalEdit> Settings::collectLocalEdits() const
     return edits;
 }
 
+bool Settings::hasModifiedKeys() const
+{
+    const auto& schema = m_store->schema();
+    for (auto it = schema.groups.constBegin(); it != schema.groups.constEnd(); ++it) {
+        for (const auto& def : it.value()) {
+            if (isKeyModified(it.key(), def.key)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 QVariantList Settings::namedEntriesBaseline() const
 {
     return m_baseline.value(ConfigDefaults::workspacesNamedGroup()).value(ConfigDefaults::entriesKey()).toList();

@@ -59,7 +59,7 @@ ToolButton {
     property bool externalFilterActive: false
 
     /// True while any option is unchecked (or the host reports an external
-    /// filter) — drives the button's active state and the Reset action.
+    /// filter). It drives the button's active state and the Reset action.
     readonly property bool hasActiveFilters: excluded.length > 0 || externalFilterActive
 
     /// A checkbox was toggled by the user. `excluded` has already been
@@ -152,7 +152,7 @@ ToolButton {
     }
 
     icon.name: "view-filter"
-    // Active state is binding-driven, not a user toggle — checkable omitted.
+    // Active state is binding-driven, not a user toggle, so checkable is omitted.
     checked: root.hasActiveFilters
     onClicked: popup()
     Accessible.name: root.hasActiveFilters ? PlacementI18n.i18nc("@action:button", "Filter (active)") : PlacementI18n.i18nc("@action:button", "Filter")

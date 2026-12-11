@@ -55,7 +55,7 @@ Item {
     /// controllers strip it before handing the list here, so `triggers` is one
     /// shorter than what is really stored. Gating Add on the stripped length
     /// let the user author four triggers, the merge re-added the sentinel, and
-    /// the cap silently dropped the last one — a chip the user had just
+    /// the cap silently dropped the last one. A chip the user had just
     /// created vanished on the next read with nothing said.
     property int reservedTriggerSlots: 0
     /// What Add is actually allowed to reach.
@@ -74,8 +74,8 @@ Item {
     signal triggersModified(var triggers)
 
     //* Scan a modifier bitmask + mouse button bit into a "A + B" label,
-    //* honoring acceptMode. Returns emptyText when nothing is set — the two
-    //* callers only differ in what an empty capture reads as.
+    //* honoring acceptMode. Returns emptyText when nothing is set. The two
+    //* callers differ only in what an empty capture reads as.
     function _scanText(modifier, mouseButton, emptyText) {
         var parts = [];
         if (acceptMode !== acceptModeMouseOnly) {

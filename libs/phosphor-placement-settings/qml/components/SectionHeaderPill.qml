@@ -12,8 +12,8 @@ import org.phosphor.placementsettings
  * @brief Small uppercase capsule heading for a section inside an expanded row.
  *
  * One capsule style shared by every expansion that splits its body into
- * labeled halves — the rule row's WHEN / THEN preview and the profile row's
- * SETTINGS / RULES diff — so the two read as one design. Fill and border come
+ * labeled halves (the rule row's WHEN / THEN preview and the profile row's
+ * SETTINGS / RULES diff), so the two read as one design. Fill and border come
  * from the highlight color family (0.4 / 0.9 alpha), matching the ALL/ANY/NONE
  * group pills in MatchExpressionView.
  */

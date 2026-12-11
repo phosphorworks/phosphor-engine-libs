@@ -10,27 +10,27 @@ import org.phosphor.placementsettings
 /**
  * @brief Multi-step wizard for creating a new rule.
  *
- * Step 1: Choose a starting point — Quick-start templates + bare subjects
+ * Step 1: Choose a starting point from the quick-start templates and bare subjects
  *         (delegated to `RuleStartPicker`).
- * Step 2: Configure — name / enabled / priority / WHEN / THEN
+ * Step 2: Configure name / enabled / priority / WHEN / THEN
  *         (delegated to `RuleEditorBody`, the same body the edit
  *         `RuleEditorSheet` mounts so the authoring UI exists once).
  *
  * Same `Kirigami.Dialog` + `WizardStepIndicator` + `WizardFooter` framework
- * as `NewLayoutDialog`/`NewAlgorithmDialog` — wizard primitives live in
+ * as `NewLayoutDialog`/`NewAlgorithmDialog`. Wizard primitives live in
  * `Wizard*.qml` and are reused verbatim.
  *
  * Close gating mirrors `RuleEditorSheet`: a snapshot of the working rule is
  * taken when it's first seeded (picker step → editor step), and Cancel /
  * Esc / outside-click route through `_requestClose()`. The Back button
  * during step 2 also routes through `_requestBack()` since stepping back to
- * the picker throws away the staged rule — same destructive UX as cancel,
- * same prompt.
+ * the picker throws away the staged rule. It has the same destructive UX as
+ * cancel, and the same prompt.
  */
 Kirigami.Dialog {
     id: root
 
-    /// The RuleController — threaded into the picker (templates /
+    /// The RuleController, threaded into the picker (templates /
     /// subjects) and the editor body (action types / match fields / Save
     /// gate / validation).
     required property var controller
@@ -39,7 +39,7 @@ Kirigami.Dialog {
     /// catalogs instead of showing raw ids.
     required property var appSettings
     property int currentStep: 0
-    /// The freshly-stamped rule the picker handed off — set on `chosen` in
+    /// The freshly-stamped rule the picker handed off. Set on `chosen` in
     /// step 1, mutated in place by the body in step 2. Cancel / re-pick
     /// throws away this reference; the parent only sees a final rule when
     /// `ruleSaved` fires.
@@ -59,7 +59,7 @@ Kirigami.Dialog {
     /// True while Kirigami.Dialog's internal ScrollView is reserving space for
     /// a vertical scrollbar (its `rightPadding` is the scrollbar's width, 0
     /// otherwise). Fill-width content keys its right gutter off this so the
-    /// gap only appears when there's a scrollbar to clear — without it, a
+    /// gap only appears when there's a scrollbar to clear. Without it, a
     /// short dialog (no scrollbar) would show a lopsided right margin.
     readonly property bool _scrollBarReserved: contentItem ? contentItem.rightPadding > 0 : false
 
@@ -73,7 +73,7 @@ Kirigami.Dialog {
         // point produced an issue, but we don't gate behavior on it.
         root._workingRule = ruleJson;
         // Snapshot the picker payload directly (vs. reading
-        // `editorBody.workingRule` via Qt.callLater) — the previous
+        // `editorBody.workingRule` via Qt.callLater). The previous
         // shape deferred the snapshot to the next event loop turn so
         // editorBody's binding could propagate, but the deferred read
         // left a brief timing window during which `_isClean()` saw
@@ -89,7 +89,7 @@ Kirigami.Dialog {
         // once the binding settles.
         root._initialSnapshot = JSON.stringify(ruleJson);
         // Clear any "Pick a starting point first." error left over from a
-        // Next click with nothing picked — it would otherwise linger in the
+        // Next click with nothing picked, because it would otherwise linger in the
         // step-2 footer.
         wizardFooter.errorText = "";
         root.currentStep = 1;
@@ -108,7 +108,7 @@ Kirigami.Dialog {
 
     /// Back gate: stepping from the editor back to the picker drops the
     /// staged rule (a re-pick rebuilds the working state from scratch), so
-    /// any body edits would be silently lost. Same prompt as cancel — only
+    /// any body edits would be silently lost. Same prompt as cancel: only
     /// "Discard" actually steps back.
     function _requestBack() {
         if (root._isClean()) {
@@ -127,7 +127,7 @@ Kirigami.Dialog {
     /// Reset the dialog's scroll offset to the top of the current page.
     ///
     /// `Kirigami.Dialog` wraps its content in an internal `QQC2.ScrollView`
-    /// (exposed as `contentItem` — see `_scrollBarReserved`), whose own
+    /// (exposed as `contentItem`, see `_scrollBarReserved`), whose own
     /// `contentItem` is the backing `Flickable`. That Flickable keeps its
     /// `contentY` across a `StackLayout` page switch, so the offset the step-1
     /// picker had carries into step 2 and scrolls the editor's WHEN section off
@@ -162,7 +162,7 @@ Kirigami.Dialog {
     // without a prompt. Disable the auto-close paths so every close routes
     // through `_requestClose()` (Cancel button, our own Shortcut for Esc).
     // The title-bar X button calls `reject()` directly and bypasses
-    // `closePolicy`, so hide it entirely — same pattern as RuleEditorSheet.
+    // `closePolicy`, so hide it entirely (same pattern as RuleEditorSheet).
     closePolicy: Popup.NoAutoClose
     showCloseButton: false
     onOpened: {
@@ -177,13 +177,13 @@ Kirigami.Dialog {
     // Every step transition (picker → editor, Next fallback, Back → picker)
     // should reveal the top of the new page. Deferred via `Qt.callLater` so the
     // StackLayout has switched pages and the Dialog's content-height binding has
-    // settled before we snap the Flickable back to 0 — setting it earlier would
+    // settled before we snap the Flickable back to 0. Setting it earlier would
     // be clobbered by the post-switch relayout.
     onCurrentStepChanged: Qt.callLater(root._scrollToTop)
 
     Shortcut {
         // `sequences` (plural) binds all key sequences associated with
-        // StandardKey.Cancel — the singular form only catches one.
+        // StandardKey.Cancel. The singular form only catches one.
         sequences: [StandardKey.Cancel]
         enabled: root.opened
         onActivated: root._requestClose()
@@ -198,8 +198,8 @@ Kirigami.Dialog {
     DiscardChangesDialog {
         id: discardBackConfirm
 
-        // The Back path is functionally a discard-and-restart-from-picker —
-        // same destructive UX as cancel, so the same prompt copy is fine.
+        // The Back path is functionally a discard-and-restart-from-picker,
+        // with the same destructive UX as cancel, so the same prompt copy is fine.
         // The only difference is the post-confirm action: don't close the
         // wizard, just rewind it to step 1.
         onDiscardConfirmed: root._goBack()
@@ -217,7 +217,7 @@ Kirigami.Dialog {
             Layout.fillWidth: true
             // When the dialog scrolls, its ScrollView reserves the scrollbar's
             // width and fill-width content ends flush against it. Inset the
-            // right edge to mirror the left padding — but only while a
+            // right edge to mirror the left padding, but only while a
             // scrollbar is present, else a short dialog gets a lopsided gutter.
             Layout.rightMargin: root._scrollBarReserved ? Kirigami.Units.largeSpacing : 0
         }
@@ -309,14 +309,14 @@ Kirigami.Dialog {
                 wizardFooter.errorText = PlacementI18n.i18n("Pick a starting point first.");
         }
         onCreateClicked: {
-            // See the `_creating` doc comment — the footer stays live during
+            // See the `_creating` doc comment. The footer stays live during
             // the close transition, so guard against a second activation.
             if (root._creating)
                 return;
 
             root._creating = true;
             wizardFooter.errorText = "";
-            // Read body's live workingRule (not the picker seed) — see
+            // Read body's live workingRule (not the picker seed). See
             // the binding-loop comment on editorBody above.
             root.ruleSaved(editorBody.workingRule);
             root.close();

@@ -12,24 +12,31 @@
  * headless domain attached to it. These cases register both with an
  * ApplicationController as the composition root does, and check what the window
  * reads: the `dirty` property that the footer message follows, the dirty mark
- * of the app, the "profiles" entry of dirtyPageIds() (the list that a failed
+ * of the app, the "placement:profiles" entry of dirtyPageIds() (the list that a failed
  * Apply on close shows), and what Apply and Discard do with the pointer.
  *
- * They also check that the page QML reads its parts. test_settings_catalog
+ * They also check that the page QML reads its parts, and that the profiles
+ * live beside the config file that the store opens. test_settings_catalog
  * covers the shared catalog part.
  */
 
 #include "placementsettingsnamespace.h"
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QUrl>
 
 #include <PhosphorControl/ApplicationController.h>
+#include <PhosphorEngineRuntime/ConfigBackends.h>
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Settings.h>
 
 #include "helpers/IsolatedConfigGuard.h"
+#include "pageids.h"
 #include "pages/configpage.h"
 #include "pages/profilepagecontroller.h"
 #include "pages/settingsvaluesource.h"
@@ -48,12 +55,12 @@ struct Fixture
 {
     IsolatedConfigGuard guard;
     Settings settings;
-    RuleController rules;
+    RuleController rules{scopedPageId(QStringLiteral("rules"))};
     SettingsValueSource values{settings};
     QObject owner;
     ProfilePageController* profiles = new ProfilePageController(settings, rules, &owner);
     ConfigPage* page =
-        new ConfigPage(QStringLiteral("profiles"), values, {},
+        new ConfigPage(scopedPageId(QStringLiteral("profiles")), values, {},
                        {{QStringLiteral("profiles"), QVariant::fromValue<QObject*>(profiles->bridge())}}, &owner);
     PhosphorControl::ApplicationController app;
 
@@ -62,7 +69,7 @@ struct Fixture
         app.registerDomain(profiles);
         app.registerPage(page, QString(), QStringLiteral("Profiles"),
                          QUrl(QStringLiteral("qrc:/pages/profiles/ProfilesPage.qml")));
-        app.attachDomainToPage(profiles, QStringLiteral("profiles"));
+        app.attachDomainToPage(profiles, scopedPageId(QStringLiteral("profiles")));
     }
 
     ProfileStore* store() const
@@ -101,7 +108,7 @@ private Q_SLOTS:
         Fixture f;
         QVERIFY(!f.profiles->property("dirty").toBool());
         QVERIFY(!f.app.isDirty());
-        QVERIFY(!f.app.dirtyPageIds().contains(QStringLiteral("profiles")));
+        QVERIFY(!f.app.dirtyPageIds().contains(scopedPageId(QStringLiteral("profiles"))));
     }
 
     /// A new profile matches the current settings, so it becomes the staged
@@ -116,7 +123,7 @@ private Q_SLOTS:
         QVERIFY(f.profiles->property("dirty").toBool());
         QCOMPARE(pageDirty.count(), 1);
         QVERIFY(f.app.isDirty());
-        QVERIFY(f.app.dirtyPageIds().contains(QStringLiteral("profiles")));
+        QVERIFY(f.app.dirtyPageIds().contains(scopedPageId(QStringLiteral("profiles"))));
         QVERIFY(f.rowActive(id));
         QVERIFY(f.store()->committedActiveId().isEmpty());
     }
@@ -141,7 +148,7 @@ private Q_SLOTS:
         QCOMPARE(pageDirty.count(), 1);
         QVERIFY(f.app.isDirty());
         QVERIFY(appDirty.count() >= 1);
-        QVERIFY(f.app.dirtyPageIds().contains(QStringLiteral("profiles")));
+        QVERIFY(f.app.dirtyPageIds().contains(scopedPageId(QStringLiteral("profiles"))));
         QVERIFY(f.rowActive(work));
         QVERIFY(!f.rowActive(home));
         QCOMPARE(f.store()->committedActiveId(), home);
@@ -159,7 +166,7 @@ private Q_SLOTS:
         QCOMPARE(f.store()->committedActiveId(), id);
         QVERIFY(!f.profiles->property("dirty").toBool());
         QVERIFY(!f.app.isDirty());
-        QVERIFY(!f.app.dirtyPageIds().contains(QStringLiteral("profiles")));
+        QVERIFY(!f.app.dirtyPageIds().contains(scopedPageId(QStringLiteral("profiles"))));
         QVERIFY(f.rowActive(id));
     }
 
@@ -182,7 +189,7 @@ private Q_SLOTS:
         QCOMPARE(f.store()->committedActiveId(), work);
         QVERIFY(!f.profiles->property("dirty").toBool());
         QVERIFY(!f.app.isDirty());
-        QVERIFY(!f.app.dirtyPageIds().contains(QStringLiteral("profiles")));
+        QVERIFY(!f.app.dirtyPageIds().contains(scopedPageId(QStringLiteral("profiles"))));
         QVERIFY(f.rowActive(work));
         QVERIFY(!f.rowActive(home));
     }
@@ -218,6 +225,29 @@ private Q_SLOTS:
             QVERIFY2(row.contains(QStringLiteral("row.controller.") + QLatin1String(read)), read);
         }
         QVERIFY(!row.contains(QStringLiteral("settingsController")));
+    }
+
+    /// A host can open the config file in another folder than the default
+    /// one. The profiles then live beside that file, and the default folder
+    /// gets none.
+    void profiles_liveBesideTheConfigFileOfTheBackend()
+    {
+        IsolatedConfigGuard guard;
+        QTemporaryDir home;
+        QVERIFY(home.isValid());
+        const QString configPath = home.filePath(QStringLiteral("config.json"));
+        QVERIFY(QFileInfo(configPath).absolutePath() != QFileInfo(ConfigDefaults::configFilePath()).absolutePath());
+        const auto backend = createConfigBackend(configPath);
+        Settings settings(backend.get(), nullptr, nullptr, nullptr);
+        RuleController rules{scopedPageId(QStringLiteral("rules"))};
+        ProfilePageController profiles(settings, rules);
+
+        const QString id = profiles.bridge()->createProfile(QStringLiteral("Work"), QString(), QString());
+        QVERIFY(!id.isEmpty());
+        const QDir besideConfig(home.filePath(QFileInfo(ConfigDefaults::profilesDir()).fileName()));
+        QVERIFY(besideConfig.exists());
+        QVERIFY(!besideConfig.entryList({QStringLiteral("*.json")}, QDir::Files).isEmpty());
+        QVERIFY(!QFileInfo::exists(ConfigDefaults::profilesDir()));
     }
 };
 

@@ -16,8 +16,8 @@ namespace {
 
 /// Index of the first line past the template's own SPDX header (leading blank
 /// lines and `-- SPDX-*` comment lines), so the caller can substitute a fresh
-/// header. Other leading comments — a template's explanatory doc block — are
-/// NOT skipped; they carry over into the personalized copy.
+/// header. Other leading comments (a template's explanatory doc block) are
+/// NOT skipped. They carry over into the personalized copy.
 int firstLinePastSpdxHeader(const QStringList& lines)
 {
     int i = 0;
@@ -128,7 +128,7 @@ int findLongBracketClose(const QString& line, int level, int from)
 ///
 /// @p startDepth is the brace depth the line opens at, so the scan can speak in
 /// depths the caller shares rather than line-relative ones. When @p codeOnly is
-/// non-null it collects the line's code at depth 1 exactly — the metadata
+/// non-null it collects the line's code at depth 1 exactly: the metadata
 /// table's own fields, wherever on the line they fall. Text is elided, so is
 /// anything nested deeper, and so is anything past the table's own closer. A
 /// caller can ask "is there a field of THIS table here" without a string, a
@@ -404,13 +404,13 @@ QString rewriteMetadataNameId(const QString& content, const QString& displayName
     }
     // The opening line must end at the `{`: a table that opens and closes on
     // one line, or opens with inline fields, has name/id in positions the
-    // per-line rewrite cannot reach — unsupported shape, reject.
+    // per-line rewrite cannot reach. That shape is unsupported, so reject it.
     if (!metaOpenLineRe.match(lines[metaStart]).hasMatch()) {
         return QString();
     }
 
     // Walk the metadata table, tracking brace depth relative to it. Only
-    // depth-1 lines are top-level metadata fields — customParams entries nest
+    // depth-1 lines are top-level metadata fields. customParams entries nest
     // deeper and must keep their own `name` keys untouched. A depth-1 name/id
     // line is rewritten only when it is a whole single-field line; anything
     // else (a second field on the same line, an unquoted value) is an
@@ -561,7 +561,7 @@ QString rewriteMetadataNameId(const QString& content, const QString& displayName
         return QString();
     }
 
-    // A file without its own name/id line still needs ours — insert right
+    // A file without its own name/id line still needs ours. Insert it right
     // after the opening `metadata = {`, indented like the table's other
     // fields. A table with no other field to copy takes the opening line's
     // indent plus one four-space level.
@@ -595,7 +595,7 @@ QString spliceTemplate(const QString& templateContent, const QString& newCopyrig
     const QString ownCopyright = newCopyrightLine.trimmed();
     // One line only: a multi-line header here would slip past the dedupe below
     // and leave the copy with two license identifiers. It must also be the
-    // copyright line it claims to be — the dedupe compares it against the
+    // copyright line it claims to be. The dedupe compares it against the
     // template's own SPDX lines, and anything else silently yields a copy whose
     // first line is not a copyright at all.
     if (ownCopyright.contains(QLatin1Char('\n'))
@@ -611,7 +611,7 @@ QString spliceTemplate(const QString& templateContent, const QString& newCopyrig
     const int firstCode = firstLinePastSpdxHeader(lines);
 
     // Header: the new owner's copyright, then the template's own SPDX lines
-    // (its copyright and its license) — the copy is a derivative work, so it
+    // (its copyright and its license). The copy is a derivative work, so it
     // credits the upstream author and stays under the upstream license. A
     // template that already carries the caller's exact copyright line (a copy
     // of a copy) does not get it twice.

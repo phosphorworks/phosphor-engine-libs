@@ -16,7 +16,7 @@ import org.phosphor.placementsettings
  * disabled: everything fits on the row.
  *
  * Layout, left to right: the name over its description, then the trailing
- * cluster — the last-updated stamp (fixed position, so a long description
+ * cluster: the last-updated stamp (fixed position, so a long description
  * cannot push it around), the metadata badges (coverage chips and the
  * coverage-count badge), the "Active" pill when the set matches live state, and
  * the actions (Apply, hidden while active, then the same inline icon-button
@@ -47,7 +47,7 @@ ExpandableRowDelegate {
     // Everything fits on the row itself, so there is nothing to expand.
     expandable: false
     // The shell is an ItemDelegate, so the row is focusable even with the click
-    // inert. Name it, or a screen reader announces an unlabeled row — and give it
+    // inert. Name it, or a screen reader announces an unlabeled row. And give it
     // a list-item role, or the row is announced as a button that does nothing when
     // activated. The actions live in the trailing controls, not on the row.
     Accessible.role: Accessible.ListItem
@@ -74,7 +74,7 @@ ExpandableRowDelegate {
         }
 
         // Secondary line at the SAME recipe as a RuleRow's match summary and a
-        // pack row's description teaser (default size, 0.7 opacity) — not
+        // pack row's description teaser (default size, 0.7 opacity), not
         // disabledTextColor, which reads as inactive rather than secondary.
         Label {
             Layout.fillWidth: true
@@ -85,7 +85,7 @@ ExpandableRowDelegate {
         }
     }
 
-    // Last-updated stamp — leads the right-aligned cluster instead of
+    // Last-updated stamp. It leads the right-aligned cluster instead of
     // trailing the description, so it sits at a fixed spot on every row
     // regardless of how long the description is. Default-size text at the
     // RuleRow secondary-text opacity (not smallFont-on-disabledTextColor,
@@ -110,10 +110,10 @@ ExpandableRowDelegate {
     }
 
     // ── Badge cluster: metadata (coverage chips → count), then state
-    //    (Active), then actions (Apply → edit / export / delete) — grouped
+    //    (Active), then actions (Apply → edit / export / delete), grouped
     //    so the eye reads each kind as a unit.
 
-    // Coverage chips — which parts of the taxonomy the set carries. The Row
+    // Coverage chips: which parts of the taxonomy the set carries. The Row
     // groups them at smallSpacing inside the header's largeSpacing cluster, and
     // hides itself when there is nothing to show: a visible-but-empty Row would
     // still eat a spacing slot, leaving a phantom gap in the badge cluster.
@@ -143,7 +143,7 @@ ExpandableRowDelegate {
         text: row.coverageCountLabel(row.modelData.coverageCount ?? 0)
     }
 
-    // Active pill — highlight-tinted so it reads as state, distinct from the
+    // Active pill. It is highlight-tinted so it reads as state, distinct from the
     // neutral metadata badges before it (same split as the Rules list's
     // category vs count badges). Sits next to the actions: it occupies the
     // slot Apply takes on inactive rows, saying why there is no Apply here.
@@ -164,7 +164,7 @@ ExpandableRowDelegate {
         onClicked: row._openDialog(applyConfirmLoader, null)
     }
 
-    // Inline action strip — the SAME trailing pattern as a RuleRow's
+    // Inline action strip, the SAME trailing pattern as a RuleRow's
     // edit / duplicate / delete cluster: every action visible at one glance
     // and one click, no overflow menu to open first.
     ToolButton {
@@ -216,7 +216,7 @@ ExpandableRowDelegate {
 
     // NOT header content, despite living under the shell's default alias like
     // everything above: a Loader is an Item, so bare in the header RowLayout
-    // each one would claim a spacing slot even at zero width — four phantom
+    // each one would claim a spacing slot even at zero width: four phantom
     // slots of dead space trailing the delete button. Layouts skip invisible
     // items entirely, and the invisible parent is harmless to the popups: a
     // Kirigami dialog renders in the window overlay and the export FileDialog
@@ -249,7 +249,7 @@ ExpandableRowDelegate {
             }
         }
 
-        // Delete is permanent — the JSON file is removed and only a backup
+        // Delete is permanent. The JSON file is removed and only a backup
         // would bring it back.
         Loader {
             id: deleteConfirmLoader
@@ -268,7 +268,7 @@ ExpandableRowDelegate {
             }
         }
 
-        // Metadata editor — name and description travel together through one
+        // Metadata editor. Name and description travel together through one
         // updateSet call so a rename can't drop the description (or vice versa).
         Loader {
             id: editDialogLoader

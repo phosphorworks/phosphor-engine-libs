@@ -15,7 +15,8 @@ import org.phosphor.control
  * Spring axis uses (omega, zeta) per `PhosphorAnimation::Spring`. The
  * `Save as preset…` footer saves the working curve through
  * `AnimationsPageController::addUserPreset`, plus the duration the host passes
- * in — easing mode only, since a spring has no duration the user can see.
+ * in. That is for easing mode only, since a spring has no duration the user
+ * can see.
  * The host gives that controller as `animations`. It also gives the bounds
  * of the spring sliders.
  */
@@ -27,7 +28,7 @@ Kirigami.Dialog {
     property string eventLabel: ""
     property int timingMode: CurvePresets.timingModeEasing
     property string easingCurve: CurvePresets.defaultEasingCurve
-    // (omega, zeta) — rad/s and damping ratio, per Spring.h
+    // (omega, zeta): rad/s and damping ratio, per Spring.h
     property real springOmega: CurvePresets.defaultSpringOmega
     property real springZeta: CurvePresets.defaultSpringZeta
     /// Duration in milliseconds of the event being edited, stamped into a saved
@@ -35,7 +36,7 @@ Kirigami.Dialog {
     /// event with its own duration override records that duration, not the
     /// global default the event does not use.
     property int duration: CurvePresets.defaultDurationMs
-    // Working state — seeded onOpened, cleared onClosed. Apply only
+    // Working state, seeded onOpened and cleared onClosed. Apply only
     // commits when `_dirty` flipped (i.e. the working state diverged
     // from the seed values). Without that check, a parent re-binding
     // `easingCurve` while the dialog is open would otherwise see Apply
@@ -46,8 +47,8 @@ Kirigami.Dialog {
     /// The timing AXIS this session opened on, snapshotted alongside the values.
     ///
     /// `timingMode` is bound to the host, and the host assigns its own
-    /// `currentTimingMode` imperatively on every refresh from the profile tree —
-    /// which a page Discard, a profile switch, or any ancestor-path override
+    /// `currentTimingMode` imperatively on every refresh from the profile tree.
+    /// A page Discard, a profile switch, or any ancestor-path override
     /// broadcast can trigger while this dialog is open. Branching Apply on the
     /// LIVE binding then commits the wrong axis: a user who dragged a bezier gets
     /// a spring written from the values seeded at open, and the bezier is thrown
@@ -87,7 +88,7 @@ Kirigami.Dialog {
     onClosed: {
         // Clear working state so the next open() re-seeds from the
         // (possibly updated) parent bindings rather than reusing stale
-        // values from this session. Mode and duration are not touched here —
+        // values from this session. Mode and duration are not touched here.
         // onOpened seeds both unconditionally, so clearing them would be dead
         // work and the old close-time seed of duration was in fact the source
         // of the first-open stamp bug.
@@ -101,7 +102,7 @@ Kirigami.Dialog {
         // Setting `_workingCurve` flows into easingPreviewInDialog.curve via
         // the declarative binding `curve: root._workingCurve` below. The
         // EasingPreview's onCurveChanged handler then drives parseCurve +
-        // replay automatically — no imperative assignment needed (and
+        // replay automatically. No imperative assignment is needed (and
         // assigning easingPreviewInDialog.curve directly would SEVER the
         // declarative binding from _workingCurve).
         _workingCurve = easingCurve;
@@ -110,7 +111,7 @@ Kirigami.Dialog {
         root._workingMode = root.timingMode;
         // Seed the duration snapshot at OPEN, alongside _workingMode and for the
         // same reason: read live it would shift the preview tempo mid-tuning and,
-        // worse, "Save as preset…" stamped whatever it happened to hold — 0 on a
+        // worse, "Save as preset…" stamped whatever it happened to hold: 0 on a
         // first open, which _usableDuration then discards, silently dropping the
         // duration the user saved with the curve.
         root._workingDuration = root.duration;
@@ -130,7 +131,7 @@ Kirigami.Dialog {
             // The edited event's duration AT OPEN, not the live host value.
             // Replaying at a tempo the event never uses means the user tunes
             // against the wrong feel, and it must agree with the duration
-            // "Save as preset…" stamps below — both go through the
+            // "Save as preset…" stamps below. Both go through the
             // _workingDuration snapshot so an external refresh mid-session
             // cannot shift either.
             animationDuration: root._workingDuration
@@ -192,7 +193,7 @@ Kirigami.Dialog {
                 // curve it does not recognize, which is what a hand-dragged
                 // bezier produces. At -1 the onActivated handler below
                 // early-returns on every selection, so the combo has to read as
-                // dead there too — `!== 0` left it enabled and silently inert,
+                // dead there too. `!== 0` left it enabled and silently inert,
                 // the exact failure this line exists to prevent.
                 enabled: dialogCurvePreset.currentIndex > 0
                 Accessible.name: PlacementI18n.i18n("Easing direction")
@@ -267,7 +268,7 @@ Kirigami.Dialog {
                 }
                 onMoved: value => {
                     var ct = easingPreviewInDialog.curveType;
-                    // Re-clamp against the NEW period — elastic's amplitude floor
+                    // Re-clamp against the NEW period, because elastic's amplitude floor
                     // moves with it (minElasticPeak, js/EasingCurve.js).
                     var amp = Easing.clampAmplitude(true, easingPreviewInDialog.curveAmplitude, value).toFixed(2);
                     root._workingCurve = ct + ":" + amp + "," + value.toFixed(2);
@@ -429,7 +430,7 @@ Kirigami.Dialog {
                     } else {
                         // No duration on a spring preset. A spring derives its
                         // own settle time from omega and zeta, so the editor
-                        // hides the Duration row entirely in this mode — the
+                        // hides the Duration row entirely in this mode. The
                         // value here would be the easing-side duration the user
                         // cannot see on this card, silently pinned onto
                         // whatever event the preset is later applied to.
@@ -439,7 +440,7 @@ Kirigami.Dialog {
                     // built-in event path (would shadow an override
                     // slot on disk). On rejection, leave the entry
                     // field open so the user can rename instead of
-                    // silently dismissing — the input text stays in
+                    // silently dismissing. The input text stays in
                     // place because we only flip _savingPreset on
                     // success.
                     if (root.animations.addUserPreset(trimmed, profile))

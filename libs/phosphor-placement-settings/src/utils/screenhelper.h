@@ -46,8 +46,8 @@ public:
      *
      * `true` when the daemon's `getScreens` / `getScreenInfo` D-Bus path
      * failed and the Qt-fallback ran. QML chrome can subscribe to the
-     * NOTIFY signal and render a banner explaining the degraded view —
-     * without this, the picker silently shows fewer columns and the user
+     * NOTIFY signal and render a banner explaining the degraded view.
+     * Without this, the picker silently shows fewer columns and the user
      * has no way to tell apart "daemon hasn't started yet" from "this
      * screen genuinely has no EDID".
      */

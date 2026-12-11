@@ -220,7 +220,7 @@ Rectangle {
                 cursorShape: Qt.SplitHCursor
                 hoverEnabled: true
                 // Keep the drag from being stolen by the enclosing
-                // SettingsFlickable — without this, dragging a divider also
+                // SettingsFlickable. Without this, dragging a divider also
                 // flicks/scrolls the whole settings page.
                 preventStealing: true
                 onPressed: function (mouse) {
@@ -342,7 +342,7 @@ Rectangle {
                 cursorShape: Qt.SplitVCursor
                 hoverEnabled: true
                 // Keep the drag from being stolen by the enclosing
-                // SettingsFlickable — without this, dragging a divider also
+                // SettingsFlickable. Without this, dragging a divider also
                 // flicks/scrolls the whole settings page.
                 preventStealing: true
                 onPressed: function (mouse) {

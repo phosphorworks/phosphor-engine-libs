@@ -26,7 +26,7 @@ import org.phosphor.control
  * Timing state is cached per axis (`_lastEasingCurve` vs
  * `_lastSpringOmega`/`_lastSpringZeta`) so toggling Easing ↔ Spring
  * round-trips without losing the other axis's tuning, and the cached spring
- * values are the ROUNDED ones — the encoded string is the canonical on-disk
+ * values are the ROUNDED ones. The encoded string is the canonical on-disk
  * form (2-decimal precision), so caching the raw inputs would leave the
  * cache a sub-precision tick off what the next reload parses back.
  */
@@ -120,7 +120,7 @@ SettingsCard {
         // try/finally, not a straight-line set/clear pair: QML has no RAII, and
         // a throw between them (cardSettings resolving undefined during a page
         // teardown, a property write rejecting) would latch the flag TRUE. That
-        // is permanent, not transient — both change handlers would stop
+        // is permanent, not transient: both change handlers would stop
         // re-seeding the editor for the rest of the session. Same hazard and
         // same shape as AnimationEventCard._committing.
         card._committingEditor = true;
@@ -142,7 +142,7 @@ SettingsCard {
     }
 
     // External writes (a Discard, a profile switch, the other page in a
-    // past session) move the profile under us — re-seed, but never while
+    // past session) move the profile under us. Re-seed, but never while
     // WE are the writer mid-edit.
     Connections {
         function onAnimationEasingCurveChanged() {
@@ -171,15 +171,15 @@ SettingsCard {
         spacing: Kirigami.Units.largeSpacing
 
         // Compact curve summary (thumbnail + "Customize…" → dialog) plus the
-        // timing-mode and duration rows — the same AnimationProfileEditor the
-        // per-event override cards use.
+        // timing-mode and duration rows. It is the same AnimationProfileEditor
+        // that the per-event override cards use.
         AnimationProfileEditor {
             id: editor
 
             Layout.fillWidth: true
             animations: card.controller.parts.shaders
             enabled: card.toggleChecked
-            // The Global default has no shader leg in this UI — shader
+            // The Global default has no shader leg in this UI. Shader
             // overrides live on the per-event and Rules layers.
             shaderLegSupported: false
             // No shader leg means no preset axis, said outright rather than by
@@ -191,7 +191,7 @@ SettingsCard {
             // Bound explicitly because the property is REQUIRED, and the value says what
             // this host is: a global-defaults card has no per-event assignment behind it,
             // so there is no own map to mark rows from. Stated rather than defaulted, which
-            // is the whole point of the property being required — a host that simply forgot
+            // is the whole point of the property being required. A host that simply forgot
             // it should fail to build rather than silently mark nothing.
             shaderOwnParams: ({})
             eventLabel: PlacementI18n.i18n("Global animation defaults")

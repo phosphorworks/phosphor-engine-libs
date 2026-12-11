@@ -30,7 +30,7 @@ using PhosphorRules::Rule;
 using PhosphorRules::RuleAction;
 
 /// The seeded SetEngineMode("snapping") + SetSnappingLayout action pair shared
-/// by every snapping-assignment template — the same shape the old
+/// by every snapping-assignment template. It is the same shape the old
 /// MonitorStatePage assignment flow produced. The layout id is left empty for
 /// the editor's picker; the engine mode is pre-set to "snapping" because the
 /// templates' whole point is the snap layout.
@@ -63,7 +63,7 @@ QVariantMap newEmptyRule(const QString& subject)
         rule.name = PlacementI18n::tr("New desktop rule");
         rule.priority = kContextBandBase;
         // VirtualDesktop is numeric; seed with 1 (typical first desktop).
-        // 0 is the sticky/all-desktops sentinel — it never equals a real
+        // 0 is the sticky/all-desktops sentinel. It never equals a real
         // desktop number (matchexpression.cpp, VD-1) and the editor's desktop
         // picker treats it as unset.
         rule.match = MatchExpression::makeLeaf(Field::VirtualDesktop, Operator::Equals, 1);
@@ -78,13 +78,13 @@ QVariantMap newEmptyRule(const QString& subject)
     } else if (subject == QLatin1String("animation")) {
         rule.name = PlacementI18n::tr("New animation rule");
         rule.priority = kAnimationBandBase;
-        // Animation overrides typically apply globally — the action carries
+        // Animation overrides typically apply globally. The action carries
         // the event scope (see `anim-shader:`/`anim-timing:`/`anim-curve:`
         // slot prefixes). Start with an always-true match so the user goes
         // straight to picking event + override in the action editor.
         rule.match = MatchExpression{};
     } else {
-        // "custom" — start from the always-true catch-all so the user builds
+        // "custom": start from the always-true catch-all so the user builds
         // the tree from scratch in the Advanced editor.
         rule.name = PlacementI18n::tr("New custom rule");
         rule.priority = kAdvancedBandBase;
@@ -114,11 +114,11 @@ QVariantList ruleTemplates()
     // The bar for a tile is that it saves the user something a from-scratch
     // subject plus the action picker does not: either it seeds the coordinated
     // actions a context assignment needs (the mode plus, where the engine
-    // needs one, its layout or algorithm — see scrollingOnMonitor below for
+    // needs one, its layout or algorithm, and scrollingOnMonitor below is
     // the case where it deliberately needs nothing else), or it is one of the
     // handful of per-app rules people open this dialog specifically to write.
     // Single-action showcase tiles were removed rather than kept for
-    // discoverability — the action picker's Window submenus now surface those
+    // discoverability. The action picker's Window submenus now surface those
     // actions directly, and a grid long enough to scroll costs more than the
     // showcase was worth. That ruled out: the layout lock (the rule form of a
     // shortcut the user already has), a portrait-orientation showcase, the
@@ -128,7 +128,7 @@ QVariantList ruleTemplates()
     // There is also deliberately NO smart-gaps (TiledWindowCount + gap actions) template:
     // smart gaps already ships as a plain autotile setting
     // (AutotileConfig::smartGaps, Settings → Tiling), and such a rule would
-    // silently never fire anyway — the gap resolver (resolveContextGaps in
+    // silently never fire anyway. The gap resolver (resolveContextGaps in
     // layoutregistry_contextresolve.cpp) never stamps tiledWindowCount into its
     // context query; only resolveAssignmentEntry does, which is why
     // TiledWindowCount works for algorithm-switch rules but not gap rules.
@@ -213,7 +213,7 @@ QVariantMap newRuleFromTemplate(const QString& templateId)
     } else if (templateId == QLatin1String("layoutOnDesktop")) {
         rule.name = PlacementI18n::tr("Snapping layout on virtual desktop");
         rule.priority = kContextBandBase;
-        // Desktop twin of layoutOnMonitor — same seeded action pair, keyed on
+        // Desktop twin of layoutOnMonitor: same seeded action pair, keyed on
         // the desktop number instead of the screen picker. Seed desktop 1 for
         // the same reason newEmptyRule("desktop") does: 0 is the
         // sticky/all-desktops sentinel and the desktop picker treats it as
@@ -245,7 +245,7 @@ QVariantMap newRuleFromTemplate(const QString& templateId)
         rule.name = PlacementI18n::tr("Float an app");
         rule.priority = kApplicationBandBase;
         rule.match = MatchExpression::makeLeaf(Field::AppId, Operator::AppIdMatches, QString());
-        // Float keeps the window managed but out of tiling — the gentler
+        // Float keeps the window managed but out of tiling. It is the gentler
         // sibling of Exclude, and what most "this app shouldn't tile" asks
         // actually want (media players, calculators, launcher popups).
         RuleAction action;

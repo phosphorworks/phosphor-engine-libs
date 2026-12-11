@@ -24,7 +24,7 @@ namespace PhosphorPlacementSettings {
 /// screen. The per-method notes below describe what the interface promises, not a
 /// second implementation.
 ///
-/// Implementations are borrowed by the controller — the owner must keep the
+/// Implementations are borrowed by the controller. The owner must keep the
 /// backend alive for the controller's lifetime.
 class IShaderPreviewBackend
 {

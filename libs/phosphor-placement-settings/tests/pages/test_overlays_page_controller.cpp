@@ -21,8 +21,8 @@
  *   - shaderEffectLayoutUsageCount counts only the layout rows of
  *     shaderEffectUsages, never the "Global default" row
  *   - assignableLayouts sorts the live rows and appends every override the
- *     registry cannot name, flagged `missing` — the only UI path to a dead
- *     override
+ *     registry cannot name, flagged `missing` (the only UI path to a dead
+ *     override)
  *   - shaderProfileChanged re-fires from ISettings::overlayShaderTreeChanged,
  *     naming the node when this controller made the write and reporting a
  *     whole-tree change when anything else did
@@ -172,7 +172,7 @@ private Q_SLOTS:
     ///
     /// The rows arrive in overriddenLayouts() order, which is sorted by UUID.
     /// Naming is therefore assigned AFTER the ids are known, so that the id
-    /// order is the exact reverse of the label order — otherwise a run whose
+    /// order is the exact reverse of the label order. Otherwise a run whose
     /// random ids happened to agree with the labels would pass with no sort at
     /// all, which is what a first draft of this slot did.
     void testShaderEffectUsages_layoutRowsSortCaseInsensitivelyByLabel()
@@ -271,8 +271,8 @@ private Q_SLOTS:
         c.setShaderOverride(kLayoutA, QStringLiteral("pack"), {});
         QCOMPARE(spy.count(), 1);
 
-        // A baseline write names the baseline, whose path IS the empty string
-        // — so the empty path alone cannot mean "everything changed", which is
+        // A baseline write names the baseline, whose path IS the empty string.
+        // So the empty path alone cannot mean "everything changed", which is
         // what the second argument is for.
         c.setShaderOverride(QString(), QStringLiteral("base-pack"), {});
         QCOMPARE(spy.count(), 2);

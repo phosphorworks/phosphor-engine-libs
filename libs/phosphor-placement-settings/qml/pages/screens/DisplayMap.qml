@@ -20,24 +20,24 @@ import org.phosphor.placementsettings
  * The selected output glows in the accent color; any output carrying
  * overrides shows a corner dot (polled via `overrides`). Labels lead
  * with the connector name (DP-2) the way Hyprland/niri configs reference
- * outputs; the full display label (vendor + model, or resolution as a
- * fallback) lives in the tooltip when one is known — a connector-only output
+ * outputs. The full display label (vendor + model, or resolution as a
+ * fallback) lives in the tooltip when one is known. A connector-only output
  * with no richer label suppresses the tooltip, since the face already shows it.
  *
- * Pure QML drawing — no SVG asset. Reuses the proportional-geometry idiom
+ * Pure QML drawing, with no SVG asset. Reuses the proportional-geometry idiom
  * from ZonePreview/VirtualScreenPreview.
  */
 ColumnLayout {
     id: root
 
-    // Backing object — must expose: `scopeScreenName` (string), `screens`
+    // Backing object. It must expose: `scopeScreenName` (string), `screens`
     // (variant list), `physicalScreenId(name)` and `physicalScreenResolution(id)`
     // (Q_INVOKABLE), plus the `screensChanged` signal the override-dot refresh
     // below relies on. The `scope` part of a per-monitor page (MonitorScope)
     // satisfies all of these.
     required property var appSettings
     // When true, collapse virtual screens ("id/vs:0") to their physical
-    // parent — per-monitor settings groups always scope by physical output.
+    // parent, because per-monitor settings groups always scope by physical output.
     property bool physicalOnly: true
     // The overrides part of the page's domain (PerScreenOverrides) and the
     // section of the card: the dot of a screen shows
@@ -131,7 +131,7 @@ ColumnLayout {
     // every screen reports geometry we honor the true arrangement; if even one
     // screen lacks geometry (e.g. a virtual screen whose physical parent can't
     // be resolved while the daemon is offline) the whole map falls back to an
-    // equal-size 16:9 row so the picker still works — proportional and equal
+    // equal-size 16:9 row so the picker still works. Proportional and equal
     // tiles are never mixed in one map.
     readonly property var _tileRects: {
         var s = _filteredScreens;
@@ -255,7 +255,7 @@ ColumnLayout {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: Kirigami.Units.largeSpacing
 
-            // "All Monitors" chip — resting default.
+            // "All Monitors" chip, the resting default.
             Rectangle {
                 visible: root.showAll
                 Layout.preferredWidth: allContent.implicitWidth + Kirigami.Units.largeSpacing * 2

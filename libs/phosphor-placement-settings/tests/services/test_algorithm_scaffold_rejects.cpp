@@ -78,7 +78,7 @@ void TestAlgorithmScaffoldRejects::rejectsMultiLineCopyright()
 {
     // Positive control first. Every case in this file asserts an empty return,
     // and spliceTemplate returns empty for a bad header AND for any template
-    // shape the rewrite refuses — so if kTemplate ever drifted into a refused
+    // shape the rewrite refuses. So if kTemplate ever drifted into a refused
     // shape, the whole file would pass while gating nothing.
     QVERIFY(!spliceTemplate(kTemplate, kCopyright, QStringLiteral("Control"), QStringLiteral("control")).isEmpty());
 
@@ -153,7 +153,7 @@ void TestAlgorithmScaffoldRejects::rejectsMultiFieldNameLine()
         "}\n");
     QVERIFY(spliceTemplate(multiField, kCopyright, QStringLiteral("X"), QStringLiteral("x")).isEmpty());
 
-    // Same shape on the id line — the symmetric reject branch.
+    // Same shape on the id line, for the symmetric reject branch.
     const QString multiFieldId = QStringLiteral(
         "return pluau.algorithm {\n"
         "    metadata = {\n"
@@ -177,7 +177,7 @@ void TestAlgorithmScaffoldRejects::rejectsUnquotedNameValue()
         "}\n");
     QVERIFY(spliceTemplate(unquoted, kCopyright, QStringLiteral("X"), QStringLiteral("x")).isEmpty());
 
-    // Same shape on the id line — the symmetric reject branch.
+    // Same shape on the id line, for the symmetric reject branch.
     const QString unquotedId = QStringLiteral(
         "local n = \"N\"\n"
         "return pluau.algorithm {\n"
@@ -232,7 +232,7 @@ void TestAlgorithmScaffoldRejects::rejectsLongBracketNameValue()
         "}\n");
     QVERIFY(spliceTemplate(levelN, kCopyright, QStringLiteral("X"), QStringLiteral("x")).isEmpty());
 
-    // Same shape on the id line — the symmetric reject branch.
+    // Same shape on the id line, for the symmetric reject branch.
     const QString longBracketId = QStringLiteral(
         "return pluau.algorithm {\n"
         "    metadata = {\n"

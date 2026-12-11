@@ -186,7 +186,7 @@ Kirigami.Dialog {
                     opacity: 0.7
                 }
 
-                // 3-column grid — Blank plus a curated subset of the bundled algorithms
+                // 3-column grid: Blank plus a curated subset of the bundled algorithms
                 GridLayout {
                     Layout.fillWidth: true
                     columns: 3
@@ -364,7 +364,7 @@ Kirigami.Dialog {
                         Layout.fillWidth: true
                     }
 
-                    // Capabilities — editable for the blank scaffold only. A
+                    // Capabilities are editable for the blank scaffold only. A
                     // template's capabilities are part of its metadata and
                     // travel with the copied script.
                     ColumnLayout {
@@ -508,8 +508,8 @@ Kirigami.Dialog {
 
     Connections {
         function onAlgorithmOperationFailed(reason) {
-            // Only show inline error when the dialog is visible — otherwise
-            // LayoutBrowserPage's toast handler will surface the error (avoids double reporting)
+            // Only show inline error when the dialog is visible. Otherwise
+            // LayoutBrowserPage's toast handler surfaces the error (avoids double reporting).
             if (root.opened)
                 wizardFooter.errorText = reason;
         }

@@ -41,7 +41,7 @@ bool hasAnimationAction(const QList<RuleAction>& actions)
 }
 
 /// True if @p actions carry a context-domain action (layout / engine / disable /
-/// lock / gap / overlay) — the actions resolved during the windowless context
+/// lock / gap / overlay): the actions resolved during the windowless context
 /// pass, and the kind a Monitor & Layout / per-monitor rule produces. Classify by
 /// ActionDomain rather than a single tag so a gap-only or overlay-only context
 /// rule (e.g. a per-monitor gap override) is recognized too, not just LayoutEngine.
@@ -90,7 +90,7 @@ void collectScreenIds(const MatchExpression& match, QStringList& out)
                 out.append(value);
             }
             // Any operator other than Equals (substring, regex, app-id, or
-            // numeric comparison) is not a literal monitor pin — its token never
+            // numeric comparison) is not a literal monitor pin. Its token never
             // equals a real connector id, so collecting it would silently
             // under-count the rule against every tile. Such a rule doesn't pin a
             // specific monitor, so it contributes no screen id.
@@ -152,7 +152,7 @@ bool ruleActionsAreContextOnly(const QList<RuleAction>& actions)
 ///
 /// The three action types are spelled out rather than tested as "carries an
 /// event param", because a future action could carry an event for some other
-/// purpose — the same reasoning InertAnimationEventChip.qml gives for its own
+/// purpose. That is the same reasoning InertAnimationEventChip.qml gives for its own
 /// list. An event this build does not know is NOT counted: that is not "not per
 /// window", it is not an event, and the editor renders it as missing instead.
 int inertAnimationActionCount(const Rule& rule)
@@ -229,7 +229,7 @@ QVariant RuleModel::data(const QModelIndex& index, int role) const
         return QVariant::fromValue(sectionFor(rule));
     case MatchSummaryRole:
         // A catch-all rule whose actions are all context-domain (gaps) applies to
-        // every context, not "any window" — label it accordingly.
+        // every context, not "any window". Label it accordingly.
         if (rule.match.isCatchAll() && ruleActionsAreContextOnly(rule.actions)) {
             return PlacementI18n::tr("Everywhere");
         }
@@ -245,7 +245,7 @@ QVariant RuleModel::data(const QModelIndex& index, int role) const
     case ScreenIdsRole:
         return screenIdsOf(rule.match);
     case ValidationIssueCountRole:
-        // Recomputed per query — the validator is cheap (one tree walk) and a
+        // Recomputed per query. The validator is cheap (one tree walk) and a
         // model-side cache would have to be invalidated on every rule edit, so
         // pay the trivial cost over keeping the staleness guard.
         return rule.validationIssues().size();
@@ -313,7 +313,7 @@ bool RuleModel::addRuleAt(const Rule& rule, int insertIndex)
     // to avoid `-Wshorten-64-to-32` for the m_rules.size() cast;
     // beginInsertRows takes int (Qt API), so the final narrow is
     // both unavoidable and safe for any rule count ≤ INT_MAX (rules
-    // realistically fit on a single page — N ≈ 10s, not billions).
+    // realistically fit on a single page: N ≈ 10s, not billions).
     const qsizetype clampedRow = std::clamp(static_cast<qsizetype>(insertIndex), qsizetype{0}, m_rules.size());
     const int row = static_cast<int>(clampedRow);
     beginInsertRows(QModelIndex(), row, row);
@@ -330,7 +330,7 @@ RuleModel::UpdateResult RuleModel::updateRule(const Rule& rule)
         return UpdateResult::NotFound;
     }
     if (m_rules.at(row) == rule) {
-        return UpdateResult::Unchanged; // no-op — caller must not dirty the page
+        return UpdateResult::Unchanged; // no-op, so the caller must not dirty the page
     }
     // An edit can move a rule into a different section (e.g. adding an
     // animation action). A plain dataChanged does not prompt the QML section
@@ -353,7 +353,7 @@ bool RuleModel::removeRule(const QUuid& id)
         return false;
     }
     // Managed rules (the baseline appearance rule) are app-owned and must stay
-    // present — refuse deletion. The UI hides the affordance via ManagedRole;
+    // present. Refuse deletion. The UI hides the affordance via ManagedRole;
     // this is the model-level backstop against a programmatic caller.
     if (m_rules.at(row).managed) {
         return false;
@@ -372,7 +372,7 @@ bool RuleModel::moveRule(const QUuid& id, const QUuid& beforeId)
         return false;
     }
     // Managed rules are pinned (their precedence comes from a fixed priority,
-    // not list position) — refuse to reorder them. The UI hides drag for
+    // not list position). Refuse to reorder them. The UI hides drag for
     // managed rows; this is the model-level backstop.
     if (m_rules.at(from).managed) {
         return false;
@@ -382,8 +382,8 @@ bool RuleModel::moveRule(const QUuid& id, const QUuid& beforeId)
         dest = m_rules.size();
     }
     // Qt's beginMoveRows requires the destination row to be the index the
-    // row will occupy *before* removal — when moving down, that is dest;
-    // when moving up, also dest. A no-op move (from == dest or from + 1 ==
+    // row will occupy *before* removal. When moving down, that is dest.
+    // When moving up, it is also dest. A no-op move (from == dest or from + 1 ==
     // dest) is rejected to avoid an empty signal cycle.
     if (dest == from || dest == from + 1) {
         return true;
@@ -426,13 +426,13 @@ void RuleModel::setPriorities(const QList<int>& priorities)
 RuleModel::Section RuleModel::sectionFor(const Rule& rule)
 {
     // App-managed baseline rules (the seeded Default borders / title bars / gaps)
-    // are System rules — grouped apart from user-authored ones regardless of
+    // are System rules, grouped apart from user-authored ones regardless of
     // their match/actions.
     if (rule.managed) {
         return Section::System;
     }
 
-    // Animation actions are decisive — a rule that touches an animation slot
+    // Animation actions are decisive. A rule that touches an animation slot
     // belongs to the Animations group regardless of its match shape.
     if (hasAnimationAction(rule.actions)) {
         // A composite match a section cannot represent still graduates.
@@ -441,7 +441,7 @@ RuleModel::Section RuleModel::sectionFor(const Rule& rule)
 
     const bool simple = matchIsSimpleConjunction(rule.match);
     if (!simple) {
-        return Section::Advanced; // composite — only Advanced can edit it
+        return Section::Advanced; // composite: only Advanced can edit it
     }
 
     if (rule.match.isContextOnly()) {
@@ -461,7 +461,7 @@ RuleModel::Section RuleModel::sectionFor(const Rule& rule)
         }
         // Monitor & Layout means a rule scoped to a screen and to what runs on
         // it. ColorScheme is the one context field that says nothing about a
-        // screen — it matches a system-wide light/dark state — so a rule whose
+        // screen (it matches a system-wide light/dark state), so a rule whose
         // whole match is the color scheme would file under a monitor heading
         // while naming no monitor. No curated section describes it, so it goes
         // to Advanced / Custom. Activity is handled above. Every other context
@@ -474,7 +474,7 @@ RuleModel::Section RuleModel::sectionFor(const Rule& rule)
         return pinsScreenScoped ? Section::Monitor : Section::Advanced;
     }
 
-    // Window-property match with no animation action — Applications. The
+    // Window-property match with no animation action: Applications. The
     // section is the per-window one, not only rules that name an app: a match
     // on window state (the zone a window sits in, whether it is snapped,
     // floating or maximized) lands here too. The section also seeds where a

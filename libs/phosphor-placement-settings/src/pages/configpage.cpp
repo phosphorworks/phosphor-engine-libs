@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include "configpage.h"
+#include "appstate/isettingssession.h"
 #include "choiceoptions.h"
+#include "pageids.h"
 #include "placementsettingsnamespace.h"
+#include "services/pageregistry.h"
 
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
@@ -20,12 +23,66 @@ ConfigPage::ConfigPage(const QString& id, PhosphorControl::ConfigValueSource& so
                        const QList<PhosphorControl::ConfigEntry>& entries, const QVariantMap& parts, QObject* parent)
     : PhosphorControl::ConfigPageController(id, source, entries, parent)
     , m_parts(parts)
+    , m_localId(localPageId(id))
 {
+    // isDirty() reads false until a session is set, whatever the settings
+    // hold, so the last announced value starts from that answer.
+    resyncDirty();
 }
 
 QVariantMap ConfigPage::parts() const
 {
     return m_parts;
+}
+
+QString ConfigPage::localId() const
+{
+    return m_localId;
+}
+
+void ConfigPage::setSession(ISettingsSession* session, const PageRegistry* pages)
+{
+    if (m_session != nullptr) {
+        qCWarning(lcConfig) << "setSession: the page" << id() << "already follows a session";
+        return;
+    }
+    if (session == nullptr || pages == nullptr) {
+        qCWarning(lcConfig) << "setSession: the page" << id() << "was given no session or no page registry";
+        return;
+    }
+    if (m_localId.isEmpty()) {
+        qCWarning(lcConfig) << "setSession: the page" << id() << "is not a page of the module, so it stays clean";
+        return;
+    }
+    const QObject* lifetime = session->lifetimeObject();
+    if (lifetime == nullptr) {
+        qCWarning(lcConfig) << "setSession: the session of the page" << id() << "has no lifetime object";
+        return;
+    }
+    m_session = session;
+    m_sessionLifetime = lifetime;
+    m_pages = pages;
+    // The base page refreshes the mark on each change of a value and of the
+    // baseline, which covers an edit of a page that is already marked: the
+    // set of marks does not change then. These cover the rest: a change of
+    // the marks, a flip of the mode, which can move the dirty scope of a
+    // condensed page, and the end of the session, after which the page is
+    // clean.
+    connect(pages, &PageRegistry::dirtyPagesChanged, this, &ConfigPage::refreshDirty);
+    connect(pages, &PageRegistry::dirtyScopesChanged, this, &ConfigPage::refreshDirty);
+    connect(pages, &QObject::destroyed, this, &ConfigPage::refreshDirty);
+    connect(lifetime, &QObject::destroyed, this, &ConfigPage::refreshDirty);
+    refreshDirty();
+}
+
+ISettingsSession* ConfigPage::session() const
+{
+    return m_sessionLifetime ? m_session : nullptr;
+}
+
+QString ConfigPage::dirtyScope() const
+{
+    return m_pages ? m_pages->dirtyScopeFor(m_localId) : m_localId;
 }
 
 QVariantList ConfigPage::options(const QString& anchor) const
@@ -43,22 +100,46 @@ QVariantList ConfigPage::options(const QString& anchor) const
 
 bool ConfigPage::isDirty() const
 {
-    return false;
+    // The page follows no registry when it has none, or when the registry
+    // is gone. Its scope is then unknown, so it reports clean.
+    ISettingsSession* const current = session();
+    return current != nullptr && m_pages && current->isPageDirty(dirtyScope());
 }
 
 void ConfigPage::apply()
 {
+    // SettingsStagingDomain saves the session, this page included, in the
+    // same Apply of the application.
     Q_EMIT applyResult(true, QString());
 }
 
 void ConfigPage::discard()
 {
+    // SettingsStagingDomain reloads the session, this page included, in the
+    // same Discard of the application.
     Q_EMIT discardResult(true, QString());
 }
 
 void ConfigPage::resetToDefaults()
 {
-    // SettingsSession::resetPage resets a page, from pageOwnedConfigKeys.
+    // The session resets the keys of the scope, from pageOwnedConfigKeys, and
+    // stages the defaults until Apply. A condensed simple page resets the
+    // whole feature area that it stands in for.
+    ISettingsSession* const current = session();
+    if (current == nullptr || !m_pages) {
+        // No session to tell the user through. The host still asked for a
+        // Reset, so leave a trace of the refusal.
+        qCWarning(lcConfig) << "resetToDefaults: the page" << id()
+                            << "follows no settings session, so nothing was reset";
+        return;
+    }
+    const QString scope = dirtyScope();
+    if (!current->pageSupportsReset(scope)) {
+        // Through the session, so that the user reads why nothing changed.
+        current->refuseReset(scope);
+        return;
+    }
+    current->resetPage(scope);
 }
 
 } // namespace PhosphorPlacementSettings

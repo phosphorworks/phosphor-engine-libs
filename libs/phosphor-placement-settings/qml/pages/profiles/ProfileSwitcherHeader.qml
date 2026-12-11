@@ -30,7 +30,7 @@ Item {
     // Declaring `compact` opts this slot into staying visible in the
     // icon-only rail (the Sidebar hides unaware consumers there) and
     // makes it receive the live value. In the rail there is no room for
-    // the name field, so only the mark is shown — see switcherRow.
+    // the name field, so only the mark is shown (see switcherRow).
     property bool compact: false
 
     /// The staging controller of the Profiles page. Its `bridge` is the
@@ -62,7 +62,7 @@ Item {
     }
 
     // A settings edit doesn't fire profilesChanged but can flip the
-    // active profile's `modified` state — re-read so the marker updates.
+    // active profile's `modified` state. Re-read so the marker updates.
     // Debounced: settingsChanged fires per property change (a slider
     // drag emits a burst), and each re-read walks every profile file.
     Timer {
@@ -88,7 +88,7 @@ Item {
 
     // Anchored rather than a RowLayout: the mark sits BESIDE the field
     // when expanded but CENTERED OVER it in the compact rail, and only
-    // anchors can express both. The mark is never inside the field —
+    // anchors can express both. The mark is never inside the field, because
     // the Desktop style neither honors leftPadding for the text nor
     // tolerates a replaced contentItem (it calls positionToRectangle on
     // that item), so an in-field mark lands on top of the name.
@@ -113,7 +113,7 @@ Item {
             // `undefined` to an anchor does not reliably clear it, so
             // toggling compact left both `left` and `horizontalCenter`
             // live, and Qt sized the item to satisfy both (left 0 +
-            // center w/2 ⇒ width = row width) — anchors beat an explicit
+            // center w/2 ⇒ width = row width). Anchors beat an explicit
             // `width`, so the mark stretched across the whole row.
             // Expanded: sit at the same inset as the page icons below.
             // SidebarRow pads its content by largeSpacing on top of the
@@ -134,7 +134,7 @@ Item {
                 signature: profileHeader.activeRow ? profileHeader.activeRow.signature : ""
             }
 
-            // Modified badge — the settings have moved on from the
+            // Modified badge: the settings have moved on from the
             // profile this mark represents.
             Rectangle {
                 visible: profileHeader.activeRow !== null && profileHeader.activeRow.modified
@@ -165,8 +165,8 @@ Item {
             opacity: profileHeader.compact ? 0 : 1
             model: profileHeader.profileRows
             // Seeded imperatively, NOT bound: QQC2 ComboBox writes
-            // currentIndex on every user pick, severing a plain binding —
-            // the trap the other two ProfileComboBox consumers document.
+            // currentIndex on every user pick and severs a plain binding.
+            // The other two ProfileComboBox consumers document that trap.
             // Re-sync on the two events that can move the selection out from
             // under the combo: the active profile changing, and the model
             // being reassigned (which resets currentIndex).

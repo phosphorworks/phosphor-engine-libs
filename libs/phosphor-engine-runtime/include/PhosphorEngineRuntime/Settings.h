@@ -2417,6 +2417,8 @@ public:
     /// True when the current in-memory value of (@p group, @p key) differs
     /// from the committed baseline — i.e. the key carries an unsaved edit.
     bool isKeyModified(const QString& group, const QString& key) const;
+    /// True when a key of the schema carries an unsaved edit.
+    bool hasModifiedKeys() const;
 
     /// Per-page Discard: revert each key to the committed baseline. Bracketed
     /// by the same re-emit as load() so QML bindings update: the Q_PROPERTY

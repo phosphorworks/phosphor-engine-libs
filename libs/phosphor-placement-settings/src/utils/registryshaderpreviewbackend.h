@@ -22,7 +22,7 @@ namespace PhosphorPlacementSettings {
 /// Settings-app IShaderPreviewBackend.
 ///
 /// Feeds ShaderPreviewController from the settings process's own local overlay
-/// ShaderRegistry (no D-Bus round-trip — the settings app already scans the
+/// ShaderRegistry (no D-Bus round-trip, because the settings app already scans the
 /// shader dirs for its browser) and ISettings (audio-visualizer config). The
 /// settings app has no edited layout, so previewZones() returns the shipped
 /// master-stack layout as a representative stand-in (see previewZones()
@@ -53,7 +53,7 @@ public:
 
     // The master-stack layout (1 master + 3-stack, mirroring
     // phosphor-engine-libs' data/layouts/master-stack.json) as a representative zone arrangement
-    // for the live preview — the same shape tools/shader-render renders
+    // for the live preview. It is the same shape tools/shader-render renders
     // with. Relative geometry
     // (fractional 0–1); the controller scales to preview pixels and applies the
     // theme's default zone appearance (only X/Y/Width/Height + ZoneNumber set).

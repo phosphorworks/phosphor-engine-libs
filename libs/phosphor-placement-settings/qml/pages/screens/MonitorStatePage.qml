@@ -8,7 +8,7 @@ import org.phosphor.control
 import org.phosphor.placementsettings
 
 /**
- * @brief Monitor State dashboard — current mode and layout per monitor.
+ * @brief Monitor State dashboard: current mode and layout per monitor.
  *
  * Uses the spatial DisplayMap to pick a monitor, then shows a layout
  * preview with mode toggle and layout/algorithm selector.
@@ -29,7 +29,7 @@ SettingsFlickable {
     readonly property QtObject catalog: root.controller.parts.catalog
     readonly property QtObject assignments: root.controller.parts.assignments
 
-    // Bridge for LayoutComboBox — exposes only what it accesses.
+    // Bridge for LayoutComboBox. It exposes only what it accesses.
     // The `layouts` property binding auto-generates a `layoutsChanged` signal,
     // which LayoutComboBox's Connections target listens for.
     readonly property QtObject _layoutBridge: QtObject {
@@ -66,7 +66,7 @@ SettingsFlickable {
     // and NoTilingAlgorithm in AssignmentEntry.h.
     readonly property string _noLayoutToken: "none"
     // Aspect ratio of the currently selected screen (for layout preview).
-    // With no selection yet, fall back to the SHOWN state's own screen — the
+    // With no selection yet, fall back to the SHOWN state's own screen: the
     // same object _currentState returns and _stageCurrentState writes against.
     // Falling back to screens[0] instead let the preview take its shape from a
     // different monitor than the one whose state the page is displaying,
@@ -127,7 +127,7 @@ SettingsFlickable {
 
     function _currentState() {
         var target = _selectedScreen;
-        // No selection yet — fall back to the first reported state.
+        // No selection yet, so fall back to the first reported state.
         if (!target)
             return _screenStates.length > 0 ? _screenStates[0] : null;
 
@@ -174,7 +174,7 @@ SettingsFlickable {
     // Lossless mode toggling: every staged entry carries the SIBLING mode's
     // pick too. The daemon rebuilds the whole context rule from the entry, so
     // staging an empty sibling field would drop a stored layout/algorithm for
-    // good — pin to Scrolling and back and the zone layout would be gone. An
+    // good. Pin to Scrolling and back, and the zone layout would be gone. An
     // explicit "Default" pick (@p cleared) deliberately carries empty so the
     // sibling keeps following the global default.
     // Only a TOUCHED slot carries its local value (@p localId). An untouched
@@ -200,7 +200,7 @@ SettingsFlickable {
 
     // Stage the current local state for the selected screen (flushed on Apply).
     // Uses setAssignmentEntry targeting the exact (screen, desktop, activity)
-    // context from getScreenStates — most specific context wins.
+    // context from getScreenStates. The most specific context wins.
     function _stageCurrentState() {
         var state = stateView.screenState;
         if (!state)
@@ -253,7 +253,7 @@ SettingsFlickable {
             // freeze the global default algorithm onto this screen.
             var algoId = siblingAlgo;
             if (!algoId) {
-                // Nothing to pin — either the user picked "Default", or
+                // Nothing to pin. Either the user picked "Default", or
                 // nothing resolved (fresh config, or the context suppresses
                 // the default). Stage a MODE-ONLY entry, exactly like the
                 // Snapping and Scrolling branches. The wire is mode=1 with
@@ -274,17 +274,17 @@ SettingsFlickable {
             // untouched slot carries the daemon's resolved value only when the
             // daemon marked it EXPLICIT. Falling back to state.layoutId
             // unconditionally froze a cascade default into an explicit
-            // assignment — toggle Snapping to Scrolling and back, hit Apply,
+            // assignment. Toggle Snapping to Scrolling and back, hit Apply,
             // and the screen now pins today's global default and stops
             // following it. The entered mode is not exempt from that rule.
             var layoutId = siblingSnapping;
             if (!layoutId) {
-                // Nothing to pin — either the user picked "Default", or
+                // Nothing to pin. Either the user picked "Default", or
                 // nothing resolved (the context suppresses the default
                 // layout, so state.layoutId is empty). The MODE change must
-                // still commit — leaving from Scrolling used to fall into an
+                // still commit. Leaving from Scrolling used to fall into an
                 // unstage here and silently drop the switch while the button
-                // group showed Snapping. Stage a mode-only entry; it clears
+                // group showed Snapping. Stage a mode-only entry. It clears
                 // the layout slot while keeping the mode pin and the
                 // sibling, and the daemon accepts a bare mode exactly as it
                 // does for Scrolling above.
@@ -302,8 +302,8 @@ SettingsFlickable {
     clip: true
     // Pick the monitor BEFORE the first state read. _autoSelectScreen reads
     // only root.scope.screens, so it needs nothing from _refresh, and
-    // selecting afterwards moved the shown state a second time — a second
-    // blocking round of the staged-entry and strip-preview reads at startup.
+    // selecting afterwards moved the shown state a second time. That was a
+    // second blocking round of the staged-entry and strip-preview reads at startup.
     Component.onCompleted: {
         if (!_selectedScreen && root.scope.screens.length > 0)
             _autoSelectScreen();
@@ -449,7 +449,7 @@ SettingsFlickable {
             selectedScreenName: root._selectedScreen
             // An entry with no name would clear the selection, which this page
             // reads as "no pick yet" and answers by showing the first reported
-            // state — silently moving the user to another monitor. Ignore it
+            // state, which silently moves the user to another monitor. Ignore it
             // and keep the current pick.
             onScreenPicked: name => {
                 if (name)
@@ -494,7 +494,7 @@ SettingsFlickable {
                 void root._selectedScreen;
                 return root._currentState();
             }
-            // Local state — initialized from D-Bus, changed by user
+            // Local state, initialized from D-Bus and changed by user
             property int localMode: 0
             property string localLayoutId: ""
             property string localAlgorithmId: ""
@@ -507,7 +507,7 @@ SettingsFlickable {
             // combo reports it as an empty value, indistinguishable from the
             // not-yet-touched state without this flag.
             property bool localAlgorithmCleared: false
-            // True once this session has actually assigned the slot — a
+            // True once this session has actually assigned the slot by a
             // selector pick, a toggle into the slot's mode, or a restored
             // staged entry. localLayoutId / localAlgorithmId are pre-filled
             // from the RESOLVED state, so they can never answer "did the
@@ -658,9 +658,9 @@ SettingsFlickable {
             // scrolling screen with no windows legitimately reports an empty
             // strip forever, and the page outlives its visibility (the host
             // keeps visited pages alive and merely hides them), so nothing
-            // would stop it — a blocking round trip every settle interval on a
-            // page nobody is looking at. Every call site passes the flag
-            // explicitly, so none can drift into retrying by omission.
+            // would stop it. The result is a blocking round trip every settle
+            // interval on a page nobody is looking at. Every call site passes
+            // the flag explicitly, so none can drift into retrying by omission.
             function refreshScrollingStrip(allowRetry) {
                 if (!screenState)
                     return;
@@ -686,7 +686,7 @@ SettingsFlickable {
                 // The settle beat covers the case where the mode just flipped
                 // and the re-announce batch briefly reports an empty strip: one
                 // _stripSettleIntervalMs shot beats waiting out the live beat.
-                // It cannot compound — the retry passes allowRetry=false, so a
+                // It cannot compound. The retry passes allowRetry=false, so a
                 // retry never arms another, and restart() on a one-shot Timer
                 // replaces any pending fire. Gated on isScrolling too, matching
                 // the live timer: with Snapping staged locally the thumbnail is
@@ -713,9 +713,9 @@ SettingsFlickable {
             // indicator its column draws. Same fingerprint-before-assign shape
             // LayoutComboBox uses. The tab fields count because switching tabs
             // moves no rect at all, so a geometry-only compare would hold the
-            // stale pills up forever — at the accepted cost of rebuilding every
-            // delegate for a switch that moved nothing, a JS-array model having
-            // no diffing. The four tab keys are spelled raw here (QML cannot
+            // stale pills up forever. The accepted cost is rebuilding every
+            // delegate for a switch that moved nothing, because a JS-array model
+            // has no diffing. The four tab keys are spelled raw here (QML cannot
             // reach PhosphorProtocol's constants), so a rename turns this
             // compare into undefined-vs-undefined and stops the repaint.
             function _stripMatches(a, b) {
@@ -765,10 +765,10 @@ SettingsFlickable {
                 // onScreenStateChanged. restart() on a STOPPED timer would
                 // START it, and the `running` binding below does not re-assert
                 // until a dependency changes, so a wake-up on a hidden page
-                // would leave it beating against its own gate; a pending start
+                // would leave it beating against its own gate. A pending start
                 // shot already covers this context, so restarting on top of one
                 // just queues a second blocking read. Dropping the wake-up
-                // costs nothing — a stopped timer re-reads through
+                // costs nothing, because a stopped timer re-reads through
                 // triggeredOnStart once its gate lets it run again. This is
                 // also the only visibility test on the wake-up path, since the
                 // Connections below has none of its own.
@@ -786,7 +786,7 @@ SettingsFlickable {
                 // is the blocking call this page's gating exists to prevent.
                 // Plain equality, unlike the physical-id-tolerant matches
                 // elsewhere here, because both sides are the daemon's own
-                // screen id — the read sends this same one straight back.
+                // screen id. The read sends this same one straight back.
                 function onScrollingStripChanged(screenId) {
                     if (!stateView.screenState || screenId !== (stateView.screenState.screenId || ""))
                         return;
@@ -848,8 +848,8 @@ SettingsFlickable {
 
                 var desktop = screenState.virtualDesktop || 0;
                 var activity = screenState.activity || "";
-                // Selection context changed — drop any pending explicit
-                // "Default" pick; the state below re-initializes from
+                // Selection context changed. Drop any pending explicit
+                // "Default" pick. The state below re-initializes from
                 // staged or daemon values.
                 localLayoutCleared = false;
                 localAlgorithmCleared = false;
@@ -879,8 +879,8 @@ SettingsFlickable {
                     // absent key or not. Deriving touched from presence made a
                     // staged clear lose its flag on the next refresh, and the
                     // slot then fell to _carrySibling's explicitFlag arm, which
-                    // re-pinned the daemon's resolved value — the very value
-                    // the user had just cleared. With touched set, the cleared
+                    // re-pinned the daemon's resolved value, which is the very
+                    // value the user had just cleared. With touched set, the cleared
                     // slot carries its own empty local id instead.
                     localLayoutTouched = true;
                     localAlgorithmTouched = true;
@@ -894,12 +894,12 @@ SettingsFlickable {
                     localTemplateTouched = staged.scrollingTemplateId !== undefined;
                     localTemplateId = localTemplateTouched ? staged.scrollingTemplateId : (screenState.scrollingTemplateId || "");
                 } else {
-                    // No staged changes — use daemon state. The layout slot
+                    // No staged changes, so use daemon state. The layout slot
                     // seeds from the RAW field exactly when it holds the
                     // explicit-none word: the resolved layoutId is empty for
                     // that state, and seeding empty would seat the selector
                     // on "Default" while the daemon holds the opt-out. The
-                    // algorithm slot needs no such split — algorithmId is the
+                    // algorithm slot needs no such split. algorithmId is the
                     // RESOLVED value, and the resolver passes the reserved
                     // word through verbatim rather than flattening it the way
                     // the snapping resolver does.
@@ -938,8 +938,8 @@ SettingsFlickable {
             }
 
             // The per-mode preview thumbnails (snapping layout, tiling
-            // algorithm, scrolling strip) live in MonitorModePreviews.qml —
-            // split out when this page crossed the file-size ceiling. Pure
+            // algorithm, scrolling strip) live in MonitorModePreviews.qml.
+            // They were split out when this page crossed the file-size ceiling. Pure
             // view over the two handles it is given.
             MonitorModePreviews {
                 Layout.alignment: Qt.AlignHCenter
@@ -973,7 +973,7 @@ SettingsFlickable {
                     //
                     // touched is deliberately NOT set either. A mode toggle is
                     // not a slot pick, and _carrySibling's touched arm returns
-                    // localId — which is pre-filled from the RESOLVED value —
+                    // localId (which is pre-filled from the RESOLVED value),
                     // so setting it made every toggle stage the cascade
                     // default as an explicit assignment. Left untouched, the
                     // slot falls to the explicitFlag arm: it carries only
@@ -1025,7 +1025,7 @@ SettingsFlickable {
                 // count > 2: while a layout fetch is in flight the model is
                 // just the two leading rows (Default and the explicit None),
                 // both present regardless of the fetched list, and every id
-                // resolves to -1 — which is not a missing layout and must not
+                // resolves to -1. That is not a missing layout and must not
                 // raise this alarm.
                 visible: stateView.isSnapping && snappingSelector.currentIndex === -1 && snappingSelector.count > 2
             }
@@ -1039,8 +1039,8 @@ SettingsFlickable {
                 Accessible.name: PlacementI18n.i18n("Tiling algorithm")
                 appSettings: root._layoutBridge
                 // The opt-out word is stored bare, like the algorithm ids,
-                // but the explicit-none row is keyed by the bare word too —
-                // prefixing it would build "autotile:none", which matches no
+                // but the explicit-none row is keyed by the bare word too.
+                // Prefixing it would build "autotile:none", which matches no
                 // row and left the selector blank.
                 currentLayoutId: stateView.localAlgorithmId === root._noLayoutToken ? root._noLayoutToken : (stateView.localAlgorithmId ? root._autotilePrefix + stateView.localAlgorithmId : "")
                 layoutFilter: 1
@@ -1120,8 +1120,8 @@ SettingsFlickable {
                 // The numbering sentence is only shown for a LIVE strip: the
                 // empty state above draws no windows at all, so promising
                 // numbers over it describes something not on screen.
-                // It also promises no more than Snap to Zone delivers — nine
-                // digit shortcuts — and says windows are numbered rather than
+                // It also promises no more than Snap to Zone delivers (nine
+                // digit shortcuts), and says windows are numbered rather than
                 // that the numbers are legible, which they are not on a tile
                 // too narrow to carry a label.
                 // Two sentences joined at runtime rather than four whole

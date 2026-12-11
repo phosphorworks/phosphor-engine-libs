@@ -21,8 +21,8 @@ namespace PhosphorPlacementSettings::TestHelpers {
 /// per-process registry ownership for plugin-friendly architecture.
 /// Most tests just need *some* registry across factory calls so engines
 /// built in different test cases see the same built-in catalog without
-/// paying the cost of re-registering the (sizeable) built-ins per test
-/// — this Meyer-style local serves that purpose. Production code
+/// paying the cost of re-registering the (sizeable) built-ins per test.
+/// This Meyer-style local serves that purpose. Production code
 /// injects its own registry per composition root and never uses this.
 ///
 /// @warning State is shared across ALL tests in a single test-binary
@@ -40,7 +40,7 @@ inline PhosphorTiles::AlgorithmRegistry* testRegistry()
 /// Per-test AlgorithmRegistry.
 ///
 /// Use this when your test mutates the registry (register/unregister
-/// custom algorithms, set preview params) — the returned instance is
+/// custom algorithms, set preview params). The returned instance is
 /// owned by the caller and torn down at scope end, so mutations do NOT
 /// leak into subsequent tests. Carries the full built-in catalog like
 /// @ref testRegistry (registration runs automatically in the ctor).

@@ -21,7 +21,7 @@ namespace PhosphorPlacementSettings::motionset {
 /// `Animations.MotionProfileTree`, and the event's animation SHADER assignment
 /// in `Animations.ShaderProfileTree`. Both halves are set on the same card in the
 /// Animations UI, so a set that carried only one of them captured half of what
-/// the user sees as one thing — and left the decoration domain, whose single
+/// the user sees as one thing. It also left the decoration domain, whose single
 /// tree carries pack ids and parameters together, doing strictly more.
 ///
 /// On-disk shape per entry, format 2:
@@ -42,7 +42,7 @@ namespace PhosphorPlacementSettings::motionset {
 /// writes go through @p writeOverride (wired to
 /// `AnimationsPageController::setOverride`) and shader writes through
 /// @p writeShader. Both halves land in config, which is why this signature
-/// carries no file-staging hooks — the same shape the decoration domain has
+/// carries no file-staging hooks. That is the same shape the decoration domain has
 /// always had.
 ///
 /// @param readTimings     The stored per-event TIMING tree
@@ -73,10 +73,10 @@ namespace PhosphorPlacementSettings::motionset {
 ///                         The self-containment sweep needs the RESOLVED id
 ///                         rather than the built-in default: a leaf whose pack
 ///                         comes from a category ancestor would otherwise be
-///                         captured as something the sender is not using, and —
-///                         because the live snapshot it is compared against
-///                         shares the same mistake — the set would still read
-///                         as active while describing a different look.
+///                         captured as something the sender is not using. The
+///                         live snapshot it is compared against shares the same
+///                         mistake, so the set would still read as active while
+///                         describing a different look.
 ///
 ///                         Answered for every path in ONE call, like
 ///                         @p readShaders and for the same reason: resolving a
@@ -86,8 +86,8 @@ namespace PhosphorPlacementSettings::motionset {
 /// @param knowsEffectId   Whether this build has the named pack installed.
 ///                        Validation refuses a set naming a pack the recipient
 ///                        does not have, rather than letting the write refuse
-///                        it mid-batch after earlier entries already landed —
-///                        the same whole-set promise the shader-leg gate keeps.
+///                        it mid-batch after earlier entries already landed.
+///                        That is the same whole-set promise the shader-leg gate keeps.
 ///                        Must answer true for an empty id (the "no pack"
 ///                        sentinel) and true while the registry is still
 ///                        unscanned, so an early call cannot reject everything.
