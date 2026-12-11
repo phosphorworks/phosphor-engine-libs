@@ -9,8 +9,8 @@
 # and page data, the page registry and topology, the settings session, the
 # rule editor, the layout store, the search providers, the shader preview, the
 # value labels and the small utilities that they share. It is a static
-# library with position-independent code, so that a module plugin can link it.
-# Only the tests of this directory link it now. Nothing installs it.
+# library with position-independent code, so that the module plugin (module/)
+# can link it. The plugin and the tests link it. Nothing installs it.
 #
 # The module depends on libraries only. What is specific to the host (its
 # config directory, its own settings keys and its config history) comes at
@@ -274,9 +274,13 @@ if(NOT TARGET PhosphorShaders::PhosphorShaders)
     find_package(PhosphorShaders CONFIG REQUIRED)
 endif()
 
-add_library(PhosphorPlacementSettings STATIC ${phosphorplacementsettings_SRCS})
+# The module plugin links the library, its QML plugin and the resource
+# objects that qt_add_qml_module adds, so every target of this directory is
+# position-independent. A toolchain that does not build PIE by default (Fedora)
+# fails the link of the plugin otherwise.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-set_target_properties(PhosphorPlacementSettings PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_library(PhosphorPlacementSettings STATIC ${phosphorplacementsettings_SRCS})
 
 # GCC 16's LTO pass reports a false -Wmaybe-uninitialized in the staging of
 # the decoration sets (stageEntries) when the link re-partitions the
