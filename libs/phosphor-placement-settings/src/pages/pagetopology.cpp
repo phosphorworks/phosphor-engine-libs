@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // The static topology of the settings pages:
-//   * pageGroupChildren()    — parent id → set of leaf child ids (dirtiness
+//   * pageGroupChildren():    parent id → set of leaf child ids (dirtiness
 //     propagation up collapsed categories).
-//   * pageOwnedConfigKeys()  — leaf id → (group, key) manifest (per-page
+//   * pageOwnedConfigKeys():  leaf id → (group, key) manifest (per-page
 //     Reset / Discard).
-//   * validPageNames()       — the set of navigable leaf page ids.
-//   * simplePageBackingPages() — condensed simple page id → the advanced leaf
+//   * validPageNames():       the set of navigable leaf page ids.
+//   * simplePageBackingPages(): condensed simple page id → the advanced leaf
 //     ids whose settings it re-hosts (dirty/reset delegation).
 //
 // Virtual-parent → leaf resolution and the simple/advanced tiering both
@@ -58,14 +58,14 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
     // silently miss the top-level dirty propagation.
     //
     // Keep the per-group leaf lists in sync with the parentId arguments
-    // in `buildApplicationController()` in the sibling _pageregistration.cpp —
-    // that function is the
+    // in `buildApplicationController()` in the sibling _pageregistration.cpp.
+    // That function is the
     // registry's source of truth for the page tree; this static map
     // exists because `isPageDirty()` is a hot path and the per-call walk
     // over `m_app->registry()` to derive the parent→leaf
     // mapping would otherwise re-scan every page on every dirty-check.
-    // (The historical "_childItems" reference in Main.qml is obsolete —
-    // the chrome now consumes registry topology directly via Sidebar.qml.)
+    // (The historical "_childItems" reference in Main.qml is obsolete.
+    // The chrome now consumes registry topology directly via Sidebar.qml.)
     static const QSet<QString> kAnimationsTransitionsChildren{
         QStringLiteral("animations-windows"), QStringLiteral("animations-osds"), QStringLiteral("animations-overlays"),
         QStringLiteral("animations-desktops"), QStringLiteral("animations-shell")};
@@ -80,12 +80,12 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
                                                          QStringLiteral("animations-general")};
     static const QSet<QString> kAnimationsAllLeaves = kAnimationsDirectChildren + kAnimationsTransitionsChildren
         + kAnimationsMotionChildren + kAnimationsLibraryChildren;
-    // Decoration drill-down — Surfaces / Library sub-buckets, mirroring
+    // Decoration drill-down: Surfaces / Library sub-buckets, mirroring
     // animations. decorations-shaders is a read-only browser; like
     // animations-shaders it still rides the shared decoration domain (see
     // isDecorationPage), so it reports the tree's dirty state and its kebab
-    // Reset/Discard act on the whole tree — the shared-domain semantics, not a
-    // per-page edit surface.
+    // Reset/Discard act on the whole tree (the shared-domain semantics, not a
+    // per-page edit surface).
     static const QSet<QString> kDecorationSurfacesChildren{
         QStringLiteral("decorations-windows"), QStringLiteral("decorations-osds"),
         QStringLiteral("decorations-popups"),  QStringLiteral("decorations-shell"),
@@ -97,7 +97,7 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
     static const QSet<QString> kDecorationDirectChildren{QStringLiteral("window-appearance")};
     static const QSet<QString> kDecorationAllLeaves =
         kDecorationDirectChildren + kDecorationSurfacesChildren + kDecorationLibraryChildren;
-    // Overlays drill-down — a Library sub-bucket holding the saved sets and the
+    // Overlays drill-down: a Library sub-bucket holding the saved sets and the
     // pack browser, mirroring decorations. The two direct children are the
     // config pages: the overlay's look, and which shader each layout draws.
     //
@@ -126,13 +126,13 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
     // top leaf under "snapping" now that it is the only one left.)
     static const QString kSnappingOverlayBehavior = QStringLiteral("snapping-overlay-behavior");
     // Zone Selector and Window are standalone top leaves under "snapping" (no
-    // category split) — folded directly into the parent sets below. The window
+    // category split), folded directly into the parent sets below. The window
     // border / title-bar appearance moved to the shared top-level Window
     // Appearance page, so Snapping → Window is just the Behavior leaf now.
     static const QString kSnappingSimple = QStringLiteral("snapping-simple");
     // The per-mode library pages (snapping-layouts / tiling-library /
     // scrolling-templates) are deliberately ABSENT from these sets: they are
-    // never dirty (isLibraryPage — their stores write immediately, and the
+    // never dirty (isLibraryPage: their stores write immediately, and the
     // set-as-default config write is attributed to the key's owner page via
     // the context menu's external-edit envelope), so including them would only
     // add dead hops to the hot isPageDirty group walk.
@@ -201,7 +201,7 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
             {QStringLiteral("decorations"), kDecorationAllLeaves},
             {QStringLiteral("overlays"), kOverlaysAllLeaves},
             {QStringLiteral("overlays-library"), kOverlaysLibraryChildren},
-            // No "rules" or "virtualscreens" entries — both are top-level
+            // No "rules" or "virtualscreens" entries. Both are top-level
             // leaves, so their dirty state propagates without a parent-bucket
             // intermediary.
         };
@@ -221,7 +221,7 @@ const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
     // Discard actions. Each leaf lists the (group, key) pairs it edits; a
     // per-page Reset writes each key's schema default and a per-page Discard
     // reverts each to the committed baseline (see Settings::resetKeys /
-    // discardKeys). ALWAYS express keys through ConfigDefaults accessors — never
+    // discardKeys). ALWAYS express keys through ConfigDefaults accessors, never
     // inline literals (CLAUDE.md). The pairs mirror the store-backed getters,
     // which live in the Settings of the engine runtime.
     //
@@ -234,24 +234,24 @@ const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
     // Scope: config-store-backed settings pages. The Rules page (separate rule store),
     // the Profiles page (its own file store; the staged active pointer reverts
     // through ProfilePageController's StagingDomain, and the config a profile
-    // stages reverts through whichever surface owns each key — the manifest
+    // stages reverts through whichever surface owns each key: the manifest
     // pages here, or their own staged machinery for the special surfaces,
     // e.g. animation, decoration, ordering, shortcuts and virtual screens),
-    // the per-mode library pages (separate stores, never dirty — see
+    // the per-mode library pages (separate stores, never dirty, see
     // isLibraryPage; their families' default keys are owned by
     // snapping-window-behavior / tiling-algorithm / scrolling-columns below),
     // the controller-mediated ordering pages and per-mode Quick Shortcuts
     // pages (the Workspaces Quick Shortcuts page holds config keys and IS
     // listed below), the Animations tree, and the Decoration pages (whose leaves
-    // SHARE the one DecorationProfileTree key — the one-owner invariant above
+    // SHARE the one DecorationProfileTree key, and the one-owner invariant above
     // forbids listing a shared key here) are deliberately absent because they
     // revert through their own machinery (the special-case branches in
-    // reset/discardPage), not because Reset/Discard is unsupported —
+    // reset/discardPage), not because Reset/Discard is unsupported.
     // pageSupportsReset returns true for everything except the read/browse pages
     // with no revertible config state. The condensed SimpleOnly pages
     // (tiling-simple / snapping-simple / scrolling-simple) are also absent: they
     // surface keys OWNED by their backing advanced pages, so listing them here
-    // would break the one-owner invariant — their dirty/Reset/Discard delegate
+    // would break the one-owner invariant. Their dirty/Reset/Discard delegate
     // through simplePageBackingPages() instead. The Windows appearance page IS
     // config-backed (Windows.* + Gaps.*), so it lists its owned keys here.
     static const QHash<QString, Settings::ConfigKeyList> manifest = [] {
@@ -309,7 +309,7 @@ const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
             // of it behind. Its data lists every key of the subtree for that reason;
             // the one-owner invariant holds because no other page OWNS the group.
             // ScrollingSimplePage surfaces three of these keys, but a simple page
-            // carries no pageOwnedConfigKeys entry of its own — it delegates
+            // carries no pageOwnedConfigKeys entry of its own. It delegates
             // through simplePageBackingPages, so ownership stays here.
             {QStringLiteral("scrolling-tabs"), PhosphorControl::configKeys(scrollingTabsPageEntries())},
             // The keys of a ConfigPage come from its page data. As on
@@ -323,8 +323,8 @@ const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
             {QStringLiteral("scrolling-window"), PhosphorControl::configKeys(scrollingWindowPageEntries())},
             // Only the GLOBAL Windows.* / Gaps.* keys are listed. Per-monitor gap
             // overrides live in the per-screen autotile store (AutotileScreen:*), not
-            // in flat config keys, so — like the Tiling Algorithm page's per-monitor
-            // split/master/max overrides — they are NOT part of this page's per-page
+            // in flat config keys, so (like the Tiling Algorithm page's per-monitor
+            // split/master/max overrides) they are NOT part of this page's per-page
             // dirty/Reset/Discard. Per-monitor gaps are reset through the Gaps card's
             // scope chip (the "gap" section of the autotile overrides part), matching
             // the established per-monitor-override UX; the global footer Save/Discard
@@ -392,7 +392,7 @@ const QHash<QString, QStringList>& simplePageBackingPages()
     // style / position from Tabs, plus the Strip direction card, view
     // centering and the whole window-handling and focus cards from Window.
     // They deliberately have NO pageOwnedConfigKeys
-    // entry — the one-owner invariant there forbids listing a key twice —
+    // entry (the one-owner invariant there forbids listing a key twice),
     // so dirtiness, Reset, and Discard delegate through this map instead.
     // Neither selector page (snapping-zoneselector, scrolling-zoneselector)
     // backs a simple page ON PURPOSE: the drag popups are advanced-tier
@@ -400,7 +400,7 @@ const QHash<QString, QStringList>& simplePageBackingPages()
     // animations-simple is absent: it rides the shared animation staging
     // domain like every other animation leaf.
     //
-    // INVARIANT — this map must be ACYCLIC, one level deep: no backing VALUE
+    // INVARIANT: this map must be ACYCLIC, one level deep: no backing VALUE
     // may itself be a backing KEY. resetPage and discardPage delegate a simple
     // page to its backing pages by recursing on themselves, so a value that is
     // also a key would recurse forever and blow the stack. The values are
@@ -445,7 +445,7 @@ const Settings::ConfigKeyList& resetExemptDefaultSelectionKeys()
     // per-page Discard, but EXEMPT from per-page Reset: neither owner page
     // shows an editor row for its key, so "reset this page to defaults" must
     // not wipe a selection made somewhere else. The tiling default is
-    // deliberately NOT here — the Algorithm page carries a real picker for it,
+    // deliberately NOT here. The Algorithm page carries a real picker for it,
     // so its Reset is honest. Same contract shape as
     // resetExemptModeEnableKeys() above; resetPage() strips both lists.
     using CD = ConfigDefaults;
@@ -459,7 +459,7 @@ const Settings::ConfigKeyList& resetExemptDefaultSelectionKeys()
 const QSet<QString>& validPageNames()
 {
     // Keep in sync with the `regPage` / `regVirtual` registrations in
-    // `buildApplicationController` in the sibling _pageregistration.cpp — every
+    // `buildApplicationController` in the sibling _pageregistration.cpp. Every
     // entry here must resolve
     // to a registered page, otherwise external --page invocations and
     // sidebar navigation will silently fall through to the default page.

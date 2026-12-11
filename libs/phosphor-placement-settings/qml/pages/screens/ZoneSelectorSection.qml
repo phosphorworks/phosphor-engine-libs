@@ -38,7 +38,7 @@ ColumnLayout {
         id: psHelper
 
         controller: root.controller
-        // Shared app-wide scope — a monitor picked anywhere stays picked here.
+        // Shared app-wide scope. A monitor picked anywhere stays picked here.
         scope: root.controller.parts.scope
         overrides: root.controller.parts.overrides
     }
@@ -73,7 +73,7 @@ ColumnLayout {
         featureEnabled: root.controller.values.zoneSelectorEnabled
     }
 
-    // Layout Arrangement card — snapping-only (grid/vertical arrangements
+    // Layout Arrangement card, snapping only (grid/vertical arrangements
     // have no meaning for the strip popup's single card row).
     Item {
         Layout.fillWidth: true

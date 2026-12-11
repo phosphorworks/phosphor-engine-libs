@@ -15,8 +15,8 @@ import org.phosphor.control
  *
  * Mirrors DecorationSurfaceCard's shape over the flat OverlayShaderTree:
  * the baseline card (isBaseline) has no toggle and always edits the
- * global default; a layout card's toggle opens the editor and writes
- * NOTHING (the _editorLatch pattern) — an override is created only on the
+ * global default. A layout card's toggle opens the editor and writes
+ * NOTHING (the _editorLatch pattern). An override is created only on the
  * first real edit. OFF clears the override so the layout inherits the
  * global default again, and the card shows the resolved shader read-only
  * with a "Using global default" banner.
@@ -46,7 +46,7 @@ Item {
 
     readonly property var bridge: root.controller.parts.overlays
 
-    // Session-local "the user opened the editor" latch — see
+    // Session-local "the user opened the editor" latch. See
     // DecorationSurfaceCard._editorLatch for the full rationale.
     property bool _editorLatch: false
     readonly property bool _editing: root.isBaseline || root._hasOverride || root._editorLatch
@@ -58,7 +58,7 @@ Item {
     property var _resolved: ({})
 
     // The node the editor works on: the direct node when it exists, else
-    // the resolved (inherited) node — a latched-open card with no override
+    // the resolved (inherited) node. A latched-open card with no override
     // starts from what the layout is actually drawing with.
     readonly property string _editShaderId: (root._hasOverride || root.isBaseline) ? (root._raw.shaderId || "") : (root._resolved.shaderId || "")
     readonly property var _editParams: (root._hasOverride || root.isBaseline) ? (root._raw.parameters || ({})) : (root._resolved.parameters || ({}))
@@ -125,8 +125,8 @@ Item {
             root._effectiveParams = deltas;
             return;
         }
-        // The bridge's own merge, which is `ShaderPresetRegistry::resolveParams` —
-        // the same one the daemon resolves through, so this card cannot disagree
+        // The bridge's own merge, which is `ShaderPresetRegistry::resolveParams`.
+        // It is the same one the daemon resolves through, so this card cannot disagree
         // with what is actually drawn. It also applies the pack's declared-range
         // clamp, which the hand-written overlay this replaced did not.
         root._effectiveParams = presetBridge.effectiveParams(root._editShaderId, root._editPresetId, deltas);
@@ -222,8 +222,8 @@ Item {
         // Drop a pending debounced write whenever the node moved under it.
         //
         // The flush is 200ms behind the last drag tick, so anything that
-        // rewrites this node in that window — a page Reset or Discard, a
-        // profile apply, a D-Bus write, an external shader switch — would
+        // rewrites this node in that window (a page Reset or Discard, a
+        // profile apply, a D-Bus write, an external shader switch) would
         // otherwise be undone by a timer firing after the page already
         // reported clean, silently re-staging the value the user just
         // reverted and re-dirtying the page.
@@ -233,13 +233,13 @@ Item {
         // CONTENT is what a params-only revert moves, and a params-only revert
         // is exactly what Reset and Discard perform. It leaves the override in
         // place with the same shader id, so a structural check alone never
-        // fires — and on the baseline card hasOverride is false on both sides
+        // fires. And on the baseline card hasOverride is false on both sides
         // by construction, so a structural check is no signal there at all.
         //
         // EXISTENCE still matters on top of it: an external clear whose
         // baseline happens to carry the same shader and parameters is a
         // content no-op, and flushing into it would recreate the very override
-        // the clear removed. The reverse direction counts too — an override
+        // the clear removed. The reverse direction counts too: an override
         // appearing externally means the pending write was computed against
         // the inherited node, which is no longer what this card edits.
         if (root._pendingParams !== null && (wasOverride !== root._hasOverride || prevEditShaderId !== root._editShaderId || !root._paramsEqual(prevEditParams, root._editParams)))
@@ -250,8 +250,8 @@ Item {
 
     function _shaderName(id) {
         // Contexted because "None" agrees with its noun in several target
-        // languages — German alone splits Keiner / Keine / Keines across the
-        // other sites — so an uncontexted entry would collapse them all onto
+        // languages (German alone splits Keiner / Keine / Keines across the
+        // other sites), so an uncontexted entry would collapse them all onto
         // one form.
         if (!id || id.length === 0)
             return PlacementI18n.i18nc("@item no overlay shader assigned", "None");
@@ -320,7 +320,7 @@ Item {
         root._recomputeEffectiveParams();
     }
     Component.onDestruction: {
-        // Flush a still-pending debounced edit — the Timer dies with the
+        // Flush a still-pending debounced edit. The Timer dies with the
         // card, and the UI already showed the dragged value. The bridge is a
         // part of the page's ConfigPage, which outlives the card.
         if (root._pendingParams !== null && root.bridge)
@@ -332,7 +332,7 @@ Item {
         function onShaderProfileChanged(path, wholeTree) {
             // A single-node write only concerns this card when it IS that
             // node, or when the baseline moved and this card has no override
-            // of its own — the baseline is what it resolves to then. Without
+            // of its own, because the baseline is what it resolves to then. Without
             // this every card on the page re-ran a full refresh for every
             // parameter commit on any other card.
             if (wholeTree || path === root.assignmentPath || (path.length === 0 && !root._hasOverride))
@@ -355,7 +355,7 @@ Item {
         gateBodyOnToggle: false
         onToggleClicked: function (checked) {
             if (checked) {
-                // Open the editor, write nothing — an override is created
+                // Open the editor and write nothing. An override is created
                 // only when the user actually picks a shader or edits a
                 // parameter.
                 root._editorLatch = true;
@@ -435,8 +435,8 @@ Item {
                     currentValues: root._effectiveParams
                     // Merged values go in, so mark which of them are this
                     // assignment's own. `_editParams` is the stored delta map and
-                    // presence in it is the pin, so no comparison is needed —
-                    // which matters, because a delta equal to the preset's value
+                    // presence in it is the pin, so no comparison is needed.
+                    // This matters, because a delta equal to the preset's value
                     // is still a delta.
                     overriddenParams: root._overriddenParams
                     effectId: root._editShaderId
@@ -455,7 +455,7 @@ Item {
                     onResetRequested: function (defaults) {
                         root._dropPendingParams();
                         // With a preset engaged the baseline is the PRESET, not
-                        // the pack's defaults — that is what the card is showing.
+                        // the pack's defaults, because that is what the card is showing.
                         // Writing the defaults would pin every parameter as a
                         // delta over a preset that stays selected, so the card
                         // would still claim the preset while following none of

@@ -43,7 +43,7 @@ namespace PhosphorPlacementSettings {
 /// Overlay shader assignments live in the config as an
 /// `OverlayShaderTree` (`ISettings::overlayShaderTree()`): one global
 /// baseline plus per-layout overrides, each node a `{shaderId,
-/// parameters}` pair. The resolve step is flat — a layout's override
+/// parameters}` pair. The resolve step is flat: a layout's override
 /// wins, otherwise the baseline applies. Paths in this API are layout
 /// UUIDs (with braces); the empty path "" addresses the baseline,
 /// mirroring the DecorationPageController convention.
@@ -72,14 +72,14 @@ class OverlaysPageController : public PhosphorControl::PageController
     Q_PROPERTY(PhosphorPlacementSettings::ShaderSetStore* setsBridge READ setsBridge CONSTANT)
 
     /// The shared zone-shader preview feed for this (zone/overlay) browser, or
-    /// null. Present only on the zone-shader bridge — the animation bridge has
+    /// null. Present only on the zone-shader bridge. The animation bridge has
     /// no equivalent, so ShaderBrowserDetailDialog gates its live preview pane
     /// on `bridge.previewController` being set.
     Q_PROPERTY(QObject* previewController READ previewController CONSTANT)
 
 public:
     // ── PhosphorControl::StagingDomain contract ───────────────────────────
-    // No per-page staged state — mutations write straight to Settings and
+    // No per-page staged state. Mutations write straight to Settings and
     // the global SettingsSession dirty loop tracks them (see class doc).
     // The inherited applyResult / discardResult still fire so the
     // framework's wait-counter ticks down.
@@ -123,9 +123,9 @@ public:
 
     /// Point the set store at @p dir instead of the XDG data location.
     ///
-    /// Deliberately NOT Q_INVOKABLE — a test seam, not UI. ctest runs suites in
-    /// parallel and they share one qttest data dir, so two set-owning suites
-    /// would otherwise wipe each other's files mid-run.
+    /// Deliberately NOT Q_INVOKABLE, because it is a test seam, not UI. ctest
+    /// runs suites in parallel and they share one qttest data dir, so two
+    /// set-owning suites would otherwise wipe each other's files mid-run.
     void setSetsDirOverride(const QString& dir);
 
     // ── Assignment surface ────────────────────────────────────────────────
@@ -141,7 +141,7 @@ public:
     /// Always false for "" (the baseline is not an override).
     Q_INVOKABLE bool hasOverride(const QString& path) const;
 
-    /// The DIRECT node at @p path as `{shaderId, parameters}` — the
+    /// The DIRECT node at @p path as `{shaderId, parameters}`: the
     /// baseline for "", the layout's own override otherwise (empty map
     /// values when none).
     Q_INVOKABLE QVariantMap rawShaderProfile(const QString& path) const;
@@ -160,12 +160,12 @@ public:
     ///
     /// The three separate getters above have no QML caller. They are kept for
     /// the unit tests, which read each one on its own to pin what the three
-    /// answers mean apart — an absent override, an override whose shaderId is
-    /// empty, and the baseline showing through — and that is what makes this
+    /// answers mean apart (an absent override, an override whose shaderId is
+    /// empty, and the baseline showing through), and that is what makes this
     /// merged read checkable against them rather than self-consistent.
     Q_INVOKABLE QVariantMap nodeState(const QString& path) const;
 
-    /// Engage @p effectId (with @p params) at @p path — the baseline for
+    /// Engage @p effectId (with @p params) at @p path: the baseline for
     /// "", a per-layout override otherwise. An empty @p effectId on a
     /// layout path explicitly suppresses the baseline shader for that
     /// layout; on "" it clears the global default.
@@ -193,8 +193,8 @@ public:
 
     /// Installed overlay shader packs flattened to a QML-friendly list.
     /// Each row carries the same shape as the animations bridge so
-    /// `ShaderBrowserPage.qml` can consume both transparently — the
-    /// registry's native `availableShadersVariant()` uses `isUserShader`,
+    /// `ShaderBrowserPage.qml` can consume both transparently. The
+    /// registry's native `availableShadersVariant()` uses `isUserShader`, and
     /// this method renames it to `isUserEffect` for parity.
     Q_INVOKABLE QVariantList availableShaderEffects() const;
 
@@ -223,7 +223,7 @@ public:
     /// How a layout this machine does not have is named on screen: the id's
     /// leading group, braces stripped, so two absent layouts are still
     /// distinguishable without printing all 36 characters. One implementation
-    /// for every surface that has to render this state — the assignments page,
+    /// for every surface that has to render this state. The assignments page,
     /// the set coverage chip and the shader browser's usage list previously
     /// each had their own, and the two that computed the short id did it in
     /// two languages.
@@ -231,7 +231,7 @@ public:
 
     /// Reverse-lookup over the assignment tree: a "Global default" entry
     /// (empty path) when the baseline uses @p effectId, plus `{path,
-    /// label}` for every layout whose override does — `path` the layout
+    /// label}` for every layout whose override does, with `path` the layout
     /// UUID-with-braces, `label` its display name resolved through the
     /// layout registry (falls back to the bare UUID for a stale entry).
     /// Sorted by label for deterministic UI order.
@@ -250,7 +250,7 @@ Q_SIGNALS:
     void shaderEffectsChanged();
 
     /// Emitted whenever the assignment tree mutates (any setter, a D-Bus
-    /// write, a global reload — forwarded from
+    /// write, a global reload, forwarded from
     /// `ISettings::overlayShaderTreeChanged`) and when the layout catalog
     /// changes (add / remove / rename). Cards and the browser's "Used in:"
     /// chips re-resolve on this tick.
@@ -262,7 +262,7 @@ Q_SIGNALS:
     /// say which node moved.
     ///
     /// @p wholeTree false means exactly one node changed, and @p path names
-    /// it — "" for the baseline, a layout UUID otherwise. Only this
+    /// it: "" for the baseline, a layout UUID otherwise. Only this
     /// controller's own setters can say that, so only they emit it.
     ///
     /// The distinction matters because a parameter edit commits per drag
@@ -306,7 +306,7 @@ private:
     /// the sibling overlayspagecontroller_sets.cpp with the domain closures.
     void initSetsStore();
 
-    /// Directory the set files live in — the XDG data location, or
+    /// Directory the set files live in: the XDG data location, or
     /// m_setsDirOverride when a test set one.
     QString overlaySetsDirectoryPath() const;
 

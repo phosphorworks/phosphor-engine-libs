@@ -10,7 +10,7 @@ import org.phosphor.placementsettings
 
 /**
  * @brief The expandable list-row shell shared by RuleRow and the decoration
- * pack rows — extracted verbatim from RuleRow so every expandable row in the
+ * pack rows. It is extracted verbatim from RuleRow so every expandable row in the
  * app carries the SAME delegate look (hover/press highlight), the SAME
  * whole-row click-to-expand interaction, and the SAME animated expansion.
  *
@@ -37,18 +37,18 @@ import org.phosphor.placementsettings
 ItemDelegate {
     id: row
 
-    /// Current expansion state — toggled by the whole-row click. Lives on the
+    /// Current expansion state, toggled by the whole-row click. Lives on the
     /// delegate so each row expands independently; resets on page reload.
     property bool expanded: false
     /// Whether the row expands at all. False = the whole-row click is inert
     /// (a row with no body to show, e.g. a parameter-less decoration pack).
     property bool expandable: true
-    /// Lazily-instantiated expansion body. Null disables expansion entirely —
+    /// Lazily-instantiated expansion body. Null disables expansion entirely:
     /// the clip stays collapsed and nothing is ever loaded.
     property Component expansionContent: null
     /// Left inset of the expansion body relative to the row edge.
     property real expansionLeftMargin: Kirigami.Units.gridUnit * 2
-    /// Header row children — the consumer's title/summary/badges/buttons.
+    /// Header row children (the consumer's title/summary/badges/buttons).
     default property alias headerContent: headerRow.data
     /// Header row spacing (RuleRow's largeSpacing default).
     property alias headerSpacing: headerRow.spacing
@@ -136,7 +136,7 @@ ItemDelegate {
             id: expansionClip
 
             // `_active` lags `row.expanded` through the collapse animation by
-            // also gating on `Layout.preferredHeight > 0` — Qt's animation
+            // also gating on `Layout.preferredHeight > 0`. Qt's animation
             // updates the height property directly during the transition,
             // so the value is positive while interpolating from full→0 and
             // only reaches 0 when the animation lands. Without this lag the
@@ -168,7 +168,7 @@ ItemDelegate {
             }
 
             // Lazy-loaded expansion body. `active` gates instantiation on the
-            // row actually being expanded — collapsed rows pay zero cost.
+            // row actually being expanded, so collapsed rows pay zero cost.
             Loader {
                 id: expansionLoader
 

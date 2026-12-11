@@ -23,15 +23,15 @@ namespace PhosphorPlacementSettings {
 /// accumulates between `load()` and `save()`.
 ///
 /// Covers two staging categories:
-///   1. **Assignments** — per-(screen × desktop × activity) engine mode with
+///   1. **Assignments**: per-(screen × desktop × activity) engine mode with
 ///      its snapping / tiling layouts, staged atomically by the Overview page,
 ///      plus the scrolling template slot which stages on its own.
-///   2. **Quick-layout slots** — the snapping, tiling and scrolling slot
+///   2. **Quick-layout slots**: the snapping, tiling and scrolling slot
 ///      writes all go to the daemon's mode-keyed LayoutRegistry via D-Bus
 ///      (after `notifyReload`), flushed together by
 ///      `flushQuickSlotsToDaemon()`.
 ///
-/// Orchestrated by the save lifecycle of SettingsSession — callers are
+/// Orchestrated by the save lifecycle of SettingsSession. Callers are
 /// expected to invoke the flush methods in the right order (persistence
 /// phase → Settings::save() → D-Bus delivery phase → notifyReload →
 /// remaining D-Bus phase). The staged virtual screen splits are owned by
@@ -43,7 +43,7 @@ public:
     /// A single entry in the assignment staging map. `stagedMode` is set by
     /// stageAssignmentEntry (the Overview page's atomic write) and the
     /// snapping / tiling fields are its payload rather than an alternative
-    /// route — an entry with no staged mode was created by
+    /// route. An entry with no staged mode was created by
     /// stageScrollingTemplate and carries the template slot only.
     struct StagedAssignment
     {
@@ -53,8 +53,8 @@ public:
         std::optional<QString> snappingLayoutId;
         std::optional<QString> tilingAlgorithmId;
         /// The scrolling template slot. Unlike its two siblings this one is
-        /// NOT carried by setAssignmentEntry — the daemon writes it through
-        /// its own per-slot setter — so the flush issues a second call for it
+        /// NOT carried by setAssignmentEntry (the daemon writes it through
+        /// its own per-slot setter), so the flush issues a second call for it
         /// after the entry write. Three values, matching the field it lands
         /// in: a template UUID, an empty string (inherit the default), and
         /// PhosphorZones::NoScrollingTemplate (explicitly none). Engaged only
@@ -67,14 +67,14 @@ public:
     StagingService() = default;
 
     /// Reset all staged state. Called from SettingsSession::load() +
-    /// defaults() — the reload that follows will repopulate any saved
+    /// defaults(). The reload that follows repopulates any saved
     /// values from Settings/D-Bus.
     void clearAll();
 
     // ── Assignment staging ────────────────────────────────────────────
 
     /// Remove any staged entry for the (screen × desktop × activity)
-    /// context entirely — a true unstage. After this, the flush leaves the
+    /// context entirely (a true unstage). After this, the flush leaves the
     /// context's daemon-side assignment untouched. No-op when nothing is
     /// staged for the context.
     void removeStagedAssignment(const QString& screen, int desktop, const QString& activity);
@@ -117,7 +117,7 @@ public:
     /// unknown id with a warning and a bare return, which on the wire is an
     /// ordinary successful reply, so the flush's transport check cannot see
     /// the refusal. Without this the staged pick was discarded, the map
-    /// cleared and the unsaved badge dropped as though it had saved — and the
+    /// cleared and the unsaved badge dropped as though it had saved. And the
     /// refusal is reachable in one session, by deleting a template on the
     /// Layouts page while a Monitors-page pick is still staged. Left unset
     /// (fixtures, embedders) the pre-check is skipped and the old behavior
@@ -130,8 +130,8 @@ public:
     /// would silently discard an edit the daemon can perfectly well accept.
     /// The verdict goes false so the badge stays lit, and the refused id is
     /// ERASED from the retained entry so the next Save is not doomed to refuse
-    /// forever — a deleted template never comes back, so retrying it is not a
-    /// retry, it is a deadlock. The staged mode and layouts survive that erase
+    /// forever. A deleted template never comes back, so retrying it is not a
+    /// retry but a deadlock. The staged mode and layouts survive that erase
     /// and re-flush normally.
     ///
     /// @param refusedTemplateIds Optional sink for the ids the pre-check

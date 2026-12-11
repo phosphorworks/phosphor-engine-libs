@@ -8,7 +8,7 @@ import org.phosphor.placementsettings
 
 /**
  * A SettingsFlickable that renders a list of DecorationSurfaceCards with
- * viewport-gated lazy construction — the decoration-side mirror of
+ * viewport-gated lazy construction. It is the decoration-side mirror of
  * AnimationEventCardList. Only cards whose slot intersects the visible
  * viewport (plus a build-ahead buffer) are instantiated; each
  * DecorationSurfaceCard embeds a ChainEditor (per-pack ShaderParamsEditor,
@@ -47,8 +47,8 @@ SettingsFlickable {
     required property ApplicationController settingsApp
 
     /// Ordered list of `{ surfacePath: string, cardLabel: string (i18n),
-    /// alwaysEnabled: bool, isParentNode: bool }` —
-    /// one DecorationSurfaceCard per entry.
+    /// alwaysEnabled: bool, isParentNode: bool }`,
+    /// with one DecorationSurfaceCard per entry.
     property var surfaceModel: []
     /// Optional orientation banner rendered above the cards. Empty = none.
     property string headerText: ""
@@ -85,7 +85,7 @@ SettingsFlickable {
             model: page.surfaceModel
 
             // One latching, viewport-gated Loader per surface. The Loader is the
-            // layout participant — it carries the placeholder height until built,
+            // layout participant. It carries the placeholder height until built,
             // then tracks the card's real height. See AnimationEventCardList for
             // why this is imperative (not a declarative Binding) and why the
             // Loader stays `visible` while inactive.

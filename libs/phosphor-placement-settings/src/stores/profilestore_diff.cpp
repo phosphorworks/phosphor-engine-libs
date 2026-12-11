@@ -3,8 +3,8 @@
 
 // ProfileStore's DIFF surface: turning a profile's sparse config delta and
 // rule delta into the humanized, per-leaf rows the Profiles page renders.
-// Split from profilestore.cpp (CRUD + inheritance resolution) by concern —
-// nothing here touches disk; it only walks records the store half loaded.
+// Split from profilestore.cpp (CRUD + inheritance resolution) by concern.
+// Nothing here touches disk. It only walks records the store half loaded.
 
 #include "profilestore.h"
 #include "placementsettingsnamespace.h"
@@ -132,7 +132,7 @@ void ProfileStore::appendLeafRows(const QString& rawGroup, const QString& rawKey
         const QJsonArray beforeItems = before.toArray();
         const QJsonArray afterItems = after.toArray();
         // Pair elements by their identifying field, position only as the
-        // fallback — the same axis the revert step addresses by. Positional
+        // fallback. This is the same axis the revert step addresses by. Positional
         // pairing would misreport a reordered array as pairs of unrelated
         // entries changing into each other.
         QList<bool> beforeClaimed;
@@ -202,8 +202,8 @@ void ProfileStore::appendLeafRows(const QString& rawGroup, const QString& rawKey
     row.insert(QStringLiteral("rawPath"), rawPath);
     // How to present this value. `kind` tells the view which values it must
     // resolve itself against live state (a layout id, a connected monitor);
-    // the *Text fields carry what this side could already resolve — an enum's
-    // word, a number's unit — and are empty when it could not.
+    // the *Text fields carry what this side could already resolve (an enum's
+    // word, a number's unit) and are empty when it could not.
     const ValueDescriptor descriptor = SettingsValueLabels::descriptorFor(rawGroup, rawKey);
     row.insert(QStringLiteral("kind"), SettingsValueLabels::kindName(descriptor.kind));
     row.insert(QStringLiteral("beforeText"),
@@ -280,7 +280,7 @@ QVariantList ProfileStore::ruleChanges(const QString& id) const
     for (const QUuid& removed : rec.ruleRemovedIds) {
         QVariantMap row;
         row.insert(QStringLiteral("id"), removed.toString());
-        // Name the rule as the PARENT knows it — this profile no longer carries it.
+        // Name the rule as the PARENT knows it, because this profile no longer carries it.
         row.insert(QStringLiteral("name"),
                    parentById.contains(removed) ? titleOf(parentById.value(removed)) : removed.toString());
         row.insert(QStringLiteral("change"), QStringLiteral("removed"));

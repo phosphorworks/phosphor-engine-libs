@@ -160,7 +160,7 @@ ColumnLayout {
     ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         spacing: Kirigami.Units.smallSpacing
-        // Constant cap (not bound to parent.width) — binding a layout child's
+        // Constant cap (not bound to parent.width). Binding a layout child's
         // max width to its enclosing layout's width feeds the child size back
         // into the same layout pass (recursive rearrange).
         Layout.maximumWidth: Kirigami.Units.gridUnit * 25
@@ -180,7 +180,7 @@ ColumnLayout {
             // no-algorithm word, and both tiling pages seed their working
             // algorithm from that setting. No model row carries the word, so
             // the combo lands on currentIndex -1 and, with no displayText of
-            // its own, renders EMPTY — a blank picker with an empty preview
+            // its own, renders EMPTY: a blank picker with an empty preview
             // beside it and no explanation. Name the state instead. The
             // preview staying empty is accurate: no algorithm is selected, so
             // there is nothing to draw.

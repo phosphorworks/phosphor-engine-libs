@@ -8,7 +8,7 @@ import org.phosphor.control
 import org.phosphor.placementsettings
 
 /**
- * @brief Appearance → Overlays → Layouts — zone-overlay shader assignments.
+ * @brief Appearance → Overlays → Layouts: zone-overlay shader assignments.
  *
  * Edits the OverlayShaderTree through the overlays part: one
  * always-present global-default card (path "") followed by one override

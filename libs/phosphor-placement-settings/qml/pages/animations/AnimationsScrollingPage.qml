@@ -15,7 +15,7 @@ import org.phosphor.placementsettings
 // retargets continuously under wheel scrolling, so there is no from/to pair
 // for a crossfade pack, so availableShaderEffectsForPath FILTERS the list
 // down to the packs that consume the strip contract (uStrip / iStripMotion
-// via strip_transition.glsl). Nothing is shown dimmed — the incompatible
+// via strip_transition.glsl). Nothing is shown dimmed. The incompatible
 // packs are simply absent. The pass decorates the strip layer alone, per
 // output, while the spring is in flight (StripTransitionManager); what lies
 // under it stays still and anything stacked above it is composited sharp

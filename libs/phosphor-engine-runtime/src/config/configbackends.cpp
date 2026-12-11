@@ -12,8 +12,8 @@
 namespace PhosphorEngineRuntime {
 
 namespace {
-/// One resolver instance per process — stateless, shared by every backend
-/// created via the factories below.
+/// One resolver instance for each process. It has no state, and every backend
+/// that the factories below create shares it.
 std::shared_ptr<PerScreenPathResolver> sharedResolver()
 {
     static auto r = std::make_shared<PerScreenPathResolver>();
@@ -35,9 +35,14 @@ std::unique_ptr<PhosphorConfig::JsonBackend> makeBackend(const QString& path)
 }
 } // namespace
 
+std::unique_ptr<PhosphorConfig::IBackend> createConfigBackend(const QString& path)
+{
+    return makeBackend(path);
+}
+
 std::unique_ptr<PhosphorConfig::IBackend> createDefaultConfigBackend()
 {
-    return makeBackend(ConfigDefaults::configFilePath());
+    return createConfigBackend(ConfigDefaults::configFilePath());
 }
 
 std::unique_ptr<PhosphorConfig::IBackend> createSessionBackend()

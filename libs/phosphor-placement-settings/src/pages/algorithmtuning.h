@@ -71,7 +71,7 @@ public:
     Q_INVOKABLE QVariantMap algorithmSettingsFor(const QString& algorithmId) const;
 
     /// Persist a per-algorithm built-in value (clamped to its allowed range),
-    /// writing ONLY the per-algorithm entry — never the global current value.
+    /// writing ONLY the per-algorithm entry, never the global current value.
     /// The daemon restores the per-algorithm entry into the active config, so
     /// writing the global here would let the daemon's switch-time save clobber
     /// a sibling algorithm's slot. Emits `changed` for dirty tracking.

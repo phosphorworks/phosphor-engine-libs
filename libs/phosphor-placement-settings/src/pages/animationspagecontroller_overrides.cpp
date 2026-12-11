@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // Override-CRUD methods for AnimationsPageController. All methods here are
-// members of the same class as animationspagecontroller.cpp — separate
-// translation unit, no API change.
+// members of the same class as animationspagecontroller.cpp. They are a
+// separate translation unit, with no API change.
 //
 // Group covers:
 //   * Path derivation (userProfilesDir / userMotionSetsDir)
@@ -19,7 +19,7 @@
 // is what this file used to be mostly about: a per-file pre-edit snapshot map,
 // a disk-read memo in front of it, and an async worker to restore the files on
 // Discard. None of it survived the move, because Settings already does all
-// three for every other key — the committed baseline IS the snapshot, and
+// three for every other key: the committed baseline IS the snapshot, and
 // Discard is `Settings::load()`. The decoration domain, whose surfaces were
 // always config, never had any of it.
 //
@@ -93,8 +93,8 @@ void AnimationsPageController::writeMotionTree(const QVariantMap& tree)
         return;
     // Raised across the write so the nested motionProfileTreeChanged handler
     // can tell this apart from an external mover. Every writer here announces
-    // its own paths, so the handler's card-wide broadcast would be redundant —
-    // and, on the continuous paths, would defeat the per-card path filter once
+    // its own paths, so the handler's card-wide broadcast would be redundant.
+    // And, on the continuous paths, it would defeat the per-card path filter once
     // per pointer move.
     ++m_selfTreeWriteDepth;
     const auto releaseDepth = qScopeGuard([this] {
@@ -119,7 +119,7 @@ QVariantMap AnimationsPageController::rawProfile(const QString& path) const
     // revert link shows), `resolvedProfile` supplies the number beside it.
     // Leaving it unsanitized made an override with a rejected field render as
     // "Overridden for this event", with a live revert link, next to the
-    // INHERITED value the sanitizer had substituted — the card contradicting
+    // INHERITED value the sanitizer had substituted, with the card contradicting
     // itself on the one screen this controller exists to make honest.
     return sanitizedProfileMap(treeProfileForPath(motionTree(), path));
 }
@@ -147,15 +147,15 @@ QVariantMap AnimationsPageController::resolvedProfile(const QString& path) const
             // Both are fed from the same config key, but the registry is
             // repopulated from a `motionProfileTreeChanged` handler in the
             // composition root, and the PAGE re-reads synchronously inside the
-            // `overrideChanged` handler this mutation is about to emit — so
+            // `overrideChanged` handler this mutation is about to emit, so
             // registry-first can hand that read the pre-edit state. Config is
             // what this process just wrote, so config is the answer.
             source = sanitizedProfileMap(treeProfileForPath(tree, cur));
         }
         if (source.isEmpty() && registry != nullptr) {
             // No user override at this level: the registry supplies whatever
-            // the hosting process registered and this controller cannot write —
-            // the shell animation family seeds.
+            // the hosting process registered and this controller cannot write
+            // (the shell animation family seeds).
             const auto entry = registry->resolve(cur);
             if (entry.has_value()) {
                 source = profileToVariantMap(*entry);
@@ -173,7 +173,7 @@ QVariantMap AnimationsPageController::resolvedProfile(const QString& path) const
     // decorative. The walk above only sees the user's per-event overrides, so
     // without this the settings app resolves inheritance against library
     // defaults and every card reports the built-in 200 ms while the user's
-    // Global card shows their real value — the two disagree on one screen.
+    // Global card shows their real value, so the two disagree on one screen.
     // Lowest precedence: mergeMissingFields only fills fields no ancestor
     // supplied, so a real override at any level still wins.
     if (m_settings != nullptr) {
@@ -203,7 +203,7 @@ bool AnimationsPageController::setOverride(const QString& path, const QVariantMa
 {
     // No `pendingChangesChanged` anywhere in this file. The dirty state is
     // value-based against the committed baseline, and the one thing that can
-    // move it here is the stored tree — so the settings signal the write
+    // move it here is the stored tree. So the settings signal the write
     // itself raises (`motionProfileTreeChanged`, wired in the constructor) is
     // the single announcement, and it covers the writers this controller does
     // not own too: a profile apply, `Settings::load()` on Discard. Emitting
@@ -253,7 +253,7 @@ AnimationsPageController::OverrideWrite AnimationsPageController::writeOverrideO
         return OverrideWrite::Failed;
     }
 
-    // The name field is not a Profile field — it was the per-file envelope's
+    // The name field is not a Profile field. It was the per-file envelope's
     // way of naming the path, and the path is now the entry's own key. Strip it
     // so a caller round-tripping an old file's contents cannot smuggle it in.
     QJsonObject obj = QJsonObject::fromVariantMap(profileJson);
@@ -261,7 +261,7 @@ AnimationsPageController::OverrideWrite AnimationsPageController::writeOverrideO
 
     const QVariantMap tree = motionTree();
     if (treeProfileForPath(tree, path) == obj) {
-        // Round-trip with no real change — the caller emits nothing.
+        // Round-trip with no real change, so the caller emits nothing.
         return OverrideWrite::Unchanged;
     }
     writeMotionTree(treeWithOverrideForPath(tree, path, obj));
@@ -278,7 +278,7 @@ bool AnimationsPageController::writeOverridesBatch(const QList<QPair<QString, QV
     for (const auto& [path, profileJson] : edits) {
         // Same gate its single-path sibling applies. Both current callers
         // filter before they get here, so this is parity rather than a live
-        // hole — but it is the only tree writer without it, and an entry at a
+        // hole. But it is the only tree writer without it, and an entry at a
         // path outside the taxonomy is exactly the thing no page's scoped walk
         // can later see or remove.
         if (!isValidEventPath(path)) {
@@ -314,7 +314,7 @@ bool AnimationsPageController::clearOverride(const QString& path)
     // Absent means the override went away between the hasOverride() check a few
     // lines up and this call. The caller's intent is satisfied and nothing was
     // cleared here, so this still reports "nothing to clear" rather than
-    // success — but the page's view of the path HAS changed, so it still gets
+    // success. But the page's view of the path HAS changed, so it still gets
     // told.
     Q_EMIT overrideChanged(path);
     return removal == OverrideRemoval::Removed;

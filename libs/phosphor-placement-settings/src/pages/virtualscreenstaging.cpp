@@ -51,8 +51,8 @@ bool pushVirtualScreenConfigToDaemon(const QString& physicalScreenId, const QVar
     }
     // An empty array is the daemon's REMOVAL sentinel, which is the right
     // message only when the caller staged an empty list. Reaching empty
-    // because every def failed validation means the opposite — the user asked
-    // for a split and authored a bad one — and sending it anyway would delete
+    // because every def failed validation means the opposite (the user asked
+    // for a split and authored a bad one), and sending it anyway would delete
     // the split they already had. Refuse instead, so the verdict is false, the
     // staged config is retained and the badge stays lit.
     if (!screens.isEmpty() && screensArr.isEmpty()) {

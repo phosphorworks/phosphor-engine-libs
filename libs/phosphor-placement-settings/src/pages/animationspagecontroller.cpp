@@ -13,7 +13,7 @@
 #include "stores/animationpresetlibrary.h"
 #include "animationpreviewcontroller.h"
 #include "animations_controller_detail.h"
-// shaderSupportedEventPaths — the set the motion-set sweep resolves over.
+// shaderSupportedEventPaths: the set the motion-set sweep resolves over.
 #include <PhosphorEngineRuntime/AnimationShaderSupportedPaths.h>
 #include "services/motionsetdomain.h"
 #include "stores/shadersetstore.h"
@@ -54,7 +54,7 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
                                                    ISettings* settings, QObject* parent)
     // Id is the headless staging-domain identity, deliberately distinct from
     // the "animations" sidebar nav-parent. The controller is wired into the
-    // framework via registerDomain() (NOT registerPage) — see the
+    // framework via registerDomain() (NOT registerPage). See the
     // registration site in app/compositionroot_pages.cpp. Keeping
     // the two ids separate means QML / D-Bus callers can address the nav
     // parent ("animations", which redirects to "animations-general") without
@@ -106,7 +106,7 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
             // writer rather than through the combo's blockInherited heuristic: that
             // heuristic stores the block only where nothing is stored, so applying a set
             // onto a path that already owned a preset reset the slot and let an ancestor's
-            // preset back in — the opposite of what the set recorded.
+            // preset back in. That is the opposite of what the set recorded.
             const int written = presetId.isEmpty() ? setShaderPresetSentinelOnPaths({path})
                                                    : setShaderPresetOnPaths({path}, presetId,
                                                                             /*blockInherited=*/false);
@@ -129,7 +129,7 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
         //
         // Without this, applying any motion set would convert every built-in
         // default it carried into an explicit stored override, permanently
-        // opting those events out of future default improvements — which is
+        // opting those events out of future default improvements. That is
         // exactly the failure the capture was meant to avoid.
         //
         // Compared against what the path would resolve to with its OWN
@@ -137,8 +137,8 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
         // wherever the pack comes from an ancestor: comparing to the built-in
         // default would leave the de-seed unfired and store a direct leaf
         // override that permanently shadows the recipient's own category
-        // assignment — the very shadowing this block exists to prevent, just
-        // one level up. This is the clear-then-regenerate-then-compare shape
+        // assignment. That is the very shadowing this block exists to prevent,
+        // just one level up. This is the clear-then-regenerate-then-compare shape
         // Settings::setDecorationProfileTree already uses.
         // The absence test is on the KEY, not on the map being empty. A set
         // entry can carry an explicit `parameters: {}`, which means "this pack
@@ -159,7 +159,7 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
             if (!id.isEmpty() && id == inheritedId) {
                 // Drop any stored override so the path resolves through the
                 // default again. A path that carries no override is ALREADY in
-                // the requested state, and that is a success — clearShaderOverride
+                // the requested state, and that is a success. clearShaderOverride
                 // reports "nothing to clear" as false, which is the right answer
                 // for an explicit user clear and the wrong one here.
                 if (rawShaderProfile(path).isEmpty()) {
@@ -186,7 +186,7 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
         // the parameter map. setShaderParametersOnPaths starts from the stored
         // profile, so it preserves that unset state.
         //
-        // Its return is a COUNT, and 0 is ambiguous — it means "nothing needed
+        // Its return is a COUNT, and 0 is ambiguous. It means "nothing needed
         // writing" but also "every path was refused", so it cannot be used as a
         // success test. The set domain gates the path on eventPathSupportsShaderLeg
         // before any write happens, which removes the refusal case here; the
@@ -208,7 +208,7 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
     // silently reverted them.
     //
     // The per-event overrides a set APPLIES are still staged, exactly as
-    // decoration's tree writes are — they are config keys, and Discard is
+    // decoration's tree writes are. They are config keys, and Discard is
     // `Settings::load()`.
     m_motionSets = new ShaderSetStore(
         motionset::makeConfig(
@@ -284,7 +284,7 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
     // the first was wired: assigning a pack left every row's badge showing
     // whatever it said before, so a set the user had just made current never
     // lit up and one they had just edited away from stayed lit. Harmless while
-    // a set carried timing alone, which is why it survived — the pack half
+    // a set carried timing alone, which is why it survived. The pack half
     // could not affect the flag it was missing from.
     //
     // The decoration domain has one signal for its whole tree
@@ -296,7 +296,7 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
     // A set apply's per-path overrideChanged emissions ride through the
     // writeOverride callback (which the controller wires to its own
     // setOverride). ShaderSetStore therefore exposes no overrideChanged
-    // signal — the controller is the single source of truth for it.
+    // signal, because the controller is the single source of truth for it.
 
     if (m_shaderRegistry) {
         connect(m_shaderRegistry, &PhosphorAnimationShaders::AnimationShaderRegistry::effectsChanged, this,
@@ -309,7 +309,7 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
     if (m_settings) {
         // Sole emitter of pendingChangesChanged for shader-tree edits: EVERY
         // tree change reaches this NOTIFY. Not all of them through the setter,
-        // though — our own mutators and the scoped Discard go through
+        // though. Our own mutators and the scoped Discard go through
         // Settings::setShaderProfileTree, while a reload, a profile switch and a
         // whole-tree Discard re-fire it from Settings' own notify-property loop
         // (`shaderProfileTreeJson` carries this signal). What matters here is
@@ -317,7 +317,7 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
         // it sees all of them either way. Because dirtiness
         // is now value-based (hasPendingChanges diffs live-vs-committed), the
         // lambda no longer distinguishes own-writes from reloads or touches any
-        // flag — it just refreshes the cards and re-evaluates the dirty state.
+        // flag. It just refreshes the cards and re-evaluates the dirty state.
         //
         // There is no guard here, and none is owed: the async discard worker
         // this once had to step around went with the per-file staging, so
@@ -326,15 +326,15 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
         connect(
             m_settings, &ISettings::shaderProfileTreeChanged, this,
             [this]() {
-                // Path-agnostic broadcast — the tree is a single Q_PROPERTY so we
-                // can't tell which path moved without diffing, and a change we
+                // Path-agnostic broadcast. The tree is a single Q_PROPERTY so we
+                // cannot tell which path moved without diffing, and a change we
                 // did not make (a Discard, a profile switch, a set apply) really
                 // could have moved anything.
                 //
                 // Gated on the depth counter, like the timing arm below: a
                 // group write this controller made announces its own paths, and
                 // broadcasting over it would defeat the cards' path filter at
-                // drag rate — which is exactly when the parameter sliders reach
+                // drag rate, which is exactly when the parameter sliders reach
                 // that writer.
                 if (m_selfShaderWriteDepth == 0) {
                     Q_EMIT shaderProfileChanged(QString());
@@ -361,9 +361,9 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
 
                 // Cards do not refresh on `pendingChangesChanged` (it is just
                 // the flag), so without a broadcast here every timing write
-                // this controller did NOT make — a Settings::load() on
+                // this controller did NOT make (a Settings::load() on
                 // Discard, a settings-profile activation, a motion-set apply,
-                // the v8 migration — left every card showing its pre-change
+                // the v8 migration) left every card showing its pre-change
                 // duration, curve, override toggle and inherit breadcrumb,
                 // with the next edit committing the stale value back. The
                 // shader tree's twin above already relays exactly this.
@@ -391,7 +391,7 @@ AnimationsPageController::~AnimationsPageController() = default;
 
 // Slider bounds for the spring editor: a deliberately narrower, usable
 // subset of the engine clamp range (Spring clamps omega to [0.1, 200] and
-// zeta to [0, 10]) — see the header's declaration block for the perceptual
+// zeta to [0, 10]). See the header's declaration block for the perceptual
 // rationale. The engine clamp, not the slider, is the validity boundary.
 qreal AnimationsPageController::springOmegaMin() const
 {
@@ -442,7 +442,7 @@ bool AnimationsPageController::isValidEventPath(const QString& path) const
 {
     if (path.isEmpty())
         return false;
-    // Defensive prefilter — `allBuiltInPaths()` doesn't contain any of
+    // Defensive prefilter. `allBuiltInPaths()` does not contain any of
     // these characters so membership alone would be enough, but the
     // explicit check keeps the security intent visible at the call site.
     if (path.contains(QLatin1Char('/')) || path.contains(QLatin1Char('\\')) || path.contains(QLatin1String("..")))
@@ -473,7 +473,7 @@ bool AnimationsPageController::hasPendingChanges() const
     // Value-based, not a sticky flag: a tree is dirty exactly when the live
     // value differs from the committed baseline. This lets a per-page kebab
     // revert only ONE surface's paths and have hasPendingChanges() report the
-    // truth — a sticky bool would either stay set after a scoped revert
+    // truth. A sticky bool would either stay set after a scoped revert
     // (phantom "unsaved changes" footer) or get cleared wholesale by an
     // external scoped write (dropping OTHER pages' still-pending edits).
     //
@@ -487,8 +487,8 @@ bool AnimationsPageController::hasPendingChanges() const
         return false;
     // The compare is the expensive half: each side is a config-store read plus
     // a parse, and this predicate runs several times per mutation at
-    // slider-drag rate. Memoized; invalidated wherever either side can move —
-    // the live values via the tree-changed lambdas in the ctor, the committed
+    // slider-drag rate. It is memoized and invalidated wherever either side can
+    // move: the live values via the tree-changed lambdas in the ctor, the committed
     // baseline via refreshDirtyState().
     if (!m_treeDirtyCache.has_value()) {
         m_treeDirtyCache = m_settings->shaderProfileTree() != m_settings->committedShaderProfileTree()
@@ -518,7 +518,7 @@ bool AnimationsPageController::isDirty() const
 void AnimationsPageController::apply()
 {
     commitPending();
-    // commitPending is synchronous — every per-edit write already landed in
+    // commitPending is synchronous. Every per-edit write already landed in
     // config through setOverride, and dirtiness is value-based against the
     // committed baseline. Signal completion immediately so the chrome's
     // applyAllAsync wait-counter ticks down.
@@ -551,7 +551,7 @@ void AnimationsPageController::commitPending()
 void AnimationsPageController::refreshDirtyState()
 {
     // Poke the value-based dirty check after an external commit point the
-    // controller can't observe on its own — specifically Settings::save()'s
+    // controller cannot observe on its own, specifically Settings::save()'s
     // captureBaseline, which makes committedShaderProfileTree() catch up to the
     // live tree without firing shaderProfileTreeChanged (the value didn't move,
     // only the baseline did). The pendingChangesChanged → dirtyChanged forwarder
@@ -571,9 +571,9 @@ bool AnimationsPageController::revertPending()
     // OPEN page rebinds.
     //
     // IMPORTANT CALLER CONTRACT: the in-memory trees on m_settings are NOT
-    // reverted here — that state is owned by Settings and is refreshed only by
+    // reverted here. That state is owned by Settings and is refreshed only by
     // a subsequent Settings::load(). SettingsSession::discardPage() pairs
-    // discard() with a follow-up load(); any future direct caller MUST do the
+    // discard() with a follow-up load(). Any future direct caller MUST do the
     // same, otherwise hasPendingChanges() returns false while m_settings still
     // holds unsaved edits.
     m_treeDirtyCache.reset();
@@ -643,7 +643,7 @@ QVariantList AnimationsPageController::eventSections() const
 
     const QStringList paths = ProfilePaths::allBuiltInPaths();
 
-    // Pre-compute the set of paths that are some other path's parent —
+    // Pre-compute the set of paths that are some other path's parent:
     // any path X with a child Y such that parentPath(Y) == X. Drives the
     // isCategory flag below in O(1) per row instead of an O(n) scan
     // (which made eventSections O(n²) overall and lit up profiler runs
@@ -672,11 +672,11 @@ QVariantList AnimationsPageController::eventSections() const
         entry.insert(QStringLiteral("parent"), ProfilePaths::parentPath(path));
         // A "category" path is one whose label sits at a section/sub-
         // section root (e.g. "window", "popup") rather than a leaf
-        // event — i.e. another built-in path uses it as parent.
+        // event, i.e. another built-in path uses it as parent.
         entry.insert(QStringLiteral("isCategory"), parentPaths.contains(path));
         // Whether a per-window Rule can reach this event at all. True for
-        // exactly ten leaves — the four `window.appearance` leaves, the five
-        // `window.movement` leaves, and `scrolling.tabSwitch` — and false for
+        // exactly ten leaves (the four `window.appearance` leaves, the five
+        // `window.movement` leaves, and `scrolling.tabSwitch`) and false for
         // EVERY other path, including the `window` category nodes above those
         // leaves. `ProfilePaths::eventPathResolvesPerWindow` is the authority;
         // the rest (the desktop switches, the scrolling strip, the OSDs, the
@@ -718,6 +718,6 @@ bool AnimationsPageController::removeUserPreset(const QString& name)
 }
 
 // Motion sets live entirely in the shared ShaderSetStore reached through
-// `setsBridge()` — QML talks to it directly.
+// `setsBridge()`. QML talks to it directly.
 
 } // namespace PhosphorPlacementSettings

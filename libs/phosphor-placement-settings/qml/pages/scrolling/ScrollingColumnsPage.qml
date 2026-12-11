@@ -104,7 +104,7 @@ SettingsFlickable {
         id: psHelper
 
         controller: root.controller
-        // Shared app-wide scope — a monitor picked on any per-monitor page
+        // Shared app-wide scope. A monitor picked on any per-monitor page
         // stays picked here.
         scope: root.controller.parts.scope
         overrides: root.controller.parts.overrides
@@ -236,7 +236,7 @@ SettingsFlickable {
                         id: widthPresetIndexSpin
 
                         accessibleName: PlacementI18n.i18n("Column width preset number")
-                        // An ordinal, not a measurement — SettingsSpinBox's
+                        // An ordinal, not a measurement. SettingsSpinBox's
                         // default unit would render it as pixels.
                         unitText: ""
                         from: 1

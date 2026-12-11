@@ -17,15 +17,15 @@ import org.phosphor.placementsettings
  * tiles your windows (picker + live preview + description), how wide the
  * master area is, and how many windows tile. The shared
  * TilingWindowHandlingCard and TilingFocusCard follow, so placement,
- * drag/overflow behavior, smart gaps and focus policy are all here too —
- * the same components the advanced Window page hosts. Left to advanced
+ * drag/overflow behavior, smart gaps and focus policy are all here too.
+ * They are the same components the advanced Window page hosts. Left to advanced
  * mode: ratio step size, master count, custom script parameters and the
  * per-monitor overrides.
  *
  * Global scope only: unlike TilingAlgorithmPage there is no per-monitor
  * scope chip here, so every write goes to the global setting (or the
  * selected algorithm's global per-algorithm slot, matching the advanced
- * page's global path — never the flat global SplitRatio, which would
+ * page's global path, never the flat global SplitRatio, which would
  * clobber sibling algorithms' slots).
  *
  * A per-monitor override authored in advanced mode WINS over anything edited
@@ -67,14 +67,14 @@ SettingsFlickable {
     // transiently resets while its model rebuilds after a Save.
     property string selectedAlgorithm: root.savedAlgorithm
     // The reserved "explicitly no algorithm" word
-    // (PhosphorZones::NoTilingAlgorithm) — see the twin on TilingAlgorithmPage.
+    // (PhosphorZones::NoTilingAlgorithm). See the twin on TilingAlgorithmPage.
     readonly property string _noAlgorithmToken: "none"
 
     readonly property var algoCapabilities: AlgoCaps.capabilitiesFor(root._cachedAlgos, root.selectedAlgorithm)
     readonly property bool algoSupportsSplitRatio: AlgoCaps.supportsSplitRatio(algoCapabilities)
     readonly property bool algoCenterLayout: AlgoCaps.centerLayout(algoCapabilities)
     // Saved per-algorithm tuning (split ratio, master count, max windows) for
-    // the selected algorithm — feeds the preview and re-seeds the ratio
+    // the selected algorithm. It feeds the preview and re-seeds the ratio
     // slider on algorithm change. Custom params are read once per algorithm
     // for the preview; the simple page never edits them.
     property var algoSettings: ({})
@@ -131,7 +131,7 @@ SettingsFlickable {
     // directly after the store write, same thread, direct connection). If that
     // setter ever grows a save timer or a queued emit, the flag would already
     // be down when the signal lands and _seedFromAlgorithm would fight the
-    // drag — lower it from Qt.callLater at that point, not before.
+    // drag. Lower it from Qt.callLater at that point, not before.
     property bool _committingSlot: false
 
     onSelectedAlgorithmChanged: _seedFromAlgorithm()
@@ -143,7 +143,7 @@ SettingsFlickable {
 
     // External per-algorithm slot changes (a Discard, a profile switch, an
     // edit on the advanced Algorithm page in the same session) move the
-    // saved tuning under us — follow them.
+    // saved tuning under us. Follow them.
     Connections {
         function onPerAlgorithmSettingsChanged() {
             if (!root._committingSlot)
@@ -154,7 +154,7 @@ SettingsFlickable {
     }
 
     // External edits (a Discard, a profile switch, a rule apply) move the
-    // persisted default under us — follow it.
+    // persisted default under us. Follow it.
     onSavedAlgorithmChanged: root.selectedAlgorithm = root.savedAlgorithm
 
     contentHeight: content.implicitHeight
@@ -171,7 +171,7 @@ SettingsFlickable {
             headerText: PlacementI18n.i18n("Tiling")
             searchAnchor: "tilingSimple"
             // Matches every shared card below it, and the advanced
-            // counterpart's lead card — a non-collapsible card at the top of a
+            // counterpart's lead card. A non-collapsible card at the top of a
             // page of collapsible ones reads as a broken affordance.
             collapsible: true
 
@@ -187,7 +187,7 @@ SettingsFlickable {
                     text: PlacementI18n.i18n("At least one monitor has its own tiling settings, which take priority over the values below. Switch to advanced mode to see or remove them.")
                 }
 
-                // Preview, description and picker — the shared block, also
+                // Preview, description and picker: the shared block, also
                 // hosted by TilingAlgorithmPage. Fed from the saved tuning
                 // instead of live slider handles, and with no window-count
                 // caption, since this page leads with the picker itself.
@@ -223,11 +223,11 @@ SettingsFlickable {
                     zoneNumberDisplay: AlgoCaps.zoneNumberDisplay(root.algoCapabilities)
                     onAlgorithmActivated: selectedId => {
                         // An empty id means the combo's model rebuilt under the
-                        // selection — fall back to the persisted default.
+                        // selection. Fall back to the persisted default.
                         const algoId = selectedId === "" ? root.savedAlgorithm : selectedId;
                         // The persisted default can be the reserved opt-out
                         // word (the library card's Clear Default), which is
-                        // not a pickable algorithm on this page — a rebuild
+                        // not a pickable algorithm on this page. A rebuild
                         // under a cleared default just keeps state.
                         if (algoId === root._noAlgorithmToken)
                             return;
@@ -263,8 +263,8 @@ SettingsFlickable {
                         }
                         onMoved: value => {
                             const ratio = Math.round(value) / 100;
-                            // Per-algorithm slot for the selected algorithm —
-                            // the same global path the Algorithm page uses.
+                            // Per-algorithm slot for the selected algorithm.
+                            // It is the same global path the Algorithm page uses.
                             let m = Object.assign({}, root.algoSettings);
                             m.splitRatio = ratio;
                             root.algoSettings = m;
@@ -331,7 +331,7 @@ SettingsFlickable {
         }
 
         // The shared cards below are the same components the advanced
-        // Tiling → Window page hosts — full parity (Smart gaps included),
+        // Tiling → Window page hosts, with full parity (Smart gaps included),
         // no forked rows.
         TilingWindowHandlingCard {
             Layout.fillWidth: true

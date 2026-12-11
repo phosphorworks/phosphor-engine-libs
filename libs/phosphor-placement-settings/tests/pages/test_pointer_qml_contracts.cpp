@@ -200,7 +200,7 @@ void TestPointerQmlContracts::thePointerDrivingCallsKeepTheirArgumentCount()
     // Name reachability is not enough for the calls that carry the simulated
     // pointer. QML resolves an invokable by name and coerces whatever it was
     // handed, so dropping or reordering an argument compiles, resolves, and
-    // then feeds the sampler silently wrong values — the preview simply stops
+    // then feeds the sampler silently wrong values. The preview simply stops
     // matching the compositor with nothing failing. Pin the shapes the QML
     // actually calls with.
     const QMetaObject* mo = &PointerPreviewController::staticMetaObject;

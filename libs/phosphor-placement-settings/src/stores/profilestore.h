@@ -46,7 +46,7 @@ namespace PhosphorPlacementSettings {
 /// ```
 ///
 /// A sidecar `index.json` (`{ "active": "{uuid}"|null, "order": [ … ] }`) tracks
-/// the committed active profile and display order — kept out of config.json so
+/// the committed active profile and display order. It is kept out of config.json so
 /// the active pointer never pollutes the diffed settings.
 ///
 /// Profile-file CRUD (create / rename / delete / duplicate / import / export /
@@ -86,13 +86,13 @@ public:
     using ActiveSetFn = std::function<void(const QString& /*id*/)>;
 
     /// The current live USER rule subset (non-managed), and a sink that stages a
-    /// resolved user rule subset into the settings app's Rules page. Optional —
-    /// when unset the profile carries no rules (Phase 1 behavior / config-only
+    /// resolved user rule subset into the settings app's Rules page. Optional.
+    /// When unset the profile carries no rules (Phase 1 behavior / config-only
     /// tests).
     using RulesFn = std::function<QList<PhosphorRules::Rule>()>;
     using ApplyRulesFn = std::function<void(const QList<PhosphorRules::Rule>& /*userRules*/)>;
 
-    /// Display title for a rule in the diff rows. Optional — wired to
+    /// Display title for a rule in the diff rows. Optional, wired to
     /// RuleModel::titleFor so an unnamed (or auto-stamped context) rule reads
     /// exactly as the Rules page renders it; without it the raw stored name
     /// is used, with a generic fallback when that is empty.
@@ -129,7 +129,7 @@ public:
     /// `{ id, name, description, parentId, parentName, isRoot, depth, active,
     ///    modified, signature }`.
     /// `signature` is a stable hex digest of the profile's RESOLVED config +
-    /// user rules — the whole cascade, not just this profile's delta — which
+    /// user rules (the whole cascade, not just this profile's delta), which
     /// QML renders as a small identicon. Two profiles that resolve to the same
     /// settings therefore carry the same signature.
     /// `depth` is the inheritance depth (0 for a root) for indented rendering.
@@ -244,7 +244,7 @@ Q_SIGNALS:
     void profilesChanged();
 
     /// The committed active pointer in index.json changed (empty = none).
-    /// Emitted from writeActiveId — the ONE path that persists the pointer —
+    /// Emitted from writeActiveId (the ONE path that persists the pointer),
     /// so the controller's cached copy stays in lockstep even when the store
     /// clears the pointer itself (removeProfile deleting the active profile).
     void committedActiveIdChanged(const QString& id);
@@ -324,7 +324,7 @@ private:
     /// setting (a shader profile tree) enumerates the same way every scalar
     /// setting does instead of collapsing into an opaque blob. @p path
     /// accumulates the humanized key path; @p depth guards runaway nesting.
-    /// A trigger object is kept whole — QML renders it as "Alt + Right".
+    /// A trigger object is kept whole. QML renders it as "Alt + Right".
     /// @p identityKey names a field already spent on the row label (an array
     /// element's `path`), which is therefore not repeated as a leaf of its own.
     /// @p segments is the humanized path walked so far, carried as a LIST so the
@@ -335,11 +335,11 @@ private:
     /// leaf nested inside a structured key inherits that key's presentation,
     /// which is what lets a pack id buried in the shader profile tree resolve
     /// to a pack name.
-    /// @p rawPath is the machine address of the leaf below the key's value —
+    /// @p rawPath is the machine address of the leaf below the key's value,
     /// one step per level: `{key}` for an object member, `{identityKey,
     /// identityValue, index}` for an array element with an identifying field
     /// (the index breaks ties between duplicate identities), `{index}`
-    /// otherwise — carried onto the row for revertConfigChange.
+    /// otherwise. It is carried onto the row for revertConfigChange.
     static void appendLeafRows(const QString& rawGroup, const QString& rawKey, const QStringList& segments,
                                const QVariantList& rawPath, const QJsonValue& before, const QJsonValue& after,
                                int depth, QVariantList& rows, const QString& identityKey = QString());
@@ -378,7 +378,7 @@ private:
     void notifyProfilesChanged();
 
     /// Signatures are pure functions of the on-disk cascade, so they only
-    /// change when a profile file changes — never on a live settings edit.
+    /// change when a profile file changes, never on a live settings edit.
     /// Cached so availableProfiles(), which QML re-invokes on every
     /// settingsChanged to refresh the active row's modified badge, does not
     /// re-resolve and re-hash every cascade each time.
@@ -392,12 +392,12 @@ private:
 
     /// The parsed index.json, kept coherent by its own funnel pair instead of
     /// notifyProfilesChanged: readIndex() fills it, writeIndex() (the ONE
-    /// writer) replaces it on a successful commit — so availableProfiles()'
+    /// writer) replaces it on a successful commit, so availableProfiles()'
     /// per-settingsChanged re-reads skip the disk parse for the sibling order
     /// too. Unlike m_recordCache it is NOT dropped by notifyProfilesChanged
     /// (write-through only), so refresh() re-scans the profile files but a
     /// hand edit of index.json's order or active pointer is not picked up
-    /// until the next writeIndex commit — a deliberately narrower trade-off,
+    /// until the next writeIndex commit. That is a deliberately narrower trade-off,
     /// since a hand-placed profile still appears via the leftovers ordering.
     mutable std::optional<QJsonObject> m_indexCache;
     QList<QUuid> readOrder() const;

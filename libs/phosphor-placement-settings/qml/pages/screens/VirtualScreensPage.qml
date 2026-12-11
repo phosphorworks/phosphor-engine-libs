@@ -34,12 +34,12 @@ SettingsFlickable {
     readonly property QtObject virtualScreens: root.controller.parts.virtualScreens
 
     // ── Internal state ───────────────────────────────────────────────────
-    // UX cap — C++ maximum is ConfigDefaults::maxVirtualScreensPerPhysical() (10).
+    // UX cap. The C++ maximum is ConfigDefaults::maxVirtualScreensPerPhysical() (10).
     readonly property int _maxVirtualScreens: 10
     property string _selectedScreen: ""
-    // Array of {x, y, width, height, displayName} — staged virtual screen definitions (row-major order)
+    // Array of {x, y, width, height, displayName}: staged virtual screen definitions (row-major order)
     property var _pendingScreens: []
-    // Array of {x, y, width, height, displayName} — last-saved virtual screen definitions
+    // Array of {x, y, width, height, displayName}: last-saved virtual screen definitions
     property var _savedScreens: []
     // Sentinel physical resolution used when no real geometry can be inferred.
     readonly property int _fallbackScreenWidth: 1920
@@ -123,7 +123,7 @@ SettingsFlickable {
         var detectedCols = xStarts.length;
         var detectedRows = yStarts.length;
         if (detectedCols * detectedRows === screensArray.length) {
-            // Count matches — cheap geometry confirmation: in row-major order
+            // Count matches. Cheap geometry confirmation: in row-major order
             // cell i must start at (sorted xStarts[i % cols], yStarts[i / cols]).
             xStarts.sort(function (a, b) {
                 return a - b;
@@ -280,7 +280,7 @@ SettingsFlickable {
         // screens, _savedScreens already holds the new config while the /vs:
         // children still reflect the old one, so the reconstructed geometry can
         // be briefly wrong. Display-only and self-correcting on the next
-        // screensChanged — deliberately not fixed (audit 2026-07 concurred).
+        // screensChanged, so it is deliberately not fixed.
         var appliedGrid = _detectGridOf(_savedScreens);
         if (rowHeights.length === 1 && appliedGrid.rows > 1 && appliedGrid.cols > 0) {
             _screenWidth = Math.round(rowWidths[0] / appliedGrid.rows);
@@ -365,8 +365,8 @@ SettingsFlickable {
         var minX = leftStart + minW;
         var maxX = rightEnd - minW;
         // Degenerate pair: the two columns together are narrower than
-        // 2*minW, so no divider position satisfies both minimums —
-        // clamping to [minX, maxX] would pin to the wrong edge.
+        // 2*minW, so no divider position satisfies both minimums.
+        // Clamping to [minX, maxX] would pin to the wrong edge.
         if (minX > maxX)
             return;
         var newDivPos = Math.max(minX, Math.min(maxX, newXFraction));
@@ -381,7 +381,7 @@ SettingsFlickable {
             screens[rightIdx].width = newRightWidth;
         }
         // The clamp bounds newDivPos to [minX, maxX], so both moved cells keep
-        // width >= minW and unmoved cells are untouched — no post-mutation
+        // width >= minW and unmoved cells are untouched. No post-mutation
         // re-check is needed (a float-edge one would spuriously reject a
         // boundary drag).
         _pendingScreens = screens;
@@ -404,7 +404,7 @@ SettingsFlickable {
         var bottomEnd = screens[(rowIndex + 1) * _columns].y + screens[(rowIndex + 1) * _columns].height;
         var minY = topStart + minH;
         var maxY = bottomEnd - minH;
-        // Degenerate pair: see _moveColumnDivider — no valid divider
+        // Degenerate pair (see _moveColumnDivider). There is no valid divider
         // position when the pair is shorter than 2*minH.
         if (minY > maxY)
             return;
@@ -420,7 +420,7 @@ SettingsFlickable {
             screens[bottomIdx].height = newBottomHeight;
         }
         // The clamp bounds newDivPos to [minY, maxY], so both moved cells keep
-        // height >= minH and unmoved cells are untouched — no post-mutation
+        // height >= minH and unmoved cells are untouched. No post-mutation
         // re-check is needed.
         _pendingScreens = screens;
         _stageCurrentConfig();
@@ -494,7 +494,7 @@ SettingsFlickable {
         function onScreensChanged() {
             // Drop a selection whose physical output was unplugged, then re-pick.
             // Changing _selectedScreen fires on_SelectedScreenChanged, which
-            // already refreshes geometry + config — so only refresh explicitly
+            // already refreshes geometry + config. So only refresh explicitly
             // here when the selection did NOT change (e.g. a non-selected output
             // hot-plugged), avoiding a redundant double refresh.
             var before = root._selectedScreen;
@@ -520,7 +520,7 @@ SettingsFlickable {
     // dirty). The `virtualScreens` part emits stagingChanged on each change
     // of the dirty set of PageRegistry. Unconditional is safe: every editor mutation stages immediately
     // (_stageCurrentConfig), so _refreshConfig always reads back the staged
-    // value that mirrors _pendingScreens — never clobbering an in-progress edit.
+    // value that mirrors _pendingScreens, and never clobbers an in-progress edit.
     Connections {
         function onStagingChanged() {
             root._refreshConfig();
@@ -585,7 +585,7 @@ SettingsFlickable {
 
                     // Fit the screen's real pixel dimensions inside the available
                     // box so the preview is portrait for portrait monitors and
-                    // landscape for landscape ones — not a fixed horizontal
+                    // landscape for landscape ones, not a fixed horizontal
                     // rectangle. A single uniform scale drives both width and
                     // height off the true monitor size (bounded by the card's
                     // content width and a max height, smaller bound wins), so the
@@ -614,7 +614,7 @@ SettingsFlickable {
                     }
 
                     // Smoothly morph the box when switching monitors or changing
-                    // the split — width and height animate independently so a
+                    // the split. Width and height animate independently so a
                     // landscape→portrait change eases into the new shape.
                     Behavior on Layout.preferredWidth {
                         enabled: root._geometrySettled
@@ -648,7 +648,7 @@ SettingsFlickable {
                 // highlighted via _matchesPreset(). One flat, data-driven grid
                 // replaces the old two groups of plain text buttons. The
                 // builders (_horizontalRegions / _gridRegions) and matcher are
-                // reused unchanged — this is purely the presentation.
+                // reused unchanged. This is purely the presentation.
                 GridLayout {
                     Layout.fillWidth: true
                     Layout.leftMargin: Kirigami.Units.largeSpacing
@@ -789,7 +789,7 @@ SettingsFlickable {
                                     // shared ZonePreview, drawn as an inset well (thumbnail
                                     // altBg on presetCard bg on SettingsCard altBg) with an
                                     // accent border that thickens when active. Zone
-                                    // numbers off — the split shape is what matters here.
+                                    // numbers off, because the split shape is what matters here.
                                     Rectangle {
                                         Layout.preferredHeight: Kirigami.Units.gridUnit * 3
                                         Layout.preferredWidth: Kirigami.Units.gridUnit * 3 * 16 / 9

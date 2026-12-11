@@ -14,19 +14,19 @@ import "../../js/MatchWireValue.js" as MatchWireValue
 /**
  * @brief The unified Rules page.
  *
- * One surface for every window-matching rule — monitors, applications,
+ * One surface for every window-matching rule: monitors, applications,
  * activities, animations. Backed by a single `RuleModel` exposed by
  * the Rules page controller.
  *
- * The page is ONE flat, drag-reorderable priority list — highest precedence on
- * top. A drop re-stamps the single GLOBAL priority sequence
+ * The page is ONE flat, drag-reorderable priority list, with the highest
+ * precedence on top. A drop re-stamps the single GLOBAL priority sequence
  * (`RuleController::renormalizePriorities`), so the user freely interleaves
  * rules from any section and position alone decides who wins. There are no
- * priority bands in evaluation (the daemon only reads the priority integer); the
+ * priority bands in evaluation (the daemon only reads the priority integer). The
  * old section "bands" survive only as a default-seeding hint for newly added
  * rules. Managed System rules pin to the bottom (INT_MIN) and are non-draggable.
  *
- * There is deliberately NO grouping/sorting on this page — precedence is only
+ * There is deliberately NO grouping/sorting on this page, because precedence is only
  * meaningful in priority order, so a re-grouped/re-sorted view would fight the
  * drag. Browsing is served by narrowing instead: the search field, the section
  * filter button, and the read-only monitor overview strip (clicking a tile
@@ -57,7 +57,7 @@ SettingsFlickable {
     // modal. visible covers the whole popup lifetime (the spelling
     // ConfirmDialogs.qml already uses for the same predicate). forceSaveConfirm
     // is read directly: it is a plain nested id in this same component, so the
-    // reference resolves regardless of lexical order — no bridge needed, and
+    // reference resolves regardless of lexical order. No bridge is needed, and
     // reading .visible here (not the old onOpened/onClosed bridge) closes the
     // same transition-edge gap the note above describes.
     readonly property bool anyModalOpen: addRuleWizard.visible || windowPickerDialog.visible || ruleEditorSheet.visible || colorParamDialog.visible || curveParamDialog.visible || forceSaveConfirm.visible
@@ -135,7 +135,7 @@ SettingsFlickable {
         readonly property var animationPresets: page.controller.parts.animationPresets
         readonly property var overlayPresets: page.controller.parts.overlayPresets
         readonly property var surfacePresets: page.controller.parts.surfacePresets
-        // `AnimationsPageController` — exposes `eventSections()` and
+        // `AnimationsPageController` exposes `eventSections()` and
         // `availableShaderEffects()` for the animationEvent / shaderEffect
         // picker editors in ActionParamEditors.
         readonly property var animationsController: page.controller.parts.animations
@@ -144,20 +144,20 @@ SettingsFlickable {
         // through here rather than read off the context directly so every
         // editor body keeps to the injected surface.
         readonly property int animationDuration: PlacementContext.settings.animationDuration
-        // `OverlaysPageController` — exposes `availableShaderEffects()`
+        // `OverlaysPageController` exposes `availableShaderEffects()`
         // (the overlay/snapping shader catalog) for the overlayShader picker
         // editor (OverrideOverlayShader) and its read-only name resolution.
         readonly property var overlaysPage: page.controller.parts.overlays
-        // `DecorationPageController` — exposes `availableShaderEffects()` (the
+        // `DecorationPageController` exposes `availableShaderEffects()` (the
         // surface-pack catalog) for the decorationChain editor in
         // ActionParamEditors (OverrideDecorationChain) and its read-only name
         // resolution.
         readonly property var decorationPage: page.controller.parts.decorations
-        // `AlgorithmTuning` — exposes `customParamsForAlgorithm(id)` (the
+        // `AlgorithmTuning` exposes `customParamsForAlgorithm(id)` (the
         // Luau-declared custom-param schema) for the SetAlgorithmParam inline
         // params editor in ActionParamEditors.
         readonly property var algorithmTuning: page.controller.parts.tuning
-        // Reference to the page-level WindowPickerDialog — exposed via the
+        // Reference to the page-level WindowPickerDialog, exposed via the
         // bridge so MatchLeafEditor can open the picker without having to
         // own its own instance. Hosting the picker inside the OverlaySheet
         // collapsed its content area (Kirigami.Dialog-in-OverlaySheet
@@ -175,7 +175,7 @@ SettingsFlickable {
         readonly property bool autoAssignAllLayouts: PlacementContext.settings.autoAssignAllLayouts === true
         // System highlight / inactive colors (alpha included), proxied from the
         // real Settings object so ActionRow's border-color swatch can preview the
-        // "accent" sentinel as the color the border actually draws — highlight for
+        // "accent" sentinel as the color the border actually draws: highlight for
         // the focused (active) slot, inactive for the unfocused one. Without these
         // the composite would return undefined and the swatch would paint black.
         readonly property color highlightColor: PlacementContext.settings.highlightColor
@@ -185,18 +185,18 @@ SettingsFlickable {
 
     property string searchText: ""
     // Multi-select filter state: the set of filter KEYS the user has unchecked
-    // (empty = show everything). Keys are mixed across three groups — section
+    // (empty = show everything). Keys are mixed across three groups: section
     // values (ints), source ("src:system"/"src:user"), and status
-    // ("status:active"/"status:disabled"). The filter button owns this; the page
-    // reads it one-way.
+    // ("status:active"/"status:disabled"). The filter button owns this, and the
+    // page reads it one-way.
     readonly property var excludedFilters: rulesFilterButton.excluded
     property string monitorFilter: ""
-    // Ordered section descriptors — `[{ value: int, label }]` straight from
+    // Ordered section descriptors, `[{ value: int, label }]` straight from
     // the controller. Drives the section filter menu; the C++ Section enum
     // order is never duplicated in QML.
     readonly property var sectionDescriptors: page.controller.sections()
 
-    // Cached `matchFields()` / `actionTypes()` tables — threaded down to every
+    // Cached `matchFields()` / `actionTypes()` tables, threaded down to every
     // RuleRow's expansion view so the per-row Q_INVOKABLE doesn't fire on every
     // expand. The authoring catalog is static, so this is a one-shot read.
     property var matchFieldOptions: page.controller.matchFields()
@@ -205,9 +205,9 @@ SettingsFlickable {
     // without QML hardcoding the model's role layout.
     property int modelRevision: 0
 
-    /// The flat, filtered, priority-ordered rule list — highest precedence first.
+    /// The flat, filtered, priority-ordered rule list, highest precedence first.
     /// This is the page's single view: precedence only has meaning in priority
-    /// order, so there is no grouping/sorting UI — the list is always the
+    /// order, so there is no grouping/sorting UI. The list is always the
     /// drag-reorderable priority sequence. Search + the filter button (section /
     /// source / status) + the monitor strip narrow it without changing order.
     /// Managed System rules pin to the bottom for free (their priority is
@@ -229,23 +229,23 @@ SettingsFlickable {
         var out = [];
         for (var i = 0; i < snapshot.length; ++i) {
             var entry = snapshot[i];
-            // Section filter — hide entries whose category the user unchecked.
+            // Section filter: hide entries whose category the user unchecked.
             if (excluded.indexOf(entry.section) >= 0)
                 continue;
-            // Source filter — built-in (managed) vs user-created.
+            // Source filter: built-in (managed) vs user-created.
             if (excluded.indexOf(entry.managed === true ? "src:system" : "src:user") >= 0)
                 continue;
-            // Status filter — active (enabled) vs disabled.
+            // Status filter: active (enabled) vs disabled.
             if (excluded.indexOf(entry.enabled === true ? "status:active" : "status:disabled") >= 0)
                 continue;
 
-            // Search filter — match name / match summary / action summary.
+            // Search filter: match name / match summary / action summary.
             if (search.length > 0) {
                 var hay = (entry.name + " " + entry.matchSummary + " " + entry.actionSummary).toLowerCase();
                 if (hay.indexOf(search) < 0)
                     continue;
             }
-            // Monitor filter — keep only rules that address the selected
+            // Monitor filter: keep only rules that address the selected
             // monitor (RuleModel::screenIdsOf). A whole-id match, not a
             // substring scan, and ignoring case as the rule engine's Equals
             // does, so a hand-edited pin in another case still lists.
@@ -264,7 +264,7 @@ SettingsFlickable {
             out.push(entry);
         }
         // Highest priority first. Qt's V4 sort is stable, so equal priorities keep
-        // snapshot (model) order — the only ties are the managed System rules,
+        // snapshot (model) order. The only ties are the managed System rules,
         // which all share INT_MIN and sort to the bottom. The global renormalize
         // keeps model row order in sync with priority order, so display order ==
         // model row order (the invariant the drag commit relies on).
@@ -280,19 +280,19 @@ SettingsFlickable {
     // signals directly invalidates on any structural OR content change.
     property int tilesRevision: 0
     // Roles the filteredRules list reads (filtering, the row summaries, and the
-    // priority sort). filteredRules is built from `rulesSnapshot()` — a frozen
-    // QVariantList — so a row only reflects a role change once the snapshot is
+    // priority sort). filteredRules is built from `rulesSnapshot()` (a frozen
+    // QVariantList), so a row only reflects a role change once the snapshot is
     // rebuilt. The onDataChanged handler below bumps modelRevision (→ rebuild)
     // when EITHER:
-    //   (a) the dataChanged roles vector is empty — Qt's "any role" convention,
+    //   (a) the dataChanged roles vector is empty (Qt's "any role" convention,
     //       which every updateRule() mutation uses, so enabled / name / match /
-    //       action / in-place-priority edits already rebuild this way; OR
-    //   (b) a changed role is in this list — which catches the model's only two
+    //       action / in-place-priority edits already rebuild this way), OR
+    //   (b) a changed role is in this list, which catches the model's only two
     //       TARGETED emitters: setPriorities() → {PriorityRole} and
     //       refreshLabels() → {NameRole, MatchSummaryRole, ActionSummaryRole}.
     // PriorityRole MUST be listed: a drag-reorder runs renormalizePriorities()
     // → setPriorities(), whose targeted dataChanged({PriorityRole}) the
-    // empty-roles fallback never sees — omitting it would leave the reordered
+    // empty-roles fallback never sees. Omitting it would leave the reordered
     // rows in their stale pre-move order. The remaining entries (Section /
     // ScreenIds / ConditionCount / ActionCount / IsComposite /
     // ValidationIssueCount / InertAnimationActionCount) are also read when
@@ -330,7 +330,7 @@ SettingsFlickable {
             // A roles vector with overlap against the summary roles drives a
             // rebuild. An empty roles vector means "any role" (Qt convention
             // for QAbstractItemModel implementations that don't enumerate
-            // specific roles) — fall through to a bump in that case to avoid
+            // specific roles). Fall through to a bump in that case to avoid
             // silently dropping legitimate updates.
             if (!roles || roles.length === 0) {
                 page.modelRevision++;
@@ -362,7 +362,7 @@ SettingsFlickable {
     Connections {
         function onScreensChanged() {
             page.tilesRevision++;
-            // Drop a monitor filter whose screen was unplugged — otherwise the
+            // Drop a monitor filter whose screen was unplugged. Otherwise the
             // rule list stays empty with no way to clear it (the MonitorOverview
             // tile that toggles the filter is gone with the screen). Mirrors
             // VirtualScreensPage's _selectedScreen re-validation.
@@ -414,8 +414,8 @@ SettingsFlickable {
 
     // Surface asyncCommit failures (force-save daemon errors, partial-
     // drop rejections) to the user. The controller's applyResult fires
-    // for every asyncCommit invocation; we only want to toast on
-    // failure — the success path is covered by the chrome's footer
+    // for every asyncCommit invocation, but we only want to toast on
+    // failure. The success path is covered by the chrome's footer
     // state.
     Connections {
         function onApplyResult(ok, error) {
@@ -437,7 +437,7 @@ SettingsFlickable {
         }
     }
 
-    // Page-level picker instance — MatchLeafEditor opens this via the
+    // Page-level picker instance. MatchLeafEditor opens this via the
     // PlacementContext.settings bridge (see `_editorAppSettings.windowPicker`). One
     // instance shared across every leaf in every rule edit.
     WindowPickerDialog {
@@ -449,7 +449,7 @@ SettingsFlickable {
     // Page-level color picker for ActionRow's color-param swatches, exposed
     // through the PlacementContext.settings bridge as `colorPicker`. Page-level (not inside
     // the per-param Component) so a modelRevision-driven rule-list rebuild
-    // cannot destroy the delegate hosting it while it is open — the same
+    // cannot destroy the delegate hosting it while it is open. This is the same
     // popup-teardown hazard windowPickerDialog and AnimationsPresetsPage's
     // deletePresetConfirm are page-level to avoid. The caller connects to
     // `accepted` transiently, reads `selectedColor`, and disconnects on close.
@@ -508,7 +508,7 @@ SettingsFlickable {
             type: Kirigami.MessageType.Warning
             visible: page.controller.daemonChangedWhileDirty
             text: PlacementI18n.i18n("The rules changed on disk while you were editing. Saving now will overwrite those changes. Review your edits before saving, or discard them to reload.")
-            // Escape hatch — the controller's normal asyncCommit(false)
+            // Escape hatch. The controller's normal asyncCommit(false)
             // refuses when daemonChangedWhileDirty is set so the user doesn't
             // silently overwrite. `asyncCommit(true)` (the QML-callable
             // force variant on RuleController) bypasses the guard
@@ -533,7 +533,7 @@ SettingsFlickable {
             id: forceSaveConfirm
 
             // Included in page.anyModalOpen (top of file) via a direct
-            // `forceSaveConfirm.visible` read — no open-state bridge, since the
+            // `forceSaveConfirm.visible` read. There is no open-state bridge, since the
             // id resolves across plain nesting within this component.
             title: PlacementI18n.i18n("Overwrite daemon-side changes?")
             subtitle: PlacementI18n.i18n("Saving will replace the rule set that the daemon currently has on disk with your staged edits. Any rules that changed there while you were editing will be lost.")
@@ -551,8 +551,8 @@ SettingsFlickable {
                         // Use the async path (asyncCommit dispatches
                         // setAllRules via QDBusPendingCallWatcher) so a
                         // stuck daemon doesn't freeze the chrome.
-                        // applyResult fires later with the outcome —
-                        // surface a toast on failure via the one-shot
+                        // applyResult fires later with the outcome.
+                        // Surface a toast on failure via the one-shot
                         // wiring below.
                         forceSaveConfirm.close();
                         page.controller.asyncCommit(true);
@@ -569,7 +569,7 @@ SettingsFlickable {
             Layout.fillWidth: true
             screens: page.scope.screens
             // `tilesRevision` invalidates this binding whenever the upstream
-            // lists (layouts/activities/screens) change — including content-
+            // lists (layouts/activities/screens) change, including content-
             // only changes like a layout rename that wouldn't move a length
             // counter, and when the global default assignment or the color
             // scheme changes. See the `Connections` blocks on
@@ -601,14 +601,14 @@ SettingsFlickable {
                 onTextChanged: page.searchText = text
             }
 
-            // Multi-select filter, modeled on the library pages' filter button —
-            // same group ORDER as their menus: source first (built-in before
+            // Multi-select filter, modeled on the library pages' filter button,
+            // with the same group ORDER as their menus: source first (built-in before
             // user), then the categories, then the status/type pair. Three groups:
             // source (system vs user-created), category sections, status (active
             // vs disabled). Section labels/order come from the controller (C++).
             // System is dropped from the section group because a System rule is
             // exactly a managed rule (sectionFor maps managed → System), so the
-            // Source group's "System" already covers it — listing it twice would
+            // Source group's "System" already covers it. Listing it twice would
             // be redundant.
             FilterMenuButton {
                 id: rulesFilterButton
@@ -653,7 +653,7 @@ SettingsFlickable {
         // ── Empty state ──
         Kirigami.PlaceholderMessage {
             // When the daemon is unreachable the model is empty because it
-            // could not be loaded — not because the user has no rules. Gate
+            // could not be loaded, not because the user has no rules. Gate
             // the "No rules yet" copy on daemonReachable so the inline
             // warning above is the only thing shown in that case.
             readonly property bool _daemonDown: !page.controller.daemonReachable
@@ -668,7 +668,7 @@ SettingsFlickable {
         }
 
         // ── The flat priority list ──
-        // One drag-reorderable list, highest precedence on top — there is no
+        // One drag-reorderable list, highest precedence on top. There is no
         // grouping, so a single card hosts every (filtered) rule. The header
         // carries the count and the reorder hint; the section badge on each row
         // keeps category legible without grouping.

@@ -382,7 +382,7 @@ void TestAlgorithmScaffold::rewriteAcceptsHandWrittenFieldPunctuation()
     QVERIFY(out.contains(QStringLiteral("name = \"Copy\",")));
     // The id line's own `;` and its comment survive: only the value changes.
     QVERIFY(out.contains(QStringLiteral("id = \"copy\"; -- kept stable across renames")));
-    // The rewrite is confined to name/id — a single-quoted sibling is untouched.
+    // The rewrite is confined to name/id. A single-quoted sibling is untouched.
     QVERIFY(out.contains(QStringLiteral("description = 'Mine',")));
     // Neither original value survives anywhere.
     QVERIFY(!out.contains(QStringLiteral("My Layout")));
@@ -799,7 +799,7 @@ void TestAlgorithmScaffold::spliceIgnoresBracesInsideStrings()
     // The old values must be GONE, not merely outnumbered. If a `}` inside one
     // of the strings above desynced the depth scan, the walk would leave the
     // real fields past its idea of the table's end and insert a second pair
-    // above them — every contains() check here would still pass while Luau's
+    // above them. Every contains() check here would still pass while Luau's
     // last-wins kept "Braced". Only the absence catches that.
     QVERIFY(!out.contains(QStringLiteral("name = \"Braced\"")));
     QVERIFY(!out.contains(QStringLiteral("id = \"braced\"")));
@@ -816,7 +816,7 @@ void TestAlgorithmScaffold::rewriteStopsAtTableCloserSharingItsLine()
     // The metadata table's closer shares its line with a sibling table's
     // opener, so the line's NET brace delta is zero. A walk watching only the
     // running depth never sees it reach 0 and carries on into `extra`, where it
-    // rewrites THAT table's name and sets sawName from it — so the real
+    // rewrites THAT table's name and sets sawName from it. So the real
     // metadata ends up with no name field at all and an unrelated table is
     // clobbered. Neither outcome rejects or warns, which is what makes it worth
     // pinning: the corruption is silent.

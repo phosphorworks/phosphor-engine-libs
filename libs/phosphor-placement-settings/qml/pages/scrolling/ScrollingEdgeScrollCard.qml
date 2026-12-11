@@ -22,7 +22,7 @@ import org.phosphor.control
  * throttle.
  *
  * The engine measures the POINTER against the WORKING AREA, not the dragged
- * window against the screen — a drag grab can hold the window far from the
+ * window against the screen. A drag grab can hold the window far from the
  * pointer, and a panel insets the working area from the screen edge. The
  * Trigger width row's description carries that wording for the card; the
  * other two rows say "the edge" and lean on it.

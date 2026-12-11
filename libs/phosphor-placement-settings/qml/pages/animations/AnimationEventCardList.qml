@@ -16,8 +16,8 @@ import org.phosphor.placementsettings
  * eagerly was the dominant first-visit cost on the animation-event pages.
  *
  * The root stays a SettingsFlickable so the Kirigami.WheelHandler (Plasma
- * wheel-scroll speed, bug 385836) is preserved untouched — no ListView,
- * no re-derived wheel math. Cards are recycle-safe: AnimationEventCard
+ * wheel-scroll speed, bug 385836) is preserved untouched. There is no ListView
+ * and no re-derived wheel math. Cards are recycle-safe: AnimationEventCard
  * holds no persistent state of its own (its Component.onCompleted re-reads
  * from the animations controller), so a freshly-built card always
  * shows the committed tree state. Each Loader LATCHES active once it
@@ -49,7 +49,7 @@ SettingsFlickable {
 
     /// Ordered list of `{ eventPath: string, eventLabel: string,
     /// isParentNode: bool, mirrorPaths?: [string],
-    /// extraComponent?: Component, extraAnchors?: [string] }` — one
+    /// extraComponent?: Component, extraAnchors?: [string] }`, with one
     /// AnimationEventCard per entry, in order. `mirrorPaths` is optional
     /// and makes the card write its edits to those extra paths as well
     /// (see AnimationEventCard.mirrorPaths). `extraComponent` is optional:
@@ -71,7 +71,7 @@ SettingsFlickable {
     /// explainer, mirroring the decoration surface pages.
     property string headerText: ""
     /// Optional Component instantiated above the event cards (below the
-    /// banner) — lets a consumer lead with page-level controls (e.g. the
+    /// banner). It lets a consumer lead with page-level controls (e.g. the
     /// simple-mode enable + speed card) while the event cards themselves
     /// stay the shared per-event surface.
     property Component headerComponent: null
@@ -80,7 +80,7 @@ SettingsFlickable {
     property bool simpleTiming: false
 
     // Build-ahead margin above/below the visible viewport so a card is
-    // built slightly before it scrolls into view — keeps a fast flick from
+    // built slightly before it scrolls into view. This keeps a fast flick from
     // landing on an un-built placeholder.
     readonly property real buildBuffer: Kirigami.Units.gridUnit * 20
     // Placeholder height a not-yet-built card reserves in the layout so
@@ -121,7 +121,7 @@ SettingsFlickable {
             model: page.eventModel
 
             // One latching, viewport-gated Loader per event. The Loader is
-            // the layout participant — it carries the placeholder height
+            // the layout participant. It carries the placeholder height
             // until built, then tracks the card's real height.
             Loader {
                 id: cardLoader
@@ -135,7 +135,7 @@ SettingsFlickable {
                 // Deep-link reveal: register this delegate under its event's
                 // path so global search can scroll the page to it. The OUTER
                 // Loader always exists (with reserved placeholder height) even
-                // before its card builds, so it is the stable reveal target —
+                // before its card builds, so it is the stable reveal target.
                 // revealAnchor scrolls to + pulses it, and the card builds
                 // lazily as it enters view (card arg is null → scroll+pulse
                 // only, no expand). Registration is purely additive: it never
@@ -152,8 +152,8 @@ SettingsFlickable {
                 // Reserve the real card height once built (a Loader's
                 // implicitHeight reflects its loaded item's implicitHeight),
                 // placeholder otherwise. Reading `cardLoader.implicitHeight`
-                // rather than `item.implicitHeight` keeps the access typed —
-                // `Loader.item` is an untyped QtObject. `> 0` covers the
+                // rather than `item.implicitHeight` keeps the access typed,
+                // because `Loader.item` is an untyped QtObject. `> 0` covers the
                 // async window where active is true but item not yet built.
                 Layout.preferredHeight: cardLoader.active && cardLoader.implicitHeight > 0 ? cardLoader.implicitHeight : page.placeholderHeight
                 active: _everInView
@@ -164,7 +164,7 @@ SettingsFlickable {
                 // reserve ZERO height instead of `placeholderHeight`. Every
                 // card's `y` would then collapse toward 0, the viewport test
                 // below would see them all on-screen, and the whole page
-                // would build at once — defeating the virtualization. An
+                // would build at once, which defeats the virtualization. An
                 // inactive Loader has no `item`, so it paints nothing while
                 // visible; leaving it visible keeps it a layout participant
                 // that carries the placeholder height.
@@ -173,7 +173,7 @@ SettingsFlickable {
                 // <reads y> }` loops: building the card changes
                 // Layout.preferredHeight, which makes the ColumnLayout
                 // re-assign every child's `y` in the same pass, re-firing
-                // the `when` that reads `y` — Qt flags that as a binding
+                // the `when` that reads `y`. Qt flags that as a binding
                 // loop. Checking imperatively on the relevant change signals
                 // and returning once latched breaks the cycle. `y` is read
                 // live but never bound; placeholderHeight (constant)
@@ -219,7 +219,7 @@ SettingsFlickable {
                     Qt.callLater(function () {
                         // The delegate can be destroyed before this coalesced
                         // call runs (fast page switching, eventModel
-                        // reassignment), leaving cardLoader null — the same
+                        // reassignment), leaving cardLoader null. This is the same
                         // guard _checkInView carries for the same reason.
                         if (!cardLoader || !cardLoader.searchable)
                             return;

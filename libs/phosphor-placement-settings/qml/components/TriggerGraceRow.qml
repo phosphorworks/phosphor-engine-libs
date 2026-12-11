@@ -37,8 +37,8 @@ import org.phosphor.control
 SettingsRow {
     id: root
 
-    /// Screen-reader name for the spin box. Qualify it per family — a page can
-    /// host two of these rows, and two controls both called "Release grace
+    /// Screen-reader name for the spin box. Qualify it per family, because a page
+    /// can host two of these rows, and two controls both called "Release grace
     /// period" are indistinguishable to a screen reader.
     required property string accessibleName
     /// Shared bounds, from the page controller's triggerGraceMsMin/Max.

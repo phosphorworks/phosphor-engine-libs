@@ -7,7 +7,7 @@
 // AlgorithmPreview).
 //
 // Both pages need the same answers about the selected algorithm, and both used
-// to implement this scan independently — including a hardcoded
+// to implement this scan independently, including a hardcoded
 // "three-column || centered-master" fallback for centerLayout, in two places.
 // That is domain knowledge about specific algorithms living in QML, duplicated,
 // and it drifts the moment a new center-layout algorithm ships. The C++
@@ -28,8 +28,8 @@ function capabilitiesFor(algos, algoId) {
     return null;
 }
 
-/// Capability flag readers. Each defaults to false for an unknown algorithm —
-/// an algorithm the catalog does not describe supports nothing, which is the
+/// Capability flag readers. Each defaults to false for an unknown algorithm.
+/// An algorithm the catalog does not describe supports nothing, which is the
 /// safe direction (a hidden control beats one that writes a key the algorithm
 /// ignores).
 function supportsSplitRatio(caps) {
@@ -58,7 +58,7 @@ function producesOverlappingZones(caps) {
 
 /// True when the algorithm's primary area is a CENTER column rather than a
 /// master area, which changes the ratio/count row labels. Read straight from
-/// the catalog — never inferred from the algorithm id.
+/// the catalog, never inferred from the algorithm id.
 function centerLayout(caps) {
     return caps ? caps.centerLayout === true : false;
 }
@@ -66,10 +66,10 @@ function centerLayout(caps) {
 /// The ratio a preview should draw when the algorithm exposes no ratio control
 /// of its own. Catalog-supplied, so a new algorithm gets its own default
 /// without either page learning about it. Every catalog entry carries the
-/// field, so `undefined` means the algorithm is not in the catalog at all —
-/// the same "we know nothing" answer the flag readers give as false, rather
-/// than a QML-side guess at a C++ default. Call sites pick their own fallback
-/// for that case; none of them may bind this straight into a `real`.
+/// field, so `undefined` means the algorithm is not in the catalog at all.
+/// That is the same "we know nothing" answer the flag readers give as false,
+/// rather than a QML-side guess at a C++ default. Call sites pick their own
+/// fallback for that case. None of them may bind this straight into a `real`.
 function defaultSplitRatio(caps) {
     return caps ? caps.defaultSplitRatio : undefined;
 }

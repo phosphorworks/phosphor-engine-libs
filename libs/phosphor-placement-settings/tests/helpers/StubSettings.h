@@ -28,7 +28,7 @@ namespace PhosphorPlacementSettings {
  *
  * One class implementing one very large interface, override for override. It grows
  * in lockstep with ISettings, and splitting a stub across headers would
- * buy nothing but a second place for an override to be missing — the
+ * buy nothing but a second place for an override to be missing. That is the
  * drift surface the per-family override comments below exist to prevent.
  *
  * Provides sensible defaults for all ISettings pure virtual methods.
@@ -41,11 +41,11 @@ namespace PhosphorPlacementSettings {
  * via setEngineSettings(). The remaining ISnapSettings methods
  * (snappingStickyWindowHandling, moveNewWindowsToLastZone,
  * restoreWindowsToZonesOnLogin, autoAssignAllLayouts) are already
- * implemented for ISettings — the multiple inheritance just registers
+ * implemented for ISettings. The multiple inheritance just registers
  * the second base so the cast resolves.
  *
- * NOTE: This stub does NOT inherit PhosphorEngine::IAutotileSettings —
- * the AutotileEngine fetches its config via a separate code path and
+ * NOTE: This stub does NOT inherit PhosphorEngine::IAutotileSettings.
+ * The AutotileEngine fetches its config via a separate code path and
  * no currently-exercised unit test routes through a
  * dynamic_cast<IAutotileSettings*> against the stub. If a future test
  * exercises autotile-engine wiring through ISettings, the stub
@@ -59,7 +59,7 @@ namespace PhosphorPlacementSettings {
  */
 class StubSettings : public ISettings, public PhosphorEngine::ISnapSettings
 {
-    // No Q_OBJECT — this stub defines no NEW signals/slots; ISettings's
+    // No Q_OBJECT. This stub defines no NEW signals/slots. ISettings's
     // meta-object is reused for the inherited signal emits (e.g.
     // `settingsChanged`) that the setters trigger
     // directly.
@@ -239,7 +239,7 @@ public:
     // queried screen id through PhosphorScreens::ScreenIdentity::variantsFor
     // (connector-name <-> EDID-id aliases) and disabledMonitors() additionally
     // resolves + dedups stored entries on read (settings/disable.cpp). These
-    // stubs store and compare the given strings verbatim — mirroring the
+    // stubs store and compare the given strings verbatim. Mirroring the
     // resolution would drag live QScreen lookups into the fixture. Tests must
     // disable and query the same spelling; one that needs alias semantics
     // must use the real Settings. (Same rule as isContextLocked below.)
@@ -278,7 +278,7 @@ public:
     {
         // Reads the member its setter writes. It used to return a hardcoded false, so the
         // gate was permanently OPEN for every stub-backed test and set-then-query was
-        // unobservable — the exact defect class this fixture exists to disprove. Composite
+        // unobservable. That is the exact defect class this fixture exists to disprove. Composite
         // key and the desktop <= 0 guard both mirror production (settings.cpp).
         if (desktop <= 0) {
             return false;
@@ -609,7 +609,7 @@ public:
         Q_EMIT enableAudioVisualizerChanged();
         Q_EMIT settingsChanged();
     }
-    // Audio spectrum (Shaders.Audio) — routed through ConfigDefaults so a
+    // Audio spectrum (Shaders.Audio), routed through ConfigDefaults so a
     // future default tweak flows into tests automatically (the file's
     // standing anti-drift convention).
     int audioSpectrumBarCount() const override
@@ -782,7 +782,7 @@ public:
         Q_EMIT settingsChanged();
     }
 
-    // IZoneGeometrySettings — gaps are config-backed again, so the interface
+    // IZoneGeometrySettings: gaps are config-backed again, so the interface
     // carries setters. Member-backed here so tests can round-trip.
     int innerGap() const override
     {
@@ -1112,7 +1112,7 @@ public:
         Q_EMIT settingsChanged();
     }
 
-    // IWindowExclusionSettings — the per-app / per-class exclusion list
+    // IWindowExclusionSettings: the per-app / per-class exclusion list
     // accessors retired in v4 (folded into unified Rule store).
     int minimumWindowWidth() const override
     {
@@ -1141,7 +1141,7 @@ public:
         Q_EMIT settingsChanged();
     }
 
-    // Decoration window filtering — stub accessors backed by m_decoration*
+    // Decoration window filtering: stub accessors backed by m_decoration*
     // state, mirroring the animation-filter stubs below.
     bool decorationExcludeTransientWindows() const override
     {
@@ -1183,7 +1183,7 @@ public:
         Q_EMIT settingsChanged();
     }
 
-    // Animation window filtering — pure-stub no-op accessors backed by
+    // Animation window filtering: pure-stub no-op accessors backed by
     // m_animation* state so tests that exercise the filter cascade can
     // round-trip values through the stub without involving the real
     // PhosphorConfig::Store. Uses the same value-changed-guarded emit
@@ -1241,7 +1241,7 @@ public:
         Q_EMIT settingsChanged();
     }
     // animationExcludedApplications / animationExcludedWindowClasses
-    // overrides retired in v4 alongside the ISettings virtuals — the
+    // overrides retired in v4 alongside the ISettings virtuals. The
     // lists folded into ExcludeAnimations Rules.
 
     // IZoneSelectorSettings
@@ -1496,7 +1496,7 @@ public:
         Q_EMIT moveNewWindowsToLastZoneChanged();
         Q_EMIT settingsChanged();
     }
-    // ISnapSettings::focusNewWindows() — shares the ISettings snappingFocusNewWindows
+    // ISnapSettings::focusNewWindows() shares the ISettings snappingFocusNewWindows
     // member so a test can drive the snap engine's focus-new path.
     bool focusNewWindows() const override
     {
@@ -1566,7 +1566,7 @@ public:
         Q_EMIT settingsChanged();
     }
     // ISettings carries a defaulted getter for the scrolling twin, so leaving
-    // it unoverridden compiles and answers a constant — which makes the
+    // it unoverridden compiles and answers a constant, which makes the
     // scrolling arm of any per-mode predicate untestable. Override it here for
     // the same reason the snap/autotile pair is overridden.
     bool scrollingRestoreFloatedWindowsOnLogin() const override
@@ -1639,7 +1639,7 @@ public:
     }
     // The scrolling tab-indicator family: all twelve pairs are DEFAULTED
     // virtuals on ISettings that answer frozen constants, which makes any
-    // consumer predicate untestable through an unoverridden stub — the same
+    // consumer predicate untestable through an unoverridden stub. That is the same
     // hazard the scrollingRestoreFloatedWindowsOnLogin comment above records.
     // The consumer is the D-Bus settings registry
     // (settingsservice_registry_scrolling.cpp), which reads these through
@@ -1796,13 +1796,13 @@ public:
         Q_EMIT settingsChanged();
     }
     // The scrolling drop-indicator family: all six pairs are DEFAULTED
-    // virtuals on ISettings answering frozen constants — the same hazard the
+    // virtuals on ISettings answering frozen constants. That is the same hazard the
     // tab-indicator block above records, with a live interface consumer
     // (overlayservice's scrolldropindicator reads enabled). Member-backed and
     // ConfigDefaults-seeded like that block. Simplification relative to
     // production: the color setters store whatever they are handed instead
-    // of translating an invalid QColor into the follow-the-theme sentinel —
-    // a stub has no palette to resolve against, so tests drive concrete
+    // of translating an invalid QColor into the follow-the-theme sentinel,
+    // because a stub has no palette to resolve against, so tests drive concrete
     // colors.
     bool scrollingDropIndicatorEnabled() const override
     {
@@ -2237,7 +2237,7 @@ public:
     // Decorations.Performance (ISettings). Real storage, not no-op setters: the
     // daemon arms its idle ladder off decorationPauseWhenIdleChanged /
     // decorationIdleTimeoutSecChanged, so a stub that could never emit them would make
-    // the whole idle relay untestable — and a setter that silently drops the value
+    // the whole idle relay untestable, and a setter that silently drops the value
     // breaks the get-after-set contract every other settable here honors.
     bool decorationAnimateFocusedOnly() const override
     {
@@ -2305,7 +2305,7 @@ public:
         // Including its NaN branch, made explicit rather than left to qBound:
         // Qt's qBound(min, val, max) composes as qMax(min, qMin(max, val)),
         // whose all-false NaN comparisons happen to collapse to the minimum
-        // with this argument order — the same value clampDouble pins NaN to
+        // with this argument order. That is the same value clampDouble pins NaN to
         // deliberately. Spelling the branch out keeps the stub's contract
         // readable and independent of that composition detail.
         if (qIsNaN(value)) {
@@ -2520,7 +2520,7 @@ public:
         Q_EMIT autotilePerAlgorithmSettingsChanged();
         Q_EMIT settingsChanged();
     }
-    // Editor settings — round-trip the stub members, so a consumer test can
+    // Editor settings: round-trip the stub members, so a consumer test can
     // drive an ISettings that holds what it was given.
     //
     // Every setter below pairs the field-specific signal with the umbrella
@@ -2699,7 +2699,7 @@ public:
         Q_EMIT lockedScreensChanged();
         Q_EMIT settingsChanged();
     }
-    // Context locks — mirrors Settings::isContextLocked / setContextLocked
+    // Context locks. Mirrors Settings::isContextLocked / setContextLocked
     // (settings.cpp). Mirrored exactly: the ':'-separated composite key format
     // (bare name → whole-screen lock; "name:<desktop>" → per-desktop;
     // "name:<desktop>:<activity>" → per-(desktop,activity)); locks living in
@@ -2837,12 +2837,12 @@ public:
     }
 
     // Per-screen SCROLLING config, mirroring the autotile quartet above so
-    // the scrolling arm of the per-screen dispatch is testable at all — the
+    // the scrolling arm of the per-screen dispatch is testable at all. The
     // ISettings defaults are no-ops, and a stub falling through to them
     // passes any consumer test vacuously (empty map, swallowed writes).
     // Keys are stored verbatim: PerScreenScrollingKey carries no prefix
     // asymmetry (see settings/perscreen.cpp). DELIBERATE OMISSION, because no
-    // stub-backed test drives it today: production's width re-seed — the real
+    // stub-backed test drives it today: production's width re-seed. The real
     // setPerScreenScrollingSetting runs repairPerScreenScrollingWidth after a
     // kind change so the stored value cannot belong to the wrong kind, and
     // this stores whatever it is handed. Mirror it when a test needs it, and
@@ -2908,7 +2908,7 @@ public:
     // no validateZoneSelectorValue rejection, no screen-identity alias matching,
     // and the has* accessors test entry EMPTINESS where production tests
     // entry EXISTENCE (unreachable divergence: the setter never leaves an
-    // empty entry behind) — a test needing any of those must use the real
+    // empty entry behind). A test needing any of those must use the real
     // Settings.
     QVariantMap getPerScreenZoneSelectorSettings(const QString& screenIdOrName) const override
     {
@@ -2940,14 +2940,14 @@ public:
         }
     }
 
-    // Per-screen STRIP-SELECTOR overrides — the scrolling zone selector's
+    // Per-screen STRIP-SELECTOR overrides: the scrolling zone selector's
     // quartet, hash-backed for the same reason as the snapping twin above:
     // a stub falling through to the defaulted ISettings virtuals passes any
     // consumer test vacuously (empty map, swallowed writes). Same deliberate
     // omissions as the twin, plus one MORE than the twin has: production's
     // strip setter refuses keys outside the six-key kStripSelectorKeys
     // subset (LayoutMode / GridColumns / MaxRows), while this stub stores
-    // any key verbatim — the resolver override below simply never reads the
+    // any key verbatim. The resolver override below simply never reads the
     // non-subset keys, so they sit inert rather than being rejected.
     QVariantMap getPerScreenScrollingZoneSelectorSettings(const QString& screenIdOrName) const override
     {
@@ -2982,13 +2982,13 @@ public:
     // The RESOLVE half of the contract the two store comments above promise.
     // Without these overrides the defaulted interface resolvers read only
     // the global getters, so a consumer test that wrote a per-screen
-    // override got the GLOBAL value back with no warning — exactly the
+    // override got the GLOBAL value back with no warning. That is exactly the
     // vacuity the hash-backed stores exist to prevent. The merge is coercing
     // and unvalidated, per the stub's deliberate omissions; the strip arm
     // reads only production's six-key subset (see the note on its store).
     // TWO further omissions vs production's resolvers: the lookup is by
     // EXACT key (no connector/EDID key variants) and there is no
-    // virtual→physical sub-screen fallback — a test driving either needs
+    // virtual→physical sub-screen fallback. A test driving either needs
     // the real Settings.
     ZoneSelectorConfig resolvedZoneSelectorConfig(const QString& screenIdOrName) const override
     {
@@ -3021,7 +3021,7 @@ public:
     // member to its ConfigDefaults seed. Production reset() deletes every
     // managed group and re-loads; re-seeding 100+ members by hand here would
     // be its own drift surface. No stub-backed test may exercise a reset
-    // path — one that needs real reset semantics must use the real Settings.
+    // path. One that needs real reset semantics must use the real Settings.
     bool reset() override
     {
         return true;
@@ -3123,7 +3123,7 @@ private:
     // return hardcoded literals with no-op setters: a value no test could move, against a
     // baseline production does not have. Fourteen disagreed with the real default outright,
     // and two of those (snap assist, and the animations master gate) read FALSE against a
-    // default of TRUE — the same inversion the settings-registry tripwire exists to catch,
+    // default of TRUE. That is the same inversion the settings-registry tripwire exists to catch,
     // sitting in the fixture meant to prove the absence of it.
     AutotileDragBehavior m_autotileDragBehavior =
         static_cast<AutotileDragBehavior>(ConfigDefaults::autotileDragBehavior());
@@ -3131,14 +3131,14 @@ private:
         static_cast<AutotileOverflowBehavior>(ConfigDefaults::autotileOverflowBehavior());
     OsdStyle m_osdStyle = static_cast<OsdStyle>(ConfigDefaults::osdStyle());
     OverlayDisplayMode m_overlayDisplayMode = static_cast<OverlayDisplayMode>(ConfigDefaults::overlayDisplayMode());
-    // Empty, matching ConfigDefaults::shaderProfileTree() — which is a QVariantMap and so
+    // Empty, matching ConfigDefaults::shaderProfileTree(), which is a QVariantMap and so
     // cannot seed the tree type directly. The default IS the empty tree either way.
     PhosphorAnimationShaders::ShaderProfileTree m_shaderProfileTree;
     QVariantMap m_motionProfileTree;
     PhosphorSurfaceShaders::DecorationProfileTree m_decorationProfileTree =
         static_cast<PhosphorSurfaceShaders::DecorationProfileTree>(ConfigDefaults::decorationProfileTree());
     // Left default-constructed rather than seeded from
-    // ConfigDefaults::overlayShaderTree(), which is the empty tree — same
+    // ConfigDefaults::overlayShaderTree(), which is the empty tree. It is the same
     // situation as m_shaderProfileTree two lines up. The setter routes through
     // the production validator, so what the stub STORES matches production
     // even though the initial value is written here rather than read from
@@ -3251,7 +3251,7 @@ private:
     int m_minimumWindowWidth = ConfigDefaults::minimumWindowWidth();
     int m_minimumWindowHeight = ConfigDefaults::minimumWindowHeight();
     // Animation-filter defaults routed through ConfigDefaults so a future
-    // tweak to the production defaults flows into tests automatically — keeps
+    // tweak to the production defaults flows into tests automatically. That keeps
     // the stub from drifting into "tests pass against a stale baseline".
     bool m_animationExcludeTransientWindows = ConfigDefaults::animationExcludeTransientWindows();
     bool m_animationExcludeNotificationsAndOsd = ConfigDefaults::animationExcludeNotificationsAndOsd();
@@ -3275,7 +3275,7 @@ private:
     bool m_fillOnDropEnabled = ConfigDefaults::fillOnDropEnabled();
     int m_fillOnDropModifier = ConfigDefaults::fillOnDropModifier();
     qreal m_editorBackgroundOpacity = ConfigDefaults::editorBackgroundOpacity();
-    // Gaps — config-backed defaults routed through ConfigDefaults.
+    // Gaps: config-backed defaults routed through ConfigDefaults.
     int m_innerGap = ConfigDefaults::innerGap();
     int m_outerGap = ConfigDefaults::outerGap();
     bool m_usePerSideOuterGap = ConfigDefaults::usePerSideOuterGap();
@@ -3283,7 +3283,7 @@ private:
     int m_outerGapBottom = ConfigDefaults::outerGapBottom();
     int m_outerGapLeft = ConfigDefaults::outerGapLeft();
     int m_outerGapRight = ConfigDefaults::outerGapRight();
-    // Window appearance — config-backed defaults routed through ConfigDefaults.
+    // Window appearance: config-backed defaults routed through ConfigDefaults.
     bool m_showWindowBorder = ConfigDefaults::showWindowBorder();
     QString m_windowBorderScope = ConfigDefaults::windowBorderScope();
     int m_windowBorderWidth = ConfigDefaults::windowBorderWidth();

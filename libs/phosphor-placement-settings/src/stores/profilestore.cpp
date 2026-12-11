@@ -10,6 +10,7 @@
 #include <PhosphorEngineRuntime/ConfigKeys.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/SettingsSchema.h>
+#include "config/jsongrouppath.h"
 #include "config/settingsvaluelabels.h"
 #include <PhosphorEngineRuntime/Logging.h>
 #include "placementi18n.h"
@@ -31,51 +32,6 @@
 namespace PhosphorPlacementSettings {
 
 namespace {
-
-/// Walk the dot-path segments of a group name (e.g. "Snapping.Behavior") in a
-/// nested config root and return the leaf object, or an empty object when a
-/// segment is missing.
-QJsonObject groupObjectAtPath(const QJsonObject& root, const QString& dotPath)
-{
-    QJsonObject obj = root;
-    for (const QString& segment : dotPath.split(QLatin1Char('.'), Qt::SkipEmptyParts)) {
-        obj = obj.value(segment).toObject();
-    }
-    return obj;
-}
-
-/// Set the nested object at @p segments within @p root to @p value, reading
-/// out, mutating, and writing back each level so sibling sub-groups at any
-/// ancestor are preserved and intermediate objects are created on demand.
-void setGroupAtSegments(QJsonObject& root, const QStringList& segments, const QJsonObject& value)
-{
-    // Empty-segment guard: the chain logic below assumes at least one
-    // segment (chain.last()/segments.last() on an empty list read out of
-    // bounds in release builds). ProfileStore feeds this user-editable
-    // dot-path keys, so the contract must be defensive, not assert-only.
-    if (segments.isEmpty()) {
-        return;
-    }
-    // Materialize the chain of ancestor objects top-down so each can be
-    // rewritten bottom-up with its mutated child (QJsonObject is a value type;
-    // value() returns copies, so we must reassign back up the chain).
-    QList<QJsonObject> chain;
-    chain.reserve(segments.size());
-    QJsonObject node = root;
-    for (int i = 0; i < segments.size() - 1; ++i) {
-        chain.append(node);
-        node = node.value(segments.at(i)).toObject();
-    }
-    chain.append(node);
-
-    // Bottom-up rebuild: place the value at the leaf, then fold each level
-    // back into its parent.
-    chain.last()[segments.last()] = value;
-    for (int i = segments.size() - 2; i >= 0; --i) {
-        chain[i][segments.at(i)] = chain.at(i + 1);
-    }
-    root = chain.first();
-}
 
 constexpr QLatin1String kProfIdKey{"id"};
 constexpr QLatin1String kProfNameKey{"name"};
@@ -484,7 +440,7 @@ QJsonObject ProfileStore::diffConfig(const QJsonObject& full, const QJsonObject&
 {
     QJsonObject delta;
     for (auto git = full.constBegin(); git != full.constEnd(); ++git) {
-        // Skip the top-level `_version` marker — only group objects are walked.
+        // Skip the top-level `_version` marker. Only group objects are walked.
         if (!git.value().isObject()) {
             continue;
         }

@@ -38,7 +38,7 @@ Item {
     // Selected cell index (0-8). Bind this; see the note above.
     property int position: 1
     // `enabled` is the built-in Item property (declaring our own shadowed the base
-    // member — the "overrides a member of the base object" warning). The internal
+    // member and gave the "overrides a member of the base object" warning). The internal
     // `root.enabled` reads + the callers that set it work against the base property.
 
     // Position labels for tooltips

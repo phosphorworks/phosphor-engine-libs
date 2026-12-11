@@ -84,7 +84,7 @@ QString windowSubcategory(const QString& sub)
 /// Engine unless it is added to a list below.
 ///
 /// The window side is a single `Window` bucket subdivided by what the action
-/// drives — Placement, Scrolling, Appearance, Animation, Behavior, and the two
+/// drives: Placement, Scrolling, Appearance, Animation, Behavior, and the two
 /// indicator color families. Three descriptor categories straddle the two
 /// sides and carry per-type dispatch for it: `layoutEngine` (the per-app Open*
 /// actions are window-domain), `tabIndicator` and `dropIndicator` (their
@@ -140,7 +140,7 @@ PickerCategory actionCategory(const QString& type, const QString& cat)
         }
         // Cross-cutting engine controls: SetEngineMode / DisableEngine /
         // LockContext / DefaultLayoutAssignment. The last two are
-        // mode-agnostic — they act on whichever engine owns the context — so
+        // mode-agnostic (they act on whichever engine owns the context), so
         // they belong here rather than in one engine's bucket.
         return {PlacementI18n::tr("Engine"), kOrderEngine};
     }
@@ -207,7 +207,7 @@ PickerCategory actionCategory(const QString& type, const QString& cat)
         // opt a window out of placement entirely.
         return {windowSubcategory(PlacementI18n::tr("Placement")), kOrderWindowPlacement};
     }
-    // Reachable only for a descriptor category that does not exist yet — every
+    // Reachable only for a descriptor category that does not exist yet. Every
     // one the registry currently ships has a branch above. Kept as the
     // extension point so a new category surfaces somewhere rather than nowhere.
     return {PlacementI18n::tr("Other"), kOrderOther};
@@ -806,7 +806,7 @@ QVariantList actionTypes()
         entry[QStringLiteral("categoryOrder")] = e.categoryOrder;
         entry[QStringLiteral("domain")] = e.domain;
         // The picker draws a divider between top-level categories whose group
-        // differs — context-domain categories above, window-domain below.
+        // differs: context-domain categories above, window-domain below.
         entry[QStringLiteral("categoryGroup")] = e.domain;
         out.append(entry);
     }

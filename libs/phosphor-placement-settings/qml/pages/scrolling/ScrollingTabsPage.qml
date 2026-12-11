@@ -62,7 +62,7 @@ SettingsFlickable {
 
     // PAGE-LEVEL, shared by the three color rows: a page rebuild while the
     // dialog is open would destroy a row-scoped dialog and tear the popup down
-    // under the user. (A card COLLAPSE would not — SettingsCard only drives
+    // under the user. (A card COLLAPSE would not, because SettingsCard only drives
     // its clip height and never destroys the subtree.) Each row connects to `accepted`
     // transiently and disconnects on close, so sharing cannot cross wires.
     ColorDialog {
@@ -321,7 +321,7 @@ SettingsFlickable {
                 }
 
                 // Dependent row, so it hugs the switch that gates it with no
-                // separator between them — the convention the Columns page's
+                // separator between them. This is the convention the Columns page's
                 // kind-and-value pairs follow.
                 SettingsRow {
                     title: PlacementI18n.i18n("Corner radius")
@@ -329,7 +329,7 @@ SettingsFlickable {
                     description: PlacementI18n.i18n("How rounded each tab's corners are. On a segment bar with no gap between tabs, only the two ends of the run are rounded.")
                     // Collapses out while the pill sentinel is stored. This
                     // says `enabled`, and SettingsRow is visible:enabled, so
-                    // the row HIDES rather than graying — the component's
+                    // the row HIDES rather than graying. That is the component's
                     // documented policy for a setting that cannot apply, and
                     // the same thing every other conditional row on this page
                     // does. (An earlier note here claimed the opposite,

@@ -12,11 +12,11 @@ import org.phosphor.control
  * @brief Per-surface decoration override card. Mirrors AnimationEventCard.
  *
  * One card per surface path, every one an override card: the master toggle
- * opens the chain editor and writes NOTHING (the _editorLatch below — same
- * design as AnimationEventCard's timing latch); a per-surface override in
+ * opens the chain editor and writes NOTHING (the _editorLatch below, same
+ * design as AnimationEventCard's timing latch). A per-surface override in
  * the DecorationProfileTree is created only when the user actually edits the
- * chain. OFF clears the override (reset to inherited — same as
- * AnimationEventCard, no separate reset button); on a surface that ships a
+ * chain. OFF clears the override (reset to inherited, same as
+ * AnimationEventCard, no separate reset button). On a surface that ships a
  * seed chain (the OSD and the PopupFrame popups) the controller persists an
  * explicit empty chain there instead, since a bare clear would just be
  * re-seeded on the next read and the toggle could never stay off. Either way
@@ -27,7 +27,7 @@ import org.phosphor.control
  * the category's decoration master switch: OFF renders undecorated every
  * child that has no override of its own, matching the animations pages'
  * top-level toggles. A child that DOES shadow the parent keeps its own look
- * — the warning below offers to clear those — and so do the popup leaves
+ * (the warning below offers to clear those), and so do the popup leaves
  * that ship seed chrome, each of which has its own toggle. The
  * `shell` subtree and the `pointer` surface are the exceptions: both are
  * baseline-isolated (DecorationSurfaceRegistry.h), inherit nothing, and stay
@@ -43,12 +43,12 @@ import org.phosphor.control
  * Required properties:
  *   - surfacePath: full path (e.g. "window.tiled" leaf, or "window" category)
  *   - cardLabel: PlacementI18n.i18n() display label from the page model (like
- *     AnimationEventCard.eventLabel) — labels are translated in QML, not C++.
+ *     AnimationEventCard.eventLabel). Labels are translated in QML, not C++.
  *   - bridge, presets, pointerPresets: the parts `shaders`, `presets` and
  *     `pointerPresets` of the host page's ConfigPage.
  * Optional:
- *   - alwaysEnabled: bool — root surface (no override toggle, always editing).
- *   - isParentNode: bool — category node; shows the cascade banner.
+ *   - alwaysEnabled: bool. Root surface (no override toggle, always editing).
+ *   - isParentNode: bool. Category node that shows the cascade banner.
  */
 Item {
     id: root
@@ -72,8 +72,8 @@ Item {
 
     // The pointer surface renders through the pointer pass, not the surface
     // decoration host, so it takes the other pack family and the other preview
-    // pane. Everything else on this card — the override toggle, the
-    // inheritance banner, the chain editor — is identical, which is the point
+    // pane. Everything else on this card (the override toggle, the
+    // inheritance banner, the chain editor) is identical, which is the point
     // of folding the pointer into this tree.
     readonly property bool _isPointer: root.surfacePath === "pointer"
     readonly property string _previewKind: root._isPointer ? "pointer" : "decoration"
@@ -89,7 +89,7 @@ Item {
 
     // True when this card edits its own direct profile.
     // An "explicitly undecorated" override (engaged, empty chain) is what OFF
-    // persists on a seeded surface, so it must NOT read back as ON here — the
+    // persists on a seeded surface, so it must NOT read back as ON here. The
     // override exists precisely to say the surface draws nothing.
     readonly property bool _editing: root.alwaysEnabled || (root._hasOverride && !root._undecorated) || root._editorLatch
 
@@ -101,7 +101,7 @@ Item {
     property var _resolved: ({})
     // Direct-override sparse map: which fields are engaged AT this path.
     property var _raw: ({})
-    // Chain shown by the editor — the direct chain when overriding, else the
+    // Chain shown by the editor: the direct chain when overriding, else the
     // resolved chain (so the user previews "what they'd start from").
     property var _chain: []
     property var _params: ({})
@@ -130,7 +130,7 @@ Item {
     }
 
     // The pack catalog changes only on shaderEffectsChanged (install /
-    // uninstall), so it is NOT re-read on every profile write — refresh()
+    // uninstall), so it is NOT re-read on every profile write. refresh()
     // runs on every built card for every tree edit, including each slider
     // drag tick, and availableShaderEffectsForPath() materializes a map per
     // installed pack.
@@ -158,12 +158,12 @@ Item {
         root._resolved = root.bridge.resolvedProfile(root.surfacePath);
         root._raw = root.bridge.rawProfile(root.surfacePath);
         root._chain = root.bridge.chainAt(root.surfacePath);
-        // Direct override when engaged, else the RESOLVED map — the editor's
+        // Direct override when engaged, else the RESOLVED map. The editor's
         // other two inputs (chainAt, disabledPacksAt) are resolved too, and a
         // latched-open card with no override must show the inherited values
         // the surface is actually drawing with, not the pack schema defaults
         // (the C++ writers engage from the same resolved map, filtered to the
-        // effective chain, on first edit — display-equivalent, since the
+        // effective chain, on first edit, which is display-equivalent because the
         // editor only indexes per-pack entries for packs in the chain).
         root._params = (root._raw && root._raw.parameters) ? root._raw.parameters : ((root._resolved && root._resolved.parameters) ? root._resolved.parameters : ({}));
         root._ownParams = (root._raw && root._raw.parameters) ? root._raw.parameters : ({});
@@ -220,12 +220,12 @@ Item {
         anchors.fill: parent
         headerText: root.cardLabel
         collapsible: true
-        // alwaysEnabled roots have nothing to inherit, so no override toggle —
-        // mirrors AnimationEventCard's alwaysEnabled global root.
+        // alwaysEnabled roots have nothing to inherit, so no override toggle.
+        // This mirrors AnimationEventCard's alwaysEnabled global root.
         showToggle: !root.alwaysEnabled
         toggleChecked: root._editing
         // The toggle REPORTS override state; it is not a precondition for the
-        // body. Gating the body on it would disable every row while OFF —
+        // body. Gating the body on it would disable every row while OFF,
         // including the "Clear shadowing children" action on a parent card,
         // which is needed exactly when the parent has no override of its own.
         // Same rationale as AnimationEventCard.
@@ -248,7 +248,7 @@ Item {
 
             // ── Inheritance summary ───────────────────────────────────────
             // Category roots show the cascade banner; leaf cards show the
-            // inheritance breadcrumb when not overriding — same split as
+            // inheritance breadcrumb when not overriding. Same split as
             // AnimationEventCard.
             Kirigami.InlineMessage {
                 Layout.fillWidth: true
@@ -280,7 +280,7 @@ Item {
             // ── Shadowing-children warning (parent-node cards only) ───────
             // A descendant surface with its own override shadows this parent:
             // the DecorationProfileTree resolve stops at the descendant's own
-            // profile, so this node's chain never reaches it — even though the
+            // profile, so this node's chain never reaches it, even though the
             // parent card visually shows its own settings. Surface it with
             // one-click remediation (mirrors AnimationEventCard).
             Kirigami.InlineMessage {

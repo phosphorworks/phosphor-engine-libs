@@ -9,11 +9,11 @@ import org.phosphor.placementsettings
 import org.phosphor.control
 
 /**
- * @brief Reusable rule-authoring form — name / enabled / priority / WHEN
+ * @brief Reusable rule-authoring form: name / enabled / priority / WHEN
  *        match tree / THEN action list.
  *
  * Lives inside both the edit dialog (`RuleEditorSheet`) and the create wizard
- * (`AddRuleWizard`) — both `Kirigami.Dialog` — so the actual editing UI is
+ * (`AddRuleWizard`), both `Kirigami.Dialog`, so the actual editing UI is
  * defined exactly once. Owns the working-rule mutation: callers seed
  * `workingRule`, the body mutates it in place via `_patch`, and consumers read
  * back through the `workingRule` property or attach the `canSave` /
@@ -26,7 +26,7 @@ import org.phosphor.control
 ColumnLayout {
     id: root
 
-    /// The RuleController — threaded into the recursive editors.
+    /// The RuleController, threaded into the recursive editors.
     required property var controller
     /// The page controller, threaded into the leaf and action
     /// editors so the picker-kind params (screen / activity / layout) can
@@ -36,7 +36,7 @@ ColumnLayout {
     /// their staging state (e.g. `workingRule: sheet._workingRule`); the
     /// body emits `workingRuleEdited(next)` on every field change and
     /// the host updates its staging value, which the binding then
-    /// propagates back into this property — preserving the binding
+    /// propagates back into this property. This preserves the binding
     /// instead of breaking it.
     ///
     /// The previous shape did `root.workingRule = next` inside `_patch`,
@@ -50,13 +50,13 @@ ColumnLayout {
     /// update its staging state from `next` (the host's binding into
     /// `workingRule` then propagates the new value back into us).
     signal workingRuleEdited(var next)
-    /// Stable empty-match fallback — a single allocation, so binding
+    /// Stable empty-match fallback. It is a single allocation, so binding
     /// MatchExpressionEditor.node to it does not churn the node identity on
     /// every binding evaluation.
     readonly property var _emptyMatch: ({
             "all": []
         })
-    /// Controller authoring metadata — cached on construction because
+    /// Controller authoring metadata, cached on construction because
     /// actionTypes() / matchFields() allocate fresh QVariantLists on every
     /// call. Repeaters down the tree key off these so binding them through
     /// a property keeps the recompute fan-out tight. The catalog
@@ -70,7 +70,7 @@ ColumnLayout {
     /// field's operator subset) so the operator column lines up on every
     /// condition row and doesn't resize when the field changes. Measured HERE
     /// rather than in the leaf: the sweep is field-independent, so every leaf
-    /// in the tree was recomputing the identical answer — the same reason the
+    /// in the tree was recomputing the identical answer. This is the same reason the
     /// two option tables above are cached at this level.
     property real _widestOperatorTextWidth: 0
 
@@ -89,7 +89,7 @@ ColumnLayout {
     }
 
     // Non-visual measurer for _recalcOperatorWidth(). The operator dropdown is
-    // a plain QQC2 control, so it renders in the application font — which is
+    // a plain QQC2 control, so it renders in the application font. That is
     // what Kirigami's platform theme publishes as defaultFont. Re-measures if
     // that font changes (a theme or scale switch).
     TextMetrics {
@@ -148,7 +148,7 @@ ColumnLayout {
 
     /// True iff every action carries a non-empty type. A freshly-added action
     /// is a type-less placeholder ("Choose…" in the picker) until the user
-    /// picks one — block saving that incomplete action. `validationIssuesForJson`
+    /// picks one, so block saving that incomplete action. `validationIssuesForJson`
     /// drops every issue raised against a type-less slot (the library's
     /// co-located-exclusion check does flag them, with no action name to print),
     /// so this completeness gate is what blocks the save. An action that HAS a
@@ -165,14 +165,14 @@ ColumnLayout {
     }
 
     function _patch(key, value) {
-        // Shallow clone via Object.assign — we replace `key`'s value
+        // Shallow clone via Object.assign, because we replace `key`'s value
         // wholesale on the next line. A deep clone (JSON.parse +
         // JSON.stringify) would be O(rule-size) on every text-field
         // edit; shallow is O(top-level-keys) and equivalent for this
         // use case.
         //
         // Emit the edited copy via workingRuleEdited rather than
-        // assigning back to root.workingRule — direct assignment
+        // assigning back to root.workingRule. Direct assignment
         // breaks the host's `workingRule: host._workingRule` binding,
         // and subsequent host re-seeds would never reach us.
         var next = Object.assign({}, root.workingRule);
@@ -189,7 +189,7 @@ ColumnLayout {
     /// True if every leaf predicate in @p node is complete: a non-empty field,
     /// a non-empty operator, and a non-empty value. A freshly-added leaf seeds
     /// all three empty, and an empty-string value would match an empty-string
-    /// id (e.g. the guided `ScreenId == ""` seed) — block saving either.
+    /// id (e.g. the guided `ScreenId == ""` seed). Block saving either.
     function _matchHasFilledLeaves(node, depth) {
         if (depth === undefined)
             depth = 0;
@@ -213,10 +213,10 @@ ColumnLayout {
 
             return String(v).length > 0;
         }
-        // Composite — recurse into whichever child list is present. Empty
+        // Composite: recurse into whichever child list is present. Empty
         // `all` is the legitimate catch-all (always-true), but empty `any`
         // (matches nothing) and empty `none` (matches everything) are
-        // degenerate — block save.
+        // degenerate, so block save.
         var children;
         if (node.any !== undefined) {
             children = node.any;
@@ -238,8 +238,8 @@ ColumnLayout {
 
     spacing: Kirigami.Units.largeSpacing
     // 36gu preferred width gives the editor a comfortable form width. Both
-    // hosts — the edit RuleEditorSheet and the create AddRuleWizard, both
-    // Kirigami.Dialog — read this to size themselves and each wraps its content
+    // hosts (the edit RuleEditorSheet and the create AddRuleWizard, both
+    // Kirigami.Dialog) read this to size themselves and each wraps its content
     // in its own scroller, so this body is a plain ColumnLayout (not a
     // ScrollView): a nested scroller would just double up. Hosts that place the
     // body inside a layout add Layout.fillWidth to stretch it to their width.
@@ -294,7 +294,7 @@ ColumnLayout {
         Layout.fillWidth: true
     }
 
-    // ── WHEN — the match-expression tree ──
+    // ── WHEN: the match-expression tree ──
     Label {
         text: PlacementI18n.i18n("WHEN")
         font.bold: true
@@ -319,7 +319,7 @@ ColumnLayout {
         Layout.fillWidth: true
     }
 
-    // ── THEN — the action list ──
+    // ── THEN: the action list ──
     ActionListEditor {
         Layout.fillWidth: true
         actions: root.workingRule.actions || []

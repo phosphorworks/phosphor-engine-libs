@@ -35,8 +35,8 @@ namespace {
 
 // The most tabs a strip preview will draw pills for. The daemon is a
 // same-user peer rather than a hostile one, so this is version-skew and
-// daemon-bug insurance, not a security boundary — but it is the only bound on
-// the path: the count is forwarded into a Repeater `model`, so it is a live
+// daemon-bug insurance, not a security boundary. But it is the only bound on
+// the path, because the count is forwarded into a Repeater `model`, so it is a live
 // QQuickItem instantiation count on the GUI thread, once per tile, on every
 // strip read. A column holding more windows than this is already past the
 // point where individual pills are distinguishable in a thumbnail.
@@ -130,7 +130,7 @@ QVariantList stripPreviewFromRects(const QString& screenId, const QJsonArray& ar
         relGeo[PhosphorZones::ZoneJsonKeys::Height] = rect.value(PhosphorZones::ZoneJsonKeys::Height).toDouble();
         QVariantMap zone;
         // The wire's zoneNumber is the tile's 1-based visible slot in strip
-        // order — the same sequential space the Snap-to-Zone digits target,
+        // order: the same sequential space the Snap-to-Zone digits target,
         // so the thumbnail labels exactly what the digits do. The fallback is
         // for a payload from an older daemon that carries no zoneNumber, and it
         // counts EMITTED tiles so a skipped malformed element does not leave a
@@ -141,7 +141,7 @@ QVariantList stripPreviewFromRects(const QString& screenId, const QJsonArray& ar
         // Namespaced, never a bare index. These are render-only synthetic
         // zones with no persisted identity, and nothing on THIS side resolves
         // them (ZonePreview does match ids against highlightedZoneIds, which
-        // the daemon's OSD populates) — but a bare "0"/"1"/"2" is
+        // the daemon's OSD populates). But a bare "0"/"1"/"2" is
         // indistinguishable from a real zone id, and any consumer that starts
         // keying on zone.id (a delegate reuse key, selection state) would
         // collide across screens. CLAUDE.md: zone IDs everywhere, never
@@ -179,7 +179,7 @@ QVariantList stripPreviewFromRects(const QString& screenId, const QJsonArray& ar
             zone[PhosphorProtocol::Service::StripPreviewKey::TabCount] = tabCount;
             // Clamped into the pill row rather than merely defaulted: the count
             // says an indicator is drawn, so some tab of it is this tile's, and
-            // an index outside the row would leave the band with nothing lit —
+            // an index outside the row would leave the band with nothing lit,
             // which reads as "no tab is current" on a column that always has
             // one. toInt's default only catches an absent or non-numeric value.
             const int rawActiveTab = rect.value(PhosphorProtocol::Service::StripPreviewKey::ActiveTab).toInt(0);
@@ -328,7 +328,7 @@ void ScreenAssignments::onDaemonScreenLayoutChanged(const QString& screenId, con
     Q_UNUSED(screenId)
     Q_UNUSED(layoutId)
     Q_UNUSED(virtualDesktop)
-    // External assignment change (hotkey, script, toggle) — refresh overview.
+    // External assignment change (hotkey, script, toggle). Refresh the overview.
     // The daemon-side broadcast carries (screenId, layoutId, virtualDesktop)
     // but every current QML consumer reacts by re-querying full state, so
     // the no-arg signal is sufficient and keeps the public Q_SIGNAL surface
@@ -398,7 +398,7 @@ QVariantMap ScreenAssignments::stagedAssignment(const QString& screenName, int v
     // them: stageAssignmentEntry always sets the mode, and stageScrollingTemplate
     // touches nothing but the template slot. So an entry with no staged mode
     // is a template-only stage, and the map it produces deliberately carries
-    // no "mode" key — there is nothing to report, and inventing one would
+    // no "mode" key. There is nothing to report, and inventing one would
     // claim an engine switch the user never made.
     //
     // A mode-inference fallback used to stand here for the per-field stagers
@@ -437,7 +437,7 @@ void ScreenAssignments::stageTemplate(const QString& screenName, int virtualDesk
 {
     // Same desktop validation as stageEntry, for the same reason: QML hands
     // the number across as a bare int and it reaches the wire unchanged.
-    // There is no mode argument to validate here — the flush decides whether
+    // There is no mode argument to validate here. The flush decides whether
     // to issue this slot's call from the STAGED mode, so a template staged
     // against a context that ends up non-scrolling is simply never written.
     const DesktopState desktops = m_catalog.desktops();

@@ -23,7 +23,7 @@ namespace PhosphorPlacementSettings::DaemonDBus {
 
 /// Call a daemon method synchronously and return the reply.
 ///
-/// Bounded with `PhosphorProtocol::Service::SyncCallTimeoutMs` (500 ms) — the
+/// Bounded with `PhosphorProtocol::Service::SyncCallTimeoutMs` (500 ms), the
 /// shared cap for blocking daemon calls. Daemon settings handlers are
 /// in-memory hash lookups, so 500 ms is "definitely something is wrong"
 /// rather than an expected latency.
@@ -102,8 +102,8 @@ inline bool notifyRulesReload()
 /// the warning so a malformed payload is diagnosable from the log alone.
 ///
 /// Returns an empty array for a D-Bus error, an empty payload, a parse failure,
-/// or a document that is not an array. Everything but the empty payload warns —
-/// an empty payload is a normal "nothing to report" answer, while a transport
+/// or a document that is not an array. Everything but the empty payload warns.
+/// An empty payload is a normal "nothing to report" answer, while a transport
 /// error means the settings app is about to render an empty feature as though
 /// the daemon had said there was nothing there. The doc here used to defer the
 /// transport case to the callers on the grounds that they word it per feature;

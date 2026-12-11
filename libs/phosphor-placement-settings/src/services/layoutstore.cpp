@@ -394,7 +394,7 @@ void LayoutStore::recalcLocalLayouts()
         if (!layout) {
             continue;
         }
-        // Settings app is a separate process without a daemon ScreenManager — pass
+        // Settings app is a separate process without a daemon ScreenManager. Pass
         // nullptr and accept the Qt-availableGeometry fallback (this preview code
         // path doesn't need VS-aware sub-regions).
         PhosphorZones::LayoutComputeService::recalculateSync(
@@ -464,7 +464,7 @@ bool LayoutStore::createLayout(const QString& name, const QString& type, int asp
                     QStringLiteral("setLayoutAspectRatioClass"), {newLayoutId, aspectRatioClass});
                 if (arReply.type() == QDBusMessage::ErrorMessage) {
                     qCWarning(lcCore) << "setLayoutAspectRatioClass failed:" << arReply.errorMessage();
-                    // Surface to QML — the layout was created but its aspect-ratio
+                    // Surface to QML. The layout was created but its aspect-ratio
                     // class wasn't applied. Mirror the other layout-mutation
                     // paths (setLayoutHidden / setLayoutAutoAssign / standalone
                     // setLayoutAspectRatio) which all emit layoutOperationFailed
@@ -493,14 +493,14 @@ bool LayoutStore::createLayout(const QString& name, const QString& type, int asp
     } else {
         Q_EMIT operationFailed(PlacementI18n::tr("Could not create the layout. The daemon may not be running."));
     }
-    // Still refresh — the daemon may have partially processed the request
+    // Still refresh, because the daemon may have partially processed the request
     scheduleLoad();
     return false;
 }
 
 void LayoutStore::deleteLayout(const QString& layoutId)
 {
-    // Drop any pending select-after-create id — if the user deletes
+    // Drop any pending select-after-create id. If the user deletes
     // a layout that was just created (and is still in the
     // create→reply→select pipeline), the trailing layoutAdded() emit
     // would name an id the user just removed.
@@ -535,7 +535,7 @@ void LayoutStore::duplicateLayout(const QString& layoutId)
         Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate layout: %1").arg(reply.errorMessage()));
         // Clear so a stale create's reply doesn't accidentally land
         // a layoutAdded() for an id this failed duplicate never
-        // produced — the user has no other context for the emit.
+        // produced. The user has no other context for the emit.
         m_list.pendingSelectId.clear();
     }
     scheduleLoad();
@@ -693,8 +693,8 @@ void LayoutStore::deleteTemplate(const QString& templateId)
     } else if (reply.arguments().isEmpty() || !reply.arguments().first().toBool()) {
         // The daemon answers false for a refusal it can name (a bundled
         // template, an unwritable user directory). That is a ReplyMessage, not
-        // an ErrorMessage, so it needs its own branch or it reads as success —
-        // the same shape exportLayout uses below.
+        // an ErrorMessage, so it needs its own branch or it reads as success.
+        // This is the same shape exportLayout uses below.
         qCWarning(lcCore) << "deleteTemplate: daemon refused" << templateId;
         Q_EMIT operationFailed(PlacementI18n::tr("Could not delete the template."));
     }
@@ -713,7 +713,7 @@ void LayoutStore::duplicateTemplate(const QString& templateId)
         m_list.pendingSelectId.clear();
     } else if (reply.arguments().isEmpty() || reply.arguments().first().toString().isEmpty()) {
         // An empty id is how the daemon reports a refusal it can name (an id
-        // that no longer resolves, an unwritable user directory) — same
+        // that no longer resolves, an unwritable user directory). This is the same
         // ReplyMessage-carrying-a-rejection shape saveTemplate checks
         // for above.
         qCWarning(lcCore) << "duplicateTemplate: daemon refused" << templateId;
@@ -789,7 +789,7 @@ void LayoutStore::importLayout(const QString& filePath)
     if (reply.type() == QDBusMessage::ErrorMessage) {
         // The transport itself failed: the daemon is not running, or the method
         // is missing. The daemon's own rejections do NOT arrive here (its
-        // importLayout sends no error reply) — they come back as an empty id
+        // importLayout sends no error reply). They come back as an empty id
         // below.
         qCWarning(lcCore) << "importLayout failed:" << reply.errorMessage();
         Q_EMIT operationFailed(PlacementI18n::tr("Failed to import layout: %1").arg(reply.errorMessage()));

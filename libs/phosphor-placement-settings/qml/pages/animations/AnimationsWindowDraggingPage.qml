@@ -9,7 +9,7 @@ import org.phosphor.placementsettings
 // EventClassMove): its picker offers only move-class packs (wobble), it
 // takes NO inherited shader (ShaderProfileTree::resolve leaf isolation),
 // and it carries no built-in default. That is why it does NOT sit on the
-// Window Motion page under the "All Windows" cascade parent — the parent's
+// Window Motion page under the "All Windows" cascade parent. The parent's
 // shader could never apply to it, and a cascade row whose "All" never
 // reaches it would misrepresent the inheritance. Timing (duration / curve)
 // still inherits from window.movement → window → global as usual.

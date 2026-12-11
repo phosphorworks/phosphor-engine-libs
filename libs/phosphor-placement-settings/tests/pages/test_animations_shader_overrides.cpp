@@ -69,7 +69,7 @@ private Q_SLOTS:
     ///   refresh fires
     ///     → resolvedShaderProfile(path) → expect effectId="pixelate"
     /// If resolvedShaderProfile returns empty effectId here, the QML
-    /// combo would snap back to "None" — mirrors the user's symptom.
+    /// combo would snap back to "None", which mirrors the user's symptom.
     void setShaderOverride_resolveReturnsTheJustWrittenEffect()
     {
         ControllerFixture fx;
@@ -109,11 +109,11 @@ private Q_SLOTS:
         QCOMPARE(c.resolvedShaderProfile(path).value(QStringLiteral("effectId")).toString(), QStringLiteral("glitch"));
     }
 
-    /// `setShaderOverride(path, "")` — the empty-effectId disable shorthand
-    /// — MUST emit pendingChangesChanged. Behavior change: empty-effectId
+    /// `setShaderOverride(path, "")` (the empty-effectId disable shorthand)
+    /// MUST emit pendingChangesChanged. Behavior change: empty-effectId
     /// now writes the engaged-empty disable sentinel (blocks inheritance
     /// from a parent shader) rather than removing the override entry. The
-    /// raw profile is therefore NOT empty after the write — it carries an
+    /// raw profile is therefore NOT empty after the write. It carries an
     /// engaged-empty `effectId`.
     void setShaderOverride_emptyEffectClearsAndEmits()
     {
@@ -133,7 +133,7 @@ private Q_SLOTS:
         QVERIFY2(!raw.isEmpty(), "engaged-empty disable sentinel must persist a profile entry");
         // Key PRESENCE first. `value()` default-constructs for a missing key, so
         // the QCOMPARE below reads an ABSENT effectId and an engaged-EMPTY one
-        // identically as "" — and a params-only entry (which this PR's
+        // identically as "". And a params-only entry (which this PR's
         // parameter writer makes an everyday shape) has exactly that absence
         // while still being non-empty. Without this line the pair is satisfied
         // by a profile carrying only `parameters`.
@@ -149,7 +149,7 @@ private Q_SLOTS:
     /// in sum. It is pinned individually by the empty-id and no-op slots above,
     /// which is why deleting the third copy cost no real coverage. Pre-fix, setShaderOverride and clearShaderOverride
     /// mutated settings without emitting at all, so the Save button never lit
-    /// up for a shader edit — that is the regression this guards.
+    /// up for a shader edit. That is the regression this guards.
     void setShaderOverride_thenClear_emitsTwice()
     {
         ControllerFixture fx;
@@ -180,7 +180,7 @@ private Q_SLOTS:
     }
 
     /// The unknown-effectId gate (rejecting a typo'd id before it corrupts the
-    /// shader-profile tree) only engages when the registry is populated — an
+    /// shader-profile tree) only engages when the registry is populated. An
     /// empty registry can't tell "unknown" from "not yet scanned", so it stays
     /// permissive (every other test here relies on that). With a real registry a
     /// bogus id MUST be refused (no write, no dirty), while a registered id still
@@ -223,8 +223,8 @@ private Q_SLOTS:
         PopulatedControllerFixture fx;
         [[maybe_unused]] auto& [guard, settings, registry, c] = fx;
 
-        // window-morph declares appliesTo ["geometry"]; window.appearance.open
-        // is an appearance leg — a provable class mismatch. Only a stale or
+        // window-morph declares appliesTo ["geometry"], but window.appearance.open
+        // is an appearance leg. That is a provable class mismatch. Only a stale or
         // hand-edited config can produce this shape (the picker filters it),
         // and setShaderOverride's gate is unknown-id only, so the write lands.
         QVERIFY2(registry.hasEffect(QStringLiteral("window-morph")), "precondition: bundled pack scanned");
@@ -264,7 +264,7 @@ private Q_SLOTS:
         QVERIFY(c.resolvedShaderProfile(PP::WindowMove).value(QStringLiteral("effectId")).toString().isEmpty());
 
         // Same with the movement sub-parent (the "All Windows" card on the
-        // Window Motion page — the CHANGELOG's "no longer takes the All
+        // Window Motion page, the CHANGELOG's "no longer takes the All
         // Windows shader" promise).
         QVERIFY(c.setShaderOverride(PP::WindowMovement, QStringLiteral("glitch"), {}));
         QCOMPARE(c.resolvedShaderProfile(PP::WindowPlaceIn).value(QStringLiteral("effectId")).toString(),
@@ -299,7 +299,7 @@ private Q_SLOTS:
     /// compositor gate's comment names) is blanked from the resolved VIEW
     /// while the persisted override survives, and the bundled move pack
     /// passes through. This exercises the opt-in EventClassMove branch of
-    /// shaderEffectAppliesToEventPath — a different code path from the
+    /// shaderEffectAppliesToEventPath, a different code path from the
     /// appearance-leg case above.
     void resolvedShaderProfile_blanksStaleGeometryPackOnMoveLeaf()
     {
@@ -412,7 +412,7 @@ private Q_SLOTS:
         // exercise: an INCOMPATIBLE id stored on the strip leaf blanks on
         // resolve rather than arming the pass with a pack that cannot drive it.
         // Written through the tree directly, because that is the only way this
-        // state arises — a hand-edited config, or a pack whose appliesTo
+        // state arises: a hand-edited config, or a pack whose appliesTo
         // narrowed after it was assigned. The picker would refuse it today.
         PhosphorAnimationShaders::ShaderProfileTree tree = settings.shaderProfileTree();
         PhosphorAnimationShaders::ShaderProfile stale;
@@ -509,7 +509,7 @@ private Q_SLOTS:
     /// User-reported scenario: parent ("All Window Events" / "All
     /// Popups" / etc.) has an explicit shader. The user wants to override
     /// a CHILD event with a different shader. Each step's resolution
-    /// must reflect the latest write — otherwise the picker appears to
+    /// must reflect the latest write. Otherwise the picker appears to
     /// "reject" the user's selection because the resolved value the QML
     /// reads back is still the inherited parent shader.
     void setShaderOverride_childOverridesParentInheritance()
@@ -540,7 +540,7 @@ private Q_SLOTS:
         QCOMPARE(c.rawShaderProfile(PP::WindowOpen).value(QStringLiteral("effectId")).toString(),
                  QStringLiteral("dissolve"));
 
-        // Switch the child to a third shader — must take effect with no
+        // Switch the child to a third shader. It must take effect with no
         // residual influence from the prior child override.
         QVERIFY(c.setShaderOverride(PP::WindowOpen, QStringLiteral("glitch"), {}));
         QCOMPARE(c.resolvedShaderProfile(PP::WindowOpen).value(QStringLiteral("effectId")).toString(),
@@ -548,7 +548,7 @@ private Q_SLOTS:
     }
 
     /// Repeated identical OFF toggles MUST short-circuit after the first
-    /// write — the engaged-empty disable sentinel is materially the same
+    /// write. The engaged-empty disable sentinel is materially the same
     /// state on disk, so a no-op second call should not light the Save
     /// button. Pins the comparison contract documented next to the
     /// engaged-empty branch in `setShaderOverride`: `ShaderProfile::operator==`
@@ -561,17 +561,17 @@ private Q_SLOTS:
 
         const QString path = PP::Popup;
 
-        // First disable write — fires pendingChangesChanged once.
+        // First disable write fires pendingChangesChanged once.
         QSignalSpy spy(&c, &AnimationsPageController::pendingChangesChanged);
         QVERIFY(c.setShaderOverride(path, QString(), {}));
         QCOMPARE(spy.count(), 1);
 
-        // Second identical disable write — must short-circuit, no extra
+        // Second identical disable write must short-circuit, with no extra
         // signal. If this fires a second time, the compare-and-skip path
         // diverged from the engaged-state-sensitive equality contract.
         QVERIFY(c.setShaderOverride(path, QString(), {}));
         QCOMPARE(spy.count(), 1);
-        // Pin tree state too — a future regression that returns true while
+        // Pin tree state too. A future regression that returns true while
         // quietly mutating the tree (e.g. clearing the engaged-empty
         // sentinel, or engaging the parameters optional) wouldn't trip
         // the spy-count check.
@@ -584,7 +584,7 @@ private Q_SLOTS:
         QCOMPARE(c.rawShaderProfile(path).value(QStringLiteral("effectId")).toString(), QString());
         QVERIFY(!c.rawShaderProfile(path).contains(QStringLiteral("parameters")));
 
-        // Third identical disable write — same invariant.
+        // Third identical disable write: same invariant.
         QVERIFY(c.setShaderOverride(path, QString(), {}));
         QCOMPARE(spy.count(), 1);
         QVERIFY2(storesEffectId(c.rawShaderProfile(path)), "the sentinel was cleared rather than left engaged-empty");
@@ -596,8 +596,8 @@ private Q_SLOTS:
     ///
     /// The two slots above pass an empty map and assert `parameters` is absent,
     /// which pins only the half where there was nothing to attach. The writer
-    /// documents the other half as a contract — a caller wanting the values gone
-    /// passes an empty map — and nothing held it, so dropping the attach arm
+    /// documents the other half as a contract (a caller wanting the values gone
+    /// passes an empty map), and nothing held it, so dropping the attach arm
     /// left the whole suite green.
     void setShaderOverride_sentinelCarriesParametersWhenGiven()
     {
@@ -668,11 +668,11 @@ private Q_SLOTS:
     // The descendant-coverage tests below each construct a fresh
     // `Settings` under an `IsolatedConfigGuard`, so the guard redirects
     // `QStandardPaths` away from the user's real `~/.config` for the
-    // lifetime of the test. Each case is therefore hermetic — no state
+    // lifetime of the test. Each case is therefore hermetic: no state
     // leaks between tests, no dependency on Qt Test's invocation order,
     // and no risk of clobbering the developer's actual config.
 
-    /// `shaderOverrideDescendantCount` must count strict descendants only —
+    /// `shaderOverrideDescendantCount` must count strict descendants only:
     /// dot-bounded prefix match, and not the path itself. Pin both the
     /// non-zero and zero branches plus a deeply-nested chain.
     ///
@@ -693,7 +693,7 @@ private Q_SLOTS:
         QCOMPARE(c.shaderOverrideDescendantCount(PP::Popup), 0);
         QCOMPARE(c.shaderOverrideDescendantCount(PP::PopupLayoutPicker), 0);
 
-        // Self-only override at popup.layoutPicker — descendants of it: 0.
+        // Self-only override at popup.layoutPicker. Descendants of it: 0.
         QVERIFY(c.setShaderOverride(PP::PopupLayoutPicker, QStringLiteral("dissolve"), {}));
         QCOMPARE(c.shaderOverrideDescendantCount(PP::PopupLayoutPicker), 0);
         // Descendants of `popup` includes `popup.layoutPicker`: 1.
@@ -727,15 +727,15 @@ private Q_SLOTS:
         QVERIFY(c.setShaderOverride(PP::PopupZoneSelectorShow, QStringLiteral("matrix"), {}));
         QCOMPARE(c.shaderOverrideDescendantCount(PP::Popup), 2);
 
-        // Clear from popup — both leaves go, popup itself remains
+        // Clear from popup. Both leaves go, and popup itself remains
         // (it's the parent the user is keeping intact).
         QSignalSpy spy(&c, &AnimationsPageController::pendingChangesChanged);
         QCOMPARE(c.clearShaderOverrideDescendants(PP::Popup), 2);
         // Exactly one for the whole batch: the batch entry point clears every
         // descendant into one tree, writes it once, and the write is what
-        // emits. Not a NET-flip comparison — the emitter fires unconditionally
+        // emits. Not a NET-flip comparison (the emitter fires unconditionally
         // per tree write and defers the dirty compare to the next
-        // hasPendingChanges() query — so the count here is a count of WRITES.
+        // hasPendingChanges() query), so the count here is a count of WRITES.
         // `>=` would have accepted the per-path-emit regression the batch
         // exists to avoid.
         QCOMPARE(spy.count(), 1);
@@ -748,7 +748,7 @@ private Q_SLOTS:
         QVERIFY(c.rawShaderProfile(PP::PopupLayoutPickerShow).isEmpty());
         QVERIFY(c.rawShaderProfile(PP::PopupZoneSelectorShow).isEmpty());
 
-        // No-op call — count already zero.
+        // No-op call, because the count is already zero.
         QSignalSpy spy2(&c, &AnimationsPageController::pendingChangesChanged);
         QCOMPARE(c.clearShaderOverrideDescendants(PP::Popup), 0);
         QCOMPARE(spy2.count(), 0);
@@ -789,7 +789,7 @@ private Q_SLOTS:
         QVERIFY(c.setShaderOverride(PP::OsdShow, QStringLiteral("pixelate"), {}));
 
         QSignalSpy pendingSpy(&c, &AnimationsPageController::pendingChangesChanged);
-        // Same effectId + same (empty) parameters — must early-return.
+        // Same effectId + same (empty) parameters, so it must early-return.
         QVERIFY(c.setShaderOverride(PP::OsdShow, QStringLiteral("pixelate"), {}));
         QCOMPARE(pendingSpy.count(), 0);
     }

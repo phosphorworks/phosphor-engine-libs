@@ -15,8 +15,8 @@ import "../../js/MatchWireValue.js" as MatchWireValue
  *
  * Composite groups (`all` / `any` / `none`) render as theme-aware pills;
  * leaves render as `[bullet] Field OP [value-pill]`. The tree is
- * fully-expanded on every load — this is a peek view, not interactive
- * editing — so the user always sees the full match without per-node
+ * fully-expanded on every load (this is a peek view, not interactive
+ * editing), so the user always sees the full match without per-node
  * expand/collapse interaction. Editing happens through the row's pencil
  * button, which opens `RuleEditorSheet`.
  *
@@ -31,28 +31,28 @@ import "../../js/MatchWireValue.js" as MatchWireValue
 ColumnLayout {
     id: root
 
-    /// The RuleController — supplies the wire→label tables for fields and
+    /// The RuleController. It supplies the wire→label tables for fields and
     /// operators, and the zone options a Zone leaf's label comes from.
     /// Threaded down from `RulesPage`.
     required property var controller
     /// Cached `controller.matchFields()` table. Same caching rationale as
-    /// `RuleEditorBody` — the Q_INVOKABLE allocates a fresh list per call.
+    /// `RuleEditorBody`: the Q_INVOKABLE allocates a fresh list per call.
     required property var matchFieldOptions
-    /// The match-expression sub-tree to render — `{ field, op, value }` or
+    /// The match-expression sub-tree to render: `{ field, op, value }` or
     /// `{ all | any | none: [...] }`. Re-assigning this rebuilds the
     /// backing model and re-expands the tree.
     required property var matchJson
     /// Composite app-settings surface threaded down from `RulesPage`. Used by
     /// `_valueLabel` to resolve screen ids, activity ids, layout ids and
     /// desktop numbers to the same friendly labels the leaf editor shows.
-    /// Optional — when null, those leaves fall back to the raw wire value
+    /// Optional. When null, those leaves fall back to the raw wire value
     /// (still better than nothing, mirrors the editor's own dangling-pin
     /// fallback).
     property var appSettings: null
 
     /// Wire→label resolver for a field. Returns the wire string unchanged
     /// when the field is unknown (e.g. a forward-compat rule referencing a
-    /// field this build doesn't ship) — better than a blank pill.
+    /// field this build doesn't ship). That is better than a blank pill.
     function _fieldLabel(wire) {
         for (var i = 0; i < root.matchFieldOptions.length; ++i) {
             if (root.matchFieldOptions[i].wire === wire)
@@ -88,7 +88,7 @@ ColumnLayout {
     /// Wire→valueKind helper for `_valueLabel`. Returns the field's controller-side
     /// kind string (any of the kinds MatchLeafEditor dispatches on: string, number,
     /// bool, screen, activity, windowType, virtualDesktop, mode, orientation, aspectRatio,
-    /// colorScheme, layout, zone) or "string" for unknown fields — the safest default
+    /// colorScheme, layout, zone) or "string" for unknown fields. It is the safest default
     /// since `String(value)` is what a plain-string render would do anyway.
     function _valueKind(wire) {
         for (var i = 0; i < root.matchFieldOptions.length; ++i) {
@@ -193,7 +193,7 @@ ColumnLayout {
             }
         }
         // Closed string-token dropdowns (Mode, Screen orientation, Screen aspect
-        // ratio, Color scheme) — resolve the token to its friendly label from
+        // ratio, Color scheme): resolve the token to its friendly label from
         // the field entry's options, the same way windowType does, so the tree
         // shows "Portrait" not the raw "portrait", and an aspect ratio carries
         // its portrait marker. Every closed-vocabulary kind belongs in this
@@ -211,10 +211,10 @@ ColumnLayout {
                 break;
             }
         }
-        // Virtual desktop — resolve the 1-based number to its name via
+        // Virtual desktop: resolve the 1-based number to its name via
         // `appSettings.virtualDesktopNames` (0-indexed) so the tree shows "Work"
         // rather than the bare number, matching the editor picker and the collapsed
-        // rule-list summary. Only for `equals` — under greaterThan/lessThan the value
+        // rule-list summary. Only for `equals`, because under greaterThan/lessThan the value
         // is a numeric threshold where a name reads as nonsense, so those keep the
         // number. An out-of-range / unnamed desktop also keeps the number.
         if (kind === "virtualDesktop" && opWire === "equals" && root.appSettings) {
@@ -246,7 +246,7 @@ ColumnLayout {
     TreeView {
         // ── Tree connector lines ──
         // Repeater-of-Rectangles repeatedly failed to actually paint
-        // anything visible on real systems — most likely a
+        // anything visible on real systems. The most likely cause is a
         // delegate-recycle binding race where `delegate.height`
         // hasn't resolved by the time the Repeater instantiates the
         // child rectangles. A single Canvas per row sidesteps the
@@ -258,10 +258,10 @@ ColumnLayout {
         id: tree
 
         Layout.fillWidth: true
-        // Size to fit the (always-expanded) content — TreeView's contentHeight
+        // Size to fit the (always-expanded) content. TreeView's contentHeight
         // updates after every model reset, so the bound preferredHeight grows
         // / shrinks with the rule. interactive: false disables internal
-        // scrolling — the row delegate is the scroll context, not the tree.
+        // scrolling, because the row delegate is the scroll context, not the tree.
         Layout.preferredHeight: tree.contentHeight
         interactive: false
         clip: false
@@ -273,7 +273,7 @@ ColumnLayout {
         // Auto-expand every node on every model reset. `expandRecursively`
         // walks from the given row down to the requested depth (-1 = all),
         // so calling it once after a rebuild fully-expands the new tree.
-        // The TreeView API requires a row index (not a QModelIndex) — the
+        // The TreeView API requires a row index (not a QModelIndex). The
         // model exposes a single top-level row 0, so seeding from 0 is
         // correct.
         Connections {
@@ -292,7 +292,7 @@ ColumnLayout {
             matchJson: root.matchJson
         }
 
-        // Plain Item delegate — ItemDelegate / TreeViewDelegate's
+        // Plain Item delegate. ItemDelegate / TreeViewDelegate's
         // built-in background/padding slots interfered with the
         // tree-connector geometry we paint here. A plain Item gives
         // full layout control: the connector Canvas and the content
@@ -308,7 +308,7 @@ ColumnLayout {
             required property bool isLastChild
             /// Depth role from the C++ model. `TreeView.depth` (attached)
             /// doesn't reliably resolve on plain `Item` delegates here,
-            /// so the model exposes depth directly — see DepthRole
+            /// so the model exposes depth directly. See DepthRole
             /// rationale in `matchexpressiontreemodel.h`.
             required property int depth
             /// Per-ancestor last-child flags along this row's path
@@ -323,12 +323,12 @@ ColumnLayout {
             /// row-bottom, so the parent's L-stub visually connects to
             /// the first child's vertical (which begins at the next
             /// row's top). Renamed to avoid clashing with QML's own
-            /// "hasChildren" semantics — the C++ role is
+            /// "hasChildren" semantics. The C++ role is
             /// `hasChildrenRow`.
             required property bool hasChildrenRow
             /// Effective layout depth: the WHEN section header hosted by
             /// RuleRow is treated as the depth-0 parent, so the model's
-            /// root composite renders one level in —
+            /// root composite renders one level in,
             /// indented under the header with a connector, mirroring how the
             /// THEN action list sits under its pill (ActionListView already
             /// renders actions at this depth-1). Every model depth shifts one
@@ -338,7 +338,7 @@ ColumnLayout {
             /// against the -indentStep in the field width.
             readonly property int _effectiveDepth: delegate.depth + 1
             /// Ancestor last-child flags for the effective tree. The virtual
-            /// header-pill root has exactly one child — the model root — so it
+            /// header-pill root has exactly one child (the model root), so it
             /// is always that child's last sibling; prepend `true`. Keeps the
             /// connector's column-0 vertical terminating at the root row instead
             /// of trailing a dangling line down the left of every deeper row.
@@ -398,7 +398,7 @@ ColumnLayout {
                     var depth = delegate._effectiveDepth;
                     var anc = delegate._effectiveAncestors;
                     var rowMid = Math.round(height / 2) + 0.5;
-                    // Content's left edge — kept in sync with contentRow's
+                    // Content's left edge, kept in sync with contentRow's
                     // anchors.leftMargin so the L-stub ends exactly where
                     // the bullet / pill begins instead of crossing through
                     // it.
@@ -409,7 +409,7 @@ ColumnLayout {
                         // `anc[c]` answers: is the ancestor at depth c+1 on
                         // this row's path the last child of the ancestor at
                         // depth c? Earlier code used `anc[a+1]` here, which
-                        // is the *next* ancestor's flag — the wrong axis.
+                        // is the *next* ancestor's flag, which is the wrong axis.
                         // For non-immediate columns the visibility check
                         // needs anc[a] (the on-path ancestor that owns this
                         // column's sub-tree); for the immediate-parent
@@ -424,7 +424,7 @@ ColumnLayout {
                             ctx.lineTo(x, (isImmediateParent && currentIsLast) ? rowMid : height);
                             ctx.stroke();
                         }
-                        // L-stub — stops at content's left edge. The old
+                        // L-stub. It stops at content's left edge. The old
                         // `indentStep`-wide stub overshot through the
                         // leaf-row bullet ("line going through the dot").
                         if (isImmediateParent) {
@@ -443,7 +443,7 @@ ColumnLayout {
                     // matters: the children-column x sits inside the
                     // pill's horizontal extent, so starting at row-mid
                     // would trace the line straight through the pill
-                    // body — visible (and ugly) wherever the pill fill
+                    // body, visible (and ugly) wherever the pill fill
                     // is translucent.
                     if (delegate.hasChildrenRow) {
                         var childX = Math.round(depth * indentStep + indentStep / 2) + 0.5;
@@ -496,7 +496,7 @@ ColumnLayout {
             }
 
             // ── Row content ──
-            // Positioned manually based on depth — no ItemDelegate
+            // Positioned manually based on depth, with no ItemDelegate
             // leftPadding here, so the connector Canvas above renders
             // in clean indent columns without competing with built-in
             // padding semantics.
@@ -537,12 +537,12 @@ ColumnLayout {
                 Rectangle {
                     // Group kind (ALL / ANY / NONE) is a category, not a
                     // status, so the pill uses the accent tint and lets
-                    // the label carry the distinction — the stoplight
+                    // the label carry the distinction. The stoplight
                     // positive/neutral/negative colors are reserved for
                     // genuine status.
                     implicitWidth: groupLabel.implicitWidth + Kirigami.Units.largeSpacing * 2
                     implicitHeight: groupLabel.implicitHeight + Kirigami.Units.smallSpacing * 2
-                    // Capsule shape — mockup pills are fully rounded.
+                    // Capsule shape, because mockup pills are fully rounded.
                     radius: implicitHeight / 2
                     color: Qt.alpha(Kirigami.Theme.highlightColor, 0.18)
                     border.width: 1
@@ -553,8 +553,8 @@ ColumnLayout {
 
                         anchors.centerIn: parent
                         // First word uppercase ("ALL of" / "ANY of" /
-                        // "NONE of") per mockup — literal cased strings
-                        // since font.capitalization can't selectively
+                        // "NONE of") per mockup. It uses literal cased
+                        // strings, because font.capitalization can't selectively
                         // upper-case only the first word.
                         text: delegate.kind === "all" ? PlacementI18n.i18nc("Match-tree group where every child must match", "ALL of") : delegate.kind === "any" ? PlacementI18n.i18nc("Match-tree group where at least one child must match", "ANY of") : PlacementI18n.i18nc("Match-tree group where no child may match", "NONE of")
                         // One binding: a font.<sub> sibling next to a whole-group `font:` is an
@@ -576,7 +576,7 @@ ColumnLayout {
                 RowLayout {
                     spacing: Kirigami.Units.largeSpacing
 
-                    // Leaf bullet — accent blue (highlightColor) to
+                    // Leaf bullet: accent blue (highlightColor) to
                     // match the mockup's distinct blue dot. The bullet
                     // is a small marker so the limited contrast vs the
                     // dark surface still reads cleanly (unlike the
@@ -590,7 +590,7 @@ ColumnLayout {
                         color: Kirigami.Theme.highlightColor
                     }
 
-                    // Field-name column — depth-compensated minimum
+                    // Field-name column with a depth-compensated minimum
                     // width so the operator label always lands at the
                     // same *absolute* x across rows, regardless of
                     // tree depth. The contentRow's leftMargin grows by
@@ -598,7 +598,7 @@ ColumnLayout {
                     // the field column shrinks by the same amount to
                     // keep operator_x = leftMargin + bullet + field_w
                     // constant. Keys off `_effectiveDepth` to match the
-                    // margin above — the +indentStep there cancels the
+                    // margin above. The +indentStep there cancels the
                     // -indentStep here, so indenting the whole tree under
                     // the header pill leaves the operator / value columns
                     // exactly where they were (still aligned with THEN).
@@ -612,7 +612,7 @@ ColumnLayout {
                         font.bold: true
                     }
 
-                    // Operator-label column — fixed minimum (depth no
+                    // Operator-label column with a fixed minimum (depth no
                     // longer matters: the field column above has
                     // already absorbed the indent difference, so this
                     // column starts at a constant x for all rows).

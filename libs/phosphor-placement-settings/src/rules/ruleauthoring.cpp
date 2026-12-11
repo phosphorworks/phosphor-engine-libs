@@ -55,7 +55,7 @@ PickerCategory fieldCategory(Field f)
         return {PlacementI18n::tr("Context"), 0};
     }
     switch (f) {
-    // Who the window is — identifiers a rule matches against.
+    // Who the window is: identifiers a rule matches against.
     case Field::AppId:
     case Field::WindowClass:
     case Field::DesktopFile:
@@ -83,7 +83,7 @@ PickerCategory fieldCategory(Field f)
     case Field::IsMovable:
     case Field::IsMaximizable:
         return {PlacementI18n::tr("State"), 4};
-    // NETWM "skip" hints — whether the window opts out of the taskbar, pager,
+    // NETWM "skip" hints: whether the window opts out of the taskbar, pager,
     // or Alt+Tab switcher.
     case Field::SkipTaskbar:
     case Field::SkipPager:
@@ -107,7 +107,7 @@ PickerCategory fieldCategory(Field f)
     return {PlacementI18n::tr("Other"), 99};
 }
 
-/// Short, user-facing help for one match Field — surfaced as the hover
+/// Short, user-facing help for one match Field, surfaced as the hover
 /// tooltip on the leaf editor's info icon. Kept concise; the switch is
 /// exhaustive so every field, including the picker-hidden ones, has a
 /// description.
@@ -169,7 +169,7 @@ QString fieldDescription(Field f)
         return PlacementI18n::tr("Whether the window is shown on all virtual desktops.");
     case Field::IsFullscreen:
         // Two tr() units, not one edited string: the first sentence predates
-        // the clarification and is translated in every shipped locale —
+        // the clarification and is translated in every shipped locale.
         // Linguist keys on source text, so folding the addition into it
         // would orphan all six translations for the whole tooltip.
         return PlacementI18n::tr("Whether the window is fullscreen.") + QLatin1Char(' ')
@@ -276,7 +276,7 @@ QString operatorLabelImpl(Operator op)
 
 /// Single source of truth for WindowType → { int value, wire token, display label },
 /// shared by matchFields() (the editor dropdown options) and windowTypeLabel() (the
-/// collapsed rule-list summary). Order mirrors WindowTypeEnum.h — Unknown first as
+/// collapsed rule-list summary). Order mirrors WindowTypeEnum.h: Unknown first as
 /// the safe default, then Normal as the most common authoring choice.
 struct WindowTypeOption
 {
@@ -427,7 +427,7 @@ QString enumOptionLabel(const QString& type, const QString& key, const QString& 
             return PlacementI18n::tr("Snapping");
         }
         if (wireValue == QLatin1String("autotile")) {
-            // Label "Tiling" like the Mode predicate options — one
+            // Label "Tiling" like the Mode predicate options: one
             // user-facing word for the engine; only the wire tokens differ
             // ("autotile" action vs "tiling" match, a frozen vocabulary).
             return PlacementI18n::tr("Tiling");
@@ -580,8 +580,8 @@ QString enumOptionLabel(const QString& type, const QString& key, const QString& 
 
 QVariantList matchFields()
 {
-    // Pid and WindowRole are intentionally omitted from the picker —
-    // both are footguns in a persistent rule store:
+    // Pid and WindowRole are intentionally omitted from the picker.
+    // Both are footguns in a persistent rule store:
     //   * Pid is ephemeral. A `Pid equals 12345` predicate matches one
     //     specific process instance and is dead the moment that process
     //     restarts. Surfacing it in the picker invites users to author
@@ -607,7 +607,7 @@ QVariantList matchFields()
         }
         QVariantMap entry;
         entry[QStringLiteral("value")] = static_cast<int>(f);
-        // The JSON wire string for this field — QML keys off this rather than
+        // The JSON wire string for this field. QML keys off this rather than
         // reconstructing the enum↔string table itself.
         entry[QStringLiteral("wire")] = PhosphorRules::fieldToString(f);
         entry[QStringLiteral("label")] = RuleModel::fieldLabel(f);
@@ -620,7 +620,7 @@ QVariantList matchFields()
         if (f == Field::WindowType) {
             // WindowType is stored as the int underlying the
             // PhosphorProtocol::WindowType enum on the wire. A plain "number" SpinBox
-            // left users with no idea what each value meant ("2" — Dialog? Utility?),
+            // left users with no idea what each value meant ("2": Dialog? Utility?),
             // so a dedicated kind renders a dropdown. Options come from the single-source
             // windowTypeOptions() table (also used by the collapsed-summary label).
             kind = QStringLiteral("windowType");
@@ -655,7 +655,7 @@ QVariantList matchFields()
             kind = QStringLiteral("activity");
         } else if (f == MatchField::Mode) {
             // Mode is string-valued on the wire (the placement-mode token), but
-            // the vocabulary is closed — surface a dropdown of the friendly
+            // the vocabulary is closed, so surface a dropdown of the friendly
             // tokens instead of a free-text box. The `options` carry
             // {value, wire, label}; unlike WindowType the value IS the wire
             // string (Mode is a string field, so the rule store keeps the token
@@ -671,8 +671,8 @@ QVariantList matchFields()
             }
             entry[QStringLiteral("options")] = options;
         } else if (f == Field::ScreenOrientation) {
-            // String-valued on the wire (the orientation token), closed vocabulary
-            // — a dropdown of the friendly tokens, same shape as Mode. The value IS
+            // String-valued on the wire (the orientation token), closed vocabulary,
+            // so a dropdown of the friendly tokens, same shape as Mode. The value IS
             // the wire token ("portrait" / "landscape"). Options come from the
             // single-source orientationOptions() table (also used by the summary).
             kind = QStringLiteral("orientation");
@@ -702,7 +702,7 @@ QVariantList matchFields()
             }
             entry[QStringLiteral("options")] = options;
         } else if (f == Field::ColorScheme) {
-            // Closed light/dark vocabulary — a dropdown of the friendly
+            // Closed light/dark vocabulary, so a dropdown of the friendly
             // tokens, same shape as Mode and ScreenOrientation. The value IS
             // the wire token; options come from the single-source
             // colorSchemeOptions() table (also used by the summary).
@@ -760,7 +760,7 @@ QVariantList operatorsForField(int fieldValue)
         || field == MatchField::ActiveLayout || field == MatchField::Zone || field == Field::ColorScheme) {
         // These are string-valued but their vocabulary is closed or opaque
         // (placement mode, portrait/landscape, an aspect ratio, light/dark, a concrete layout
-        // id, a zone UUID) — only an exact-token Equals is meaningful. A substring or
+        // id, a zone UUID), so only an exact-token Equals is meaningful. A substring or
         // regex against a closed token set, a layout UUID, or a zone UUID is a
         // footgun the picker cannot author sensibly. Mirrors the WindowType
         // enum treatment.
@@ -779,7 +779,7 @@ QVariantList operatorsForField(int fieldValue)
     for (Operator op : ops) {
         QVariantMap entry;
         entry[QStringLiteral("value")] = static_cast<int>(op);
-        // The JSON wire string for this operator — same contract as matchFields.
+        // The JSON wire string for this operator. Same contract as matchFields.
         entry[QStringLiteral("wire")] = PhosphorRules::operatorToString(op);
         entry[QStringLiteral("label")] = operatorLabelImpl(op);
         out.append(entry);
@@ -790,7 +790,7 @@ QVariantList operatorsForField(int fieldValue)
 QVariantList allOperators()
 {
     // Iterate the whole Operator enum via OperatorCount rather than a
-    // hand-maintained list — a new operator auto-surfaces here (and so widens
+    // hand-maintained list, so a new operator auto-surfaces here (and so widens
     // the leaf editor's operator-column sizing) the moment it's added.
     QVariantList out;
     for (int i = 0; i < PhosphorRules::OperatorCount; ++i) {

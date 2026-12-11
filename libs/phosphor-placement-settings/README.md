@@ -19,13 +19,14 @@ The library holds these parts now:
 | --- | --- |
 | `src/stores/` | The settings profiles (`ProfileStore`: save, inheritance, the diff and the revert), the shader sets of the three shader domains (`ShaderSetStore`), the bridge to the presets of a shader pack (`ShaderPresetBridge`) and the animation preset library. |
 | `src/services/` | The Luau algorithm scaffolds and copies (`AlgorithmService`), the installs of shader packs, the motion-set domain, the connection of every edit signal of `Settings` to a sink (`connectSettingsEdits`), the layout store, the page registry, and the settings session (`SettingsSession`) with its staging. |
-| `src/appstate/` | `ISettingsSession`: the interface of the settings session that the pages read. |
+| `src/appstate/` | `ISettingsSession`, the interface of the settings session that the pages read. The slices of the state that the pages read as parts: `DirtyState` (`dirty`), `EditActions` (`edits`), `ViewState` (`view`) and `ConfigFileState` (`configFile`). `SettingsTransfer` (`transfer`) exports and imports all settings. |
+| `src/pageids.h` | The page ids: `scopedPageId()` gives the id that the host knows (`placement:<local id>`), and `localPageId()` the local id that the module keys its data on. |
 | `src/pageadapter.h` | `PageAdapter`: the page controller of a page that has no controller of its own, such as a parent page. |
 | `src/pages/` | The page controllers and the page data: the key list, anchors and sections of each page (`pagedata`), the page tree (`pagetopology`), and the parts that the pages read, such as `AnimationsPageController`, `DecorationPageController`, `LayoutLibrary` and `NamedWorkspaces`. |
 | `src/rules/` | The rule editor: the rule model, its controller and the lookups of its pickers. |
 | `src/search/` | The search providers of the module's pages. |
 | `src/shaderpreview/` | The live preview of a zone shader (`ShaderPreviewController`) and its feed from a shader registry. |
-| `src/config/` | `SettingsValueLabels`: the words for the stored values of the settings, for the profile diff and the pickers. |
+| `src/config/` | `SettingsValueLabels`: the words for the stored values of the settings, for the profile diff and the pickers. The groups of a config document in its nested shape (`jsongrouppath.h`). |
 | `src/utils/` | Small helpers that several pages share: trigger lists, modifiers, screens, virtual screens and animation files. |
 | `src/qml/` | The C++ types of the QML module: `PlacementI18n`, `PlacementContext`, `FileUrl`, `AccessibleExpansion` and the shader preview items. |
 | `qml/` | The QML of the pages, their cards and dialogs, and the widgets that only these pages use. |
@@ -39,8 +40,10 @@ The library holds these parts now:
 | `PhosphorPlacementSettings::ShaderPresetBridge` | The presets of one shader family, for the editors of a page. |
 | `PhosphorPlacementSettings::AlgorithmService` | Creates, copies and imports Luau tiling algorithms in the user's folder. |
 | `PhosphorPlacementSettings::SettingsSession` | The dirty mark, Reset and Discard of each page, over `Settings` and the staging domains. |
-| `PhosphorPlacementSettings::PageRegistry` | The pages of the module, with the visibility of each one. |
-| `PhosphorPlacementSettings::ConfigPage` | A page over `Settings` with its page data: values, options and anchors. |
+| `PhosphorPlacementSettings::PageRegistry` | The active page and the mode, which follow the `ApplicationController` of the host, and the dirty marks of the pages. It keys the pages on their local ids and passes the scoped ids to the host. |
+| `PhosphorPlacementSettings::ConfigPage` | A page over `Settings` with its page data: values, options and anchors. It reports the dirty mark of its dirty scope in the session, and resets that scope through the session (`setSession()`). The scope of a condensed simple page is the group that it stands in for (`PageRegistry::dirtyScopeFor()`). A Reset that the session cannot do goes to `ISettingsSession::refuseReset()`. |
+| `PhosphorPlacementSettings::DirtyState`, `EditActions`, `ViewState`, `ConfigFileState` | The slices that the pages read as the parts `dirty`, `edits`, `view` and `configFile`. `ViewState` reads the mode of the host and cannot set it. |
+| `PhosphorPlacementSettings::SettingsTransfer` | The export and import of all settings. The host migrates an imported file through `ConfigMigrationHost`. It works on the config file of `Settings::configFilePath()` and the rule store beside it. |
 | `PhosphorPlacementSettings::ShaderPreviewController` | Feeds the live preview of a zone shader from an `IShaderPreviewBackend`. |
 | `PhosphorPlacementSettings::SettingsValueLabels` (namespace) | How to show the stored value of a key: its kind, unit and words. |
 | `PlacementI18n` (QML singleton) | The translations of the QML of the module, in the context `PhosphorPlacementSettings` of its C++ strings. |
@@ -88,7 +91,7 @@ runtime. It makes them at the top of its `main()`, before it uses the library:
 | --- | --- |
 | `PhosphorPaths::setAppDirectoryName()` | The directory of the host's config and data files. |
 | `setHostSettingsExtension()` (`SettingsSchema.h`) | The host's own keys, which the module keeps in the config file. Its machine-scoped keys stay out of each profile. The labels of its token keys. |
-| `setConfigMigrationHost()` (`ConfigMigrationHost.h`) | The schema version of the config file. The oldest version of a profile file that the host reads (`oldestProfileVersion`). The migration of a profile delta in memory (`migrateProfile`). The copies that the host made of a config file that it could not read (`quarantineCopies`). |
+| `setConfigMigrationHost()` (`ConfigMigrationHost.h`) | The schema version of the config file. The oldest version of a profile file that the host reads (`oldestProfileVersion`). The migration of a profile delta in memory (`migrateProfile`). The copies that the host made of a config file that it could not read (`quarantineCopies`). The migration of an imported config file (`migrateImportedConfig`). Without it, an imported file older than the schema is refused. The conversion of an imported file in an earlier format (`convertLegacyConfig`), and the oldest version of an imported file that can replace the config while the rule store holds rules (`oldestImportOverRules`). |
 | `setPlacementSettingsHost()` (`PlacementSettingsHost.h`) | The lattice that moves the window in the animation preview (`createMoveLattice`). Whether the host has dynamic workspaces, the prerequisite of the feature and a watch of it. The sources that import layouts from another program (`layoutImportSources`). |
 
 The host adds a row for one of its own keys to a page through an extension (`ModuleContext::registerExtension`). The
@@ -102,6 +105,11 @@ and the Reset and Discard of a page leave it alone. The domain of the extension 
 | Discard | It calls `Settings::discardKeys()` for its keys. A Discard of the module reloads the whole file, and drops the edits of the host too. |
 
 An external change of the config file keeps an unsaved edit of a key of the host.
+
+The host owns the simple or advanced mode and the current page of its `ApplicationController`. The module follows both
+and never sets the mode. When the module opens one of its pages, it asks the `ApplicationController` for the page and
+then follows it. The host knows each page of the module by its scoped id, `placement:<local id>`, and every page
+controller and search entry of the module gives that id.
 
 ## Dependencies
 

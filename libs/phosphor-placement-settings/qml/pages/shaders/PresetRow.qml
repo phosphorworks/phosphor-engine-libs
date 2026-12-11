@@ -50,7 +50,7 @@ RowLayout {
     /// Required on purpose, and it is the one property here that used to default
     /// to null. Null was doing double duty as "this host has no preset support",
     /// which made a FORGOTTEN binding indistinguishable from a deliberate
-    /// opt-out — and that is precisely how the rules decoration chain ended up
+    /// opt-out. That is precisely how the rules decoration chain ended up
     /// with no preset UI while the compositor was already consuming the key. A
     /// host that genuinely has no preset axis says so with `supportsPresets`
     /// below; a host that simply has not wired the bridge now fails to build the
@@ -66,9 +66,9 @@ RowLayout {
     property bool supportsPresets: true
     /// The assignment's current preset id, or empty for none.
     property string presetId: ""
-    /// The assignment's live parameter values — preset ⊕ deltas — as the rows show them.
+    /// The assignment's live parameter values (preset ⊕ deltas) as the rows show them.
     /// Used for the modified-state comparison, and for the SAVE payload only at a host
-    /// with no assignment behind it; an assignment host's writes compose from its own
+    /// with no assignment behind it. An assignment host's writes compose from its own
     /// deltas instead (see `_savePayload`).
     property var currentValues: ({})
     /// The assignment's OWN stored parameter map, REQUIRED, or `null` from a host
@@ -76,15 +76,15 @@ RowLayout {
     ///
     /// Distinct from `currentValues`, which is the merged view. With a map, the
     /// modified state is "does this assignment store any delta", which is the
-    /// question the three-state model is actually about. With `null` — the pack
-    /// browser's preview, where there is no assignment — the row falls back to
+    /// question the three-state model is actually about. With `null` (the pack
+    /// browser's preview, where there is no assignment) the row falls back to
     /// comparing values.
     ///
     /// Required, and `null` rather than left undefined, because the two answers
     /// are not interchangeable and only the host knows which applies. A value
     /// comparison cannot see a delta pinned at the preset's own value, nor one on
     /// a parameter the preset says nothing about, so an ASSIGNMENT host that
-    /// forgot to bind this would silently report the wrong modified state — which
+    /// forgot to bind this would silently report the wrong modified state. That
     /// is a bug this row has already had once. Required makes that a build
     /// failure instead.
     required property var deltas
@@ -118,7 +118,7 @@ RowLayout {
     // narrower of the two, and its doc promised a contract nothing honored.
 
     /// Emitted when the user deleted the selected preset. The host should drop the
-    /// reference and leave the VALUES alone — deleting a preset says nothing about
+    /// reference and leave the VALUES alone, because deleting a preset says nothing about
     /// what the parameters should become. Distinct from `presetSelected("")`,
     /// which in a preview host means "show me the pack's defaults".
     signal presetDeleted(string presetId)
@@ -133,7 +133,7 @@ RowLayout {
 
     /// What Update-preset and Save-as-new WRITE.
     ///
-    /// For an assignment host — one that supplies `deltas` — this is the preset's own
+    /// For an assignment host (one that supplies `deltas`) this is the preset's own
     /// values with this assignment's OWN edits over the top, NOT `currentValues`. At the
     /// animation host `currentValues` is the resolved walk-up, so writing it put an
     /// ANCESTOR's inherited values into the shared preset the moment an inheriting event
@@ -141,7 +141,7 @@ RowLayout {
     /// same leak `ownValues` was introduced to end on the marking side, and the write side
     /// was left on the old footing.
     ///
-    /// For a host with no assignment behind it (`deltas` null — the pack browser's
+    /// For a host with no assignment behind it (`deltas` null, as in the pack browser's
     /// preview) `currentValues` IS the answer: there are no deltas to compose, and the
     /// browser has already filtered its map to what the preset names plus what the user
     /// moved.
@@ -160,8 +160,8 @@ RowLayout {
 
     /// True when this assignment carries edits on top of the selected preset.
     ///
-    /// When the host supplies `deltas` — the assignment's OWN stored parameter
-    /// map, as distinct from the merged values shown in the rows — the answer is
+    /// When the host supplies `deltas` (the assignment's OWN stored parameter
+    /// map, as distinct from the merged values shown in the rows), the answer is
     /// simply whether that map has any keys. That is the honest reading, because
     /// presence in the delta map IS the override: the library keeps a delta whose
     /// value equals the preset's on purpose, so that the user's choice does not
@@ -232,7 +232,7 @@ RowLayout {
 
     // WideComboBox, not a bare ComboBox: the settings app pins its style to
     // org.kde.desktop, whose Menu-based popup binds its width to the combo and
-    // ignores a popup.width override — so with the fixed width below, a longer
+    // ignores a popup.width override. So with the fixed width below, a longer
     // preset name was truncated IN THE LIST, where the user needs to read it to
     // choose. This component swaps the popup for one that fits its widest item,
     // and is the house pattern across ~20 other sites here. `storedValue` stays
@@ -251,7 +251,7 @@ RowLayout {
         Accessible.name: root.packDisplayName.length > 0 ? PlacementI18n.i18nc("@label:listbox preset picker for one pack", "Shader preset for %1", root.packDisplayName) : PlacementI18n.i18nc("@label:listbox", "Shader preset")
         // The modified state is shown beside the combo as its own label, which a
         // screen reader reaches only by moving on. Fold it in here too, so a user
-        // who tabs to the combo is told the assignment diverges from the preset —
+        // who tabs to the combo is told the assignment diverges from the preset,
         // the one state this row exists to say out loud.
         Accessible.description: {
             if (root._modified)
@@ -361,7 +361,7 @@ RowLayout {
         // The escape hatch from a read-only preset, and the reason a pack-declared
         // one can be refused an in-place edit at all: copy it into one the user
         // owns, then edit that. The bridge has always had `duplicatePreset` and the
-        // class doc pointed at this affordance, but no control offered it — so the
+        // class doc pointed at this affordance, but no control offered it, so the
         // refusal above was a dead end rather than a redirection.
         visible: root._currentIsReadOnly && !root._presetMissing
         icon.name: "edit-copy"
@@ -432,8 +432,8 @@ RowLayout {
             const deletedId = root.presetId;
             if (root.presetBridge.deletePreset(deletedId)) {
                 // Its own signal, NOT presetSelected(""). For the four assignment
-                // hosts the two mean the same thing — drop the reference, keep the
-                // values — but the pack browser's preview treats an empty
+                // hosts the two mean the same thing (drop the reference, keep the
+                // values), but the pack browser's preview treats an empty
                 // selection as "load the pack's defaults", so reusing it there
                 // wiped the tuning the user was working on. Deleting a preset says
                 // nothing about what the values should become.
@@ -444,7 +444,7 @@ RowLayout {
 
     // Save-as, rename and duplicate share one dialog: each asks for exactly a
     // name. Which one it is comes in as an explicit MODE rather than being inferred
-    // from whether the name is empty — that inference made renaming a preset whose
+    // from whether the name is empty. That inference made renaming a preset whose
     // name was somehow blank silently create a new one instead, and it cannot tell
     // a duplicate (which has both a name and a selected preset) from a rename at
     // all. Both call sites already know which gesture they are.
@@ -536,8 +536,8 @@ RowLayout {
                 root.refresh();
         }
         // Surfaced HERE rather than left to each host. The bridge emits this for
-        // every refusal — an unwritable directory, a read-only pack preset, a
-        // preset that vanished underneath, a failed delete — and only the pack
+        // every refusal (an unwritable directory, a read-only pack preset, a
+        // preset that vanished underneath, a failed delete), and only the pack
         // browser's dialog was listening, so in the four assignment hosts every
         // one of those failed silently: the save dialog simply closed and the
         // delete button did nothing visible. The failure is host-independent, so

@@ -55,8 +55,8 @@ Item {
         }
         if (root.algorithmId !== "") {
             root.zones = root.appSettings.generateAlgorithmPreview(root.algorithmId, root.windowCount, root.splitRatio, root.masterCount, root.customParams);
-            // Retry once if a stale watchdog interrupt caused empty results —
-            // the first call clears the interrupt flag, so the second succeeds.
+            // Retry once if a stale watchdog interrupt caused empty results.
+            // The first call clears the interrupt flag, so the second succeeds.
             if (root.zones.length === 0 && root.windowCount > 0)
                 root.zones = root.appSettings.generateAlgorithmPreview(root.algorithmId, root.windowCount, root.splitRatio, root.masterCount, root.customParams);
         } else {

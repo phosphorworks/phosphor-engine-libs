@@ -13,7 +13,7 @@
 namespace PhosphorPlacementSettings {
 
 /// User-saved Profile preset library. Each preset is a JSON file under
-/// the same directory as event overrides — the two are distinguished by
+/// the same directory as event overrides. The two are distinguished by
 /// whether the file's `name` field matches a known
 /// `PhosphorAnimation::ProfilePaths::` constant.
 ///

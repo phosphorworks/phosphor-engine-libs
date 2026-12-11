@@ -28,7 +28,7 @@ namespace PhosphorPlacementSettings {
  * `kind`); the QML delegate resolves wire → user-facing labels via the
  * existing `RuleController::matchFields` / `operatorsForField`
  * tables. Keeping the model dumb (no controller dependency, no label
- * lookups) means a single C++ type with no plumbing — the existing
+ * lookups) means a single C++ type with no plumbing. The existing
  * label-resolution logic stays in exactly one place in the QML layer.
  *
  * The class is instantiable from QML via the standard `QML_ELEMENT`
@@ -44,16 +44,16 @@ class MatchExpressionTreeModel : public QAbstractItemModel
 
 public:
     enum Roles {
-        /// "leaf" / "all" / "any" / "none" — drives the QML delegate's
+        /// "leaf" / "all" / "any" / "none". Drives the QML delegate's
         /// branch between leaf rendering and group-pill rendering.
         KindRole = Qt::UserRole + 1,
-        /// Leaf only — the field's wire string (e.g. "appId"). The QML
+        /// Leaf only: the field's wire string (e.g. "appId"). The QML
         /// delegate calls into `controller.matchFields()` to resolve this
         /// to a user-facing label.
         FieldWireRole,
-        /// Leaf only — the operator's wire string (e.g. "appIdMatches").
+        /// Leaf only: the operator's wire string (e.g. "appIdMatches").
         OpWireRole,
-        /// Leaf only — the raw match value, serialized as it was loaded.
+        /// Leaf only: the raw match value, serialized as it was loaded.
         ValueRole,
         /// True iff this node is the last child of its parent. The QML
         /// delegate terminates the parent-column connector line at the
@@ -61,7 +61,7 @@ public:
         /// below), so the tree connectors read as tree connectors instead
         /// of a column of unterminated verticals.
         IsLastChildRole,
-        /// The node's depth in the tree — 0 for the root composite, 1 for
+        /// The node's depth in the tree: 0 for the root composite, 1 for
         /// its direct children, etc. Exposed as a role because
         /// `TreeView.depth` (attached) doesn't reliably resolve on plain
         /// `Item` delegates inside our QML, so without this role the
@@ -75,7 +75,7 @@ public:
         /// `IsLastChildRole`). The QML delegate uses this to decide
         /// which ancestor-column verticals to continue through a row
         /// vs. blank out: column `a` (0 ≤ a < depth) continues iff
-        /// `ancestorIsLastChild[a]` is false — i.e. the ancestor at
+        /// `ancestorIsLastChild[a]` is false, i.e. the ancestor at
         /// depth `a+1` on this row's path still has siblings below,
         /// keeping that column's sub-tree alive past this row.
         AncestorIsLastChildRole,
@@ -121,7 +121,7 @@ private:
         std::vector<std::unique_ptr<Node>> children;
     };
 
-    /// Recursive builder — turns a JSON sub-tree into a freshly-allocated
+    /// Recursive builder. Turns a JSON sub-tree into a freshly-allocated
     /// Node graph rooted at the returned pointer. `parentNode` and `row`
     /// seed the parent / row back-pointers `parent()` and `index()` rely
     /// on so we don't have to traverse on every lookup.

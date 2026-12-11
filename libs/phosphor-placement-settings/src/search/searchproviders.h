@@ -10,6 +10,10 @@
 
 namespace PhosphorPlacementSettings {
 
+// Each provider gives the scoped id of its page (pageids.h) in
+// SearchEntry::pageId, because the host keeps only the entries on the pages
+// of the module.
+
 class LayoutStore;
 class ProfilePageController;
 class RuleController;

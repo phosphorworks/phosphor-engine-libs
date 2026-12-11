@@ -14,13 +14,13 @@ import org.phosphor.placementsettings
  * Matches EasingPreview's dimensions and visual weight (240px graph + 36px box track).
  *
  * Required properties:
- *   - omega: real (rad/s, [0.1, 200] — matches PhosphorAnimation::Spring)
+ *   - omega: real (rad/s, [0.1, 200], matches PhosphorAnimation::Spring)
  *   - zeta:  real (damping ratio, [0.0, 10.0])
  *   - previewEnabled: bool
  *
  * SpringPhysics.js takes (stiffness, dampingRatio); stiffness == ω² with unit
  * mass, so call sites pass `omega * omega`. Settle-time epsilon is fixed for
- * visual purposes — surrounding UIs set duration explicitly when it matters.
+ * visual purposes. Surrounding UIs set duration explicitly when it matters.
  */
 Item {
     id: root
@@ -46,9 +46,9 @@ Item {
     readonly property int boxSize: Math.round(Kirigami.Units.gridUnit * 1.5)
     readonly property int canvasPad: Math.round(Kirigami.Units.gridUnit * 1.5)
     // Settle threshold for the visual settle-time estimate (controls how much
-    // of the curve we draw). Not user-tunable — see class doc.
+    // of the curve we draw). Not user-tunable (see class doc).
     readonly property real _settleEpsilon: 0.005
-    // Replay/animation cadence — hoisted so the magic numbers live with
+    // Replay/animation cadence, hoisted so the magic numbers live with
     // their semantic name instead of inline on the Timer bindings below.
     readonly property int _replayDelayMs: 80
     readonly property int _animTickMs: 16 // ~60fps
@@ -202,7 +202,7 @@ Item {
                     // NOT 1 ± e^(−ζω t). The simpler-looking envelope
                     // underestimates the bound by a factor of 1/√(1−ζ²) and
                     // the rendered curve visibly pokes outside the dashed
-                    // lines at low ζ — defeating the lines' purpose.
+                    // lines at low ζ, which defeats the lines' purpose.
                     if (root.zeta < 1) {
                         ctx.strokeStyle = accentDimStr;
                         ctx.lineWidth = 0.5;

@@ -55,7 +55,7 @@ private Q_SLOTS:
     {
         for (int mod = 1; mod <= MaxDragModifier; ++mod) {
             if (mod == static_cast<int>(DragModifier::AlwaysActive)) {
-                continue; // sentinel, not a chord — see alwaysActiveIsNotAChord
+                continue; // sentinel, not a chord (see alwaysActiveIsNotAChord)
             }
             const int mask = dragModifierToBitmask(mod);
             QVERIFY2(mask != 0, qPrintable(QStringLiteral("enumerator %1 maps to an empty bitmask").arg(mod)));
@@ -65,7 +65,7 @@ private Q_SLOTS:
 
     // AlwaysActive is a drag-only sentinel meaning "no modifier required", so
     // it shares a bitmask with Disabled and cannot survive a round trip. The
-    // editor must therefore never be handed one — TriggerUtils strips it, and
+    // editor must therefore never be handed one. TriggerUtils strips it, and
     // for the wheel lists canonicalWheelTriggerList drops it outright.
     void alwaysActiveIsNotAChord()
     {

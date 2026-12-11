@@ -101,7 +101,7 @@ public:
     /// One-stage chain for @p packId under @p friendlyParams, in the shape
     /// SurfaceDecoration.qml's `decorationChain` expects. Empty list when the
     /// pack is unknown or carries no valid fragment shader, which leaves the
-    /// host inert and the card undecorated — the same degraded behavior the
+    /// host inert and the card undecorated. This is the same degraded behavior the
     /// daemon shows for an unresolvable pack.
     ///
     /// Theme-derived colors are resolved here exactly as the daemon resolves
@@ -111,8 +111,8 @@ public:
 
     /// The pack's outer-margin request in logical px, already clamped to
     /// kMaxDecorationOuterPaddingPx. Feeds SurfaceDecoration's
-    /// `decorationOuterPadding`, which inflates the capture and stage by it —
-    /// the transparent room an outer effect (glow, shadow, motes) draws into.
+    /// `decorationOuterPadding`, which inflates the capture and stage by it.
+    /// It is the transparent room an outer effect (glow, shadow, motes) draws into.
     /// 0 for a margin-less pack keeps the classic 1:1 geometry.
     Q_INVOKABLE double previewOuterPadding(const QString& packId, const QVariantMap& friendlyParams) const;
 

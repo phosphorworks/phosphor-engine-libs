@@ -4,7 +4,7 @@ import QtQuick
 import org.phosphor.placementsettings
 
 // Widget animation events. Viewport-virtualized via AnimationEventCardList
-// (only visible AnimationEventCards build) — see that component.
+// (only visible AnimationEventCards build). See that component.
 AnimationEventCardList {
     Accessible.name: PlacementI18n.i18n("Widget animation events")
     headerText: PlacementI18n.i18n("Animations for widget interactions. “All Widget Events” is the default. Each event can override it.")

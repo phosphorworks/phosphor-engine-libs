@@ -15,13 +15,13 @@ import org.phosphor.placementsettings
  *          - "Keep editing"    → just closes the prompt; the host stays open.
  *
  * Shared between the edit sheet and the wizard so the wording / button set is
- * defined exactly once. The host owns the actual close — this dialog only
+ * defined exactly once. The host owns the actual close. This dialog only
  * surfaces intent.
  *
  * Signal is named `discardConfirmed` (not `discarded`) so it does not collide
- * with `Kirigami.Dialog`'s built-in `discarded()` signal — declaring a same-
- * named signal on the derived type would be a duplicate-signal QML error and
- * the host could not distinguish the two intents.
+ * with `Kirigami.Dialog`'s built-in `discarded()` signal. A same-named signal
+ * on the derived type would be a duplicate-signal QML error, and the host
+ * could not distinguish the two intents.
  */
 Kirigami.PromptDialog {
     id: root

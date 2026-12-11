@@ -129,13 +129,13 @@ bool StagingService::flushAssignmentsToDaemon(const std::function<bool(const QSt
                         << "template="
                         << (s.scrollingTemplateId.has_value() ? *s.scrollingTemplateId : QStringLiteral("(none)"));
 
-        // Normalize the tiling id — callers may store either the raw algo id
-        // or the `autotile:` prefixed form; the D-Bus surface wants the raw id.
+        // Normalize the tiling id. Callers may store either the raw algo id
+        // or the `autotile:` prefixed form, and the D-Bus surface wants the raw id.
         const auto normTile = [](const QString& val) {
             return PhosphorLayout::LayoutId::isAutotile(val) ? PhosphorLayout::LayoutId::extractAlgorithmId(val) : val;
         };
 
-        // Explicit mode staging (Overview page) — setAssignmentEntry targets
+        // Explicit mode staging (Overview page). setAssignmentEntry targets
         // a full context triple, matching the KCM batch-save path.
         if (s.stagedMode.has_value()) {
             const int mode = *s.stagedMode;
@@ -148,7 +148,7 @@ bool StagingService::flushAssignmentsToDaemon(const std::function<bool(const QSt
             // daemon's refusal is invisible on the wire: setScrollingTemplateLayout
             // is a void slot that warns and returns for an id naming no live
             // template, which replies successfully. Only a UUID form is
-            // checked — the empty string and the reserved "explicitly none"
+            // checked, because the empty string and the reserved "explicitly none"
             // word are both legal values the daemon always accepts.
             //
             // Gated on the staged mode being Scrolling for the same reason the
@@ -302,7 +302,7 @@ bool StagingService::flushQuickSlotsToDaemon()
         }
         return ok;
     };
-    // All three modes are attempted before the verdict — `&&` would
+    // All three modes are attempted before the verdict, because `&&` would
     // short-circuit the later flushes on a snapping failure and silently skip
     // them.
     const bool snappingOk = flush(QuickSlotModeSnapping, m_snappingQuickSlots);

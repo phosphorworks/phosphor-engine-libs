@@ -95,7 +95,7 @@ int bitmaskToDragModifier(int bitmask)
     // dropping it, which is the better of two lossy answers, but the choice
     // is deliberate rather than incidental.
     //
-    // Nothing here includes the DragModifier enum it mirrors — the switch is
+    // Nothing here includes the DragModifier enum it mirrors. The switch is
     // written against bare wire values, so a new enumerator can never fail to
     // compile in this file. tests/core/test_modifier_utils.cpp is what
     // ties the two together: it walks every enumerator up to MaxDragModifier

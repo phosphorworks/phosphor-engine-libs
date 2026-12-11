@@ -67,18 +67,18 @@ const QSet<QString>& deliberatelyUnowned()
         // scrolling-columns (its pending sidebar flip has to participate in
         // value-based dirtiness or it is silently lost on exit), and the
         // page-Reset hazard that used to justify unowning it is closed by
-        // resetExemptModeEnableKeys() instead — pinned by the exemption slot
+        // resetExemptModeEnableKeys() instead, as pinned by the exemption slot
         // below.
         // The two global preset lists are NOT here any more: the Columns page
         // carries their editors again, because they are the vocabulary the
-        // cycling shortcuts walk on a screen with no template — reachable
+        // cycling shortcuts walk on a screen with no template. They are reachable
         // now that a screen can be set to no template explicitly. An editor
         // means an owner, so they moved into that page's manifest.
         // The default template is NOT here any more either: a template is
         // made default from its card's context menu on Scrolling → Templates,
         // and the library pages are never dirty (isLibraryPage), so the
-        // context menu attributes the write to scrolling-columns — the owner
-        // of the rest of the Scrolling group — through an external-edit
+        // context menu attributes the write to scrolling-columns (the owner
+        // of the rest of the Scrolling group) through an external-edit
         // envelope, and the key moved into that page's manifest with it.
         // Tiling.Behavior/LockedScreens is runtime state, not a preference.
         // It records which screens the user has locked, is written only
@@ -196,11 +196,11 @@ private Q_SLOTS:
     /// deliberatelyUnowned().
     ///
     /// The scrolling pages also SHOW two settings they deliberately do not
-    /// own — Tiling.Gaps/SmartGaps, forwarded from the shared gaps group and
+    /// own: Tiling.Gaps/SmartGaps, forwarded from the shared gaps group and
     /// owned by tiling-behavior, and the per-monitor width and height
     /// overrides, which live in the per-screen scrolling store rather than in
     /// flat config keys. Neither is a Scrolling* schema key, so neither is in
-    /// scope here; they are called out so a future reader does not "fix" their
+    /// scope here. They are called out so a future reader does not "fix" their
     /// absence by adding them to a scrolling page's list and breaking the
     /// one-owner rule.
     void everySweptSchemaKeyIsOwned()

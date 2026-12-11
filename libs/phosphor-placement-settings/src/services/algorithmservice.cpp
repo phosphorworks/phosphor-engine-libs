@@ -132,7 +132,7 @@ QSet<QString> existingAlgorithmBaseNames()
 /// The filename probe alone is not enough, though: an imported file keeps
 /// whatever `id` its metadata carries, which need not match its basename. Such
 /// an id occupies a registry slot without any matching file on the search
-/// path, so a candidate must also be absent from @p registry — otherwise the
+/// path, so a candidate must also be absent from @p registry. Otherwise the
 /// new file's id would collide, the loader would keep the first registration,
 /// and the new file would never appear in the catalog.
 bool algorithmBaseNameTaken(const QString& baseName, const QSet<QString>& existing,
@@ -434,7 +434,7 @@ bool AlgorithmService::importAlgorithm(const QString& path)
     in.close();
 
     if (!writeAlgorithmFile(destPath, contents)) {
-        // Report failure — the QML caller treats a false return as a silent no-op.
+        // Report failure, because the QML caller treats a false return as a silent no-op.
         Q_EMIT algorithmOperationFailed(
             PlacementI18n::tr("Could not copy the algorithm file. Check available disk space and permissions."));
         return false;
@@ -489,7 +489,7 @@ void AlgorithmService::watchForAlgorithmRegistration(const QString& expectedId)
                                                  });
     m_algorithmWatchers.insert(expectedId, {conn, generation});
     // The context object (this) ensures the lambda is not invoked if AlgorithmService
-    // is destroyed before the timer fires — QTimer::singleShot with a context guarantees this.
+    // is destroyed before the timer fires. QTimer::singleShot with a context guarantees this.
     // The captured generation pins the timer to THIS watcher: if the watcher
     // resolves and a new one is created for the same id within the window,
     // the stale timer must not tear the newcomer down.
@@ -518,11 +518,11 @@ void AlgorithmService::openAlgorithm(const QString& algorithmId)
 
     // Fallback: try user algorithms dir directly (works right after creation
     // before the registry has picked up the file via QFileSystemWatcher).
-    // Uses algorithmId as filename — valid for createNewAlgorithm (returns filename)
+    // Uses algorithmId as filename. This is valid for createNewAlgorithm (returns filename)
     // and duplicateAlgorithm (watches for the filename-based ID). Validate the id
     // as a bare basename before interpolating it into a path, so a stray id with
-    // separators / ".." can never escape the user dir (defense in depth — every
-    // producer already sanitizes).
+    // separators / ".." can never escape the user dir (defense in depth, because
+    // every producer already sanitizes).
     if (!isBareBaseName(algorithmId)) {
         qCWarning(PhosphorPlacementSettings::lcCore)
             << "Cannot open algorithm — unsafe id (not a bare basename):" << algorithmId;
@@ -582,7 +582,7 @@ bool AlgorithmService::deleteAlgorithm(const QString& algorithmId)
     }
 
     // Only allow deleting from the user algorithms directory (canonicalize to defeat symlinks).
-    // If the user dir doesn't exist yet, canonicalFilePath() returns empty — guard against
+    // If the user dir doesn't exist yet, canonicalFilePath() returns empty. Guard against
     // that becoming "/" which would match any absolute path.
     const QString rawUserDir = QFileInfo(userAlgorithmsDir()).canonicalFilePath();
     const QString userDir = rawUserDir + QLatin1Char('/');
@@ -596,7 +596,7 @@ bool AlgorithmService::deleteAlgorithm(const QString& algorithmId)
         return false;
     }
 
-    // Cancel any pending registration watcher for this algorithm — otherwise
+    // Cancel any pending registration watcher for this algorithm. Otherwise
     // the 10s timeout fires algorithmOperationFailed for a deliberately deleted file.
     cancelAlgorithmWatcher(algorithmId);
 
@@ -670,7 +670,7 @@ bool AlgorithmService::duplicateAlgorithm(const QString& algorithmId)
     }
     sourceFile.close();
 
-    // Update name and id in the copy's metadata object — strip all existing " (Copy)" suffixes to avoid accumulation.
+    // Update name and id in the copy's metadata object. Strip all existing " (Copy)" suffixes to avoid accumulation.
     // Sanitize before stripping so the strip sees the text that will actually
     // be written: sanitization can materialize a trailing " (Copy)" (e.g. a
     // newline before "(Copy)" becomes a space) that stripping afterwards
@@ -679,7 +679,7 @@ bool AlgorithmService::duplicateAlgorithm(const QString& algorithmId)
     QString baseCopyName = AlgorithmScaffold::sanitizeMetadataString(algo->name());
     // Strip BOTH forms. The name is persisted in the source's metadata, so the
     // suffix already on it was written by whatever language was running when
-    // that copy was made — matching only the current locale's suffix would let
+    // that copy was made. Matching only the current locale's suffix would let
     // "Grid (Copie)" grow a second one and read "Grid (Copie) (Copy)". Copies
     // made under a THIRD language still accumulate: the catalog cannot be
     // enumerated backwards, so a French suffix is unrecognizable to a German
@@ -808,21 +808,21 @@ QString AlgorithmService::createNewAlgorithm(const QString& name, const QString&
     // Build Luau content
     QString content;
 
-    // SPDX header — use current year and a placeholder author. A template
+    // SPDX header: use current year and a placeholder author. A template
     // copy takes only the copyright line and inherits the template's own
-    // license; the blank scaffold is our own code, so it takes both lines.
+    // license. The blank scaffold is our own code, so it takes both lines.
     const int currentYear = QDate::currentDate().year();
     const QString copyrightLine =
         QStringLiteral("-- SPDX-FileCopyrightText: ") + QString::number(currentYear) + QStringLiteral(" <your name>");
     const QString blankHeader = copyrightLine + QStringLiteral("\n-- SPDX-License-Identifier: GPL-3.0-or-later\n");
 
-    // Display name — strip newlines/quotes to prevent injection.
+    // Display name: strip newlines/quotes to prevent injection.
     const QString sanitizedDisplayName = AlgorithmScaffold::sanitizeMetadataString(name.trimmed());
 
     // Start from a base template by reusing its module locals + tile and
     // patching in the new owner's copyright + name/id. The template's other
     // metadata fields (capability flags, defaults, customParams) are kept
-    // verbatim — the template's code depends on them. A template that cannot
+    // verbatim, because the template's code depends on them. A template that cannot
     // be used is a hard failure: silently substituting the blank scaffold
     // would hand the user something very different from what they picked.
     if (baseTemplate != QLatin1String("blank") && !baseTemplate.isEmpty()) {
@@ -838,7 +838,7 @@ QString AlgorithmService::createNewAlgorithm(const QString& name, const QString&
 
         // locate() checks the user's writable data dir first, so a user
         // algorithm file named after a bundled template id deliberately
-        // shadows it here — the registry and the wizard's preview resolve
+        // shadows it here. The registry and the wizard's preview resolve
         // the same override, keeping what the user saw and what gets copied
         // consistent.
         const QString templateFile = QStandardPaths::locate(QStandardPaths::GenericDataLocation,

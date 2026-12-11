@@ -10,7 +10,7 @@ import org.phosphor.placementsettings
 
 /**
  * Own input capture: a modifier combination or a mouse button, never a plain
- * key — every host authors trigger chords, not keyboard shortcuts.
+ * key, because every host authors trigger chords, not keyboard shortcuts.
  * Uses a modal overlay when capturing so nothing else can steal focus.
  * Click the field to start; Escape cancels.
  * acceptMode: MetaOnly (modifier keys only), MouseOnly (mouse buttons only),
@@ -158,7 +158,7 @@ Control {
                     root.pendingModifierMask = modMask;
                     return;
                 }
-                // A plain key is never captured — every host authors modifier
+                // A plain key is never captured, because every host authors modifier
                 // or mouse chords, not keyboard shortcuts. Record the press so
                 // releasing a modifier after e.g. Ctrl+A does not count as a
                 // bare-modifier capture; releasing the key clears the latch.

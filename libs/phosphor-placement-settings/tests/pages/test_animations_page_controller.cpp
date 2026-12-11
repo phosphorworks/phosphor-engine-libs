@@ -23,15 +23,15 @@
  * directory; timing writes no longer go near it.
  *
  * Companion test files:
- *   - test_animations_qml_contracts.cpp    — QML↔controller contracts, scraped
+ *   - test_animations_qml_contracts.cpp:    QML↔controller contracts, scraped
  *                                            from the QML source
- *   - test_animations_profile_store_sync.cpp — registry/disk staleness
- *   - test_animations_motion_sets.cpp      — motion-set CRUD and async discard
- *   - test_animations_presets.cpp          — the user-preset library
- *   - test_animations_shader_overrides.cpp — shader-effect overrides
- *   - test_animations_suppression_mirror.cpp — the stock-animation suppression mirror
- *   - test_animations_group_writes.cpp     — the timing-side group writers
- *   - test_animation_page_scope.cpp        — the page-scope root tables
+ *   - test_animations_profile_store_sync.cpp: registry/disk staleness
+ *   - test_animations_motion_sets.cpp:      motion-set CRUD and async discard
+ *   - test_animations_presets.cpp:          the user-preset library
+ *   - test_animations_shader_overrides.cpp: shader-effect overrides
+ *   - test_animations_suppression_mirror.cpp: the stock-animation suppression mirror
+ *   - test_animations_group_writes.cpp:     the timing-side group writers
+ *   - test_animation_page_scope.cpp:        the page-scope root tables
  */
 
 #include <QSignalSpy>
@@ -69,7 +69,7 @@ private Q_SLOTS:
     /// and suppression-mirror companions). This stays as a cross-test tripwire:
     /// it catches a registry another test in the same binary leaked as the
     /// default and failed to clear, surfacing it here at init() rather than as
-    /// a mystery failure in whichever slot runs next — the same guard
+    /// a mystery failure in whichever slot runs next. It is the same guard
     /// libs/phosphor-animation/tests/test_phosphorprofileregistry.cpp uses.
     void init()
     {
@@ -103,8 +103,8 @@ private Q_SLOTS:
         QCOMPARE(c.springZetaMax(), 4.0);
 
         // The slider band stays inside the engine's accepted clamp range. The
-        // clamp bounds are not exported as named constants — they are literals
-        // inside Spring::fromString — so they are read back OUT of the engine
+        // clamp bounds are not exported as named constants (they are literals
+        // inside Spring::fromString), so they are read back OUT of the engine
         // by parsing values far outside any plausible band and seeing where it
         // pins them. Comparing against hand-copied 0.1 / 200 / 0 / 10 literals
         // would have compared the slider band to nothing at all, since the
@@ -124,7 +124,7 @@ private Q_SLOTS:
     {
         TestHelpers::TimingControllerFixture fx;
         auto& c = fx.c;
-        // sectionForPath maps a path's top level to its UI section — which is NOT
+        // sectionForPath maps a path's top level to its UI section, which is NOT
         // always the first segment: osd/popup/panel all collapse into "overlays".
         QCOMPARE(c.sectionForPath(QStringLiteral("global")), QStringLiteral("global"));
         QCOMPARE(c.sectionForPath(QStringLiteral("editor")), QStringLiteral("editor"));
@@ -201,7 +201,7 @@ private Q_SLOTS:
         auto& c = fx.c;
         const QVariantList sections = c.eventSections();
 
-        // Find the "editor" section's "editor" entry — it should be flagged
+        // Find the "editor" section's "editor" entry. It should be flagged
         // isCategory=true because editor.snapIn etc. live under it.
         bool foundEditorCategory = false;
         bool editorCategoryFlag = false;
@@ -234,7 +234,7 @@ private Q_SLOTS:
     /// The rule editor's event picker reads this off the entry as a JS property
     /// (ActionParamEditors.qml), so a typo in the key name yields `undefined`,
     /// which is falsy, which filters out EVERY event except the one already
-    /// stored — a total picker collapse with nothing else failing. The predicate
+    /// stored. That is a total picker collapse with nothing else failing. The predicate
     /// itself is pinned in test_profiletree; what is pinned here is that the
     /// entry publishes it under the name QML looks for, with the right value.
     void eventSections_publishesAcceptsWindowRulesKey()
@@ -292,7 +292,7 @@ private Q_SLOTS:
         QCOMPARE(spy.count(), 1);
         QCOMPARE(spy.first().at(0).toString(), QStringLiteral("editor.snapIn"));
 
-        // The stored shape: Profile fields preserved, and no `name` — the
+        // The stored shape: Profile fields preserved, and no `name`. The
         // entry's own path names it now, where the per-event FILE needed the
         // field to name itself.
         const QVariantMap stored = c.rawProfile(QStringLiteral("editor.snapIn"));
@@ -347,7 +347,7 @@ private Q_SLOTS:
         QVariantMap input;
         input.insert(QStringLiteral("duration"), 175);
         input.insert(QStringLiteral("minDistance"), 8);
-        // Caller-supplied `name` must be overwritten — rawProfile strips
+        // Caller-supplied `name` must be overwritten. rawProfile strips
         // `name` on read, so the only way this round-trips is if the
         // controller stamps the path on write.
         input.insert(QStringLiteral("name"), QStringLiteral("garbage"));
@@ -423,7 +423,7 @@ private Q_SLOTS:
         QCOMPARE(c.clearAllOverrides(), 2);
         QVERIFY(!c.hasOverride(QStringLiteral("editor.snapIn")));
         QVERIFY(!c.hasOverride(QStringLiteral("osd.show")));
-        // Nothing left — a second sweep removes zero files.
+        // Nothing left. A second sweep removes zero files.
         QCOMPARE(c.clearAllOverrides(), 0);
     }
 
@@ -486,7 +486,7 @@ private Q_SLOTS:
     /// so removing it empties the snapshot map and flips the page clean; a
     /// later path in the same batch then stages a REAL snapshot and the page
     /// ends dirty again. If the flip mid-loop is announced, the last thing the
-    /// page heard is "clean" while there is still an edit to discard — the
+    /// page heard is "clean" while there is still an edit to discard. The
     /// unsaved-changes footer disappears with restorable content behind it.
     /// The endpoints are equal, so no terminal signal corrects it.
     void batchClearAnnouncesTheNetDirtyStateNotAnIntermediateOne()
@@ -504,14 +504,14 @@ private Q_SLOTS:
         // would end with live == committed and the page legitimately clean,
         // which exercises nothing. (This slot used to pass without the save,
         // but only because clearing the last override left a `{"overrides":[]}`
-        // residue that could never compare equal to the empty baseline — it was
+        // residue that could never compare equal to the empty baseline. It was
         // pinning that bug rather than this behavior.)
         TestHelpers::setRawMotionOverride(fx.settings, QStringLiteral("editor.snapIn"),
                                           QJsonObject{{QStringLiteral("duration"), 250}});
         QVERIFY(fx.settings.save());
         c.refreshDirtyState();
         // Staged this session, so its snapshot is "was absent" and removing it
-        // drops the entry — the phantom half of the trap.
+        // drops the entry: the phantom half of the trap.
         QVERIFY(c.setOverride(QStringLiteral("global"), {{QStringLiteral("duration"), 300}}));
 
         // pendingChangesChanged carries no payload, so record the state the
@@ -527,8 +527,8 @@ private Q_SLOTS:
         QVERIFY(c.hasPendingChanges());
         // Whatever was announced, the LAST of it must describe where the batch
         // actually ended. `pendingChangesChanged` is a "may have changed"
-        // signal — the controller's own forwarder gates the outward
-        // `dirtyChanged` on a real flip — so an extra emission is allowed and a
+        // signal (the controller's own forwarder gates the outward
+        // `dirtyChanged` on a real flip), so an extra emission is allowed and a
         // WRONG last one is not.
         // A loop over a possibly-empty list, deliberately: this leg pins that
         // nothing WRONG is announced, and the leg below pins that something is
@@ -554,7 +554,7 @@ private Q_SLOTS:
     }
 
     // hasScopedPendingOverrides reports the TIMING half of a per-page dirty
-    // check — a value comparison against the committed tree — and must ignore
+    // check (a value comparison against the committed tree), and must ignore
     // edits outside the queried scope.
     void hasScopedPendingOverrides_reflectsOnlyScope()
     {
@@ -683,7 +683,7 @@ private Q_SLOTS:
         // A NON-NUMBER is dropped too, and both sides type-check to make that
         // so.
         //
-        // These two duration rows do NOT pin the type check, though — they ride
+        // These two duration rows do NOT pin the type check, though. They ride
         // the range check. A JSON string or bool coerces to 0, and 0 fails
         // duration's `> 0` bound, so they resolve to the parent with or without
         // the `isDouble()` guard. The rows that actually pin it in THIS
@@ -704,7 +704,7 @@ private Q_SLOTS:
                                                     << QVariant(123) << QVariant(int(P::MaxDurationMs)) << true;
 
         // ── minDistance: same split. The 1e300 row pins the bound-before-round
-        // guard — `qRound` on an unbounded finite double is undefined
+        // guard. `qRound` on an unbounded finite double is undefined
         // behavior, so the value must be rejected by RANGE first.
         QTest::newRow("minDistance negative")
             << kMin << QByteArrayLiteral(R"({"minDistance":-5})") << QVariant(7) << QVariant(7) << false;
@@ -797,7 +797,7 @@ private Q_SLOTS:
         }
 
         // rawProfile is normalized on the same terms, so a card reports field
-        // ownership the same way the resolve does — no live revert link beside
+        // ownership the same way the resolve does, with no live revert link beside
         // a value the event does not actually own.
         QCOMPARE(c.rawProfile(QStringLiteral("editor.snapIn")).contains(key), leafOwnsField);
     }
@@ -903,7 +903,7 @@ private Q_SLOTS:
 
     /// `setOverride` MUST reject any path that isn't a built-in event path.
     /// Since schema v8 the gate no longer keeps a hostile QML caller from
-    /// writing outside `userProfilesDir()` — there is no file — it keeps a
+    /// writing outside `userProfilesDir()` (there is no file). It keeps a
     /// bogus path out of the shared `Animations/MotionProfileTree`, where an
     /// entry no page's scoped walk covers would be both invisible and
     /// impossible to remove.
@@ -929,8 +929,8 @@ private Q_SLOTS:
         QCOMPARE(spy.count(), 0);
 
         // Nothing reached the tree. Since schema v8 the hazard is no longer a
-        // file written outside the profiles dir — setOverride writes a config
-        // key — it is a bogus path landing as an ENTRY in the shared timing
+        // file written outside the profiles dir (setOverride writes a config
+        // key). It is a bogus path landing as an ENTRY in the shared timing
         // tree, where it would be invisible to every page's scoped walk and
         // permanently undeletable. Asserting on the store is what makes this
         // slot fail if the isValidEventPath gate on the READ side goes: the
@@ -944,8 +944,8 @@ private Q_SLOTS:
         QVERIFY(fx.settings.motionProfileTree().value(QStringLiteral("overrides")).toList().isEmpty());
     }
 
-    /// `clearOverride` and `hasOverride` MUST also reject non-event paths
-    /// — they share the same path → file-path mapping as setOverride.
+    /// `clearOverride` and `hasOverride` MUST also reject non-event paths,
+    /// because they share the same path → file-path mapping as setOverride.
     void clearAndHasOverride_rejectTraversalPaths()
     {
         QTemporaryDir tmp;
@@ -983,7 +983,7 @@ private Q_SLOTS:
         QCOMPARE(overrideSpy.count(), 1);
         QCOMPARE(pendingSpy.count(), 1);
 
-        // Second identical write — must short-circuit, no extra signals.
+        // Second identical write. It must short-circuit, with no extra signals.
         QVERIFY(c.setOverride(QStringLiteral("editor.snapIn"), profile));
         QCOMPARE(overrideSpy.count(), 1);
         QCOMPARE(pendingSpy.count(), 1);
@@ -1029,7 +1029,7 @@ private Q_SLOTS:
         expect(QStringLiteral("osd.show"), true);
         expect(QStringLiteral("osd.hide"), true);
 
-        // Popup family — leg-leaf paths (consumed leaves).
+        // Popup family: leg-leaf paths (consumed leaves).
         expect(QStringLiteral("popup.layoutPicker.show"), true);
         expect(QStringLiteral("popup.layoutPicker.hide"), true);
         expect(QStringLiteral("popup.zoneSelector.show"), true);
@@ -1068,7 +1068,7 @@ private Q_SLOTS:
         expect(QStringLiteral("window.movement.snapIn"), false);
         expect(QStringLiteral("window.movement.snapOut"), false);
         expect(QStringLiteral("window.movement.snapResize"), false);
-        // Desktop family — the two-texture switch and the show-desktop peek
+        // Desktop family: the two-texture switch and the show-desktop peek
         // are consumed leaves too (the KWin effect's DesktopTransitionManager
         // resolves them in the desktopChanged / showingDesktopChanged handlers,
         // not per-window tryBeginShaderForEvent legs).
@@ -1077,11 +1077,11 @@ private Q_SLOTS:
         // The "All Desktop Events" parent row is the desktop family root, and
         // an ancestor of the consumed switch and peek leaves. It is
         // shader-pickable too (its picker binds to this), and a pack set there
-        // cascades to both legs — so it is supported for the same reason the
+        // cascades to both legs. So it is supported for the same reason the
         // popup/osd parents below are, not merely as an ancestor of a consumed
         // leaf.
         expect(QStringLiteral("desktop"), true);
-        // Shell family — the applet-popup legs the KWin effect installs from
+        // Shell family: the applet-popup legs the KWin effect installs from
         // windowAdded / windowClosed once animationEventPathFor has routed a
         // plasma-shell surface off the window paths, plus the two cascade
         // ancestors the Shell page's "All Shell Surfaces" row binds. The root
@@ -1099,7 +1099,7 @@ private Q_SLOTS:
         expect(QStringLiteral("shell.panel"), false);
         expect(QStringLiteral("shell.panel.show"), false);
 
-        // Ancestors of consumed leaves — supported because the
+        // Ancestors of consumed leaves are supported because the
         // resolver walks them on the way to the leaf, so a
         // shader override here cascades to every descendant. Without
         // this, the user would have to set the same shader on every
@@ -1111,18 +1111,18 @@ private Q_SLOTS:
         expect(QStringLiteral("popup.zoneSelector"), true);
         expect(QStringLiteral("popup.snapAssist"), true);
         expect(QStringLiteral("popup.cheatsheet"), true);
-        // `panel` is no longer a popup ancestor — popups moved to their
+        // `panel` is no longer a popup ancestor. Popups moved to their
         // own root, leaving `panel` with only slideIn/slideOut/fadeIn/
         // fadeOut which the daemon's overlay service never consumes.
         expect(QStringLiteral("panel"), false);
-        // `window` itself is now a consumable ancestor — setting a
+        // `window` itself is now a consumable ancestor. Setting a
         // shader at the family root cascades to every leaf above.
         expect(QStringLiteral("window"), true);
         // The intermediate cascade parents the parent-card UX relies on.
         expect(QStringLiteral("window.movement"), true);
         expect(QStringLiteral("window.appearance"), true);
 
-        // Paths the resolver never walks through — any assignment would
+        // Paths the resolver never walks through. Any assignment would
         // be runtime-dead and silently shadow what the user thought
         // they set on a sibling. Must stay unsupported.
         expect(QStringLiteral("editor"), false);

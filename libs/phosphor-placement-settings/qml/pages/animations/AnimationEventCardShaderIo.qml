@@ -8,7 +8,7 @@ import org.phosphor.placementsettings
  * @brief The card's shader-axis read and parameter-write bodies.
  *
  * Split out of AnimationEventCard as a coherent slice rather than an arbitrary
- * cut. Everything here concerns ONE axis (the shader) and ONE direction pair —
+ * cut. Everything here concerns ONE axis (the shader) and ONE direction pair:
  * read the resolved state back out of the tree, and write parameter values into
  * it. The timing axis, the group writers and the card's own view state stay
  * where they are.
@@ -39,7 +39,7 @@ QtObject {
     function _writeShaderParam(effectId, paramId, value) {
         // This path does NOT refresh the control afterwards, and that
         // asymmetry with `_writeAllShaderParams` below is deliberate. This one
-        // is drag-rate — a parameter slider emits per pointer move — so
+        // is drag-rate (a parameter slider emits per pointer move), so
         // re-seeding `currentShaderParams` from the tree here would drag the
         // handle back out from under the user. The discrete path below stages
         // a whole map before emitting, so it refreshes instead.
@@ -49,7 +49,7 @@ QtObject {
         // Bail if the user navigated to a different effect while the
         // dialog (color picker / etc.) was open. The write below carries no
         // effect id, so a late accept can no longer retarget the event at the
-        // OLD pack — what it would do instead is land a parameter authored for
+        // OLD pack. What it would do instead is land a parameter authored for
         // that pack in the map of the one now showing, where the id means
         // something else or nothing at all. Better to drop the late accept than
         // to write it into state the user explicitly changed.
@@ -62,8 +62,8 @@ QtObject {
         next[paramId] = value;
         card.currentShaderParams = next;
         // The WRITE carries one key. Handing over `next` was correct only while
-        // `currentShaderParams` holds stored values alone — it comes from a tree
-        // walk-up that never consults the preset registry — and the day it holds
+        // `currentShaderParams` holds stored values alone (it comes from a tree
+        // walk-up that never consults the preset registry). The day it holds
         // the preset-merged effective values, a whole-map write would pin every
         // one of the preset's values here as this event's own delta, with no
         // signal. One key cannot, whatever the display holds.
@@ -76,7 +76,7 @@ QtObject {
     }
 
     /// Whether EVERY write path is already showing @p defaults and owns no
-    /// parameters of its own — i.e. whether a Reset would change nothing that
+    /// parameters of its own. That is, whether a Reset would change nothing that
     /// anyone can see, anywhere in the group.
     ///
     /// Asked of the GROUP, not the primary, because the write it gates is a
@@ -108,9 +108,9 @@ QtObject {
 
     /// Flat value-equality over two parameter maps. Parameter values are
     /// scalars (numbers, bools, strings, colors), so a key-wise `!==` is the
-    /// whole comparison; there is no nested structure to recurse into.
+    /// whole comparison. There is no nested structure to recurse into.
     ///
-    /// Strict `!==` means two spellings of the same COLOR compare unequal — a
+    /// Strict `!==` means two spellings of the same COLOR compare unequal. A
     /// pack's schema default is typically `#RRGGBB` while the picker persists
     /// `#AARRGGBB`. That direction is safe: the comparison degrades to "not
     /// equal", and every caller treats not-equal as "write", which is the
@@ -130,7 +130,7 @@ QtObject {
         return true;
     }
 
-    /// Batch write — randomize and reset roll N values that should land as one
+    /// Batch write. Randomize and reset roll N values that should land as one
     /// `setShaderParametersOnPaths` round-trip rather than N of them.
     ///
     /// The `effectId` check here is a non-empty test in practice, NOT the
@@ -156,7 +156,7 @@ QtObject {
     function refreshShaderFromTree() {
         var resolved = card.shaders.resolvedShaderProfile(card.eventPath);
         var nextEffectId = (resolved && resolved.effectId) ? resolved.effectId : "";
-        // Stale-lock clear on effect switch — same-named ids in
+        // Stale-lock clear on effect switch, because same-named ids in
         // different shaders are unrelated.
         if (nextEffectId !== card.currentShaderEffectId)
             card.lockedShaderParams = ({});
@@ -170,11 +170,11 @@ QtObject {
         // Computed HERE, not in refreshFromTree, because it reads the id
         // assigned on the line above. Component.onCompleted runs refreshFromTree
         // FIRST and this second, so computing it there would evaluate it against
-        // an empty id on the card's first frame and never revisit it — a card
+        // an empty id on the card's first frame and never revisit it. A card
         // that owns a pack would render the group-ambiguous remove label until
         // something unrelated triggered another timing refresh.
-        // Gated, because `_allWritePathsHold` rebuilds the whole shader tree —
-        // the same non-cheap read this function's comment below warns about,
+        // Gated, because `_allWritePathsHold` rebuilds the whole shader tree
+        // (the same non-cheap read this function's comment below warns about),
         // and this runs at drag rate for every visible card. Its only consumer
         // is the remove control's label, which is unreachable unless some write
         // path owns a pack, so the common case (an event inheriting, or with no
@@ -192,8 +192,8 @@ QtObject {
         // CONSERVATIVE label, never a wrong name, which is why it is left
         // alone rather than paid for with another tree read on the drag path.
         card._allWritePathsHoldShownPack = nextEffectId.length > 0 && card._anyWritePathOwnsShaderPack && card._allWritePathsHold(nextEffectId);
-        // Recompute deeper-override count on every shader-tree update —
-        // the warning banner below depends on it. Only meaningful for
+        // Recompute deeper-override count on every shader-tree update,
+        // because the warning banner below depends on it. Only meaningful for
         // parent-node cards but we always refresh so the binding stays
         // consistent.
         //

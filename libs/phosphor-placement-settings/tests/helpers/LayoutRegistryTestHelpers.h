@@ -16,7 +16,7 @@ namespace TestHelpers {
 /**
  * @brief Construct a LayoutRegistry wired to an owned RuleStore.
  *
- * Phase 3b removed the temporary IBackend-taking LayoutRegistry ctor — the
+ * Phase 3b removed the temporary IBackend-taking LayoutRegistry ctor. The
  * registry now resolves its per-context assignment cascade entirely through a
  * @ref PhosphorRules::RuleStore. Tests need a store that outlives
  * the registry (the registry's RuleEvaluator holds a reference to the store's
@@ -26,7 +26,7 @@ namespace TestHelpers {
  * destructors (so the evaluator's reference is already gone).
  *
  * The store points at @c ConfigDefaults::rulesFilePath(), which resolves
- * inside the test's @ref IsolatedConfigGuard tempdir — each test gets a fresh,
+ * inside the test's @ref IsolatedConfigGuard tempdir, so each test gets a fresh,
  * empty rule set on disk.
  *
  * @param layoutSubdirectory XDG-relative layout discovery path (callers pass

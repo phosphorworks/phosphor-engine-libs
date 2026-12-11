@@ -11,7 +11,7 @@ import org.phosphor.placementsettings
 
 // Appearance → Overlays → Appearance. How the drag-time zone overlay LOOKS: zone
 // colors, opacity, borders and labels (the former "Zones" page) merged with
-// the overlay effects (numbers, flash — the former "Effects" page). The shader
+// the overlay effects (numbers, flash: the former "Effects" page). The shader
 // frame rate + audio spectrum controls moved to General, since they drive every
 // shader category (overlay, animation, surface decoration), not just this
 // overlay.
@@ -62,7 +62,7 @@ SettingsFlickable {
                     spacing: Kirigami.Units.smallSpacing
 
                     // Each color follows the desktop color scheme until the
-                    // user picks one, and resets back per row — the same
+                    // user picks one, and resets back per row. This is the same
                     // theme-fallback vocabulary as the scrolling and Windows
                     // pages, replacing the old all-or-nothing "system accent
                     // color" switch. The value of the anchor is the stored
@@ -108,11 +108,11 @@ SettingsFlickable {
                         description: PlacementI18n.i18n("Color for zones that are not hovered. Follows the color scheme unless you pick one. The opacity sliders below replace any transparency carried by the color.")
 
                         storedColor: root.controller.values.inactiveColor
-                        // Alpha-stripped — see the highlight row above.
+                        // Alpha-stripped. See the highlight row above.
                         themeColor: Qt.rgba(PlacementContext.settings.inactiveColor.r, PlacementContext.settings.inactiveColor.g, PlacementContext.settings.inactiveColor.b, 1)
                         picker: zoneColorDialog
                         onColorChosen: function (hex) {
-                            // Fill alpha owned by the opacity sliders — see
+                            // Fill alpha owned by the opacity sliders. See
                             // the highlight row above.
                             root.controller.values.inactiveColor = hex === inactiveColorRow.sentinel ? hex : "#FF" + hex.slice(3);
                         }
@@ -375,8 +375,8 @@ SettingsFlickable {
     }
 
     // =====================================================================
-    // COLOR DIALOG — page-level and shared by the four theme-fallback rows,
-    // like the scrolling pages: a page rebuild while a row-scoped dialog is
+    // COLOR DIALOG. It is page-level and shared by the four theme-fallback rows,
+    // like the scrolling pages, because a page rebuild while a row-scoped dialog is
     // open would tear the popup down under the user. The rows connect
     // transiently and write on accept, so no onAccepted lives here.
     // =====================================================================

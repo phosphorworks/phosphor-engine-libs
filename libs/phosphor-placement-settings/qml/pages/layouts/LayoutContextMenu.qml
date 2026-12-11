@@ -49,7 +49,7 @@ Menu {
     /// the submenu taken away, and no third state buys anything.
     /// showForLayout
     /// only mutates the menu when the current layout's kind
-    /// differs from this state — Qt 6's removeMenu() DESTROYS the
+    /// differs from this state. Qt 6's removeMenu() DESTROYS the
     /// Menu itself (docs: "Removes and destroys the specified
     /// menu"), not just its auto-generated MenuItem placeholder,
     /// which is why the autotile branch uses takeMenu() (transfers
@@ -67,14 +67,14 @@ Menu {
     readonly property string layoutId: layout ? (layout.id || "") : ""
     // The reserved no-layout / no-algorithm word (PhosphorZones::NoSnappingLayout
     // and NoTilingAlgorithm, which share one spelling). Named here because the
-    // Clear Default handler below WRITES it — of the QML sites that hardcode the
+    // Clear Default handler below WRITES it. Of the QML sites that hardcode the
     // literal, the write sites are the ones a respelling would corrupt rather
     // than merely mis-render, so they should be the easiest to find. The
     // constants' own doc block carries the full list of QML sites.
     readonly property string noLayoutToken: "none"
     // Cache the aspect-ratio options + screen list rather than
     // re-deriving them on every binding read. The Instantiator
-    // delegate models below depend on these — re-evaluation on
+    // delegate models below depend on these. Re-evaluation on
     // each popup() round was tearing down and rebuilding every
     // delegate, which is precisely the Qt6 SIGSEGV class the
     // header comment warns about. The bindings still react to
@@ -82,7 +82,7 @@ Menu {
     // hotplug is handled.
     // Named-key object form so the Instantiator delegate below can refer
     // to `modelData.key` / `modelData.label` / `modelData.index`
-    // instead of positional `modelData[0]` / `[1]` / `[2]` — a future
+    // instead of positional `modelData[0]` / `[1]` / `[2]`. A future
     // edit that adds a field to one entry won't silently shift index
     // meanings on the others.
     // The `aspectRatioLabels` read is guarded, so the model stays sane if the
@@ -131,7 +131,7 @@ Menu {
     }
 
     // Aspect-ratio submenu (added/removed imperatively by showForLayout).
-    // Declared as a property VALUE rather than a child object — a Menu
+    // Declared as a property VALUE rather than a child object, because a Menu
     // declared as a direct child of a Menu is auto-appended as a static
     // submenu item, which would defeat the imperative reconciliation.
     // Referenced by id below; the holder property only anchors ownership.
@@ -170,7 +170,7 @@ Menu {
                 text: (modelData && modelData.label) ? modelData.label : ""
                 icon.name: isSelected ? "checkmark" : ""
                 onClicked: {
-                    // SIGSEGV-avoidance — see the matching pattern in
+                    // SIGSEGV-avoidance. See the matching pattern in
                     // the per-screen edit MenuItem above. The submenu's
                     // visible-toggle + the layoutContextMenu close +
                     // the controller call all need to run AFTER the
@@ -256,7 +256,7 @@ Menu {
         // The model stays the STABLE cached screen list: folding isTemplate
         // into it would destroy and recreate every delegate (via
         // removeItem, which also destroys) on each template-to-layout kind
-        // switch — the churn class the header comment warns about. Template
+        // switch (the churn class the header comment warns about). Template
         // cards hide the entries declaratively instead (with an explicit
         // height collapse, belt and braces against the Menu keeping a slot
         // for an invisible item).
@@ -286,7 +286,7 @@ Menu {
             icon.name: (modelData && modelData.isPrimary) ? "starred-symbolic" : "monitor"
             onClicked: {
                 // Capture by value because Qt.callLater fires after
-                // the menu's onClicked stack unwinds — the model
+                // the menu's onClicked stack unwinds. The model
                 // delegate's row data is no longer guaranteed valid
                 // (the Instantiator may rebuild on the same tick).
                 var screenName = _screenName;
@@ -350,8 +350,8 @@ Menu {
         // All three families can CLEAR their default. Templates clear to an
         // empty slot (the engine falls back to its built-in width and height
         // steps); snapping and tiling clear to the reserved no-layout word,
-        // because for them an empty slot means "inherit the bundled pick" —
-        // the sentinel is what makes an unassigned screen genuinely get no
+        // because for them an empty slot means "inherit the bundled pick".
+        // The sentinel is what makes an unassigned screen genuinely get no
         // zones / no tiling, the explicit no-layout state the assignments
         // already carry per context.
         text: defaultItem.isFamilyDefault ? PlacementI18n.i18n("Clear Default") : PlacementI18n.i18n("Set as Default")
@@ -416,7 +416,7 @@ Menu {
     // them (after `aspectRatioMarker`) in snap mode and removes it
     // in autotile mode. Gate visibility on both `!isAutotile` AND
     // the actual reconciled menu kind tracked in
-    // `_aspectRatioMenuKind` — relying solely on `!isAutotile`
+    // `_aspectRatioMenuKind`. Relying solely on `!isAutotile`
     // would show two empty separators during the brief window
     // between layout assignment and showForLayout()'s
     // insertMenu/takeMenu reconciliation when the menu rebuilds

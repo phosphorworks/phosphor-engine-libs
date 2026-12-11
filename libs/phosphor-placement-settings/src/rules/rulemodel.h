@@ -21,7 +21,7 @@ namespace PhosphorPlacementSettings {
  * @brief A single flat list model over the unified Rule set.
  *
  * This is the *only* model behind the Rules page. There are no
- * per-section proxy models — `RulesPage.qml` derives its flat,
+ * per-section proxy models. `RulesPage.qml` derives its flat,
  * priority-ordered view, search filtering, and the section / source / status
  * filters in QML over this one model.
  *
@@ -30,27 +30,27 @@ namespace PhosphorPlacementSettings {
  * D-Bus surface, mutates locally as the user edits, and flushes back to the
  * daemon on commit. The model never talks to D-Bus itself.
  *
- * ## SectionRole — derived in C++
+ * ## SectionRole, derived in C++
  *
  * Every rule is classified into exactly one section, computed from its match
  * expression + actions (the section drives the per-row badge and the filter):
- *   - `monitor`     — context-only rule (ScreenId / VirtualDesktop / Activity)
+ *   - `monitor`:      context-only rule (ScreenId / VirtualDesktop / Activity)
  *                     whose actions are layout / engine / disable. The
  *                     "Monitor & Layout" group.
- *   - `application` — a window-property rule (AppId / WindowClass / …, or
+ *   - `application`:  a window-property rule (AppId / WindowClass / …, or
  *                     window state such as Zone / IsSnapped / IsFloating)
  *                     whose actions are float / exclude / opacity / engine.
- *   - `activity`    — reserved alias for context-only rules pinned to an
+ *   - `activity`:     reserved alias for context-only rules pinned to an
  *                     Activity only (still surfaces under `monitor` visually,
  *                     but the chip filter distinguishes them).
- *   - `animation`   — any rule carrying an OverrideAnimation* action.
- *   - `advanced`    — anything that "graduated": a composite match a
+ *   - `animation`:    any rule carrying an OverrideAnimation* action.
+ *   - `advanced`:     anything that "graduated": a composite match a
  *                     specialized section cannot represent, or a mixed action
  *                     set, plus a context-only rule that names no screen
  *                     (a ColorScheme-only match). The Advanced / Custom group.
  *
  * A rule "graduates" to `advanced` the moment its shape exceeds what a
- * specialized section can edit without data loss — the specialized views then
+ * specialized section can edit without data loss. The specialized views then
  * never see it, so they cannot corrupt it.
  */
 class RuleModel : public QAbstractListModel
@@ -60,7 +60,7 @@ class RuleModel : public QAbstractListModel
     // `Section` and `Roles` enum members by name (e.g.
     // `RuleModel.Animation`, `RuleModel.SectionRole`). Uncreatable
     // because the page receives the live instance via
-    // `RuleController::model` — instantiating one from QML would yield
+    // `RuleController::model`. Instantiating one from QML would yield
     // an empty disconnected model. `qt_add_qml_module` picks up the
     // QML_NAMED_ELEMENT macro and emits the registration entry into
     // `.qmltypes` file of the module.
@@ -72,13 +72,13 @@ class RuleModel : public QAbstractListModel
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
 
 public:
-    /// Canonical section ids — also the chip-filter values in QML.
+    /// Canonical section ids, also the chip-filter values in QML.
     enum class Section {
         Monitor, ///< context-only layout/engine/disable rule
         Application, ///< window-property float/exclude/opacity rule
         Activity, ///< context-only rule pinned to an activity
         Animation, ///< carries an OverrideAnimation* action
-        Advanced, ///< composite / mixed — graduated out of every section
+        Advanced, ///< composite / mixed, graduated out of every section
         System, ///< app-managed baseline rule (the seeded defaults)
     };
     Q_ENUM(Section)
@@ -87,7 +87,7 @@ public:
         IdRole = Qt::UserRole + 1, ///< QUuid string (with braces)
         NameRole, ///< human-readable rule name
         EnabledRole, ///< bool
-        PriorityRole, ///< int — also the role of setPriorities()'s dataChanged
+        PriorityRole, ///< int, also the role of setPriorities()'s dataChanged
         SectionRole, ///< Section enum value (derived)
         MatchSummaryRole, ///< one-line human match summary
         ActionSummaryRole, ///< one-line human action summary
@@ -95,12 +95,12 @@ public:
         ActionCountRole, ///< number of actions
         IsCompositeRole, ///< true if the match is a non-trivial composite
         ScreenIdsRole, ///< QStringList of the monitors the match addresses (screenIdsOf)
-        ValidationIssueCountRole, ///< int — number of semantic validation
+        ValidationIssueCountRole, ///< int: number of semantic validation
                                   ///< issues the rule carries (a context-domain
                                   ///< action paired with a window-property match,
                                   ///< etc). The row delegate shows a warning
                                   ///< badge when this is non-zero.
-        InertAnimationActionCountRole, ///< int — number of animation-override
+        InertAnimationActionCountRole, ///< int: number of animation-override
                                        ///< actions naming an event the
                                        ///< compositor resolves WITHOUT a
                                        ///< window, which a rule therefore
@@ -111,7 +111,7 @@ public:
                                        ///< its own badge, matching the chip the
                                        ///< rule editor and the action summary
                                        ///< already show.
-        ManagedRole, ///< bool — true for built-in rules the app owns (the
+        ManagedRole, ///< bool: true for built-in rules the app owns (the
                      ///< baseline appearance rule). The row delegate hides the
                      ///< delete and drag-reorder affordances when set.
     };
@@ -129,7 +129,7 @@ public:
     /// Replace the entire backing list. Resets the model.
     void setRules(const QList<PhosphorRules::Rule>& rules);
 
-    /// The current backing list — used by the controller to build a D-Bus
+    /// The current backing list. Used by the controller to build a D-Bus
     /// payload on commit.
     const QList<PhosphorRules::Rule>& rules() const
     {
@@ -156,12 +156,12 @@ public:
     /// false if the rule's id collides or it is invalid.
     bool addRuleAt(const PhosphorRules::Rule& rule, int insertIndex);
 
-    /// Outcome of an `updateRule()` call — lets the caller tell a genuine
+    /// Outcome of an `updateRule()` call. Lets the caller tell a genuine
     /// no-op (identical rule) apart from an applied change so a no-op save
     /// does not churn the dirty bit.
     enum class UpdateResult {
         NotFound, ///< no rule with that id, or @p rule is invalid
-        Unchanged, ///< the rule was already identical — nothing applied
+        Unchanged, ///< the rule was already identical, so nothing applied
         Applied, ///< the rule was replaced and a change signal emitted
         AppliedSectionChanged, ///< replaced AND the edit moved it to a different section
     };
@@ -184,14 +184,14 @@ public:
 
     /// Re-stamp every rule's priority from @p priorities (parallel to the
     /// current list order). Mutates in place and emits a single
-    /// `dataChanged(PriorityRole)` over the whole list — no model reset, so
+    /// `dataChanged(PriorityRole)` over the whole list. No model reset, so
     /// QML delegates are not torn down and rebuilt. @p priorities must have
     /// `rowCount()` entries; a size mismatch is a no-op.
     void setPriorities(const QList<int>& priorities);
 
     // ── Section helpers (also used by the model's own data()) ──
 
-    /// The section a rule falls into — pure function of the rule's shape.
+    /// The section a rule falls into. Pure function of the rule's shape.
     static Section sectionFor(const PhosphorRules::Rule& rule);
 
     /// Localized header label for @p section.
@@ -211,7 +211,7 @@ public:
     /// names) reads it too.
     static QStringList screenIdsOf(const PhosphorRules::MatchExpression& match);
 
-    /// Display label for an action type id that no built-in label covers —
+    /// Display label for an action type id that no built-in label covers:
     /// the unknown / legacy / future-schema fallback. Shared by the model's
     /// `actionSummary` and the controller's `actionTypes()` so the fallback
     /// lives in exactly one place. Returns the raw type id verbatim.
@@ -298,7 +298,7 @@ public:
     /// / `layoutsChanged` after the underlying snapshot lists update.
     void refreshLabels();
 
-    /// Display name for a rule — strips an auto-stamped context-rule name so
+    /// Display name for a rule. Strips an auto-stamped context-rule name so
     /// the matchSummary fallback can render with friendly screen/activity
     /// labels. Public because `RuleController::ruleJson` uses it to
     /// blank the Name field in the editor when the stored value is an
@@ -324,11 +324,11 @@ private:
     /// Index of the rule with @p id, or -1.
     int indexOf(const QUuid& id) const;
 
-    /// One-line human summary of a match expression — instance method because
+    /// One-line human summary of a match expression. Instance method because
     /// it consults the per-instance screen/activity lookups for ScreenId /
     /// Activity leaves.
     QString matchSummary(const PhosphorRules::MatchExpression& match) const;
-    /// One-line human summary of an action list — instance method because it
+    /// One-line human summary of an action list. Instance method because it
     /// consults the per-instance layout lookup for `SetSnappingLayout` /
     /// `SetTilingAlgorithm` actions.
     QString actionSummary(const QList<PhosphorRules::RuleAction>& actions) const;

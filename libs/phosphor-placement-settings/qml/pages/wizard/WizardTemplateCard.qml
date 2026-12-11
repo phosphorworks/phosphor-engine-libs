@@ -23,7 +23,7 @@ Item {
     required property bool selected
     default property alias previewContent: previewArea.data
     property bool isHovered: false
-    // Card colors sourced from WizardUtils (DRY — shared with wizard dialogs)
+    // Card colors sourced from WizardUtils (DRY: shared with wizard dialogs)
     readonly property var _colors: WizardUtils.wizardColors(Kirigami.Theme.alternateBackgroundColor, Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast), Kirigami.Theme.highlightColor, Kirigami.Theme.hoverColor)
     readonly property color _highlightBg: _colors.highlightBg
     readonly property color _hoverBg: _colors.hoverBg

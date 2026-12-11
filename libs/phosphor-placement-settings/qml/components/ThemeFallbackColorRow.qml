@@ -12,7 +12,7 @@ import org.phosphor.control
  * The standard control for every color setting whose default is "follow a
  * system color", wrapped in SettingsRow chrome for the settings pages. A
  * stored SENTINEL value (empty string by default) means "follow", which no
- * plain color control can express — a picker always has some color
+ * plain color control can express, because a picker always has some color
  * selected. So the row pairs the swatch with an explicit Reset that clears
  * back to the sentinel, and previews the theme color it would fall back to
  * while it is unset. Without that pairing there would be no way back to the
@@ -25,13 +25,13 @@ import org.phosphor.control
  * this row wraps, directly. One surface deliberately stays OFF this
  * pattern: the layout editor's per-zone color rows (editor/src
  * ColorPickerRow), whose "unset" convention is alpha == 0 behind a separate
- * useCustomColors gate — per-zone JSON overrides in another process, not
- * theme-fallback settings.
+ * useCustomColors gate. These are per-zone JSON overrides in another process,
+ * not theme-fallback settings.
  *
  * The picker itself is PAGE-LEVEL and passed in rather than owned here: a page
  * rebuild while the dialog is open would destroy a row-scoped dialog and tear
- * the popup down under the user. (A card collapse would not — SettingsCard
- * only drives its clip height and never destroys the subtree.) The accepted
+ * the popup down under the user. (A card collapse would not, because
+ * SettingsCard only drives its clip height and never destroys the subtree.) The accepted
  * handler is transient and self-disconnects, so several rows can share one
  * dialog without crossing wires.
  */
@@ -52,7 +52,7 @@ SettingsRow {
     /// not announce the same name for every Reset button.
     property string resetAccessibleName: PlacementI18n.i18nc("@action:button", "Reset %1 to the color scheme", root.title)
     property string resetToolTip: PlacementI18n.i18n("Follow the color scheme")
-    /// Whether the Reset button exists at all — forwarded to the inner
+    /// Whether the Reset button exists at all. It is forwarded to the inner
     /// control so the two surfaces expose one API.
     property bool showReset: true
     /// What the indicator actually draws while storedColor is the sentinel.

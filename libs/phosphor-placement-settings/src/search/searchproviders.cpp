@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include "searchproviders.h"
+#include "pageids.h"
 #include "services/layoutstore.h"
 #include "rules/rulecontroller.h"
 #include "pages/profilepagecontroller.h"
@@ -41,11 +42,11 @@ QVector<SearchEntry> LayoutsSearchProvider::searchEntries() const
         // and its reveal anchor never registered; the per-mode pages make
         // every result land on a view where the card exists.
         if (m.value(QStringLiteral("isScrollingTemplate")).toBool()) {
-            e.pageId = QStringLiteral("scrolling-templates");
+            e.pageId = scopedPageId(QStringLiteral("scrolling-templates"));
         } else if (m.value(QStringLiteral("isAutotile")).toBool()) {
-            e.pageId = QStringLiteral("tiling-library");
+            e.pageId = scopedPageId(QStringLiteral("tiling-library"));
         } else {
-            e.pageId = QStringLiteral("snapping-layouts");
+            e.pageId = scopedPageId(QStringLiteral("snapping-layouts"));
         }
         e.title = name;
         // Per-layout reveal anchor; LayoutGridDelegate registers "layout:<id>"
@@ -88,7 +89,7 @@ QVector<SearchEntry> RulesSearchProvider::searchEntries() const
 
         SearchEntry e;
         e.kind = SearchEntry::Kind::Entity;
-        e.pageId = QStringLiteral("rules");
+        e.pageId = scopedPageId(QStringLiteral("rules"));
         // Per-rule reveal anchor; the rule rows register "rule:<id>" with the
         // page (id is the QUuid-with-braces from IdRole, matching the QML side).
         const QString id = model->data(idx, RuleModel::IdRole).toString();
@@ -128,7 +129,7 @@ QVector<SearchEntry> ProfilesSearchProvider::searchEntries() const
 
         SearchEntry e;
         e.kind = SearchEntry::Kind::Entity;
-        e.pageId = QStringLiteral("profiles");
+        e.pageId = scopedPageId(QStringLiteral("profiles"));
         // Per-profile reveal anchor; ProfileRow registers "profile:<id>" with
         // the page (id is the braced QUuid availableProfiles() reports), so a
         // result scrolls to and pulses that exact row.

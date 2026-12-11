@@ -13,34 +13,34 @@ import org.phosphor.placementsettings
  *
  * An action is a `{ type, ...params }` JSON object. The row exposes a type
  * picker and one editor per parameter, both driven entirely by the
- * `actionTypeOptions` metadata from `RuleController.actionTypes()` —
- * there is no per-type `if (t === "...")` ladder here. Two-way: edits emit
+ * `actionTypeOptions` metadata from `RuleController.actionTypes()`.
+ * There is no per-type `if (t === "...")` ladder here. Two-way: edits emit
  * `actionEdited(updatedAction)`; the parent owns the list.
  *
  * For `overrideAnimationShader` and `overrideOverlayShader`, a
  * `ShaderParamsEditor` surfaces below the row when an effect is selected so
- * shader uniforms can be edited in place — matching the animation-settings
+ * shader uniforms can be edited in place, matching the animation-settings
  * page's per-event editor. Each shader-override type sources its uniform schema
  * from its own registry (animation vs overlay/snapping).
  */
 ColumnLayout {
     id: row
 
-    /// The action JSON object being edited — `{ type, ...params }`.
+    /// The action JSON object being edited, as `{ type, ...params }`.
     required property var action
-    /// The RuleController — exposes `defaultPayloadFor(typeWire)` so a
+    /// The RuleController. It exposes `defaultPayloadFor(typeWire)` so a
     /// type switch can pre-seed the new param set in one place (matches the
     /// shape ActionListEditor uses when appending a fresh action).
     required property var controller
-    /// Registered action types from `RuleController.actionTypes()` —
-    /// each entry: `{ value, label, params: [{ key, kind, label, ... }],
+    /// Registered action types from `RuleController.actionTypes()`.
+    /// Each entry: `{ value, label, params: [{ key, kind, label, ... }],
     /// domain: "context"|"window" }`. The `domain` field is consulted by the
     /// row-level incompatibility flag below (`_currentTypeIncompatible`).
     required property var actionTypeOptions
     /// The page controller. Its parts drive the snappingLayout / tilingAlgorithm
     /// picker dropdowns.
     required property var appSettings
-    /// True when the current match references only context fields — passed in
+    /// True when the current match references only context fields. Passed in
     /// from ActionListEditor. Drives `_currentTypeIncompatible`: a context-
     /// domain action against a window-property match is flagged with the
     /// per-row warning chip + the sheet's InlineMessage (the combination that
@@ -50,7 +50,7 @@ ColumnLayout {
     /// the rule's match (a context action against a window-property match).
     /// Surfaces a small inline warning next to the type picker so the user
     /// sees the mismatch on the existing action even before opening the
-    /// type menu — mirrors the RuleEditorSheet's whole-rule
+    /// type menu. Mirrors the RuleEditorSheet's whole-rule
     /// InlineMessage but scoped to this single action row.
     readonly property bool _currentTypeIncompatible: {
         if (row._typeEntry === undefined)
@@ -62,12 +62,12 @@ ColumnLayout {
     readonly property var _typeEntry: row._entryForType(row.action.type)
     /// Parameter descriptors for the current type (empty when none / unknown).
     readonly property var _params: row._typeEntry !== undefined ? row._typeEntry.params : []
-    /// Combined input-format hint(s) for the current params — the optional
+    /// Combined input-format hint(s) for the current params: the optional
     /// `param.hint` strings from the action metadata (ruleauthoring's
     /// paramHint), joined one per line. Empty when no param carries a hint.
     /// Surfaces the accepted syntax (e.g. zone-number lists / ranges) that a
-    /// placeholder can't show once the field holds a value; there is no
-    /// per-type ladder here — a param gets a hint only if its descriptor does.
+    /// placeholder can't show once the field holds a value. There is no
+    /// per-type ladder here. A param gets a hint only if its descriptor does.
     readonly property string _paramHint: {
         var parts = [];
         for (var i = 0; i < row._params.length; i++) {
@@ -108,7 +108,7 @@ ColumnLayout {
         var animationsController = row.appSettings ? row.appSettings.animationsController : null;
         return animationsController ? animationsController.shaderParameters(effectId) : [];
     }
-    /// Shader-uniform schema for OverrideOverlayShader — same shape as
+    /// Shader-uniform schema for OverrideOverlayShader. Same shape as
     /// `_shaderParamSchema` but sourced from the overlay/snapping shader
     /// registry (the catalog entry's `parameters`), not the animation one.
     /// Depends only on `_overlayShaderEffectId`, not `row.action`.
@@ -125,7 +125,7 @@ ColumnLayout {
         return overlayShadersController.shaderParameters(effectId);
     }
     /// The active shader-uniform schema for whichever shader-override action is
-    /// being edited (animation or overlay) — drives the inline
+    /// being edited (animation or overlay). Drives the inline
     /// ShaderParamsEditor below the row.
     ///
     /// Selects on `_shaderActionType` rather than `row.action.type` so the last
@@ -153,7 +153,7 @@ ColumnLayout {
     /// The preset id this action stores, or empty for none. A `string` so its change
     /// signal fires on a VALUE change: `_withParam` replaces the whole `row.action`
     /// object on every uniform write, so a binding reading `row.action.presetId`
-    /// directly would re-fire on each one — the same reason
+    /// directly would re-fire on each one. It is the same reason
     /// `_animationShaderEffectId` exists.
     readonly property string _shaderPresetId: row.action.presetId || ""
 
@@ -178,7 +178,7 @@ ColumnLayout {
         return [];
     }
     /// The target algorithm id for a SetAlgorithmParam action, or "" otherwise.
-    /// A `string` property so its change signal fires only when the VALUE changes —
+    /// A `string` property so its change signal fires only when the VALUE changes.
     /// `_withParam` replaces the whole `row.action` object on every nested-param
     /// write, so a binding reading `row.action.algorithm` directly would re-fire on
     /// each write; routing the schema through this value-stable id keeps the params
@@ -186,7 +186,7 @@ ColumnLayout {
     /// whose schema routes through `_animationShaderEffectId` for the same reason).
     readonly property string _algorithmParamAlgoId: (row.action.type === "setAlgorithmParam" && row.action.algorithm) ? row.action.algorithm : ""
     /// The custom-parameter schema for the SetAlgorithmParam action's currently
-    /// selected algorithm — drives the inline algorithm-params editor below the
+    /// selected algorithm. Drives the inline algorithm-params editor below the
     /// row (the autotile analogue of _activeShaderParamSchema). Returns the
     /// Luau-declared param descriptors ({name, type, value, defaultValue,
     /// minValue, maxValue, enumOptions, description}); empty until an algorithm
@@ -251,7 +251,7 @@ ColumnLayout {
         row.actionEdited(row._withParam("params", next));
     }
     /// Stable empty-object fallback for the inline shader params editor's
-    /// `currentValues` binding — using `({})` inline would allocate a new
+    /// `currentValues` binding. Using `({})` inline would allocate a new
     /// object identity per binding evaluation and churn the editor.
     readonly property var _emptyShaderParams: ({})
     // The OverrideDecorationChain action payload has a fixed two-key schema: the
@@ -271,13 +271,13 @@ ColumnLayout {
     // its own still leaves a target, so both keys are named once here.
     readonly property string _zoneOrdinalsKey: "zones"
     readonly property string _zoneNamesKey: "zoneNames"
-    // Param-editor Components — one per param `kind`, keyed off `parent.modelData`
+    // Param-editor Components: one per param `kind`, keyed off `parent.modelData`
     // (the hosting Loader's descriptor). They live in ActionParamEditors.qml
     // (instantiated below as `paramEditors`), and the three routing-target
     // pickers in ActionParamPickers.qml, which `paramEditors` instantiates as
     // `pickers`. The Loaders resolve each template via
     // `paramEditors._…Editor` or `paramEditors.pickers._…Editor`. Purely a home
-    // for the templates — they still read `row.*` for state through the
+    // for the templates. They still read `row.*` for state through the
     // `row: row` handle.
     property ActionParamEditors paramEditors: ActionParamEditors {
         row: row
@@ -298,14 +298,14 @@ ColumnLayout {
         return next;
     }
 
-    /// Build a fresh payload for the type switch — pre-seeded by the
+    /// Build a fresh payload for the type switch, pre-seeded by the
     /// controller's `defaultPayloadFor` (the same call ActionListEditor
     /// uses when appending) and then any param key the previous and new
     /// types share is migrated from the existing action so the user
     /// doesn't lose, say, a chosen `event` when switching between two
     /// animation overrides. The migration is intentionally conservative:
     /// only when both descriptors declare the **same key** AND the same
-    /// `kind` does the value carry over — different `kind`s could
+    /// `kind` does the value carry over. Different `kind`s could
     /// otherwise leak the wrong shape (a `snappingLayout` UUID into a
     /// `tilingAlgorithm` slot).
     function _payloadForType(newType) {
@@ -321,7 +321,7 @@ ColumnLayout {
         for (var j = 0; j < newParams.length; ++j) {
             var newParam = newParams[j];
             // Only migrate when the previous descriptor agreed on both the
-            // key AND the kind — anything looser risks slotting a value
+            // key AND the kind. Anything looser risks slotting a value
             // typed for one picker into a slot for another (e.g. dropping
             // a layoutId into a tilingAlgorithm field).
             if (oldKindByKey[newParam.key] !== newParam.kind || row.action[newParam.key] === undefined)
@@ -329,7 +329,7 @@ ColumnLayout {
             // Color params share key+kind across the accent-capable trio
             // and the plain-hex actions, but the "accent" sentinel (the
             // frozen BorderColorToken wire spelling) is only valid where the
-            // descriptor says so — carrying it into a hasHexColor action
+            // descriptor says so. Carrying it into a hasHexColor action
             // would produce a payload its validator rejects while the editor
             // shows a healthy "Accent" state with no Reset to escape it.
             // Keep the new type's seeded hex instead.
@@ -356,11 +356,11 @@ ColumnLayout {
     // clears it on the loaded editor instance. Tracking via a Connections
     // handler so the reset fires every time the effectId transitions (not
     // just on the initial set). `target` is declared BEFORE the
-    // signal-handler function — strict QML resolves signal names against
+    // signal-handler function, because strict QML resolves signal names against
     // the target's metaobject at parse time.
     Connections {
         function onActionEdited(updated) {
-            // Compare against the action BEFORE the edit lands — `row.action`
+            // Compare against the action BEFORE the edit lands. `row.action`
             // is still the previous state until the parent re-feeds us.
             if ((row.action.type === "overrideAnimationShader" || row.action.type === "overrideOverlayShader") && updated && updated.effectId !== row.action.effectId && shaderParamsLoader.item)
                 shaderParamsLoader.item.lockedParams = ({});
@@ -385,7 +385,7 @@ ColumnLayout {
             Layout.alignment: Qt.AlignVCenter
         }
 
-        // Categorized action-type picker — the shared cascading category-menu
+        // Categorized action-type picker: the shared cascading category-menu
         // button (Components.CategoryMenuButton). Grouped into Gaps / Engine /
         // Snapping / Tiling / Scrolling / Overlay / Window. Tiling nests
         // Algorithm and Behavior; Scrolling nests Tab indicator and Drop
@@ -406,7 +406,7 @@ ColumnLayout {
             Layout.preferredWidth: Kirigami.Units.gridUnit * 13
             // Map the action metadata to the picker's item shape. A context-
             // domain action against a non-context-only match never fires, so
-            // mark it dimmed (with a warning tooltip) — the binding re-reads
+            // mark it dimmed (with a warning tooltip). The binding re-reads
             // `matchIsContextOnly`, so the dim state follows match edits.
             items: row.actionTypeOptions.map(function (o) {
                 var incompatible = o.domain === "context" && !row.matchIsContextOnly;
@@ -424,7 +424,7 @@ ColumnLayout {
             placeholderText: PlacementI18n.i18n("Choose…")
             Accessible.description: PlacementI18n.i18n("Action type")
             onSelected: function (value) {
-                // Type-switch must seed the new param set's defaults — emitting
+                // Type-switch must seed the new param set's defaults. Emitting
                 // a bare `{ type: newType }` left every parameter undefined,
                 // which a SpinBox renders as 0 and `canSave` then gates the
                 // rule on. Route through the controller's `defaultPayloadFor`
@@ -438,14 +438,14 @@ ColumnLayout {
             }
         }
 
-        // Info icon — per-action hover help, the WHAT-side mirror of the WHEN
+        // Info icon: per-action hover help, the WHAT-side mirror of the WHEN
         // leaf editor's field info icon (MatchLeafEditor's fieldInfoIcon).
         // The description comes off the actionTypeOptions entry for the
         // row's current type; an unknown / legacy type yields no text, so
         // the icon simply hides rather than showing an empty bubble.
         Kirigami.Icon {
             // Off the row's own resolved descriptor rather than a second
-            // hand-rolled scan of actionTypeOptions — `_typeEntry` already is
+            // hand-rolled scan of actionTypeOptions. `_typeEntry` already is
             // that lookup, and every other consumer on the row reads it.
             readonly property string _actionDesc: row._typeEntry !== undefined ? (row._typeEntry.description || "") : ""
 
@@ -465,7 +465,7 @@ ColumnLayout {
             }
         }
 
-        // Per-row warning chip — surfaces when the action's current type is
+        // Per-row warning chip. Surfaces when the action's current type is
         // incompatible with the rule's match. The full message lives in the
         // RuleEditorSheet's InlineMessage (which lists every issue across
         // every action); this chip pins the warning to the offending row so
@@ -486,7 +486,7 @@ ColumnLayout {
             }
         }
 
-        // Stock-animation conflict chip — a per-window shader on the minimize
+        // Stock-animation conflict chip. A per-window shader on the minimize
         // event or a placement event cannot suppress KDE's own effect for it.
         // Predicate, tooltip, and the tree-suppression hide condition all
         // live in the shared component (also used by the read-only rule
@@ -496,7 +496,7 @@ ColumnLayout {
             animationsController: row.appSettings ? row.appSettings.animationsController : null
         }
 
-        // "This event is not driven per window" chip — for a rule that still
+        // "This event is not driven per window" chip, for a rule that still
         // names an event the picker no longer offers. Same shared-component
         // shape as the conflict chip above.
         InertAnimationEventChip {
@@ -504,7 +504,7 @@ ColumnLayout {
             animationsController: row.appSettings ? row.appSettings.animationsController : null
         }
 
-        // One editor per parameter — the shape comes from the param `kind`,
+        // One editor per parameter. The shape comes from the param `kind`,
         // never an action-type ladder. The param-editor Components live on the
         // `paramEditors` handle (ActionParamEditors.qml, instantiated above,
         // with the routing pickers on its `pickers` member) so the Loader

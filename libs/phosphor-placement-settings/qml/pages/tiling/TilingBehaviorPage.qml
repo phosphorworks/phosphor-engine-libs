@@ -118,7 +118,7 @@ SettingsFlickable {
         }
 
         // =================================================================
-        // Window Handling Card (shared — also hosted on TilingSimplePage)
+        // Window Handling Card (shared, also hosted on TilingSimplePage)
         // =================================================================
         TilingWindowHandlingCard {
             Layout.fillWidth: true
@@ -126,7 +126,7 @@ SettingsFlickable {
         }
 
         // =================================================================
-        // Focus Card (shared — also hosted on TilingSimplePage)
+        // Focus Card (shared, also hosted on TilingSimplePage)
         // =================================================================
         TilingFocusCard {
             Layout.fillWidth: true

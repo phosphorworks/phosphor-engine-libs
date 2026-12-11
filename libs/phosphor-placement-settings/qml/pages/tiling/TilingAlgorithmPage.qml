@@ -35,8 +35,8 @@ SettingsFlickable {
     // Working algorithm for the whole page (preview, custom-param controls,
     // capability lookups). Driven imperatively rather than bound to
     // algorithmCombo.currentValue: that value transiently resets to the first
-    // list entry (BSP) whenever the combo rebuilds its model — e.g. the layout
-    // reload that follows a Save — which used to drag the entire page onto BSP.
+    // list entry (BSP) whenever the combo rebuilds its model (e.g. the layout
+    // reload that follows a Save), which used to drag the entire page onto BSP.
     // It is set the instant the user picks an algorithm (the combo's
     // onActivated, below) so switching is immediate, and re-synced to the
     // persisted setting on load / external edits / per-screen scope changes via
@@ -68,7 +68,7 @@ SettingsFlickable {
     // the Repeater and re-seed liveCustomParams) twice. Because
     // customParamsForAlgorithm() is a Q_INVOKABLE (not a Q_PROPERTY with
     // NOTIFY), QML's binding engine will NOT re-call it when saved values
-    // change — so the Repeater model stays stable during slider drags.
+    // change, so the Repeater model stays stable during slider drags.
     readonly property var customParamDefs: {
         if (!AlgoCaps.supportsCustomParams(AlgoCaps.capabilitiesFor(root._cachedAlgos, root.selectedAlgorithm)))
             return [];
@@ -77,7 +77,7 @@ SettingsFlickable {
     }
     // Live custom-param values (name → value) for the selected algorithm. This
     // is the single source of truth the param controls read and write, and the
-    // value the live preview consumes — exactly the role liveAlgoSettings holds for
+    // value the live preview consumes. That is exactly the role liveAlgoSettings holds for
     // split ratio / master count. customParamDefs (the Repeater model) is
     // intentionally not refreshed on edit, so the current values live here
     // instead. Re-seeded from the saved/default values whenever
@@ -96,8 +96,8 @@ SettingsFlickable {
     }
 
     function setLiveCustomParam(name, value) {
-        // Reassign a fresh object so the `var` property emits changed —
-        // mutating in place would not re-trigger the preview binding or the
+        // Reassign a fresh object so the `var` property emits changed.
+        // Mutating in place would not re-trigger the preview binding or the
         // delegates' paramValue.
         let m = Object.assign({}, root.liveCustomParams);
         m[name] = value;
@@ -181,7 +181,7 @@ SettingsFlickable {
     }
 
     // Whether the algorithm uses a center layout (ratio/count labels say
-    // "Center" instead of "Master"). Read straight from the catalog — the
+    // "Center" instead of "Master"). Read straight from the catalog. The
     // hardcoded "three-column || centered-master" fallback this used to carry
     // was both duplicated on the simple page and unreachable, since
     // algorithmservice.cpp sets centerLayout unconditionally.
@@ -212,7 +212,7 @@ SettingsFlickable {
         id: psHelper
 
         controller: root.controller
-        // Shared app-wide scope — a monitor picked on any per-monitor page
+        // Shared app-wide scope. A monitor picked on any per-monitor page
         // stays picked here.
         scope: root.controller.parts.scope
         overrides: root.controller.parts.overrides
@@ -225,7 +225,7 @@ SettingsFlickable {
         spacing: Kirigami.Units.largeSpacing
 
         // =================================================================
-        // Algorithm Card (per-monitor) — opts into the header scope chip.
+        // Algorithm Card (per-monitor). It opts into the header scope chip.
         // =================================================================
         ScopedSettingsCard {
             Layout.fillWidth: true
@@ -234,14 +234,14 @@ SettingsFlickable {
             collapsible: true
             scope: root.controller.parts.scope
             scopeOverrides: root.controller.parts.overrides
-            // Algorithm sub-domain only — must not report/reset the Gaps card's
+            // Algorithm sub-domain only. It must not report/reset the Gaps card's
             // per-monitor overrides (shared autotile map, disjoint key subsets).
             scopeSection: "algorithm"
 
             contentItem: ColumnLayout {
                 spacing: Kirigami.Units.smallSpacing
 
-                // Preview, description and picker — the shared block, also
+                // Preview, description and picker: the shared block, also
                 // hosted by TilingSimplePage. Every layout input the user can
                 // edit feeds the preview from the live slider handle, so the
                 // diagram updates as the user drags any of them (master ratio
@@ -278,13 +278,13 @@ SettingsFlickable {
                     zoneNumberDisplay: AlgoCaps.zoneNumberDisplay(root.algoCapabilities)
                     onAlgorithmActivated: selectedId => {
                         // An empty id means the combo's model rebuilt under the
-                        // selection — fall back to the persisted global default.
+                        // selection. Fall back to the persisted global default.
                         const algoId = selectedId === "" ? root.controller.values.defaultAlgorithm : selectedId;
                         // The persisted default can be the reserved opt-out
                         // word (the library card's Clear Default). It is not
                         // a pickable algorithm here, and writing it through
                         // psHelper in per-screen scope would plant the
-                        // word in a per-screen Algorithm override — a slot
+                        // word in a per-screen Algorithm override, a slot
                         // whose engine-side resolver has no sentinel arm.
                         // A rebuild under a cleared default just keeps state.
                         if (algoId === root._noAlgorithmToken)
@@ -299,7 +299,7 @@ SettingsFlickable {
                 }
 
                 // Gated with the row it adjoins, per SettingsSeparator's own
-                // contract — otherwise the collapsed row leaves a dangling
+                // contract. Otherwise the collapsed row leaves a dangling
                 // rule line behind it.
                 SettingsSeparator {
                     enabled: root.selectedAlgorithm !== root._noAlgorithmToken
@@ -314,7 +314,7 @@ SettingsFlickable {
                     // selected there is no per-algorithm slot to tune, and the
                     // controller refuses the write. Left in place, the slider
                     // would hold the dragged value for the session and snap
-                    // back on reload — a silent discard. SettingsRow is
+                    // back on reload, which is a silent discard. SettingsRow is
                     // `visible: enabled && …`, so this collapses the row
                     // exactly as the ratio and master rows collapse through
                     // their capability flags, which answer false for the
@@ -437,7 +437,7 @@ SettingsFlickable {
                 // Custom Algorithm Parameters
                 // =============================================================
                 // Unlike the built-in sliders above, custom params are stored
-                // per-algorithm only — there is no per-screen override for them,
+                // per-algorithm only. There is no per-screen override for them,
                 // so the controls write the global per-algorithm value via
                 // setCustomParam() regardless of the active monitor scope.
                 Repeater {
@@ -537,7 +537,7 @@ SettingsFlickable {
                                     // current options no longer offer. Falling
                                     // back to the FIRST option displayed a
                                     // value the algorithm will not actually
-                                    // run with — a stale or hand-edited enum
+                                    // run with. A stale or hand-edited enum
                                     // silently misreported itself as the
                                     // default. The repo convention for an
                                     // unmatched selection is -1 plus a

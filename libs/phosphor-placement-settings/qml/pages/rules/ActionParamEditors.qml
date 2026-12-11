@@ -32,7 +32,7 @@ QtObject {
     required property var row
 
     /// The reserved explicit-opt-out word (PhosphorZones::NoSnappingLayout /
-    /// NoTilingAlgorithm — one spelling, see the AssignmentEntry.h checklist).
+    /// NoTilingAlgorithm: one spelling, see the AssignmentEntry.h checklist).
     /// Named once here so the two editors that offer the None row share it,
     /// matching MonitorStatePage's `_noLayoutToken` convention.
     readonly property string noLayoutToken: "none"
@@ -45,10 +45,10 @@ QtObject {
         row: editors.row
     }
 
-    // Param-editor Components — the `modelData` they reference is the
+    // Param-editor Components. The `modelData` they reference is the
     // **Loader**'s `modelData` (set by Repeater), reached via `parent.modelData`
     // since each loaded item is parented to the Loader. A `required property
-    // var modelData` on the inner control wouldn't be initialized — Loader
+    // var modelData` on the inner control wouldn't be initialized, because Loader
     // doesn't auto-forward its own modelData into the loaded item's scope.
     property Component _stringParamEditor: Component {
         TextField {
@@ -63,7 +63,7 @@ QtObject {
             maximumLength: _param.max !== undefined ? _param.max : 32767
             // Stored trimmed. The validators measure the trimmed value, so
             // committing the raw text would let a padded entry read as set
-            // while resolving to something else entirely — for the tab label
+            // while resolving to something else entirely. For the tab label
             // font that is the difference between a family and a silent
             // fallback face.
             onEditingFinished: row.actionEdited(row._withParam(_param.key, text.trim()))
@@ -296,7 +296,7 @@ QtObject {
                 // ordinal and name lists (the descriptor validator rejects an
                 // action with neither). If the user cleared the field or typed
                 // only invalid tokens AND no zone names are set, keep the last
-                // valid value rather than committing an empty list — that would
+                // valid value rather than committing an empty list. That would
                 // leave an action the validator rejects (Save is gated on it,
                 // with a generic footer message that does not name the field).
                 // Restore via Qt.binding (not a bare `text = ...`) so the
@@ -330,14 +330,14 @@ QtObject {
     }
 
     // Toggle editor for `kind == "bool"` params (e.g. SetHideTitleBar /
-    // SetBorderVisible / SetUsePerSideOuterGap / RestorePosition — dispatch is by
+    // SetBorderVisible / SetUsePerSideOuterGap / RestorePosition. Dispatch is by
     // `kind`, not this list). Stores a JSON bool.
     property Component _boolParamEditor: Component {
         // SettingsSwitch is a fixed-size custom Item whose track fills its
         // bounds, but the hosting Loader is `Layout.fillWidth` (for the text /
         // combo editors), which would stretch the toggle into a full-width pill.
         // Host it in a fill wrapper and keep the toggle at its implicit size,
-        // left- and vertically-centered — matching the compact placement the
+        // left- and vertically-centered, matching the compact placement the
         // stock Switch produced.
         Item {
             readonly property var _param: parent.modelData
@@ -367,7 +367,7 @@ QtObject {
         }
     }
 
-    // Color swatch + picker for `kind == "color"` params — the single `value`
+    // Color swatch + picker for `kind == "color"` params: the single `value`
     // color on SetBorderColorActive / SetBorderColorInactive / SetTintColor
     // plus the overlay-color actions. Stores a `#AARRGGBB` wire string
     // (alpha-first, matching QColor::HexArgb and the global zone/border
@@ -375,8 +375,8 @@ QtObject {
     // accepts the `#AARRGGBB` shape and the effect-side consumer parses it via
     // `QColor(QString)` (which reads 9-digit hex alpha-first).
     //
-    // Presented through ThemeFallbackColorControl — the same swatch, hex
-    // label, and reset every settings-page color row uses — with "accent" as
+    // Presented through ThemeFallbackColorControl (the same swatch, hex
+    // label, and reset every settings-page color row uses), with "accent" as
     // the sentinel. Only the three border/tint actions carry the accent
     // concept (their consumer resolves the token; the overlay-color actions'
     // validator is plain hex), so Reset exists only on those.
@@ -387,7 +387,7 @@ QtObject {
             readonly property var _param: parent.modelData
             // Final fallback (color param with no stored value) derives from
             // the theme's accent rather than a hardcoded hex (CLAUDE.md:
-            // never hardcode colors). Unreachable in practice —
+            // never hardcode colors). Unreachable in practice, because
             // defaultPayloadFor always seeds a color param.
             readonly property string _hex: (row.action[_param.key] !== undefined && row.action[_param.key] !== "") ? String(row.action[_param.key]) : String(Kirigami.Theme.highlightColor)
             // Whether this action's consumer resolves the "accent" sentinel:
@@ -436,7 +436,7 @@ QtObject {
     property Component _enumParamEditor: Component {
         WideComboBox {
             readonly property var _param: parent.modelData
-            // Enum options carry `{value, label}` pairs — `value` is the wire
+            // Enum options carry `{value, label}` pairs. `value` is the wire
             // token stored in the rule, `label` is the properly-cased UI
             // string. `textRole` / `valueRole` make the ComboBox display the
             // label while `currentValue` reads back the underlying wire token.
@@ -455,7 +455,7 @@ QtObject {
             }
             // A stored token this build's option list does not carry leaves
             // currentIndex at -1, and ComboBox's default `displayText` is
-            // `currentText`, which is empty there — a blank combo that hides
+            // `currentText`, which is empty there. The result is a blank combo that hides
             // what the rule pins, while the read-only summary shows the raw
             // token. Fall back to the token for the same reason the layout
             // and template editors below and the screen and desktop pickers
@@ -469,7 +469,7 @@ QtObject {
     }
 
     // The snapping-layout and tiling-algorithm action editors use the rich
-    // `LayoutComboBox` — preview tile + category / aspect badges, same
+    // `LayoutComboBox` (preview tile + category / aspect badges), the same
     // component the assignment pages use. `layoutFilter` separates the two
     // streams: 0 = manual / snapping layouts, 1 = autotile algorithms.
     // `showNoneOption: false` because the action either targets a layout or
@@ -498,7 +498,7 @@ QtObject {
             // Surface an unresolvable stored id verbatim, matching every
             // sibling wire-value editor in this file: a rule pinned to a
             // layout that has since been deleted matches no row, so the combo
-            // sits at currentIndex -1 and would otherwise render blank —
+            // sits at currentIndex -1 and would otherwise render blank,
             // hiding what the rule actually points at, with no "not in your
             // list" message here to compensate.
             displayText: currentIndex >= 0 ? currentText : (row.action[_param.key] || "")
@@ -509,7 +509,7 @@ QtObject {
     }
 
     // Native scrolling-template picker for SetScrollingTemplate. A plain
-    // combo over the template family in the shared layouts model — the rich
+    // combo over the template family in the shared layouts model. The rich
     // LayoutComboBox streams are keyed to manual/autotile categories, and a
     // template row needs neither aspect badges nor category chips. A stored
     // id whose template was deleted still surfaces verbatim.
@@ -540,7 +540,7 @@ QtObject {
                 // the tail). It is a real value the action can carry, so
                 // without a row for it the stored token had no entry to match
                 // and fell through to the raw-id displayText below, printing
-                // "none" at the user — and an action already set to it could
+                // "none" at the user. And an action already set to it could
                 // not be re-picked once changed.
                 entries.push({
                     "label": PlacementI18n.i18nc("@item:inlistbox scrolling template rule action, use no template at all", "None"),
@@ -571,9 +571,9 @@ QtObject {
     // The rule wire format stores the BARE algorithm registry id (e.g. "bsp"),
     // but LayoutComboBox keys autotile entries by the "autotile:<id>" prefixed
     // form that `PlacementContext.settings.layouts` ships (shared with every layout picker).
-    // Bridge the prefix on the way in — so the saved bare id resolves to a
-    // model entry instead of leaving the combo blank — and strip it on the way
-    // out — so the rule keeps the bare id the daemon resolves against rather
+    // Bridge the prefix on the way in, so the saved bare id resolves to a
+    // model entry instead of leaving the combo blank. Strip it on the way
+    // out, so the rule keeps the bare id the daemon resolves against rather
     // than a prefixed value it can't match. Mirrors the translation in
     // MonitorStatePage / TilingAlgorithmPage.
     property Component _tilingAlgorithmEditor: Component {
@@ -586,12 +586,12 @@ QtObject {
                 // Prefix only when not already prefixed: the wire format is the
                 // bare id ("bsp"), but a value corrupted by the pre-fix editor
                 // (which wrote the combo's "autotile:bsp" verbatim) must round-
-                // trip too — and double-prefixing it would leave the combo
+                // trip too, and double-prefixing it would leave the combo
                 // blank. Matches the list resolver's already-prefixed handling.
                 // The reserved word stays bare: the explicit-none row is keyed
                 // "none", and prefixing it would leave the combo blank for a
                 // stored opt-out. A hand-edited "autotile:none" gets the same
-                // tolerance the corrupted prefixed real ids get — mapped to
+                // tolerance the corrupted prefixed real ids get. It is mapped to
                 // the bare word so it seats the None row instead of leaving
                 // the combo blank.
                 const stored = row.action[_param.key] || "";
@@ -624,11 +624,11 @@ QtObject {
         }
     }
 
-    // Animation-event picker — flattens `eventSections()` from the animations
+    // Animation-event picker. Flattens `eventSections()` from the animations
     // controller into a single dropdown of leaf paths (skipping category-only
     // rows). The wire value remains the dotted path (`window.open`).
     property Component _animationEventEditor: Component {
-        // Categorized event picker — the shared cascading category-menu button
+        // Categorized event picker: the shared cascading category-menu button
         // (Components.CategoryMenuButton), grouping the events by their section
         // (Window / Editor / Overlays / …) into submenus instead of the long
         // flat "Section · Event" combo. The read-only rule row still renders the
@@ -646,7 +646,7 @@ QtObject {
             /// item list on each keystroke and slider tick. `onItemsChanged`
             /// destroys and rebuilds the entire cascading menu, so that is a
             /// full teardown per write. Routing through this value-stable id
-            /// keeps the rebuild to an actual event change — the same reason
+            /// keeps the rebuild to an actual event change. It is the same reason
             /// ActionRow uses `_algorithmParamAlgoId` for its params editor.
             readonly property string _storedEvent: row.action[_param.key] || ""
 
@@ -668,7 +668,7 @@ QtObject {
                     var paths = section.paths || [];
                     for (var p = 0; p < paths.length; ++p) {
                         var entry = paths[p];
-                        // Skip category-only rows — leaf events are the only
+                        // Skip category-only rows. Leaf events are the only
                         // ones a rule can pin to.
                         if (entry.isCategory)
                             continue;
@@ -683,7 +683,7 @@ QtObject {
                         // A path ALREADY stored on this action stays listed even
                         // when it is one of these. Dropping it would render the
                         // stored value as "(missing: desktop.switch)", which is
-                        // a lie — the event exists and is spelled correctly, it
+                        // a lie. The event exists and is spelled correctly, it
                         // just cannot be driven per window. Keeping it means the
                         // row still reads its real name, and the chip beside it
                         // explains why nothing happens.
@@ -715,7 +715,7 @@ QtObject {
         }
     }
 
-    // Curve picker — wraps `CurveEditorDialog`, the same dialog the per-event
+    // Curve picker. Wraps `CurveEditorDialog`, the same dialog the per-event
     // animation card uses. The stored wire value is a single `curve` string:
     //   - named easing (e.g. `out-cubic`)
     //   - bezier (`cubic-bezier:x1,y1,x2,y2`)
@@ -736,7 +736,7 @@ QtObject {
             readonly property real _springOmega: _spring.omega
             readonly property real _springZeta: _spring.zeta
             readonly property string _easingCurve: _isSpring ? CurvePresets.defaultEasingCurve : (_stored || CurvePresets.defaultEasingCurve)
-            // Shared naming with the rule-list summary — CurvePresets.curveLabel
+            // Shared naming with the rule-list summary. CurvePresets.curveLabel
             // formats the spring case and defers easing to curveDisplayName.
             // Pass the spring wire value through verbatim; otherwise the resolved
             // easing curve (stored, or the default for a not-yet-set action).
@@ -779,7 +779,7 @@ QtObject {
                     picker.closed.connect(cleanup);
                     // Through the controller's humanizer rather than the raw
                     // dotted path (eventLabel() returns the English form by
-                    // contract, so this one word is untranslated — a rule's
+                    // contract, so this one word is untranslated, because a rule's
                     // free-form event field has no i18n literal to pass).
                     picker.openFor({
                         "eventLabel": (row.action.event && row.appSettings && row.appSettings.animationsController) ? row.appSettings.animationsController.eventLabel(row.action.event) : "",
@@ -943,7 +943,7 @@ QtObject {
         }
     }
 
-    // Shader-effect picker — a cascading category menu fed by the path-aware
+    // Shader-effect picker: a cascading category menu fed by the path-aware
     // `availableShaderEffectsForPath(event)`, so shaders group by category and
     // ones incompatible with the action's target event render dimmed. Wire
     // value is the effect id.
@@ -981,7 +981,7 @@ QtObject {
         }
     }
 
-    // The OverlayShaderTree NODE an OverrideOverlayShader rule targets — the
+    // The OverlayShaderTree NODE an OverrideOverlayShader rule targets. It is the
     // overlay twin of _animationEventEditor, where the animation rule picks the
     // event node it overrides. The rows are the assignments page's own cards
     // (assignableLayouts: every layout, plus any layout an override still
@@ -1020,7 +1020,7 @@ QtObject {
         }
     }
 
-    // Overlay-shader picker for OverrideOverlayShader actions — the zone
+    // Overlay-shader picker for OverrideOverlayShader actions: the zone
     // overlay shader registry (Appearance → Overlays), distinct from the
     // animation shaders above. Wire value is the shader id.
     property Component _overlayShaderEditor: Component {
@@ -1065,7 +1065,7 @@ QtObject {
         }
     }
 
-    // Inline custom-parameter editor for SetAlgorithmParam — a Repeater over the
+    // Inline custom-parameter editor for SetAlgorithmParam: a Repeater over the
     // algorithm's Luau-declared param schema (`_activeAlgorithmParamSchema`),
     // rendering a slider / switch / combo per param type and writing each value
     // into the action's nested `params` object via `_writeAlgorithmParam`. The
@@ -1084,7 +1084,7 @@ QtObject {
             enableLocking: false
             enableRandomize: false
             // No lock/randomize for algorithm params, but reset-to-default is
-            // useful on its own — clears the rule's overrides back to the
+            // useful on its own. It clears the rule's overrides back to the
             // algorithm's declared defaults.
             enableReset: true
             enableImage: false

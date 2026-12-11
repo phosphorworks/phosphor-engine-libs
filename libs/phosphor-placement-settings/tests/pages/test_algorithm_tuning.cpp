@@ -11,7 +11,7 @@
  *
  * 1. A slot whose every field echoes the algorithm's own defaults carries no
  *    user intent and is never authored (and is pruned when a reset makes it
- *    so) — persisting it would surface as a spurious "you changed this" row
+ *    so). Persisting it would surface as a spurious "you changed this" row
  *    in the config profile diff.
  * 2. A slot that IS authored is fully materialized with the algorithm's own
  *    defaults for the untouched fields. The Settings sanitize pass refills
@@ -118,7 +118,7 @@ private Q_SLOTS:
 
     // Resetting one field to default must keep the slot alive for the
     // remaining customization, with the reset field stored explicitly at the
-    // algorithm's default — a dropped field would be refilled with the
+    // algorithm's default. A dropped field would be refilled with the
     // GENERIC default by the Settings sanitize pass and read back wrong.
     void resetOneField_keepsOtherCustomization()
     {

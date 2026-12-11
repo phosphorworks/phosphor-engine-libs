@@ -39,8 +39,8 @@ namespace {
 ///
 /// Open-coded rather than routed through resolveParams, because that needs a preset
 /// registry this controller has no handle on and the question here has no preset in it:
-/// the values come from the editor's own sliders. The BOUND is the same one — the pack's
-/// own declared range — but the writeback is not identical: this always writes a double,
+/// the values come from the editor's own sliders. The BOUND is the same one (the pack's
+/// own declared range), but the writeback is not identical: this always writes a double,
 /// where the library's clamp keeps an integral variant integral and rounds toward the
 /// interval. Safe here because nothing on the preview path branches on the variant type
 /// (non-color params reach float slots through translateSurfaceParams, and
@@ -214,7 +214,7 @@ QVariantList DecorationPreviewController::previewChain(const QString& packId, co
     // from the live palette plus the user's highlight / inactive settings, so a
     // theme-reactive pack previews in the colors it will actually render in
     // rather than in its raw metadata defaults.
-    // Parameters are used AS DECLARED — no scaling to stand in for a larger
+    // Parameters are used AS DECLARED, with no scaling to stand in for a larger
     // real window. The preview composes on a fixed canvas
     // (DecorationChainPreview._canvasSize) which IS the surface the pack is
     // judged on, and shrinking a pack's features to represent a bigger window
@@ -263,7 +263,7 @@ double DecorationPreviewController::previewOuterPadding(const QString& packId, c
     if (!effect.isValid()) {
         return 0.0;
     }
-    // Same clamp the daemon and compositor apply — a typo'd or hostile pack
+    // Same clamp the daemon and compositor apply. A typo'd or hostile pack
     // must not be able to demand an absurd preview canvas either.
     // The declared range FIRST, then the absolute ceiling. Both bounds are real and
     // they are not the same bound: the declared one is what every render path applies

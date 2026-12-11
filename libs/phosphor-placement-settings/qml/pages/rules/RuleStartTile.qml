@@ -11,7 +11,7 @@ import org.phosphor.placementsettings
 /**
  * @brief Square-ish picker tile used in AddRuleSheet's two grids.
  *
- * Rectangle + MouseArea (matches `MonitorOverviewTile`'s house style — using
+ * Rectangle + MouseArea (matches `MonitorOverviewTile`'s house style, because
  * ItemDelegate + custom contentItem in a GridLayout left tiles rendering an
  * empty background because the Control's default sizing path couldn't see
  * past the overridden contentItem). Renders icon + bold title + small
@@ -26,7 +26,7 @@ Rectangle {
     /// Tile HEIGHT is fixed by the parent grid (so tiles don't grow tall
     /// when one description is shorter). Tile WIDTH has a baseline
     /// `implicitWidth` here so the GridLayout's columns have non-zero
-    /// implicit width — that drives the sheet's overall sizing. The
+    /// implicit width. That drives the sheet's overall sizing. The
     /// delegate site sets `Layout.fillWidth: true` so the tile still flexes
     /// when the sheet has more horizontal room than the baseline assumes.
     required property int tileHeight
@@ -104,7 +104,7 @@ Rectangle {
         }
     }
 
-    // Match MonitorOverviewTile's transition feel — fade the background /
+    // Match MonitorOverviewTile's transition feel: fade the background /
     // border on hover via the shared PhosphorMotionAnimation profile so
     // every tile in the app moves with the same easing curve.
     Behavior on color {

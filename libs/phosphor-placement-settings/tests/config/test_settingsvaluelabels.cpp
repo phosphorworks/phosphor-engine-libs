@@ -205,7 +205,7 @@ private Q_SLOTS:
 
     /// A declared value must be one its own key actually accepts. The validator
     /// is the authority on that, so feeding each choice through it catches a
-    /// choice list that drifted from the enum it was transcribed from — a
+    /// choice list that drifted from the enum it was transcribed from: a
     /// reordered enumerator, or a value dropped from the clamp range.
     void everyDeclaredValueSurvivesItsValidator()
     {
@@ -275,7 +275,7 @@ private Q_SLOTS:
 
     /// Every described key must be one the schema actually declares. The table
     /// is hand-written from an audit of the settings pages, so a mistyped or
-    /// renamed (group, key) pair is the most likely error in it — and the
+    /// renamed (group, key) pair is the most likely error in it. And the
     /// failure mode is silent, since a pair that matches nothing simply never
     /// resolves and the value renders raw forever.
     void everyDescribedKeyExistsInTheSchema()
@@ -425,7 +425,7 @@ private Q_SLOTS:
                  QStringLiteral("120 px"));
     }
 
-    /// Live-resolved kinds return nothing from this side on purpose — only the
+    /// Live-resolved kinds return nothing from this side on purpose. Only the
     /// view knows which monitors are connected or which packs are installed.
     void liveKindsDeferToTheView()
     {
@@ -442,7 +442,7 @@ private Q_SLOTS:
     /// is why the overlay tree shipped with no descriptor at all: its kind and
     /// its QML resolver both existed, the table row did not, and a profile diff
     /// silently rendered raw pack ids instead of names. A per-tree slot would
-    /// have gone the same way, so the table is the point — a fourth tree that
+    /// have gone the same way, so the table is the point. A fourth tree that
     /// forgets its row fails here rather than degrading quietly.
     void everyProfileTreeDeclaresAnIdKind_data()
     {
@@ -469,8 +469,8 @@ private Q_SLOTS:
                  "the tree fell through to the plain kind, so its diff rows render raw ids");
     }
 
-    /// Every UI-subset token must name a choice its key actually declares —
-    /// a subset that drifts from the schema would silently empty the picker.
+    /// Every UI-subset token must name a choice its key actually declares.
+    /// A subset that drifts from the schema would silently empty the picker.
     void uiSubsetTokensAreDeclaredChoices()
     {
         const PhosphorConfig::Schema& schema = cachedSettingsSchema();

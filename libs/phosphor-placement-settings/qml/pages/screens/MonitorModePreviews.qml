@@ -39,7 +39,7 @@ ColumnLayout {
                 return previews.view.currentLayout;
 
             // A staged CLEAR means "Default", which resolves to the
-            // global default layout — the same layout the selector's
+            // global default layout. That is the same layout the selector's
             // own Default row previews. Drawing an empty box here left
             // the big preview blank while the row right below it showed
             // the zones. Gated on the cleared flag, not on any empty
@@ -50,7 +50,7 @@ ColumnLayout {
             if (previews.view.localLayoutCleared) {
                 // The global default can itself be the explicit opt-out (the
                 // library card's Clear Default). _findLayout misses it, and
-                // the tail literal would then caption the card "Default" —
+                // the tail literal would then caption the card "Default"
                 // for a state where "Default" IS no layout. Name it honestly.
                 if (previews.page._layoutBridge.defaultLayoutId === previews.page._noLayoutToken) {
                     return {
@@ -126,7 +126,7 @@ ColumnLayout {
                 // Same opt-out-as-default arm as the snapping preview above:
                 // without it the tail literal captions the card "Default"
                 // (algorithmName is empty for the reserved word and the
-                // cleared local id is empty too) — the exact miscaption the
+                // cleared local id is empty too). That is the exact miscaption the
                 // comment on that literal warns about, reached via the
                 // resolved default instead of the local pick.
                 if (previews.page._layoutBridge.defaultAutotileAlgorithm === previews.page._noLayoutToken) {
@@ -154,7 +154,7 @@ ColumnLayout {
             // getScreenStates reports the algorithm's display name, so
             // prefer it over the raw id ("bsp") the local list missed.
             // category 1 badges it as an algorithm, matching the real
-            // entries this literal stands in for — without it the card
+            // entries this literal stands in for. Without it the card
             // fell back to 0 and badged the algorithm "Manual".
             return {
                 "displayName": (previews.view.screenState && previews.view.screenState.algorithmName) || previews.view.localAlgorithmId || PlacementI18n.i18n("Default"),
@@ -215,8 +215,8 @@ ColumnLayout {
         // displayName, category, zones and zoneNumberDisplay off it,
         // and LayoutThumbnail reads aspectRatioClass,
         // referenceAspectRatio, producesOverlappingZones, isAutotile,
-        // supportsMasterCount and masterCount — all absent here, all
-        // defaulting. A stable id would only invite code elsewhere to
+        // supportsMasterCount and masterCount. All are absent here, and all
+        // default. A stable id would only invite code elsewhere to
         // treat this throwaway snapshot as a real layout.
         layout: ({
                 // The template's name when the screen has one, so the
@@ -245,7 +245,7 @@ ColumnLayout {
         // Every tile here is a digit target, so no tile may render
         // without its number. ZonePreview hides the label below 16px,
         // and the default 8px floor let a clipped edge column draw at
-        // 8px wide — numberless, but still reachable from the keyboard.
+        // 8px wide: numberless, but still reachable from the keyboard.
         minZoneSize: 16
         fontFamily: PlacementContext.settings.labelFontFamily
         fontSizeScale: PlacementContext.settings.labelFontSizeScale

@@ -14,8 +14,8 @@
  * Rendering is out of scope (it needs a GPU and a scene graph, which is what
  * the GPU-gated test_surface_decoration_orientation covers). What is in scope
  * is that previewChain produces a one-stage chain in SurfaceDecoration.qml's
- * expected shape, and that previewOuterPadding — the extended-FBO request that
- * gives glow / shadow / motes their transparent room — resolves and clamps.
+ * expected shape, and that previewOuterPadding (the extended-FBO request that
+ * gives glow / shadow / motes their transparent room) resolves and clamps.
  *
  * Packs are authored into a QTemporaryDir and discovered through the real
  * SurfaceShaderRegistry, so the metadata → registry → controller path is
@@ -150,7 +150,7 @@ private Q_SLOTS:
         //
         // The builtin: tokens resolve against a `shared/` directory that is a
         // SIBLING of the pack dir (surfacebuiltinbuffers.cpp), and an
-        // unresolvable token fails CLOSED — isMultipass is forced false and the
+        // unresolvable token fails CLOSED. isMultipass is forced false and the
         // buffer list is cleared. Writing the stubs is therefore what makes the
         // multipass assertion mean anything; the QStandardPaths fallback is not
         // usable here because the test's XDG sandbox does not cover
@@ -260,7 +260,7 @@ private Q_SLOTS:
     }
 
     /// Editing the padding parameter must move the preview's transparent room
-    /// live — this is what lets a user drag glow size and watch the halo grow
+    /// live. This is what lets a user drag glow size and watch the halo grow
     /// instead of seeing it clipped at the old canvas.
     void previewOuterPadding_follows_an_edited_padding_param()
     {
@@ -272,9 +272,9 @@ private Q_SLOTS:
     ///
     /// This used to assert the absolute ceiling (128) for a pack whose own metadata
     /// caps glowSize at 64, which made the preview disagree with the real surface for
-    /// the same scenario — ShellChrome flattens through resolveParams and answered 64,
+    /// the same scenario. ShellChrome flattens through resolveParams and answered 64,
     /// and both figures were pinned as correct in their own test files. The declared
-    /// range is the first bound; the ceiling is the last-resort one for a pack that
+    /// range is the first bound. The ceiling is the last-resort one for a pack that
     /// declares no maximum at all, which the `glow-unbounded` fixture is for.
     void previewOuterPadding_is_clamped_to_the_declared_range_then_the_ceiling()
     {
@@ -301,8 +301,8 @@ private Q_SLOTS:
         // same decision the library's clamp makes.
         QCOMPARE(c.previewOuterPadding(QStringLiteral("glow-inverted"), {{QStringLiteral("glowSize"), 30.0}}), 30.0);
 
-        // The clamp's OTHER skip — a non-numeric value on a parameter that declares a
-        // range — has no assertion here, deliberately, and that is worth stating rather
+        // The clamp's OTHER skip (a non-numeric value on a parameter that declares a
+        // range) has no assertion here, deliberately, and that is worth stating rather
         // than faking: `translateSurfaceParams` routes params by DECLARED TYPE, so a
         // string on a float parameter never reaches the composed stage map whether the
         // clamp touched it or not. The skip exists so the clamp does not coerce such a
@@ -488,8 +488,8 @@ private Q_SLOTS:
     /// previewChain resolves useSystemAccent / useThemeNeutral against the
     /// highlight and inactive colors from settings, falling back to the
     /// QPalette only when there are none. Every other slot here passes a null
-    /// ISettings, so the settings-driven direction — the one the class doc
-    /// sells, and the reason the preview matches what the daemon will draw —
+    /// ISettings, so the settings-driven direction (the one the class doc
+    /// sells, and the reason the preview matches what the daemon will draw)
     /// was never exercised.
     void theme_colors_come_from_settings_when_a_pack_asks_for_them()
     {
@@ -524,7 +524,7 @@ private Q_SLOTS:
     /// the registry, but the QML bindings that call it pass neither as an
     /// argument, so nothing would tell them to recompose. QML records no
     /// dependency on a Q_INVOKABLE call either, which is why this is a counter
-    /// they can read rather than a bare signal — a signal alone would leave the
+    /// they can read rather than a bare signal. A signal alone would leave the
     /// preview stale while looking, in the diff, entirely fixed.
     void preview_revision_moves_when_the_theme_colours_change()
     {
@@ -643,12 +643,12 @@ private Q_SLOTS:
         // ShaderBrowserDetailDialog genuinely calls through previewController
         // for whichever route supplied it, per the note above. ShaderBrowserCard
         // only PASSES the controller down to DecorationChainPreview and never
-        // calls through it, so it does not carry the token today — listed
+        // calls through it, so it does not carry the token today. It is listed
         // anyway, because a card that starts calling one directly belongs to
         // the same route-agnostic exemption rather than to this guard.
         // AnimationPreviewPane belongs to the ANIMATION route: its
         // previewController is an AnimationPreviewController, so holding this
-        // controller to its calls would demand the wrong route's API — the
+        // controller to its calls would demand the wrong route's API. That is the
         // exact mistake the note above describes for the dialog. Its own
         // metaobject mirror lives in test_animations_qml_contracts.
         // PointerPreviewPane and PointerPreviewCanvas are the POINTER route,
@@ -656,8 +656,8 @@ private Q_SLOTS:
         // as the animation pane rather than as a blanket pass: their own
         // metaobject mirror lives in test_pointer_qml_contracts.
         // PackPreview is the shared stage every family's preview is rendered
-        // through, so its previewController is whichever one the host supplied
-        // — the same route-agnostic exemption the dialog above takes, and for
+        // through, so its previewController is whichever one the host supplied.
+        // It takes the same route-agnostic exemption as the dialog above, for
         // the same reason. Holding it to THIS controller would demand one
         // family's API of all three. The two names it reads on every route
         // (previewRevision, packInfo) are common to all three controllers;

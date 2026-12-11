@@ -119,7 +119,7 @@ QVariantList ScrollingTriggers::scrollingDragInsertTriggers() const
 {
     // Strip the AlwaysActive sentinel BEFORE converting so QML never sees a
     // phantom "no-modifier, no-mouse-button" chip when the master toggle is
-    // on — convertTriggersForQml is lossy on AlwaysActive (modifier 8 →
+    // on, because convertTriggersForQml is lossy on AlwaysActive (modifier 8 →
     // bitmask 0). Same contract as the tiling twin.
     return TriggerUtils::convertTriggersForQml(
         TriggerUtils::stripAlwaysActiveTrigger(m_settings->scrollingDragInsertTriggers()));

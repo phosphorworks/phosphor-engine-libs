@@ -54,22 +54,22 @@ Rule ruleFromVariant(const QVariantMap& map)
 
 } // namespace
 
-RuleController::RuleController(QObject* parent)
-    : PhosphorControl::PageController(QStringLiteral("rules"), parent)
+RuleController::RuleController(const QString& id, QObject* parent)
+    : PhosphorControl::PageController(id, parent)
 {
-    // Re-fetch from the daemon whenever it broadcasts a rule change — but only
+    // Re-fetch from the daemon whenever it broadcasts a rule change, but only
     // while the page is clean, so a daemon-side write doesn't silently stomp
     // the user's unsaved staged edits.
     //
     // `QDBusConnection::connect` accepts only the const-char* SLOT form (no
     // member-pointer overload), so the SLOT() macro is canonical here. Capture
     // the return so a failed subscription (e.g. service not yet up) is
-    // diagnosable rather than a silent miss — the deferred reload below still
+    // diagnosable rather than a silent miss. The deferred reload below still
     // fetches the initial state, but without this subscription the page would
     // never re-sync on subsequent daemon-side writes.
     // Subscribe to daemon-side rule mutations. The connect() and the
     // disconnect() in the dtor must use IDENTICAL (service, path,
-    // interface, signal, slot) tuples — otherwise the bus keeps a
+    // interface, signal, slot) tuples. Otherwise the bus keeps a
     // dangling slot binding referencing a destroyed object. Routing
     // both through `rulesChangedSubscriptionArgs()` makes that
     // symmetry mechanical: a future rename of the signal touches the
@@ -78,7 +78,7 @@ RuleController::RuleController(QObject* parent)
         qCWarning(lcConfig) << "RuleController: failed to subscribe to org.phosphor_works.Placement.Rules.rulesChanged "
                                "— will retry when the daemon becomes reachable";
     }
-    // Kick off the initial fetch immediately — the call is asynchronous
+    // Kick off the initial fetch immediately. The call is asynchronous
     // (QDBusPendingCallWatcher), so the constructor returns without
     // blocking and the settings page can finish loading. The reply
     // handler repopulates the model on the next event-loop turn.
@@ -87,7 +87,7 @@ RuleController::RuleController(QObject* parent)
 
 RuleController::~RuleController()
 {
-    // Mirror the `connect()` from the constructor — see subscribe
+    // Mirror the `connect()` from the constructor. See subscribe
     // helper docstring above.
     unsubscribeRulesChanged();
 }
@@ -95,7 +95,7 @@ RuleController::~RuleController()
 RuleController::RulesChangedSubscription RuleController::rulesChangedSubscriptionArgs()
 {
     // QLatin1String avoids the QString allocation that `QString(...)` of a
-    // const-char* produced — the protocol constants are compile-time
+    // const-char* produced. The protocol constants are compile-time
     // literals, and the implicit-conversion to QString happens once at
     // the QDBus connect call boundary.
     return {QLatin1String(PhosphorProtocol::Service::Name), QLatin1String(PhosphorProtocol::Service::ObjectPath),
@@ -137,7 +137,7 @@ void RuleController::apply()
     // setAllRules push via QDBusPendingCallWatcher and emits
     // applyResult(ok, error) on the reply. The chrome's
     // ApplicationController::applyAllAsync waits on this signal so a
-    // stuck daemon no longer freezes the Settings window — the user
+    // stuck daemon no longer freezes the Settings window. The user
     // sees a "Saving…" indicator and an error toast if the push
     // fails.
     asyncCommit(/*force=*/false);
@@ -147,7 +147,7 @@ void RuleController::discard()
 {
     // Re-entrant guard: a second discard() while the first revert is
     // in flight would register a second one-shot lambda on
-    // revertFinished — both fire on the next reply and emit
+    // revertFinished. Both fire on the next reply and emit
     // discardResult twice, breaking the StagingDomain contract that
     // promises one terminal signal per discard() invocation.
     if (m_discardInFlight) {
@@ -155,7 +155,7 @@ void RuleController::discard()
         return;
     }
     m_discardInFlight = true;
-    // Qt::SingleShotConnection self-disconnects on first fire — no
+    // Qt::SingleShotConnection self-disconnects on first fire, so no
     // heap-allocated QMetaObject::Connection* needed (the prior
     // pattern leaked when ~RuleController ran before
     // revertFinished arrived). The companion destroyed() guard would
@@ -209,7 +209,7 @@ void RuleController::setDaemonChangedWhileDirty(bool changed)
 
 bool RuleController::pushToDaemonAsync(const QList<Rule>& rules)
 {
-    // Same up-front validation as the sync path — bail out BEFORE
+    // Same up-front validation as the sync path. Bail out BEFORE
     // dispatching so a partial-drop never reaches the daemon.
     RuleSet set;
     const int accepted = set.setRules(rules);
@@ -245,7 +245,7 @@ bool RuleController::pushToDaemonAsync(const QList<Rule>& rules)
                 // A failed push leaves the page dirty for retry. Restore the conflict
                 // flag to what the DISPATCH knew, plus any signal reload() skipped
                 // while we were in flight: a failed push changes nothing daemon-side,
-                // so a skipped signal cannot be our echo — it is a foreign write the
+                // so a skipped signal cannot be our echo. It is a foreign write the
                 // retry must be warned about. What this must NOT do is clear a
                 // pre-existing conflict just because the (forced) push failed, nor
                 // keep a latch the round-trip echo raised.
@@ -272,7 +272,7 @@ bool RuleController::pushToDaemonAsync(const QList<Rule>& rules)
                 // NOT persisted). Baselining the pushed set keeps such an in-flight edit
                 // correctly dirty (the applyResult → reconcile re-marks it).
                 //
-                // `rules` equals what the daemon persisted — but NOT because the two
+                // `rules` equals what the daemon persisted, but NOT because the two
                 // filters coincide. The daemon side is strictly STRICTER: its parse
                 // path (RuleSet::fromJson → Rule::fromJson → RuleAction::fromJson)
                 // enforces the descriptor's `allowedKeys` strict-key rejection BEFORE
@@ -283,7 +283,7 @@ bool RuleController::pushToDaemonAsync(const QList<Rule>& rules)
                 // dropped on arrival. That skew is unreachable today only because
                 // every in-memory Rule originates from RuleAction::fromJson (already
                 // key-filtered) or from the rule builder, which writes only declared
-                // keys — a provenance guarantee, not a shared-predicate one, and a
+                // keys. That is a provenance guarantee, not a shared-predicate one, and a
                 // new Rule producer that synthesizes params by hand would break it.
                 // (Both sides also drop duplicate ids, and the accepted-count bail
                 // above refuses the push on any shortfall, so a duplicate cannot
@@ -301,7 +301,7 @@ bool RuleController::pushToDaemonAsync(const QList<Rule>& rules)
 
 void RuleController::fetchAndLoad(bool fromRevert)
 {
-    // Asynchronous `getAllRules` — the reply handler repopulates the model.
+    // Asynchronous `getAllRules`. The reply handler repopulates the model.
     // Bound to `this` for parent, so a controller teardown before the reply
     // arrives cancels the watcher cleanly (no dangling lambda).
     auto* watcher = new QDBusPendingCallWatcher(
@@ -312,7 +312,7 @@ void RuleController::fetchAndLoad(bool fromRevert)
         w->deleteLater();
         QDBusPendingReply<QString> reply = *w;
         if (reply.isError()) {
-            // Daemon unreachable or method missing — leave the model and the
+            // Daemon unreachable or method missing. Leave the model and the
             // dirty bit untouched so a staged-but-unsavable edit isn't silently
             // dropped. `daemonReachable` flips so the page can surface the
             // warning banner.
@@ -330,7 +330,7 @@ void RuleController::fetchAndLoad(bool fromRevert)
         if (json.isEmpty()) {
             // An empty payload is NOT an empty rule set. getAllRules serializes
             // a RuleSet, and even a set with no rules comes back as a JSON
-            // object carrying `_version` and an empty `rules` array — so an
+            // object carrying `_version` and an empty `rules` array. Thus an
             // empty string means the daemon could not produce its store at all.
             // Decoding it as "no rules" stomped both the model and the saved
             // snapshot with an empty set, and the user's rules then looked
@@ -344,7 +344,7 @@ void RuleController::fetchAndLoad(bool fromRevert)
             if (err.error == QJsonParseError::NoError && doc.isObject()) {
                 set = RuleSet::fromJson(doc.object()).value_or(RuleSet{});
             } else {
-                // Malformed JSON — daemon answered but with a corrupt store.
+                // Malformed JSON: the daemon answered but with a corrupt store.
                 // Do NOT stomp the existing model with an empty set: a single
                 // corrupt reply could otherwise wipe the user's view of their
                 // rules. Treat as transient transport error parallel to
@@ -367,7 +367,7 @@ void RuleController::fetchAndLoad(bool fromRevert)
         // overwrites the daemon's newer set, and leave the staged
         // model intact. The explicit revert path is allowed to clobber.
         //
-        // Do NOT emit rulesLoaded here — we did not actually load anything,
+        // Do NOT emit rulesLoaded here. We did not actually load anything,
         // and downstream observers treat rulesLoaded as "the controller's
         // model now matches the daemon's authoritative set" which would be
         // false after this guard. Tests that synchronize on rulesLoaded
@@ -392,13 +392,13 @@ void RuleController::fetchAndLoad(bool fromRevert)
 void RuleController::reload()
 {
     // A daemon `rulesChanged` broadcast routes here. If the user has unsaved
-    // staged edits, re-fetching would stomp them — skip the refresh and keep
+    // staged edits, re-fetching would stomp them. Skip the refresh and keep
     // the staged set. The explicit revert() path calls fetchAndLoad()
     // directly so it bypasses this guard.
     if (m_asyncCommitInFlight) {
         // Almost always our OWN write echoing back: the daemon emits
         // rulesChanged while it handles setAllRules, so the echo can land
-        // before the reply that clears m_dirty — and the guard below would
+        // before the reply that clears m_dirty, and the guard below would
         // then read it as "the daemon changed the rules while you were
         // editing" and latch daemonChangedWhileDirty over a conflict that
         // never happened. Don't act on it here; record that a signal was
@@ -428,7 +428,7 @@ void RuleController::asyncCommit(bool force)
     // refusals + transport errors carry an explanatory message.
     //
     // Refuse re-entrant invocation while a prior setAllRules push is
-    // outstanding — a second push would race the first reply (both
+    // outstanding. A second push would race the first reply (both
     // would call setDirty(false) and emit applyResult), and the
     // daemon receives two identical writes for one user action.
     if (m_asyncCommitInFlight) {
@@ -458,13 +458,13 @@ void RuleController::asyncCommit(bool force)
                                              "log for details."));
     }
     // pushToDaemonAsync's QDBusPendingCallWatcher emits applyResult on
-    // the reply (success or transport error) — nothing to do here.
+    // the reply (success or transport error), so there is nothing to do here.
 }
 
 void RuleController::revert()
 {
-    // Discard staged edits by re-fetching the daemon's authoritative set —
-    // bypass reload()'s dirty guard. fetchAndLoad() is async; the reply
+    // Discard staged edits by re-fetching the daemon's authoritative set,
+    // and bypass reload()'s dirty guard. fetchAndLoad() is async; the reply
     // handler clears the dirty bit only on success. A failed re-fetch keeps
     // the page dirty (and `daemonReachable` false) rather than silently
     // dropping the staged edits.
@@ -499,7 +499,7 @@ int RuleController::bandBaseForSection(RuleModel::Section section)
     case RuleModel::Section::Animation:
         return kAnimationBandBase;
     case RuleModel::Section::System:
-        // Managed System rules keep their pinned INT_MIN priority — they are
+        // Managed System rules keep their pinned INT_MIN priority. They are
         // never renumbered by renormalizePriorities (the managed guard skips
         // them). Report INT_MIN so a System rule seeds below every user rule.
         return std::numeric_limits<int>::min();
@@ -510,21 +510,21 @@ int RuleController::bandBaseForSection(RuleModel::Section section)
 void RuleController::renormalizePriorities()
 {
     // Priority is a single GLOBAL list-order sequence: earlier list row ⇒ higher
-    // priority, full stop. There are no priority bands — a rule's precedence is
+    // priority, full stop. There are no priority bands. A rule's precedence is
     // purely its position in the one flat list, and the user can freely
     // interleave rules from what used to be separate "sections" (sections are
     // now only a display label + a default-seeding hint, see
     // bandSeededInsertIndex). The evaluator only ever reads this integer
     // (descending, list-order tie-break), so a flat global sequence evaluates
-    // identically to the old banded scheme — it just lets cross-section drags
+    // identically to the old banded scheme. It just lets cross-section drags
     // actually change who wins.
     //
-    // Invoked ONLY when list order changes — on a drag-reorder (moveRule) and
+    // Invoked ONLY when list order changes: on a drag-reorder (moveRule) and
     // when a rule is added (addRuleFromJson). An in-place edit
     // (updateRuleFromJson) never reorders the list, so it does not call this:
     // the Advanced editor exposes `priority` directly and an explicit edit there
-    // is honored verbatim until the next reorder. Only the priority changes —
-    // push through setPriorities() so the model emits a single
+    // is honored verbatim until the next reorder. Only the priority changes,
+    // so push through setPriorities() so the model emits a single
     // dataChanged(PriorityRole) instead of a full reset.
     const QList<Rule>& rules = m_model.rules();
     const int n = rules.size();
@@ -543,7 +543,7 @@ void RuleController::renormalizePriorities()
     for (int i = 0; i < n; ++i) {
         // A managed rule (now only a stale appearance baseline from an older build,
         // before appearance moved to config) carries a pinned priority (INT_MIN)
-        // that fixes it below every user rule regardless of list position — never
+        // that fixes it below every user rule regardless of list position. Never
         // re-stamp it, or it'd jump above user rules.
         if (rules.at(i).managed) {
             priorities[i] = rules.at(i).priority;
@@ -607,7 +607,7 @@ QVariantMap RuleController::newRuleFromTemplate(const QString& templateId) const
 QString RuleController::addRuleFromJson(const QVariantMap& ruleJson)
 {
     // The editor sheet may hand back a map with no id (a never-stored rule).
-    // Inject a fresh UUID into the JSON *before* Rule::fromJson runs —
+    // Inject a fresh UUID into the JSON *before* Rule::fromJson runs.
     // fromJson rejects an id-less object outright, so generating the id after
     // the fact would silently drop the name / match / actions the user built.
     QJsonObject obj = QJsonObject::fromVariantMap(ruleJson);
@@ -660,7 +660,7 @@ bool RuleController::updateRuleFromJson(const QVariantMap& ruleJson)
         qCWarning(lcConfig) << "RuleController::updateRuleFromJson: no rule with id" << rule.id.toString();
         return false;
     case RuleModel::UpdateResult::Unchanged:
-        // A genuine no-op save — the rule is unchanged, so do not dirty the
+        // A genuine no-op save. The rule is unchanged, so do not dirty the
         // page. Still report success: the caller's "save" intent succeeded.
         return true;
     case RuleModel::UpdateResult::Applied:
@@ -686,7 +686,7 @@ bool RuleController::removeRule(const QString& ruleId)
 {
     const QUuid id = QUuid::fromString(ruleId);
     if (id.isNull()) {
-        // Distinguish "you sent garbage" from "rule doesn't exist" — both
+        // Distinguish "you sent garbage" from "rule doesn't exist". Both
         // return false but the garbage path deserves a warning so a buggy
         // caller doesn't silently fail in production.
         if (!ruleId.isEmpty()) {
@@ -709,12 +709,12 @@ QString RuleController::duplicateRule(const QString& ruleId)
     }
     Rule clone = source;
     clone.id = QUuid::createUuid();
-    // A duplicate of a managed rule is an ordinary user rule — the managed flag
+    // A duplicate of a managed rule is an ordinary user rule. The managed flag
     // (non-deletable, pinned priority) does not carry over.
     clone.managed = false;
     // Auto-suffix the name when the source has one so the two rules don't
-    // share an identical label in the list. An empty source name stays empty
-    // — the matchSummary will distinguish the clone in that case (and the
+    // share an identical label in the list. An empty source name stays empty.
+    // The matchSummary will distinguish the clone in that case (and the
     // user typically renames immediately on duplicate anyway).
     if (!source.name.isEmpty()) {
         // Walk existing rules ONCE into a name → present set, then
@@ -736,7 +736,7 @@ QString RuleController::duplicateRule(const QString& ruleId)
         clone.name = candidate;
     }
     // Locate the source's slot ONCE and insert the clone directly into
-    // sourceIndex+1 via addRuleAt — the old shape fired addRule (append)
+    // sourceIndex+1 via addRuleAt. The old shape fired addRule (append)
     // + up to two moveRule() calls + a final renormalize, producing
     // four model signals per Duplicate click. Now one beginInsertRows/
     // endInsertRows pair carries everything.
@@ -749,7 +749,7 @@ QString RuleController::duplicateRule(const QString& ruleId)
         }
     }
     // Source vanished between ruleById() and this lookup (concurrent
-    // teardown / race) — bail out instead of inserting at a guessed
+    // teardown / race). Bail out instead of inserting at a guessed
     // index that could land in the wrong section.
     if (sourceIndex < 0) {
         qCWarning(lcConfig) << "RuleController::duplicateRule: source rule disappeared during clone"
@@ -794,8 +794,8 @@ bool RuleController::setRuleEnabled(const QString& ruleId, bool enabled)
 bool RuleController::moveRule(const QString& ruleId, const QString& beforeRuleId)
 {
     // Capture order BEFORE the move so a no-op move (drop a rule on its
-    // own slot, or the slot immediately after — the model accepts both
-    // and returns true) doesn't flip the dirty flag. The model has its
+    // own slot, or the slot immediately after, both of which the model accepts
+    // and returns true for) doesn't flip the dirty flag. The model has its
     // own no-op short-circuit but reports success either way; the user-
     // visible "drag-drop back to where it started" should never pollute
     // the dirty state.

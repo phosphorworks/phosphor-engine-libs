@@ -6,7 +6,7 @@ import org.phosphor.control
 import org.phosphor.placementsettings
 
 /**
- * @brief Appearance → Overlays → Library → Shaders — installed overlay
+ * @brief Appearance → Overlays → Library → Shaders: the installed overlay
  * shader-pack browser.
  *
  * Thin wrapper around the pack-agnostic `ShaderBrowserPage`. The actual
@@ -15,8 +15,8 @@ import org.phosphor.placementsettings
  * OverlaysPageController surface), the presets and overlay-domain copy.
  *
  * Shader assignment lives on Overlays → Layouts
- * (OverlaysAssignmentsPage — global default + per-layout
- * overrides); this page exists so users can survey what's installed,
+ * (OverlaysAssignmentsPage: global default + per-layout
+ * overrides). This page exists so users can survey what's installed,
  * see parameter metadata, and jump to the user shader directory to drop
  * in their own packs.
  */
@@ -40,7 +40,7 @@ ShaderBrowserPage {
     // that one is not where overlays are assigned.
     infoBannerText: PlacementI18n.i18nc("@info banner on the overlay shader browser", "Browse the zone overlay shaders you have installed. To assign one, either as the global default or for a single layout, go to Overlays → Layouts.")
     // Closures (not pre-evaluated strings) so `i18ncp` runs with the
-    // LIVE usage count — required for locales with more than two plural
+    // LIVE usage count. This is required for locales with more than two plural
     // forms and so `%n` displays the actual count rather than a baked-in
     // 1 / 2 sentinel.
     usageHeaderTextFn: function (count) {

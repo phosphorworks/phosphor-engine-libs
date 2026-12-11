@@ -17,7 +17,7 @@ import org.phosphor.placementsettings
  * Assist (the fill-remaining-zones window picker). The shared
  * SnappingZoneSpanCard, SnappingWindowHandlingCard and SnappingFocusCard
  * follow, so multi-zone spanning, window handling and focus policy are here
- * too — the same components the advanced pages host. Left to advanced mode:
+ * too. These are the same components the advanced pages host. Left to advanced mode:
  * the overlay's tap-to-toggle latch, the Snap Assist hold trigger, display
  * filtering, overlay appearance, the zone selector, priority, shortcuts and
  * shaders.
@@ -52,7 +52,7 @@ SettingsFlickable {
             headerText: PlacementI18n.i18n("Snapping")
             searchAnchor: "snappingSimple"
             // Matches every shared card below it, and the advanced
-            // counterpart's lead card — a non-collapsible card at the top of a
+            // counterpart's lead card. A non-collapsible card at the top of a
             // page of collapsible ones reads as a broken affordance.
             collapsible: true
 
@@ -77,7 +77,7 @@ SettingsFlickable {
 
                 SettingsSeparator {}
 
-                // Shared row — the same component the advanced Behavior page
+                // Shared row: the same component the advanced Behavior page
                 // hosts, so the dual-purpose inversion (with "Show zones on
                 // every drag" on, the held trigger HIDES the overlay) is
                 // stated once for both surfaces. The wording is this page's

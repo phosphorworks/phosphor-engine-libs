@@ -17,7 +17,7 @@ import org.phosphor.placementsettings
  * all of them:
  *
  *   - the decoration and pointer chain rows, and the animation event card,
- *     host it bare — a compact row has no room for chrome;
+ *     host it bare, because a compact row has no room for chrome.
  *   - the browser's detail panes (DecorationPreviewPane, PointerPreviewPane)
  *     host it INSIDE their frame and keep their own chrome around it: the
  *     Focused toggle, the Pause and Show cursor toggles, the stand-in and
@@ -39,7 +39,7 @@ import org.phosphor.placementsettings
  * softens it; a slot larger than the canvas keeps its leftover room empty.
  *
  * The decoration pane already applies that scale itself and is handed the
- * whole slot instead — see `_selfScaling`.
+ * whole slot instead. See `_selfScaling`.
  *
  * **Layering.** The pointer and animation cores paint through render nodes,
  * which ignore ancestor clipping: a clip only reaches them once the
@@ -55,8 +55,8 @@ import org.phosphor.placementsettings
  * costs nothing. `animating` is a freeze lever that leaves the composition
  * standing. They stay separate on purpose. Folding "the window is not
  * frontmost" into `active` makes a preview vanish while it is still fully
- * visible under a Plasma applet, and replay its whole load on refocus — a bug
- * already fixed once, recorded on DecorationChainPreview.animationsPaused.
+ * visible under a Plasma applet, and replay its whole load on refocus. That
+ * bug was already fixed once, recorded on DecorationChainPreview.animationsPaused.
  */
 Item {
     id: root
@@ -93,7 +93,7 @@ Item {
     /// its wording lives where the rest of that host's copy does.
     property string cardTitle: PlacementI18n.i18nc("@title sample window in a shader preview", "Sample Window")
     /// Pointer only: whether to draw the stand-in cursor at all. Turning it
-    /// off is the comparison — what the pack alone paints.
+    /// off is the comparison: it shows what the pack alone paints.
     property bool showCursor: true
 
     /// Whether to cover the stage with the shared placeholder while it is
@@ -164,8 +164,8 @@ Item {
     /// canvas size and leaves the fit to its host.
     readonly property bool _selfLayering: previewKind === "decoration" || previewKind === "pointer"
 
-    /// Whether the loaded component is a whole PANE — a canvas-pinned frame
-    /// plus caption and notice rows underneath — rather than a bare canvas.
+    /// Whether the loaded component is a whole PANE (a canvas-pinned frame
+    /// plus caption and notice rows underneath) rather than a bare canvas.
     ///
     /// True for animation, and it is the one asymmetry in this file. The
     /// pointer and decoration families each split a canvas-shaped stage
@@ -174,7 +174,7 @@ Item {
     /// no such split: AnimationPreviewPane pins its field to the canvas but
     /// carries the per-class caption and the audio notice in the same item.
     ///
-    /// So it cannot be given the canvas HEIGHT — that would leave its frame
+    /// So it cannot be given the canvas HEIGHT. That would leave its frame
     /// shorter than the canvas and the field would overhang the very frame
     /// meant to contain it. It gets the canvas width and the host's height
     /// instead, which is the shape it already expects, and only the width
@@ -192,7 +192,7 @@ Item {
     /// host that has switched us on.
     readonly property bool _wantsPreview: active && previewKind.length > 0 && packId.length > 0 && previewController !== null
 
-    /// Invokable-call dependency tick — see DecorationPreviewPane._rev.
+    /// Invokable-call dependency tick. See DecorationPreviewPane._rev.
     readonly property int _rev: previewController ? previewController.previewRevision : 0
 
     readonly property bool _packValid: {
@@ -212,7 +212,7 @@ Item {
     /// from scratch, and the fresh load keys the bake cache on the edited
     /// files' new mtimes.
     ///
-    /// Held here, above the pane, so all three kinds get it — the decoration
+    /// Held here, above the pane, so all three kinds get it. The decoration
     /// pane carries no pulse of its own. Folded into the loader's `active`
     /// binding rather than written to it imperatively, which would sever the
     /// binding.
@@ -236,8 +236,8 @@ Item {
     }
 
     // No global cap on how many of these run at once. There was one, allowing
-    // two, and it tore down every preview past that — which on the animations
-    // page, where a user expands several event cards, silently killed most of
+    // two, and it tore down every preview past that. On the animations
+    // page, where a user expands several event cards, that silently killed most of
     // them with no way to tell why. A preview is already gated on its host
     // being switched on, which for every host today means the user deliberately
     // expanded that row or card. If the per-frame cost of many open animation
@@ -300,7 +300,7 @@ Item {
             // A pane FRAMES the canvas rather than being it: its inset and
             // border sit OUTSIDE the composition. Handing it the bare canvas
             // width leaves the frame inside narrower than the canvas, so the
-            // pane's own fit reduces and switches its layer on — and a layered
+            // pane's own fit reduces and switches its layer on. A layered
             // render node whose only per-frame change is a uniform write does
             // not repaint, which froze every iTime-driven class. Ask the pane
             // what it adds; `chromeWidth` is theme-derived and never depends on
@@ -331,8 +331,8 @@ Item {
         // them again here would only cost a texture.
         //
         // Only while the scale is actually reducing. At 1:1 there is nothing
-        // for a layer to correct — the stage is exactly the canvas and the
-        // panes keep their own painting inside it — and skipping it there
+        // for a layer to correct (the stage is exactly the canvas and the
+        // panes keep their own painting inside it), and skipping it there
         // saves a full texture per preview and keeps any text in a pane-shaped
         // child crisp. It also keeps the animation pane's capture chain
         // (a ShaderEffectSource over its stand-in card) out of a nested layer
@@ -403,7 +403,7 @@ Item {
     // Covers the preview while it is still arriving, and stays up when a pack
     // failed to compile. Opaque, and the color a preview slot is framed with,
     // so it reads as the empty slot rather than as a hole. Covering rather
-    // than hiding is deliberate — see `showable`.
+    // than hiding is deliberate. See `showable`.
     //
     // Three states, told apart here because this wrapper knows all three: a
     // compile failure, a stage that is switched on and still compiling, and

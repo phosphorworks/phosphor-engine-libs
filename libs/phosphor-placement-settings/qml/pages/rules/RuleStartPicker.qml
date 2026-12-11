@@ -18,13 +18,13 @@ import org.phosphor.placementsettings
 ColumnLayout {
     id: root
 
-    /// The RuleController — supplies `ruleTemplates()` and the
+    /// The RuleController. It supplies `ruleTemplates()` and the
     /// `newEmptyRule(subject)` / `newRuleFromTemplate(id)` constructors.
     required property var controller
-    // Cache once — `ruleTemplates()` allocates a fresh QVariantList on every
-    // call; the Repeater would re-evaluate on every unrelated binding tick.
+    // Cache once. `ruleTemplates()` allocates a fresh QVariantList on every
+    // call, and the Repeater would re-evaluate on every unrelated binding tick.
     readonly property var _templates: root.controller.ruleTemplates()
-    // Static subject catalog — kept in QML because the labels and
+    // Static subject catalog. It is kept in QML because the labels and
     // descriptions are pure UI text and the icons are freedesktop ids the
     // controller doesn't need to know about. Order matches AddRuleSheet's
     // pre-wizard convention: context-based subjects first (the "where" axis),
@@ -70,7 +70,7 @@ ColumnLayout {
     readonly property int _tileHeight: Kirigami.Units.gridUnit * 9
 
     /// Emitted with the freshly-stamped rule JSON when a tile is activated.
-    /// The parent stages the rule and advances to step 2 — the picker does
+    /// The parent stages the rule and advances to step 2. The picker does
     /// not own working state.
     signal chosen(string kind, string id, var ruleJson)
 

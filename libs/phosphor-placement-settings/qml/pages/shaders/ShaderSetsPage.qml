@@ -76,7 +76,7 @@ SettingsFlickable {
     property string importAnchor: ""
     property string savedAnchor: ""
 
-    // Loaded from a Q_INVOKABLE and refreshed manually on setsChanged —
+    // Loaded from a Q_INVOKABLE and refreshed manually on setsChanged, because
     // Q_INVOKABLE results are not reactive across the QML binding boundary.
     // The store re-fires setsChanged on live-state edits too, so the `active`
     // badges stay honest while the user edits chains on other pages. The
@@ -234,7 +234,7 @@ SettingsFlickable {
             }
         }
 
-        // ── Import card — the User shaders card's twin: description, drop
+        // ── Import card, the User shaders card's twin: description, drop
         //    zone, result banner, then the explicit sources right-aligned.
         ImportDropCard {
             id: importCard

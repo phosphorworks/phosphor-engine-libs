@@ -261,7 +261,7 @@ const QHash<QString, ValueDescriptor>& descriptorTable()
         t.insert(pairKey(CD::tilingAlgorithmGroup(), CD::splitRatioKey()), number(pct, 100.0));
         t.insert(pairKey(CD::tilingAlgorithmGroup(), CD::splitRatioStepKey()), number(pct, 100.0));
         // The editor's grid snapping interval is a FRACTION of the canvas
-        // (0.01-0.5, default 0.1), not a pixel step — the editor's own control
+        // (0.01-0.5, default 0.1), not a pixel step. The editor's own control
         // bar renders it as a percentage for the same reason.
         t.insert(pairKey(CD::editorSnappingGroup(), CD::intervalXKey()), number(pct, 100.0));
         t.insert(pairKey(CD::editorSnappingGroup(), CD::intervalYKey()), number(pct, 100.0));
@@ -358,8 +358,8 @@ const QHash<QString, ValueDescriptor>& descriptorTable()
         t.insert(pairKey(CD::scrollingTabIndicatorGroup(), CD::widthKey()), number(px));
         t.insert(pairKey(CD::scrollingTabIndicatorGroup(), CD::gapsBetweenTabsKey()), number(px));
         // The corner radius reads as plain pixels even though -1 is the PILL
-        // sentinel ("fully rounded" — configdefaults_scrolling.h pins the
-        // floor to it; 0 is an honest square, the shipped default). The
+        // sentinel ("fully rounded", and configdefaults_scrolling.h pins the
+        // floor to it. 0 is an honest square, the shipped default). The
         // profile diff therefore shows "-1 px" for a pill, which reads as
         // nonsense. Left as is: a unit table maps a key to a unit, and a
         // sentinel needs a value RENDERER, which is a different mechanism
@@ -388,8 +388,8 @@ const QHash<QString, ValueDescriptor>& descriptorTable()
         t.insert(pairKey(CD::overlaysGroup(), CD::overlayShaderTreeKey()), idKind(ValueKind::OverlayShader));
 
         // ── Triggers ────────────────────────────────────────────────────────
-        // the tiling drag-insert triggers are a leaf of Tiling.Behavior, not a sub-group of their own —
-        // the tiling triggers live in Tiling.Behavior itself.
+        // the tiling drag-insert triggers are a leaf of Tiling.Behavior, not a sub-group of their own.
+        // The tiling triggers live in Tiling.Behavior itself.
         // The two wheel chords sit in groups of their own
         // (Scrolling.Wheel.Focus and .View), so they need their own entries
         // here. A trigger list this loop does not name renders as a raw
@@ -414,7 +414,7 @@ QStringList uiChoiceSubset(const QString& group, const QString& key)
 {
     // Shaders.Audio/InputMethod declares ten legal tokens so a hand-edited
     // config still resolves to a name in the diff, but the picker offers only
-    // the supported three — the contract configdefaults.h documents. Every
+    // the supported three (the contract configdefaults.h documents). Every
     // other enum key offers its full legal set.
     if (group == CD::shadersAudioGroup() && key == CD::inputMethodKey()) {
         return {QStringLiteral("auto"), QStringLiteral("pipewire"), QStringLiteral("pulse")};
@@ -470,8 +470,8 @@ QString displayText(const QString& group, const QString& key, const QVariant& va
                 return enumLabel(group, key, choice.token);
             }
         }
-        // A value outside the declared set — hand-edited config, or a choice
-        // list that has fallen behind. The caller shows the raw value.
+        // A value outside the declared set (hand-edited config, or a choice
+        // list that has fallen behind). The caller shows the raw value.
         return {};
     }
     case ValueKind::Number: {
@@ -500,7 +500,7 @@ QString displayText(const QString& group, const QString& key, const QVariant& va
     }
     default:
         // Ids, triggers, shortcuts, colors and plain values are the view's to
-        // render — it has the live data and the swatch.
+        // render, because it has the live data and the swatch.
         return {};
     }
 }
@@ -511,7 +511,7 @@ ValueDescriptor descriptorFor(const QString& group, const QString& key)
     if (const auto it = descriptorTable().constFind(pair); it != descriptorTable().constEnd()) {
         return *it;
     }
-    // An enum key needs no descriptor entry of its own — carrying choices in
+    // An enum key needs no descriptor entry of its own. Carrying choices in
     // the schema is what makes it an enum.
     if (enumLabelTable().contains(pair)) {
         return ValueDescriptor{ValueKind::Enum, {}, 1.0, 0.0, false};

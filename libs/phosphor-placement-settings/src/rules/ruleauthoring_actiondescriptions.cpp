@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// Per-ACTION descriptions for the rule editor — the action-side mirror of
+// Per-ACTION descriptions for the rule editor: the action-side mirror of
 // fieldDescription() (ruleauthoring.cpp), surfaced as the hover tooltip on the
 // action row's info icon. One concise plain-prose line per registered action
 // type. The test canary (test_rule_controller) sweeps the USER-AUTHORABLE

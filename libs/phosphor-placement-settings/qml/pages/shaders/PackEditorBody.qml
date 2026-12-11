@@ -139,7 +139,7 @@ GridLayout {
         }
         // The merge is `ShaderPresetRegistry::resolveParams`, reached through the
         // bridge, so a preview cannot disagree with what the compositor will
-        // render — and it applies the declared-range clamp, which the hand-written
+        // render. It also applies the declared-range clamp, which the hand-written
         // JS overlay this replaced knew nothing about. It is also one definition
         // instead of the three that had each been written out separately.
         //
@@ -255,8 +255,8 @@ GridLayout {
         currentValues: root._effectiveValues
         // The editor is fed the MERGED values, so the preset's values and this
         // assignment's own edits would otherwise render identically. The delta
-        // map IS the set of own edits — presence in it is the pin, equal value
-        // included — so it needs no comparison to derive.
+        // map IS the set of own edits (presence in it is the pin, equal value
+        // included), so it needs no comparison to derive.
         overriddenParams: root._overriddenParams
         effectId: root.packId
         enableGroups: root.enableGroups
@@ -292,7 +292,7 @@ GridLayout {
             packId: root.packId
             params: root._effectiveValues
             active: root._hasPreview && root.previewActive
-            // `active` covers "this row is collapsed" — it tears the shader item
+            // `active` covers "this row is collapsed". It tears the shader item
             // down. This covers "the window is not in front": a chain row left
             // expanded on a page the user navigated away from stays instantiated
             // (the page host keeps a visited page active and only hides it), so
@@ -330,7 +330,7 @@ GridLayout {
         presetId: root.presetId
         currentValues: root._effectiveValues
         // The assignment's own stored map, so the row can answer "does this carry
-        // a delta" rather than comparing merged values — which cannot see a delta
+        // a delta" rather than comparing merged values, which cannot see a delta
         // pinned at the preset's own value, nor one on a parameter the preset
         // does not mention.
         deltas: root.ownValues

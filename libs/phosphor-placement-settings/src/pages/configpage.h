@@ -5,21 +5,33 @@
 
 #include <PhosphorControl/ConfigPageController.h>
 
+#include <QPointer>
 #include <QVariantList>
 #include <QVariantMap>
 
 namespace PhosphorPlacementSettings {
 
-/// A page of the settings app whose settings are data (pagedata.h).
+class ISettingsSession;
+class PageRegistry;
+
+/// A page of the module whose settings are data (pagedata.h).
 ///
-/// The app stages the whole config file in one domain, SettingsStagingDomain,
-/// and keeps the dirty mark, Reset and Discard of each page in
-/// SettingsSession, from the same data (pageOwnedConfigKeys). So this page
-/// reports clean to the framework, as every page of the app does, and its
-/// apply and discard only answer. The values, the schema data and the
-/// section resets are those of ConfigPageController.
+/// Its id is the scoped id of the page (pageids.h), which its creator gives.
 ///
-/// Two things are added for the pages of this app:
+/// The module stages the whole config file in one domain,
+/// SettingsStagingDomain, and keeps the dirty mark, Reset and Discard of each
+/// page in SettingsSession, from the same data (pageOwnedConfigKeys). This
+/// page reports the dirty mark of its dirty scope in the session, and its
+/// Reset resets that scope through the session (setSession). The dirty scope
+/// is the local id of the page, except for a condensed simple page, whose
+/// scope is the group that it stands in for (PageRegistry::dirtyScopeFor).
+/// The Reset of the host then clears the whole feature area, as the Reset of
+/// the module does. Its apply and discard only answer: the staging domain
+/// saves and reloads the session as a whole, in the same Apply and Discard
+/// of the application. The values, the schema data and the section resets
+/// are those of ConfigPageController.
+///
+/// Two things are added for the pages of this module:
 /// - options(anchor): the options of the picker of a setting with choices.
 /// - parts: the page logic that is not config, by name. The page reads it as
 ///   `controller.parts.<name>`. A part is an object (for example FontStyles)
@@ -39,6 +51,24 @@ public:
 
     QVariantMap parts() const;
 
+    /// The local id of the page: the id without the scope of the module.
+    /// Empty when the id is not a scoped id of this module.
+    QString localId() const;
+
+    /// Follow the dirty mark of the dirty scope of this page in @p session,
+    /// which changes when @p pages announces dirtyPagesChanged or a change of
+    /// the mode, and when a value of the page moves. Reset then resets the
+    /// scope through @p session. Until the call, the page reports clean and
+    /// its Reset is refused with a warning. When @p session or @p pages is
+    /// destroyed before the page, the page reports clean from then on. Call
+    /// it once.
+    void setSession(ISettingsSession* session, const PageRegistry* pages);
+
+    /// The id whose dirty mark this page reports and whose Reset it runs:
+    /// PageRegistry::dirtyScopeFor of the local id. The local id while the
+    /// page follows no registry.
+    QString dirtyScope() const;
+
     /// The options of the picker of the setting at @p anchor, as
     /// `[{ text, value }, ...]`: a WideComboBox model with textRole "text"
     /// and valueRole "value". See choiceOptions(). An empty list, with a
@@ -51,7 +81,17 @@ public:
     void resetToDefaults() override;
 
 private:
+    /// The session, or null when the page follows none or the session is
+    /// gone.
+    ISettingsSession* session() const;
+
     QVariantMap m_parts;
+    QString m_localId;
+    ISettingsSession* m_session = nullptr;
+    /// The QObject behind m_session. Null once the session is destroyed, so
+    /// that the page never calls a session that is gone.
+    QPointer<const QObject> m_sessionLifetime;
+    QPointer<const PageRegistry> m_pages;
 };
 
 } // namespace PhosphorPlacementSettings

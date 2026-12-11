@@ -3,7 +3,7 @@
 
 /**
  * @file test_rule_model.cpp
- * @brief Coverage for RuleModel — the single flat model behind the
+ * @brief Coverage for RuleModel: the single flat model behind the
  *        unified Rules page.
  *
  * Pins:
@@ -80,7 +80,7 @@ Rule animationRule(const QString& windowClass, const QString& name)
     return rule;
 }
 
-/// Build a composite (ALL of {a leaf, a nested ANY}) rule — the kind that
+/// Build a composite (ALL of {a leaf, a nested ANY}) rule: the kind that
 /// must graduate to Advanced.
 Rule compositeRule(const QString& name)
 {
@@ -216,7 +216,7 @@ void TestRuleModel::sectionDerivation()
 
     // Same shape for a per-monitor scrolling override: a ScreenId leaf plus a
     // context-domain scrolling action and no LayoutEngine action still reads
-    // as Monitor & Layout. Mirrors the gap row above — the classifier goes
+    // as Monitor & Layout. Mirrors the gap row above. The classifier goes
     // through hasContextAction, so a scrolling action left out of that
     // predicate would silently drop these rules to Advanced.
     Rule screenScroll;
@@ -307,7 +307,7 @@ void TestRuleModel::crudByUuid()
     // Duplicate id is rejected.
     QVERIFY(!model.addRule(a));
 
-    // Update by id — a real change applies.
+    // Update by id. A real change applies.
     a.name = QStringLiteral("A renamed");
     QCOMPARE(model.updateRule(a), RuleModel::UpdateResult::Applied);
     QCOMPARE(model.ruleById(a.id).name, QStringLiteral("A renamed"));
@@ -347,13 +347,13 @@ void TestRuleModel::reorder()
     const Rule c = monitorRule(QStringLiteral("DP-3"), QStringLiteral("C"));
     model.setRules({a, b, c});
 
-    // Move C before A — order becomes C, A, B.
+    // Move C before A. Order becomes C, A, B.
     QVERIFY(model.moveRule(c.id, a.id));
     QCOMPARE(model.index(0, 0).data(RuleModel::IdRole).toString(), c.id.toString());
     QCOMPARE(model.index(1, 0).data(RuleModel::IdRole).toString(), a.id.toString());
     QCOMPARE(model.index(2, 0).data(RuleModel::IdRole).toString(), b.id.toString());
 
-    // Move A to the end (null beforeId) — order becomes C, B, A.
+    // Move A to the end (null beforeId). Order becomes C, B, A.
     QVERIFY(model.moveRule(a.id, QUuid()));
     QCOMPARE(model.index(2, 0).data(RuleModel::IdRole).toString(), a.id.toString());
 
@@ -382,7 +382,7 @@ void TestRuleModel::addRuleAtInsertsAtIndexWithSingleSignal()
     const Rule mid = monitorRule(QStringLiteral("DP-4"), QStringLiteral("Mid"));
     QVERIFY(model.addRuleAt(mid, 1));
 
-    // Order is now A, Mid, B, C — Mid lands at the requested slot.
+    // Order is now A, Mid, B, C. Mid lands at the requested slot.
     QCOMPARE(model.rowCount(), 4);
     QCOMPARE(model.index(1, 0).data(RuleModel::IdRole).toString(), mid.id.toString());
 
@@ -410,13 +410,13 @@ void TestRuleModel::validationIssueCountRole()
 {
     // A well-formed rule (window-property match + window-domain Float action)
     // reports zero issues. The monitor rule above is a context-only match +
-    // context action — also zero. Then the silently-never-fires combination
+    // context action, also zero. Then the silently-never-fires combination
     // (context-domain SetEngineMode with a window-property match) reports 1.
     Rule cleanRule = applicationRule(QStringLiteral("firefox"), QStringLiteral("clean rule"));
     Rule cleanContextRule = monitorRule(QStringLiteral("DP-1"), QStringLiteral("clean monitor rule"));
 
-    // Construct the bad combination explicitly — same shape as the rule the
-    // load-time guard warns about.
+    // Construct the bad combination explicitly (same shape as the rule the
+    // load-time guard warns about).
     Rule badRule;
     badRule.id = QUuid::createUuid();
     badRule.name = QStringLiteral("firefox autotile");
@@ -443,7 +443,7 @@ void TestRuleModel::inertAnimationActionCountRole()
     // The three shapes the count has to tell apart. Only the middle one is
     // inert: a rule can drive window.appearance.open, cannot drive
     // desktop.switch (the compositor resolves it without a window), and a path
-    // this build does not know is not "not per window" — it is not an event, so
+    // this build does not know is not "not per window". It is not an event, so
     // it is left to render as missing rather than counted here.
     Rule drivable = applicationRule(QStringLiteral("firefox"), QStringLiteral("drivable"));
     RuleAction live;
@@ -476,7 +476,7 @@ void TestRuleModel::inertAnimationActionCountRole()
     model.setRules({floatOnly});
     QCOMPARE(model.data(model.index(0, 0), RuleModel::InertAnimationActionCountRole).toInt(), 0);
 
-    // The role surfaces via its registered name so QML can bind by string —
+    // The role surfaces via its registered name so QML can bind by string.
     // RuleRow declares it `required`, so a rename here is a runtime failure
     // there rather than a compile error.
     QVERIFY(model.roleNames().values().contains(QByteArrayLiteral("inertAnimationActionCount")));
@@ -512,7 +512,7 @@ void TestRuleModel::actionSummaryRendersAllEngineModes()
     // tokens (snapping / autotile / scrolling) as their localized display
     // strings. A regression that collapsed the Scrolling branch back into
     // raw-wire-token fallback would silently revert "Engine: Scrolling"
-    // to lowercase "Engine: scrolling" — caught by this assertion.
+    // to lowercase "Engine: scrolling". This assertion catches it.
     const auto buildRule = [](const QString& modeToken) {
         Rule rule;
         rule.id = QUuid::createUuid();
@@ -531,8 +531,8 @@ void TestRuleModel::actionSummaryRendersAllEngineModes()
     const QString s0 = model.data(model.index(0, 0), RuleModel::ActionSummaryRole).toString();
     const QString s1 = model.data(model.index(1, 0), RuleModel::ActionSummaryRole).toString();
     const QString s2 = model.data(model.index(2, 0), RuleModel::ActionSummaryRole).toString();
-    // Each summary must end with the properly-cased localized label —
-    // the i18n surface may add prefixes ("Engine: ") but the casing of
+    // Each summary must end with the properly-cased localized label.
+    // The i18n surface may add prefixes ("Engine: ") but the casing of
     // the engine name is the load-bearing contract.
     QVERIFY2(s0.contains(QStringLiteral("Snapping")), qPrintable(s0));
     // "Tiling" is the one user-facing word for the autotile engine across
@@ -540,7 +540,7 @@ void TestRuleModel::actionSummaryRendersAllEngineModes()
     QVERIFY2(s1.contains(QStringLiteral("Tiling")), qPrintable(s1));
     QVERIFY2(s2.contains(QStringLiteral("Scrolling")), qPrintable(s2));
     // Negative assertion: no summary should leak the lowercase wire
-    // token — that would indicate the i18n branch fell through.
+    // token. That would indicate the i18n branch fell through.
     QVERIFY2(!s2.contains(QStringLiteral("scrolling")), qPrintable(s2));
     QVERIFY2(!s1.contains(QStringLiteral("autotile")), qPrintable(s1));
 }
@@ -551,7 +551,7 @@ void TestRuleModel::disableEngineNamesTheModeBeingDisabled()
     // disabled rather than rendering a generic "Disabled" for every mode.
     // A regression that collapsed the per-mode branches into "Disabled"
     // would make two distinct disable rules read identically in the
-    // rules list — caught by asserting the labels differ.
+    // rules list. Asserting that the labels differ catches it.
     const auto buildRule = [](const QString& modeToken) {
         Rule rule;
         rule.id = QUuid::createUuid();
@@ -572,7 +572,7 @@ void TestRuleModel::disableEngineNamesTheModeBeingDisabled()
     QVERIFY2(s0.contains(QStringLiteral("Snapping")), qPrintable(s0));
     QVERIFY2(s1.contains(QStringLiteral("Tiling")), qPrintable(s1));
     QVERIFY2(s2.contains(QStringLiteral("Scrolling")), qPrintable(s2));
-    // The three labels must be pairwise-distinct — otherwise a user with
+    // The three labels must be pairwise-distinct. Otherwise a user with
     // multiple disable rules sees ambiguous "Disabled" rows.
     QVERIFY(s0 != s1);
     QVERIFY(s1 != s2);
@@ -633,8 +633,8 @@ void TestRuleModel::setWindowLayerRendersTokenAndGuardsBadValues()
 {
     // Pin that the SetWindowLayer actionLabel resolves the wire token through
     // the shared enumOptionLabel (never leaking the raw lowercase token) and
-    // degrades to the bare "Window layer" placeholder when Value is absent —
-    // reachable because setRules skips the isValid() gate addRule enforces,
+    // degrades to the bare "Window layer" placeholder when Value is absent.
+    // That is reachable because setRules skips the isValid() gate addRule enforces,
     // matching the SetOpacity guard test above.
     const auto buildRule = [](std::function<void(RuleAction&)> tweakAction) {
         Rule rule;
@@ -676,8 +676,8 @@ void TestRuleModel::setWindowLayerRendersTokenAndGuardsBadValues()
     QVERIFY2(!labelAt(2).contains(QStringLiteral("below")), qPrintable(labelAt(2)));
     // Missing Value: bare placeholder, no dangling "Layer:" prefix.
     QCOMPARE(labelAt(3), QStringLiteral("Window layer"));
-    // Out-of-vocabulary token: "(invalid)" marker, never the raw token —
-    // the resolver ignores unknown tokens, so the label must not claim
+    // Out-of-vocabulary token: "(invalid)" marker, never the raw token.
+    // The resolver ignores unknown tokens, so the label must not claim
     // a layer override (mirrors the SetOpacity reject-path guard).
     QVERIFY2(labelAt(4).contains(QStringLiteral("invalid")), qPrintable(labelAt(4)));
     QVERIFY2(!labelAt(4).contains(QStringLiteral("topmost")), qPrintable(labelAt(4)));
@@ -805,7 +805,7 @@ void TestRuleModel::shaderAndCurveLabelsResolveThroughLookups()
     QCOMPARE(summaryAt(3), QStringLiteral("Animation curve"));
 
     // Installing the resolvers and calling refreshLabels must emit exactly one
-    // coalesced dataChanged spanning every label-derived role — the contract
+    // coalesced dataChanged spanning every label-derived role. That is the contract
     // the settings layer relies on after a lookup-source change. The setters
     // themselves are install-once and emit nothing, so the count pins refresh.
     QSignalSpy changedSpy(&model, &QAbstractItemModel::dataChanged);
@@ -836,8 +836,8 @@ void TestRuleModel::routeActionsRenderFriendlyLabels()
     // summary rather than leaking their raw wire tokens. Both actions are
     // user-authorable (they appear in the action picker), so a missing
     // actionLabel branch would surface "routeToScreen" / "routeToDesktop" in the
-    // rules list while the editor shows "Open on monitor" / "Open on desktop" — an
-    // inconsistency this test guards against. RouteToScreen also
+    // rules list while the editor shows "Open on monitor" / "Open on desktop".
+    // This test guards against that inconsistency. RouteToScreen also
     // resolves its target through the injected screen lookup, mirroring the
     // ScreenId match-leaf path, and falls back to the raw id when unresolved.
     const auto screenRuleWith = [](const QString& screenId) {
@@ -885,7 +885,7 @@ void TestRuleModel::routeActionsRenderFriendlyLabels()
     QCOMPARE(summaryAt(2), QStringLiteral("Open on desktop 2"));
     QCOMPARE(summaryAt(3), QStringLiteral("Open on desktop"));
 
-    // No summary may leak the lowercase wire token — that signals the
+    // No summary may leak the lowercase wire token. That signals the
     // actionLabel branch fell through to the raw-type fallback.
     for (int row = 0; row < model.rowCount(); ++row) {
         QVERIFY2(!summaryAt(row).contains(QStringLiteral("routeToScreen")), qPrintable(summaryAt(row)));
@@ -1098,7 +1098,7 @@ void TestRuleModel::actionLabelPrefixesAreUnique()
     // Canary for the duplicate-label class: two registered action types that
     // render the same summary make their rules indistinguishable in the rules
     // list, and nothing else in the suite would notice. Build one rule per
-    // registered type (no params — the placeholder/invalid branch, which is
+    // registered type (no params: the placeholder/invalid branch, which is
     // the shape a duplicated copy-paste produces) and assert the resulting
     // labels are pairwise distinct.
     //
@@ -1134,7 +1134,7 @@ void TestRuleModel::actionLabelPrefixesAreUnique()
         const QString label = model.data(model.index(row, 0), RuleModel::ActionSummaryRole).toString();
         QVERIFY2(!label.isEmpty(), qPrintable(types.at(row)));
         // A label that is just the wire type means actionLabel fell through
-        // to the raw-type fallback — a missing branch, not a duplicate.
+        // to the raw-type fallback: a missing branch, not a duplicate.
         QVERIFY2(label != types.at(row), qPrintable(types.at(row)));
         const auto existing = labelToType.constFind(label);
         if (existing != labelToType.cend()) {

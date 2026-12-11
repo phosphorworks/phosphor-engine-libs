@@ -178,7 +178,7 @@ private Q_SLOTS:
         c.setChain(QStringLiteral("window.tiled"), QStringList{QStringLiteral("glow")});
         QVERIFY(sets->saveCurrentAsSet(QStringLiteral("Tiled Only"), QString()));
 
-        // A surface the set does not cover — apply would have left it alone.
+        // A surface the set does not cover. Apply would have left it alone.
         c.setChain(QStringLiteral("osd"), QStringList{QStringLiteral("border")});
 
         QVERIFY2(rowFor(sets, QStringLiteral("Tiled Only")).value(QStringLiteral("active")).toBool(),
@@ -186,7 +186,7 @@ private Q_SLOTS:
     }
 
     /// The `active` flag is derived from live state, so a live edit made
-    /// anywhere else must re-fire setsChanged — otherwise the badge goes stale
+    /// anywhere else must re-fire setsChanged. Otherwise the badge goes stale
     /// on screen. The store COALESCES that emission onto the event loop (a bulk
     /// revert would otherwise re-walk the sets dir once per restored path), so
     /// this pins both halves: an edit does refresh, and a burst of edits
@@ -270,7 +270,7 @@ private Q_SLOTS:
 
     /// Export writes a file that import reads back, in both the local-path and
     /// the file:// URL form (the drop zone hands over a URL). Importing while
-    /// the original is still present must not overwrite it — the copy lands
+    /// the original is still present must not overwrite it. The copy lands
     /// under a free name.
     void decorationSets_exportImportRoundTrips()
     {
@@ -319,7 +319,7 @@ private Q_SLOTS:
     //     same fixtures) ─────────────────────────────────────────────────────
 
     /// applySet validates every entry up-front and rejects the whole set on any
-    /// unknown surface path, leaving the current tree untouched (atomic apply —
+    /// unknown surface path, leaving the current tree untouched (atomic apply,
     /// no partial write).
     void applySet_unknownPathRejectsWholeSetAtomically()
     {
@@ -347,7 +347,7 @@ private Q_SLOTS:
         writeSetFile(decorationSetsDir() + QStringLiteral("/bad-set.json"), root);
 
         QVERIFY2(!c.setsBridge()->applySet(QStringLiteral("bad-set")), "a set with an unknown path must be rejected");
-        // The valid entry must NOT have been applied — atomic all-or-nothing.
+        // The valid entry must NOT have been applied (atomic all-or-nothing).
         QVERIFY2(!c.hasOverride(QStringLiteral("window.snapped")), "applySet wrote partial state from a malformed set");
         // The pre-existing override is untouched.
         QCOMPARE(c.chainAt(QStringLiteral("window.tiled")), (QStringList{QStringLiteral("border")}));

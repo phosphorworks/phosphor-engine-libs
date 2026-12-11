@@ -3,7 +3,7 @@
 
 /**
  * @file test_overlays_sets.cpp
- * @brief Overlay sets — the OverlaysPageController domain over ShaderSetStore.
+ * @brief Overlay sets: the OverlaysPageController domain over ShaderSetStore.
  *
  * The shared store's own file machinery is covered by the decoration and motion
  * suites. What is pinned here is the part that is specific to this domain, and
@@ -12,13 +12,13 @@
  *   - a set round-trips: what save captured, apply restores;
  *   - an override whose shaderId is EMPTY survives the round trip. That node
  *     means "suppress the global default on this layout", so pruning it as
- *     empty would silently drop a real choice — the shape that dropped an
- *     explicit empty parameter map from motion sets;
+ *     empty would silently drop a real choice (the shape that dropped an
+ *     explicit empty parameter map from motion sets);
  *   - a layout the machine does not have is SKIPPED, not refused, because
  *     layout ids are per-computer and refusing would make shared sets useless;
  *   - and the active badge ignores those skipped entries, or a set would read
- *     dark forever over content it could never have applied — the shape where
- *     one field a set did not own kept the whole set dark;
+ *     dark forever over content it could never have applied (the shape where
+ *     one field a set did not own kept the whole set dark);
  *   - but a set of ONLY absent layouts is not active, or it would light up on a
  *     machine that applied none of it;
  *   - apply is ONE settings write, so a failure is honestly all-or-nothing and
@@ -76,8 +76,8 @@ private:
     {
         // Tear the previous controller down FIRST. It borrows the settings and
         // the layout registry, and the reassignments below destroy those, so
-        // reassigning it last would leave it outliving everything it holds —
-        // the inverse of the ownership order the member comment above declares.
+        // reassigning it last would leave it outliving everything it holds.
+        // That is the inverse of the ownership order the member comment above declares.
         m_controller.reset();
 
         m_setsDir = std::make_unique<QTemporaryDir>();
@@ -191,7 +191,7 @@ private Q_SLOTS:
         m_settings->setOverlayShaderTree(tree);
         QVERIFY(sets()->saveCurrentAsSet(kSetName, QString(), false));
 
-        // Drop the absent layout from live state — apply could never write it.
+        // Drop the absent layout from live state. Apply could never write it.
         tree.clearOverride(kAbsentLayout);
         m_settings->setOverlayShaderTree(tree);
 
@@ -227,7 +227,7 @@ private Q_SLOTS:
 
     /// Apply must be ONE settings write. Per-entry writes would emit the tree
     /// NOTIFY per entry, refreshing every card and re-running the badge sweep
-    /// against each intermediate tree — and would make a failure half-applied.
+    /// against each intermediate tree, and would make a failure half-applied.
     void testApplyIsASingleSettingsWrite()
     {
         IsolatedConfigGuard guard;

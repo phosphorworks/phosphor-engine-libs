@@ -128,7 +128,7 @@ private Q_SLOTS:
 
     /// Regression for the silent-truncation bug: with the user already
     /// holding MAX activation triggers, toggling "always active" on must
-    /// persist the sentinel — otherwise @c alwaysActivateOnDrag() reverts
+    /// persist the sentinel. Otherwise @c alwaysActivateOnDrag() reverts
     /// to false on next read and the QML switch quietly snaps back.
     void controllerToggleOn_with4UserTriggers_persistsSentinel()
     {
@@ -186,7 +186,7 @@ private Q_SLOTS:
         IsolatedConfigGuard guard;
         Settings settings;
 
-        // Sentinel only — simulates a user who turned on always-active without
+        // Sentinel only. This simulates a user who turned on always-active without
         // ever configuring a non-sentinel trigger.
         settings.setDragActivationTriggers({storedTrigger(static_cast<int>(DragModifier::AlwaysActive))});
 
@@ -213,7 +213,7 @@ private Q_SLOTS:
         // single-trigger list with the QML-bitmask modifier for Ctrl
         // (Qt::ControlModifier == 0x04000000 in Qt6, but the round-trip
         // through convertTriggersForStorage turns it back into the
-        // DragModifier enum). Just provide the storage form here — we trust
+        // DragModifier enum). Just provide the storage form here, because we trust
         // convertTriggersForStorage's idempotency on enum-form input.
         QVariantList qmlTriggers;
         qmlTriggers << storedTrigger(static_cast<int>(DragModifier::Ctrl));

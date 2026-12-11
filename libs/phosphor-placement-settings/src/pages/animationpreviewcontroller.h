@@ -69,7 +69,7 @@ class AnimationPreviewController : public QObject
 
     /// Bumped when the registry rescans. A COUNTER rather than a bare signal
     /// because the QML bindings are over Q_INVOKABLE calls, which record no
-    /// dependency — referencing this property inside them is what puts them
+    /// dependency. Referencing this property inside them is what puts them
     /// in the dependency set. Same idiom as DecorationPreviewController.
     Q_PROPERTY(int previewRevision READ previewRevision NOTIFY previewRevisionChanged)
 
@@ -94,7 +94,7 @@ public:
 
     /// Pack metadata the pane needs: `valid`, `audio`, `fboExtentSurface`
     /// (the shader item must fill the preview field rather than the card),
-    /// and `eventClass` — which transition subject the pane should stage:
+    /// and `eventClass`, which says what transition subject the pane should stage:
     /// "appearance" (card show/hide), "desktop" (two desktop endpoints),
     /// "geometry"/"move" (card plus old-content snapshot and from/to
     /// rects), "strip" (a scrolling scene), or "tab" (card plus the
@@ -152,12 +152,12 @@ public:
     /// get a windows-scene "from" (slot 1) and a bare-wallpaper "to"
     /// (slot 2), strip packs a scrolling scene (slot 1), tab / geometry /
     /// move packs an old-window snapshot (slot 3). Call AFTER
-    /// configurePreviewItem — setShaderParams re-parses texture slots.
+    /// configurePreviewItem, because setShaderParams re-parses texture slots.
     /// The images are composed once and cached per wallpaper.
     /// Hand over the Kirigami theme colors the live DecorationPreviewCard
     /// paints with (title bar, its text, card body, text rules, the accent
     /// block), so the composed scene textures use the SAME colors in the
-    /// user's actual theme instead of QPalette approximations — the accent
+    /// user's actual theme instead of QPalette approximations. The accent
     /// especially has no QPalette role at all. Call before
     /// bindClassTextures; a color change invalidates the scene caches, so
     /// re-binding after a theme switch recomposes.
@@ -172,8 +172,8 @@ public:
     /// applyEffectStaticConfig with the registry's shared include dirs (and
     /// the shared animation.vert fallback, mirroring SurfaceAnimator's
     /// runLeg), seed iTime / isReversed for a show leg, and upload the
-    /// translated parameters. Returns false — leaving the item unconfigured
-    /// — for an unknown or invalid pack; a compositor-only pack is staged
+    /// translated parameters. Returns false (and leaves the item unconfigured)
+    /// for an unknown or invalid pack. A compositor-only pack is staged
     /// like any other, since every class has a preview. Either way the
     /// call restarts driveFrameClock's frame counter: a configure is a leg
     /// boundary.
@@ -193,7 +193,7 @@ public:
     /// surface extent. The pane calls this whenever card or field geometry
     /// moves; every setter no-ops on identity.
     /// @p paddedCapture: true when the captured texture is the WHOLE field
-    /// (a padded canvas with the card inset at cardX/cardY — the compositor
+    /// (a padded canvas with the card inset at cardX/cardY, the compositor
     /// window-canvas framing the geometry/move classes use), so
     /// iAnchorRectInTexture becomes the card's sub-rect within it. False
     /// when the capture holds the bare card (every other class), which is
@@ -227,8 +227,8 @@ Q_SIGNALS:
     void previewRevisionChanged();
 
 private:
-    /// Stop the provider without clearing the standing capture request —
-    /// same split as DecorationPreviewController::stopCapture and for the
+    /// Stop the provider without clearing the standing capture request.
+    /// Same split as DecorationPreviewController::stopCapture and for the
     /// same reason (the visualizer-setting handler suspends and resumes).
     void stopCapture();
     void bumpPreviewRevision();
@@ -255,9 +255,9 @@ private:
     int m_previewRevision = 0;
     QVector<float> m_spectrum;
 
-    // driveMoveState's simulation state. One live glide at a time — the
-    // detail dialog previews one pack — so a single sim re-seeded on item
-    // change suffices; the QObject* is only compared, never dereferenced.
+    // driveMoveState's simulation state. One live glide at a time (the
+    // detail dialog previews one pack), so a single sim re-seeded on item
+    // change suffices. The QObject* is only compared, never dereferenced.
     QObject* m_moveSimItem = nullptr;
     /// The host's lattice. Null when the host has none.
     std::unique_ptr<IMoveLattice> m_moveLattice;

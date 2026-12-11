@@ -94,7 +94,7 @@ bool PointerPreviewController::configurePreviewItem(QQuickItem* item, const QStr
         return false;
     }
 
-    // Extension BEFORE the sources — see the header's ordering note.
+    // Extension BEFORE the sources. See the header's ordering note.
     auto ext = std::make_shared<PhosphorPointerShaders::PointerUniformExtension>();
     // The reach the pack may bound itself to, in logical px; the extension
     // scales it per frame. Re-set by updatePreviewParams because a reachParam
@@ -245,7 +245,7 @@ void PointerPreviewController::drivePointer(QQuickItem* item, qreal x, qreal y, 
     // since the last one, so one event per 16 ms tick meant an append could
     // only ever land on a tick boundary: the effective spacing was the sample
     // interval rounded UP to a multiple of 16, so the ring overran the pack's
-    // window — by about half again at the short end, where the interval is
+    // window: by about half again at the short end, where the interval is
     // near the tick, and by a few percent for the longer packs whose interval
     // already exceeds it. The compositor feeds real pointer
     // events at 125-1000 Hz and lands close to the interval, so the preview
@@ -303,8 +303,8 @@ void PointerPreviewController::resetPointer(QQuickItem* item)
     // clobbering the per-item keying exists to prevent.
     // Reset in place rather than erasing the entry. The pane calls this on
     // every clock restart, and erasing would make the next drivePointer
-    // re-insert and connect a SECOND destroyed handler on the same live item —
-    // one more per restart, for as long as the canvas exists.
+    // re-insert and connect a SECOND destroyed handler on the same live item.
+    // That is one more per restart, for as long as the canvas exists.
     const auto it = m_states.find(item);
     // The history's reset keeps its trail window, which configurePreviewItem
     // set for this pack; a fresh PointerState would drop it to the floor.

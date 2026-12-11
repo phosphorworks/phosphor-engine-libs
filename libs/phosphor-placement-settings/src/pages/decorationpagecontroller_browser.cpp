@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// DecorationPageController shader-browser bridge — the ShaderBrowserPage
+// DecorationPageController shader-browser bridge: the ShaderBrowserPage
 // contract (install / open-directory / usages) over the surface-pack registry
-// and the decoration profile tree. Mirrors animationspagecontroller_shaders.cpp;
-// the security-sensitive install path is the shared ShaderPackInstaller.
+// and the decoration profile tree. Mirrors animationspagecontroller_shaders.cpp.
+// The security-sensitive install path is the shared ShaderPackInstaller.
 
 #include "decorationpagecontroller.h"
 #include <PhosphorEngineRuntime/ConfigLogging.h>
@@ -86,8 +86,8 @@ QString surfacePathLabel(const QString& path)
 
 QString DecorationPageController::userShaderDirectoryPath() const
 {
-    // cleanPath normalizes any stray double-slash — same defensive shape as
-    // AnimationsPageController::userShaderDirectoryPath.
+    // cleanPath normalizes any stray double-slash (same defensive shape as
+    // AnimationsPageController::userShaderDirectoryPath).
     const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
     return QDir::cleanPath(base + ConfigDefaults::userSurfaceSubdir());
 }
@@ -102,8 +102,8 @@ namespace {
 /// the only thing that knows, and it does: the surface schema sets
 /// `additionalProperties: false` and declares none of `layer`, `trailSeconds`
 /// or `reachParam`, so a pack carrying any of them cannot be a surface pack.
-/// The reverse does not hold — the pointer schema allows several keys the
-/// surface family also uses — which is why the test only ever looks for the
+/// The reverse does not hold. The pointer schema allows several keys the
+/// surface family also uses, which is why the test only ever looks for the
 /// pointer-only markers. A pack declaring none of them is ambiguous and stays
 /// on the surface path, which is where every pack went before this existed.
 bool droppedPackIsPointer(const QString& sourceUrl)

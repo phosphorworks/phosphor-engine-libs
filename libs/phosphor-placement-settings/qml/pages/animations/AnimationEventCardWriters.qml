@@ -12,15 +12,15 @@ import org.phosphor.placementsettings
  * Q_INVOKABLEs on AnimationsPageController (see the "Group writes" block in
  * animationspagecontroller.h). The per-field merge rules were the same
  * drop-versus-substitute semantics `rawProfile` already implements, and keeping
- * them in two languages meant two places to hold in step — the settings mirror
+ * them in two languages meant two places to hold in step. The settings mirror
  * and the library validator drifting apart is exactly the class of bug that
  * motivated the move.
  *
  * What is left here is genuinely the card's: while its own write is in flight,
  * the card must ignore the signals that write emits (`_committing` /
  * `_committingShader`), and afterwards it must refresh once. Neither means
- * anything C++-side. Every WRITER below is therefore the same shape — latch,
- * one controller call, unlatch and refresh — and each still exists separately
+ * anything C++-side. Every WRITER below is therefore the same shape (latch,
+ * one controller call, unlatch and refresh), and each still exists separately
  * so `mirrorPaths` cannot be bypassed by a future call site reaching a per-path
  * mutator directly. The shape is not identical across all of them: the timing
  * writers refresh once and bump `_inheritRev`, while the shader writers refresh
@@ -29,9 +29,9 @@ import org.phosphor.placementsettings
  * The queries at the end of the file carry neither latch nor refresh, because
  * none of them moves anything in the STORE for a signal to report.
  * `_anyWritePathSupportsShaderLeg` and `_allWritePathsHold` are pure reads.
- * `_refreshMirrorDivergence` is not — it assigns the card's `_mirrorsDiverged`
- * and `_divergentPathCount` — but what it writes is view state the card owns,
- * so it needs no latch either.
+ * `_refreshMirrorDivergence` is not, because it assigns the card's
+ * `_mirrorsDiverged` and `_divergentPathCount`. But what it writes is view
+ * state the card owns, so it needs no latch either.
  *
  * The try/finally is not decoration. QML has no RAII, and a throw inside a
  * write (a Q_INVOKABLE argument conversion, or the controller resolving
@@ -40,7 +40,7 @@ import org.phosphor.placementsettings
  * the card would stop tracking Discard, profile switches and external edits
  * while still writing on every slider tick, and the list's Loaders latch built
  * and never unload, so it is never reconstructed to recover. The refresh is in
- * the `finally` for the same reason — every signal the write emitted was
+ * the `finally` for the same reason: every signal the write emitted was
  * deliberately swallowed on the promise that one refresh follows it.
  */
 QtObject {
@@ -100,8 +100,8 @@ QtObject {
     /// every entry in a single tree write and emits one dirty signal for the
     /// net flip.
     ///
-    /// The controller's count is never negative in practice — a -1 means it had
-    /// no settings object, i.e. a wiring bug — so this reads as "did the call
+    /// The controller's count is never negative in practice (a -1 means it had
+    /// no settings object, i.e. a wiring bug), so this reads as "did the call
     /// run", not "did it clear something". A clear that found nothing to clear
     /// returns 0 and is still a success.
     function _clearOverrideOnAll() {
@@ -166,11 +166,11 @@ QtObject {
     /// path's pack, preset and other parameters as stored.
     ///
     /// What the sliders use. `_setShaderParamsOnAll` above replaces the whole map,
-    /// which is what a Reset or a Randomize wants — each stages a complete map on
-    /// purpose — and is a hazard for a single-value edit, because the map a slider
+    /// which is what a Reset or a Randomize wants (each stages a complete map on
+    /// purpose). It is a hazard for a single-value edit, because the map a slider
     /// has to hand over is the one the card is DISPLAYING. That holds stored values
     /// only because `currentShaderParams` comes from a tree walk-up that never
-    /// consults the preset registry; bind it to the effective map instead, or move
+    /// consults the preset registry. Bind it to the effective map instead, or move
     /// the flatten into that walk-up the way the daemon side already does, and one
     /// nudge would pin every value the preset supplies as this event's own.
     function _setShaderParamOnAll(paramId, value) {
@@ -191,7 +191,7 @@ QtObject {
     /// applies is decided HERE rather than in the controller, because only the card
     /// knows whether the preset it is showing is this event's own or inherited: the
     /// combo is fed the RESOLVED id. On an event that stores none of its own, None
-    /// has to BLOCK what the ancestor supplies, or it is a dead control — the write
+    /// has to BLOCK what the ancestor supplies, or it is a dead control. The write
     /// would clear a reference the path does not have, and the refresh would
     /// re-resolve the ancestor's and snap the combo back with no feedback.
     function _setShaderPresetOnAll(presetId) {
@@ -208,7 +208,7 @@ QtObject {
 
     /// Clear the shader override on every write path, returning the event to
     /// inheritance. Distinct from writing the engaged-empty sentinel, which is
-    /// an explicit "None" that BLOCKS inheritance — that is the picker's job,
+    /// an explicit "None" that BLOCKS inheritance. That is the picker's job,
     /// not the toggle's.
     /// The controller's count is never negative here, so this reads as "did the
     /// call run". A clear with nothing to clear returns 0 and is a success.
@@ -228,7 +228,7 @@ QtObject {
     /// Discard the orphaned parameter overrides below every write path.
     ///
     /// Returns the controller's count verbatim, the
-    /// same way `_clearShaderOverrideDescendantsOnAll` below does — the caller
+    /// same way `_clearShaderOverrideDescendantsOnAll` below does. The caller
     /// is a banner action, not a drag, so there is no latch to arm.
     function _clearStaleParamDescendantsOnAll() {
         card._committingShader = true;

@@ -40,9 +40,9 @@ class ScrollingTriggers : public QObject
     Q_PROPERTY(QVariantList scrollingDragInsertTriggers READ scrollingDragInsertTriggers WRITE
                    setScrollingDragInsertTriggers NOTIFY scrollingDragInsertTriggersChanged)
     Q_PROPERTY(QVariantList defaultScrollingDragInsertTriggers READ defaultScrollingDragInsertTriggers CONSTANT)
-    // The two wheel chords. No AlwaysActive sentinel lives in either list —
-    // "always" is meaningless for a chord whose whole job is to distinguish
-    // one wheel gesture from a plain one — so these need none of the strip /
+    // The two wheel chords. No AlwaysActive sentinel lives in either list,
+    // because "always" is meaningless for a chord whose whole job is to distinguish
+    // one wheel gesture from a plain one. So these need none of the strip /
     // merge dance above and are a straight bitmask conversion each way.
     Q_PROPERTY(QVariantList scrollingWheelFocusTriggers READ scrollingWheelFocusTriggers WRITE
                    setScrollingWheelFocusTriggers NOTIFY scrollingWheelFocusTriggersChanged)

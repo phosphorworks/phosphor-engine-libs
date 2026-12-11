@@ -29,7 +29,7 @@ ExpandableRowDelegate {
     /// Per-rule fields from RuleModel's roles.
     required property string ruleId
     required property string ruleName
-    /// The rule's own enabled flag — distinct from `ItemDelegate.enabled`,
+    /// The rule's own enabled flag, distinct from `ItemDelegate.enabled`,
     /// which gates the delegate's interactivity.
     required property bool ruleEnabled
     required property string matchSummary
@@ -50,7 +50,7 @@ ExpandableRowDelegate {
     /// `validationIssueCount`: those gate saving, and a rule that is merely
     /// inert is not broken enough to block its owner from renaming it.
     required property int inertAnimationActionCount
-    /// The rule's raw priority integer — surfaced as a `Priority N` badge on
+    /// The rule's raw priority integer, surfaced as a `Priority N` badge on
     /// every row. In the flat list a rule's position already conveys precedence,
     /// but the number stays important when the filter hides categories: the
     /// visible rows are then a subset, so the badge is what tells the user the
@@ -64,16 +64,16 @@ ExpandableRowDelegate {
     /// Localized section name shown as a small category badge, so category stays
     /// legible in the flat (ungrouped) list. Empty hides the badge.
     property string sectionLabel: ""
-    /// RuleController — needed to resolve a rule's match JSON
+    /// RuleController. Needed to resolve a rule's match JSON
     /// on-demand for the expansion view (`controller.ruleJson(ruleId).match`).
     /// `null` disables expansion entirely; expansion-capable callers must
     /// thread the controller through.
     property var controller: null
-    /// Cached `controller.matchFields()` — used by MatchExpressionView to
+    /// Cached `controller.matchFields()`. Used by MatchExpressionView to
     /// translate wire strings back to user-facing labels. Threaded down by
     /// RulesPage so each row doesn't re-invoke the Q_INVOKABLE.
     property var matchFieldOptions: []
-    /// Cached `controller.actionTypes()` — same threading pattern as
+    /// Cached `controller.actionTypes()`. Same threading pattern as
     /// matchFieldOptions. Used by ActionListView to resolve action-type
     /// wire strings and per-param labels in the read-only THEN section.
     property var actionTypeOptions: []
@@ -93,14 +93,14 @@ ExpandableRowDelegate {
     signal duplicateRequested
     signal deleteRequested
     // Parameter named `ruleEnabled` for symmetry with the `ruleEnabled`
-    // property — using the bare name `enabled` would shadow the row's own
+    // property. Using the bare name `enabled` would shadow the row's own
     // `enabled` in any handler that relies on implicit-argument scope.
     signal toggleRequested(bool ruleEnabled)
 
     // The WHEN / THEN capsules come from the shared SectionHeaderPill
     // component, which the profile row's diff expansion uses too.
 
-    // Instantiated inside a Repeater/ColumnLayout — `Layout.fillWidth: true`
+    // Instantiated inside a Repeater/ColumnLayout. `Layout.fillWidth: true`
     // (set by the delegate's parent) drives the width. The hover highlight,
     // the whole-row click-to-expand handling (toolbar buttons and the
     // SettingsSwitch consume their own clicks first), and the animated
@@ -123,7 +123,7 @@ ExpandableRowDelegate {
         }
     }
 
-    // Warning badge — sits before the rule name so it's the first thing
+    // Warning badge. It sits before the rule name so it's the first thing
     // the eye hits when scanning the list. Hovering reveals the count
     // explanation; the editor sheet itself shows the full per-issue
     // messages. Hidden when the rule is well-formed.
@@ -143,7 +143,7 @@ ExpandableRowDelegate {
         }
     }
 
-    // "Nothing here can fire" marker — the collapsed-row twin of the rule
+    // "Nothing here can fire" marker: the collapsed-row twin of the rule
     // editor's InertAnimationEventChip, so the three surfaces that show an
     // animation action all say the same thing about it. Same shape as the
     // validation icon above; a different glyph so the two read apart at a
@@ -191,7 +191,7 @@ ExpandableRowDelegate {
         }
     }
 
-    // Section badge — the rule's category (Monitor / Application / …),
+    // Section badge: the rule's category (Monitor / Application / …),
     // shown first in the cluster so the flat priority list stays legible
     // by category without grouping. Highlight-tinted (theme-derived, not
     // hardcoded) to read as a category marker distinct from the neutral
@@ -214,7 +214,7 @@ ExpandableRowDelegate {
         }
     }
 
-    // "Composite" badge — paired with the conditions count for composite
+    // "Composite" badge, paired with the conditions count for composite
     // rules. Surfaces the kind of rule the user is looking at without
     // making them open the editor. Sentence case (project convention; the
     // mockup's uppercase is intentionally not followed).
@@ -232,8 +232,8 @@ ExpandableRowDelegate {
             anchors.centerIn: parent
             // Project badge convention: title-case the noun ("Composite",
             // "Conditions", "Actions", "Priority …"). Same in the
-            // condition/action/priority badges below — keeping them
-            // consistent so the eye reads the badge cluster as a unit.
+            // condition/action/priority badges below. Keeping them
+            // consistent lets the eye read the badge cluster as a unit.
             text: PlacementI18n.i18nc("Badge shown when the rule's match is a composite expression", "Composite")
             font: Kirigami.Theme.smallFont
             opacity: 0.7
@@ -259,7 +259,7 @@ ExpandableRowDelegate {
         }
     }
 
-    // Action-count badge — shown for rules carrying more than one action.
+    // Action-count badge, shown for rules carrying more than one action.
     Rectangle {
         visible: row.actionCount > 1
         Layout.alignment: Qt.AlignVCenter
@@ -278,7 +278,7 @@ ExpandableRowDelegate {
         }
     }
 
-    // Priority badge — kept on every row so precedence stays legible even
+    // Priority badge. It is kept on every row so precedence stays legible even
     // when the filter hides categories (the visible rows are then a subset,
     // so position alone can't convey the true ordering). Managed System
     // rules are pinned to INT_MIN, so show that intent, not the raw number.
@@ -305,7 +305,7 @@ ExpandableRowDelegate {
         expanded: row.expanded
     }
 
-    // Action summary — wraps to two lines before eliding so multi-action
+    // Action summary. It wraps to two lines before eliding so multi-action
     // labels like "Engine: Snapping · Snapping: Portrait 2-Row" don't get
     // cut at "Portrait..." (a constant-width single-line elide makes the
     // user open the editor just to see which layout the rule picks).
@@ -330,7 +330,7 @@ ExpandableRowDelegate {
         onClicked: row.editRequested()
     }
 
-    // Duplicate — clones the rule with a fresh UUID and inserts it just
+    // Duplicate. It clones the rule with a fresh UUID and inserts it just
     // after the original. Cheap way to template a near-identical rule
     // (same match, tweak the actions; or same actions, tweak the match)
     // without re-entering the editor from scratch.
@@ -344,8 +344,8 @@ ExpandableRowDelegate {
     }
 
     ToolButton {
-        // Managed System rules (the seeded defaults) are non-deletable —
-        // shown but disabled, so the button keeps its column alignment
+        // Managed System rules (the seeded defaults) are non-deletable.
+        // They are shown but disabled, so the button keeps its column alignment
         // with the deletable rows in other sections.
         enabled: !row.managed
         icon.name: "edit-delete"
@@ -367,7 +367,7 @@ ExpandableRowDelegate {
         ColumnLayout {
             // Read once per body instantiation. Any rule edit resets the host
             // model, which recreates this delegate (and with it this body), so
-            // the read always lands on post-edit data — no revision counter is
+            // the read always lands on post-edit data. No revision counter is
             // needed here. RuleSectionList restores the row's expanded state
             // across that rebuild.
             readonly property var _ruleJson: row.controller ? row.controller.ruleJson(row.ruleId) : ({})

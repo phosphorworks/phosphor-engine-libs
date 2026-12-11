@@ -25,7 +25,7 @@ import org.phosphor.placementsettings
  * WHICH REMEDY THE TOOLTIP OFFERS. Not every windowless event can be set on the
  * Animations pages either, so the wording branches. Of the events this chip can
  * appear on, the `editor.*`, `widget.*`, `panel.*`, `cursor.*` and `shader.*`
- * families plus `osd.pop` carry no shader leg at all — `shaderConsumedLeafEventPaths`
+ * families plus `osd.pop` carry no shader leg at all. `shaderConsumedLeafEventPaths`
  * excludes them and AnimationProfileEditor hides its whole shader section on
  * them. Telling the owner of such a rule to go and set the shader there would
  * send them to a page with no shader picker on it, so on that combination the
@@ -52,7 +52,7 @@ import org.phosphor.placementsettings
 Kirigami.Icon {
     id: chip
 
-    /// The action JSON — `{ type, event, ... }`.
+    /// The action JSON (`{ type, event, ... }`).
     required property var action
     /// AnimationsPageController, or null while the page is still wiring up.
     property var animationsController: null

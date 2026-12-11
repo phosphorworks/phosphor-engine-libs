@@ -23,9 +23,11 @@
 #include "pages/placementorder.h"
 #include "pages/settingscatalog.h"
 #include "pages/virtualscreenstaging.h"
+#include "services/externaleditscope.h"
 #include "services/layoutstore.h"
 #include "services/pageregistry.h"
 #include "services/settingssession.h"
+#include "services/settingsstagingdomain.h"
 #include "services/stagingservice.h"
 #include "utils/screenhelper.h"
 
@@ -73,7 +75,9 @@ struct Fixture
     SettingsSession::Services services;
     std::unique_ptr<SettingsSession> session;
 
-    Fixture()
+    /// @p showPage false leaves the registry with no active page, as while
+    /// the host shows a page of another module.
+    explicit Fixture(bool showPage = true)
     {
         PhosphorEngineRuntime::buildStandardLayoutSourceBundle(sources, &layouts, &algorithms, &templates);
         services.settings = &settings;
@@ -90,7 +94,9 @@ struct Fixture
         services.scrollingOrder = &scrollingOrder;
         session = std::make_unique<SettingsSession>(services);
         session->connectSettingsEdits();
-        pages.setActivePage(QStringLiteral("general"));
+        if (showPage) {
+            pages.setActivePage(QStringLiteral("general"));
+        }
     }
 
     static PlacementOrder::Candidates noCandidates()
@@ -132,6 +138,110 @@ private Q_SLOTS:
         QVERIFY(f.session->isPageDirty(QStringLiteral("general")));
         settle();
         QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+    }
+
+    /// While the host shows no page of the module, an edit has no page to
+    /// mark. It is not lost: the page whose value moved is marked, the staging
+    /// domain is dirty, and Apply saves the edit.
+    void edit_withNoActivePageSurvivesToApply()
+    {
+        Fixture f(false);
+        QCOMPARE(f.pages.activePage(), QString());
+        SettingsStagingDomain domain(f.session.get(), &f.pages);
+        QSignalSpy domainDirty(&domain, &PhosphorControl::StagingDomain::dirtyChanged);
+        const int edited = f.editedFrameRate();
+        f.settings.setShaderFrameRate(edited);
+        QVERIFY(f.session->needsSave());
+        QVERIFY(f.pages.isMarked(QStringLiteral("general")));
+        QVERIFY(domain.isDirty());
+        QCOMPARE(domainDirty.count(), 1);
+        settle();
+        QVERIFY(domain.isDirty());
+
+        QSignalSpy applied(&domain, &PhosphorControl::StagingDomain::applyResult);
+        domain.apply();
+        settle();
+        QCOMPARE(applied.count(), 1);
+        QVERIFY(!domain.isDirty());
+        Settings again;
+        QCOMPARE(again.shaderFrameRate(), edited);
+    }
+
+    /// A per-screen edit with no active page keeps the session dirty after
+    /// another page was marked and unmarked, and a later plain edit ran the
+    /// reconcile.
+    void perScreenEdit_withNoActivePageSurvivesAnotherPagesRoundTrip()
+    {
+        Fixture f(false);
+        f.settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), QStringLiteral("MasterCount"), 3);
+        QVERIFY(f.session->needsSave());
+        {
+            ExternalEditScope scope(f.pages, QStringLiteral("general"));
+            f.pages.markEdited();
+        }
+        QVERIFY(f.pages.isMarked(QStringLiteral("general")));
+        f.session->reconcilePageDirty(QStringLiteral("general"));
+        QVERIFY(!f.pages.isMarked(QStringLiteral("general")));
+
+        const int saved = f.settings.shaderFrameRate();
+        f.settings.setShaderFrameRate(f.editedFrameRate());
+        f.settings.setShaderFrameRate(saved);
+        settle();
+        QVERIFY(f.session->needsSave());
+    }
+
+    /// An edit set back to its saved value with no active page leaves the
+    /// session clean once the reconcile ran, with no unsaved state left.
+    void edit_setBackWithNoActivePageLeavesNothingUnsaved()
+    {
+        Fixture f(false);
+        const int saved = f.settings.shaderFrameRate();
+        f.settings.setShaderFrameRate(f.editedFrameRate());
+        f.settings.setShaderFrameRate(saved);
+        settle();
+        QVERIFY(f.pages.markedPages().isEmpty());
+        QVERIFY(!f.session->needsSave());
+    }
+
+    /// A Discard of the page that an edit with no active page marked leaves
+    /// the session clean at once, with nothing unsaved left.
+    void edit_withNoActivePageIsCleanAfterADiscardOfItsPage()
+    {
+        Fixture f(false);
+        f.settings.setShaderFrameRate(f.editedFrameRate());
+        QVERIFY(f.pages.isMarked(QStringLiteral("general")));
+        QVERIFY(f.session->needsSave());
+        f.session->discardPage(QStringLiteral("general"));
+        QVERIFY(!f.pages.isMarked(QStringLiteral("general")));
+        QVERIFY(!f.session->needsSave());
+    }
+
+    /// A per-screen edit with no active page stays unsaved when a page that
+    /// another edit marked is discarded.
+    void perScreenEdit_withNoActivePageSurvivesADiscardOfAnotherPage()
+    {
+        Fixture f(false);
+        f.settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), QStringLiteral("MasterCount"), 3);
+        f.settings.setShaderFrameRate(f.editedFrameRate());
+        QVERIFY(f.pages.isMarked(QStringLiteral("general")));
+        f.session->discardPage(QStringLiteral("general"));
+        settle();
+        QVERIFY(f.session->needsSave());
+    }
+
+    /// An edit that no page can see, with no active page, still keeps the
+    /// session dirty until a save.
+    void perScreenEdit_withNoActivePageKeepsNeedsSave()
+    {
+        Fixture f(false);
+        f.settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), QStringLiteral("MasterCount"), 3);
+        QVERIFY(f.pages.markedPages().isEmpty());
+        QVERIFY(f.session->needsSave());
+        settle();
+        QVERIFY(f.session->needsSave());
+        f.session->save();
+        settle();
+        QVERIFY(!f.session->needsSave());
     }
 
     /// A write of a key of the host marks no page of the module and asks for

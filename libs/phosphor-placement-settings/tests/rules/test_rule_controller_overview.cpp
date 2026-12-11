@@ -3,15 +3,15 @@
 
 /**
  * @file test_rule_controller_overview.cpp
- * @brief Coverage for RuleController's read-only projection surfaces —
+ * @brief Coverage for RuleController's read-only projection surfaces:
  *        the per-monitor overview summary and the curve-label resolver
  *        bridge. The authoring vocabulary (engine-mode picker, templates,
  *        action domains, input hints, default payloads) lives in
  *        test_rule_controller_vocabulary.cpp, split from here for file-size.
  *
- * Split out of test_rule_controller.cpp; the staging CRUD / dirty-tracking
+ * Split out of test_rule_controller.cpp. The staging CRUD / dirty-tracking
  * contract stays with TestRuleController. Like that suite, every test here
- * constructs its own RuleController — in a headless unit run the daemon is
+ * constructs its own RuleController. In a headless unit run the daemon is
  * absent, so the model starts empty and the projection methods are exercised
  * against locally-staged rules.
  */
@@ -24,6 +24,7 @@
 #include <QTest>
 #include <QUuid>
 
+#include "pageids.h"
 #include "rules/rulecontroller.h"
 #include "rules/rulemodel.h"
 
@@ -133,7 +134,7 @@ private Q_SLOTS:
 
 void TestRuleControllerOverview::monitorOverviewSummarises()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // One rule pinned to DP-2 with an engine action.
     QVariantMap rule = controller.newEmptyRule(QStringLiteral("monitor"));
@@ -145,7 +146,7 @@ void TestRuleControllerOverview::monitorOverviewSummarises()
                                  {QStringLiteral("mode"), QStringLiteral("autotile")}}};
     QVERIFY(!controller.addRuleFromJson(rule).isEmpty());
 
-    // Two monitors connected — DP-2 has the rule, eDP-1 has none.
+    // Two monitors connected. DP-2 has the rule, eDP-1 has none.
     const QVariantList screens{QVariantMap{{QStringLiteral("name"), QStringLiteral("DP-2")}},
                                QVariantMap{{QStringLiteral("name"), QStringLiteral("eDP-1")}}};
     const QVariantList overview = controller.monitorOverview(screens);
@@ -173,12 +174,12 @@ void TestRuleControllerOverview::monitorOverviewSummarises()
 void TestRuleControllerOverview::monitorOverviewReportsLock()
 {
     // A LockContext rule pinning a monitor surfaces `locked: true` on its tile
-    // (drives the lock badge), independent of any layout assignment — a
+    // (drives the lock badge), independent of any layout assignment. A
     // lock-only rule carries no SetEngineMode, so the tile has no layoutName,
     // yet it is locked. A rule whose lock value is false reports
     // `locked: false`, proving the tile reads the action's value (not mere
     // presence), mirroring resolveContextLocked.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // The helper RETURNS the new id rather than asserting on it: a QVERIFY
     // inside a void lambda returns from the lambda, not from the slot, so a
@@ -227,13 +228,13 @@ void TestRuleControllerOverview::monitorOverviewLockPriorityResolution()
 {
     // When two opposing LockContext rules pin the SAME monitor, the tile must
     // report the HIGHEST-PRIORITY rule's value (first-wins), not last-wins and
-    // not mere presence — mirroring resolveContextLocked's single-winner Locked
+    // not mere presence, mirroring resolveContextLocked's single-winner Locked
     // slot (cf. testContextLock_priorityResolution at the registry level).
     // Each added rule seeds at the bottom of its (Context) band tier, so within
-    // a band the earlier-added rule keeps the higher global priority — the FIRST
+    // a band the earlier-added rule keeps the higher global priority. The FIRST
     // rule added for a screen is its winner. Run both value directions so a
     // "true-always-wins" / "false-always-wins" bug fails one of the two.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     const auto lockRule = [&](const QString& screenId, bool locked) {
         QVariantMap rule = controller.newEmptyRule(QStringLiteral("monitor"));
@@ -250,7 +251,7 @@ void TestRuleControllerOverview::monitorOverviewLockPriorityResolution()
     // against a model it knows is short a rule.
     QVERIFY(!lockRule(QStringLiteral("DP-A"), true).isEmpty());
     QVERIFY(!lockRule(QStringLiteral("DP-A"), false).isEmpty());
-    // DP-B: the inverse — unlock added first (higher priority) over a later
+    // DP-B: the inverse. Unlock added first (higher priority) over a later
     // lock → not locked. Proves the winner is priority, not the value.
     QVERIFY(!lockRule(QStringLiteral("DP-B"), false).isEmpty());
     QVERIFY(!lockRule(QStringLiteral("DP-B"), true).isEmpty());
@@ -283,7 +284,7 @@ void TestRuleControllerOverview::monitorOverviewLockPriorityResolution()
 
 void TestRuleControllerOverview::monitorOverviewIgnoresDisabledRules()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // A monitor-scoped rule that, while enabled, would pin DP-2's engine.
     QVariantMap rule = controller.newEmptyRule(QStringLiteral("monitor"));
@@ -297,7 +298,7 @@ void TestRuleControllerOverview::monitorOverviewIgnoresDisabledRules()
     QVERIFY(!id.isEmpty());
 
     // Disable it. The daemon's RuleEvaluator skips !enabled rules, so the
-    // overview must too — the tile contributes no rule and stays unassigned.
+    // overview must too. The tile contributes no rule and stays unassigned.
     QVERIFY(controller.setRuleEnabled(id, false));
 
     const QVariantList screens{QVariantMap{{QStringLiteral("name"), QStringLiteral("DP-2")}}};
@@ -317,14 +318,14 @@ void TestRuleControllerOverview::monitorOverviewClassifiesScrollingWithoutLayout
     // classifier silently coerced Scrolling rules into the "no engine pin
     // → prefer snapping layout" fallback, mis-labeling the tile with the
     // leftover layout. A regression to that shape is caught here.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     QVariantMap rule = controller.newEmptyRule(QStringLiteral("monitor"));
     QVariantMap match = rule.value(QStringLiteral("match")).toMap();
     match[QStringLiteral("value")] = QStringLiteral("DP-3");
     rule[QStringLiteral("match")] = match;
     // Build a SetEngineMode=scrolling action ALONGSIDE a stale snapping
-    // layout payload — the bug class drops the SetEngineMode mode token
+    // layout payload. The bug class drops the SetEngineMode mode token
     // (silently mapping scrolling → snapping) and surfaces the snapping
     // layout as the tile's layoutName. With the fix, the classifier sees
     // mode=Scrolling and leaves layoutName empty.
@@ -342,7 +343,7 @@ void TestRuleControllerOverview::monitorOverviewClassifiesScrollingWithoutLayout
     QCOMPARE(tile.value(QStringLiteral("screenId")).toString(), QStringLiteral("DP-3"));
     QCOMPARE(tile.value(QStringLiteral("ruleCount")).toInt(), 1);
     QCOMPARE(tile.value(QStringLiteral("assigned")).toBool(), true);
-    // The Scrolling branch yields no layout/algorithm to label — the tile
+    // The Scrolling branch yields no layout/algorithm to label. The tile
     // must read empty here, NOT the stale snapping layout id/name that
     // the pre-fix classifier would have surfaced.
     QVERIFY2(tile.value(QStringLiteral("layoutName")).toString().isEmpty(),
@@ -353,11 +354,11 @@ void TestRuleControllerOverview::monitorOverviewLayoutFollowsWinnerMode()
 {
     // The per-screen assignment winner (the rule carrying a SetEngineMode
     // action) supplies the engine mode AND both layout tokens; the tile shows
-    // the token matching the winner's mode — mirroring the daemon's
+    // the token matching the winner's mode, mirroring the daemon's
     // resolveContextAssignment + entryFromRuleMatchActions (the AssignmentEntry
     // keeps both layouts, the active mode picks). The same rule shows its
     // snapping layout under Snapping and its algorithm under Autotile.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     QVariantMap autoRule = controller.newEmptyRule(QStringLiteral("monitor"));
     QVariantMap m1 = autoRule.value(QStringLiteral("match")).toMap();
@@ -408,7 +409,7 @@ void TestRuleControllerOverview::monitorOverviewAppliesBareLayoutRules()
     // and lets the payload winner override that field. So the tile shows the
     // bare layout when the default runs the matching engine, and nothing of it
     // when the default runs another one.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     QVariantMap algoRule = controller.newEmptyRule(QStringLiteral("monitor"));
     QVariantMap m1 = algoRule.value(QStringLiteral("match")).toMap();
@@ -474,11 +475,11 @@ void TestRuleControllerOverview::monitorOverviewIgnoresNonMonitorAxisDisableRule
     // Mutation coverage for the DisableEngine narrowing gate
     // (rulecontroller_views.cpp: disableRuleMode + matchIsExactContextBase).
     // Both rejected shapes must leave engineEnabled TRUE while the rule
-    // still counts toward ruleCount — deleting either half of the gate
+    // still counts toward ruleCount. Deleting either half of the gate
     // turns one of these tiles off and fails here.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
-    // DP-A: a rule carrying TWO disableEngine actions — disableRuleMode
+    // DP-A: a rule carrying TWO disableEngine actions. disableRuleMode
     // returns nullopt for the ambiguous shape.
     {
         QVariantMap modeRule = controller.newEmptyRule(QStringLiteral("monitor"));
@@ -503,7 +504,7 @@ void TestRuleControllerOverview::monitorOverviewIgnoresNonMonitorAxisDisableRule
     }
 
     // DP-B: a single disable action whose match pairs the screen leaf with a
-    // second context leaf — contextAxisFor is not Monitor, so the gate
+    // second context leaf. contextAxisFor is not Monitor, so the gate
     // rejects it (the daemon does not honor it as a monitor disable).
     {
         QVariantMap modeRule = controller.newEmptyRule(QStringLiteral("monitor"));
@@ -563,9 +564,9 @@ void TestRuleControllerOverview::monitorOverviewScreenKeyFallback()
 {
     // The tile loop's two-step key resolution: "name" wins, an entry with
     // only "screenId" falls back to it, and an entry with neither is
-    // DROPPED — which silently changes overview.size(), so pin all three
+    // DROPPED. That silently changes overview.size(), so pin all three
     // shapes in one call.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     const QVariantList screens{QVariantMap{{QStringLiteral("name"), QStringLiteral("DP-1")}},
                                QVariantMap{{QStringLiteral("screenId"), QStringLiteral("DP-2")}}, QVariantMap{}};
     const QVariantList overview = controller.monitorOverview(screens);
@@ -581,7 +582,7 @@ void TestRuleControllerOverview::monitorOverviewLayoutComposesPerSlot()
     // layout-only rule on one screen: the engine rule decides the mode and the
     // layout rule fills the snapping-layout slot, so the screen runs "grid"
     // in Snapping mode. Both rules count.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     QVariantMap engineRule = controller.newEmptyRule(QStringLiteral("monitor"));
     QVariantMap m1 = engineRule.value(QStringLiteral("match")).toMap();
@@ -615,10 +616,10 @@ void TestRuleControllerOverview::monitorOverviewDisableEngineMatchesEffectiveMod
     // DisableEngine action against the screen's EFFECTIVE engine mode,
     // not "any DisableEngine action present". A DisableEngine{snapping}
     // rule on an Autotile-effective screen must NOT flip engineEnabled
-    // off — the cascade resolution in the daemon would never treat that
+    // off, because the cascade resolution in the daemon would never treat that
     // rule as disabling autotile. The matching positive case
     // (DisableEngine{mode} == effective mode) must flip it off.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     // DP-A: SetEngineMode=autotile + DisableEngine=autotile → engine off.
     {
         QVariantMap modeRule = controller.newEmptyRule(QStringLiteral("monitor"));
@@ -688,8 +689,8 @@ void TestRuleControllerOverview::monitorOverviewDisableEngineUnionsEveryMode()
     // it never runs a DisableEngine rule through RuleEvaluator, and
     // `Settings::disableEntriesFor` simply keeps every disable rule whose token
     // equals the mode it was asked about. One screen can therefore carry a
-    // separate disable rule per engine — disabling a monitor for BOTH snapping
-    // and autotile in the UI produces exactly that pair — and priority plays no
+    // separate disable rule per engine (disabling a monitor for BOTH snapping
+    // and autotile in the UI produces exactly that pair), and priority plays no
     // part in which of them counts.
     //
     // The autotile rule is added FIRST deliberately. addRuleFromJson runs
@@ -698,7 +699,7 @@ void TestRuleControllerOverview::monitorOverviewDisableEngineUnionsEveryMode()
     // one (32 vs 16) and the priority-DESC sort puts it first. A scalar
     // first-wins accumulator would therefore pin "autotile", drop the snapping
     // rule, and report the engine ON for a screen the daemon has switched off.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     for (const QString& mode : {QStringLiteral("autotile"), QStringLiteral("snapping")}) {
         QVariantMap rule = controller.newEmptyRule(QStringLiteral("monitor"));
         QVariantMap match = rule.value(QStringLiteral("match")).toMap();
@@ -710,7 +711,7 @@ void TestRuleControllerOverview::monitorOverviewDisableEngineUnionsEveryMode()
     }
 
     // No SetEngineMode rule, so the screen's effective engine is the cascade's
-    // Snapping default — and a snapping disable IS among the two.
+    // Snapping default, and a snapping disable IS among the two.
     const QVariantList overview =
         controller.monitorOverview(QVariantList{QVariantMap{{QStringLiteral("name"), QStringLiteral("DP-1")}}});
     QCOMPARE(overview.size(), 1);
@@ -726,7 +727,7 @@ void TestRuleControllerOverview::monitorOverviewDisableEngineFollowsDefaultMode(
     // monitor-axis disable for THAT engine turns the tile off. The mode comes
     // from the default-assignment provider, as the daemon's comes from its
     // level-1 default.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVERIFY(!addRule(controller, leafJson(QStringLiteral("screenId"), QStringLiteral("equals"), QStringLiteral("DP-1")),
                      QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("disableEngine")},
                                               {QStringLiteral("mode"), QStringLiteral("autotile")}}})
@@ -758,7 +759,7 @@ void TestRuleControllerOverview::monitorOverviewShapeConditionFollowsCurrentSize
     // wide layout only while the screen is that wide, and counts the
     // conditional rule only then. With no size known the size condition does
     // not hold, as in the daemon. The first-added rule ranks higher.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVERIFY(!addRule(controller,
                      QVariantMap{
                          {QStringLiteral("all"),
@@ -795,7 +796,7 @@ void TestRuleControllerOverview::monitorOverviewLockFollowsCurrentShape()
     // portrait, and its orientation comes from the device-pixel size, which
     // decides it over the logical geometry exactly as the daemon's
     // screenShape does (the logical size here is deliberately landscape).
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     const QVariantList lock{
         QVariantMap{{QStringLiteral("type"), QStringLiteral("lockContext")}, {QStringLiteral("value"), true}}};
     QVERIFY(!addRule(controller,
@@ -835,7 +836,7 @@ void TestRuleControllerOverview::monitorOverviewCountsOnlyRulesThatApplyNow()
     // excludes a monitor rather than addressing one, so it counts nowhere. A
     // ScreenId compares ignoring case, as the rule engine's Equals does. A
     // desktop condition holds only on the desktop the screen state reports.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVERIFY(!addRule(controller,
                      QVariantMap{{QStringLiteral("none"),
                                   QVariantList{leafJson(QStringLiteral("screenId"), QStringLiteral("equals"),
@@ -878,7 +879,7 @@ void TestRuleControllerOverview::monitorOverviewTiledCountComesFromScreenState()
     // higher-priority rule once a second window tiles, over a plain one. The
     // count comes from the screen state, and its absence (a screen that is
     // not tiling) leaves the condition unanswered.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVERIFY(!addRule(controller,
                      QVariantMap{
                          {QStringLiteral("all"),
@@ -920,7 +921,7 @@ void TestRuleControllerOverview::monitorOverviewVirtualScreenFallsBackToMonitorR
     // A virtual screen no rule names takes its monitor's assignment, as the
     // daemon's resolveWithScreenFallback retries the physical id. The rule
     // that gives it that layout counts on its tile.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVERIFY(!addRule(controller, leafJson(QStringLiteral("screenId"), QStringLiteral("equals"), QStringLiteral("DP-1")),
                      assignActions(QStringLiteral("snapping"), QStringLiteral("setSnappingLayout"),
                                    QStringLiteral("layoutId"), QStringLiteral("grid")))
@@ -941,7 +942,7 @@ void TestRuleControllerOverview::monitorOverviewVirtualScreenJudgesMonitorRulesB
     // the monitor rules whose match holds for it, so the rule that gives it
     // its layout always counts: both rules on the wide screen, only the
     // unconditional one on the narrow screen.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVERIFY(!addRule(controller,
                      QVariantMap{
                          {QStringLiteral("all"),
@@ -973,7 +974,7 @@ void TestRuleControllerOverview::monitorOverviewEstimatedSizeIsUnknown()
     // rules do not see. The tile treats it the same way: a size condition
     // does not hold on it, and the orientation comes from the logical
     // geometry (landscape here) rather than from the estimate (portrait).
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVERIFY(!addRule(controller,
                      QVariantMap{
                          {QStringLiteral("all"),
@@ -1023,7 +1024,7 @@ void TestRuleControllerOverview::monitorOverviewColorSchemeFromProvider()
 {
     // A ColorScheme condition reads the scheme the provider answers on each
     // call, so the tile follows a light/dark flip without a rule edit.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVERIFY(!addRule(controller,
                      QVariantMap{{QStringLiteral("all"),
                                   QVariantList{leafJson(QStringLiteral("screenId"), QStringLiteral("equals"),
@@ -1065,7 +1066,7 @@ void TestRuleControllerOverview::monitorOverviewCountsRulesThatAddressAMonitor()
     // nowhere even on the screens its match holds for. Which screens the
     // `all{DP-1, none{DP-2}}` rule counts on is decided by evaluating its
     // match, not by that walk.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVERIFY(!addRule(controller,
                      leafJson(QStringLiteral("screenId"), QStringLiteral("startsWith"), QStringLiteral("DP")),
                      gapActions())
@@ -1106,7 +1107,7 @@ void TestRuleControllerOverview::screenSizeHintNamesPinnedMonitors()
         QLocale::setDefault(previous);
     });
 
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVariantMap ultrawide = screenJson(QStringLiteral("DP-1"), 5120, 1440);
     ultrawide[QStringLiteral("manufacturer")] = QStringLiteral("Samsung");
     ultrawide[QStringLiteral("model")] = QStringLiteral("Odyssey");
@@ -1157,7 +1158,7 @@ void TestRuleControllerOverview::screenSizeHintNamesVirtualScreensOfAPinnedMonit
         QLocale::setDefault(previous);
     });
 
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     const auto virtualScreen = [](const QString& physicalId, int index, int width, int height) {
         QVariantMap screen = screenJson(PhosphorIdentity::VirtualScreenId::make(physicalId, index), width, height);
         screen[QStringLiteral("isVirtualScreen")] = true;
@@ -1189,7 +1190,7 @@ void TestRuleControllerOverview::curveLabelResolverBridgesQmlNaming()
     // declaration order, so the other order would tear the engine down while
     // one of its values was still held by the controller.
     QJSEngine engine;
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     Rule curveRule;
     curveRule.id = QUuid::createUuid();
@@ -1221,7 +1222,7 @@ void TestRuleControllerOverview::curveLabelResolverBridgesQmlNaming()
     controller.setCurveLabelResolver(emptyResolver);
     QCOMPARE(summary(), QStringLiteral("Curve: 0.33,1.00,0.68,1.00"));
 
-    // A non-callable value clears the resolver — the summary falls back to raw.
+    // A non-callable value clears the resolver, and the summary falls back to raw.
     // Re-install the working resolver first: the empty-resolver step above
     // already left the summary at the raw value, so clearing straight from there
     // asserted a no-op transition and stayed green even when the clear did
@@ -1250,7 +1251,7 @@ void TestRuleControllerOverview::rulesSnapshotFeedsEveryRuleRowRequiredProperty(
 
     // Scrape only the ROOT object's declarations. RuleRow carries an inline
     // Component for its expanded body, and a required property declared in
-    // there is fed by the row itself rather than by the snapshot — attributing
+    // there is fed by the row itself rather than by the snapshot. Attributing
     // one to the payload would fail this test with a message pointing at the
     // wrong file.
     const int inlineComponent = src.indexOf(QStringLiteral("Component {"));
@@ -1284,7 +1285,7 @@ void TestRuleControllerOverview::rulesSnapshotFeedsEveryRuleRowRequiredProperty(
     // Staged the same way every other test here stages one, through the
     // controller's own authoring API. The action names a windowless event, so
     // the row's inert count must come back as 1.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVariantMap rule = controller.newEmptyRule(QStringLiteral("animation"));
     rule[QStringLiteral("actions")] =
         QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("overrideAnimationTiming")},

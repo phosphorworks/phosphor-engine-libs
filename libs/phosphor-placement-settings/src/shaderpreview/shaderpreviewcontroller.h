@@ -21,9 +21,9 @@ namespace PhosphorPlacementSettings {
 /// Shared zone-shader live-preview feed.
 ///
 /// Turns the @ref IShaderPreviewBackend's data into the maps / textures a
-/// ZoneShaderItem preview consumes — the zone geometry transform, the generated
+/// ZoneShaderItem preview consumes (the zone geometry transform, the generated
 /// `p_<id>` preamble, translated uniform params, the zone-label texture, the
-/// wallpaper texture — and owns the optional CAVA audio-spectrum capture used by
+/// wallpaper texture), and owns the optional CAVA audio-spectrum capture used by
 /// audio-reactive shaders. The settings-app shader browser is the only host that
 /// drives a preview through one of these today. The backend indirection is what
 /// keeps the host's data source out of the controller, so a second host would
@@ -87,8 +87,8 @@ public:
     /// Absolute path to the same wallpaper, or empty when it cannot be
     /// resolved. This is the BACKDROP feed: the zone preview draws it behind
     /// the zones so an overlay is judged against the desktop it will actually
-    /// sit on. Every overlay pack is translucent somewhere — that is what an
-    /// overlay is — so over flat black they all read as far more opaque than
+    /// sit on. Every overlay pack is translucent somewhere (that is what an
+    /// overlay is), so over flat black they all read as far more opaque than
     /// they will be in use.
     ///
     /// Separate from loadWallpaperTexture() for the reason the decoration twin
@@ -109,13 +109,13 @@ private:
     /// The shader's declared parameter metadata, memoized by shader id.
     ///
     /// shaderInfo() is cheap in the settings app (an in-process registry hit) but a
-    /// backend is free to make it expensive — a D-Bus round-trip to the daemon's
-    /// registry is the obvious shape — and translateShaderParams needs it on every
+    /// backend is free to make it expensive (a D-Bus round-trip to the daemon's
+    /// registry is the obvious shape), and translateShaderParams needs it on every
     /// debounced slider move and every resize. Cached here rather than per-backend
     /// so the cost is once per shader whatever the backend does.
     ///
     /// NOTE: this controller observes no registry / effects-changed signal, so
-    /// there is nothing to hook invalidation to — the cache is keyed on the
+    /// there is nothing to hook invalidation to. The cache is keyed on the
     /// shader id alone and turns over when the previewed shader changes.
     QVariantList parameterInfos(const QString& shaderId) const;
 

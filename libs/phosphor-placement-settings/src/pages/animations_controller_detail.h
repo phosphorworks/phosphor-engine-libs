@@ -125,13 +125,13 @@ inline QVariantMap shaderProfileToMap(const PhosphorAnimationShaders::ShaderProf
 /// (i.e. starting with `<path>.`) that SHADOWS @p path in the resolver's
 /// deeper-leaf-wins overlay. Centralizes the prefix-match math
 /// so shaderOverrideDescendantCount and clearShaderOverrideDescendants
-/// share one definition of "shadowing descendant" — the trailing `.`
+/// share one definition of "shadowing descendant". The trailing `.`
 /// boundary is what excludes both the path itself ("popup") and unrelated
 /// names with shared character-prefix ("popups"). Inline in this
 /// header so sibling helpers in this namespace can call it without
 /// depending on unity-build TU merging.
 ///
-/// Leaf-isolated paths (shaderPathResolvesInIsolation — the drag and
+/// Leaf-isolated paths (shaderPathResolvesInIsolation, the drag and
 /// tab-switch leaves) are EXCLUDED even though
 /// they are prefix-descendants: their resolve() never walks the ancestor,
 /// so an override there cannot shadow @p path. Counting one would show a
@@ -169,8 +169,8 @@ inline QVariantMap shaderProfileToMap(const PhosphorAnimationShaders::ShaderProf
 /// its stored map and resolves the new pack carrying the old pack's parameter
 /// ids. Parameter ids are per-pack, so the new pack matches none of them and
 /// falls back to its own defaults for every value. The descendant is not
-/// broken and nothing is lost — clearing its parameters on its own card
-/// removes the entry and restores inheritance — but the ancestor's "clear
+/// broken and nothing is lost (clearing its parameters on its own card
+/// removes the entry and restores inheritance), but the ancestor's "clear
 /// shadowing children" affordance deliberately will not reach it, so that card
 /// is the only place it can be resolved.
 inline QStringList collectShaderOverrideDescendants(const PhosphorAnimationShaders::ShaderProfileTree& tree,
@@ -198,7 +198,7 @@ inline QStringList collectShaderOverrideDescendants(const PhosphorAnimationShade
 /// "who shadows this parent's PACK", which is what the shadowing warning acts
 /// on; this one answers "who carries parameter values while still following
 /// this parent's pack", which is the population an ancestor pack SWITCH can
-/// strand — their stored ids belong to the pack that was replaced.
+/// strand, because their stored ids belong to the pack that was replaced.
 ///
 /// Deliberately says nothing about whether those ids are still meaningful. That
 /// needs the shader registry to know which ids a pack declares, which lives on
@@ -215,7 +215,7 @@ inline QStringList collectParamsOnlyDescendants(const PhosphorAnimationShaders::
         if (!p.startsWith(prefix) || PhosphorAnimationShaders::shaderPathResolvesInIsolation(p))
             continue;
         const auto stored = tree.directOverride(p);
-        // Owning a pack — including the engaged-empty "None" sentinel — puts a
+        // Owning a pack (including the engaged-empty "None" sentinel) puts a
         // path in the OTHER collector's population, not this one.
         if (stored.effectId.has_value())
             continue;
@@ -256,7 +256,7 @@ inline QString humanizeSegment(const QString& segment)
 
 // The per-event override FILES that predate schema v8 carried a top-level
 // `name` field naming their path. An entry in the timing tree is named by its
-// own key, so the field is stripped on write rather than added — this constant
+// own key, so the field is stripped on write rather than added. This constant
 // is what strips it. JSON keys are QLatin1String per the project's Qt6
 // string-literal rule. `inline`
 // (external linkage, one definition) so the sibling TUs that consume
@@ -266,7 +266,7 @@ inline constexpr QLatin1String JsonNameKey{"name"};
 
 // ── The serialized `PhosphorAnimation::ProfileTree` shape ────────────────────
 // Handled as a raw map rather than through the class. Parsing one needs a
-// CurveRegistry, and a Profile stores its curve RESOLVED — so a parse against
+// CurveRegistry, and a Profile stores its curve RESOLVED. So a parse against
 // a registry missing the user's curve packs, followed by a re-serialize, drops
 // the `curve` key and silently retimes the event. Reading or rewriting one
 // path's fields never needs a curve at all, so this layer does not parse.
@@ -326,8 +326,8 @@ inline bool treeHasOverrideForPath(const QVariantMap& tree, const QString& path)
 /// Emitting `{"overrides": []}` for it instead leaves the stored key
 /// permanently unequal to the baseline, because `Settings::isKeyModified` is a
 /// raw QVariant compare. The page then reports unsaved changes forever with
-/// nothing actually different, and — since the key now differs from the
-/// defaults blob — it joins every settings-profile delta captured afterwards,
+/// nothing actually different. Because the key now differs from the
+/// defaults blob, it also joins every settings-profile delta captured afterwards,
 /// where activation replaces the recipient's whole timing tree.
 inline QVariantMap normalizedMotionTree(QVariantMap tree)
 {
@@ -363,7 +363,7 @@ inline QVariantMap treeWithOverrideForPath(const QVariantMap& tree, const QStrin
         return normalizedMotionTree(out);
     }
     if (profile.isEmpty()) {
-        // Nothing to remove — but the tree may have arrived already carrying
+        // Nothing to remove, but the tree may have arrived already carrying
         // the residue from a config written before this normalization.
         return normalizedMotionTree(out);
     }
@@ -388,7 +388,7 @@ inline QVariantMap treeWithEngagedOverrideForPath(const QVariantMap& tree, const
 }
 
 /// Convert a `Profile` value to its `toJson()` shape as a QVariantMap.
-/// Sparse — only engaged fields appear, matching the wire format.
+/// Sparse: only engaged fields appear, matching the wire format.
 inline QVariantMap profileToVariantMap(const PhosphorAnimation::Profile& profile)
 {
     return profile.toJson().toVariantMap();
@@ -396,8 +396,8 @@ inline QVariantMap profileToVariantMap(const PhosphorAnimation::Profile& profile
 
 /// Caps on a QVariantMap arriving from QML at a Q_INVOKABLE boundary.
 ///
-/// Generous by design — well above any legitimate parameter set or preset
-/// name — because the point is to bound what reaches disk, not to second-guess
+/// Generous by design (well above any legitimate parameter set or preset
+/// name), because the point is to bound what reaches disk, not to second-guess
 /// a pack's schema. A pack declaring more than a few dozen parameters, or a
 /// name longer than a sentence, is already outside what the UI can present.
 constexpr int kMaxWrittenMapEntries = 256;
@@ -408,9 +408,9 @@ constexpr int kMaxWrittenMapStringChars = 1024;
 ///
 /// The effect id at these writers is already gated, and the merged writer
 /// allowlists its field KEYS, but nothing bounded the VALUES riding with
-/// either. Both are persisted close to verbatim — the shader parameter map is
+/// either. Both are persisted close to verbatim (the shader parameter map is
 /// copied through `ShaderProfile::fromJson` with no validation on the way back
-/// in — so an over-long value written once stays on disk until some later write
+/// in), so an over-long value written once stays on disk until some later write
 /// happens to rewrite the object.
 ///
 /// It is not merely untidy. Every event's override now shares ONE config key,
@@ -454,7 +454,7 @@ inline QVariantMap boundedWrittenMap(const QVariantMap& in, QLatin1String contex
 /// hand-placed `{"duration": "fast"}` or `{"duration": -50}` in the user
 /// profiles directory would reach QML verbatim, render as NaN or a negative
 /// slider value, and then be propagated to every mirror path on the next edit.
-/// `fillLibraryDefaults` cannot help on its own — it only fills keys that are
+/// `fillLibraryDefaults` cannot help on its own. It only fills keys that are
 /// ABSENT, so a present-but-invalid value has to be resolved here.
 ///
 /// Field-by-field equivalence with `Profile::fromJson` is the contract, and the
@@ -462,7 +462,7 @@ inline QVariantMap boundedWrittenMap(const QVariantMap& in, QLatin1String contex
 /// the library default, because the two are not interchangeable under
 /// `mergeMissingFields`. One deliberate divergence: `curve` is type-checked but
 /// not RESOLVED (see the comment at its branch). Every numeric field is
-/// range-checked before rounding, which now matches fromJson exactly — the
+/// range-checked before rounding, which now matches fromJson exactly. The
 /// library's `minDistance` and `sequenceMode` branches used to round an
 /// unbounded double, which was undefined behavior, and have since been given
 /// the same bound-first treatment.
@@ -475,7 +475,7 @@ inline QVariantMap sanitizedProfileMap(const QJsonObject& obj)
     }
 
     // Built field by field from the JSON object rather than by pruning
-    // `obj.toVariantMap()`, so the type rules are `QJsonValue`'s — the same
+    // `obj.toVariantMap()`, so the type rules are `QJsonValue`'s, the same
     // ones fromJson sees. Pruning a QVariantMap would not be equivalent:
     // `QVariant::toDouble` converts a JSON bool or a numeric string to a
     // number, where `QJsonValue` reports it as not-a-number. `{"duration":
@@ -490,7 +490,7 @@ inline QVariantMap sanitizedProfileMap(const QJsonObject& obj)
     QVariantMap out;
 
     // Round only after bounding, so the float-to-int conversion is always in
-    // range. `std::isfinite` alone is not enough — 1e300 is finite and
+    // range. `std::isfinite` alone is not enough, because 1e300 is finite and
     // `qRound` on it is undefined behavior.
     //
     // The caller's [lo, hi] is intersected with a band a FULL unit inside the
@@ -498,7 +498,7 @@ inline QVariantMap sanitizedProfileMap(const QJsonObject& obj)
     // `int(d - 0.5)` otherwise: a caller passing the full int range as its
     // domain (sequenceMode does) would otherwise still hand `qRound` a value
     // whose conversion is out of range. Same shape of guard as the one in
-    // `Profile::fromJson`, which needs only half a unit — this one is a whole
+    // `Profile::fromJson`, which needs only half a unit. This one is a whole
     // unit and so strictly tighter, not identical.
     const auto boundedRound = [](double v, double lo, double hi, std::optional<int>& into) {
         const double safeLo = std::max(lo, double(std::numeric_limits<int>::min()) + 1.0);
@@ -513,7 +513,7 @@ inline QVariantMap sanitizedProfileMap(const QJsonObject& obj)
         // `CurveRegistry`, and the process-wide accessor for one
         // (`PhosphorCurve::defaultRegistry`) lives in the QML module. The
         // settings binary does link that module, so reaching it is possible
-        // here — it is avoided because the unit-test targets that compile this
+        // here. It is avoided because the unit-test targets that compile this
         // header do NOT link it, and because a pure normalization function
         // should not read process-global state. Validating against a
         // built-ins-only registry instead would silently drop legitimate
@@ -525,8 +525,8 @@ inline QVariantMap sanitizedProfileMap(const QJsonObject& obj)
         // the key here BLOCKS `mergeMissingFields` at this level and every
         // descendant. So a typo'd spec in global.json shows a curve tree-wide
         // that the daemon will never play, and hides the one it will. Accepted
-        // because the alternative — validating against a built-ins-only registry
-        // — would drop legitimate user-authored curves, which is the same
+        // because the alternative (validating against a built-ins-only registry)
+        // would drop legitimate user-authored curves, which is the same
         // failure for a much more common input. A non-string value is a different case
         // and IS rejected: it would reach QML as a map or an int where every
         // consumer expects a wire string, and fromJson rejects it too via
@@ -637,7 +637,7 @@ inline void fillLibraryDefaults(QVariantMap& profile)
     if (!profile.contains(QLatin1String(P::JsonFieldCurve))) {
         // Cache the canonical default curve string. Constructing a fresh
         // PhosphorAnimation::Easing() per call just to read its toString()
-        // is wasteful — the function-local static is initialized once,
+        // is wasteful. The function-local static is initialized once,
         // thread-safely under C++11.
         static const QString kDefaultCurve = PhosphorAnimation::Easing().toString();
         profile.insert(QLatin1String(P::JsonFieldCurve), kDefaultCurve);

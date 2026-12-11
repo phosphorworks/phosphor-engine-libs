@@ -10,10 +10,10 @@ import org.phosphor.placementsettings
  * @brief Animated box on a track rail, shared between EasingPreview and SpringPreview.
  *
  * Required properties:
- *   - boxSize: int — side length of the animated box
+ *   - boxSize: int, the side length of the animated box
  *
  * Read-only alias:
- *   - animBox: Rectangle — the animated box element (set .x from external timer)
+ *   - animBox: Rectangle, the animated box element (set .x from external timer)
  */
 Item {
     id: root

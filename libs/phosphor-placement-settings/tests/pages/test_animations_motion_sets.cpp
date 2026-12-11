@@ -68,7 +68,7 @@ private Q_SLOTS:
     /// whole process, which overrides the per-slot `IsolatedConfigGuard` the
     /// fixture carries. That was harmless while per-event overrides were files
     /// in each slot's own tmpdir. Since schema v8 they are config keys, so a
-    /// shared config location leaks one slot's overrides into the next — which
+    /// shared config location leaks one slot's overrides into the next. That
     /// is exactly what it did, silently, before this note replaced it. The
     /// guard is the isolation.
     void initTestCase()
@@ -101,7 +101,7 @@ private Q_SLOTS:
         const QVariantMap set = sets.first().toMap();
         QCOMPARE(set.value(QStringLiteral("name")).toString(), QStringLiteral("My Set"));
         // A set is SELF-CONTAINED, so its coverage is the two user overrides
-        // PLUS every path carrying a built-in pack default — the same way a
+        // PLUS every path carrying a built-in pack default, the same way a
         // decoration set captures its seeded surfaces. What must never appear
         // is the user PRESET, which is a named library entry and not an event.
         const QStringList coverage = set.value(QStringLiteral("coverage")).toStringList();
@@ -139,7 +139,7 @@ private Q_SLOTS:
     /// side strips anything that already resolves the same way locally, so
     /// applying a set does not opt every event out of future default
     /// improvements. Nothing exercised the pairing, so either half could have
-    /// been changed alone — and the sweep capturing a per-path built-in default
+    /// been changed alone. And the sweep capturing a per-path built-in default
     /// rather than the resolved pack was exactly that kind of drift.
     void applySet_onDefaultsDoesNotFreezeThemAsOverrides()
     {
@@ -270,7 +270,7 @@ private Q_SLOTS:
         QVERIFY(!c.setsBridge()->applySet(QStringLiteral("bad-set")));
 
         // Critical: the valid entry MUST NOT have been written. Atomic
-        // semantics — all-or-nothing. Pre-fix this would be true.
+        // semantics: all-or-nothing. Pre-fix this would be true.
         QVERIFY2(!c.hasOverride(QStringLiteral("editor.snapIn")),
                  "applySet wrote partial state from a malformed set — should have rejected atomically");
     }
@@ -327,7 +327,7 @@ private Q_SLOTS:
 
         // revertPending() is asserted on directly, not just called on the way
         // to load(). The value restore below is done by `Settings::load()`, so
-        // on its own it holds even if revertPending's body were emptied — this
+        // on its own it holds even if revertPending's body were emptied. This
         // slot named that function and tested nothing about it. What only
         // revertPending produces is the empty-path broadcast that tells every
         // card to re-read, so that is what is pinned.
@@ -388,8 +388,8 @@ private Q_SLOTS:
     ///
     /// `commitPending` announces the dirty flip; the values themselves were
     /// already written, and the baseline catches up in `Settings::save()`. No
-    /// per-path `overrideChanged` may fire — the user just saved, nothing
-    /// visually moved.
+    /// per-path `overrideChanged` may fire, because the user just saved and
+    /// nothing visually moved.
     void commitPendingAnnouncesTheFlipWithoutTouchingRows()
     {
         QTemporaryDir tmp;
@@ -416,7 +416,7 @@ private Q_SLOTS:
     /// set never mentions.
     ///
     /// An entry holds a timing half, a pack half, or both, and applying writes
-    /// only the halves present — a pack-only entry deliberately leaves the
+    /// only the halves present. A pack-only entry deliberately leaves the
     /// path's timing alone. The `active` check compared the whole profile, so
     /// such an entry could never match a path that legitimately carried timing,
     /// and one field the set does not own kept the WHOLE set reading as
@@ -460,7 +460,7 @@ private Q_SLOTS:
     /// value does.
     ///
     /// A motion set carries both halves of an event, so both halves move the
-    /// `active` flag — but the flag is recomputed only when the store is told
+    /// `active` flag. But the flag is recomputed only when the store is told
     /// the live state changed, and the pack half's signal was not wired to it.
     /// Assigning a pack therefore left every row's badge showing whatever it
     /// said before: a set the user had just made current never lit up, and one
@@ -510,7 +510,7 @@ private Q_SLOTS:
     /// `active` measures the saved payload against the CURRENT override files.
     /// It must light up right after a save, clear once a covered path is edited
     /// away, and light again after apply. It must NOT clear because of an
-    /// override the set does not cover — apply merges, so that override would
+    /// override the set does not cover. Apply merges, so that override would
     /// have survived the apply anyway (containment, not equality).
     void motionSets_activeTracksLiveOverrides()
     {
@@ -667,7 +667,7 @@ private Q_SLOTS:
     }
 
     /// Import validates against the EVENT taxonomy, so a decoration set (whose
-    /// paths are surfaces, not events) is refused at the boundary — the mirror
+    /// paths are surfaces, not events) is refused at the boundary. This is the mirror
     /// of the decoration side's foreign-payload test.
     void motionSets_importRejectsForeignPayload()
     {
@@ -736,7 +736,7 @@ private Q_SLOTS:
 
         // The other direction, which the save leg alone does not cover: a
         // DELETED set must stay deleted. "Immediate" has to mean both, or
-        // Discard is still undoing set CRUD — just the half nobody checked.
+        // Discard is still undoing set CRUD, just the half nobody checked.
         QVERIFY(sets->removeSet(QStringLiteral("Keeper")));
         QVERIFY(rowFor(sets, QStringLiteral("Keeper")).isEmpty());
         c.revertPending();
@@ -795,7 +795,7 @@ private Q_SLOTS:
     }
 
     /// Dirtiness is live-versus-committed, so editing back to the committed
-    /// value leaves the page clean — no sticky flag survives the round trip.
+    /// value leaves the page clean. No sticky flag survives the round trip.
     ///
     /// The staged-snapshot model could get this wrong in both directions: it
     /// could drop the only copy of the pre-edit content, or leave the page

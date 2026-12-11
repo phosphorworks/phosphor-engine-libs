@@ -11,7 +11,7 @@ import org.phosphor.placementsettings
 /**
  * @brief Simple-mode Scrolling page: the everyday decisions (default column
  * width, and whether tabbed columns are marked and how) plus three shared
- * cards — Strip direction, Window Handling, and Focus and view. Which way the
+ * cards: Strip direction, Window Handling, and Focus and view. Which way the
  * strip runs is the Strip direction card's own row; the Focus card carries
  * the centering and wheel rows. The advanced counterpart is the Columns page
  * (scrolling-columns); dirtiness, Reset, and Discard delegate to all three
@@ -21,7 +21,7 @@ import org.phosphor.placementsettings
  * ConfigPage, and so do the shared Window Handling and Focus cards. The one
  * deliberate exception is the shared Strip
  * direction card, which carries its per-monitor scope chip on both hosting
- * pages — a portrait monitor is exactly the everyday case the card exists
+ * pages. A portrait monitor is exactly the everyday case the card exists
  * for, so simple mode edits the per-monitor axis in place. Column SIZING
  * overrides stay advanced-mode depth, so for those this page only warns that
  * one is in effect rather than offering to edit it.
@@ -259,7 +259,7 @@ SettingsFlickable {
         // length, the two gaps, corner radius, colors, the five label-font
         // knobs, place-within-column, hide-for-single-tab) are tuning for an
         // indicator you have already decided you want, which is advanced-mode
-        // depth — they live on Scrolling → Tabs.
+        // depth. They live on Scrolling → Tabs.
         //
         // These keys are OWNED by scrolling-tabs, so this page has no
         // pageOwnedConfigKeys entry for them; dirtiness, Reset and Discard

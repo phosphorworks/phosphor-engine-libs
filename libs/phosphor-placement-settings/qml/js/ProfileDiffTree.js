@@ -16,13 +16,13 @@
  * parent node and returns the depth-annotated list the view's delegates draw.
  *
  * Kept as a plain script rather than inline functions so the grouping can be
- * exercised on its own — the connector geometry depends on `depth` and
+ * exercised on its own. The connector geometry depends on `depth` and
  * `ancestors` being exactly right, and those are easy to get subtly wrong.
  */
 
 /// Group @p rows into a tree by shared path prefix, then flatten depth-first.
 /// Each result row is `{ label, depth, ancestors, entries, hasChildren,
-/// source }` — `source` is the input row a leaf came from (null on grouping
+/// source }`. `source` is the input row a leaf came from (null on grouping
 /// nodes), carried through so a per-row action can hand the original row back
 /// to the store.
 function buildRows(rows) {
@@ -48,7 +48,7 @@ function buildRows(rows) {
         }
         node.entries = source.entries;
         // The input row's OWN `source` field (the store row a revert hands
-        // back), not the whole view row — the view row nests it.
+        // back), not the whole view row, because the view row nests it.
         node.source = source.source !== undefined ? source.source : null;
     }
 

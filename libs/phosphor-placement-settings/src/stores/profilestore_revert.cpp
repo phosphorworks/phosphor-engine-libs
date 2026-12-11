@@ -57,7 +57,7 @@ QJsonValue ProfileStore::revertValueAtPath(const QJsonValue& current, const QJso
         return obj;
     }
 
-    // Array step: locate the element in BOTH arrays — by its identifying field
+    // Array step: locate the element in BOTH arrays, by its identifying field
     // when it has one (positions shift as siblings come and go), by position
     // otherwise (mirroring how the rows were paired for display).
     QJsonArray arr = current.toArray();
@@ -196,7 +196,7 @@ bool ProfileStore::revertRuleChange(const QString& id, const QString& ruleId)
     if (touched) {
         // An ADDED rule (no parent version to fall back to) also leaves the
         // stored order, so the file carries no dead id. A CHANGED rule keeps
-        // its slot — the parent's version takes it back over.
+        // its slot, and the parent's version takes it back over.
         const QUuid parent = rec.parent;
         const QList<PhosphorRules::Rule> parentRules =
             parent.isNull() || !all.contains(parent) ? QList<PhosphorRules::Rule>() : resolveRules(parent, all);
@@ -210,7 +210,7 @@ bool ProfileStore::revertRuleChange(const QString& id, const QString& ruleId)
     } else if (rec.ruleRemovedIds.contains(rid)) {
         // Un-drop a parent rule. Its id is absent from the stored order (the
         // order was captured while the rule was dropped), so resolveRules
-        // appends it after the ordered rules — the next capture renormalizes.
+        // appends it after the ordered rules. The next capture renormalizes.
         rec.ruleRemovedIds.removeAll(rid);
         touched = true;
     }

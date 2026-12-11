@@ -149,12 +149,12 @@ private Q_SLOTS:
     /// Parsed rather than rendered, like the assertions above: this lives in
     /// the SHARED browser dialog, whose zone pane is the overlay preview.
     ///
-    /// It matters because every overlay pack is translucent somewhere — that is
-    /// what an overlay is — so over the flat black ground this pane used to
+    /// It matters because every overlay pack is translucent somewhere (that is
+    /// what an overlay is), so over the flat black ground this pane used to
     /// paint, all of them read as far more opaque than they will be in use, and
     /// a pack whose whole point is what shows through cannot be judged at all.
     /// The decoration and animation panes have shown the wallpaper for the same
-    /// reason; this one was the odd surface out.
+    /// reason. This one was the odd surface out.
     void theZonePreviewDrawsTheWallpaperBehindTheZones()
     {
         const QString path = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders/ShaderBrowserDetailDialog.qml");

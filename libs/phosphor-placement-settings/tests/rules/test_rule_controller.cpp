@@ -3,7 +3,7 @@
 
 /**
  * @file test_rule_controller.cpp
- * @brief Coverage for RuleController — the staging controller behind
+ * @brief Coverage for RuleController, the staging controller behind
  *        the unified Rules page.
  *
  * The controller talks to the daemon over D-Bus; in a headless unit run the
@@ -24,6 +24,7 @@
 #include <algorithm>
 
 #include "rules/ruleauthoring.h"
+#include "pageids.h"
 #include "rules/rulecontroller.h"
 #include "rules/rulemodel.h"
 
@@ -63,7 +64,7 @@ private Q_SLOTS:
 
 void TestRuleController::newEmptyRuleShapesBySubject()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     const QVariantMap monitor = controller.newEmptyRule(QStringLiteral("monitor"));
     QVERIFY(!monitor.value(QStringLiteral("id")).toString().isEmpty());
@@ -87,8 +88,8 @@ void TestRuleController::newEmptyRuleShapesBySubject()
     QCOMPARE(desktopMatch.value(QStringLiteral("field")).toString(), QStringLiteral("virtualDesktop"));
     QCOMPARE(desktopMatch.value(QStringLiteral("value")).toInt(), 1);
 
-    // Animation and Custom both start from the catch-all All{} composite —
-    // they are the two subjects that do NOT seed a bare leaf. Because their
+    // Animation and Custom both start from the catch-all All{} composite.
+    // They are the two subjects that do NOT seed a bare leaf. Because their
     // match shapes are identical, the PRIORITY is the only thing separating
     // the two branches, so a dispatch that routed one into the other would be
     // invisible without asserting it.
@@ -112,7 +113,7 @@ void TestRuleController::newEmptyRuleShapesBySubject()
 
 void TestRuleController::addUpdateRemoveByUuid()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // Build an application rule, give it a usable action, and add it.
     QVariantMap rule = controller.newEmptyRule(QStringLiteral("application"));
@@ -121,7 +122,7 @@ void TestRuleController::addUpdateRemoveByUuid()
     QVERIFY(!id.isEmpty());
     QCOMPARE(controller.model()->rowCount(), 1);
 
-    // Update by UUID — rename it.
+    // Update by UUID: rename it.
     QVariantMap fetched = controller.ruleJson(id);
     QCOMPARE(fetched.value(QStringLiteral("id")).toString(), id);
     fetched[QStringLiteral("name")] = QStringLiteral("Renamed");
@@ -154,7 +155,7 @@ void TestRuleController::addUpdateRemoveByUuid()
 
 void TestRuleController::dirtyTrackingAndRevert()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVERIFY(!controller.isDirty());
 
     QSignalSpy dirtySpy(&controller, &RuleController::dirtyChanged);
@@ -166,7 +167,7 @@ void TestRuleController::dirtyTrackingAndRevert()
 
     // Adding a rule flips the dirty bit, exactly once. A floor (>= 1) would
     // pass for an add that emitted dirtyChanged three times, which is the
-    // regression this signal is most likely to grow — CLAUDE.md's "only emit
+    // regression this signal is most likely to grow. CLAUDE.md's "only emit
     // when the value actually changes" applies here.
     QVERIFY(controller.isDirty());
     QCOMPARE(dirtySpy.count(), 1);
@@ -178,8 +179,8 @@ void TestRuleController::dirtyTrackingAndRevert()
     // failed revert MUST preserve it. The earlier bug was a failed revert
     // silently dropping staged edits while reporting success.
     //
-    // The check is symmetric, so it passes whether or not a daemon answers —
-    // but only one arm is ever a real assertion on a given run, and CI runs the
+    // The check is symmetric, so it passes whether or not a daemon answers.
+    // But only one arm is ever a real assertion on a given run, and CI runs the
     // failure arm exclusively: there is no daemon on the session bus, so
     // `reverted` is always false there and only "a failed revert preserves
     // dirty" is exercised. The success arm runs only on a dev box with the
@@ -187,7 +188,7 @@ void TestRuleController::dirtyTrackingAndRevert()
     // controller reaches the bus directly through `QDBusConnection::sessionBus()`
     // (see rulecontroller.cpp's fetchAndLoad), so making the success arm
     // hermetic means standing up a real `org.phosphor_works.Placement.Rules` service on a
-    // private bus — a fixture no other test in this file needs, for one
+    // private bus. No other test in this file needs that fixture, for one
     // transition the daemon-side rule tests already cover from the other end.
     // Under ctest the TEST_LAUNCHER private bus declares NO service
     // directories, so org.phosphor_works.Placement.Rules is never reachable and the
@@ -195,7 +196,7 @@ void TestRuleController::dirtyTrackingAndRevert()
     // outcome-derived (the branch keeps the success arm alive for a direct
     // dev-box run against a live daemon), so a ctest environment that ever
     // grew a service directory would silently swap which contract is
-    // asserted — accepted, since the launcher config is part of this
+    // asserted. That is accepted, since the launcher config is part of this
     // repo's test contract.
     QSignalSpy loadedSpy(&controller, &RuleController::rulesLoaded);
     controller.revert();
@@ -215,7 +216,7 @@ void TestRuleController::userAuthorableFilterHidesInternalActions()
 {
     // Pin that the controller's actionTypes() picker honors the
     // `userAuthorable=false` flag on ActionDescriptor. Without this test the
-    // filter is dead code — every shipped descriptor currently defaults to
+    // filter is dead code, because every shipped descriptor currently defaults to
     // userAuthorable=true, so a regression that bypasses the filter (e.g.
     // re-introducing a hand-maintained allow-list) would slip through CI.
     //
@@ -266,7 +267,7 @@ void TestRuleController::userAuthorableFilterHidesInternalActions()
     sentinel.userAuthorable = false;
     registry.registerAction(sentinel);
 
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     const QVariantList types = controller.actionTypes();
     bool found = false;
     for (const QVariant& t : types) {
@@ -279,7 +280,7 @@ void TestRuleController::userAuthorableFilterHidesInternalActions()
     QVERIFY2(!found, "actionTypes() must exclude descriptors with userAuthorable=false");
 
     // Now flip the descriptor to userAuthorable=true and confirm the same
-    // sentinel surfaces — the filter is the only thing keeping it hidden.
+    // sentinel surfaces. The filter is the only thing keeping it hidden.
     sentinel.userAuthorable = true;
     registry.registerAction(sentinel);
     const QVariantList typesAuthorable = controller.actionTypes();
@@ -297,7 +298,7 @@ void TestRuleController::userAuthorableFilterHidesInternalActions()
 
 void TestRuleController::moveRuleReorders()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     auto makeApp = [&](const QString& appId) {
         QVariantMap rule = controller.newEmptyRule(QStringLiteral("application"));
@@ -329,10 +330,10 @@ void TestRuleController::moveRuleReorders()
 
 void TestRuleController::flatPriorityIgnoresBandsOnReorder()
 {
-    // Priority is one flat global sequence — section "bands" only seed a new
+    // Priority is one flat global sequence. Section "bands" only seed a new
     // rule's default position, they do NOT cap precedence. A cross-band drag
     // must let a lower-band rule outrank a higher-band one.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // Application rule (float action → Applications band) and a Monitor rule
     // (context match + lockContext → Context band, which seeds higher).
@@ -375,7 +376,7 @@ void TestRuleController::flatPriorityIgnoresBandsOnReorder()
     QVERIFY(prioOf(monId) > prioOf(appId));
 
     // Cross-band drag: drop the Application rule above the Monitor rule. Position
-    // now decides — the Application rule outranks the Monitor rule despite its
+    // now decides. The Application rule outranks the Monitor rule despite its
     // lower band. (The old banded scheme would have snapped it back below.)
     QVERIFY(controller.moveRule(appId, monId));
     QVERIFY(rowOf(appId) < rowOf(monId));
@@ -384,7 +385,7 @@ void TestRuleController::flatPriorityIgnoresBandsOnReorder()
 
 void TestRuleController::authoringMetadata()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     const QVariantList fields = controller.matchFields();
     QVERIFY(!fields.isEmpty());
@@ -427,7 +428,7 @@ void TestRuleController::authoringMetadata()
         }
         // Closed-vocab dropdown fields must carry an `options` array of {value, wire,
         // label} triples so the editor can render the dropdown. ScreenOrientation
-        // (orientation) is one of these — it mirrors mode — so it is validated here
+        // (orientation) is one of these (it mirrors mode), so it is validated here
         // too, guarding against a regression that reverts it to a bare string field.
         // ColorScheme (light/dark) is the third of the same shape: without it in
         // this loop a dropped options array would leave the editor's dropdown
@@ -489,7 +490,7 @@ void TestRuleController::authoringMetadata()
         QVERIFY(!f.value(QStringLiteral("category")).toString().isEmpty());
         QVERIFY(f.contains(QStringLiteral("categoryOrder")));
         // Every field carries one-line help (the leaf editor's info-icon
-        // tooltip) — a missing description would render the icon mute again.
+        // tooltip). A missing description would render the icon mute again.
         QVERIFY2(
             !f.value(QStringLiteral("description")).toString().isEmpty(),
             qPrintable(QStringLiteral("field %1 has no description").arg(f.value(QStringLiteral("wire")).toString())));
@@ -591,7 +592,7 @@ void TestRuleController::authoringMetadata()
 
 void TestRuleController::operatorMetadata()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // AppId (Field enum 0) supports the AppIdMatches operator.
     const QVariantList appOps = controller.operatorsForField(0);
@@ -602,7 +603,7 @@ void TestRuleController::operatorMetadata()
     // allOperators() surfaces the FULL operator vocabulary (not a field
     // subset). The leaf editor sizes the operator dropdown to the widest
     // allOperators() label so the operator column lines up across condition
-    // rows — that sizing is only correct if allOperators() is a SUPERSET of
+    // rows. That sizing is only correct if allOperators() is a SUPERSET of
     // every field's operator set (otherwise a field operator wider than any
     // measured label would size the column too narrow and elide). Assert the
     // {value, wire, label} shape with non-empty labels and the superset
@@ -625,7 +626,7 @@ void TestRuleController::operatorMetadata()
 
 void TestRuleController::actionMetadata()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     const QVariantList actions = controller.actionTypes();
     QVERIFY(!actions.isEmpty());
@@ -662,7 +663,7 @@ void TestRuleController::actionMetadata()
         // Description canary: every picker entry carries the info-icon hover
         // help (actionDescription's if-ladder has no compiler exhaustiveness
         // like fieldDescription's switch, so this sweep is what keeps it
-        // covering every registered type — an action added without a
+        // covering every registered type: an action added without a
         // description entry fails here by name).
         QVERIFY2(!a.value(QStringLiteral("description")).toString().isEmpty(), qPrintable(wire));
         // The structural invariant behind the picker's context/window divider:
@@ -725,7 +726,7 @@ void TestRuleController::actionMetadata()
     // The per-window indicator colors: window-domain, so they sit in the
     // Window bucket, one hop from the context-domain half of each family under
     // Scrolling. Keeping a family whole would put window actions above the
-    // divider — see actionCategory()'s tabIndicator branch.
+    // divider (see actionCategory()'s tabIndicator branch).
     QCOMPARE(actionCategoryLabel.value(QStringLiteral("tabColorActive")), QStringLiteral("Window/Tab indicator"));
     QCOMPARE(actionCategoryLabel.value(QStringLiteral("setTabIndicatorActiveColor")),
              QStringLiteral("Scrolling/Tab indicator"));
@@ -761,7 +762,7 @@ void TestRuleController::actionMetadata()
     // Window/Placement with the blanket Exclude.
     QCOMPARE(actionCategoryOrder.value(QStringLiteral("setUnfloatFallbackToZone"), -1), 6);
 
-    // The strip-axis option labels — the exact summary strings the editor
+    // The strip-axis option labels: the exact summary strings the editor
     // combo and the rule row render, matching the Strip direction card's own
     // wording. A token that falls through enumOptionLabel shows its raw wire
     // spelling in the UI with everything else green.
@@ -782,7 +783,7 @@ void TestRuleController::boolActionPolaritySweep()
     // bool must answer boolActionStateLabel with a non-empty, distinct phrase
     // for both polarities. A new bool action added without its phrases used
     // to render the raw wire string in the rule row with the whole suite
-    // green — this is the future-miss net.
+    // green. This is the future-miss net.
     //
     // Its own slot, because QVERIFY aborts the whole slot: as the tail of
     // authoringMetadata it was unreachable whenever anything above it failed,
@@ -818,13 +819,13 @@ void TestRuleController::promotedLeafRootRoundTrips()
     // point seeds a BARE LEAF as the whole match, and MatchExpressionEditor
     // wraps it into `all:[existingLeaf, blankLeaf]` when the user adds a
     // second condition. That shape reaches the store, so the contract it has
-    // to satisfy is pinned here — the QML side has no test harness in this
+    // to satisfy is pinned here. The QML side has no test harness in this
     // tree, and the shape is the part that persists.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     const QVariantMap seeded = controller.newEmptyRule(QStringLiteral("application"));
     QVariantMap leaf = seeded.value(QStringLiteral("match")).toMap();
-    // The seeded subject really is a bare leaf — the premise the promotion
+    // The seeded subject really is a bare leaf. That is the premise the promotion
     // exists for. If this ever becomes a composite, the promote row stops
     // rendering and this test is measuring nothing.
     QVERIFY2(leaf.contains(QStringLiteral("field")), "the application subject must seed a bare leaf");
@@ -848,7 +849,7 @@ void TestRuleController::promotedLeafRootRoundTrips()
     QCOMPARE(controller.model()->rowCount(), 0);
 
     // Fill the second condition and the rule commits, with the FIRST leaf
-    // preserved intact — the promotion embeds the original by reference, so a
+    // preserved intact. The promotion embeds the original by reference, so a
     // regression that rebuilt it instead would surface as a lost field/value.
     QVariantMap filled = blank;
     filled[QStringLiteral("field")] = QStringLiteral("windowClass");
@@ -873,30 +874,30 @@ void TestRuleController::promotedLeafRootRoundTrips()
 
 void TestRuleController::matchIsContextOnlyClassifies()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
-    // Empty / catch-all match — context-only by definition (no leaves).
+    // Empty / catch-all match: context-only by definition (no leaves).
     QVERIFY(controller.matchIsContextOnly(QVariantMap{}));
 
     QVariantMap allEmpty;
     allEmpty[QStringLiteral("all")] = QVariantList{};
     QVERIFY(controller.matchIsContextOnly(allEmpty));
 
-    // Single context leaf — context-only.
+    // Single context leaf: context-only.
     QVariantMap screenLeaf;
     screenLeaf[QStringLiteral("field")] = QStringLiteral("screenId");
     screenLeaf[QStringLiteral("op")] = QStringLiteral("equals");
     screenLeaf[QStringLiteral("value")] = QStringLiteral("DP-1");
     QVERIFY(controller.matchIsContextOnly(screenLeaf));
 
-    // Single window leaf — NOT context-only.
+    // Single window leaf: NOT context-only.
     QVariantMap appLeaf;
     appLeaf[QStringLiteral("field")] = QStringLiteral("appId");
     appLeaf[QStringLiteral("op")] = QStringLiteral("equals");
     appLeaf[QStringLiteral("value")] = QStringLiteral("firefox");
     QVERIFY(!controller.matchIsContextOnly(appLeaf));
 
-    // An All{} carrying a window leaf — NOT context-only.
+    // An All{} carrying a window leaf: NOT context-only.
     QVariantMap mixedAll;
     QVariantList children;
     children.append(screenLeaf);
@@ -907,7 +908,7 @@ void TestRuleController::matchIsContextOnlyClassifies()
 
 void TestRuleController::validationIssuesForJsonFlags()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // Clean rule: window match + Float action → no issues.
     QVariantMap clean = controller.newEmptyRule(QStringLiteral("application"));
@@ -947,7 +948,7 @@ void TestRuleController::validationIssuesForJsonFlags()
 
     // An action whose TYPE is picked but whose required param is still empty
     // (what every seeded rule template hands the editor). RuleAction::fromJson
-    // drops it, so saving would silently lose the action — it has to surface
+    // drops it, so saving would silently lose the action. It has to surface
     // as an issue or the Save button stays enabled over a rule that will not
     // survive the round trip.
     QVariantMap unfilled = clean;
@@ -988,7 +989,7 @@ void TestRuleController::asyncCommitAndRevertAreInvokable()
     // escape hatch the daemonChangedWhileDirty banner uses, and
     // revert() backs its "Discard and reload" action. Both must
     // stay Q_INVOKABLE or the banner breaks at runtime.
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     const QMetaObject* mo = controller.metaObject();
     QVERIFY2(mo->indexOfMethod("asyncCommit(bool)") >= 0,
              "RuleController::asyncCommit must remain Q_INVOKABLE — QML's daemon-changed banner depends on it");
@@ -997,14 +998,14 @@ void TestRuleController::asyncCommitAndRevertAreInvokable()
              "'Discard and reload' action calls it directly from QML");
 }
 
-/// stageUserRules is the profile-activation staging path — a public entry
+/// stageUserRules is the profile-activation staging path, a public entry
 /// that bypasses addRule. It must enforce the same boundary: an invalid rule
 /// (constructed directly; Rule::fromJson cannot produce one) is dropped
 /// rather than staged, because one invalid rule in the model poisons the
 /// eventual Save whole. The valid rule replaces the previous user subset.
 void TestRuleController::stageUserRulesEnforcesTheAddRuleBoundary()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
 
     // Seed one user rule through the normal CRUD path.
     QVariantMap seeded = controller.newEmptyRule(QStringLiteral("application"));
@@ -1013,7 +1014,7 @@ void TestRuleController::stageUserRulesEnforcesTheAddRuleBoundary()
     QCOMPARE(controller.model()->rowCount(), 1);
 
     // A rule isValid() rejects (zero actions) but with an otherwise sound
-    // id + match — only constructible programmatically.
+    // id + match, only constructible programmatically.
     Rule bad;
     bad.id = QUuid::createUuid();
     bad.name = QStringLiteral("invalid");
@@ -1043,12 +1044,12 @@ void TestRuleController::stageUserRulesEnforcesTheAddRuleBoundary()
 /// reload() overwrites the model whenever m_dirty is false. A regression that
 /// stages the profile's rules without flipping isDirty() therefore badges the
 /// page while the global Save silently commits nothing and the next daemon
-/// broadcast erases the staged set — which is why this asserts the BOOLEAN,
+/// broadcast erases the staged set. That is why this asserts the BOOLEAN,
 /// not the badge. The boundary test above cannot catch it: it seeds through
 /// addRuleFromJson first, which is already dirty by then.
 void TestRuleController::stageUserRulesRaisesTheCommitGate()
 {
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QVERIFY(!controller.isDirty());
 
     Rule good;
@@ -1088,7 +1089,7 @@ void TestRuleController::zoneListProvidersPublishOnlyOnChange()
         option(QStringLiteral("{a1b2c3d4-0000-0000-0000-000000000001}"), QStringLiteral("Columns — Left"))};
     QStringList names{QStringLiteral("Left")};
 
-    RuleController controller;
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
     QSignalSpy namesSpy(&controller, &RuleController::zoneNamesChanged);
     QSignalSpy optionsSpy(&controller, &RuleController::zoneMatchOptionsChanged);
 

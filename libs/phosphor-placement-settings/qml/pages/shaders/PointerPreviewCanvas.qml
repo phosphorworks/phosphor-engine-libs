@@ -81,7 +81,7 @@ Item {
     /// trail can be judged on its own.
     property bool showCursor: true
 
-    /// Invokable-call dependency tick — see DecorationPreviewPane._rev.
+    /// Invokable-call dependency tick. See DecorationPreviewPane._rev.
     readonly property int _rev: previewController ? previewController.previewRevision : 0
 
     readonly property var _info: {
@@ -97,7 +97,7 @@ Item {
     readonly property bool showable: shaderLoader.item !== null && shaderLoader.item.configured && shaderLoader.item.shaderItem.status === PointerShaderItem.Ready
     readonly property bool hasError: shaderLoader.item !== null && shaderLoader.item.configured && shaderLoader.item.shaderItem.status === PointerShaderItem.Error
 
-    // Percent-encode a local file path for a file:// URL — same idiom as
+    // Percent-encode a local file path for a file:// URL. Same idiom as
     // ShaderBrowserDetailDialog._encodeFilePath.
     readonly property string _wallpaperUrl: {
         void root._rev;

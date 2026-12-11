@@ -9,7 +9,7 @@ namespace PhosphorPlacementSettings {
 
 /// Shared validate+copy helper for installing a shader pack into a user
 /// directory. Used by both `AnimationsPageController::installShaderPack`
-/// and `OverlaysPageController::installShaderPack` — the two
+/// and `OverlaysPageController::installShaderPack`. The two
 /// callsites were copy-paste duplicates including the symlink-rejection
 /// safety logic. Centralizing here keeps the security-sensitive bits
 /// in one place.
@@ -19,7 +19,7 @@ namespace PhosphorPlacementSettings {
 ///   * Accepts both `file://...` URLs and bare paths.
 ///   * Cleans the path (strips trailing slashes / `.`/`..`).
 ///   * Rejects non-existent sources, regular-file sources, and
-///     symlinked sources outright — drag-drop is untrusted input and a
+///     symlinked sources outright, because drag-drop is untrusted input and a
 ///     symlinked source could smuggle arbitrary readable filesystem
 ///     content into the user shader dir under deceptive names.
 ///   * Rejects sources without a `metadata.json` (or a symlinked one).
@@ -38,7 +38,7 @@ enum class Result {
     CopyFailed, ///< partial copy; the destination has been rolled back
 };
 
-/// Upper bound on a single shader pack — generous enough for any legitimate
+/// Upper bound on a single shader pack. It is generous enough for any legitimate
 /// pack while preventing a maliciously large drop (gigabyte-sized asset,
 /// thousand-deep directory) from filling the user's data partition.
 constexpr qint64 kMaxPackTotalBytes = 256LL * 1024 * 1024; // 256 MiB
@@ -46,11 +46,11 @@ constexpr int kMaxPackFileCount = 4096;
 
 /// Install a shader pack from `sourceUrl` (path or `file://` URL) into
 /// `userShaderDir` as a child directory matching the source basename.
-/// Returns one of `Result` — callers translate into log messages with
+/// Returns one of `Result`. Callers translate into log messages with
 /// their own controller-specific tag.
 Result install(const QString& sourceUrl, const QString& userShaderDir);
 
-/// Human-readable error message for `Result` — useful in log lines.
+/// Human-readable error message for `Result`, useful in log lines.
 QString errorMessage(Result r);
 
 } // namespace ShaderPackInstaller

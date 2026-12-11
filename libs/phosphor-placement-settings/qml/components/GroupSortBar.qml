@@ -16,8 +16,8 @@ import org.phosphor.placementsettings
  *
  *   - `groupModel` / `sortModel`: arrays of already-localized option labels.
  *   - `groupByIndex` / `sortByIndex` / `sortAscending`: the live selection,
- *     read AND written here. The host owns persistence — this component holds
- *     no Settings of its own — so each page persists however it likes (the
+ *     read AND written here. The host owns persistence (this component holds
+ *     no Settings of its own), so each page persists however it likes (the
  *     library pages persist per view mode).
  *   - `sortItemAvailable`: optional per-sort-option enablement. A `false` entry
  *     grays that option, suppresses its hover highlight, shows
@@ -26,8 +26,8 @@ import org.phosphor.placementsettings
  *
  * Emits `changed()` on every user-driven edit. After the host imperatively
  * rewrites the index properties (e.g. loading persisted state), it must call
- * `syncFromState()` — the ComboBox `currentIndex` bindings are initial-only and
- * a user interaction breaks them, exactly as the prior inline LayoutFilterBar
+ * `syncFromState()`, because the ComboBox `currentIndex` bindings are initial-only
+ * and a user interaction breaks them, exactly as the prior inline LayoutFilterBar
  * combos behaved.
  */
 RowLayout {
@@ -82,7 +82,7 @@ RowLayout {
 
         Layout.preferredWidth: Kirigami.Units.gridUnit * 8
         model: root.groupModel
-        // Initial-only binding — syncFromState() re-syncs after host writes.
+        // Initial-only binding. syncFromState() re-syncs after host writes.
         currentIndex: root.groupByIndex
         Accessible.name: PlacementI18n.i18n("Group by")
         onActivated: index => {
@@ -107,14 +107,14 @@ RowLayout {
 
         Layout.preferredWidth: Kirigami.Units.gridUnit * 8
         model: root.sortModel
-        // Initial-only binding — syncFromState() re-syncs after host writes.
+        // Initial-only binding. syncFromState() re-syncs after host writes.
         currentIndex: root.sortByIndex
         Accessible.name: PlacementI18n.i18n("Sort by")
         onActivated: index => {
             if (index < 0 || index >= count)
                 return;
 
-            // Unavailable option — swallow the selection and revert the visible
+            // Unavailable option: swallow the selection and revert the visible
             // value rather than applying a sort the host can't honor yet.
             if (!root._sortAvailable(index)) {
                 currentIndex = root.sortByIndex;
@@ -125,7 +125,7 @@ RowLayout {
             root.changed();
         }
 
-        // Keep unavailable delegates ENABLED — a disabled delegate receives no
+        // Keep unavailable delegates ENABLED, because a disabled delegate receives no
         // hover events, so the explanatory tooltip would never show. Gray it,
         // suppress the hover highlight, and let onActivated swallow the pick.
         delegate: ItemDelegate {

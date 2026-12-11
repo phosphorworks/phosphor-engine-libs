@@ -17,7 +17,7 @@ import org.phosphor.placementsettings
  * Spring inputs are (omega, zeta) per `PhosphorAnimation::Spring`. The shared
  * SpringPhysics.js takes (stiffness, dampingRatio) where stiffness == ω², so
  * the call sites pass `omega * omega` for stiffness. A small fixed
- * `_settleEpsilon` is used internally for settle-time estimation — the
+ * `_settleEpsilon` is used internally for settle-time estimation. The
  * thumbnail doesn't expose epsilon as a knob.
  */
 Rectangle {
@@ -28,7 +28,7 @@ Rectangle {
     property real omega: 12 ///< Snappy default (rad/s)
     property real zeta: 1 ///< Critically damped default
     // Settle threshold for visual settle-time estimation. Not user-tunable
-    // here — the surrounding UI sets duration explicitly when it matters.
+    // here, because the surrounding UI sets duration explicitly when it matters.
     readonly property real _settleEpsilon: 0.005
 
     signal clicked
@@ -158,7 +158,7 @@ Rectangle {
         // Re-resolve the cached stroke color when the palette changes, so a
         // light/dark switch doesn't leave the curve in the old highlight color.
         // Every PlatformTheme color shares the one `colorsChanged` notify
-        // signal — there is no per-color signal to connect to.
+        // signal. There is no per-color signal to connect to.
         Connections {
             function onColorsChanged() {
                 canvas.repaintCurve();

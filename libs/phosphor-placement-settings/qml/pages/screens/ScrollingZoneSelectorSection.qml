@@ -35,7 +35,7 @@ ColumnLayout {
         id: psHelper
 
         controller: root.controller
-        // Shared app-wide scope — a monitor picked anywhere stays picked here.
+        // Shared app-wide scope. A monitor picked anywhere stays picked here.
         scope: root.controller.parts.scope
         overrides: root.controller.parts.overrides
     }

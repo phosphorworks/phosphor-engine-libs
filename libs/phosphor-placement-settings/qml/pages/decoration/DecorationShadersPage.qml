@@ -6,7 +6,7 @@ import org.phosphor.control
 import org.phosphor.placementsettings
 
 /**
- * @brief Decoration → Shaders — installed decoration-pack browser.
+ * @brief Decoration → Shaders: the browser of installed decoration packs.
  *
  * Thin wrapper around the pack-agnostic `ShaderBrowserPage` (the same
  * component behind Animations → Shaders and Snapping → Shaders). This

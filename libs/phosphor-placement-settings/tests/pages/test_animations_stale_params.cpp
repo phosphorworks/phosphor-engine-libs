@@ -15,7 +15,7 @@
  * parameters reaches it again.
  *
  * Nothing crashes and nothing is corrupt, which is exactly why it needs
- * pinning — the failure is silent detachment, and every assertion here has to
+ * pinning. The failure is silent detachment, and every assertion here has to
  * reach past the resolved profile to see it.
  *
  * Pinned behavior:
@@ -66,7 +66,7 @@ QSet<QString> declaredIds(const AnimationsPageController& c, const QString& effe
 ///
 /// Chosen at runtime rather than hard-coded, because pinning two pack ids here
 /// would make this file fail the day a bundled pack gains or renames a
-/// parameter — a data edit, unrelated to the code under test. The slots skip
+/// parameter, which is a data edit unrelated to the code under test. The slots skip
 /// when the bundled tree offers no such pair, which is honest: the property
 /// being tested would then have nothing to observe.
 struct PackPair
@@ -202,7 +202,7 @@ private Q_SLOTS:
         QVERIFY(c.setShaderOverride(parent, packs.b, {}));
 
         // One id from each pack. `b` is what resolves, so the `b` id overlaps
-        // and the `a` id does not — the mixed map the carve-out is about.
+        // and the `a` id does not. This is the mixed map the carve-out is about.
         const QVariantMap mixed{{*declaredIds(c, packs.a).constBegin(), 0.5},
                                 {*declaredIds(c, packs.b).constBegin(), 0.5}};
         QCOMPARE(c.setShaderParametersOnPaths({leaf}, mixed), 1);
@@ -269,7 +269,7 @@ private Q_SLOTS:
         QVERIFY(c.setShaderOverride(parent, packs.a, {}));
         QCOMPARE(c.setShaderParametersOnPaths({PP::WindowOpen, PP::WindowClose}, QVariantMap{{paramA, 0.5}}), 2);
 
-        // Nothing is orphaned yet — the ancestor still holds the pack the
+        // Nothing is orphaned yet. The ancestor still holds the pack the
         // values were authored against.
         QCOMPARE(c.staleParamDescendantCountForPaths({parent}), 0);
 

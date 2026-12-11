@@ -32,10 +32,10 @@ namespace PhosphorPlacementSettings {
  *      `org.phosphor_works.Placement.Rules` and loads it into the model.
  *   2. Every QML CRUD call mutates the in-memory model and flips the dirty bit.
  *   3. On `apply()` the staged rule set is pushed back to the daemon
- *      asynchronously (`asyncCommit` → `setAllRules`) — the daemon stays the
+ *      asynchronously (`asyncCommit` → `setAllRules`). The daemon stays the
  *      sole writer of `rules.json`.
  *   4. On `revert()` the staged set is re-fetched from the daemon and the
- *      staged edits discarded — but only if the daemon is reachable; a failed
+ *      staged edits discarded, but only if the daemon is reachable. A failed
  *      re-fetch leaves the page dirty rather than silently dropping the edits.
  *
  * Dirty-tracking + revert/commit mirror `AnimationsPageController`'s
@@ -53,15 +53,15 @@ class RuleController : public PhosphorControl::PageController
 
     Q_PROPERTY(RuleModel* model READ model CONSTANT)
     // `dirty` Q_PROPERTY + `dirtyChanged()` signal are inherited from
-    // PhosphorControl::StagingDomain via PageController — do not redeclare.
+    // PhosphorControl::StagingDomain via PageController. Do not redeclare.
     Q_PROPERTY(bool daemonReachable READ daemonReachable NOTIFY daemonReachableChanged)
     /// True when a daemon `rulesChanged` broadcast arrived while the page had
-    /// unsaved staged edits — `reload()` skipped the refresh to avoid stomping
+    /// unsaved staged edits. `reload()` skipped the refresh to avoid stomping
     /// them, so the staged set is now divergent from the daemon's. The page
-    /// surfaces a "rules changed on disk — review before saving" notice. While
-    /// this flag is set, `asyncCommit(false)` refuses the push so it cannot
-    /// silently overwrite the daemon's newer rules — the user must review/revert
-    /// or call `asyncCommit(true)` to force the overwrite.
+    /// surfaces a "rules changed on disk" notice that asks for a review before
+    /// saving. While this flag is set, `asyncCommit(false)` refuses the push so
+    /// it cannot silently overwrite the daemon's newer rules. The user must
+    /// review/revert or call `asyncCommit(true)` to force the overwrite.
     Q_PROPERTY(bool daemonChangedWhileDirty READ daemonChangedWhileDirty NOTIFY daemonChangedWhileDirtyChanged)
     /// Distinct zone names across the layouts on disk, trimmed, deduplicated
     /// case-insensitively (the key the engine's zoneByName matches on) and
@@ -88,7 +88,10 @@ class RuleController : public PhosphorControl::PageController
     Q_PROPERTY(QVariantMap parts READ parts CONSTANT)
 
 public:
-    explicit RuleController(QObject* parent = nullptr);
+    /// The controller of the Rules page. @p id is the id of the page that the
+    /// host knows: the scoped id of the local page "rules" (pageids.h) for a
+    /// module page.
+    explicit RuleController(const QString& id, QObject* parent = nullptr);
     ~RuleController() override;
 
     /// PhosphorControl::StagingDomain contract. apply() dispatches
@@ -113,13 +116,13 @@ public:
     /// summary. The lookups that RuleLookups::install sets read their sources
     /// live on every call. Install-once: when that state changes,
     /// the parent calls `RuleModel::refreshLabels()` on the model to re-emit
-    /// the label roles — re-installing the lookups would just churn the
+    /// the label roles. Re-installing the lookups would just churn the
     /// closures without changing behavior.
     ///
     /// All lookups (screen, activity, zone, virtualDesktop, workspace,
     /// snappingLayout, tilingAlgorithm, shaderEffect, animationEvent,
     /// overlayShader, decorationPack, curve) must be wired for the model to render rich
-    /// `matchSummary` / `actionSummary` cells — a missing lookup falls back
+    /// `matchSummary` / `actionSummary` cells. A missing lookup falls back
     /// to printing the raw id/UUID. RuleLookups::install sets every one but
     /// the curve resolver (rules/rulelookups.h);
     /// the rules page installs the curve resolver from QML
@@ -223,7 +226,7 @@ public:
     // ── Lifecycle / staging contract ──────────────────────────────────────
 
     /// (Re)fetch the rule set from the daemon and load it into the model.
-    /// Clears the dirty bit. Safe to call when the daemon is down — the model
+    /// Clears the dirty bit. Safe to call when the daemon is down. The model
     /// is then left empty and `daemonReachable` is false.
     Q_INVOKABLE void reload();
 
@@ -242,7 +245,7 @@ public:
     Q_INVOKABLE void asyncCommit(bool force = false);
 
     /// Discard staged edits and re-fetch from the daemon. The fetch is async,
-    /// so this returns immediately — the model is repopulated when the reply
+    /// so this returns immediately. The model is repopulated when the reply
     /// arrives (signaled by `rulesLoaded()`). The dirty +
     /// `daemonChangedWhileDirty` bits are cleared in the reply handler only
     /// if the re-fetch succeeded; if the daemon is unreachable the staged
@@ -253,10 +256,10 @@ public:
     /// and `discard()`.
     ///
     /// @note While the revert fetch is in flight, any in-QML edits to rules
-    /// are discarded when the daemon snapshot lands — the reply handler
+    /// are discarded when the daemon snapshot lands, because the reply handler
     /// unconditionally replaces the model with the fetched set. Callers
     /// should avoid surfacing edit UI between `revert()` and
-    /// `revertFinished()`; that window is short (a single D-Bus round-trip)
+    /// `revertFinished()`. That window is short (a single D-Bus round-trip)
     /// and the "Discard" affordance that drives revert is itself a modal
     /// confirmation, so a user editing during the window is not a realistic
     /// path. Documenting the discard semantics rather than blocking edits
@@ -299,18 +302,18 @@ public:
     /// preserving any managed rules, applying the given order, and
     /// renormalizing priorities. Leaves the committed snapshot untouched so the
     /// Rules page reports dirty and the normal Save commits it. Used by the
-    /// settings-profiles feature when a profile is activated — the whole-set
+    /// settings-profiles feature when a profile is activated. The whole-set
     /// replacement matches the daemon's setAllRules D-Bus contract.
     void stageUserRules(const QList<PhosphorRules::Rule>& userRules);
 
-    // ── Rule CRUD — keyed by UUID, never by index ─────────────────────────
+    // ── Rule CRUD, keyed by UUID, never by index ──────────────────────────
 
     /// Build a fresh, never-yet-stored rule for the given guided subject and
     /// return it as a JSON map ready for the editor sheet. @p subject is one
     /// of "monitor" / "desktop" / "application" / "activity" / "animation" /
     /// "custom". The returned rule has a fresh UUID, a sensible starting
     /// match for the subject, and an empty action list. It is NOT added to
-    /// the model — the editor sheet calls `addRuleFromJson` once the user
+    /// the model. The editor sheet calls `addRuleFromJson` once the user
     /// confirms.
     Q_INVOKABLE QVariantMap newEmptyRule(const QString& subject) const;
 
@@ -321,7 +324,7 @@ public:
 
     /// Build a fully-seeded rule for @p templateId (one of the ids returned
     /// by `ruleTemplates()`). Returns an empty map for an unknown id. Like
-    /// `newEmptyRule`, the rule is NOT added — the editor sheet commits it
+    /// `newEmptyRule`, the rule is NOT added. The editor sheet commits it
     /// after the user fills in the remaining match values (e.g. picks the
     /// app for a Float template).
     Q_INVOKABLE QVariantMap newRuleFromTemplate(const QString& templateId) const;
@@ -349,7 +352,7 @@ public:
     ///
     /// Returns the new rule's UUID string on success, or an empty string if
     /// the source id is unknown or the clone could not be added (id collision
-    /// or invalid rule — neither should happen for a freshly-stamped clone).
+    /// or invalid rule. Neither should happen for a freshly-stamped clone).
     Q_INVOKABLE QString duplicateRule(const QString& ruleId);
 
     /// Toggle the enabled flag of the rule with @p ruleId.
@@ -358,7 +361,7 @@ public:
     /// Reorder @p ruleId to sit immediately before @p beforeRuleId (an empty
     /// @p beforeRuleId drops it at the end), then renormalize priorities so
     /// list order maps onto evaluation order. Returns false on a rejected
-    /// (unknown id) move and true on success — including a no-op drop back to
+    /// (unknown id) move and true on success, including a no-op drop back to
     /// the same slot, which leaves the dirty flag untouched.
     Q_INVOKABLE bool moveRule(const QString& ruleId, const QString& beforeRuleId);
 
@@ -388,7 +391,7 @@ public:
     /// (`locked` is true when a LockContext rule locks the monitor's layout).
     /// @p screens is the `ScreenHelper::screens` list (each a map with a
     /// `name` field, and a `screenId` fallback) so the overview can list every
-    /// connected monitor — including ones with no rule at all (the "Not
+    /// connected monitor, including ones with no rule at all (the "Not
     /// assigned" tile). Its `pixelWidth` / `pixelHeight` give the screen's
     /// shape when `pixelSizeKnown` is set, and its logical `width` / `height`
     /// give only the orientation otherwise, as in the daemon.
@@ -431,14 +434,14 @@ public:
     /// `{ value: int (Operator enum), wire: QString (JSON wire string), label }`.
     Q_INVOKABLE QVariantList operatorsForField(int fieldValue) const;
 
-    /// Every operator with its translated label, independent of any field —
-    /// the leaf editor uses this to size the operator dropdown to the widest
+    /// Every operator with its translated label, independent of any field.
+    /// The leaf editor uses this to size the operator dropdown to the widest
     /// possible label so the operator column lines up across condition rows.
     /// Same entry shape as operatorsForField.
     Q_INVOKABLE QVariantList allOperators() const;
 
     /// Optional input hint for a match condition's value editor, keyed on the
-    /// operator wire token @p op (the leaf's `node.op`) — empty when the operator
+    /// operator wire token @p op (the leaf's `node.op`). Empty when the operator
     /// needs none. Shown beneath the value field for operators whose syntax or
     /// matching semantics aren't obvious from a plain text box (regex, app-id
     /// match). The match-side counterpart to the per-param action hints.
@@ -468,7 +471,7 @@ public:
     /// window-property match never fires).
     Q_INVOKABLE QVariantList actionTypes() const;
 
-    /// A complete, default-seeded action payload for @p typeWire — a JSON map
+    /// A complete, default-seeded action payload for @p typeWire: a JSON map
     /// of the form `{ type: <typeWire>, ...defaults }` ready to drop into a
     /// rule's `actions` list. Each parameter declared by the type's descriptor
     /// gets a kind-appropriate starting value (first enum option, the
@@ -494,8 +497,8 @@ public:
     Q_INVOKABLE QStringList parseZoneNameList(const QString& text) const;
     Q_INVOKABLE QString formatZoneNameList(const QStringList& names) const;
 
-    /// Semantic validation issues for the rule represented by @p ruleJson —
-    /// the editor sheet's working copy. Same check `RuleSet::fromJson`
+    /// Semantic validation issues for the rule represented by @p ruleJson
+    /// (the editor sheet's working copy). Same check `RuleSet::fromJson`
     /// runs at load time and `RuleModel::ValidationIssueCountRole`
     /// exposes per-row; surfaced live so the editor can show an inline
     /// message and block save until the user resolves the mismatch.
@@ -503,12 +506,12 @@ public:
     /// Each entry: `{ code: int (ValidationIssue::Code),
     ///   actionIndex: int, actionType: QString, message: QString }`.
     /// An empty list means no issues. Tolerates a partial working rule (no
-    /// id / no actions yet) — only the @c match and @c actions sub-trees
+    /// id / no actions yet). Only the @c match and @c actions sub-trees
     /// drive the check.
     Q_INVOKABLE QVariantList validationIssuesForJson(const QVariantMap& ruleJson) const;
 
-    /// True iff the @p matchJson sub-tree references only context fields — i.e.
-    /// it is compatible with every action's domain. "Context field" is whatever
+    /// True iff the @p matchJson sub-tree references only context fields, that
+    /// is, it is compatible with every action's domain. "Context field" is whatever
     /// `PhosphorRules::fieldIsContext` reports, which is every
     /// `FieldSource::Context` row of the field table (ScreenId, VirtualDesktop,
     /// Activity, Mode and the other context rows there). The picker uses this to flag context-domain
@@ -571,7 +574,7 @@ private:
 
     /// Canonical (service, path, interface, signal) tuple for the
     /// rulesChanged D-Bus signal. Used by both subscribe / unsubscribe
-    /// helpers so a rename of any field touches exactly one place — the
+    /// helpers so a rename of any field touches exactly one place. The
     /// dtor's disconnect must spell the same tuple as the ctor's connect
     /// or the bus keeps a dangling slot reference.
     struct RulesChangedSubscription
@@ -584,7 +587,7 @@ private:
     static RulesChangedSubscription rulesChangedSubscriptionArgs();
 
     /// Re-fetch the rule set from the daemon and load it into the model. The
-    /// fetch is asynchronous — the function returns immediately and the model
+    /// fetch is asynchronous. The function returns immediately and the model
     /// is repopulated on the D-Bus reply. On success the dirty +
     /// `daemonChangedWhileDirty` bits are cleared in the reply handler and
     /// `rulesLoaded()` is emitted; on a D-Bus error `daemonReachable` is
@@ -602,7 +605,7 @@ private:
 
     /// Dispatch `setAllRules` to the daemon via QDBusPendingCallWatcher and
     /// emit applyResult on the reply. Returns false ONLY for the up-front
-    /// validation failure (a rule was rejected client-side) — the async leg
+    /// validation failure (a rule was rejected client-side). The async leg
     /// covers transport errors via the applyResult signal.
     bool pushToDaemonAsync(const QList<PhosphorRules::Rule>& rules);
 
@@ -613,7 +616,7 @@ private:
     /// skipped, so they never consume a rank and always sort below user rules.
     void renormalizePriorities();
 
-    /// Priority-band base for a section — used now ONLY to seed a sensible
+    /// Priority-band base for a section. It is used now ONLY to seed a sensible
     /// DEFAULT position for a newly added rule (see `bandSeededInsertIndex`), so
     /// a new Advanced rule starts high and a new Animation rule starts low.
     /// Priority itself is a single global list-order sequence
@@ -622,7 +625,7 @@ private:
     static int bandBaseForSection(RuleModel::Section section);
 
     /// Row index at which a freshly added rule should be inserted so its default
-    /// precedence reflects its section's band — above the first existing rule of
+    /// precedence reflects its section's band: above the first existing rule of
     /// a lower band (or the first managed rule). Existing same-band rules are
     /// stepped over, so the new rule lands at the bottom of its own tier. The
     /// user can then freely drag it anywhere; this only seeds the default.
@@ -651,7 +654,7 @@ private:
     /// Symmetric guard for the StagingDomain apply() entry point.
     /// Cleared inside pushToDaemonAsync's reply lambda before the
     /// applyResult emit. Refuses re-entrant apply() while a setAllRules
-    /// D-Bus call is still outstanding — without this, a second
+    /// D-Bus call is still outstanding. Without this, a second
     /// apply() dispatches a duplicate setAllRules push, and the reply
     /// lambdas race on setDirty(false) + applyResult emission.
     bool m_asyncCommitInFlight = false;
@@ -659,7 +662,7 @@ private:
     /// push was in flight, consumed in that push's reply lambda. On a FAILED
     /// push a skipped signal cannot be our own echo (a rejected or
     /// transport-failed push changes nothing daemon-side, so nothing is
-    /// emitted) — it is a genuinely foreign write whose conflict flag must be
+    /// emitted). It is a genuinely foreign write whose conflict flag must be
     /// re-latched. On a successful push D-Bus FIFO ordering guarantees any
     /// signal inside the window was either our echo or a write ours
     /// superseded, so it is safely dropped.

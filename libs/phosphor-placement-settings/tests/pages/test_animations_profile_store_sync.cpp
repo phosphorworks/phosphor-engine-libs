@@ -18,7 +18,7 @@
  * still the fallback for levels the user has NOT overridden (the shell
  * animation family seeds), and dropping that read would silently resolve every
  * unconfigured level to a library default. The other surviving boundary is a
- * cleared override that happened to EQUAL its inherited value — nothing the
+ * cleared override that happened to EQUAL its inherited value. Nothing the
  * user can see changes, and the announcement must still fire or the card has
  * nothing to re-read on.
  *
@@ -76,7 +76,7 @@ private Q_SLOTS:
     }
 
     /// The registry read is the fallback for every level the user has not
-    /// overridden — in the running app, the shell animation family seeds.
+    /// overridden (in the running app, the shell animation family seeds).
     /// Dropping it would resolve those levels to a library default while the
     /// daemon animates at the seeded value, which is the class of "the two
     /// disagree on one screen" bug this resolution exists to prevent.

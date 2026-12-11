@@ -54,16 +54,16 @@ SettingsFlickable {
     readonly property real cardHeight: Kirigami.Units.gridUnit * 12
     readonly property real minCardWidth: Kirigami.Units.gridUnit * 14
     // View mode: 0 = Snapping Layouts, 1 = Auto Tile Algorithms,
-    // 2 = Scrolling Templates. Fixed for the page instance's lifetime —
-    // each hosting page passes its own constant.
+    // 2 = Scrolling Templates. Fixed for the page instance's lifetime,
+    // because each hosting page passes its own constant.
     required property int viewMode
     // Selected layout id (tracked across group cards).
     property string selectedLayoutId: ""
-    // Grouped, filtered, sorted layouts — `[{ label, items: [...] }]` from
+    // Grouped, filtered, sorted layouts, as `[{ label, items: [...] }]` from
     // GroupSortLogic.finalizeGroups (Core). Rebuilt by rebuildModel().
     property var groupsModel: []
 
-    // Capability group definitions for tiling view — hoisted to avoid
+    // Capability group definitions for tiling view. Hoisted to avoid
     // recreating on every rebuildModel() call. NOTE: items matching multiple
     // capabilities appear in multiple groups; the same card is highlighted in
     // both sections simultaneously.
@@ -142,8 +142,8 @@ SettingsFlickable {
         }
     ]
 
-    // Qt's FileDialog returns selectedFile as a percent-encoded QUrl —
-    // a folder named "My Layouts" comes back as
+    // Qt's FileDialog returns selectedFile as a percent-encoded QUrl.
+    // A folder named "My Layouts" comes back as
     // file:///home/user/My%20Layouts. Delegate to FileUrl.toLocalFile()
     // (which calls QUrl::toLocalFile()) so percent-
     // decoding, embedded query/fragment, and non-trivial schemes are
@@ -205,7 +205,7 @@ SettingsFlickable {
         let customOrder = root.viewMode === 1 ? root.order.effectiveOrder().map(id => "autotile:" + id) : root.order.effectiveOrder();
         Logic.sortItems(groups, filterBar.sortByIndex, filterBar.sortAscending, customOrder);
         // "None" is the one grouping that should still show its (single) card
-        // header — the user wants the title + count even with no grouping. Every
+        // header, because the user wants the title + count even with no grouping. Every
         // other grouping keeps the legacy "drop the header when it collapses to a
         // single group" behavior (a lone "Built-in" card needs no redundant
         // header).
@@ -229,14 +229,14 @@ SettingsFlickable {
         // A configured default only wins when its card is actually in the
         // rebuilt view: a default hidden by the persisted filter state (or
         // deleted) would otherwise leave no card highlighted and a dead
-        // Return key — the exact failure the fallback below exists to
+        // Return key. That is the exact failure the fallback below exists to
         // prevent.
         if (defaultId && root._ownsLayoutId(defaultId)) {
             root.selectedLayoutId = defaultId;
             return;
         }
-        // Fall back to the first available layout id in the current view —
-        // without this, a fresh install with no default set leaves no card
+        // Fall back to the first available layout id in the current view.
+        // Without this, a fresh install with no default set leaves no card
         // highlighted and the keyboard-driven edit shortcut (Return) silently
         // does nothing. Walk the rebuilt groups so the fallback honors the
         // current filter state. Mirrors the snap/autotile split above so the
@@ -265,7 +265,7 @@ SettingsFlickable {
             root.selectedLayoutId = layoutId;
     }
 
-    // Grouping — kept in QML because group labels require i18n/i18np.
+    // Grouping. Kept in QML because group labels require i18n/i18np.
     function buildGroups(filtered, groupIdx) {
         if (root.viewMode === 2) {
             if (groupIdx === filterBar.groupTemplateSource)
@@ -325,7 +325,7 @@ SettingsFlickable {
     // Whether this instance's current group model contains the card for
     // `layoutId`. The three per-mode library pages stay alive together once
     // visited (PageHost keeps built pages cached), so every cross-page signal
-    // handler below must decide whether THIS instance owns the item — the id
+    // handler below must decide whether THIS instance owns the item. The id
     // alone cannot say for the UUID-shaped families (snapping layouts and
     // templates share the namespace), but the rebuilt model can.
     // The viewMode an item's family belongs to, derived from the same flags
@@ -361,7 +361,7 @@ SettingsFlickable {
         function onLayoutAdded(layoutId) {
             Qt.callLater(() => {
                 // Only the instance whose view actually shows the new card may
-                // take the selection — the other library pages hear the same
+                // take the selection. The other library pages hear the same
                 // signal, and stealing their selection would point it at an id
                 // no card there carries. When the list actually changed,
                 // layoutsChanged has already rebuilt the model before this
@@ -382,8 +382,8 @@ SettingsFlickable {
         id: content
 
         width: parent.width
-        // Uniform large spacing between the toolbar, filter bar, and group cards
-        // — matches the ShaderBrowserPage / RulesPage content rhythm so the
+        // Uniform large spacing between the toolbar, filter bar, and group cards.
+        // It matches the ShaderBrowserPage / RulesPage content rhythm so the
         // filter-row → first-section gap lines up with the other listing pages.
         spacing: Kirigami.Units.largeSpacing
 
@@ -430,7 +430,7 @@ SettingsFlickable {
 
             ToolButton {
                 icon.name: "view-filter"
-                // Active state is binding-driven, not a user toggle — checkable omitted.
+                // Active state is binding-driven, not a user toggle, so checkable is omitted.
                 checked: filterBar.hasActiveFilters
                 onClicked: filterBar.popupFilterMenu()
                 Accessible.name: filterBar.hasActiveFilters ? PlacementI18n.i18nc("@action:button", "Filter (active)") : PlacementI18n.i18nc("@action:button", "Filter")
@@ -515,7 +515,7 @@ SettingsFlickable {
 
         // ─── Grouped layout cards ──────────────────────────────────────────
         // One collapsible SettingsCard per group, each hosting a responsive
-        // Flow of layout cards — the same grouped-catalog treatment as the
+        // Flow of layout cards. This is the same grouped-catalog treatment as the
         // shader listing page. Groups with no label (ungrouped) render a
         // single header-less card.
         Repeater {
@@ -529,7 +529,7 @@ SettingsFlickable {
                 Layout.fillWidth: true
                 headerText: modelData.label
                 headerTrailingText: root.viewMode === 2 ? PlacementI18n.i18np("%n template", "%n templates", modelData.items.length) : (root.viewMode === 1 ? PlacementI18n.i18np("%n algorithm", "%n algorithms", modelData.items.length) : PlacementI18n.i18np("%n layout", "%n layouts", modelData.items.length))
-                // Only labeled groups get a collapse affordance — a header-less
+                // Only labeled groups get a collapse affordance. A header-less
                 // ungrouped card has nothing to click to toggle.
                 collapsible: modelData.label.length > 0
 
@@ -698,7 +698,7 @@ SettingsFlickable {
     // Connect the signals of the layout context menu to local dialogs. The
     // menu is shared by the window, and every live library instance hears its signals, so each
     // handler first checks the item's family against this instance's viewMode
-    // (the same 0/1/2 split rebuildModel applies) — without the gate one menu
+    // (the same 0/1/2 split rebuildModel applies). Without the gate one menu
     // action opened the same dialog once per live instance, stacking three
     // FileDialogs or three modal editors the user had to dismiss one by one.
     Connections {
@@ -753,7 +753,7 @@ SettingsFlickable {
     Connections {
         function onAlgorithmCreated(algorithmId) {
             // Always rebuild so every live instance stays current; only the
-            // tiling instance auto-selects — the guard used to distinguish the
+            // tiling instance auto-selects. The guard used to distinguish the
             // old tabbed page's views and now distinguishes sibling instances,
             // which each carry their own selection.
             root.rebuildModel();
@@ -765,11 +765,11 @@ SettingsFlickable {
             // Only the tiling instance reports: every live library instance
             // hears this signal, and the "dialog is closed → toast" guard below
             // reads each instance's OWN wizard copy, so a sibling instance
-            // would toast while the owning instance shows the error inline —
-            // the double report the guard exists to prevent.
+            // would toast while the owning instance shows the error inline.
+            // That is the double report the guard exists to prevent.
             if (root.viewMode !== 1)
                 return;
-            // Only show toast when the wizard dialog is closed — if the dialog
+            // Only show toast when the wizard dialog is closed. If the dialog
             // is open, it shows the error inline via its own Connections block.
             // The routing decision is deferred: create can emit this
             // synchronously for a created-but-degraded result and still return
@@ -792,7 +792,7 @@ SettingsFlickable {
             // family gate would route a template failure to an instance that
             // may not even be built yet. Every emitting operation starts from
             // the page the user is on, so the current instance is the one
-            // whose wizard the inline-vs-toast guard below should consult —
+            // whose wizard the inline-vs-toast guard below should consult,
             // which is exactly the pre-split semantics. `visible` reads
             // EFFECTIVE visibility, so a cached hidden page (PageHost keeps
             // its Loader visible: isCurrent) bows out here. Failures emitted

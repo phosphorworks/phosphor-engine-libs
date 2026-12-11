@@ -15,7 +15,7 @@ import org.phosphor.placementsettings
  * Collapsed: depth indentation · identicon · name + parent subtitle · status
  * badge (Active / Modified) · a trailing strip of visible action buttons
  * (activate, update-when-modified, rename, duplicate, set parent, export,
- * delete). Every action stays on the row — no overflow menu.
+ * delete). Every action stays on the row, with no overflow menu.
  *
  * Expanded (the rule row's pattern): a diff of what this profile overrides
  * relative to its parent, split into SETTINGS and RULES sections under the
@@ -63,7 +63,7 @@ ExpandableRowDelegate {
     // Component.onCompleted runs, and pageFor walks the parent chain.
     // The key this row registered under, captured at registration time.
     // profileId reads modelData.id, and during a model reset modelData detaches
-    // before Component.onDestruction runs — reading it there throws a TypeError
+    // before Component.onDestruction runs. Reading it there throws a TypeError
     // that aborts the handler and leaks the registration, leaving the page's
     // anchor map pointing at a destroyed row. Same cached-id shape as
     // LayoutGridDelegate.
@@ -103,7 +103,7 @@ ExpandableRowDelegate {
         }
     }
 
-    // Identicon derived from the profile's resolved settings — two profiles
+    // Identicon derived from the profile's resolved settings. Two profiles
     // that cascade to the same values draw the same mark.
     ProfileSignature {
         signature: row.modelData.signature
@@ -137,9 +137,9 @@ ExpandableRowDelegate {
             text: {
                 const base = row.isRoot ? PlacementI18n.i18n("Based on defaults") : PlacementI18n.i18n("Inherits from “%1”", row.parentName);
                 // Composed through i18nc rather than concatenated, so the
-                // separator and the order are the translator's to choose —
-                // the same treatment the other two-part subtitles in this
-                // settings tree already get.
+                // separator and the order are the translator's to choose.
+                // The other two-part subtitles in this settings tree
+                // already get the same treatment.
                 return row.profileDescription.length > 0 ? PlacementI18n.i18nc("inheritance note, then the profile description", "%1 · %2", base, row.profileDescription) : base;
             }
             elide: Text.ElideRight
@@ -148,7 +148,7 @@ ExpandableRowDelegate {
         }
     }
 
-    // Status badge — Active (clean) or Modified (edited away from the profile).
+    // Status badge: Active (clean) or Modified (edited away from the profile).
     RowLayout {
         visible: row.isActive
         Layout.alignment: Qt.AlignVCenter
@@ -168,7 +168,7 @@ ExpandableRowDelegate {
         }
     }
 
-    // ── Trailing action strip — all visible, RuleRow-style ──
+    // ── Trailing action strip: all visible, RuleRow-style ──
     ToolButton {
         icon.name: "dialog-ok-apply"
         Layout.alignment: Qt.AlignVCenter
@@ -267,8 +267,8 @@ ExpandableRowDelegate {
             /// The store resolves what it can without live state (an enum's
             /// word, a number's unit) and passes it as @p resolved. Everything
             /// else is resolved here by @p kind, because it depends on what is
-            /// plugged in or installed right now — the same split, and the same
-            /// resolution sources, that ActionListView uses for rule params.
+            /// plugged in or installed right now. ActionListView uses the same
+            /// split, and the same resolution sources, for rule params.
             ///
             /// Every branch falls back to the raw value rather than a blank: a
             /// deleted layout or an unplugged monitor should still show the id
@@ -286,12 +286,12 @@ ExpandableRowDelegate {
                 // A leaf nested in a structured key inherits that key's kind, and
                 // a shader or decoration tree holds both pack ids and numeric
                 // parameters. Without this guard a parameter took the pack
-                // branch, missed the catalog, and fell back to its raw value —
-                // which is how 0.9500000000000001 reached the pill, having
+                // branch, missed the catalog, and fell back to its raw value.
+                // That is how 0.9500000000000001 reached the pill, having
                 // skipped the number formatting further down.
                 if (typeof value === "string") {
                     // An id kind holding an EMPTY string is "nothing selected",
-                    // not a lookup miss — without this it slipped past the
+                    // not a lookup miss. Without this it slipped past the
                     // undefined/null guard, missed every catalog, and
                     // rendered a blank pill.
                     const idKinds = ["layoutId", "tilingAlgorithm", "screenId", "shaderPack", "decorationPack", "overlayShader"];
@@ -300,7 +300,7 @@ ExpandableRowDelegate {
                     // The reserved opt-out word for the two default keys
                     // (PhosphorZones::NoSnappingLayout / NoTilingAlgorithm).
                     // No catalog carries it, so without this arm the pill
-                    // printed a layout apparently named "none" — the same
+                    // printed a layout apparently named "none". This is the same
                     // translation the rule list already does for the word.
                     if (value === "none" && (kind === "layoutId" || kind === "tilingAlgorithm"))
                         return PlacementI18n.i18nc("the explicit no-layout choice", "None");
@@ -458,7 +458,7 @@ ExpandableRowDelegate {
                     out.push({
                         "label": change.name,
                         // Distinct rules can share a display title (two
-                        // unnamed rules with similar matches) — key the tree
+                        // unnamed rules with similar matches). Key the tree
                         // node by rule id so they never merge into one row.
                         "treeKey": change.id,
                         "source": change,

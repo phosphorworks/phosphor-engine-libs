@@ -26,7 +26,7 @@
 // Deliberately NOT `|| item.hasSystemOrigin`. That is a narrower, different
 // thing: a USER layout in the user's own directory that shadows a system
 // original. It is editable and deletable, so it belongs on the user side of
-// this partition — LayoutGridDelegate agrees, badging it "Modified system
+// this partition. LayoutGridDelegate agrees and badges it "Modified system
 // layout" with a document-edit icon rather than the read-only lock. It is also
 // added only by the D-Bus enrichment layer (LayoutAdaptor::getLayoutList), so
 // reading it here made the built-in/user split flip once the daemon reply
@@ -58,7 +58,7 @@ function applySnappingFilters(items, search, f) {
     return items.filter(function(item) {
         if (!matchesCommonFilters(item, search, f.showHidden))
             return false;
-        // Items with no aspectRatioClass always pass — don't conflate with "any"
+        // Items with no aspectRatioClass always pass. Do not conflate them with "any".
         var cls = item.aspectRatioClass || "";
         if (cls !== "" && arMap[cls] === false)
             return false;
@@ -145,7 +145,7 @@ function groupByZoneCount(items, pluralFn, unknownLabel) {
 
 // NOTE: An item matching multiple capabilities appears in multiple groups
 // (e.g., an algorithm with both masterCount and splitRatio shows in both).
-// This is intentional — capability groups are non-exclusive.
+// This is intentional, because capability groups are non-exclusive.
 function groupByCapability(items, capGroups, otherLabel) {
     var groups = {};
     for (var g = 0; g < capGroups.length; g++) {

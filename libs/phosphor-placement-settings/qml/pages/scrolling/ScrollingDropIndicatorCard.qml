@@ -16,8 +16,8 @@ import org.phosphor.control
  * Deliberately mirrors the snapping zone overlay's appearance vocabulary
  * (Snapping → Overlay → Appearance): a fill color, a border color, a fill
  * opacity, a border width and a corner radius, with the same bounds. The two
- * highlights answer the same question — "which space is about to receive this
- * window?" — so a user who has tuned one should find the other already
+ * highlights answer the same question ("which space is about to receive this
+ * window?"), so a user who has tuned one should find the other already
  * speaking their language.
  *
  * What it does NOT borrow from that page: labels, zone numbers and the
@@ -81,8 +81,8 @@ SettingsCard {
             onColorChosen: function (hex) {
                 // The FILL alpha is owned by the opacity slider below (the
                 // paint path replaces the color's own alpha with it), so
-                // store the pick opaque like the snapping fill rows do —
-                // otherwise the swatch previews a transparency the
+                // store the pick opaque like the snapping fill rows do.
+                // Otherwise the swatch previews a transparency the
                 // indicator never draws. The border row keeps its alpha:
                 // it has no slider, so the color's alpha is its single
                 // control.

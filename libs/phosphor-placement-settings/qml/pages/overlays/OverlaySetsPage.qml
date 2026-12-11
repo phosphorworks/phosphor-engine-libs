@@ -7,15 +7,15 @@ import org.phosphor.placementsettings
 /**
  * @brief Appearance → Overlays → Library → Sets.
  *
- * An overlay set is a snapshot of the zone-overlay shader assignments — the
- * global default plus every per-layout override — persisted as one JSON file
+ * An overlay set is a snapshot of the zone-overlay shader assignments (the
+ * global default plus every per-layout override), persisted as one JSON file
  * under `~/.local/share/phosphor-works/overlaysets/<slug>.json`. Applying a set
  * merges: what it covers is replaced, what it does not cover keeps its current
  * assignment.
  *
  * Unlike a decoration or motion set, a set's per-layout entries name layouts by
- * id, and ids are per-computer. A set from elsewhere is still applied — its
- * global default and any layout this computer does have — and the rest is
+ * id, and ids are per-computer. A set from elsewhere is still applied (its
+ * global default and any layout this computer does have), and the rest is
  * skipped with a count, rather than the whole set being refused.
  *
  * Everything below is domain copy over the shared ShaderSetsPage.

@@ -406,7 +406,7 @@ SettingsFlickable {
 
                         // SettingsRow lays its default children out in a
                         // plain Row positioner, so Layout.* attached
-                        // properties are ignored here — set the width
+                        // properties are ignored here. Set the width
                         // directly or the field renders at implicit width.
                         width: Kirigami.Units.gridUnit * 12
                         Accessible.name: PlacementI18n.i18n("Audio source")
@@ -425,7 +425,7 @@ SettingsFlickable {
                         // typing. A plain `text:` binding re-fires on every
                         // audioInputSourceChanged, focused or not, so it
                         // overwrote the edit in progress before the focus
-                        // guard was ever consulted — the guard only started
+                        // guard was ever consulted. The guard only started
                         // working once an unfocused change had severed the
                         // binding it was meant to hold back.
                         Binding on text {

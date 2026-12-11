@@ -177,7 +177,7 @@ SettingsCard {
                 // Same capture as the drag trigger rows: a chord is either a
                 // modifier combination or a single mouse button, never both
                 // at once. That either-or shape is what keeps the exact
-                // matcher unambiguous — modifiers compare exactly, so a
+                // matcher unambiguous. Modifiers compare exactly, so a
                 // modifier-only chord and a button-only chord can never
                 // satisfy each other. canonicalWheelTriggerList mirrors the
                 // shape in storage.

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // Singleton registration is driven by the `QT_QML_SINGLETON_TYPE TRUE`
-// source-file property in settings/CMakeLists.txt — see the comment
+// source-file property in settings/CMakeLists.txt. See the comment
 // on CurvePresets.qml for why the CMake property, not this pragma, is the
 // load-bearing piece under our generator setup.
 pragma Singleton

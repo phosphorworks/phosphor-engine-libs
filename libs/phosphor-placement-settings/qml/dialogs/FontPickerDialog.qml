@@ -19,7 +19,7 @@ Kirigami.Dialog {
     property bool selectedItalic: false
     property bool selectedUnderline: false
     property bool selectedStrikeout: false
-    // Internal working copies. `working*` is the RESOLVED face — what the
+    // Internal working copies. `working*` is the RESOLVED face: what the
     // preview draws, what the style list highlights, and what onAccepted
     // commits. `requested*` is what the user actually asked for and is never
     // written by the resolver, so browsing a family that has no matching face
@@ -273,8 +273,8 @@ Kirigami.Dialog {
                     keyNavigationEnabled: true
                     // Follows the selection rather than driving it. Writing
                     // the family FROM currentIndex would fire on every model
-                    // rebuild — including the ones a keystroke in the search
-                    // field causes — and overwrite the user's choice while
+                    // rebuild (including the ones a keystroke in the search
+                    // field causes) and overwrite the user's choice while
                     // they were still typing. So the arrow keys move the
                     // cursor, and only an explicit Return or click commits it.
                     currentIndex: dialog.visibleFamilies.indexOf(dialog.workingFamily)
@@ -369,8 +369,8 @@ Kirigami.Dialog {
             CheckBox {
                 text: PlacementI18n.i18n("Italic")
                 // Bound to the REQUEST, not the resolved face. On a family
-                // whose oblique faces report italic() == false — DejaVu Sans
-                // among them — no style row can express italic, so without
+                // whose oblique faces report italic() == false (DejaVu Sans
+                // among them), no style row can express italic, so without
                 // this control italic was simply unreachable there, and
                 // browsing onto such a family silently cleared it.
                 //

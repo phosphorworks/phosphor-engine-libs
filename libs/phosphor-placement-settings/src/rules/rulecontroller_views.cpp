@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // Read-only / projection methods of RuleController:
-//   * sections() — canonical display-order
-//   * rulesSnapshot() — full QML view of every rule
-//   * monitorOverview() — per-screen aggregate tile data
-//   * screenSizeHint() — the rule editor's note on a pinned monitor's size
-//   * matchFields/operatorsForField/actionTypes/defaultPayloadFor — author surfaces
-//   * validationIssuesForJson/matchIsContextOnly — editor validation hooks
+//   * sections(): canonical display-order
+//   * rulesSnapshot(): full QML view of every rule
+//   * monitorOverview(): per-screen aggregate tile data
+//   * screenSizeHint(): the rule editor's note on a pinned monitor's size
+//   * matchFields/operatorsForField/actionTypes/defaultPayloadFor: author surfaces
+//   * validationIssuesForJson/matchIsContextOnly: editor validation hooks
 //
 // All methods are members of PhosphorPlacementSettings::RuleController and operate on its
 // private model state. Same class as rulecontroller.cpp, separate translation
@@ -214,7 +214,7 @@ QString monitorNameOf(const QVariantMap& screen)
 
 QVariantList RuleController::sections() const
 {
-    // Canonical display order — Monitor & Layout first, then the user-authored
+    // Canonical display order: Monitor & Layout first, then the user-authored
     // sections, then the app-managed System defaults last. The enum values are
     // emitted as data so QML never hardcodes them.
     static const QList<RuleModel::Section> kOrder = {
@@ -255,7 +255,7 @@ QVariantList RuleController::rulesSnapshot() const
         entry[QStringLiteral("conditionCount")] = m_model.data(idx, RuleModel::ConditionCountRole);
         entry[QStringLiteral("actionCount")] = m_model.data(idx, RuleModel::ActionCountRole);
         entry[QStringLiteral("isComposite")] = m_model.data(idx, RuleModel::IsCompositeRole);
-        // ScreenIdsRole is computed in the model's data() — no per-row
+        // ScreenIdsRole is computed in the model's data(). There is no per-row
         // by-id lookup, so the snapshot stays O(n).
         entry[QStringLiteral("screenIds")] = m_model.data(idx, RuleModel::ScreenIdsRole);
         entry[QStringLiteral("validationIssueCount")] = m_model.data(idx, RuleModel::ValidationIssueCountRole);
@@ -511,7 +511,7 @@ QVariantList RuleController::monitorOverview(const QVariantList& screens, const 
                 // prose is already a label and must not be fed to a lookup.
                 //
                 // The bare-name wording, not the rule-list summary's
-                // "Scrolling template: None" — this slot holds a layout NAME
+                // "Scrolling template: None". This slot holds a layout NAME
                 // that MonitorOverviewTile composes into "%1 · %2" with the
                 // rule count, where the summary's "Label: payload" form would
                 // read as a caption with a colon in the middle. Reuses the
@@ -529,7 +529,7 @@ QVariantList RuleController::monitorOverview(const QVariantList& screens, const 
             }
         }
         // The token is the raw layoutId / algorithm name from the rule's
-        // action params — resolve it to a user-facing label when a lookup
+        // action params. Resolve it to a user-facing label when a lookup
         // is wired so the tile reads "BSP" instead of "{25828c9b-…}".
         if (labelLookup && *labelLookup && !layoutLabel.isEmpty()) {
             const QString resolved = (*labelLookup)(layoutLabel);
@@ -635,8 +635,8 @@ QString RuleController::formatZoneNameList(const QStringList& names) const
 
 QVariantList RuleController::validationIssuesForJson(const QVariantMap& ruleJson) const
 {
-    // Build a partial rule from the variant map — enough to run the semantic
-    // compatibility check without requiring a full `Rule::fromJson`
+    // Build a partial rule from the variant map. That is enough to run the
+    // semantic compatibility check without requiring a full `Rule::fromJson`
     // (which would refuse a rule mid-edit: no id, no actions yet). The
     // validator only consults `match` and `actions`, so reconstruct just those.
     const QJsonObject obj = QJsonObject::fromVariantMap(ruleJson);
@@ -648,12 +648,12 @@ QVariantList RuleController::validationIssuesForJson(const QVariantMap& ruleJson
             probe.match = *match;
         }
         // A malformed match leaves `probe.match` as the default catch-all,
-        // which is context-only — so the check still works as the user fills
-        // out leaves: the issue only surfaces once a window-property leaf
+        // which is context-only. So the check still works as the user fills
+        // out leaves, and the issue only surfaces once a window-property leaf
         // lands AND a context action is present.
     }
-    // Preserve every original action slot — including malformed entries
-    // and non-object JSON values — as a placeholder `RuleAction{}` so
+    // Preserve every original action slot (including malformed entries
+    // and non-object JSON values) as a placeholder `RuleAction{}` so
     // `probe.actions` index N corresponds to ruleJson.actions[N] in the
     // editor. The previous shape `continue`'d past invalid entries,
     // which made the validator's `issue.actionIndex` point at the wrong
@@ -695,7 +695,7 @@ QVariantList RuleController::validationIssuesForJson(const QVariantMap& ruleJson
                 }
             }
             // Malformed action (non-object JSON or descriptor-rejected
-            // payload) — preserve a placeholder so index alignment with
+            // payload). Preserve a placeholder so index alignment with
             // the editor's actions array stays intact.
             probe.actions.append(RuleAction{});
             ++index;

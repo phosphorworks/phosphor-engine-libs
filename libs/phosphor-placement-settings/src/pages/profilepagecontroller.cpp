@@ -11,6 +11,9 @@
 #include "rules/rulecontroller.h"
 #include "rules/rulemodel.h"
 
+#include <QDir>
+#include <QFileInfo>
+
 namespace PhosphorPlacementSettings {
 
 ProfilePageController::ProfilePageController(Settings& settings, RuleController& rules, QObject* parent)
@@ -19,8 +22,14 @@ ProfilePageController::ProfilePageController(Settings& settings, RuleController&
     , m_rules(rules)
 {
     ProfileStore::Config config;
-    config.profilesDir = []() {
-        return ConfigDefaults::profilesDir();
+    config.profilesDir = [this]() {
+        // Beside the config file of the store, under the folder name of
+        // ConfigDefaults::profilesDir(). A host can open its config file in
+        // another folder than the default one, and a profile belongs to that
+        // config.
+        return QFileInfo(m_settings.configFilePath())
+            .absoluteDir()
+            .filePath(QFileInfo(ConfigDefaults::profilesDir()).fileName());
     };
     config.currentConfig = [this]() {
         return m_settings.exportConfigToJson();
@@ -107,7 +116,7 @@ void ProfilePageController::apply()
         // m_committedActiveId and dirtyChanged are handled by the
         // committedActiveIdChanged connection writeActiveId just fired.
     }
-    // Synchronous domain — the framework's async batch driver waits on this.
+    // Synchronous domain. The framework's async batch driver waits on this.
     Q_EMIT applyResult(true, QString());
 }
 

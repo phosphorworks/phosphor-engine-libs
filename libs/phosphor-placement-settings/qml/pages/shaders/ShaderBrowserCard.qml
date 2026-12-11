@@ -22,22 +22,22 @@ import org.phosphor.placementsettings
  * (per-event paths for animations, per-layout names for overlays).
  *
  * Required:
- *   - `effect`: var — effect map (id, name, description, parameters,
+ *   - `effect`: var, effect map (id, name, description, parameters,
  *      isUserEffect, ...).
- *   - `bridge`: QtObject — exposes `shaderEffectUsages(id)`.
+ *   - `bridge`: QtObject that exposes `shaderEffectUsages(id)`.
  *
  * Optional:
- *   - `usagesRev`: int — host-owned tick that invalidates the
+ *   - `usagesRev`: int, host-owned tick that invalidates the
  *      `shaderEffectUsages(id)` Q_INVOKABLE result on registry /
  *      override mutations. Forwarded into the binding's dependency set.
- *   - `usageChipTextFn`: function(count) → string — domain-tuned copy
+ *   - `usageChipTextFn`: function(count) → string, domain-tuned copy
  *      for the small "N use(s)" chip in the card footer. Host passes a
  *      closure that calls `PlacementI18n.i18ncp(..., count)` with the LIVE count so
  *      the right plural form is picked per locale, and so the chip
  *      stays consistent with the dialog header's wording (animations
  *      use "event"; overlays use "layout"). Default: a generic
  *      "%n use" / "%n uses".
- *   - `usageCountFn`: function(effectId, usages) → int — the count the chip
+ *   - `usageCountFn`: function(effectId, usages) → int, the count the chip
  *      shows. At 0 with usages present the chip shows their labels instead,
  *      and with no usages it is hidden. Default: every usage row. See
  *      ShaderBrowserPage.usageCountFn.
@@ -53,7 +53,7 @@ ItemDelegate {
     // ItemDelegate defaults to Qt.NoFocus, which left every shader card out of the
     // tab chain: opening a pack's details was mouse-only, and the focus-border
     // branch below could never fire. AbstractButton gives Space to clicked() for
-    // free, but only Space — Return and Enter have to be wired, and they are the
+    // free, but only Space. Return and Enter have to be wired, and they are the
     // keys a user actually reaches for. Same trio as SettingsCard's header.
     focusPolicy: Qt.StrongFocus
     Keys.onReturnPressed: root.clicked()
@@ -147,7 +147,7 @@ ItemDelegate {
                     elide: Text.ElideRight
                 }
 
-                // Capability badge — a small rounded chip showing which event
+                // Capability badge: a small rounded chip showing which event
                 // class this shader targets, labeled from ShaderBrowserPage's
                 // typeCatalog (the six classes: geometry, drag motion,
                 // appearance, desktop, scrolling strip, tab switch). Hidden for universal
@@ -197,8 +197,8 @@ ItemDelegate {
                     Layout.fillWidth: true
                 }
 
-                // Usage chip — visible only when this shader is assigned
-                // somewhere. Tooltip carries the full list; the detail dialog
+                // Usage chip, visible only when this shader is assigned
+                // somewhere. Tooltip carries the full list, and the detail dialog
                 // renders them inline.
                 //
                 // When usages exist but none of them is a counted one (the

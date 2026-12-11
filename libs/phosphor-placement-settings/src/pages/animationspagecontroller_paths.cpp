@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// AnimationsPageController path-discovery helpers — small Q_INVOKABLE readers
+// AnimationsPageController path-discovery helpers: small Q_INVOKABLE readers
 // (`eventPathAcceptsWindowRules`, `sectionForPath`, `eventLabel`,
 // `parentChain`) and the translated segment-label table (`segmentLabel`) that
 // turn event-profile paths into UI taxonomy. Same class as

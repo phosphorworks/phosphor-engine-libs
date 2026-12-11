@@ -27,16 +27,16 @@ import "../../js/FontUtils.js" as FontUtils
  * transient. A bridge with no previewController shows a read-only parameter list.
  *
  * Required:
- *   - `effect`: var — set by the host before calling `open()`.
- *   - `bridge`: QtObject — `shaderEffectUsages(id)`; optionally `previewController`.
- *   - `presets`: QtObject — the preset bridge (ShaderPresetBridge) of the
+ *   - `effect`: var, set by the host before calling `open()`.
+ *   - `bridge`: QtObject with `shaderEffectUsages(id)`, and optionally `previewController`.
+ *   - `presets`: QtObject, the preset bridge (ShaderPresetBridge) of the
  *     family, or null. The host page gives it from its ConfigPage.
  * Optional:
- *   - `pointerPresets`: QtObject — the preset bridge of the pointer packs,
+ *   - `pointerPresets`: QtObject, the preset bridge of the pointer packs,
  *     for the decoration browser, which has two families.
- *   - `usagesRev`: int — invalidates the cached `shaderEffectUsages` result.
- *   - `usageHeaderTextFn`: function(count) → string — domain-tuned copy.
- *   - `usageCountFn`: function(effectId, usages) → int — the count the header
+ *   - `usagesRev`: int that invalidates the cached `shaderEffectUsages` result.
+ *   - `usageHeaderTextFn`: function(count) → string, domain-tuned copy.
+ *   - `usageCountFn`: function(effectId, usages) → int, the count the header
  *      shows. At 0 the header line is hidden and the usage rows are listed
  *      alone. Default: every usage row. See ShaderBrowserPage.usageCountFn.
  */
@@ -102,7 +102,7 @@ Kirigami.Dialog {
     // Which preview pane this pack wants. The decoration bridge reports
     // "decoration" or "pointer" per pack; the zone/overlay bridges predate the
     // property and report nothing, so a controller with no declared kind falls
-    // back to "zone" — that fallback is what keeps the snapping and overlay
+    // back to "zone". That fallback is what keeps the snapping and overlay
     // browsers unchanged.
     readonly property string _previewKind: {
         if (!bridge)
@@ -118,7 +118,7 @@ Kirigami.Dialog {
     // the shader-info / translated-param / preset machinery below; a decoration
     // preview drives none of it (its controller composes a whole chain instead,
     // and exposes no preset API), so those calls are gated on the zone kind
-    // rather than on _livePreview alone — calling getShaderInfo on the
+    // rather than on _livePreview alone. Calling getShaderInfo on the
     // decoration controller would be a hard "not a function" at open time.
     readonly property bool _zonePreview: _livePreview && _previewKind === "zone"
     readonly property bool _decorationPreview: _livePreview && _previewKind === "decoration"
@@ -126,7 +126,7 @@ Kirigami.Dialog {
     readonly property bool _pointerPreview: _livePreview && _previewKind === "pointer"
 
     // The wallpaper the zone pane draws behind its zones, as a file:// URL.
-    // Resolved once per dialog rather than per frame — the path does not change
+    // Resolved once per dialog rather than per frame, because the path does not change
     // while the dialog is open, and ShaderRegistry caches the decode anyway.
     // Empty when the zone pane is not the active one or the path cannot be
     // resolved, which leaves the pane on its black ground.
@@ -152,7 +152,7 @@ Kirigami.Dialog {
     /// Handing the width to translateShaderParams puts the two on the same footing.
     ///
     /// A binding, not a handler write: `livePreviewPane` is declared in this file, so the
-    /// root reads its width directly. Floored at 1 to match the zone geometry call — a 0
+    /// root reads its width directly. Floored at 1 to match the zone geometry call. A 0
     /// would leave the px parameters raw while the geometry scaled as if the pane were
     /// 1px, the exact mismatch this scaling exists to avoid.
     readonly property int _zonePreviewWidth: Math.max(1, Math.round(livePreviewPane.width))
@@ -173,7 +173,7 @@ Kirigami.Dialog {
     }
 
     /// Load @p presetId's values onto the live preview map, falling back to each
-    /// parameter's declared default for anything the preset does not mention — so
+    /// parameter's declared default for anything the preset does not mention. So
     /// picking a preset shows exactly what it specifies rather than what happened to
     /// be on screen before. Hence NOT `effectiveParams`, which leaves such a
     /// parameter absent: right for an assignment, wrong for a preview.
@@ -233,13 +233,13 @@ Kirigami.Dialog {
     }
 
     // T3.2: drives the preview-renderer Loader. Toggled off→on in _resetPreview
-    // so the ZoneShaderItem is destroyed and recreated on every shader switch —
-    // a fresh item has no inherited Error/errorLog, so the placeholder covers the
+    // so the ZoneShaderItem is destroyed and recreated on every shader switch.
+    // A fresh item has no inherited Error/errorLog, so the placeholder covers the
     // load and the compile-error banner can only reflect the shader in view.
     property bool _rendererActive: false
     // Drives the decoration pane's Loader, the same way _rendererActive drives
-    // the zone renderer's. Written ONLY by _teardownPanes / _armPanes — see
-    // the shared-lifecycle contract below.
+    // the zone renderer's. Written ONLY by _teardownPanes / _armPanes (see
+    // the shared-lifecycle contract below).
     property bool _decorationArmed: false
     // The animation pane's arm flag, lifecycle-twin of _decorationArmed:
     // written ONLY by _teardownPanes / _armPanes. The animation pane covers
@@ -390,7 +390,7 @@ Kirigami.Dialog {
     }
 
     // A pack switch on a still-visible dialog (open B while A's exit
-    // transition runs — `visible` has not dropped, and aboutToShow is not
+    // transition runs: `visible` has not dropped, and aboutToShow is not
     // guaranteed to re-fire on a popup that never finished closing). Without
     // this, the previous pack's pane lives on under the new effect until its
     // bindings recompose: the stale frame at the front of the flicker.
@@ -416,7 +416,7 @@ Kirigami.Dialog {
 
     // BEFORE the panes are built, not after. `opened` does not fire until the enter
     // transition has finished, but the preview Loaders activate on `visible`, set at the
-    // START of it — so resetting there handed the decoration pane the PREVIOUS pack's
+    // START of it. So resetting there handed the decoration pane the PREVIOUS pack's
     // parameters, let it compose and show that, then changed them under it. The chain
     // recomposed, the placeholder came back and the preview arrived twice: the
     // preview / unavailable / preview flicker on every open.
@@ -429,18 +429,18 @@ Kirigami.Dialog {
     }
     onOpened: {
         // AFTER the popup is on screen, so the placeholder covers the compile
-        // rather than the compile delaying the popup — see _armZoneRenderer.
+        // rather than the compile delaying the popup (see _armZoneRenderer).
         if (_livePreview)
             _armZoneRenderer();
         // Gate on _appActive: opening the dialog while the settings app
-        // is backgrounded must not start CAVA — the on_AppActiveChanged
+        // is backgrounded must not start CAVA. The on_AppActiveChanged
         // handler starts it when the app comes to the front.
         if (_livePreview && _appActive && _packWantsAudio())
             previewController.startAudioCapture();
     }
     onClosed: {
         // Tear BOTH panes down on close so no (possibly Error) state survives
-        // on the reused dialog and flashes on the next shader's open — the
+        // on the reused dialog and flashes on the next shader's open. The
         // next _resetPreview rebuilds them fresh. Through the shared lifecycle,
         // not by writing one pane's flag here and forgetting the other's.
         _teardownPanes();
@@ -460,7 +460,7 @@ Kirigami.Dialog {
 
     title: effect ? (effect.name || effect.id || "") : ""
     // Wide (side-by-side with the live preview) whenever a bridge supplies a
-    // preview controller — all three shipped browsers do; narrower
+    // preview controller (all three shipped browsers do). It is narrower and
     // single-column for the no-previewController fallback.
     preferredWidth: _livePreview ? Kirigami.Units.gridUnit * 54 : Kirigami.Units.gridUnit * 38
     maximumHeight: Kirigami.Units.gridUnit * 26
@@ -483,7 +483,7 @@ Kirigami.Dialog {
             // the scrollbar, and subtracting one largeSpacing matches the params
             // column's own right margin. MUST be 0 when hidden: a bridge without
             // a previewController gets no preview column, so availableWidth is
-            // nearly the full dialog width — claiming that here would make the
+            // nearly the full dialog width. Claiming that here would make the
             // footer wider than the dialog and feed back into availableWidth, a
             // runaway layout loop that freezes the dialog.
             implicitWidth: visible ? detailsScroll.availableWidth - Kirigami.Units.largeSpacing : 0
@@ -702,7 +702,7 @@ Kirigami.Dialog {
                         level: 4
                     }
 
-                    // Editable editor — any bridge with a previewController
+                    // Editable editor: any bridge with a previewController
                     // (all three shipped browsers). Wrapped in a Loader so it
                     // is NOT instantiated for the no-previewController
                     // fallback (which uses the read-only Repeater below);
@@ -745,7 +745,7 @@ Kirigami.Dialog {
                             // Parameters only. The old footer button called
                             // _resetPreview(), which also restarted the preview
                             // clock, cleared every lock and rebuilt the
-                            // renderer — reasonable for a button labeled
+                            // renderer. That is reasonable for a button labeled
                             // "Default" sitting apart from the editor, but not
                             // what a reset beside lock-all and randomize should
                             // do. Locks survive, matching randomize, which
@@ -841,7 +841,7 @@ Kirigami.Dialog {
                 // leaves the frame inside NARROWER than it. The pane's fit then
                 // reduces by a percent or two, and that reduction switches on a
                 // layer whose render node stops repainting for the classes that
-                // animate by driving iTime alone — the preview renders one
+                // animate by driving iTime alone. The preview renders one
                 // still frame and never moves. Both bounds carry it: shrinking
                 // the dialog must not reintroduce that.
                 readonly property real _minPreviewWidth: PreviewCanvas.size.width + Kirigami.Units.gridUnit * 2
@@ -868,7 +868,7 @@ Kirigami.Dialog {
                     anchors.margins: Kirigami.Units.smallSpacing
                     // _decorationArmed, not bare `visible`: `visible` alone
                     // cannot tear this down on a fast pack switch, because a
-                    // Popup keeps it true until the exit transition ends — the
+                    // Popup keeps it true until the exit transition ends. The
                     // previous pack's pane survived into the next open and its
                     // stale composition led the flicker. The armed flag drops
                     // synchronously in _resetPreview and comes back a tick
@@ -885,8 +885,8 @@ Kirigami.Dialog {
                         // reason: this gates the chain composition, not just the
                         // ticking, so deferring it to the end of the open
                         // transition is what produced the pop. _appActive is
-                        // deliberately NOT here — focus loss must freeze, not
-                        // tear down, the same split the zone pane gets from its
+                        // deliberately NOT here. Focus loss must freeze, not
+                        // tear down: the same split the zone pane gets from its
                         // clock's `running` gate.
                         active: root.visible
                         animating: root._appActive
@@ -949,7 +949,7 @@ Kirigami.Dialog {
 
                     // The user's wallpaper behind the zones, matching the
                     // decoration and animation panes. Every overlay pack is
-                    // translucent somewhere — that is what an overlay is — so
+                    // translucent somewhere (that is what an overlay is), so
                     // over flat black they all read as far more opaque than they
                     // will be on a real desktop, and a pack whose whole point is
                     // what shows through cannot be judged at all.
@@ -1006,7 +1006,7 @@ Kirigami.Dialog {
                         }
                     }
 
-                    // ~60fps clock — only ticks while the pane is shown AND the
+                    // ~60fps clock. It only ticks while the pane is shown AND the
                     // application is frontmost (see root._appActive).
                     Timer {
                         running: livePreviewPane.visible && root._appActive
@@ -1023,8 +1023,8 @@ Kirigami.Dialog {
                     }
 
                     // Expensive feeds cached as properties so the per-frame
-                    // config rebuild below (iTime) doesn't re-run C++ calls —
-                    // these recompute only when zones / size / shader change.
+                    // config rebuild below (iTime) does not re-run C++ calls.
+                    // These recompute only when zones / size / shader change.
                     readonly property string _preamble: (root._zonePreview && root.previewController) ? root.previewController.shaderParamPreamble(root.effect.id) : ""
                     readonly property var _labelsTex: (root._zonePreview && root.previewController && _zones.length > 0) ? root.previewController.buildLabelsTexture(_zones, livePreviewPane) : null
                     readonly property var _wallpaperTex: (root._zonePreview && root.previewController && root._shaderInfo.wallpaper === true) ? root.previewController.loadWallpaperTexture() : null
@@ -1034,7 +1034,7 @@ Kirigami.Dialog {
                     // updates only on audioSpectrumChanged.
                     readonly property var _audioSpectrum: root.previewController ? root.previewController.audioSpectrum : []
 
-                    // Shared zone-shader renderer (org.phosphor.zonerendering) — the
+                    // Shared zone-shader renderer (org.phosphor.zonerendering): the
                     // single source of truth for the ZoneShaderItem bindings (also
                     // used by the overlay). Wrapped in a Loader and recreated on
                     // every shader switch (via _rendererActive, toggled in
@@ -1046,8 +1046,8 @@ Kirigami.Dialog {
 
                         anchors.fill: parent
                         active: root._rendererActive
-                        // Reveal the surface only once it has actually compiled —
-                        // the placeholder covers loading, the banner covers errors.
+                        // Reveal the surface only once it has actually compiled.
+                        // The placeholder covers loading, the banner covers errors.
                         visible: item !== null && item.status === ZoneRendering.ZoneShaderItem.Ready
 
                         sourceComponent: ZoneRendering.ZoneShaderRenderer {
@@ -1086,7 +1086,7 @@ Kirigami.Dialog {
                         anchors.centerIn: parent
                         width: parent.width - Kirigami.Units.largeSpacing * 2
                         // Shown until the new shader is Ready (or has errored, when
-                        // the banner takes over) — also covers the recreate tick
+                        // the banner takes over). It also covers the recreate tick
                         // when the Loader item is briefly null. The enclosing pane
                         // is hidden for the animation browser, so no extra gate.
                         visible: !rendererLoader.item || (rendererLoader.item.status !== ZoneRendering.ZoneShaderItem.Ready && rendererLoader.item.status !== ZoneRendering.ZoneShaderItem.Error)

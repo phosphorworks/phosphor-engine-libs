@@ -11,8 +11,8 @@ import org.phosphor.placementsettings
  * A stock MenuItem emits triggered() on activation and Menu dismisses on any
  * item trigger, with no opt-out in QtQuick Controls (as of Qt 6.11). Filter
  * menus made of multi-select checkboxes need to survive a toggle, so this
- * item intercepts both activation paths — the mouse click via an overlay
- * MouseArea, the keyboard via Keys — before they reach the AbstractButton
+ * item intercepts both activation paths (the mouse click via an overlay
+ * MouseArea, the keyboard via Keys) before they reach the AbstractButton
  * internals, flips `checked` itself, and emits toggled(). Consumers keep the
  * stock `onToggled` contract; the menu only closes on Escape, click-outside,
  * or an explicit close.
@@ -27,8 +27,8 @@ MenuItem {
         // items; Select is the activation key on some platform themes.
         return key === Qt.Key_Space || key === Qt.Key_Return || key === Qt.Key_Enter || key === Qt.Key_Select;
     }
-    // Programmatic setChecked() does not emit toggled(), so emit it manually —
-    // exactly once — after flipping. The checkable guard keeps a consumer
+    // Programmatic setChecked() does not emit toggled(), so emit it manually,
+    // exactly once, after flipping. The checkable guard keeps a consumer
     // that overrides `checkable: false` from getting phantom toggles.
     function _toggleWithoutDismiss() {
         if (!enabled || !checkable)

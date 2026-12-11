@@ -4,7 +4,7 @@
 // Singleton registration is driven by the `QT_QML_SINGLETON_TYPE TRUE`
 // source-file property in settings/CMakeLists.txt, which forces
 // qt_add_qml_module to emit the `singleton` keyword in qmldir. This
-// `pragma Singleton` line is informational — Qt 6.11's auto-detection
+// `pragma Singleton` line is informational. Qt 6.11's auto-detection
 // is unreliable in our generator setup; the CMake property is the
 // load-bearing piece. Without it the qmldir entry comes out as a
 // plain `CurvePresets 1.0 …` and consumers access the QML *type*
@@ -25,7 +25,7 @@ import org.phosphor.placementsettings
  *
  * Easing presets include bezier curves in "x1,y1,x2,y2" format and named
  * curves like "elastic-out:1.40,0.30". Spring presets use the (omega, zeta)
- * shape from `PhosphorAnimation::Spring` — values mirror the C++
+ * shape from `PhosphorAnimation::Spring`. The values mirror the C++
  * `Spring::snappy()`, `::smooth()`, `::bouncy()` factories.
  *
  * User-saved presets live alongside built-ins on disk (one Profile JSON per
@@ -209,7 +209,7 @@ QtObject {
             "curve": "bounce-out:1.00,3"
         }
     ]
-    // ── Spring presets — match C++ Spring::{snappy,smooth,bouncy} ───
+    // ── Spring presets (match C++ Spring::{snappy,smooth,bouncy}) ───
     // Values pinned in `libs/phosphor-animation/src/spring.cpp`.
     readonly property var springPresets: [
         {

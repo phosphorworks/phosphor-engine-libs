@@ -8,7 +8,7 @@
 // daemon-synced snapshot) and the fire-and-forget global daemon reset
 // (resetManagedDefaults). Window appearance defaults moved to the config store,
 // so the per-page appearance-baseline reset/discard that used to live here is
-// gone — the Rules page carries only user-authored rules now.
+// gone. The Rules page carries only user-authored rules now.
 
 #include "rulecontroller.h"
 #include <PhosphorEngineRuntime/ConfigLogging.h>
@@ -70,8 +70,8 @@ void RuleController::stageUserRules(const QList<PhosphorRules::Rule>& userRules)
         // one invalid rule in the model poisons the eventual Save whole
         // (RuleSet::setRules drops it, accepted < size, and the entire push
         // is rejected with a generic error the user cannot trace). Today's
-        // sole producer (ProfileStore::resolveRules) cannot deliver one —
-        // Rule::fromJson validates every clause isValid() checks — so this
+        // sole producer (ProfileStore::resolveRules) cannot deliver one
+        // (Rule::fromJson validates every clause isValid() checks), so this
         // guards direct and future callers, not a loader gap.
         if (!r.isValid()) {
             qCWarning(lcConfig) << "stageUserRules: dropping an invalid profile rule" << r.id;
@@ -102,7 +102,7 @@ void RuleController::stageUserRules(const QList<PhosphorRules::Rule>& userRules)
     // reconcileRuleBackedDirty derives the badge from the value-based
     // userRulesDirty(), but asyncCommit gates the actual setAllRules push on
     // m_dirty, and reload() overwrites the model from the daemon whenever
-    // m_dirty is false — so a bare dirtyChanged emit badged the page while the
+    // m_dirty is false. So a bare dirtyChanged emit badged the page while the
     // Save silently pushed nothing and the next rulesChanged broadcast erased
     // the staged rules. setDirty(true) flips the commit gate and emits on the
     // transition; the re-stage-while-already-dirty case still needs its own

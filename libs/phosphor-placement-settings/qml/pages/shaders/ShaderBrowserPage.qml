@@ -37,14 +37,14 @@ import org.phosphor.control
  * ## Layout
  *
  *   • Optional info banner (`infoBannerText`).
- *   • User shaders card — drop zone for installing user shader packs +
+ *   • User shaders card: drop zone for installing user shader packs +
  *     "Open Folder" button.
- *   • Search row — text search + a multi-select filter button (source
+ *   • Search row: text search + a multi-select filter button (source
  *     toggles, one checkbox per capability type when the catalog spans
  *     more than one, and one per category), modeled on the library pages.
- *   • Group / sort row — a GroupSortBar to group (Category / Type / Source
+ *   • Group / sort row: a GroupSortBar to group (Category / Type / Source
  *     / None) and sort (Name / Category / Type) the catalog.
- *   • Grouped sections — each group renders as a collapsible card of shader
+ *   • Grouped sections: each group renders as a collapsible card of shader
  *     thumbnails (count shown in the header). Card click opens
  *     ShaderBrowserDetailDialog.
  */
@@ -70,7 +70,7 @@ SettingsFlickable {
     property string emptyCatalogueText: PlacementI18n.i18n("No shader effects installed.")
     /// Closure plumbed through to the detail dialog. Hosts pass an
     /// `PlacementI18n.i18ncp(..., count)` closure so the plural form is selected with
-    /// the LIVE count — pre-baking singular/plural strings here would
+    /// the LIVE count. Pre-baking singular/plural strings here would
     /// break locales with >2 plural forms (Polish, Russian, Arabic, …)
     /// and would lie about `%n` (it would substitute the wrapper's
     /// hard-coded count instead of `_usages.length`).
@@ -109,15 +109,15 @@ SettingsFlickable {
     // ── Type axis (`appliesTo` capability) ──────────────────────────────
     // Ordered catalog of the type keys a row's `appliesTo` may name. Universal
     // (an empty `appliesTo`) is the synthetic order-0 bucket resolved in the
-    // helpers below. The whole axis — a Type filter group, a Type group-by /
-    // sort option, and the card badge — only surfaces when the installed packs
+    // helpers below. The whole axis (a Type filter group, a Type group-by /
+    // sort option, and the card badge) only surfaces when the installed packs
     // actually span more than one type (`_hasTypeAxis`).
     //
     // Host-supplied, like this page's copy properties: the default below is
     // the animation event-class catalog, so the animations browser reads
     // unchanged, and a host serving more than one pack family (the decoration
     // browser, which carries surface and pointer packs) supplies its own. A
-    // key a row names that is absent from the catalog still buckets — it just
+    // key a row names that is absent from the catalog still buckets. It just
     // sorts last and badges with its raw token.
     property var typeCatalog: [
         {
@@ -323,7 +323,7 @@ SettingsFlickable {
     // order, not the first in its own declaration order. `appliesTo` is a set
     // as far as every other consumer is concerned (they all ask "does it
     // contain X"), so a hybrid declaring ["strip", "appearance"] must land in
-    // the same bucket as one declaring ["appearance", "strip"] — reading
+    // the same bucket as one declaring ["appearance", "strip"]. Reading
     // appliesTo[0] made two behaviorally identical packs badge and sort
     // differently based on nothing but the order their metadata happened to
     // list. An empty `appliesTo` is universal. A pack declaring only tokens
@@ -350,7 +350,7 @@ SettingsFlickable {
             if (root.typeCatalog[i].key === key)
                 return root.typeCatalog[i].label;
 
-        // Unknown future token — show it capitalized rather than dropping it.
+        // Unknown future token. Show it capitalized rather than dropping it.
         return key.length > 0 ? key.charAt(0).toUpperCase() + key.slice(1) : key;
     }
     function _typeOrder(key) {
@@ -364,7 +364,7 @@ SettingsFlickable {
         return 99;
     }
     /// Non-empty capability label for a card badge; "" for universal (the
-    /// default majority — no badge, to keep the grid uncluttered).
+    /// default majority, with no badge to keep the grid uncluttered).
     function _typeBadgeLabel(e) {
         var key = root._effectTypeKey(e);
         return key === root._universalKey ? "" : root._typeLabel(key);
@@ -546,7 +546,7 @@ SettingsFlickable {
                 id: shaderFilterButton
 
                 menuTitle: PlacementI18n.i18nc("@title:menu", "Filter Shaders")
-                // Groups (source, [type,] categories) — a divider between each,
+                // Groups (source, [type,] categories), a divider between each,
                 // plus the trailing divider + Reset, mirroring the Layouts menu.
                 // The Type group is present only when the type axis is live.
                 groups: {
@@ -604,7 +604,7 @@ SettingsFlickable {
                     m.push(root._sortOptions[i].label);
                 return m;
             }
-            // Initial-only bindings — syncFromState() re-syncs after the
+            // Initial-only bindings. syncFromState() re-syncs after the
             // host imperatively writes these (persisted-state load).
             groupByIndex: root.groupByIndex
             sortByIndex: root.sortByIndex
@@ -649,8 +649,8 @@ SettingsFlickable {
 
         // ── Grouped shader catalog ────────────────────────────────────
         // Each group (per the group-by selection: category, type, source, or a
-        // single "None" bucket) renders as its own collapsible SettingsCard —
-        // the same grouped-section treatment as the Rules page — with the group
+        // single "None" bucket) renders as its own collapsible SettingsCard
+        // (the same grouped-section treatment as the Rules page), with the group
         // label as the header and the shader count as the trailing hint.
         Repeater {
             model: root._displayGroups
@@ -662,7 +662,7 @@ SettingsFlickable {
 
                 Layout.fillWidth: true
                 headerText: modelData.label
-                // "None" grouping yields an empty label — render it as a plain
+                // "None" grouping yields an empty label. Render it as a plain
                 // header-less card rather than a collapsible section.
                 collapsible: modelData.label.length > 0
                 headerTrailingText: PlacementI18n.i18np("%n shader", "%n shaders", modelData.items.length)
@@ -671,7 +671,7 @@ SettingsFlickable {
                     spacing: Kirigami.Units.smallSpacing
 
                     // Cards in a Flow wrap to the next row when out of
-                    // horizontal space — as many per row as the minimum card
+                    // horizontal space, as many per row as the minimum card
                     // width below allows. The inner delegate declares its
                     // own `required property var modelData` so the section
                     // delegate's identically-named `modelData` doesn't shadow

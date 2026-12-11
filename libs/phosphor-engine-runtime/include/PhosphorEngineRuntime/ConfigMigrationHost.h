@@ -65,6 +65,33 @@ struct ConfigMigrationHost
     /// settings module compares two answers to tell the user which copy a
     /// start of the host just made. Null when the host makes no such copy.
     QStringList (*quarantineCopies)(const QString& filePath) = nullptr;
+    /// Brings the config file at @p configPath up to schemaVersion, in place.
+    /// A settings module calls it after it wrote that file from an imported
+    /// file, which another machine can have written at any older version. The
+    /// file is the sender's, so the function brings in no file of this
+    /// machine, such as the per-event files that a step imports on a start of
+    /// the host. It can write the files that the host keeps beside the config
+    /// file, such as the rule store, from what the imported file holds. It is
+    /// called also for a file at schemaVersion, and then changes nothing.
+    /// Returns false when the migration failed. Null when the host has
+    /// nothing to migrate: a settings module then refuses an imported file
+    /// stamped below schemaVersion, or with no stamp while schemaVersion is
+    /// above 1.
+    bool (*migrateImportedConfig)(const QString& configPath) = nullptr;
+    /// Converts the imported file at @p sourcePath, in an earlier format of
+    /// the host that is not JSON, into a config file at @p configPath at
+    /// schemaVersion, with the same limits as migrateImportedConfig. Returns
+    /// false when the conversion failed. Null when the host has no such
+    /// format: a settings module then refuses a file that is not JSON.
+    bool (*convertLegacyConfig)(const QString& sourcePath, const QString& configPath) = nullptr;
+    /// The oldest schema version of an imported config file that a settings
+    /// module lets replace the config file while the rule store holds rules.
+    /// An older file holds data that its migration moves into a new rule
+    /// store, and with a rule store on disk the migration keeps that store
+    /// and drops the data. A file with no version stamp, and a file that
+    /// convertLegacyConfig converts, count as version 1. 0 when the host has
+    /// no such version, so every file is let in.
+    int oldestImportOverRules = 0;
 };
 
 /// Install the host's config history. Call once at startup, before the first
@@ -84,5 +111,14 @@ PHOSPHORENGINERUNTIME_EXPORT bool migrateHostProfile(QJsonObject& delta, bool ha
 /// The host's quarantine copies of @p filePath (quarantineCopies). Empty when
 /// the host has none.
 PHOSPHORENGINERUNTIME_EXPORT QStringList hostQuarantineCopies(const QString& filePath);
+/// Run the host's migration of an imported config file
+/// (migrateImportedConfig) on the file at @p configPath. True, with the file
+/// unchanged, when the host has none. A caller checks first that the file
+/// needs no migration in that case.
+PHOSPHORENGINERUNTIME_EXPORT bool migrateImportedHostConfig(const QString& configPath);
+/// Run the host's conversion of an imported file in an earlier format
+/// (convertLegacyConfig). False, with a warning and nothing written, when the
+/// host has none.
+PHOSPHORENGINERUNTIME_EXPORT bool convertLegacyHostConfig(const QString& sourcePath, const QString& configPath);
 
 } // namespace PhosphorEngineRuntime

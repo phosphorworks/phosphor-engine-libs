@@ -33,9 +33,9 @@
  *
  * The distinction these pin is invisible at the moment it is made. A leg that
  * inherits `pixelate` resolves `pixelate` whether or not it also stores that
- * id, so almost every assertion here has to reach for a second observation —
- * changing the parent afterwards, or reading the RAW profile rather than the
- * resolved one — to see which of the two states it is actually in.
+ * id, so almost every assertion here has to reach for a second observation
+ * (changing the parent afterwards, or reading the RAW profile rather than the
+ * resolved one) to see which of the two states it is actually in.
  */
 
 #include <QSignalSpy>
@@ -287,7 +287,7 @@ private Q_SLOTS:
         QCOMPARE(c.setShaderParametersOnPaths({PP::WindowOpen, PP::WindowClose, PP::WindowOpen}, params), 2);
     }
 
-    /// One tree write per call, so one signal — and none at all when the
+    /// One tree write per call, so one signal, and none at all when the
     /// requested state already holds. The zero-write half is what keeps a
     /// slider resting on its current value from paying a write per tick.
     void setShaderParametersOnPaths_emitsOnceAndSkipsIdenticalRewrite()
@@ -320,7 +320,7 @@ private Q_SLOTS:
     /// The LITERAL expectation is load-bearing and must not be tidied away as
     /// redundant. Half of this slot derives its expected value by looping the
     /// per-path accessor the group method wraps, which on its own is a
-    /// tautology — both sides would move together under a shared regression.
+    /// tautology. Both sides would move together under a shared regression.
     /// The literal is what anchors them to a number neither computed.
     void shaderOverrideDescendantCountForPaths_agreesWithThePerPathCounts()
     {
@@ -374,7 +374,7 @@ private Q_SLOTS:
         const QString parent = PP::WindowAppearance;
         QVERIFY(c.setShaderOverride(parent, QStringLiteral("pixelate"), {}));
         QCOMPARE(c.setShaderParametersOnPaths({PP::WindowOpen}, QVariantMap{{QStringLiteral("strength"), 0.7}}), 1);
-        // The write really did store something — without this the count below
+        // The write really did store something. Without this, the count below
         // would be satisfied by a writer that dropped the call on the floor.
         QVERIFY(!c.rawShaderProfile(PP::WindowOpen).isEmpty());
 
@@ -392,8 +392,8 @@ private Q_SLOTS:
         QCOMPARE(c.shaderOverrideDescendantCountForPaths({PP::Popup, PP::Popup}), 1);
     }
 
-    /// "Is there a pack here to remove?" — the question the shader row's remove
-    /// control asks. An owned pack answers yes.
+    /// "Is there a pack here to remove?" The shader row's remove control asks
+    /// this question. An owned pack answers yes.
     void anyPathOwnsShaderPack_isTrueForAnOwnedPack()
     {
         ControllerFixture fx;
@@ -515,7 +515,7 @@ private Q_SLOTS:
 
     /// A path that cannot host a shader leg is SKIPPED, not attempted. The
     /// count reflects that, and the supporting sibling in the same group is
-    /// still written — a group mixing the two must not be all-or-nothing.
+    /// still written. A group mixing the two must not be all-or-nothing.
     void setShaderOverrideOnPaths_skipsPathsWithNoShaderLeg()
     {
         ControllerFixture fx;
@@ -543,8 +543,8 @@ private Q_SLOTS:
     /// EVERY path, not merely the first: a group whose members hold DIFFERENT
     /// packs does not hold either of them.
     ///
-    /// This is the case the remove button's label was re-pointed at — it names
-    /// a pack only when every path the click writes carries that pack — so a
+    /// This is the case the remove button's label was re-pointed at. It names
+    /// a pack only when every path the click writes carries that pack, so a
     /// reader that answered from `paths.first()` would put one member's pack on
     /// a button that clears several.
     void allPathsHoldShaderEffect_isFalseWhenMembersHoldDifferentPacks()
@@ -563,7 +563,7 @@ private Q_SLOTS:
         QVERIFY2(!c.allPathsHoldShaderEffect(mixed, QStringLiteral("dissolve")),
                  "the same, with the arguments the other way round");
         // Both DO own a pack, which is the separate question the remove
-        // button's visibility keys on — so the two readers really are
+        // button's visibility keys on. So the two readers really are
         // answering different things and one cannot stand in for the other.
         QVERIFY(c.anyPathOwnsShaderPack(mixed));
     }
@@ -585,12 +585,12 @@ private Q_SLOTS:
     /// Be precise about what is PINNED here and what is merely stated, so this
     /// block is not mistaken for mutation-proven throughout. Only the
     /// `allPathsHoldShaderEffect` assertion fails if its `isValidEventPath`
-    /// gate is deleted — with the gate gone the bogus path is skipped as
+    /// gate is deleted. With the gate gone, the bogus path is skipped as
     /// non-supporting, `compared` is already true from the valid path, and the
     /// reader wrongly returns true. The next three would pass with their gates
     /// removed as well, because each already skips or short-circuits on an
     /// unknown path by another route, and `anyPathSupportsShaderLeg` has no
-    /// such gate at all — it answers from the membership set alone. They are
+    /// such gate at all. It answers from the membership set alone. They are
     /// kept as statements of the contract.
     ///
     /// The no-ISettings tail IS load-bearing: deleting any of those early
@@ -710,7 +710,7 @@ private Q_SLOTS:
         QVERIFY(c.rawShaderProfile(PP::PopupLayoutPickerShow).isEmpty());
     }
 
-    /// The GROUP write path — the only one QML uses — applies the SAME
+    /// The GROUP write path (the only one QML uses) applies the SAME
     /// effect-id boundary check as the per-path setter. Before this slot,
     /// deleting the acceptableShaderEffectId gate in setShaderOverrideOnPaths
     /// left the suite green while a typo'd id flowed into the persisted tree.
@@ -737,7 +737,7 @@ private Q_SLOTS:
     /// compare-and-skip: params land in the persisted tree for every path,
     /// and re-sending the identical group still REPORTS every path (the
     /// requested end state holds, so each is counted as written) while
-    /// performing zero settings writes — which is what keeps a param slider
+    /// performing zero settings writes. That is what keeps a param slider
     /// resting on its value from paying a write per tick. The zero-write half
     /// is observed through the absence of any dirty announcement.
     void setShaderOverrideOnPaths_writesParametersAndSkipsIdenticalRewrite()
@@ -763,8 +763,8 @@ private Q_SLOTS:
     /// A parameter tweak on a leaf that INHERITS its pack must not pin that
     /// pack at the leaf.
     ///
-    /// The pin is invisible at the moment it happens — the leaf resolves the
-    /// same pack either way — and only shows up later, when the parent's pack
+    /// The pin is invisible at the moment it happens (the leaf resolves the
+    /// same pack either way), and only shows up later, when the parent's pack
     /// changes and the leaf silently does not follow. So the payload of this
     /// test is the last two lines, not the effectId assertion.
     void setShaderParametersOnPaths_onAnInheritingLeafDoesNotPinTheParentsPack()

@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// DecorationPageController surface-taxonomy helper — the parentChain reader
+// DecorationPageController surface-taxonomy helper: the parentChain reader
 // that walks a decoration surface path to its ancestors for the inheritance
 // breadcrumb. Same class as decorationpagecontroller.cpp, separate TU, no API
 // change. (Card labels live as i18n() strings in the QML page models, mirroring
-// the animation sub-pages — there is no C++ label accessor.)
+// the animation sub-pages. There is no C++ label accessor.)
 
 #include "decorationpagecontroller.h"
 #include <PhosphorSurface/DecorationSurfaceRegistry.h>

@@ -99,7 +99,7 @@ SettingsFlickable {
         id: psHelper
 
         controller: root.controller
-        // Shared app-wide scope — a monitor picked on any per-monitor page
+        // Shared app-wide scope. A monitor picked on any per-monitor page
         // stays picked here.
         scope: root.controller.parts.scope
         overrides: root.controller.parts.overrides
@@ -115,7 +115,7 @@ SettingsFlickable {
         spacing: Kirigami.Units.largeSpacing
 
         // =================================================================
-        // Borders Card — the master "show border" toggle plus width/radius.
+        // Borders Card: the master "show border" toggle plus width/radius.
         // =================================================================
         SettingsCard {
             Layout.fillWidth: true
@@ -192,7 +192,7 @@ SettingsFlickable {
 
                 SettingsSeparator {}
 
-                // ── Border colors — a border concern, so they live in this
+                // ── Border colors. They are a border concern, so they live in this
                 // card. Theme-fallback keys with the standard EMPTY sentinel;
                 // the DAEMON resolves the sentinel before the value crosses
                 // D-Bus, so the effect only ever sees concrete colors. (The
@@ -208,7 +208,7 @@ SettingsFlickable {
                     storedColor: root.controller.values.activeBorderColor
                     // The color the focused border actually draws while it
                     // follows the scheme: the live zone highlight, alpha
-                    // included — which is the scheme accent unless the user
+                    // included. That is the scheme accent unless the user
                     // pinned the zone color. The "Color scheme" fallback
                     // label stays deliberately loose; the swatch preview is
                     // the truthful part.
@@ -242,7 +242,7 @@ SettingsFlickable {
         }
 
         // =================================================================
-        // Opacity Card — the plain opacity+tint layer: fades matched windows
+        // Opacity Card: the plain opacity+tint layer. It fades matched windows
         // and can wash them with a color, rendered by the reserved
         // opacity-tint decoration shader. Custom decoration shaders replace
         // it wholesale, mirroring the Borders card above.
@@ -333,7 +333,7 @@ SettingsFlickable {
                     description: PlacementI18n.i18n("Color the window is washed with when the tint strength is above zero. Follows the color scheme unless you pick one.")
 
                     storedColor: root.controller.values.tintColor
-                    // Preview the live highlight the tint follows — with its
+                    // Preview the live highlight the tint follows, with its
                     // alpha stripped, because the tint contract on this page
                     // is "stored opaque, strength is the sole alpha" and the
                     // shader ignores the color's own alpha. Showing the
@@ -352,7 +352,7 @@ SettingsFlickable {
         }
 
         // =================================================================
-        // Decorations Card — hide title bars.
+        // Decorations Card: hide title bars.
         // =================================================================
         SettingsCard {
             Layout.fillWidth: true
@@ -427,7 +427,7 @@ SettingsFlickable {
         }
 
         // =================================================================
-        // Window Filtering Card — which windows get a border at all. Shared
+        // Window Filtering Card: which windows get a border at all. Shared
         // component (also on the General page and, through
         // AnimationWindowFilterCard, the Animations pages), bound here to the
         // independent Decorations.WindowFiltering group. The transient toggle
@@ -520,7 +520,7 @@ SettingsFlickable {
         }
 
         // =================================================================
-        // Gaps Card — the unified inner/outer gap model, config-backed. Smart
+        // Gaps Card: the unified inner/outer gap model, config-backed. Smart
         // gaps is tiling-only and lives on the Tiling → Window page, so it is
         // hidden here.
         // =================================================================
@@ -548,7 +548,7 @@ SettingsFlickable {
         // An animated decoration pack redraws every window wearing it on every
         // frame, and that alone keeps the graphics card in its highest power
         // state for as long as the packs are on screen. What costs is not how
-        // much each frame draws, it is that there is a frame to draw at all —
+        // much each frame draws. It is that there is a frame to draw at all,
         // so these bound WHEN decorations animate rather than how much they do.
         // Lives here, next to the decoration settings themselves, because this is
         // where someone looks when their fans spin up after engaging a pack.
@@ -627,7 +627,7 @@ SettingsFlickable {
     }
 
     // =====================================================================
-    // Color Dialogs — page-level and shared, like the scrolling pages: a page
+    // Color Dialogs: page-level and shared, like the scrolling pages. A page
     // rebuild while a row-scoped dialog is open would tear the popup down
     // under the user. The rows connect transiently and write on accept, so no
     // onAccepted lives here.

@@ -21,8 +21,11 @@
 # Built only as a subdirectory of phosphor-engine-libs.
 
 set(phosphorplacementsettings_SRCS
+    src/pageids.h
     src/placementi18n.h
     src/placementsettingsnamespace.h
+    src/config/jsongrouppath.h
+    src/config/jsongrouppath.cpp
     src/config/settingsvaluelabels.h
     src/config/settingsvaluelabels.cpp
     # The stores: settings profiles (CRUD, inheritance, the diff and the
@@ -58,8 +61,14 @@ set(phosphorplacementsettings_SRCS
     src/utils/registryshaderpreviewbackend.h
     # The session of the module: the dirty marks and the values of each page,
     # Reset and Discard, the staging of the pages that write outside the
-    # config file, and the edits that come from outside a page.
+    # config file, and the edits that come from outside a page. The slices of
+    # the state that the pages read (the dirty state, the edit actions, the
+    # view and the config file), and the export and import of all settings.
+    src/appstate/appstate.h
+    src/appstate/appstate.cpp
     src/appstate/isettingssession.h
+    src/appstate/settingstransfer.h
+    src/appstate/settingstransfer.cpp
     src/services/externaleditscope.h
     src/services/externaleditscope.cpp
     src/services/layoutstore.h
@@ -539,6 +548,11 @@ set_source_files_properties(
     qml/pages/layouts/LayoutMenus.qml
     qml/pages/shaders/PreviewCanvas.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+# The targets qt_add_qml_module generates add an empty or missing
+# `<target>_autogen/include` to their -I list, so a clean build warns (see
+# phosphor-zone-rendering).
+set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
 
 qt_add_qml_module(PhosphorPlacementSettings
     URI org.phosphor.placementsettings

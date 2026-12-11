@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // `pragma Singleton` pairs with the QT_QML_SINGLETON_TYPE source property set
-// in CMakeLists BEFORE qt_add_qml_module — both are required, exactly as for
+// in CMakeLists BEFORE qt_add_qml_module. Both are required, exactly as for
 // CurvePresets (see the rationale at that file's declaration).
 pragma Singleton
 
@@ -20,7 +20,7 @@ import org.phosphor.placementsettings
  * profile diff resolves stored values through them.
  */
 QtObject {
-    // Qt::KeyboardModifier bits — bit shifts rather than hex literals so
+    // Qt::KeyboardModifier bits. They use bit shifts rather than hex literals so
     // qmlformat cannot mangle them (0x02000000 ShiftModifier, and so on).
     readonly property int shiftFlag: (1 << 25)
     readonly property int ctrlFlag: (1 << 26)

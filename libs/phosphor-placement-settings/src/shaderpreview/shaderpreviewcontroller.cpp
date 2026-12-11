@@ -39,7 +39,7 @@ bool zoneIsFixedMode(const QVariantMap& zone)
 }
 
 // Single source of truth for the premultiplied fill/border appearance channels
-// a ZoneShaderItem preview consumes — keeps the C++→QML key strings spelled once
+// a ZoneShaderItem preview consumes. It keeps the C++→QML key strings spelled once
 // rather than duplicated across the fallback and per-zone branches below.
 void writeZoneAppearance(QVariantMap& out, const QColor& fill, qreal fillAlpha, const QColor& border,
                          qreal borderRadius, qreal borderWidth)
@@ -67,7 +67,7 @@ ShaderPreviewController::~ShaderPreviewController()
 {
     // Symmetric teardown: stop CAVA capture explicitly rather than relying on
     // ~CavaSpectrumProvider (a QObject child destroyed after this body) to halt
-    // the external process. Stop the provider directly — no signal emission
+    // the external process. Stop the provider directly, with no signal emission
     // during destruction.
     if (m_audioProvider && m_audioProvider->isRunning()) {
         m_audioProvider->stop();
@@ -98,7 +98,7 @@ QVariantList ShaderPreviewController::zonesForShaderPreview(int width, int heigh
     // How much this preview shrinks the screen, for the px-denominated
     // appearance values below. One definition of the policy, shared with the
     // shader's own px parameters via translateShaderParams. Computed before the
-    // empty-zones branch so the fallback zone's border scales too — otherwise
+    // empty-zones branch so the fallback zone's border scales too. Otherwise
     // its border would be raw while the shader's px params for the same frame
     // were scaled, which is the mismatch this scaling exists to remove.
     // m_backend is non-null here (bailed above), so previewPixelScale's own
@@ -218,8 +218,8 @@ QVariantList ShaderPreviewController::zonesForShaderPreview(int width, int heigh
         // Border width and radius are px on the SCREEN, and the zone rects
         // above have just been scaled into a preview a fraction of its size.
         // Passed through raw they would draw a border several times too thick
-        // and corners several times too round for the geometry they sit on —
-        // the same size-mismatch the shader's own px parameters get from
+        // and corners several times too round for the geometry they sit on.
+        // That is the same size-mismatch the shader's own px parameters get from
         // translateShaderParams. `pixelScale` is that one factor.
         writeZoneAppearance(out, fillColor, alpha, borderColor, borderRadius * pixelScale,
                             scaledBorderWidth(borderWidth));
@@ -379,7 +379,7 @@ void ShaderPreviewController::startAudioCapture()
                 });
     }
     // Apply the user's full Shaders.Audio parameter set (via the backend, so
-    // the settings app reads ISettings and the editor queries the daemon) —
+    // the settings app reads ISettings and the editor queries the daemon), so
     // the preview's bar motion matches the live daemon and effect output.
     m_audioProvider->setOptions(m_backend->audioOptions());
     m_audioProvider->start();

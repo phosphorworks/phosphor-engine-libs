@@ -31,6 +31,10 @@ void setConfigMigrationHost(const ConfigMigrationHost& host)
         qCWarning(lcConfig) << "setConfigMigrationHost: the oldest profile version" << host.oldestProfileVersion
                             << "is not between 1 and the schema version" << host.schemaVersion;
     }
+    if (host.oldestImportOverRules < 0 || host.oldestImportOverRules > host.schemaVersion) {
+        qCWarning(lcConfig) << "setConfigMigrationHost: the oldest import over rules" << host.oldestImportOverRules
+                            << "is not between 0 and the schema version" << host.schemaVersion;
+    }
     installedConfigMigrationHost() = host;
 }
 
@@ -61,6 +65,22 @@ QStringList hostQuarantineCopies(const QString& filePath)
 {
     const auto copies = configMigrationHost().quarantineCopies;
     return copies ? copies(filePath) : QStringList();
+}
+
+bool migrateImportedHostConfig(const QString& configPath)
+{
+    const auto migrate = configMigrationHost().migrateImportedConfig;
+    return migrate ? migrate(configPath) : true;
+}
+
+bool convertLegacyHostConfig(const QString& sourcePath, const QString& configPath)
+{
+    const auto convert = configMigrationHost().convertLegacyConfig;
+    if (!convert) {
+        qCWarning(lcConfig) << "convertLegacyHostConfig: the host has no earlier format to convert" << sourcePath;
+        return false;
+    }
+    return convert(sourcePath, configPath);
 }
 
 } // namespace PhosphorEngineRuntime

@@ -43,7 +43,7 @@ namespace {
 constexpr int kMaxChainPresetIdChars = 1024;
 
 /// True when the read-side seed overlay would inject an override at @p path
-/// were @p tree to carry none there — the path has a runtime default AND nothing
+/// were @p tree to carry none there: the path has a runtime default AND nothing
 /// on its walk-up vetoes the seed. This, not "the chain is engaged and empty",
 /// is what makes a path one whose OFF state has to be persisted as the
 /// explicit empty chain.
@@ -188,9 +188,9 @@ DecorationPageController::DecorationPageController(PhosphorSurfaceShaders::Surfa
                                                    ISettings* settings,
                                                    PhosphorPointerShaders::PointerShaderRegistry* pointerRegistry,
                                                    QObject* parent)
-    // "decoration-staging", not "decorations": the sidebar nav node owns the
-    // bare id (regVirtual in app/compositionroot_pages.cpp), and the
-    // staging controller stays independently addressable — same split as
+    // "decoration-staging", not "decorations": the node of the host's
+    // sidebar owns the id "decorations", and the staging controller stays
+    // independently addressable. This is the same split as
     // AnimationsPageController's "animations-staging".
     : PhosphorControl::PageController(QStringLiteral("decoration-staging"), parent)
     , m_registry(registry)
@@ -282,7 +282,7 @@ QStringList DecorationPageController::unresolvableChainPacks(const QString& path
     // registry its path consumes. What is refused is a pack the OTHER family
     // owns: a surface pack at the pointer path cannot be drawn by the pointer
     // pass (different uniform contract), and the reverse is just as dead. A
-    // pack that neither registry knows is NOT refused — that is an
+    // pack that neither registry knows is NOT refused. That is an
     // uninstalled pack, a legitimate state the chain editor already shows as
     // "(missing)", and refusing it would leave the user unable to reorder or
     // remove anything around that row. A family whose registry is absent (a
@@ -342,8 +342,8 @@ QVariantList DecorationPageController::availableShaderEffects() const
     for (const auto& effect : effects) {
         // EVERY pack is offered, including "border" and "opacity-tint". Those two
         // also back the plain config/rule-owned layers in easy mode, but that is a
-        // separate injection the effect makes ONLY when the chain has no user packs
-        // — so picking one here cannot double-apply with its plain layer. Picked
+        // separate injection the effect makes ONLY when the chain has no user packs,
+        // so picking one here cannot double-apply with its plain layer. Picked
         // into a chain they are ordinary packs that render through their OWN params
         // (setChain seeds those from the plain setting via providesBorder /
         // providesOpacityTint), exactly like frost's contentOpacity.
@@ -448,9 +448,9 @@ void DecorationPageController::setChain(const QString& path, const QStringList& 
     const QStringList prevChain = profile.chain ? *profile.chain : tree.resolve(path).effectiveChain();
     profile.chain = chain;
     // Drop per-pack parameter overrides for any pack no longer in the chain, so
-    // removing a pack discards its settings — re-adding it later starts from the
+    // removing a pack discards its settings. Re-adding it later starts from the
     // pack's defaults rather than resurrecting the old overrides. Only the
-    // DIRECT overrides at this path are pruned (the engaged optional); an
+    // DIRECT overrides at this path are pruned (the engaged optional). An
     // inherited (nullopt) parameters map is left untouched. Reorder keeps every
     // pack, so nothing is pruned then.
     if (profile.parameters) {
@@ -465,8 +465,8 @@ void DecorationPageController::setChain(const QString& path, const QStringList& 
     }
     // Same pruning for the per-layer preset references. Without this a removed
     // pack's preset reference survived forever and came back on re-add with its
-    // parameter deltas already gone — the exact stale state the parameter prune
-    // above exists to prevent — and the orphans accumulated across every
+    // parameter deltas already gone (the exact stale state the parameter prune
+    // above exists to prevent), and the orphans accumulated across every
     // add/remove cycle.
     if (profile.presetIds) {
         QVariantMap presets = *profile.presetIds;
@@ -493,13 +493,13 @@ void DecorationPageController::setChain(const QString& path, const QStringList& 
     // and opacity+tint layers wholesale in the compositor plugin, so a pack newly
     // added to the chain that provides one of those looks (providesBorder /
     // providesOpacityTint metadata) gets its shared contract params seeded
-    // from the matching setting — the user's border keeps its size and color
+    // from the matching setting. The user's border keeps its size and color
     // (and their fade its strength and tint) when they trade the plain layer
     // for a pack. Seeds only while the matching plain layer is on (otherwise
     // there is no look to carry), only ids the pack declares (border-rgb has
     // no color slots, border-double no borderWidth), clamped to the pack's
     // declared bounds, and never over an existing value. The empty
-    // follow-the-theme sentinel — the shipped default — is seeded from the
+    // follow-the-theme sentinel (the shipped default) is seeded from the
     // RESOLVED zone colors it follows, so the color half of the carry-over
     // promise above holds in the default configuration too.
     // Never for the baseline-isolated shell subtree: those surfaces take no
@@ -511,7 +511,7 @@ void DecorationPageController::setChain(const QString& path, const QStringList& 
         // Base the working map on the DIRECT override when one is engaged, else
         // on the RESOLVED effective parameters. Seeding engages the optional
         // (profile.parameters = allParams below), and DecorationProfile::overlay
-        // replaces the map wholesale — starting from an empty map at an
+        // replaces the map wholesale. Starting from an empty map at an
         // inheriting path would materialize a direct override of just the
         // seeded pack and silently drop every other pack's inherited params.
         // Filtered to the new chain, mirroring the pruning block above (which
@@ -543,7 +543,7 @@ void DecorationPageController::setChain(const QString& path, const QStringList& 
                     if (p.id != id)
                         continue;
                     QVariant v = value;
-                    // Clamp NUMERIC params only — a color string also
+                    // Clamp NUMERIC params only. A color string also
                     // canConvert<double>() (to 0.0), so gate on the declared
                     // type, not on convertibility.
                     const bool numeric = p.type == QLatin1String("int") || p.type == QLatin1String("float");
@@ -565,7 +565,7 @@ void DecorationPageController::setChain(const QString& path, const QStringList& 
             if (seedBorder) {
                 seedParam(QStringLiteral("borderWidth"), m_settings->windowBorderWidth());
                 seedParam(QStringLiteral("cornerRadius"), m_settings->windowBorderRadius());
-                // Colors ride as their #AARRGGBB strings — the runtime
+                // Colors ride as their #AARRGGBB strings. The runtime
                 // converts to QColor and JSON persistence round-trips them
                 // untouched. The empty sentinel resolves through the same
                 // ISettings getters the D-Bus adaptor uses (active/tint →
@@ -632,7 +632,7 @@ void DecorationPageController::setChainLayerEnabled(const QString& path, const Q
     }
     const bool currentlyDisabled = disabled.contains(packId);
     if (enabled == !currentlyDisabled) {
-        return; // already in the requested state — avoid a no-op tree write
+        return; // already in the requested state, so avoid a no-op tree write
     }
     if (enabled)
         disabled.removeAll(packId);
@@ -679,7 +679,7 @@ void DecorationPageController::setChainParams(const QString& path, const QString
         // An empty map CLEARS this layer's deltas, matching the contract the
         // animation writer documents for the same gesture. It used to early-
         // return, and because the loop below merges rather than replaces there
-        // was no input of any shape that could clear a layer — so "Revert to
+        // was no input of any shape that could clear a layer. So "Revert to
         // preset" was a silent no-op for decoration and pointer, the two
         // families whose only way back to the preset's own values is this call.
         allParams.remove(packId);
@@ -724,12 +724,12 @@ void DecorationPageController::setChainPreset(const QString& path, const QString
 
 bool DecorationPageController::clearOverride(const QString& path)
 {
-    // The baseline can't be "inherited away" — reject the empty path. QML
+    // The baseline can't be "inherited away", so reject the empty path. QML
     // disables the reset affordance for the global card, but guard here too.
     if (!m_settings || path.isEmpty())
         return false;
     // Reject unsupported paths for parity with the chain mutators (setChain /
-    // setChainParam / setChainLayerEnabled) — an unsupported path has no
+    // setChainParam / setChainLayerEnabled). An unsupported path has no
     // override to clear anyway, so this only tightens the contract. The
     // descendants variant below needs no such guard: it matches by prefix over
     // paths that ARE overridden, and an unsupported path is never one of them.
@@ -740,12 +740,12 @@ bool DecorationPageController::clearOverride(const QString& path)
     // Seeded surfaces (built-in cards and active appearance defaults) are
     // re-injected by the read-side seed overlay, so a plain clear here is
     // undone on the very next read and
-    // the card's toggle snaps straight back ON — the surface could not be
+    // the card's toggle snaps straight back ON. The surface could not be
     // turned off at all. Persist the explicit empty chain the overlay's master
     // gate honors instead, which IS what OFF means for a seeded surface:
     // undecorated. Nothing to inherit is lost, since the seed was the only
     // thing this path was getting. The whole override goes, parameters
-    // included, exactly as it does on an unseeded path — OFF is a clear, not a
+    // included, exactly as it does on an unseeded path. OFF is a clear, not a
     // retune.
     if (seedWouldInjectAt(tree, path, m_settings->decorationSeedTree())) {
         DecorationProfile undecorated;
@@ -769,9 +769,9 @@ bool DecorationPageController::isExplicitlyUndecorated(const QString& path) cons
     if (!direct.chain || !direct.chain->isEmpty())
         return false;
     // Only at a path the seed overlay would re-inject. An engaged empty chain
-    // ANYWHERE else is a real user look — the documented way for a leaf to
-    // disable an ancestor's pack chain (DecorationProfile's "explicitly-empty
-    // chain" contract) — and reading it as OFF would both mislabel the card
+    // ANYWHERE else is a real user look (the documented way for a leaf to
+    // disable an ancestor's pack chain, DecorationProfile's "explicitly-empty
+    // chain" contract), and reading it as OFF would both mislabel the card
     // and let the ON path (clearUndecorated) delete the user's choice.
     return seedWouldInjectAt(t, path, m_settings ? m_settings->decorationSeedTree() : DecorationProfileTree{});
 }

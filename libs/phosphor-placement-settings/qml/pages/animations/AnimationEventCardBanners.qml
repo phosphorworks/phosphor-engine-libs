@@ -23,7 +23,7 @@ ColumnLayout {
     /// leaf inheritance breadcrumb.
     required property bool isParentNode
     /// Whether the event holds ANY direct override (either timing field or
-    /// the shader leg) — the card's derived `overrideEnabled`.
+    /// the shader leg). This is the card's derived `overrideEnabled`.
     required property bool overrideActive
     /// The card's single "the timing editor is showing" predicate
     /// (`_timingEditorOpen` = an override exists, or the editor was just
@@ -84,7 +84,7 @@ ColumnLayout {
                 // inherits the whole chain, the pack does not inherit above the
                 // isolation root at all. Saying only "Inheriting from: …" is a
                 // false claim about the pack, which is the same reason the
-                // decoration card suppresses its breadcrumb outright — but
+                // decoration card suppresses its breadcrumb outright. But
                 // decoration has one axis and can drop the sentence, while here
                 // half of it is true and has to be kept.
                 if (root.shaderIsolationRoot.length > 0) {
@@ -101,7 +101,7 @@ ColumnLayout {
     // ShaderProfileTree::resolve walks parent → leaf and overlays each
     // level's `effectId` if engaged; deeper leaves win. So a stale
     // per-leg override from an earlier session silently overrides the
-    // parent at runtime — even though the parent card visually shows its
+    // parent at runtime, even though the parent card visually shows its
     // own value and the user never sees the shadowing leaf. Surface it
     // explicitly with one-click remediation; without the button, the
     // only fix is to find each shadowing leaf manually and clear it.
@@ -126,7 +126,7 @@ ColumnLayout {
     // ── Orphaned parameter values (parent-node cards only) ────────────
     // Surfaced HERE, at the parent, because switching this row's pack is what
     // strands them, and the person who did that is standing at this card. They
-    // may never open the child's own card — setting a pack at a category level
+    // may never open the child's own card, because setting a pack at a category level
     // is precisely the act of not wanting to think about individual events.
     //
     // Deliberately NOT folded into the shadowing warning above. These events do
@@ -136,8 +136,8 @@ ColumnLayout {
     // undo.
     //
     // Informational rather than a warning: nothing is broken, the events just
-    // render this pack's defaults. The action DISCARDS — switching this row
-    // back to the pack those values were authored against would revive them —
+    // render this pack's defaults. The action DISCARDS (switching this row
+    // back to the pack those values were authored against would revive them),
     // so it says discard rather than clear or tidy.
     Kirigami.InlineMessage {
         Layout.fillWidth: true

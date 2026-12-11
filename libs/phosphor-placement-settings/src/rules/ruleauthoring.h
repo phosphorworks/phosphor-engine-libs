@@ -34,8 +34,8 @@ QVariantList operatorsForField(int fieldValue);
 /// Every operator with its translated label, independent of any field. Same
 /// entry shape as operatorsForField. The leaf editor sizes the operator
 /// dropdown to the widest of these so the operator column lines up across
-/// condition rows and doesn't resize when the field — and thus its valid
-/// operator subset — changes.
+/// condition rows and does not resize when the field (and thus its valid
+/// operator subset) changes.
 QVariantList allOperators();
 
 /// Optional translated input hint for a match condition's value editor, keyed on
@@ -48,17 +48,17 @@ QString matchValueHint(const QString& op);
 /// Registered action types for the action-editor dropdown. Each entry:
 /// `{ value: QString (action type id), label, params: [ ... ],
 ///    domain: "context"|"window" }`. See `RuleController::actionTypes`
-/// doc-comment for the full descriptor schema — the controller delegates
+/// doc-comment for the full descriptor schema, because the controller delegates
 /// here and surfaces this list verbatim.
 QVariantList actionTypes();
 
-/// Translated picker label for one action type wire id — the same label
+/// Translated picker label for one action type wire id. It is the same label
 /// `actionTypes()` carries per entry, exposed singly so per-issue surfaces
 /// (the validation status bar) can name an action without walking the full
 /// list. Falls back to the raw wire id for an unknown type.
 QString actionTypeLabel(const QString& typeWire);
 
-/// Polarity-aware phrase for a boolean action's current value — e.g.
+/// Polarity-aware phrase for a boolean action's current value, e.g.
 /// `SetBorderVisible` → "Show border" when @p on, "Hide border" when off. The
 /// single source of truth shared by the rule-list summary (`RuleModel`) and the
 /// editor toggle caption (`ActionRow`), so the two never drift. Returns an empty
@@ -67,7 +67,7 @@ QString boolActionStateLabel(const QString& typeWire, bool on);
 
 /// Translated name for the state an EXPLICIT empty value puts action @p
 /// typeWire's param @p key into, for the params where empty is a real choice
-/// rather than an unset one — today only the tab label font family, whose
+/// rather than an unset one. Today that is only the tab label font family, whose
 /// empty string selects the system font. Published to QML as `emptyLabel` so
 /// the read-only rule summary names that state instead of drawing a blank
 /// pill, and read by `RuleModel` so the two summaries use one word for it.
@@ -83,7 +83,7 @@ QString paramEmptyValueLabel(const QString& typeWire, const QString& key);
 QString enumOptionLabel(const QString& typeWire, const QString& key, const QString& wireValue);
 
 /// Translated label for a WindowType match value (the int underlying the
-/// PhosphorProtocol::WindowType enum) — e.g. 2 → "Dialog". Single source shared by
+/// PhosphorProtocol::WindowType enum), e.g. 2 → "Dialog". Single source shared by
 /// the editor dropdown (matchFields) and the collapsed rule-list summary (RuleModel)
 /// so the two never drift. Returns the raw int as a string for an unknown value.
 QString windowTypeLabel(int windowTypeValue);
@@ -112,9 +112,9 @@ QString aspectRatioLabel(const QString& token);
 /// and the expanded tree formats the same way in QML.
 QString numericMatchValueLabel(PhosphorRules::Field field, qint64 value);
 
-/// One-line hover help for a registered action type — the action-side mirror
+/// One-line hover help for a registered action type: the action-side mirror
 /// of fieldDescription(), rendered by the action row's info icon. Empty for an
-/// unregistered type; the controller test canary keeps the ladder exhaustive.
+/// unregistered type. The controller test canary keeps the ladder exhaustive.
 QString actionDescription(const QString& type);
 
 /// The display form of a scrolling template's name, marking it as a template
@@ -125,7 +125,7 @@ QString actionDescription(const QString& type);
 /// Template: X").
 QString templateDisplayLabel(const QString& templateName);
 
-/// A complete, default-seeded action payload for @p typeWire — a JSON map of
+/// A complete, default-seeded action payload for @p typeWire: a JSON map of
 /// the form `{ type: <typeWire>, ...defaults }` ready to drop into a rule's
 /// `actions` list. See `RuleController::defaultPayloadFor` for the
 /// seeding contract (the controller delegates here).

@@ -12,7 +12,7 @@ import org.phosphor.placementsettings
  * `~/.local/share/phosphor-works/motionsets/<slug>.json`. Applying a set merges:
  * events it covers are replaced, events it does not cover are preserved.
  *
- * An override means BOTH halves of what the event card holds — the timing
+ * An override means BOTH halves of what the event card holds: the timing
  * (curve, duration) from the motion profile tree, and the animation pack
  * assigned to that event from the shader profile tree. Both are config keys.
  * Carrying only the timing would

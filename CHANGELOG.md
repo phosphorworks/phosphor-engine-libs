@@ -33,6 +33,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   that the host imports layouts from. Without a source, the module offers no import.
 - `phosphor-engine-runtime`: `DaemonScreenScale.h` asks the daemon for the scale and the pixel size of a screen, and
   reads its reply.
+- `phosphor-engine-runtime`: `Settings::hasModifiedKeys()` says whether a key of the schema carries an unsaved edit.
+- `phosphor-engine-runtime`: `createConfigBackend(path)` in `ConfigBackends.h` opens a config file of the app's shape
+  at a given path, with the resolver, root group and version stamp of the default config backend.
+- `phosphor-placement-settings` has the slices of the state that the pages read: `DirtyState`, `EditActions`,
+  `ViewState` and `ConfigFileState`, and `SettingsTransfer`, the export and import of all settings. The host migrates
+  an imported file through `ConfigMigrationHost`. A file older than the schema is refused when the host gives no
+  `migrateImportedConfig`. The export, the import and the settings profiles use the folder of the config file that
+  `Settings` opens, also when the host gives a config backend at another path.
+- `phosphor-placement-settings`: a `ConfigPage` reports the dirty mark of its dirty scope in the settings session, and
+  its Reset resets that scope through the session. The scope of a condensed simple page is the group that it stands
+  in for. A Reset that the session cannot do reaches the user as `pageResetFailed` with the reason
+  `reset-unsupported`. A page whose session is destroyed first reports clean.
 - `org.phosphor.zonerendering` has a SHARED form, `PhosphorZoneRenderingQmlShared`, for a program that loads plugins
   and links no QML module. It is built when `PHOSPHOR_ZONE_RENDERING_QML_INSTALL` is on (the default), and installs
   with phosphor-libs' `phosphor_install_qml_module()`.
@@ -64,6 +76,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `ConfigMigrationHost` has a new member, `quarantineCopies`, and `hostQuarantineCopies()` calls it. A settings
   module lists the copies that the host made of a config file that it could not read. The struct is larger again,
   so this breaks the ABI too.
+- `ConfigMigrationHost` has three new members for an imported config file: `migrateImportedConfig` migrates it,
+  `convertLegacyConfig` converts a file in an earlier format, and `oldestImportOverRules` is the oldest version of a
+  file that can replace the config while the rule store holds rules. `migrateImportedHostConfig()` and
+  `convertLegacyHostConfig()` call the first two. The struct is larger again, so this breaks the ABI too.
+- `phosphor-placement-settings` keys its pages on local ids, and gives the host the scoped id `placement:<local id>`
+  (`scopedPageId()`, `localPageId()`). The search providers put their entries on the scoped ids, and the
+  constructor of `RuleController` takes the id of its page.
+- `phosphor-placement-settings`: the `PageRegistry` follows the mode and the current page of the
+  `ApplicationController`. It no longer sets the mode (`setAdvancedMode()` is gone), and asks the application for a
+  page that the module opens. It has no active page while the host shows a page of another module. An edit then
+  marks each page whose value moved, or keeps the module dirty until a Save or a Discard, so Apply does not lose it.
+  `setApplication()` refuses a null application and a second call.
+- `phosphor-placement-settings`: `ISettingsSession` has two new members, `refuseReset()` and `lifetimeObject()`.
 - The engine QML firewall uses phosphor-libs' `phosphor_link_firewall()`, from `cmake/PhosphorEngineFirewalls.cmake`.
   It runs at the end of the configure, so it also sees a link that an app adds to an engine library.
 - The libraries need Qt 6.11 or newer. The configure stops with an error on Qt 6.10. `QT_MIN_VERSION` is 6.11.0, and

@@ -53,7 +53,7 @@ void TestAlgorithmBlankScaffold::blankScaffoldEmitsRequestedFlags()
     const QString out = buildBlankScaffold(kHeader, QStringLiteral("Mine"), QStringLiteral("mine"), caps);
     // The header's SPDX lines lead the generated algorithm. Its surrounding
     // blank lines are normalized rather than required, so a caller that omits
-    // the trailing newline gets the same file as one that supplies it — the
+    // the trailing newline gets the same file as one that supplies it. The
     // separator is the scaffold's to place.
     QVERIFY(out.startsWith(kHeader));
     QString headerNoNewline = kHeader;

@@ -6,7 +6,7 @@ import org.phosphor.placementsettings
 /**
  * @brief Tiling → Library: the tiling-algorithm library.
  *
- * Manages the installed algorithms (import/create/delete/hide) — distinct
+ * Manages the installed algorithms (import/create/delete/hide). It is distinct
  * from the Algorithm page, which configures the ACTIVE algorithm. Thin host
  * fixing the shared browser to the tiling view.
  */

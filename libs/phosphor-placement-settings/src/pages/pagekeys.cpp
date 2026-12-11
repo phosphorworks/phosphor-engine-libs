@@ -75,7 +75,7 @@ QString quickShortcutsPageId(int wireMode)
 }
 
 // The per-mode library pages. Their stores (layouts / algorithms / templates)
-// write immediately rather than staging, so the pages are never dirty — see the
+// write immediately rather than staging, so the pages are never dirty. See the
 // header's note for how their set-as-default config write is attributed.
 bool isLibraryPage(const QString& page)
 {
@@ -86,7 +86,7 @@ bool isLibraryPage(const QString& page)
 // Every animation leaf shares the single AnimationsPageController staging domain
 // AND the single ShaderProfileTree key, but Reset/Discard/dirty are NOT
 // whole-tree: each surface leaf owns one event-path subtree (see
-// animationPageScope, which is the list — do not maintain a second copy of it
+// animationPageScope, which is the list. Do not maintain a second copy of it
 // here), plus the condensed animations-simple page, which takes the same branch
 // across several roots. The general leaf owns only the config keys, and the
 // presets/sets/shaders library leaves act on the whole editable tree. Scoping keeps a Reset on one surface from
@@ -111,8 +111,8 @@ const QStringList& animationControllerPageIds()
 
 // The animation config keys OTHER than the per-event surfaces: the global
 // enable, the baseline motion Profile blob, and window filtering. Owned by the
-// Animations → General leaf. The ShaderProfileTree key is deliberately ABSENT —
-// it is per-event state scoped through animationPageScope, not a General-page
+// Animations → General leaf. The ShaderProfileTree key is deliberately ABSENT,
+// because it is per-event state scoped through animationPageScope, not a General-page
 // key. The MotionProfileTree key is absent for exactly the same reason: since
 // schema v8 it is a config key too, and it is per-event state scoped the same
 // way. Both appear in animationConfigKeys() below, which is the whole-tree list.
@@ -179,8 +179,8 @@ Settings::ConfigKeyList animationPageConfigKeys(const QString& page)
 
 // Every decoration leaf reads/writes the single shared DecorationProfileTree
 // settings key (one JSON blob covering windows, OSDs, popups, shell surfaces
-// and the pointer), so pageGroupChildren("decorations") — the canonical leaf
-// set — identifies them all. Reset/Discard/dirty are NOT whole-tree, though:
+// and the pointer), so pageGroupChildren("decorations") (the canonical leaf
+// set) identifies them all. Reset/Discard/dirty are NOT whole-tree, though:
 // the five surface pages each own one root subtree (see decorationSurfaceRoot),
 // so resetting OSDs must not touch the Windows overrides. Only the sets/shaders
 // library leaves act on the whole editable tree.
@@ -197,15 +197,15 @@ bool isDecorationPage(const QString& page)
 // the whole settings-app object graph.
 
 // The decoration "value" surface: one Store-backed key. It cannot ride the
-// pageOwnedConfigKeys manifest — every decoration leaf would own the
-// same key, violating the manifest's one-owner invariant — so the decoration
+// pageOwnedConfigKeys manifest (every decoration leaf would own the
+// same key, violating the manifest's one-owner invariant), so the decoration
 // branches in isPageDirty/resetPage/discardPage dispatch through this list
 // instead. Unlike the animation domain there are no side files: reset/discard
 // is entirely resetKeys/discardKeys, and the decorationProfileTreeChanged
 // re-emit drives DecorationPageController::profilesChanged so open cards
 // refresh.
 //
-// The Decorations.WindowFiltering knobs are NOT here — they live on the
+// The Decorations.WindowFiltering knobs are NOT here. They live on the
 // Decorations → General (window-appearance) page and ride that page's
 // pageOwnedConfigKeys manifest entry, not this shared surface-tree domain.
 const Settings::ConfigKeyList& decorationConfigKeys()

@@ -40,7 +40,7 @@ using PhosphorRules::RuleAction;
 /// for an empty input so callers can branch on it; unknown tokens
 /// (a future picker option, a hand-edited rule) round-trip verbatim.
 /// Routes through `PhosphorZones::modeFromWireString` so the wire-token
-/// enumeration stays in one place — a future Mode enum extension lands
+/// enumeration stays in one place. A future Mode enum extension lands
 /// at the AssignmentEntry switch + the engineModeOptions() picker, not
 /// here.
 QString engineModeDisplayLabel(const QString& wire)
@@ -123,7 +123,7 @@ bool isHexColorShape(const QString& value)
     }
     for (qsizetype i = 1; i < value.size(); ++i) {
         const QChar c = value.at(i);
-        // Explicit ASCII ranges, exactly like the validator — QChar::isDigit
+        // Explicit ASCII ranges, exactly like the validator, because QChar::isDigit
         // admits Unicode digits the validator rejects.
         const bool hex = (c >= QLatin1Char('0') && c <= QLatin1Char('9'))
             || (c >= QLatin1Char('a') && c <= QLatin1Char('f')) || (c >= QLatin1Char('A') && c <= QLatin1Char('F'));
@@ -209,7 +209,7 @@ std::optional<int> intValueParam(const QString& type, const QJsonValue& raw)
 /// enumOptionLabel round-trips an unrecognized token verbatim and every
 /// declared token maps to prose that differs from it, so an unchanged string
 /// is the miss. The runtime resolvers ignore such a token outright, which is
-/// why the callers render "(invalid)" rather than the raw wire word — the
+/// why the callers render "(invalid)" rather than the raw wire word. It is the
 /// same contract the SetWindowLayer branch states below.
 bool isUnresolvedEnumToken(const QString& token, const QString& label)
 {
@@ -218,10 +218,10 @@ bool isUnresolvedEnumToken(const QString& token, const QString& label)
 
 /// Human label for one action ("Snapping", "Float", "Excluded"). @p
 /// snappingLayoutLookup resolves SetSnappingLayout's AND
-/// SetScrollingTemplate's layoutId UUIDs — it goes through the shared layouts
+/// SetScrollingTemplate's layoutId UUIDs. It goes through the shared layouts
 /// model, which carries native template rows keyed by their raw UUID
-/// alongside the manual layouts; @p tilingAlgorithmLookup resolves
-/// SetTilingAlgorithm's wire tokens ("bsp", …) — split so a stray
+/// alongside the manual layouts. @p tilingAlgorithmLookup resolves
+/// SetTilingAlgorithm's wire tokens ("bsp", …). They are split so a stray
 /// cross-resolve can't surface an algorithm name in a layout action's label or
 /// vice versa. @p workspaceLookup resolves RouteToWorkspace's entry id to the
 /// entry's current name, answering empty for an id no entry carries.
@@ -250,7 +250,7 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
         if (layoutId.isEmpty()) {
             return PlacementI18n::tr("Snapping layout");
         }
-        // The reserved "explicitly none" word — same treatment as the
+        // The reserved "explicitly none" word. Same treatment as the
         // template arm below, for the same reason: the lookup cannot resolve
         // it and the fallback would print a layout apparently named "none".
         if (layoutId == PhosphorZones::NoSnappingLayout) {
@@ -267,7 +267,7 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
             return PlacementI18n::tr("Scrolling template");
         }
         // The reserved "explicitly none" word is not an id the lookup can
-        // resolve, and the fallback renders an unresolvable value verbatim —
+        // resolve, and the fallback renders an unresolvable value verbatim,
         // which showed the user a template apparently named "none". Every
         // Monitors-page and picker None pick writes exactly this action, so
         // it is the common case rather than a malformed one. The payload
@@ -280,7 +280,7 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
     if (action.type == ActionType::SetTilingAlgorithm) {
         const QString algo = action.params.value(PhosphorEngineRules::ActionParam::Algorithm).toString();
         // Algorithms are wire tokens (`bsp`, `grid`, …). The dedicated
-        // tilingAlgorithm lookup knows about autotile entries — the
+        // tilingAlgorithm lookup knows about autotile entries. The
         // RuleController wires it from the layouts of LayoutStore,
         // which contains the displayName ("Binary Split") for each algorithm.
         // An empty token (hand-edited rule; the validator refuses it) keeps the
@@ -288,7 +288,7 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
         if (algo.isEmpty()) {
             return PlacementI18n::tr("Tiling algorithm");
         }
-        // The reserved word again — an unresolvable token would render
+        // The reserved word again. An unresolvable token would render
         // verbatim as an algorithm named "none".
         if (algo == PhosphorZones::NoTilingAlgorithm) {
             return PlacementI18n::tr("Tiling: None");
@@ -296,7 +296,7 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
         return PlacementI18n::tr("Tiling: %1").arg(resolveWith(algo, tilingAlgorithmLookup));
     }
     if (action.type == ActionType::DisableEngine) {
-        // Name the engine being disabled — a rules list with
+        // Name the engine being disabled. A rules list with
         // "Disable: Snapping" on DP-1 and "Disable: Tiling" on DP-2
         // otherwise reads as two identical "Disabled" rows. Empty mode → fall back to
         // the generic "Disabled" label so a malformed rule still reads
@@ -308,7 +308,7 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
         }
         return PlacementI18n::tr("Disable: %1").arg(label);
     }
-    // The exclusion family: all terminal with no Value param — the action's
+    // The exclusion family: all terminal with no Value param. The action's
     // presence IS the effect, so each summary states the outcome. One shape
     // ("Excluded from <scope>") mirroring the picker labels, with the same
     // umbrella terms: "placement" is the tiling/snapping/scrolling engines,
@@ -333,7 +333,7 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
     if (action.type == ActionType::SnapToZone) {
         const QJsonArray zones = action.params.value(PhosphorEngineRules::ActionParam::Zones).toArray();
         const QJsonArray names = action.params.value(PhosphorEngineRules::ActionParam::ZoneNames).toArray();
-        // Ordinals first, then quoted names — the order the editor shows them.
+        // Ordinals first, then quoted names, in the order the editor shows them.
         // Both loops apply the validator's RANGE bounds (1..MaxZoneOrdinal;
         // non-blank, at most MaxZoneNameLength after trimming), so the summary
         // never claims a target the runtime discards, and both dedupe so a
@@ -347,7 +347,7 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
         QSet<int> seenOrdinals;
         for (const QJsonValue& z : zones) {
             // Zone numbers are 1-based and toInt() answers 0 for a string, bool
-            // or object, so an unfiltered render gave "Snap to zone 0" — a zone
+            // or object, so an unfiltered render gave "Snap to zone 0", a zone
             // that cannot exist.
             if (!z.isDouble()) {
                 continue;
@@ -387,7 +387,7 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
         // is no translation, so a combined form would read "zone(s) 1" to
         // every English user. Splitting at one keeps English correct in both
         // numbers while the n>1 call still passes the real count, so a locale
-        // with more than two plural forms can still select among them — the
+        // with more than two plural forms can still select among them. The
         // n=21 case in Russian, which needs its singular form, resolves
         // through that call rather than through the size==1 branch.
         if (targets.size() == 1) {
@@ -491,7 +491,7 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
         if (chain.isEmpty()) {
             // The empty-chain sentinel clears the CUSTOM packs; the config-
             // backed border and opacity-tint layers still render (easy mode).
-            // "Block decoration" was wrong — that outcome belongs to
+            // "Block decoration" was wrong, because that outcome belongs to
             // ExcludeDecorations' "Excluded from decorations".
             return PlacementI18n::tr("Decoration packs: none");
         }
@@ -604,8 +604,8 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
         // *ValueParam helper: toBool() on a staged string or number invents
         // a polarity ("Hide border" for a payload nobody set that way), and
         // this family was the one branch with no such guard. An ABSENT value
-        // (a freshly-added action) still renders the off-polarity phrase —
-        // missing is the editor's normal pre-configuration state, not a
+        // (a freshly-added action) still renders the off-polarity phrase.
+        // Missing is the editor's normal pre-configuration state, not a
         // staged mistake.
         if (raw.isBool() || raw.isUndefined() || raw.isNull()) {
             if (const QString boolLabel = RuleAuthoring::boolActionStateLabel(action.type, raw.toBool());
@@ -896,10 +896,10 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
             || action.type == ActionType::SetTabIndicatorInactiveColor
             || action.type == ActionType::SetTabIndicatorUrgentColor || action.type == ActionType::TabColorActive
             || action.type == ActionType::TabColorInactive || action.type == ActionType::TabColorUrgent) {
-            // Hex shows upper-cased; anything else — INCLUDING the accent
+            // Hex shows upper-cased. Anything else (INCLUDING the accent
             // sentinel, which these six validators deliberately reject
-            // (hasHexColor, not hasHexColorOrAccent: only the border/tint
-            // family has an accent resolver) — reads "(invalid)", mirroring
+            // with hasHexColor, not hasHexColorOrAccent, because only the border/tint
+            // family has an accent resolver) reads "(invalid)", mirroring
             // the SetOpacity / SetWindowLayer reject treatment so the summary
             // never claims a color the runtime discards. The per-window trio
             // says "this window" so a mixed list cannot confuse a context
@@ -972,7 +972,7 @@ QString actionLabel(const RuleAction& action, const RuleModel::LabelLookup& snap
             }
             // Mirror the resolver's closed vocabulary (shader_resolve.cpp's
             // resolveWindowLayer): an unknown token produces no runtime
-            // override, so the label must not claim one — same contract as
+            // override, so the label must not claim one. Same contract as
             // the SetOpacity "(invalid)" guard above.
             namespace LayerToken = PhosphorEngineRules::WindowLayerToken;
             if (v != LayerToken::Above && v != LayerToken::Normal && v != LayerToken::Below) {
@@ -1095,7 +1095,7 @@ QString RuleModel::actionSummary(const QList<RuleAction>& actions) const
 
 QString RuleModel::actionTypeFallbackLabel(const QString& type)
 {
-    // No built-in label covers this type — it is an unknown / legacy /
+    // No built-in label covers this type. It is an unknown / legacy /
     // future-schema action. Surface the raw type id rather than an empty
     // string so the user at least sees what the rule carries.
     return type;

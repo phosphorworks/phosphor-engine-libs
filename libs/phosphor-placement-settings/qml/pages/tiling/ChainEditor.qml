@@ -28,7 +28,7 @@ import org.phosphor.control
  * for param-less packs so the description is always reachable. An "Add"
  * combo at the bottom appends a pack not already in the chain.
  *
- * Pure props-and-signals — the component owns no persistence. The host
+ * Pure props-and-signals: the component owns no persistence. The host
  * (DecorationSurfaceCard) feeds:
  *   - availableShaders:   QVariantList of effect maps (id / name / parameters)
  *   - chain:              QStringList of pack ids in order
@@ -38,17 +38,17 @@ import org.phosphor.control
  *   - presetBridge:       the family's ShaderPresetBridge, REQUIRED
  *   - packPresetIds:      { packId -> presetId } for this chain
  * and listens for:
- *   - chainChangeRequested(newChain)          — add / remove / reorder
- *   - paramChangeRequested(packId, id, value) — a per-pack parameter edit
- *   - paramsRandomizeRequested(packId, rolled) — a whole-pack randomize roll
- *   - paramsResetRequested(packId, defaults)  — a whole-pack reset to defaults
- *   - layerEnabledChangeRequested(packId, on) — per-pack enable toggle
- *   - presetChangeRequested(packId, presetId) — a per-pack preset pick
- *   - presetRevertRequested(packId)           — drop this pack's own deltas
+ *   - chainChangeRequested(newChain):          add / remove / reorder
+ *   - paramChangeRequested(packId, id, value): a per-pack parameter edit
+ *   - paramsRandomizeRequested(packId, rolled): a whole-pack randomize roll
+ *   - paramsResetRequested(packId, defaults):  a whole-pack reset to defaults
+ *   - layerEnabledChangeRequested(packId, on): per-pack enable toggle
+ *   - presetChangeRequested(packId, presetId): a per-pack preset pick
+ *   - presetRevertRequested(packId):           drop this pack's own deltas
  *
  * The host routes those signals into the DecorationPageController's
  * setChain / setChainParam mutators (with its own surface path), then
- * feeds the refreshed chain / params back down — this component never
+ * feeds the refreshed chain / params back down. This component never
  * touches C++ directly.
  */
 ColumnLayout {
@@ -59,7 +59,7 @@ ColumnLayout {
     property var packParameters: ({})
     // Pack ids from `chain` whose per-layer toggle is OFF. The row stays in
     // the list (params editable, reorderable) but renders dimmed with its
-    // switch off — the same read a disabled rule row gives in the rules list.
+    // switch off, the same read a disabled rule row gives in the rules list.
     property var disabledPacks: []
     // The rules-action embed hides the per-layer enable switches: a rule
     // chain is explicit (remove a pack instead of disabling it), and the
@@ -80,7 +80,7 @@ ColumnLayout {
     // against no particular surface, and there is no controller in that
     // context to render one with. A host that has one names its family
     // ("decoration" or "pointer") and hands its bridge's controller down.
-    // Both are needed — either alone renders nothing.
+    // Both are needed. Either alone renders nothing.
     property string previewKind: ""
     property QtObject previewController: null
     readonly property bool _previewEnabled: previewKind.length > 0 && previewController !== null
@@ -105,7 +105,7 @@ ColumnLayout {
     // the chain", and telling the user to add one below is an instruction
     // they cannot follow.
     // Boolean-coerced: `availableShaders` is untyped, and the `&&` chain returns the
-    // first falsy operand, which for an undefined model is `undefined` — a typed bool
+    // first falsy operand, which for an undefined model is `undefined`. A typed bool
     // property rejects that outright. Same guard, same reason, as AnimationProfileEditor.
     readonly property bool _anyPackAvailable: Boolean(availableShaders && availableShaders.length > 0)
 
@@ -144,7 +144,7 @@ ColumnLayout {
     ///
     /// Required rather than defaulted, for the reason `presetBridge` above and
     /// PackEditorBody's `ownValues` both are: a default makes a forgotten binding
-    /// indistinguishable from a deliberate opt-out, and the failure is SILENT —
+    /// indistinguishable from a deliberate opt-out, and the failure is SILENT:
     /// nothing marked, no Update-preset offered, no error.
     required property var packOwnParameters
 
@@ -240,8 +240,8 @@ ColumnLayout {
     }
 
     // ── Pack rows ────────────────────────────────────────────────────────
-    // The chain is a reorderable stack of expandable rows — the SAME UX model
-    // as the rules priority list — so it reuses the shared ReorderableColumn:
+    // The chain is a reorderable stack of expandable rows (the SAME UX model
+    // as the rules priority list), so it reuses the shared ReorderableColumn:
     // drag the grip handle to reorder, expand a row to edit that pack's params.
     // The chain is an array of pack-id strings, so the item id IS the string.
     ReorderableColumn {
@@ -289,8 +289,8 @@ ColumnLayout {
             // Expandable whenever there is anything to reveal: the parameter
             // editor OR the full pack description. Pack descriptions run to
             // several sentences and the collapsed header can only afford one
-            // elided line, so the expansion is where the full text lives —
-            // param-less packs stay expandable for exactly that reason.
+            // elided line, so the expansion is where the full text lives.
+            // Param-less packs stay expandable for exactly that reason.
             // A preview counts as something to reveal too, so a param-less,
             // description-less pack still opens where a host asked for one.
             readonly property bool _hasExpansion: packDelegate._hasParams || packDelegate._description.length > 0 || root._previewEnabled
@@ -299,7 +299,7 @@ ColumnLayout {
 
             readonly property bool _layerEnabled: root._isLayerEnabled(packDelegate.packId)
 
-            // Enable/disable toggle — LEADS the row, before the pack name,
+            // Enable/disable toggle. It LEADS the row, before the pack name,
             // in the same position as the rule rows' switch so the two lists
             // read identically (the shared ExpandableRowDelegate shell lets
             // the switch consume its own clicks before row-expand).
@@ -327,7 +327,7 @@ ColumnLayout {
                     elide: Text.ElideRight
                 }
 
-                // One-line teaser while collapsed; hidden when expanded — the
+                // One-line teaser while collapsed, hidden when expanded. The
                 // expansion body shows the FULL wrapped description instead,
                 // so the text never appears twice and never truncates where
                 // the user cannot recover it.
@@ -360,9 +360,9 @@ ColumnLayout {
             // FULL wrapped pack description (the header shows only a one-line
             // elided teaser while collapsed), then the parameter editor when
             // the pack declares parameters. The editor reuses the shared
-            // ShaderParamsEditor — the same editor + color dialog + lock /
+            // ShaderParamsEditor (the same editor + color dialog + lock /
             // randomize host the animation profile editor and App-Rules
-            // action row use — so behavior is identical everywhere.
+            // action row use), so behavior is identical everywhere.
             Component {
                 id: expansionComponent
 
@@ -464,8 +464,8 @@ ColumnLayout {
 
         Components.CategoryMenuButton {
             // SettingsRow lays its default children out in a plain Row
-            // positioner, so Layout.* attached properties are inert here —
-            // size explicitly or the button sits at implicit width. Clamped to
+            // positioner, so Layout.* attached properties are inert here.
+            // Size explicitly or the button sits at implicit width. Clamped to
             // 45% of the row, so the title and the description keep the rest
             // on a narrow window. The cap is relative to SettingsRow's INNER
             // layout, which is inset by largeSpacing on each side.

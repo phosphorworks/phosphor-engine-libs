@@ -6,7 +6,7 @@
  * @brief Shared easing curve evaluation matching C++ EasingCurve::evaluate().
  *
  * Single source of truth for all QML easing calculations (CurveThumbnail,
- * EasingPreview, etc.) — keeps the bezier/elastic/bounce formulas in one
+ * EasingPreview, etc.). It keeps the bezier/elastic/bounce formulas in one
  * place instead of duplicated across components.
  */
 
@@ -37,8 +37,8 @@ function _elasticPeakForGain(g, c) {
     return 1 + g * Math.exp(-c.beta * Math.asin(1 / g)) * c.coefficient;
 }
 
-/// Gentlest peak elastic can reach at this period — the low end of the range,
-/// and it MOVES with the period. Mirrors C++ Easing::minElasticPeak.
+/// Gentlest peak elastic can reach at this period. This is the low end of the
+/// range, and it MOVES with the period. Mirrors C++ Easing::minElasticPeak.
 function minElasticPeak(per) {
     return _elasticPeakForGain(1, _elasticCrest(Math.max(0.1, Math.min(1, per))));
 }

@@ -25,7 +25,7 @@ import org.phosphor.placementsettings
  * This editor has to MERGE, not just display. The compositor resolves preset ⊕
  * params for both shader actions, so `action.params` is a delta map, and feeding it
  * straight to the sliders showed the pack's plain defaults for every parameter the
- * preset supplies — picking a preset in a rule row looked like it had done nothing.
+ * preset supplies, so picking a preset in a rule row looked like it had done nothing.
  * That is the same defect the assignment hosts carry `_effectiveValues` for, and
  * this was the last editor without it.
  */
@@ -45,7 +45,7 @@ Components.ShaderParamsEditor {
     /// preset ⊕ params for both shader actions (see the rule route in
     /// the engine runtime's overlay shader.cpp). Feeding the deltas straight to the
     /// sliders showed the pack's plain defaults for every parameter the
-    /// preset supplies, so picking a preset in a rule row looked inert —
+    /// preset supplies, so picking a preset in a rule row looked inert. That is
     /// exactly the bug the assignment hosts have `_effectiveValues` for.
     ///
     /// Imperative, like every other registry-backed value in this app: the
@@ -60,8 +60,8 @@ Components.ShaderParamsEditor {
             paramEditor._effectiveValues = deltas;
             return;
         }
-        // The bridge's own merge, which is ShaderPresetRegistry::resolveParams
-        // — the same one the daemon resolves this rule through, so the row
+        // The bridge's own merge, which is ShaderPresetRegistry::resolveParams.
+        // It is the same one the daemon resolves this rule through, so the row
         // cannot disagree with what renders. It also applies the pack's
         // declared-range clamp.
         paramEditor._effectiveValues = row._shaderPresetBridge.effectiveParams(packId, row._shaderPresetId, deltas);
@@ -111,8 +111,8 @@ Components.ShaderParamsEditor {
         }
     }
 
-    // A preset retuned anywhere — this window, another process, a text
-    // editor — has to move what this row shows too.
+    // A preset retuned anywhere (this window, another process, a text
+    // editor) has to move what this row shows too.
     Connections {
         target: row._shaderPresetBridge
         function onPresetsChanged(packId) {
@@ -143,8 +143,8 @@ Components.ShaderParamsEditor {
         // With a preset engaged, "reset" means FOLLOW THE PRESET, so the
         // deltas are dropped rather than replaced with the pack defaults.
         // Writing the defaults map would pin every parameter as a delta on
-        // top of the preset, which is the opposite of what the button says —
-        // the same guard the overlay card and the decoration card each apply.
+        // top of the preset, which is the opposite of what the button says.
+        // This is the same guard the overlay card and the decoration card each apply.
         if (row._shaderPresetId.length > 0) {
             row.actionEdited(row._withParam("params", ({})));
             return;

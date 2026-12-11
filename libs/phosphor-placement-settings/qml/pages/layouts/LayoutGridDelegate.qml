@@ -48,9 +48,9 @@ Item {
     property bool isSelected: false
     property bool isHovered: false
     // Inner padding of the card body (border → content). Single-sourced so the
-    // corner status/toggle icons — which offset back out past this inset with a
-    // negative anchor margin to sit near the card corner — can't drift off-corner
-    // if the body inset changes.
+    // corner status/toggle icons cannot drift off-corner if the body inset
+    // changes. They offset back out past this inset with a negative anchor
+    // margin to sit near the card corner.
     readonly property real _bodyInset: Kirigami.Units.largeSpacing
     // When false, the delegate's right-click context-menu affordance is
     // suppressed entirely (the underlying MouseArea drops RightButton
@@ -81,15 +81,15 @@ Item {
     // Deregistration must NOT re-read modelData: during a model reset the
     // delegate's modelData detaches before Component.onDestruction runs, so a
     // guard on it skips the unregister entirely and leaves the page's anchor
-    // map pointing at a destroyed Item — the same leak the guard was meant to
-    // prevent. Caching the id makes the two halves symmetric by construction.
+    // map pointing at a destroyed Item. That is the same leak the guard was meant
+    // to prevent. Caching the id makes the two halves symmetric by construction.
     property string _anchorId: ""
 
     Component.onCompleted: Qt.callLater(function () {
         // The coalesced callback can fire after this delegate has been
         // destroyed (model churn during fast filtering/reloads); the dying
         // context resolves ids to undefined/null. Bail before dereferencing
-        // rather than throwing — same guard as LayoutComboBox._doRebuild.
+        // rather than throwing (same guard as LayoutComboBox._doRebuild).
         if (typeof root === "undefined" || !root || !root.modelData)
             return;
         var pg = SearchAnchors.pageFor(root);
@@ -147,8 +147,8 @@ Item {
         }
     }
 
-    // HoverHandler for hover state — immune to scale transform geometry changes
-    // that cause MouseArea.containsMouse to flicker at card boundaries
+    // HoverHandler for hover state. It is immune to scale transform geometry changes
+    // that cause MouseArea.containsMouse to flicker at card boundaries.
     HoverHandler {
         id: cardHoverHandler
 
@@ -185,16 +185,16 @@ Item {
         radius: Kirigami.Units.smallSpacing * 1.5
         Kirigami.Theme.colorSet: Kirigami.Theme.View
         Kirigami.Theme.inherit: false
-        // Neutral surface only — selection/hover fills and borders are
+        // Neutral surface only. Selection/hover fills and borders are
         // painted ONCE by the shared LayoutCard inside the thumbnail (same
         // built-in state chrome the daemon popups use), so the delegate no
         // longer layers its own highlight tints around it.
         color: Kirigami.Theme.backgroundColor
         border.width: root.activeFocus ? 2 : 1
         border.color: {
-            // Keyboard-focus indicator (tab stop on the root Item) — kept at
+            // Keyboard-focus indicator (tab stop on the root Item), kept at
             // the delegate level with Kirigami.Theme.focusColor per the
-            // color map; LayoutCard has no keyboard-focus concept.
+            // color map. LayoutCard has no keyboard-focus concept.
             if (root.activeFocus)
                 return Kirigami.Theme.focusColor;
 
@@ -241,7 +241,7 @@ Item {
                     // No strip axis ticks here, deliberately. The library browses
                     // templates with no target screen in hand, and the bands it
                     // draws are laid out screen-agnostically (always left to
-                    // right, see appendScrollingTemplatePreviews) — so a tick
+                    // right, see appendScrollingTemplatePreviews). So a tick
                     // resolved from the global ladder can point across its own
                     // bands on a vertical strip, and says "horizontal" for the
                     // default Auto axis whatever the monitor is shaped like.
@@ -390,7 +390,7 @@ Item {
                     anchors.rightMargin: Kirigami.Units.smallSpacing / 2 - root._bodyInset
                     spacing: 0
 
-                    // Auto-assign toggle (hidden for autotile — the tiling engine manages those).
+                    // Auto-assign toggle (hidden for autotile, because the tiling engine manages those).
                     // When the global "Auto-assign for all layouts" master toggle is on (#370),
                     // every layout effectively auto-assigns regardless of its per-layout flag,
                     // so this button is forced into the on appearance and disabled to make the
@@ -443,7 +443,7 @@ Item {
                 }
             }
 
-            // Info row — the category/capability/aspect-ratio badges are now
+            // Info row. The category/capability/aspect-ratio badges are now
             // rendered by the shared LayoutCard inside the thumbnail (same
             // badge row the popups show), so only the zone count remains here.
             RowLayout {

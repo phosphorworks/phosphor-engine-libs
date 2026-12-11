@@ -26,7 +26,7 @@ namespace PhosphorPlacementSettings {
 ///
 /// The Rendering section is an extension of the host on this page.
 ///
-/// Import/export of the full config stays on SettingsTransfer — those are
+/// Import/export of the full config stays on SettingsTransfer. Those are
 /// top-level app actions that touch every page, not a "General" concern.
 ///
 /// It is the `general` part of the General page, which is a ConfigPage with
@@ -59,7 +59,7 @@ class GeneralPageController : public QObject
     // Probed once: installing cava mid-session shows up after a restart.
     Q_PROPERTY(bool cavaAvailable READ cavaAvailable CONSTANT)
 
-    // Window-filtering SpinBox bounds — bound from the schema, NOT from
+    // Window-filtering SpinBox bounds, bound from the schema, NOT from
     // QML literals, so the SpinBox visible range always tracks the
     // schema-allowed range. A user value persisted at the high end of
     // the schema range (e.g. 1500 px when the schema allows 0–2000)

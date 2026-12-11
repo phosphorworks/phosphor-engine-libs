@@ -10,7 +10,7 @@ import org.kde.kirigami as Kirigami
 import org.phosphor.placementsettings
 
 /**
- * @brief Profile picker — a ComboBox whose entries carry each profile's
+ * @brief Profile picker: a ComboBox whose entries carry each profile's
  *        identicon, shared by every place a profile is chosen.
  *
  * The model is a list of rows shaped like ProfileStore::availableProfiles()
@@ -37,7 +37,7 @@ ComboBox {
     // Reparented to Overlay.overlay with a high z so it escapes any modal
     // layer (this control is used inside Kirigami dialogs); `popupType: Item`
     // keeps it in-scene, so outside-click dismissal is handled by the catcher
-    // below — Qt's CloseOnPressOutside is unreliable once reparented.
+    // below, because Qt's CloseOnPressOutside is unreliable once reparented.
     popup: T.Popup {
         id: pop
 
