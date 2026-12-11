@@ -391,6 +391,7 @@ set(phosphorplacementsettings_QML
     qml/pages/animations/AnimationsPresetsPage.qml
     qml/pages/animations/AnimationsScrollingPage.qml
     qml/pages/animations/AnimationsShadersPage.qml
+    qml/pages/animations/AnimationsShellPage.qml
     qml/pages/animations/AnimationsSidePanelsPage.qml
     qml/pages/animations/AnimationsSimplePage.qml
     qml/pages/animations/AnimationsWidgetsPage.qml
@@ -409,6 +410,7 @@ set(phosphorplacementsettings_QML
     qml/pages/decoration/DecorationPopupsPage.qml
     qml/pages/decoration/DecorationSetsPage.qml
     qml/pages/decoration/DecorationShadersPage.qml
+    qml/pages/decoration/DecorationShellPage.qml
     qml/pages/decoration/DecorationSurfaceCard.qml
     qml/pages/decoration/DecorationSurfaceCardList.qml
     qml/pages/decoration/DecorationWindowsPage.qml
@@ -567,6 +569,9 @@ qt_add_qml_module(PhosphorPlacementSettings
 target_include_directories(PhosphorPlacementSettings PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rules)
+
+# The `placement` control module plugin over the library and its QML module.
+add_subdirectory(module)
 
 if(PHOSPHOR_ENGINE_LIBS_TESTS)
     add_subdirectory(tests)

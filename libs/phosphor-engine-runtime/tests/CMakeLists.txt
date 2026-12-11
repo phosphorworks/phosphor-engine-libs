@@ -39,12 +39,13 @@ function(phosphorengineruntime_add_test name)
     phosphor_apply_test_isolation(${name})
     set_property(TEST ${name} APPEND PROPERTY LABELS "phosphorengineruntime")
     # The settings model reads the palette for its theme-following colors, so
-    # the tests run a QGuiApplication, offscreen under CI.
+    # the tests that read it run a QGuiApplication on the offscreen platform.
     phosphor_append_test_environment(${name} "QT_QPA_PLATFORM=offscreen")
 endfunction()
 
 phosphorengineruntime_add_test(test_settings_model)
 phosphorengineruntime_add_test(test_trigger_list_setters)
+phosphorengineruntime_add_test(test_settings_without_gui)
 phosphorengineruntime_add_test(test_core_helpers)
 phosphorengineruntime_add_test(test_config_backends)
 phosphorengineruntime_add_test(test_drag_activation)

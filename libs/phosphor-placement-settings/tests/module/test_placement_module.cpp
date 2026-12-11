@@ -1,0 +1,259 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+// The `placement` module plugin as a host loads it: each page that its
+// metadata declares is bound, a group or omitted.
+// Built twice, once with a host without dynamic workspaces, whose module
+// omits the workspaces pages.
+
+#include "helpers/ModuleHarness.h"
+
+#include <PhosphorControl/ModuleMetadata.h>
+#include <PhosphorControl/PageController.h>
+#include <PhosphorControl/PageRegistry.h>
+#include <PhosphorControl/StagingDomain.h>
+#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
+#include <PhosphorSurface/SurfacePackLocation.h>
+
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPointer>
+#include <QQmlEngine>
+#include <QRegularExpression>
+#include <QScopeGuard>
+#include <QSet>
+#include <QTest>
+
+#include <memory>
+
+using PhosphorPlacementSettings::TestHelpers::ModuleHarness;
+
+namespace {
+
+/// The local id of @p id, which may be scoped.
+QString local(const QString& id)
+{
+    const QString prefix = ModuleHarness::moduleId() + QLatin1Char(':');
+    return id.startsWith(prefix) ? id.mid(prefix.size()) : id;
+}
+
+QSet<QString> localSet(const QStringList& ids)
+{
+    QSet<QString> out;
+    for (const QString& id : ids) {
+        out.insert(local(id));
+    }
+    return out;
+}
+
+QJsonObject sourceMetadata()
+{
+    QFile file(QStringLiteral(P_MODULE_METADATA));
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+
+bool workspacesShown()
+{
+    return PhosphorEngineRuntime::placementSettingsHost().supportsDynamicWorkspaces;
+}
+
+} // namespace
+
+/// Records the `settings` property of the object whose settingsChanged()
+/// reaches record(), at each emit. The test links no copy of the library,
+/// so it connects by the signature of the signal.
+class SettingsRecorder : public QObject
+{
+    Q_OBJECT
+
+public:
+    QList<QObject*> values;
+
+public Q_SLOTS:
+    void record()
+    {
+        values.append(sender()->property("settings").value<QObject*>());
+    }
+};
+
+class TestPlacementModule : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    /// Each declared page is bound, a group, or omitted with the workspaces
+    /// pages when the host has no dynamic workspaces. A group is never
+    /// bound.
+    void everyPage_isBoundGroupOrOmitted()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+
+        const QSet<QString> declared = localSet(h.declaredPages());
+        const QSet<QString> groups = localSet(h.groups());
+        const QSet<QString> bound = localSet(h.host->boundPages(ModuleHarness::moduleId()));
+        const QSet<QString> omitted = localSet(h.host->omittedPages(ModuleHarness::moduleId()));
+        QCOMPARE(declared.size(), 76);
+
+        for (const QString& id : declared) {
+            const int kinds = int(bound.contains(id)) + int(groups.contains(id)) + int(omitted.contains(id));
+            if (omitted.contains(id) && groups.contains(id)) {
+                // An omitted group: the workspaces group itself.
+                QCOMPARE(kinds, 2);
+                QVERIFY2(!bound.contains(id), qPrintable(id));
+                continue;
+            }
+            QVERIFY2(kinds == 1, qPrintable(id));
+            if (bound.contains(id)) {
+                QVERIFY2(h.controller(id) != nullptr, qPrintable(id));
+                QCOMPARE(h.controller(id)->id(), ModuleHarness::scoped(id));
+                QVERIFY2(h.qmlSource(id).scheme() == QLatin1String("qrc"), qPrintable(id));
+                // Every page reads its controller and the application.
+                QVERIFY2(h.app.registry()->entry(ModuleHarness::scoped(id)).passesContext, qPrintable(id));
+            }
+        }
+
+        const QSet<QString> workspaces{QStringLiteral("workspaces"), QStringLiteral("workspaces-behavior"),
+                                       QStringLiteral("workspaces-named"), QStringLiteral("workspaces-shortcuts")};
+        if (workspacesShown()) {
+            QVERIFY(omitted.isEmpty());
+        } else {
+            QCOMPARE(omitted, workspaces);
+        }
+    }
+
+    /// The headless domains: the profiles controller attached to its page,
+    /// the three shader domain controllers, and the session's domain.
+    void domains_areRegistered()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        for (const char* name :
+             {"PhosphorPlacementSettings::ProfilePageController", "PhosphorPlacementSettings::DecorationPageController",
+              "PhosphorPlacementSettings::AnimationsPageController",
+              "PhosphorPlacementSettings::OverlaysPageController",
+              "PhosphorPlacementSettings::SettingsStagingDomain"}) {
+            QVERIFY2(h.domain(name) != nullptr, name);
+        }
+        QCOMPARE(h.host->moduleDomains(ModuleHarness::moduleId()).size(), 5);
+    }
+
+    /// The metadata of the plugin is the source file: every page with its
+    /// tree, and the static search entries.
+    void metadata_matchesTheSource()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        const QJsonObject source = sourceMetadata();
+        QVERIFY(!source.isEmpty());
+        const auto metadata = h.host->metadata(ModuleHarness::moduleId());
+        QVERIFY(metadata.has_value());
+        QCOMPARE(metadata->search.size(), source.value(QLatin1String("Search")).toArray().size());
+        QCOMPARE(metadata->search.size(), 416);
+        QVERIFY(source.value(QLatin1String("SearchProviders")).toBool());
+        QCOMPARE(h.host->searchProviders(ModuleHarness::moduleId()).size(), 3);
+        for (const PhosphorControl::ModulePageMetadata& page : metadata->pages) {
+            QVERIFY2(!page.icon.isEmpty(), qPrintable(page.id));
+            if (page.group) {
+                QVERIFY2(page.anchors.isEmpty(), qPrintable(page.id));
+            }
+        }
+    }
+
+    /// The hosts of one process load one root object, and each registers a
+    /// composition of its own: two applications at once each get their own
+    /// pages.
+    void twoHosts_getTheirOwnPages()
+    {
+        ModuleHarness first;
+        QVERIFY2(first.loaded, qPrintable(first.error));
+        ModuleHarness second;
+        QVERIFY2(second.loaded, qPrintable(second.error));
+        PhosphorControl::PageController* a = first.controller(QStringLiteral("general"));
+        PhosphorControl::PageController* b = second.controller(QStringLiteral("general"));
+        QVERIFY(a != nullptr);
+        QVERIFY(b != nullptr);
+        QVERIFY(a != b);
+    }
+
+    /// The QML of the process reads the Settings of the newest application.
+    /// When that application goes, it reads those of the one that is left
+    /// again, and never none in between.
+    void settings_goBackToTheApplicationLeft()
+    {
+        QQmlEngine engine;
+        ModuleHarness first;
+        QVERIFY2(first.loaded, qPrintable(first.error));
+        QObject* context = engine.singletonInstance<QObject*>(QStringLiteral("org.phosphor.placementsettings"),
+                                                              QStringLiteral("PlacementContext"));
+        QVERIFY(context != nullptr);
+        QObject* const firstSettings = context->property("settings").value<QObject*>();
+        QVERIFY(firstSettings != nullptr);
+        SettingsRecorder seen;
+        {
+            ModuleHarness second;
+            QVERIFY2(second.loaded, qPrintable(second.error));
+            QObject* const secondSettings = context->property("settings").value<QObject*>();
+            QVERIFY(secondSettings != nullptr);
+            QVERIFY(secondSettings != firstSettings);
+            QVERIFY(QObject::connect(context, SIGNAL(settingsChanged()), &seen, SLOT(record())));
+        }
+        QVERIFY(!seen.values.isEmpty());
+        QVERIFY2(!seen.values.contains(nullptr), "the QML read no Settings for a moment");
+        QCOMPARE(seen.values.constLast(), firstSettings);
+        QCOMPARE(context->property("settings").value<QObject*>(), firstSettings);
+    }
+
+    /// When an older application goes first, only its composition goes. The
+    /// QML keeps the Settings of the newer one, and its pages stay bound.
+    void settings_stayWithTheNewerApplication()
+    {
+        QQmlEngine engine;
+        auto first = std::make_unique<ModuleHarness>();
+        QVERIFY2(first->loaded, qPrintable(first->error));
+        QObject* context = engine.singletonInstance<QObject*>(QStringLiteral("org.phosphor.placementsettings"),
+                                                              QStringLiteral("PlacementContext"));
+        QVERIFY(context != nullptr);
+        const QPointer<QObject> firstSettings = context->property("settings").value<QObject*>();
+        QVERIFY(!firstSettings.isNull());
+        ModuleHarness second;
+        QVERIFY2(second.loaded, qPrintable(second.error));
+        QObject* const secondSettings = context->property("settings").value<QObject*>();
+        QVERIFY(secondSettings != nullptr);
+        QVERIFY(secondSettings != firstSettings);
+        const QPointer<QObject> secondGeneral = second.controller(QStringLiteral("general"));
+        QVERIFY(!secondGeneral.isNull());
+        SettingsRecorder seen;
+        QVERIFY(QObject::connect(context, SIGNAL(settingsChanged()), &seen, SLOT(record())));
+        first.reset();
+        QVERIFY2(firstSettings.isNull(), "the composition of the older application stayed");
+        QVERIFY(seen.values.isEmpty());
+        QCOMPARE(context->property("settings").value<QObject*>(), secondSettings);
+        QCOMPARE(second.controller(QStringLiteral("general")), secondGeneral.data());
+    }
+
+    /// A host that set no data subdirectory for the surface packs gets a
+    /// warning, and no XDG data directory becomes a pack folder.
+    void unsetSurfacePackSubdir_scansNoDataDirectory()
+    {
+        ModuleHarness::applyHostDefaults();
+        const QString subdir = PhosphorSurfaceShaders::surfacePackDataSubdir();
+        QVERIFY(!subdir.isEmpty());
+        PhosphorSurfaceShaders::setSurfacePackDataSubdir(QString());
+        const auto restore = qScopeGuard([&subdir] {
+            PhosphorSurfaceShaders::setSurfacePackDataSubdir(subdir);
+        });
+        QTest::failOnWarning(QRegularExpression(QStringLiteral("forbidden root")));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("set no data subdirectory")));
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+    }
+};
+
+QTEST_MAIN(TestPlacementModule)
+#include "test_placement_module.moc"

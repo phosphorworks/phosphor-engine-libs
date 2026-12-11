@@ -57,7 +57,7 @@ ShaderSetsPage {
         case "scrolling":
             return PlacementI18n.i18nc("@label motion event group", "Scrolling strip");
         case "shell":
-            return PlacementI18n.i18nc("@label motion event group", "Plasma shell");
+            return PlacementI18n.i18nc("@label motion event group", "Desktop shell");
         case "widget":
             return PlacementI18n.i18nc("@label motion event group", "Widgets");
         case "cursor":

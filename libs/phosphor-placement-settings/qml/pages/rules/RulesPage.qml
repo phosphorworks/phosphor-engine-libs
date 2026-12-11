@@ -54,8 +54,7 @@ SettingsFlickable {
     // `.visible`, not `.opened`: opened turns true only when the ENTER
     // transition finishes and false at the START of the exit transition, so
     // the nav-shortcut guard had a live window at both edges of an animating
-    // modal. visible covers the whole popup lifetime (the spelling
-    // ConfirmDialogs.qml already uses for the same predicate). forceSaveConfirm
+    // modal. visible covers the whole popup lifetime. forceSaveConfirm
     // is read directly: it is a plain nested id in this same component, so the
     // reference resolves regardless of lexical order. No bridge is needed, and
     // reading .visible here (not the old onOpened/onClosed bridge) closes the

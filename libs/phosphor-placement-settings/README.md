@@ -11,7 +11,8 @@ controllers, settings session, search, shader preview and value labels of the mo
 This directory holds the code of the `placement` settings control module of phosphor-control, in the static library
 `PhosphorPlacementSettings`, and the QML of its pages, in the QML module `org.phosphor.placementsettings` of that
 library. The library is built with position-independent code, so that a module plugin can link it with the static QML
-plugin `PhosphorPlacementSettingsplugin`. Only the tests of this directory link them now. Nothing installs them.
+plugin `PhosphorPlacementSettingsplugin`. The module plugin in `module/` links both, and it is the only part of this
+directory that is installed.
 
 The library holds these parts now:
 
@@ -30,6 +31,7 @@ The library holds these parts now:
 | `src/utils/` | Small helpers that several pages share: trigger lists, modifiers, screens, virtual screens and animation files. |
 | `src/qml/` | The C++ types of the QML module: `PlacementI18n`, `PlacementContext`, `FileUrl`, `AccessibleExpansion` and the shader preview items. |
 | `qml/` | The QML of the pages, their cards and dialogs, and the widgets that only these pages use. |
+| `module/` | The module plugin `placement` (`PhosphorPlacementSettingsModule`): its metadata (`placement-module.json`), the composition that builds the objects of the module, their registration, and the chrome of the window. |
 
 ## Key types
 
@@ -49,13 +51,14 @@ The library holds these parts now:
 | `PlacementI18n` (QML singleton) | The translations of the QML of the module, in the context `PhosphorPlacementSettings` of its C++ strings. |
 | `PlacementContext` (QML singleton) | The `Settings` of the session, which the composition of the module installs with `setSettings()`. |
 | `PlacementWindow` (QML singleton) | What a page asks of its window: a short notification, and a hold of the back and forward input while a dialog of the page is open. |
+| `PhosphorPlacementSettings::PlacementSettingsModule` (`module/`) | The `IControlModule` of the plugin. Each `registerInto()` builds a `PlacementComposition` for the application of the context. |
 
 ## Use
 
-The tests link the library. A test links the test host too (`tests/helpers/TestHost.cpp`),
-which installs a settings host before `main`. A test that loads the QML of the module also links its static QML
-plugin and the QML plugins of phosphor-control and phosphor-animation. `phosphor_placement_settings_add_test(<source>
-QML)` in `tests/CMakeLists.txt` adds them:
+The tests link the library, except a test that loads the module plugin (`MODULE`). A test links the test host too
+(`tests/helpers/TestHost.cpp`), which installs a settings host before `main`. A test that loads the QML of the module
+also links its static QML plugin and the QML plugins of phosphor-control and phosphor-animation.
+`phosphor_placement_settings_add_test(<source> QML)` in `tests/CMakeLists.txt` adds them:
 
 ```cmake
 target_link_libraries(test_example PRIVATE PhosphorPlacementSettings phosphor_placement_settings_test_host)
@@ -63,6 +66,10 @@ target_link_libraries(test_example_qml PRIVATE PhosphorPlacementSettings Phospho
     PhosphorControl::PhosphorControlQml PhosphorControlQmlplugin PhosphorAnimationQmlplugin Qt6::Quick
     phosphor_placement_settings_test_host)
 ```
+
+A test that loads the module plugin into a `ModuleHost` gives `MODULE`. It links `tests/helpers/ModuleHarness.cpp`
+and `ModuleTestHost`, and builds the plugin first. The plugin has its own copy of the library, so such a test reads
+the objects of the module through their properties and their `parts`, and never casts one to a type of the library.
 
 ## QML module
 
@@ -92,6 +99,7 @@ runtime. It makes them at the top of its `main()`, before it uses the library:
 | `PhosphorPaths::setAppDirectoryName()` | The directory of the host's config and data files. |
 | `setHostSettingsExtension()` (`SettingsSchema.h`) | The host's own keys, which the module keeps in the config file. Its machine-scoped keys stay out of each profile. The labels of its token keys. |
 | `setConfigMigrationHost()` (`ConfigMigrationHost.h`) | The schema version of the config file. The oldest version of a profile file that the host reads (`oldestProfileVersion`). The migration of a profile delta in memory (`migrateProfile`). The copies that the host made of a config file that it could not read (`quarantineCopies`). The migration of an imported config file (`migrateImportedConfig`). Without it, an imported file older than the schema is refused. The conversion of an imported file in an earlier format (`convertLegacyConfig`), and the oldest version of an imported file that can replace the config while the rule store holds rules (`oldestImportOverRules`). |
+| `PhosphorSurfaceShaders::setSurfacePackDataSubdir()` (phosphor-surface) | The data subdirectory of the surface packs. While it is not set, the module reads no installed or user surface pack. |
 | `setPlacementSettingsHost()` (`PlacementSettingsHost.h`) | The lattice that moves the window in the animation preview (`createMoveLattice`). Whether the host has dynamic workspaces, the prerequisite of the feature and a watch of it. The sources that import layouts from another program (`layoutImportSources`). |
 
 The host adds a row for one of its own keys to a page through an extension (`ModuleContext::registerExtension`). The
@@ -111,9 +119,61 @@ and never sets the mode. When the module opens one of its pages, it asks the `Ap
 then follows it. The host knows each page of the module by its scoped id, `placement:<local id>`, and every page
 controller and search entry of the module gives that id.
 
+## Module plugin
+
+`module/` builds the plugin `placement` of the `control` seam. A `ModuleHost` of phosphor-control finds it in the
+`control` plugin directory and loads it when the user opens one of its pages. The plugin installs with
+`phosphor_install_seam_plugin()`, and its metadata comes from `module/placement-module.json` through
+`phosphor_add_control_module_metadata()`.
+
+The plugin registers these items with the host:
+
+| Item | What the module registers |
+| --- | --- |
+| Pages | Each page of the metadata that is not a group gets its page controller and its QML file. The host shows each group itself. |
+| Omitted pages | `workspaces` and its pages, when the host has no dynamic workspaces (`PlacementSettingsHost::supportsDynamicWorkspaces`). |
+| Staging domains | The profiles controller, attached to the Profiles page. The animations, decoration and overlays controllers, and the settings session (`SettingsStagingDomain`). |
+| Search | The providers of the layouts, the rules and the profiles, each with a `SearchProviderNotifier`. |
+| Page toggles | The enable switch of Snapping, Tiling, Scrolling, and of Workspaces when it is shown. A switch-off asks first and discards the unsaved edits of the group. |
+| Notice | A warning while the config file cannot be read. |
+| Footer message | The name of the profile that a Save applies, while a profile switch is staged. |
+| Sidebar header | The profile switcher (`ProfileSwitcherHeader.qml`), over the Profiles page, when the module is the primary module of the host. |
+| Notifications | A refused Reset or Discard, a failed Save, a config file that the service set aside, the toasts of the controllers and the profile store, and a failed layout operation while no layout library page is current. |
+
+The host keeps these items, because they are its own:
+
+| Item | Why the host keeps it |
+| --- | --- |
+| The migration of the config file | The host runs it before it starts the `ModuleHost`. The module opens the config file as it is. |
+| The registrations of the host contract | The plugin reads them from the engine runtime, which the host process links. |
+| The sections of the host on a page | The host adds them through extensions (`ModuleContext::registerExtension`). |
+| The start and stop of the placement service, the rendering settings, and other pages of the host | They are not placement settings. |
+
+The module reads the config file at `ConfigDefaults::configFilePath()` through `ModuleContext::configBackend()`. The
+rule store is the file beside the config file that the backend reads (`ConfigDefaults::rulesFilePathBeside()`). When
+that backend reads no file, the module registers nothing. Each application gets its own composition. A composition goes
+when its application goes. When the host refuses the registration of a composition, the composition goes at the next
+turn of the event loop or at the next load. `PlacementContext` holds one `Settings` for the process. A new composition
+installs its own. When a composition goes, the newest composition that the host bound installs its `Settings` again.
+The page names and the search entries of `placement-module.json` have no localized keys (`Name[<locale>]`,
+`Title[<locale>]`, `Keywords[<locale>]`), so the host shows them in English.
+
+The config file is shared with the host and its other modules. The module reparses the whole config document when it
+loads, on a Discard and on an external reload. Across that reparse it keeps only its own unsaved keys and the keys
+that the host declares through `setHostSettingsExtension()`. So another module that writes this file must write only
+keys that the host declares.
+
+The host discards the staged edits, or asks the user, before it destroys the `ApplicationController`. Otherwise the
+config backend saves the staged edits when it is destroyed.
+
+The redirect of `ModuleHost::setConfigRedirect()` moves `config.json` and `rules.json` only. The session file, the
+profiles, layouts, presets and templates stay in the XDG folders. So a test that loads the module isolates the XDG
+folders too.
+
 ## Dependencies
 
 - `QtCore`, `QtGui`, `QtDBus`, `QtQml`, `QtQuick`, and at run time `QtQuick.Controls`, `QtQuick.Dialogs`, Kirigami and
   [`Phosphor.Components`](https://github.com/phosphorworks/phosphor-components)
+- [`phosphor-workspaces`](../phosphor-workspaces/README.md), for the module plugin
 - [`phosphor-engine-runtime`](../phosphor-engine-runtime/README.md), [`phosphor-engine-rules`](../phosphor-engine-rules/README.md), [`phosphor-zone-rendering`](../phosphor-zone-rendering/README.md), [`phosphor-tiles`](../phosphor-tiles/README.md), [`phosphor-zones`](../phosphor-zones/README.md)
 - [`phosphor-animation`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-animation/README.md), [`phosphor-audio`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-audio/README.md), [`phosphor-shaders`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-shaders/README.md), [`phosphor-protocol`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-protocol/README.md), [`phosphor-screens`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-screens/README.md), [`phosphor-identity`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-identity/README.md), [`phosphor-rules`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rules/README.md), [`phosphor-config`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-config/README.md), [`phosphor-control`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-control/README.md), [`phosphor-layout-api`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layout-api/README.md), [`phosphor-pointer`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-pointer/README.md), [`phosphor-rendering`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rendering/README.md), [`phosphor-shortcuts`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-shortcuts/README.md), [`phosphor-surface`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-surface/README.md)

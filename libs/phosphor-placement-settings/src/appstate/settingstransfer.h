@@ -28,7 +28,7 @@ namespace PhosphorPlacementSettings {
 ///
 /// The live config file is the file of the config backend of the Settings
 /// (Settings::configFilePath()), and the rule store is the one in the same
-/// folder. A host that opens its config file in another folder than the
+/// folder. A host that opens its config file in a folder other than the
 /// default one gets both from there.
 class SettingsTransfer : public QObject
 {

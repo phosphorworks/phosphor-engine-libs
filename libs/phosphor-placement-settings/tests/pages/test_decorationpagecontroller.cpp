@@ -40,6 +40,7 @@
 
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include "placementsettingsnamespace.h"
 #include <QTest>
 
@@ -63,6 +64,7 @@
 
 #include <PhosphorSurface/DecorationProfile.h>
 #include <PhosphorSurface/DecorationProfileTree.h>
+#include <PhosphorSurface/SurfacePackLocation.h>
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include "pages/decorationpagecontroller.h"
@@ -212,6 +214,44 @@ private Q_SLOTS:
         QCOMPARE(c.chainAt(QStringLiteral("window.tiled")), QStringList{QStringLiteral("glow")});
         // window.snapped has no override, so it inherits the baseline chain.
         QCOMPARE(c.chainAt(QStringLiteral("window.snapped")), QStringList{QStringLiteral("border")});
+    }
+
+    /// Apply and Discard stage nothing, and each reports success once, so a
+    /// caller that waits on the result is not left waiting.
+    void applyAndDiscard_reportTheirResultOnce()
+    {
+        TreeStubSettings settings;
+        DecorationPageController c(nullptr, &settings);
+        QSignalSpy applied(&c, &DecorationPageController::applyResult);
+        QSignalSpy discarded(&c, &DecorationPageController::discardResult);
+        c.apply();
+        c.discard();
+        QCOMPARE(applied.size(), 1);
+        QCOMPARE(applied.at(0).at(0).toBool(), true);
+        QCOMPARE(discarded.size(), 1);
+        QCOMPARE(discarded.at(0).at(0).toBool(), true);
+    }
+
+    /// While the host has set no folder for the surface packs, an import of
+    /// a surface pack and the opening of the pack folder are refused with a
+    /// message. Neither uses the XDG data directory itself.
+    void packFolderActions_refusedWithoutAPackFolder()
+    {
+        const QString subdir = PhosphorSurfaceShaders::surfacePackDataSubdir();
+        PhosphorSurfaceShaders::setSurfacePackDataSubdir(QString());
+        const auto restore = qScopeGuard([&subdir] {
+            PhosphorSurfaceShaders::setSurfacePackDataSubdir(subdir);
+        });
+        TreeStubSettings settings;
+        DecorationPageController c(nullptr, &settings);
+        QSignalSpy toasts(&c, &DecorationPageController::toastRequested);
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("set no folder for the surface packs")));
+        QVERIFY(!c.installShaderPack(QStringLiteral("file:///nonexistent/pack")));
+        QCOMPARE(toasts.size(), 1);
+        // The folder action opens no XDG data directory either.
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("set no folder for the surface packs")));
+        c.openUserShaderDirectory();
+        QCOMPARE(toasts.size(), 2);
     }
 
     /// hasOverride is true only where a direct override lives: never for

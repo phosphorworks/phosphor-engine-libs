@@ -35,8 +35,9 @@ namespace PhosphorPlacementSettings {
 ///     times out after 10 s via algorithmOperationFailed.
 ///
 /// Does NOT own the registry or the scripted-algorithm loader. Those stay
-/// as `std::unique_ptr` members of CompositionRoot. The service holds raw
-/// pointers passed in at construction time. CompositionRoot must declare
+/// as `std::unique_ptr` members of the composition of the module
+/// (module/placementcomposition.h). The service holds raw pointers passed in
+/// at construction time. The composition must declare
 /// the `std::unique_ptr<AlgorithmService>` AFTER the registry / loader so
 /// reverse-order member destruction tears down the service (disconnecting
 /// its watchers) BEFORE the borrowed registry / loader unique_ptrs reset.

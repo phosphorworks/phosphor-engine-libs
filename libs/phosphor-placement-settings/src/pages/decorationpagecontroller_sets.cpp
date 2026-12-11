@@ -71,7 +71,7 @@ bool stageEntries(const QJsonObject& root, const UnresolvableFn& unresolvable, Q
     staged->clear();
     // Decoration sets do NOT carry a baseline, for the same reason the Decoration
     // nav has no General surface page: there is no meaningful global default (see
-    // app/compositionroot_pages.cpp: borders and title bars are
+    // pageGroupChildren() in pagetopology.cpp: borders and title bars are
     // window-only, and the daemon surfaces default to no decoration). The tree
     // still HAS a baseline, reachable over D-Bus, but no settings page binds it, so
     // a baseline in a set file could only ever ARRIVE through an import and could

@@ -15,17 +15,17 @@ import org.phosphor.placementsettings
  * Sidebar keeps the slot alive in the icon-only rail, where the name field
  * hides and only the mark remains.
  *
- * A host shows it in the header of its sidebar (Sidebar.headerContent), and
- * watches `popupOpen` to hold the page stepping of the window while the
- * dropdown is open.
+ * The module gives it to the host as the header of the sidebar
+ * (ModuleContext::setSidebarHeader), with the page controller of the
+ * Profiles page as its `headerObject`. It holds the page stepping of the
+ * window while the dropdown or the confirmation is open.
  */
 Item {
     id: profileHeader
 
-    /// True while the switcher's dropdown is open. The hosting window folds
-    /// this into its nav-shortcut suppression; the flag lives here because
-    /// this file cannot see the window's ids.
-    readonly property bool popupOpen: profileCombo.popup.visible
+    /// True while the dropdown or the confirmation is open. The page
+    /// stepping of the window is held meanwhile.
+    readonly property bool popupOpen: profileCombo.popup.visible || switchConfirm.visible
 
     // Declaring `compact` opts this slot into staying visible in the
     // icon-only rail (the Sidebar hides unaware consumers there) and
@@ -33,13 +33,13 @@ Item {
     // the name field, so only the mark is shown (see switcherRow).
     property bool compact: false
 
-    /// The staging controller of the Profiles page. Its `bridge` is the
+    /// The page controller of the Profiles page. Its `profiles` part is the
     /// profile store.
-    required property QtObject profiles
-    /// The DirtyState slice of the app state: whether there are unsaved edits
-    /// that an activation would stage over.
-    required property QtObject dirty
-    readonly property var profilesBridge: profileHeader.profiles.bridge
+    required property QtObject headerObject
+    readonly property var profilesBridge: profileHeader.headerObject ? profileHeader.headerObject.parts.profiles : null
+    /// Whether this module has unsaved edits (the `dirty` part of the page),
+    /// which an activation stages over. The edits of other modules stay.
+    readonly property bool unsavedChanges: profileHeader.headerObject !== null && profileHeader.headerObject.parts.dirty.needsSave
     property var profileRows: profilesBridge ? profilesBridge.availableProfiles() : []
     readonly property int activeIndex: {
         for (let i = 0; i < profileRows.length; ++i) {
@@ -49,6 +49,9 @@ Item {
         return -1;
     }
     readonly property var activeRow: activeIndex >= 0 ? profileRows[activeIndex] : null
+
+    onPopupOpenChanged: PlacementWindow.holdHistoryInput(profileHeader, profileHeader, profileHeader.popupOpen)
+    Component.onDestruction: PlacementWindow.holdHistoryInput(profileHeader, profileHeader, false)
 
     // Zero-height when there are no profiles, so the band disappears.
     implicitHeight: profileRows.length > 0 ? switcherRow.implicitHeight + Kirigami.Units.smallSpacing * 2 : 0
@@ -195,7 +198,7 @@ Item {
                 // whole configuration over anything unsaved, and the combo is
                 // reachable from every page, so the edits at risk are usually
                 // on the one the user is looking at.
-                if (profileHeader.dirty.needsSave) {
+                if (profileHeader.unsavedChanges) {
                     switchConfirm.profileId = row.id;
                     switchConfirm.profileName = row.name;
                     switchConfirm.open();

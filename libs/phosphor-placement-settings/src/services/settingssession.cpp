@@ -175,8 +175,8 @@ void SettingsSession::adoptOnDiskState()
         m_s.localRuleStore->load();
     // Rules are owned by the daemon (rules.json); re-fetch the daemon's
     // authoritative set, dropping staged edits. Async: the reply handler
-    // re-derives dirty through the permanent revertFinished listener in
-    // app/compositionroot.cpp.
+    // re-derives dirty through the permanent revertFinished listener that
+    // the composition of the module connects (module/placementcomposition.cpp).
     if (m_s.rules)
         m_s.rules->revert();
     m_s.screens->refreshScreens();
@@ -303,10 +303,10 @@ void SettingsSession::save()
     // RuleController and AnimationsPageController are registered
     // as their own StagingDomains and the framework's applyAllAsync
     // walks them directly. Both registrations happen in
-    // app/compositionroot_pages.cpp and route through
+    // module/placementcomposition_register.cpp and route through
     // trackDomain() (which connects dirtyChanged + appends the
-    // controller to m_domains): RuleController via regPage(...) →
-    // ApplicationController::registerPage(...), and AnimationsPageController
+    // controller to m_domains): RuleController via
+    // ModuleContext::registerPage(...), and AnimationsPageController
     // via an explicit registerDomain(...) call (it is a headless staging
     // controller, distinct from the "animations" nav-parent node).
     // Their own apply() methods drive the async D-Bus push (rules)

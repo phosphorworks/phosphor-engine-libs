@@ -439,7 +439,7 @@ private Q_SLOTS:
         installHost(true);
     }
 
-    /// A host can open the config file in another folder than the default
+    /// A host can open the config file in a folder other than the default
     /// one. The export and the import then compare against that file, write
     /// that file, and read the rule store beside it. The files of the default
     /// folder stay as they are.

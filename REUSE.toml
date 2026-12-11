@@ -23,3 +23,10 @@ SPDX-License-Identifier = "LGPL-2.1-or-later"
 path = "libs/phosphor-engine-runtime/tests/data/rules-golden/*.json"
 SPDX-FileCopyrightText = "2026 Phosphor Works Team"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
+
+# JSON has no comment syntax: the metadata of the placement settings control
+# module.
+[[annotations]]
+path = "libs/phosphor-placement-settings/module/placement-module.json"
+SPDX-FileCopyrightText = "2026 Phosphor Works Team"
+SPDX-License-Identifier = "LGPL-2.1-or-later"

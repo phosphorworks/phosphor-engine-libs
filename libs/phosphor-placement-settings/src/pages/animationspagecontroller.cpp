@@ -55,7 +55,7 @@ AnimationsPageController::AnimationsPageController(PhosphorAnimationShaders::Ani
     // Id is the headless staging-domain identity, deliberately distinct from
     // the "animations" sidebar nav-parent. The controller is wired into the
     // framework via registerDomain() (NOT registerPage). See the
-    // registration site in app/compositionroot_pages.cpp. Keeping
+    // registration site in module/placementcomposition_register.cpp. Keeping
     // the two ids separate means QML / D-Bus callers can address the nav
     // parent ("animations", which redirects to "animations-general") without
     // colliding with this staging controller's own identity.

@@ -4,11 +4,8 @@
 // Every QML file of org.phosphor.placementsettings compiles from the module:
 // each import resolves, each type exists and each property that a file sets
 // exists on its type. The files are compiled, not created, so they need no
-// context. A file that imports Phosphor.Components, which only a host
-// supplies, directly or through another file of the module, is skipped when
-// that module is not installed. This repository does not depend on
-// phosphor-components, so its CI skips those files. Set QML_IMPORT_PATH to
-// the qml directory of an installed phosphor-components to check them too.
+// context. Phosphor.Components, which a host supplies, comes from the pinned
+// phosphor-components archive, built into the test as a static module.
 
 #include <QDir>
 #include <QDirIterator>
@@ -66,12 +63,6 @@ private Q_SLOTS:
         }
         QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/qt/qml/org/phosphor/placementsettings/qml/") + file),
                                 QQmlComponent::PreferSynchronous);
-        // The error names each file of the chain, so a file that only
-        // reaches the module through another file is skipped too.
-        if (component.isError() && !hasModule(engine, QStringLiteral("Phosphor/Components"))
-            && component.errorString().contains(QLatin1String("module \"Phosphor.Components\" is not installed"))) {
-            QSKIP("Phosphor.Components is not installed");
-        }
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
     }
 };

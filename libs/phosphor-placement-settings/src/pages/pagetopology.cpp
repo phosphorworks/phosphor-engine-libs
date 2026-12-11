@@ -12,8 +12,8 @@
 //
 // Virtual-parent → leaf resolution and the simple/advanced tiering both
 // derive from the live page registry (PageRegistry::resolveToLeaf; per-page
-// tiers declared at registration in
-// app/compositionroot_pages.cpp), so there is no static
+// tiers declared in the metadata of the module,
+// module/placement-module.json), so there is no static
 // redirect table or simple-mode allowlist to keep in sync.
 
 #include "pagetopology.h"
@@ -57,15 +57,13 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
     // Without this, a future leaf added to a virtual parent only would
     // silently miss the top-level dirty propagation.
     //
-    // Keep the per-group leaf lists in sync with the parentId arguments
-    // in `buildApplicationController()` in the sibling _pageregistration.cpp.
-    // That function is the
-    // registry's source of truth for the page tree; this static map
-    // exists because `isPageDirty()` is a hot path and the per-call walk
-    // over `m_app->registry()` to derive the parent→leaf
-    // mapping would otherwise re-scan every page on every dirty-check.
-    // (The historical "_childItems" reference in Main.qml is obsolete.
-    // The chrome now consumes registry topology directly via Sidebar.qml.)
+    // Keep the per-group leaf lists in sync with the `Parent` of each page
+    // in the metadata of the module (module/placement-module.json). That
+    // metadata is the registry's source of truth for the page tree. This
+    // static map exists because `isPageDirty()` is a hot path. A per-call
+    // walk over `m_app->registry()` to derive the parent→leaf mapping would
+    // scan every page again on every dirty check.
+    // The sidebar of the host reads the tree from the registry itself.
     static const QSet<QString> kAnimationsTransitionsChildren{
         QStringLiteral("animations-windows"), QStringLiteral("animations-osds"), QStringLiteral("animations-overlays"),
         QStringLiteral("animations-desktops"), QStringLiteral("animations-shell")};
@@ -107,20 +105,20 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
     // hop to the hot isPageDirty walk. Applying a set writes the assignments
     // key, and overlays-assignments reports that. overlays-shaders is the pack
     // browser and owns no config either, but it is listed because it is this
-    // category's regPage identity.
+    // category's registered page.
     static const QSet<QString> kOverlaysLibraryChildren{QStringLiteral("overlays-shaders")};
     static const QSet<QString> kOverlaysDirectChildren{QStringLiteral("overlays-appearance"),
                                                        QStringLiteral("overlays-assignments")};
     static const QSet<QString> kOverlaysAllLeaves = kOverlaysDirectChildren + kOverlaysLibraryChildren;
     // Mid-level *-cat collapsible category headers under the snapping /
-    // tiling drill-down parents. Sidebar.qml renders these as collapsible
-    // section headers; when COLLAPSED the `sidebar.trailingDelegate` in
-    // Main.qml calls isPageDirty(<*-cat>) to decide whether to light the
+    // tiling drill-down parents. The sidebar shows these as collapsible
+    // section headers. When a header is COLLAPSED, the sidebar asks whether
+    // it is dirty (isPageDirty(<*-cat>)) to decide whether to light the
     // badge. Without these entries that lookup would always
     // return false even when a leaf inside the collapsed section is
     // dirty (mirrors the snapping/tiling parent entries above, just one
-    // level deeper). Keep in sync with the regVirtual *-cat registrations
-    // in buildApplicationController() in the sibling _pageregistration.cpp.
+    // level deeper). Keep in sync with the *-cat groups of the metadata of
+    // the module (module/placement-module.json).
     // (Snapping's Overlay category is gone: its Appearance leaf became the
     // Overlays entry under Appearance, and its Behavior leaf is a standalone
     // top leaf under "snapping" now that it is the only one left.)
@@ -458,14 +456,10 @@ const Settings::ConfigKeyList& resetExemptDefaultSelectionKeys()
 
 const QSet<QString>& validPageNames()
 {
-    // Keep in sync with the `regPage` / `regVirtual` registrations in
-    // `buildApplicationController` in the sibling _pageregistration.cpp. Every
-    // entry here must resolve
-    // to a registered page, otherwise external --page invocations and
-    // sidebar navigation will silently fall through to the default page.
-    // (The legacy `_pageComponents` Main.qml map this comment used to
-    // name was retired when Main.qml moved to PhosphorUi.SettingsAppWindow's
-    // framework-driven PageHost Loader, keyed off the registry.)
+    // Keep in sync with the pages of the metadata of the module
+    // (module/placement-module.json). Every entry here must resolve to a
+    // registered page, otherwise external --page invocations and sidebar
+    // navigation will silently fall through to the default page.
     static const QSet<QString> pages = [] {
         QSet<QString> names{
             QStringLiteral("overview"),

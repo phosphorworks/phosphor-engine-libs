@@ -15,6 +15,15 @@
 
 namespace PhosphorEngineRuntime {
 
+namespace {
+// The GUI application, or null. qGuiApp casts any QCoreApplication, so it is
+// not null in a program that runs a plain QCoreApplication.
+QGuiApplication* guiApplication()
+{
+    return qobject_cast<QGuiApplication*>(QCoreApplication::instance());
+}
+} // namespace
+
 // ── Appearance: palette-following colors ────────────────────────────────────
 // The four zone-color keys (and the scrolling drop indicator's two, which
 // share the machinery) are theme-fallback strings: EMPTY means "follow the
@@ -29,8 +38,9 @@ void Settings::trackSystemPaletteChanges()
     // color getters refresh when the desktop color scheme changes
     // (wallpaper-driven schemes switch often). Qt 6 delivers
     // QEvent::ApplicationPaletteChange to the application object; there is
-    // no signal for it, hence the event filter. Guarded: the config
-    // library is also used by non-GUI tools where qGuiApp is null.
+    // no signal for it, hence the event filter. Non-GUI tools that run no
+    // QGuiApplication also use the config library, so the code below checks
+    // for one.
     //
     // Cost note: the filter is installed on the application object, so it
     // sees EVERY event delivered in the process; the leading guard in
@@ -39,13 +49,13 @@ void Settings::trackSystemPaletteChanges()
     // count — Settings must remain a per-process near-singleton.
     //
     // Thread note: installEventFilter() requires the filter object and the
-    // filtered object to live on the same thread, and qGuiApp lives on the
-    // main (GUI) thread — so Settings must be constructed on the main thread
-    // for palette tracking to engage. Every current composition root does
-    // that; the guard below turns a future regression into a loud warning
-    // (with palette tracking disabled) instead of a Qt-internal one.
-    if (qGuiApp) {
-        if (thread() != qGuiApp->thread()) {
+    // filtered object to live on the same thread. The application lives on
+    // the main (GUI) thread. Construct Settings on the main thread, or palette
+    // tracking stays off. Every current composition root does that. The
+    // check below turns a regression into a clear warning of this library
+    // (with palette tracking off), not a warning from inside Qt.
+    if (QGuiApplication* app = guiApplication()) {
+        if (thread() != app->thread()) {
             qCWarning(lcConfig) << "Settings constructed off the main thread — system palette tracking disabled "
                                    "(installEventFilter requires same-thread objects)";
             return;
@@ -54,7 +64,7 @@ void Settings::trackSystemPaletteChanges()
         // ApplicationPaletteChange only announces a REAL flip, not the
         // startup read.
         m_lastColorSchemeToken = Settings::systemColorSchemeToken();
-        qGuiApp->installEventFilter(this);
+        app->installEventFilter(this);
         // Seed the change gate so the first ApplicationPaletteChange can
         // compare against what the process started with.
         const QColor drop = resolvedSystemColor(SystemColorRole::DropIndicator);
@@ -80,7 +90,8 @@ QString Settings::systemColorSchemeToken()
     // The degraded answer differs from that sibling's on purpose — a color
     // has a defensible constant to fall back on, a color SCHEME does not, and
     // empty is already this accessor's honest "cannot classify" answer.
-    if (!qGuiApp || QThread::currentThread() != qGuiApp->thread()) {
+    const QGuiApplication* app = guiApplication();
+    if (app == nullptr || QThread::currentThread() != app->thread()) {
         return QString();
     }
     const int lightness = QGuiApplication::palette().color(QPalette::Active, QPalette::Window).lightness();
@@ -89,7 +100,7 @@ QString Settings::systemColorSchemeToken()
 
 bool Settings::eventFilter(QObject* watched, QEvent* event)
 {
-    if (watched == qGuiApp && event->type() == QEvent::ApplicationPaletteChange) {
+    if (watched == QCoreApplication::instance() && event->type() == QEvent::ApplicationPaletteChange) {
         // ColorScheme match-field feed: derive the light/dark token and
         // announce a flip. Runs ahead of the color fan-out below and outside
         // its value gates — this is not a config value, so it must not touch
@@ -167,7 +178,8 @@ QColor Settings::resolvedSystemColor(SystemColorRole role)
     // degraded value is deliberately WRONG-but-safe (the constants, not the
     // live palette); no in-tree caller reads these colors off-thread, and
     // one that starts to will get stable colors rather than a race.
-    if (!qGuiApp || QThread::currentThread() != qGuiApp->thread()) {
+    const QGuiApplication* app = guiApplication();
+    if (app == nullptr || QThread::currentThread() != app->thread()) {
         switch (role) {
         case SystemColorRole::Highlight:
             return ConfigDefaults::highlightFallbackColor();

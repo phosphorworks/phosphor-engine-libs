@@ -427,6 +427,12 @@ public:
     // sole writer.
     PHOSPHORENGINERUNTIME_EXPORT static QString rulesFilePath();
 
+    // The rule store beside the config file at configPath, under the file
+    // name of rulesFilePath(). A host can open its config file in a folder
+    // other than the default one (a settings module given a config backend),
+    // and the rules go with it. An empty configPath gives an empty path.
+    PHOSPHORENGINERUNTIME_EXPORT static QString rulesFilePathBeside(const QString& configPath);
+
     // Returns the absolute path to the settings-profiles directory
     // (~/.config/phosphor-works/<app>/profiles). Each profile is a single <uuid>.json
     // file holding a sparse config delta (and user-rule subset) relative to its
