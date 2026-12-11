@@ -1067,11 +1067,12 @@ void WorkspaceController::onMetadataChanged(const QString& instanceId, const Pho
                                             const PhosphorEngine::WindowMetadata& newMeta)
 {
     const QStringList newIds = censusDesktopIds(newMeta);
-    // The borderless reading needs the decoration and the frame too.
+    // The borderless reading needs the decoration and the frame too, and a
+    // rule that keeps the window out can match its tag.
     const bool ownStateEdge = oldMeta.isFullscreen != newMeta.isFullscreen || oldMeta.isMaximized != newMeta.isMaximized
         || censusDesktopIds(oldMeta) != newIds || oldMeta.hasDecoration != newMeta.hasDecoration
         || oldMeta.width != newMeta.width || oldMeta.height != newMeta.height || oldMeta.positionX != newMeta.positionX
-        || oldMeta.positionY != newMeta.positionY;
+        || oldMeta.positionY != newMeta.positionY || oldMeta.windowTag != newMeta.windowTag;
     // A watched move verb confirmed by its arrival (watchdog, plan §4.2): the
     // window is on the target now, alone or among the desktops of a window
     // placed on several, or it went sticky and is on every desktop.

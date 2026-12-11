@@ -79,6 +79,7 @@ private Q_SLOTS:
         QVERIFY(types.contains(QString(ActionType::SnapToZone)));
         QVERIFY(types.contains(QString(ActionType::RouteToScreen)));
         QVERIFY(types.contains(QString(ActionType::ExcludePlacement)));
+        QVERIFY(types.contains(QString(ActionType::ExcludeOwnWorkspace)));
         QVERIFY(types.contains(QString(ActionType::Exclude)));
         QVERIFY(!types.contains(QString(ActionType::SetEngineMode)));
         QVERIFY(!types.contains(QString(ActionType::SetOpacity)));
@@ -128,7 +129,7 @@ private Q_SLOTS:
         QCOMPARE(QSet<QString>(placement).intersect(appearance), shared);
         QCOMPARE(QSet<QString>(context).intersect(appearance), shared);
         QCOMPARE(QSet<QString>(placement).unite(context).unite(appearance), all);
-        QCOMPARE(all.size(), 115);
+        QCOMPARE(all.size(), 116);
     }
 
     /// Each scope resolves exactly the actions of its evaluator: the

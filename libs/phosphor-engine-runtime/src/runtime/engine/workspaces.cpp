@@ -712,6 +712,11 @@ void EngineRuntime::initializeWorkspaces()
         } else {
             state.maximized = meta->isMaximized.value_or(false);
         }
+        // The rules are asked only when a state could open an own workspace,
+        // which is rare next to the edges that reach here.
+        if ((state.fullscreen || state.maximized || state.borderless) && m_windowTracker) {
+            state.excludedByRule = m_windowTracker->refusesOwnWorkspace(instanceId);
+        }
         return state;
     });
     controller->setOwnWorkspaceHoldHandler([this](const QString& instanceId, bool hold) {

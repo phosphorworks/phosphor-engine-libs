@@ -92,6 +92,14 @@ inline constexpr QLatin1StringView Exclude{"exclude"};
 /// the slicer.
 inline constexpr QLatin1StringView ExcludePlacement{"excludePlacement"};
 inline constexpr QLatin1StringView Float{"float"};
+/// Keep a matched window out of the own-workspace feature: when it goes
+/// fullscreen, is maximized or covers its screen with no decoration, it stays
+/// on the workspace it is on, and no workspace of its own opens for it. For
+/// windows that cover the screen for a moment and belong to what is under
+/// them, such as the region selector of a screenshot tool. No params. Read by
+/// the workspace controller (WindowTracker::refusesOwnWorkspace) when it
+/// decides to open an own workspace. Domain Window.
+inline constexpr QLatin1StringView ExcludeOwnWorkspace{"excludeOwnWorkspace"};
 /// Snap a matched window into one or more zones on open. Carries a list of
 /// 1-based zone ordinals (`ActionParam::Zones`) and/or a list of zone names
 /// (`ActionParam::ZoneNames`), at least one entry between them; a single target

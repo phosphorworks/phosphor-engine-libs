@@ -61,9 +61,30 @@ inline constexpr Trigger triggerFor(const Options& options, const State& state)
     return Trigger::None;
 }
 
+/// The kind of window an own workspace can be for. A dialog, a notification
+/// or a helper window that keeps out of the task bar belongs with the window
+/// it serves, or with what is on the screen: a game's own dialog, an on-screen
+/// display, the region selector of a screenshot tool. Such a window never
+/// takes an own workspace, and it is no visitor of one either.
+struct WindowKind
+{
+    bool transient = false;
+    bool notification = false;
+    bool skipTaskbar = false;
+
+    constexpr bool isAccessory() const
+    {
+        return transient || notification || skipTaskbar;
+    }
+};
+
 /// The facts that decide whether a window may take an own workspace now.
 struct EnterFacts
 {
+    /// A dialog, a notification or a helper window (WindowKind::isAccessory).
+    bool accessory = false;
+    /// A window rule keeps the window out of the own workspaces.
+    bool excludedByRule = false;
     /// The window is on all desktops, so a move cannot take it anywhere.
     bool sticky = false;
     /// The window counts toward exactly one desktop (a window on several
@@ -87,8 +108,8 @@ struct EnterFacts
 
 inline constexpr bool mayEnter(const EnterFacts& f)
 {
-    return !f.sticky && f.singleDesktop && f.originShown && !f.originIsOwnWorkspace && f.othersOnOrigin > 0
-        && f.trailingEmpty && !f.movePending;
+    return !f.accessory && !f.excludedByRule && !f.sticky && f.singleDesktop && f.originShown && !f.originIsOwnWorkspace
+        && f.othersOnOrigin > 0 && f.trailingEmpty && !f.movePending;
 }
 
 /// What the end of an own workspace does.

@@ -86,6 +86,10 @@ struct WindowMetadata
     /// Maximized on ONE axis (vertical or horizontal). Separate from isMaximized,
     /// which rules match on and which stays full-maximize only (F65). Appended last.
     std::optional<bool> isAxisMaximized{};
+    /// The tag the app gives the toplevel (xdg-toplevel-tag-v1). Empty when
+    /// the app gives none, absent when the compositor reports no tags.
+    /// Appended last.
+    std::optional<QString> windowTag{};
 
     bool operator==(const WindowMetadata& other) const
     {
@@ -101,7 +105,7 @@ struct WindowMetadata
             && isMovable == other.isMovable && isMaximizable == other.isMaximizable && width == other.width
             && height == other.height && positionX == other.positionX && positionY == other.positionY
             && captionNormal == other.captionNormal && activities == other.activities
-            && isAxisMaximized == other.isAxisMaximized;
+            && isAxisMaximized == other.isAxisMaximized && windowTag == other.windowTag;
     }
     bool operator!=(const WindowMetadata& other) const
     {

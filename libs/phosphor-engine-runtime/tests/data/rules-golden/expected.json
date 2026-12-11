@@ -123,6 +123,19 @@
             "terminal": true,
             "userAuthorable": true
         },
+        "excludeOwnWorkspace": {
+            "allowedKeys": [
+            ],
+            "category": "windowManagement",
+            "displayOrder": 14,
+            "domain": "window",
+            "params": [
+            ],
+            "tags": [
+            ],
+            "terminal": false,
+            "userAuthorable": true
+        },
         "excludePlacement": {
             "allowedKeys": [
             ],

@@ -63,6 +63,7 @@ PickerCategory fieldCategory(Field f)
     case Field::Pid:
     case Field::Title:
     case Field::CaptionNormal:
+    case Field::WindowTag:
         return {PlacementI18n::tr("Identity"), 1};
     // What kind of window it is (its role/type), not a toggled runtime state.
     case Field::WindowType:
@@ -214,6 +215,10 @@ QString fieldDescription(Field f)
         return PlacementI18n::tr("The window's top-edge Y position in pixels.");
     case Field::CaptionNormal:
         return PlacementI18n::tr("The window's title without the application-name suffix the window manager adds.");
+    case Field::WindowTag:
+        return PlacementI18n::tr(
+            "The tag that the application gives the window, so that a rule can tell its windows apart. Empty when "
+            "the application gives none.");
     case Field::ScreenId:
         return PlacementI18n::tr("The monitor the window is on.");
     case Field::VirtualDesktop:

@@ -222,6 +222,9 @@ public:
         /// No decoration, and the frame is exactly its screen's geometry (a
         /// borderless game).
         bool borderless = false;
+        /// A window rule keeps the window out of the own workspaces
+        /// (ExcludeOwnWorkspace). Read only when a state would open one.
+        bool excludedByRule = false;
     };
     /// Inject the state reader. The daemon backs it with the engines' answers
     /// and the window registry. Unset, the feature never moves a window.

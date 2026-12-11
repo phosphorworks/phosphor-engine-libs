@@ -1044,6 +1044,13 @@ public:
     /// DragResolver and call through here), so this is public.
     bool shouldRestoreSizeOnUnsnap(const QString& windowId);
 
+    /// Whether a matched ExcludeOwnWorkspace rule keeps @p windowId out of the
+    /// own-workspace feature. Resolved fresh at each call, with the window's
+    /// screen and mode stamped, so a rule that pairs the action with a screen,
+    /// a desktop or a mode reads the window's state of the moment. False when
+    /// no rule store or no metadata is known.
+    bool refusesOwnWorkspace(const QString& windowId);
+
     /// Resolve whether an unfloat with no remembered pre-float zone should
     /// fall back to a zone anyway. A matched SetUnfloatFallbackToZone rule
     /// wins, otherwise the global `snapUnfloatFallbackToZone` setting

@@ -761,6 +761,8 @@ void WindowTracker::setWindowMetadata(const QString& instanceId, const QString& 
                 meta.positionY = v.toInt();
             } else if (k == Key::CaptionNormal) {
                 meta.captionNormal = v.toString();
+            } else if (k == Key::WindowTag) {
+                meta.windowTag = v.toString();
             } else if (k == Key::VirtualDesktops) {
                 // Multi-desktop span list (absent for single-desktop / sticky
                 // windows, so an absent key correctly clears a previous span).

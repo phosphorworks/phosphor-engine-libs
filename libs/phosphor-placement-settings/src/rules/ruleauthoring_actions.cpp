@@ -440,6 +440,9 @@ QString actionTypeLabelImpl(const QString& type)
     if (type == ActionType::ExcludePlacement) {
         return PlacementI18n::tr("Exclude from placement");
     }
+    if (type == ActionType::ExcludeOwnWorkspace) {
+        return PlacementI18n::tr("Exclude from own workspaces");
+    }
     if (type == ActionType::Float) {
         return PlacementI18n::tr("Float window");
     }

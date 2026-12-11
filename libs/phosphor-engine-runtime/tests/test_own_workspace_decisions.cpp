@@ -90,6 +90,22 @@ private Q_SLOTS:
         f = good;
         f.movePending = true;
         QVERIFY(!mayEnter(f));
+        f = good;
+        f.accessory = true;
+        QVERIFY(!mayEnter(f));
+        f = good;
+        f.excludedByRule = true;
+        QVERIFY(!mayEnter(f));
+    }
+
+    // A dialog, a notification and a window that keeps out of the task bar
+    // each make an accessory, and a plain window is none.
+    void windowKind_accessory()
+    {
+        QVERIFY(!WindowKind{}.isAccessory());
+        QVERIFY((WindowKind{true, false, false}.isAccessory()));
+        QVERIFY((WindowKind{false, true, false}.isAccessory()));
+        QVERIFY((WindowKind{false, false, true}.isAccessory()));
     }
 
     void leaveActionFor_table()
