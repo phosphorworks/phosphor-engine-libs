@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `org.phosphor.zonerendering` has a SHARED form, `PhosphorZoneRenderingQmlShared`, for a program that loads plugins
+  and links no QML module. It is built when `PHOSPHOR_ZONE_RENDERING_QML_INSTALL` is on (the default), and installs
+  with phosphor-libs' `phosphor_install_qml_module()`.
+- The placement module firewall fails the configure when `PhosphorEngineRuntime` or the zone rendering reaches a
+  target or an include directory of the app that adds this tree. These are the libraries that a settings module
+  plugin may build on. `tests/firewalls` shows that it and the engine QML firewall each fail the configure.
 - `phosphor-pack-validate` reports a parameter description of more than 20 words or of more than one sentence, in
   the surface, animation and pointer packs. The settings app shows each description under the parameter name.
 - `phosphor-pack-validate` reports a pack description of more than 40 words or with a sentence of more than 25
@@ -31,6 +37,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- The engine QML firewall uses phosphor-libs' `phosphor_link_firewall()`, from `cmake/PhosphorEngineFirewalls.cmake`.
+  It runs at the end of the configure, so it also sees a link that an app adds to an engine library.
 - The libraries need Qt 6.11 or newer. The configure stops with an error on Qt 6.10. `QT_MIN_VERSION` is 6.11.0, and
   each installed CMake package config asks for Qt 6.11.
 - `phosphor-pack-validate` reads its list of British spellings from `tools/british-spelling.txt`.

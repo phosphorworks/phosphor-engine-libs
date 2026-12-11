@@ -9,9 +9,11 @@
 # bake, and the zone-label texture. The engine runtime's overlays draw with it,
 # and so do a settings app's previews and the pack tooling.
 #
-# The org.phosphor.zonerendering QML module (STATIC, PhosphorZoneRenderingQml)
-# registers the item and ships ZoneShaderRenderer.qml, the wrapper the overlay
-# and the previews share.
+# The org.phosphor.zonerendering QML module registers the item and ships
+# ZoneShaderRenderer.qml, the wrapper the overlay and the previews share. It is
+# STATIC (PhosphorZoneRenderingQml), for a program that links it, and SHARED
+# (PhosphorZoneRenderingQmlShared), for a program that loads it from a QML
+# import directory.
 
 cmake_minimum_required(VERSION 3.16)
 
@@ -180,6 +182,10 @@ phosphor_install_devel(FILES "${CMAKE_CURRENT_BINARY_DIR}/phosphorzonerendering_
 # go into an export set, so the target only resolves inside this tree, like
 # PhosphorSurfaceQuickQml.
 
+# The meta-types of the library's classes, which the module registers as
+# foreign types.
+qt_extract_metatypes(PhosphorZoneRendering)
+
 # The targets qt_add_qml_module generates add an empty or missing
 # `<target>_autogen/include` to their -I list (see phosphor-surface-quick).
 set_property(DIRECTORY APPEND PROPERTY COMPILE_OPTIONS "-Wno-missing-include-dirs")
@@ -215,6 +221,49 @@ target_link_libraries(PhosphorZoneRenderingQml
         Qt6::Qml
         Qt6::Quick
 )
+
+# ===============================================================================
+# QML module org.phosphor.zonerendering (SHARED)
+# ===============================================================================
+#
+# The same module as a plugin that a program loads from a QML import directory
+# and does not link: a program that loads plugins which import the module by
+# URI. phosphor_install_qml_module installs it in Qt's QML directory, or, in an
+# app that embeds this tree, in the app's own import directory when the app
+# names it.
+
+option(PHOSPHOR_ZONE_RENDERING_QML_INSTALL
+    "Also build a SHARED variant of org.phosphor.zonerendering and install it"
+    ON)
+
+if(PHOSPHOR_ZONE_RENDERING_QML_INSTALL)
+    qt_add_qml_module(PhosphorZoneRenderingQmlShared
+        URI org.phosphor.zonerendering
+        VERSION 1.0
+        SHARED
+        RESOURCE_PREFIX /qt/qml
+        SOURCES
+            src/qml/zoneshaderitemforeign.h
+        QML_FILES
+            qml/ZoneShaderRenderer.qml
+        OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml_install/org/phosphor/zonerendering
+    )
+    target_include_directories(PhosphorZoneRenderingQmlShared
+        PRIVATE
+            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src/qml>
+    )
+    target_link_libraries(PhosphorZoneRenderingQmlShared
+        PUBLIC
+            PhosphorZoneRendering::PhosphorZoneRendering
+            Qt6::Qml
+            Qt6::Quick
+    )
+    set_target_properties(PhosphorZoneRenderingQmlShared PROPERTIES
+        VERSION ${PHOSPHORZONERENDERING_VERSION}
+        SOVERSION 0
+    )
+    phosphor_install_qml_module(PhosphorZoneRenderingQmlShared)
+endif()
 
 if(CMAKE_PROJECT_NAME STREQUAL "PhosphorZoneRendering" OR PHOSPHOR_ENGINE_LIBS_TESTS)
     enable_testing()
