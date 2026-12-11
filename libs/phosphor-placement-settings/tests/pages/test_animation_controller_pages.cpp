@@ -13,6 +13,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QSet>
 #include <QTest>
 
@@ -25,12 +26,18 @@
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/SettingsSchema.h>
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 
 namespace {
 
 } // namespace
+
+QString readSource(const QString& path)
+{
+    return PlacementTest::readModuleFile(path);
+}
 
 class TestAnimationControllerPages : public QObject
 {
@@ -120,6 +127,35 @@ private Q_SLOTS:
             return def.key == TestHost::focusedModeKey();
         }));
         QVERIFY(checked > 0);
+    }
+
+    /// The components of the event cards reach the controller
+    /// through the ConfigPage, not through settingsController.
+    void qml_componentsReadTheParts()
+    {
+        QStringList files;
+        for (const char* component :
+             {"AnimationEventCardList.qml", "AnimationEventCard.qml", "AnimationEventCardWriters.qml",
+              "AnimationEventCardShaderIo.qml", "AnimationEventCardBanners.qml", "AnimationsSimplePage.qml",
+              "AnimationProfileEditor.qml", "CurveEditorDialog.qml"}) {
+            files << QStringLiteral("qml/pages/animations/") + QLatin1String(component);
+        }
+        for (const QString& file : files) {
+            const QString text = readSource(file);
+            QVERIFY2(!text.isEmpty(), qPrintable(file));
+            QVERIFY2(!text.contains(QLatin1String("settingsController")), qPrintable(file));
+        }
+        const QString list = readSource(QStringLiteral("qml/pages/animations/AnimationEventCardList.qml"));
+        QVERIFY(list.contains(QLatin1String("shaders: page.controller.parts.shaders")));
+        QVERIFY(list.contains(QLatin1String("presets: page.controller.parts.presets")));
+        // The profile editor and its curve dialog take the animations
+        // controller from their host, and the timing card gives it from the
+        // `shaders` part of its page.
+        const QString card = readSource(QStringLiteral("qml/pages/animations/AnimationEventCard.qml"));
+        QVERIFY(card.contains(QLatin1String("animations: root.shaders")));
+        const QString timing = readSource(QStringLiteral("qml/components/GlobalTimingDefaultsCard.qml"));
+        QVERIFY(timing.contains(QLatin1String("animations: card.controller.parts.shaders")));
+        QVERIFY(!timing.contains(QLatin1String("settingsController")));
     }
 };
 

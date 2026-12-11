@@ -58,10 +58,10 @@ set(PHOSPHOR_ENGINE_LIBS_DEPS phosphor-libs)
 # The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs)
 # the engine libraries build against. A commit, not a release, so VERSION is the
 # commit hash.
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_VERSION "9ce70a57bb63667238054b7cacfcf6aff3ea6970")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/9ce70a57bb63667238054b7cacfcf6aff3ea6970.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-9ce70a57bb63667238054b7cacfcf6aff3ea6970.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_SHA256 "ac538d392a4d4e25dd9c6a7aa44ac16facf92202054b2cadb65f1fcde687f5c3")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_VERSION "94a2b21233520f689a8a3a848b36398d1511327f")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/94a2b21233520f689a8a3a848b36398d1511327f.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-94a2b21233520f689a8a3a848b36398d1511327f.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_SHA256 "920edbe9a1fd74237bdb5809792abb552f27d911a390f9fa047a3e6512f8c4c1")
 
 # Test data: read by the test suite and by nothing that is built or installed,
 # so fetched only when this repository's tests are built, and not part of

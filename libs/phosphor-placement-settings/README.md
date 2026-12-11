@@ -4,13 +4,14 @@
 # phosphor-placement-settings
 
 The code of the `placement` settings control module of phosphor-control. It holds the stores, services, page
-controllers, settings session, search, shader preview and value labels of the module.
+controllers, settings session, search, shader preview and value labels of the module, and the QML of its pages.
 
 ## Responsibility
 
 This directory holds the code of the `placement` settings control module of phosphor-control, in the static library
-`PhosphorPlacementSettings`. The library is built with position-independent code, so that a module plugin can link
-it. Only the tests of this directory link it now. Nothing installs the library.
+`PhosphorPlacementSettings`, and the QML of its pages, in the QML module `org.phosphor.placementsettings` of that
+library. The library is built with position-independent code, so that a module plugin can link it with the static QML
+plugin `PhosphorPlacementSettingsplugin`. Only the tests of this directory link them now. Nothing installs them.
 
 The library holds these parts now:
 
@@ -26,6 +27,8 @@ The library holds these parts now:
 | `src/shaderpreview/` | The live preview of a zone shader (`ShaderPreviewController`) and its feed from a shader registry. |
 | `src/config/` | `SettingsValueLabels`: the words for the stored values of the settings, for the profile diff and the pickers. |
 | `src/utils/` | Small helpers that several pages share: trigger lists, modifiers, screens, virtual screens and animation files. |
+| `src/qml/` | The C++ types of the QML module: `PlacementI18n`, `PlacementContext`, `FileUrl`, `AccessibleExpansion` and the shader preview items. |
+| `qml/` | The QML of the pages, their cards and dialogs, and the widgets that only these pages use. |
 
 ## Key types
 
@@ -40,15 +43,41 @@ The library holds these parts now:
 | `PhosphorPlacementSettings::ConfigPage` | A page over `Settings` with its page data: values, options and anchors. |
 | `PhosphorPlacementSettings::ShaderPreviewController` | Feeds the live preview of a zone shader from an `IShaderPreviewBackend`. |
 | `PhosphorPlacementSettings::SettingsValueLabels` (namespace) | How to show the stored value of a key: its kind, unit and words. |
+| `PlacementI18n` (QML singleton) | The translations of the QML of the module, in the context `PhosphorPlacementSettings` of its C++ strings. |
+| `PlacementContext` (QML singleton) | The `Settings` of the session, which the composition of the module installs with `setSettings()`. |
+| `PlacementWindow` (QML singleton) | What a page asks of its window: a short notification, and a hold of the back and forward input while a dialog of the page is open. |
 
 ## Use
 
 The tests link the library. A test links the test host too (`tests/helpers/TestHost.cpp`),
-which installs a settings host before `main`:
+which installs a settings host before `main`. A test that loads the QML of the module also links its static QML
+plugin and the QML plugins of phosphor-control and phosphor-animation. `phosphor_placement_settings_add_test(<source>
+QML)` in `tests/CMakeLists.txt` adds them:
 
 ```cmake
 target_link_libraries(test_example PRIVATE PhosphorPlacementSettings phosphor_placement_settings_test_host)
+target_link_libraries(test_example_qml PRIVATE PhosphorPlacementSettings PhosphorPlacementSettingsplugin
+    PhosphorControl::PhosphorControlQml PhosphorControlQmlplugin PhosphorAnimationQmlplugin Qt6::Quick
+    phosphor_placement_settings_test_host)
 ```
+
+## QML module
+
+The pages import `org.phosphor.placementsettings`. Each file is served at its path in this directory, under
+`qrc:/qt/qml/org/phosphor/placementsettings/qml/`, so the composition of the module gives each page its URL. The
+pages take no context property from a host:
+
+| Need | How the page gets it |
+| --- | --- |
+| The settings of the session | `PlacementContext.settings`. The composition installs the `Settings` object with `PlacementContext::setSettings()`. Settings that are destroyed leave null. |
+| A translated string | `PlacementI18n.i18n()`, `i18nc()`, `i18np()` and `i18ncp()`. `%1` to `%5` take the arguments, and `%n` takes the count of a plural. The host installs the catalog of the context `PhosphorPlacementSettings`. |
+| A notification, or a hold of page stepping | `PlacementWindow.showToast()` and `PlacementWindow.holdHistoryInput()`, which call `showPassiveNotification()`, `holdHistoryInput()` and `releaseHistoryInput()` of the window of the page (`SettingsAppWindow` of phosphor-control). A window without them ignores the call. |
+| The layout context menu | `LayoutMenus.contextMenu()`: one menu for each window, which the layout pages of that window share. Each layout page reads the parts `catalog`, `library`, `algorithms`, `order`, `scope` and `edits` of its page object. The open menu holds page stepping. |
+| A section of the host on a page | An `ExtensionSlot` of phosphor-control. The General page has `after:onScreenDisplay`, and the Behavior page of the workspaces has `before:workspacesBehavior` and `after:workspacesBehavior`. |
+
+The pages also import `org.phosphor.control`, `org.phosphor.animation`, `org.phosphor.surface`,
+`org.phosphor.zonerendering`, `Phosphor.Components` and Kirigami at run time, from the plugins that the host process
+links.
 
 ## Host contract
 
@@ -76,6 +105,7 @@ An external change of the config file keeps an unsaved edit of a key of the host
 
 ## Dependencies
 
-- `QtCore`, `QtGui`, `QtDBus`, `QtQml`, `QtQuick`
+- `QtCore`, `QtGui`, `QtDBus`, `QtQml`, `QtQuick`, and at run time `QtQuick.Controls`, `QtQuick.Dialogs`, Kirigami and
+  [`Phosphor.Components`](https://github.com/phosphorworks/phosphor-components)
 - [`phosphor-engine-runtime`](../phosphor-engine-runtime/README.md), [`phosphor-engine-rules`](../phosphor-engine-rules/README.md), [`phosphor-zone-rendering`](../phosphor-zone-rendering/README.md), [`phosphor-tiles`](../phosphor-tiles/README.md), [`phosphor-zones`](../phosphor-zones/README.md)
 - [`phosphor-animation`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-animation/README.md), [`phosphor-audio`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-audio/README.md), [`phosphor-shaders`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-shaders/README.md), [`phosphor-protocol`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-protocol/README.md), [`phosphor-screens`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-screens/README.md), [`phosphor-identity`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-identity/README.md), [`phosphor-rules`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rules/README.md), [`phosphor-config`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-config/README.md), [`phosphor-control`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-control/README.md), [`phosphor-layout-api`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layout-api/README.md), [`phosphor-pointer`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-pointer/README.md), [`phosphor-rendering`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rendering/README.md), [`phosphor-shortcuts`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-shortcuts/README.md), [`phosphor-surface`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-surface/README.md)

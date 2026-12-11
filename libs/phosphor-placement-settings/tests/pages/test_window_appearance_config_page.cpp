@@ -16,6 +16,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
 #include <QSet>
 #include <QTest>
@@ -28,6 +29,7 @@
 #include "pages/configpage.h"
 #include "pages/pagedata.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -46,6 +48,11 @@ KeySet keySet(const QList<PhosphorControl::ConfigEntry>& entries)
 }
 
 } // namespace
+
+QString readSource(const QString& path)
+{
+    return PlacementTest::readModuleFile(QStringLiteral("qml/") + path);
+}
 
 class TestWindowAppearanceConfigPage : public QObject
 {
@@ -194,6 +201,26 @@ private Q_SLOTS:
         QCOMPARE(settings.getPerScreenAutotileSettings(screen).value(QStringLiteral("InnerGap")).toInt(), gap + 4);
         QCOMPARE(value("primaryGap").toInt(), gap);
         QVERIFY(settings.hasPerScreenGapOverride(screen));
+    }
+
+    /// Every anchor of the data is bound in the page QML or in a card that the
+    /// page hosts, and every section of the data is a card there.
+    void data_anchorsAreThePageAnchors()
+    {
+        QString text;
+        for (const char* file : {"pages/decoration/WindowAppearancePage.qml", "pages/layouts/GapsSettingsCard.qml",
+                                 "components/WindowFilterCard.qml"}) {
+            const QString source = readSource(QLatin1String(file));
+            QVERIFY2(!source.isEmpty(), file);
+            text += source;
+        }
+        int checked = 0;
+        for (const PhosphorControl::ConfigEntry& entry : windowAppearancePageEntries()) {
+            QVERIFY2(PlacementTest::bindsAnchor(text, entry.anchor), qPrintable(entry.anchor));
+            QVERIFY2(PlacementTest::hasSearchAnchor(text, entry.section), qPrintable(entry.section));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
     }
 };
 

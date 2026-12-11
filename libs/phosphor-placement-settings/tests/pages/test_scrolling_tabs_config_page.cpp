@@ -15,6 +15,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
 #include <QRegularExpression>
 #include <QSet>
@@ -30,6 +31,7 @@
 #include "pages/pagedata.h"
 #include "pages/scrollingconstants.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -199,6 +201,23 @@ private Q_SLOTS:
         QVERIFY(!settings.scrollingTabIndicatorFontUnderline());
         QVERIFY(!settings.scrollingTabIndicatorFontStrikeout());
         QCOMPARE(settings.scrollingTabIndicatorWidth(), 9);
+    }
+
+    /// Every anchor of the data is bound in ScrollingTabsPage.qml, and every
+    /// section of the data is a card there.
+    void data_anchorsAreThePageAnchors()
+    {
+        QFile qml(QStringLiteral(P_MODULE_QML_DIR "/pages/scrolling/ScrollingTabsPage.qml"));
+        QVERIFY(qml.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(qml.readAll());
+        int checked = 0;
+        for (const PhosphorControl::ConfigEntry& entry : scrollingTabsPageEntries()) {
+            const bool bound = PlacementTest::bindsAnchor(text, entry.anchor);
+            QVERIFY2(bound, qPrintable(entry.anchor));
+            QVERIFY2(PlacementTest::hasSearchAnchor(text, entry.section), qPrintable(entry.section));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
     }
 };
 

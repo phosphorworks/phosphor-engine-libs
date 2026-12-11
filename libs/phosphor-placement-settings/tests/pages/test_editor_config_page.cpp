@@ -16,6 +16,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
 #include <QSignalSpy>
 #include <QTest>
@@ -26,6 +27,7 @@
 #include "pages/configpage.h"
 #include "pages/pagedata.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -186,6 +188,26 @@ private Q_SLOTS:
         settings.setEditorBackgroundOpacity(0.4);
         QVERIFY(editor.page.isModified(QStringLiteral("editorBackgroundOpacity")));
         QVERIFY(!editor.page.isDirty());
+    }
+
+    /// Every anchor of the data is bound in EditorPage.qml, and every section
+    /// of the data is a card there, so the data and the page name the same
+    /// places.
+    void data_anchorsAreThePageAnchors()
+    {
+        QFile qml(QStringLiteral(P_MODULE_QML_DIR "/EditorPage.qml"));
+        QVERIFY(qml.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(qml.readAll());
+        int checked = 0;
+        for (const PhosphorControl::ConfigEntry& entry : editorPageEntries()) {
+            const bool bound = text.contains(QStringLiteral("anchor: \"%1\"").arg(entry.anchor))
+                || PlacementTest::readsValue(text, entry.anchor);
+            QVERIFY2(bound, qPrintable(entry.anchor));
+            QVERIFY2(text.contains(QStringLiteral("searchAnchor: \"%1\"").arg(entry.section)),
+                     qPrintable(entry.section));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
     }
 };
 

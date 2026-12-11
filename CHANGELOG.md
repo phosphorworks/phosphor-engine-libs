@@ -21,6 +21,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   session keeps the dirty mark, Reset and Discard of each page. It also stages the pages that write outside the
   config file. The library also has the rule editor, the layout store and the search providers. The host supplies its
   part of these pages through `setPlacementSettingsHost()`.
+- `phosphor-placement-settings` has the QML of the pages of the `placement` module, in the QML module
+  `org.phosphor.placementsettings`. The pages use the settings page kit of phosphor-control. They read the settings
+  through `PlacementContext`, translate through `PlacementI18n` in the context of the module, and reach their window
+  through `PlacementWindow`. The sections of the host show in extension slots of the General page and the Behavior
+  page of the workspaces. The layout import menu lists the import sources of the host.
 - `phosphor-engine-runtime`: `PlacementSettingsHost.h` holds what the host gives the placement settings module.
   `createMoveLattice` makes the lattice that moves the window in the animation preview. Without it, the preview does
   not move. `supportsDynamicWorkspaces` and the prerequisite of that feature control the workspaces pages. Without

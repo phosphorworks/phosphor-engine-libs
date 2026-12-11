@@ -15,6 +15,8 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
+#include <QRegularExpression>
 #include <QSet>
 #include <QTest>
 
@@ -24,6 +26,7 @@
 #include "pages/configpage.h"
 #include "pages/pagedata.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -36,6 +39,11 @@ using KeySet = QSet<std::pair<QString, QString>>;
 const char* const kChoiceAnchors[] = {"audioChannelMode", "audioInputMethod", "osdStyle", "overlayDisplayMode"};
 
 } // namespace
+
+QString readQml(const char* relativePath)
+{
+    return PlacementTest::readModuleFile(QStringLiteral("qml/") + QLatin1String(relativePath));
+}
 
 class TestGeneralConfigPage : public QObject
 {
@@ -91,6 +99,46 @@ private Q_SLOTS:
         for (const char* anchor : kChoiceAnchors) {
             QVERIFY2(!page.options(QLatin1String(anchor)).isEmpty(), anchor);
         }
+    }
+
+    /// Each anchor of the data is a row of the page, of its OSD card or of
+    /// the shared window filter card.
+    void anchors_areRowsOfThePage()
+    {
+        const QString text = readQml("GeneralPage.qml") + readQml("pages/decoration/OsdCard.qml")
+            + readQml("components/WindowFilterCard.qml");
+        QVERIFY(!text.isEmpty());
+        for (const PhosphorControl::ConfigEntry& entry : generalPageEntries()) {
+            QVERIFY2(text.contains(QStringLiteral("searchAnchor: \"") + entry.anchor + QLatin1Char('"')),
+                     qPrintable(entry.anchor));
+            QVERIFY2(text.contains(QStringLiteral("searchAnchor: \"") + entry.section + QLatin1Char('"')),
+                     qPrintable(entry.section));
+        }
+    }
+
+    /// The page reads the `general` part and the options of the page. The
+    /// OSD card takes the page as `controller` and reads no
+    /// settingsController. The sections of other modules come after the OSD
+    /// card, through an extension slot.
+    void qml_readsThePage()
+    {
+        const QString page = readQml("GeneralPage.qml");
+        QVERIFY(page.contains(QStringLiteral("readonly property QtObject general: root.controller.parts.general")));
+        const QString osd = readQml("pages/decoration/OsdCard.qml");
+        QVERIFY(osd.contains(QStringLiteral("required property QtObject controller")));
+        QVERIFY(page.contains(QStringLiteral("controller: root.controller")));
+        QVERIFY(!osd.contains(QStringLiteral("settingsController")));
+        QVERIFY(!page.contains(QStringLiteral("valueOptions")));
+        QVERIFY(page.contains(QStringLiteral("pageId: \"placement:general\"")));
+        QVERIFY(page.contains(QStringLiteral("slot: \"after:onScreenDisplay\"")));
+        for (const char* anchor : kChoiceAnchors) {
+            const QString call =
+                QStringLiteral("controller.options(\"") + QLatin1String(anchor) + QStringLiteral("\")");
+            QVERIFY2(page.contains(call) || osd.contains(call), anchor);
+        }
+        // Every other read of the page object goes through the part.
+        static const QRegularExpression direct(QStringLiteral("root\\.controller\\.(?!parts\\b|options\\()"));
+        QVERIFY(!direct.match(page).hasMatch());
     }
 };
 

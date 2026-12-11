@@ -16,7 +16,9 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
+#include <QRegularExpression>
 #include <QTest>
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
@@ -26,6 +28,7 @@
 #include "pages/configpage.h"
 #include "pages/pagedata.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -33,6 +36,11 @@ using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
 namespace {
 
 } // namespace
+
+QString readSource(const QString& path)
+{
+    return PlacementTest::readModuleFile(QStringLiteral("qml/") + path);
+}
 
 class TestAnimationsGeneralConfigPage : public QObject
 {
@@ -144,6 +152,38 @@ private Q_SLOTS:
         QCOMPARE(settings.animationSequenceMode(), sequence);
         QCOMPARE(settings.animationDuration(), duration);
         QVERIFY(value("animationProfile").toMap().contains(QStringLiteral("sequenceMode")));
+    }
+
+    /// Every anchor of the data with a row is bound in a QML file of the
+    /// pages, and every section is a card there. Both pages give their
+    /// ConfigPage to both cards.
+    void data_anchorsAreThePageAnchors()
+    {
+        QString text;
+        for (const char* file :
+             {"pages/animations/AnimationsGeneralPage.qml", "components/GlobalTimingDefaultsCard.qml",
+              "pages/animations/AnimationWindowFilterCard.qml", "components/WindowFilterCard.qml"}) {
+            const QString source = readSource(QLatin1String(file));
+            QVERIFY2(!source.isEmpty(), file);
+            text += source;
+        }
+        int checked = 0;
+        for (const PhosphorControl::ConfigEntry& entry : animationsGeneralPageEntries()) {
+            if (entry.section.isEmpty()) {
+                continue; // the Profile blob: its fields have the rows
+            }
+            QVERIFY2(PlacementTest::readsValue(text, entry.anchor), qPrintable(entry.anchor));
+            QVERIFY2(text.contains(QStringLiteral("searchAnchor: \"%1\"").arg(entry.section)),
+                     qPrintable(entry.section));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
+        for (const char* file :
+             {"pages/animations/AnimationsGeneralPage.qml", "pages/animations/AnimationsSimplePage.qml"}) {
+            const QString source = readSource(QLatin1String(file));
+            QVERIFY2(!source.contains(QLatin1String("settingsController")), file);
+            QCOMPARE(source.count(QRegularExpression(QStringLiteral("controller: \\w+\\.controller"))), 2);
+        }
     }
 };
 

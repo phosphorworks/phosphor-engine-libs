@@ -12,6 +12,7 @@
  * daemon answer. They also check that the page QML reads its parts.
  */
 
+#include <QFile>
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -25,6 +26,7 @@
 
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorScreens/VirtualScreen.h>
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 
@@ -58,6 +60,11 @@ PhosphorScreens::VirtualScreenConfig configOf(const QString& id, int count)
 }
 
 } // namespace
+
+QString readQml()
+{
+    return PlacementTest::readModuleFile(QStringLiteral("qml/pages/screens/VirtualScreensPage.qml"));
+}
 
 class TestVirtualScreensConfigPage : public QObject
 {
@@ -174,6 +181,31 @@ private Q_SLOTS:
         QCOMPARE(map.value(QStringLiteral("index")).toInt(), 1);
         QVERIFY(virtualScreenConfigFromJson(QStringLiteral("[]")).isEmpty());
         QVERIFY(virtualScreenConfigFromJson(QStringLiteral("not json")).isEmpty());
+    }
+
+    /// The page reads its parts from `controller`, follows stagingChanged,
+    /// and no longer reads settingsController.
+    void page_readsItsParts()
+    {
+        const QString text = readQml();
+        QVERIFY(!text.isEmpty());
+        QVERIFY(text.contains(QStringLiteral("required property QtObject controller")));
+        QVERIFY(text.contains(QStringLiteral("required property ApplicationController settingsApp")));
+        QVERIFY(text.contains(QStringLiteral("root.controller.parts.scope")));
+        QVERIFY(text.contains(QStringLiteral("root.controller.parts.virtualScreens")));
+        QVERIFY(text.contains(QStringLiteral("function onStagingChanged()")));
+        QVERIFY(!text.contains(QStringLiteral("settingsController")));
+        // Each invokable that the page calls on the part exists.
+        const QMetaObject& meta = VirtualScreenStaging::staticMetaObject;
+        for (const char* name : {"savedConfig", "stagedConfig", "hasStagedConfig", "stage", "stageRemoval"}) {
+            QVERIFY2(text.contains(QStringLiteral("root.virtualScreens.") + QLatin1String(name) + QLatin1Char('(')),
+                     name);
+            bool found = false;
+            for (int i = meta.methodOffset(); i < meta.methodCount() && !found; ++i) {
+                found = meta.method(i).name() == name;
+            }
+            QVERIFY2(found, name);
+        }
     }
 };
 

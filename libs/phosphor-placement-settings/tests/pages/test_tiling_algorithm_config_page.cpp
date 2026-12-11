@@ -16,6 +16,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
 #include <QSet>
 #include <QTest>
@@ -28,6 +29,7 @@
 #include "pages/configpage.h"
 #include "pages/pagedata.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -46,6 +48,11 @@ KeySet keySet(const QList<PhosphorControl::ConfigEntry>& entries)
 }
 
 } // namespace
+
+QString readSource(const QString& fileName)
+{
+    return PlacementTest::readModuleFile(QStringLiteral("qml/pages/tiling/") + fileName);
+}
 
 class TestTilingAlgorithmConfigPage : public QObject
 {
@@ -157,6 +164,25 @@ private Q_SLOTS:
 
         settings.setDefaultAutotileAlgorithm(QStringLiteral("bsp"));
         QCOMPARE(value("defaultAlgorithm").toString(), QStringLiteral("bsp"));
+    }
+
+    /// Every anchor of the data is bound in the page QML, and every section of
+    /// the data is a card there. The per-algorithm map has no row: the
+    /// `tuning` part reads and writes it.
+    void data_anchorsAreThePageAnchors()
+    {
+        const QString text = readSource(QStringLiteral("TilingAlgorithmPage.qml"));
+        QVERIFY(!text.isEmpty());
+        int checked = 0;
+        for (const PhosphorControl::ConfigEntry& entry : tilingAlgorithmPageEntries()) {
+            if (entry.section.isEmpty()) {
+                continue;
+            }
+            QVERIFY2(PlacementTest::bindsAnchor(text, entry.anchor), qPrintable(entry.anchor));
+            QVERIFY2(PlacementTest::hasSearchAnchor(text, entry.section), qPrintable(entry.section));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
     }
 };
 

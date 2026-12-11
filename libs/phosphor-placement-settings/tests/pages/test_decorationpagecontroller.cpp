@@ -38,6 +38,7 @@
  * round-trips without the real PhosphorConfig::Store.
  */
 
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include "placementsettingsnamespace.h"
 #include <QTest>
@@ -66,6 +67,7 @@
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include "pages/decorationpagecontroller.h"
 #include "helpers/TreeStubSettings.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 
@@ -1066,6 +1068,79 @@ private Q_SLOTS:
             }
         }
         QVERIFY2(pointerRow, "availableShaderEffects lists no row typed \"pointer\" for the pointer pack");
+    }
+
+    /// The route token the shader browser switches its preview pane on.
+    ///
+    /// The literal is duplicated across this controller and the QML that
+    /// compares against it (ShaderBrowserDetailDialog's pane choice — the
+    /// browser cards render no preview and no longer carry the token), and
+    /// the QML side reads it through a guarded `bridge.previewKind ? ... :
+    /// "zone"` fallback. So changing it here does not fail anything loudly:
+    /// the decoration route silently reverts to the zone pane and the live
+    /// preview just disappears. Both halves are pinned here so that cannot
+    /// happen quietly.
+    void preview_kind_is_the_token_the_browser_switches_on()
+    {
+        PhosphorSurfaceShaders::SurfaceShaderRegistry registry;
+        TreeStubSettings settings;
+        DecorationPageController c(&registry, &settings);
+        QCOMPARE(c.previewKind(), QStringLiteral("decoration"));
+
+        const QString qmlDir = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders");
+        for (const QString& name : {QStringLiteral("/ShaderBrowserDetailDialog.qml")}) {
+            QFile f(qmlDir + name);
+            QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(name));
+            const QString src = QString::fromUtf8(f.readAll());
+            QVERIFY2(src.contains(QStringLiteral("previewKind === \"decoration\"")),
+                     qPrintable(QStringLiteral("%1 no longer compares previewKind against \"decoration\" — the "
+                                               "controller's token and the QML's have drifted")
+                                    .arg(name)));
+        }
+    }
+
+    /// Every `bridge.<name>` the decoration pages' QML uses resolves to a
+    /// property or method on this controller. The animations route carries
+    /// the same guard for the shader browser; the decoration pages had none,
+    /// so a renamed invokable here was a silent TypeError on the page. Source
+    /// scrape, comments stripped: it checks that a call CAN resolve, not what
+    /// it does.
+    void everyBridgeCallFromTheDecorationPagesIsReachable()
+    {
+        const QString decorationDir = QStringLiteral(P_MODULE_QML_DIR "/pages/decoration");
+        static const QRegularExpression bridgeRe(QStringLiteral("\\bbridge\\.([A-Za-z_][A-Za-z0-9_]*)"));
+
+        QSet<QString> used;
+        QDirIterator files(decorationDir, QStringList{QStringLiteral("*.qml")}, QDir::Files);
+        while (files.hasNext()) {
+            QFile f(files.next());
+            QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(f.fileName()));
+            const QString src = PlacementTest::stripComments(QString::fromUtf8(f.readAll()));
+            auto it = bridgeRe.globalMatch(src);
+            while (it.hasNext())
+                used.insert(it.next().captured(1));
+        }
+        QVERIFY2(!used.isEmpty(), "scraped no bridge.* names — the decoration QML tree or receiver name moved");
+
+        TreeStubSettings settings;
+        DecorationPageController c(nullptr, &settings);
+        const QMetaObject* meta = c.metaObject();
+        QStringList unreachable;
+        for (const QString& name : used) {
+            const QByteArray raw = name.toUtf8();
+            if (meta->indexOfProperty(raw.constData()) >= 0)
+                continue;
+            bool found = false;
+            for (int i = 0; i < meta->methodCount() && !found; ++i)
+                found = meta->method(i).name() == raw;
+            if (!found)
+                unreachable.append(name);
+        }
+        unreachable.sort();
+        QVERIFY2(unreachable.isEmpty(),
+                 qPrintable(QStringLiteral("the decoration pages call these on their bridge, but "
+                                           "DecorationPageController lacks them: %1")
+                                .arg(unreachable.join(QStringLiteral(", ")))));
     }
 };
 

@@ -14,6 +14,7 @@
  * settingsController.
  */
 
+#include <QFile>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
@@ -42,6 +43,7 @@
 #include <PhosphorEngineRuntime/SettingsInterfaces.h>
 
 #include <utility>
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 
@@ -78,6 +80,25 @@ QJsonObject rect(double x, double width)
             {PhosphorZones::ZoneJsonKeys::Y, 0.0},
             {PhosphorZones::ZoneJsonKeys::Width, width},
             {PhosphorZones::ZoneJsonKeys::Height, 1.0}};
+}
+
+} // namespace
+
+QString readSource(const char* relativePath)
+{
+    return PlacementTest::readModuleFile(QString(QLatin1String(relativePath)));
+}
+
+namespace {
+
+bool hasMethod(const QMetaObject& meta, const QByteArray& name)
+{
+    for (int i = meta.methodOffset(); i < meta.methodCount(); ++i) {
+        if (meta.method(i).name() == name) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -223,6 +244,42 @@ private Q_SLOTS:
         QCOMPARE(f.part.stripVertical(QStringLiteral("DP-1")),
                  stripVerticalForScreen(f.settings, QStringLiteral("DP-1")));
         QVERIFY(f.part.stripVertical(QStringLiteral("DP-1")));
+    }
+
+    /// The page reads its parts from `controller`, follows the signals of
+    /// each part, and no longer reads settingsController. Each invokable and
+    /// signal that it uses exists on the part.
+    void page_readsItsParts()
+    {
+        const QString text = readSource("qml/pages/screens/MonitorStatePage.qml");
+        QVERIFY(!text.isEmpty());
+        QVERIFY(text.contains(QStringLiteral("required property QtObject controller")));
+        QVERIFY(text.contains(QStringLiteral("required property ApplicationController settingsApp")));
+        for (const char* part : {"scope", "catalog", "assignments"}) {
+            QVERIFY2(text.contains(QStringLiteral("root.controller.parts.") + QLatin1String(part)), part);
+            QVERIFY2(text.contains(QStringLiteral("target: root.") + QLatin1String(part)), part);
+        }
+        QVERIFY(text.contains(QStringLiteral("appSettings: root.scope")));
+        QVERIFY(!text.contains(QStringLiteral("settingsController")));
+
+        const QMetaObject& meta = ScreenAssignments::staticMetaObject;
+        for (const char* name : {"readScreenStates", "stripPreview", "blueprintProgress", "stripVertical",
+                                 "stagedAssignment", "stageEntry", "stageTemplate"}) {
+            QVERIFY2(text.contains(QStringLiteral("root.assignments.") + QLatin1String(name) + QLatin1Char('(')), name);
+            QVERIFY2(hasMethod(meta, name), name);
+        }
+        const QList<std::pair<const char*, const char*>> signalHandlers{
+            {"screenLayoutChanged", "function onScreenLayoutChanged()"},
+            {"screenStatesChanged", "function onScreenStatesChanged()"},
+            {"stagingChanged", "function onStagingChanged()"},
+            {"stripAxisChanged", "function onStripAxisChanged()"},
+            {"daemonRunningChanged", "function onDaemonRunningChanged()"},
+            {"scrollingStripChanged", "function onScrollingStripChanged(screenId)"},
+        };
+        for (const auto& [name, handler] : signalHandlers) {
+            QVERIFY2(text.contains(QLatin1String(handler)), handler);
+            QVERIFY2(hasMethod(meta, name), name);
+        }
     }
 };
 

@@ -16,6 +16,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
 #include <QSet>
 #include <QSignalSpy>
@@ -28,6 +29,7 @@
 #include "pages/fontstyles.h"
 #include "pages/pagedata.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -182,6 +184,24 @@ private Q_SLOTS:
         Settings settings;
         OverlaysAppearancePage page(settings);
         QCOMPARE(page.page.parts().value(QStringLiteral("fonts")).value<QObject*>(), &page.fonts);
+    }
+
+    /// Every anchor of the data is bound in OverlaysAppearancePage.qml, and
+    /// every section of the data is a card there.
+    void data_anchorsAreThePageAnchors()
+    {
+        QFile qml(QStringLiteral(P_MODULE_QML_DIR "/pages/overlays/OverlaysAppearancePage.qml"));
+        QVERIFY(qml.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(qml.readAll());
+        QVERIFY(!text.contains(QStringLiteral("settingsController")));
+        int checked = 0;
+        for (const PhosphorControl::ConfigEntry& entry : overlaysAppearancePageEntries()) {
+            const bool bound = PlacementTest::bindsAnchor(text, entry.anchor);
+            QVERIFY2(bound, qPrintable(entry.anchor));
+            QVERIFY2(PlacementTest::hasSearchAnchor(text, entry.section), qPrintable(entry.section));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
     }
 };
 
