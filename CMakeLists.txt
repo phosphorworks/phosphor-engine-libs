@@ -177,6 +177,7 @@ add_subdirectory(libs/phosphor-scroll-engine)    # niri-style scrolling placemen
 add_subdirectory(libs/phosphor-placement)        # window placement state tracking
 add_subdirectory(libs/phosphor-zone-rendering)   # zone overlays drawn with shader packs (ZoneShaderItem) - depends on rendering/shaders/zones
 add_subdirectory(libs/phosphor-engine-runtime)   # the placement engine runtime a host embeds - depends on the engines, zones, screens, config, animation, layer/overlay/surfaces and zone rendering
+add_subdirectory(libs/phosphor-placement-settings) # the code of the placement settings control module (depends on the engine runtime and zone rendering)
 
 # The shader packs, for the phosphor-pack-validate tests that build their
 # fixture packs on the shared contracts. Test data only, so fetched only when
@@ -252,6 +253,7 @@ phosphor_engine_qml_firewall(${PHOSPHOR_ENGINE_TARGETS})
 set(PHOSPHOR_PLACEMENT_MODULE_TARGETS
     PhosphorEngineRuntime
     PhosphorZoneRendering
+    PhosphorPlacementSettings
 )
 if(TARGET PhosphorZoneRenderingQmlShared)
     list(APPEND PHOSPHOR_PLACEMENT_MODULE_TARGETS PhosphorZoneRenderingQmlShared)
