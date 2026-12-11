@@ -13,15 +13,36 @@
  * ScreenAssignments.
  */
 
+#include <QFile>
 #include <QMetaMethod>
 #include <QSignalSpy>
 #include <QTest>
 
 #include "pages/runningwindows.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 
 namespace {
+
+} // namespace
+
+QString readSource(const char* relativePath)
+{
+    return PlacementTest::readModuleFile(QString(QLatin1String(relativePath)));
+}
+
+namespace {
+
+bool hasSignal(const QMetaObject& meta, const QByteArray& name)
+{
+    for (int i = meta.methodOffset(); i < meta.methodCount(); ++i) {
+        if (meta.method(i).methodType() == QMetaMethod::Signal && meta.method(i).name() == name) {
+            return true;
+        }
+    }
+    return false;
+}
 
 } // namespace
 
@@ -64,6 +85,44 @@ private Q_SLOTS:
         part.onDaemonAnswer(QStringLiteral("not json"));
         QCOMPARE(available.count(), 2);
         QVERIFY(part.cached().isEmpty());
+    }
+
+    /// The window picker listens to the two signals of the part.
+    void windowPicker_handlersNameRealSignals()
+    {
+        const QString text = readSource("qml/dialogs/WindowPickerDialog.qml");
+        QVERIFY(!text.isEmpty());
+        QVERIFY(!text.contains(QStringLiteral("settingsController")));
+        QVERIFY(text.contains(QStringLiteral("required property QtObject runningWindows")));
+        QVERIFY(text.contains(QStringLiteral("function onAvailable(windows)")));
+        QVERIFY(text.contains(QStringLiteral("function onTimedOut()")));
+        QVERIFY(hasSignal(RunningWindows::staticMetaObject, "available"));
+        QVERIFY(hasSignal(RunningWindows::staticMetaObject, "timedOut"));
+        QVERIFY(text.contains(QStringLiteral("target: dialog.runningWindows")));
+    }
+
+    /// The page takes its controller and settingsApp, and reads each part
+    /// that the controller gives it and nothing from settingsController.
+    void page_readsItsParts()
+    {
+        const QString text = readSource("qml/pages/rules/RulesPage.qml");
+        QVERIFY(!text.isEmpty());
+        QVERIFY(!text.contains(QStringLiteral("settingsController")));
+        QVERIFY(text.contains(QStringLiteral("required property QtObject controller")));
+        QVERIFY(text.contains(QStringLiteral("required property ApplicationController settingsApp")));
+        for (const QString& name : {QStringLiteral("catalog"), QStringLiteral("scope"), QStringLiteral("assignments"),
+                                    QStringLiteral("workspaces")}) {
+            QVERIFY2(text.contains(QStringLiteral("controller.parts.") + name), qPrintable(name));
+        }
+        for (const QString& name :
+             {QStringLiteral("animationPresets"), QStringLiteral("overlayPresets"), QStringLiteral("surfacePresets"),
+              QStringLiteral("animations"), QStringLiteral("overlays"), QStringLiteral("decorations"),
+              QStringLiteral("tuning"), QStringLiteral("runningWindows")}) {
+            QVERIFY2(text.contains(QStringLiteral("page.controller.parts.") + name), qPrintable(name));
+        }
+        QVERIFY(text.contains(QStringLiteral("target: page.catalog")));
+        QVERIFY(text.contains(QStringLiteral("target: page.scope")));
+        QVERIFY(text.contains(QStringLiteral("page.assignments.scheduleRefresh()")));
     }
 };
 

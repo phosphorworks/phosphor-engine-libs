@@ -18,6 +18,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
 #include <QSet>
 #include <QSignalSpy>
@@ -33,6 +34,7 @@
 #include "pages/pagedata.h"
 #include "pages/perscreenoverrides.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -59,6 +61,11 @@ const QString kFirstScreen = QStringLiteral("DP-1");
 const QString kSecondScreen = QStringLiteral("HDMI-A-1");
 
 } // namespace
+
+QString readSource(const QString& path)
+{
+    return PlacementTest::readModuleFile(QStringLiteral("qml/pages/") + path);
+}
 
 class TestZoneSelectorConfigPages : public QObject
 {
@@ -255,6 +262,48 @@ private Q_SLOTS:
         QCOMPARE(scope.scopeScreenName(), QString());
         QCOMPARE(scopeAtScreensChanged, QString());
         QCOMPARE(scope.screens(), screens);
+    }
+
+    /// Every anchor of the data is bound in the page QML or in a card that the
+    /// page hosts, and every section of the data is a card or row there. The
+    /// lock aspect key has no row and no section.
+    void data_anchorsAreThePageAnchors()
+    {
+        QFETCH(bool, snapping);
+        QFETCH(QStringList, files);
+        QString text;
+        for (const QString& file : files) {
+            const QString source = readSource(file);
+            QVERIFY2(!source.isEmpty(), qPrintable(file));
+            text += source;
+        }
+        int checked = 0;
+        for (const PhosphorControl::ConfigEntry& entry :
+             snapping ? snappingZoneSelectorPageEntries() : scrollingZoneSelectorPageEntries()) {
+            if (entry.section.isEmpty()) {
+                continue;
+            }
+            QVERIFY2(PlacementTest::bindsAnchor(text, entry.anchor), qPrintable(entry.anchor));
+            QVERIFY2(PlacementTest::hasSearchAnchor(text, entry.section), qPrintable(entry.section));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
+    }
+
+    void data_anchorsAreThePageAnchors_data()
+    {
+        QTest::addColumn<bool>("snapping");
+        QTest::addColumn<QStringList>("files");
+        const QStringList cards{QStringLiteral("screens/ZoneSelectorPositionCard.qml"),
+                                QStringLiteral("screens/ZoneSelectorPreviewSizeCard.qml")};
+        QTest::newRow("snapping") << true
+                                  << (QStringList{QStringLiteral("snapping/SnappingZoneSelectorPage.qml"),
+                                                  QStringLiteral("screens/ZoneSelectorSection.qml")}
+                                      + cards);
+        QTest::newRow("scrolling") << false
+                                   << (QStringList{QStringLiteral("scrolling/ScrollingZoneSelectorPage.qml"),
+                                                   QStringLiteral("screens/ScrollingZoneSelectorSection.qml")}
+                                       + cards);
     }
 };
 

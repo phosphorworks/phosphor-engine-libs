@@ -22,7 +22,6 @@
  * exercised end to end rather than against a hand-built effect struct.
  */
 
-#include <QTest>
 #include <QColor>
 #include <QDir>
 #include <QDirIterator>
@@ -34,9 +33,11 @@
 #include <QJsonObject>
 #include <QMetaMethod>
 #include <QMetaObject>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QTest>
 #include <QUrl>
 
 #include <PhosphorSurface/DecorationProfile.h>
@@ -44,6 +45,7 @@
 
 #include "helpers/StubSettings.h"
 #include "pages/decorationpreviewcontroller.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 
@@ -608,6 +610,119 @@ private Q_SLOTS:
 private:
     QTemporaryDir m_dir;
     PhosphorSurfaceShaders::SurfaceShaderRegistry m_registry;
+
+private Q_SLOTS:
+    /// Every `previewController.<name>` the decoration preview QML calls must
+    /// exist on this controller.
+    ///
+    /// The animations route has the same guard for its `bridge.*` surface
+    /// plus its own previewController mirror for AnimationPreviewPane
+    /// (test_animations_qml_contracts), but it cannot speak for THESE files:
+    /// their previewController is this controller, not that route's. A
+    /// renamed or mistyped invokable is otherwise a silent runtime TypeError
+    /// and a blank preview, not a build failure.
+    void every_preview_controller_call_from_the_decoration_qml_is_reachable()
+    {
+        // The DECORATION-only files. ShaderBrowserCard and
+        // ShaderBrowserDetailDialog are deliberately excluded: their
+        // `previewController` is whichever controller the route supplied, so
+        // the zone route's calls (getShaderInfo, zonesForShaderPreview, …)
+        // legitimately appear there behind `_zonePreview` guards and belong to
+        // ShaderPreviewController. Holding
+        // this controller to those would demand the wrong route's API, which is
+        // the same mistake the animations guard makes in the other direction.
+        const QString settingsQml = QStringLiteral(P_MODULE_QML_DIR "/pages/shaders");
+        const QStringList files{settingsQml + QStringLiteral("/DecorationChainPreview.qml"),
+                                settingsQml + QStringLiteral("/DecorationPreviewPane.qml")};
+
+        // A hardcoded list rots: a new decoration QML file that talks to
+        // previewController would simply go unchecked, which is the failure
+        // this whole slot exists to prevent, one level up. Sweep the directory
+        // and require every file that touches `previewController.` to be either
+        // listed above or deliberately excluded.
+        // ShaderBrowserDetailDialog genuinely calls through previewController
+        // for whichever route supplied it, per the note above. ShaderBrowserCard
+        // only PASSES the controller down to DecorationChainPreview and never
+        // calls through it, so it does not carry the token today — listed
+        // anyway, because a card that starts calling one directly belongs to
+        // the same route-agnostic exemption rather than to this guard.
+        // AnimationPreviewPane belongs to the ANIMATION route: its
+        // previewController is an AnimationPreviewController, so holding this
+        // controller to its calls would demand the wrong route's API — the
+        // exact mistake the note above describes for the dialog. Its own
+        // metaobject mirror lives in test_animations_qml_contracts.
+        // PointerPreviewPane and PointerPreviewCanvas are the POINTER route,
+        // on a PointerPreviewController, and are excluded for the same reason
+        // as the animation pane rather than as a blanket pass: their own
+        // metaobject mirror lives in test_pointer_qml_contracts.
+        // PackPreview is the shared stage every family's preview is rendered
+        // through, so its previewController is whichever one the host supplied
+        // — the same route-agnostic exemption the dialog above takes, and for
+        // the same reason. Holding it to THIS controller would demand one
+        // family's API of all three. The two names it reads on every route
+        // (previewRevision, packInfo) are common to all three controllers;
+        // audioSpectrum is read only inside its decoration branch, where this
+        // controller is the one supplied.
+        const QStringList excluded{settingsQml + QStringLiteral("/ShaderBrowserCard.qml"),
+                                   settingsQml + QStringLiteral("/ShaderBrowserDetailDialog.qml"),
+                                   settingsQml + QStringLiteral("/AnimationPreviewPane.qml"),
+                                   settingsQml + QStringLiteral("/PointerPreviewPane.qml"),
+                                   settingsQml + QStringLiteral("/PointerPreviewCanvas.qml"),
+                                   settingsQml + QStringLiteral("/PointerPackNotices.qml"),
+                                   settingsQml + QStringLiteral("/PackPreview.qml")};
+        QDirIterator sweep(settingsQml, QStringList{QStringLiteral("*.qml")}, QDir::Files);
+        while (sweep.hasNext()) {
+            const QString path = sweep.next();
+            if (files.contains(path) || excluded.contains(path)) {
+                continue;
+            }
+            QFile f(path);
+            QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(QStringLiteral("cannot read ") + path));
+            QString src = QString::fromUtf8(f.readAll());
+            // Comments stripped first, matching the real scrape below: a file
+            // that only MENTIONS previewController in a doc comment is not a
+            // caller, and failing it here would send whoever hits it looking
+            // for a call that does not exist.
+            src = PlacementTest::stripComments(src);
+            QVERIFY2(!src.contains(QLatin1String("previewController.")),
+                     qPrintable(QStringLiteral("%1 calls previewController but is neither scraped nor "
+                                               "documented as excluded — add it to one of the two lists")
+                                    .arg(path)));
+        }
+
+        static const QRegularExpression callRe(QStringLiteral("\\bpreviewController\\.([A-Za-z_][A-Za-z0-9_]*)"));
+
+        QSet<QString> used;
+        for (const QString& file : files) {
+            QFile f(file);
+            QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(QStringLiteral("cannot read ") + file));
+            QString src = QString::fromUtf8(f.readAll());
+            // A commented-out call cannot stand in for a real one.
+            src = PlacementTest::stripComments(src);
+            auto it = callRe.globalMatch(src);
+            while (it.hasNext())
+                used.insert(it.next().captured(1));
+        }
+        QVERIFY2(!used.isEmpty(), "scraped no previewController.* names — the QML tree or receiver name moved");
+
+        DecorationPreviewController c(&m_registry, nullptr);
+        const QMetaObject* meta = c.metaObject();
+        QStringList unreachable;
+        for (const QString& name : used) {
+            const QByteArray raw = name.toUtf8();
+            if (meta->indexOfProperty(raw.constData()) >= 0)
+                continue;
+            bool found = false;
+            for (int i = 0; i < meta->methodCount() && !found; ++i)
+                found = meta->method(i).name() == raw;
+            if (!found)
+                unreachable.append(name);
+        }
+        QVERIFY2(unreachable.isEmpty(),
+                 qPrintable(QStringLiteral("the decoration preview QML calls these on previewController, but the "
+                                           "controller lacks them: %1")
+                                .arg(unreachable.join(QStringLiteral(", ")))));
+    }
 };
 
 QTEST_MAIN(TestDecorationPreviewController)

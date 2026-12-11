@@ -20,13 +20,16 @@ wayland-devel
 wayland-protocols-devel
 vulkan-headers
 # The optional lookups the Arch list also installs: KGlobalAccel
-# (phosphor-shortcuts), Kirigami (phosphor-control's tests) and
-# PlasmaActivities (phosphor-workspaces).
+# (phosphor-shortcuts), Kirigami (the QML tests of
+# phosphor-placement-settings) and PlasmaActivities (phosphor-workspaces).
 kf6-kglobalaccel-devel
 kf6-kirigami-devel
 plasma-activities-devel
 # dbus-run-session, which PhosphorTestIsolation runs each test under.
 dbus-daemon
+# The org.kde.desktop Qt Quick Controls style, under which the combo box
+# test of the placement settings pages runs.
+kf6-qqc2-desktop-style
 # The offscreen and Wayland tests' runtime.
 mesa-dri-drivers
 mesa-libEGL

@@ -16,6 +16,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
 #include <QSet>
 #include <QSignalSpy>
@@ -29,6 +30,7 @@
 #include "pages/pagedata.h"
 #include "pages/perscreenoverrides.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -47,6 +49,11 @@ KeySet keySet(const QList<PhosphorControl::ConfigEntry>& entries)
 }
 
 } // namespace
+
+QString readSource(const QString& fileName)
+{
+    return PlacementTest::readModuleFile(QStringLiteral("qml/pages/tiling/") + fileName);
+}
 
 class TestTilingWindowConfigPages : public QObject
 {
@@ -192,6 +199,42 @@ private Q_SLOTS:
         QVERIFY(overrides->hasOverrides(second, QStringLiteral("gap")));
         // The global value does not move.
         QCOMPARE(settings.autotileMasterCount(), ConfigDefaults::autotileMasterCount());
+    }
+
+    /// Every anchor of the data is bound in the page QML or in a card that the
+    /// page hosts, and every section of the data is a card there. The enable
+    /// key of the mode has no row and no section. The simple page also binds
+    /// the rows of the algorithm, which Tiling > Algorithm owns.
+    void data_anchorsAreThePageAnchors()
+    {
+        QFETCH(bool, window);
+        QFETCH(QStringList, files);
+        QString text;
+        for (const QString& file : files) {
+            const QString source = readSource(file);
+            QVERIFY2(!source.isEmpty(), qPrintable(file));
+            text += source;
+        }
+        int checked = 0;
+        for (const PhosphorControl::ConfigEntry& entry :
+             window ? tilingBehaviorPageEntries() : tilingSimplePageEntries()) {
+            if (entry.section.isEmpty()) {
+                continue;
+            }
+            QVERIFY2(PlacementTest::bindsAnchor(text, entry.anchor), qPrintable(entry.anchor));
+            QVERIFY2(PlacementTest::hasSearchAnchor(text, entry.section), qPrintable(entry.section));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
+    }
+
+    void data_anchorsAreThePageAnchors_data()
+    {
+        QTest::addColumn<bool>("window");
+        QTest::addColumn<QStringList>("files");
+        const QStringList shared{QStringLiteral("TilingWindowHandlingCard.qml"), QStringLiteral("TilingFocusCard.qml")};
+        QTest::newRow("window") << true << (QStringList{QStringLiteral("TilingBehaviorPage.qml")} + shared);
+        QTest::newRow("simple") << false << (QStringList{QStringLiteral("TilingSimplePage.qml")} + shared);
     }
 };
 

@@ -27,12 +27,14 @@
  */
 
 #include <QDir>
+#include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMetaMethod>
 #include <QMetaObject>
+#include <QRegularExpression>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -44,6 +46,7 @@
 #include <PhosphorShaders/ShaderPresetStore.h>
 
 #include "stores/shaderpresetbridge.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using namespace PhosphorShaders;
@@ -110,6 +113,9 @@ private:
     std::unique_ptr<QTemporaryDir> m_root;
     std::unique_ptr<ShaderPresetStore> m_store;
     std::unique_ptr<ShaderPresetBridge> m_bridge;
+
+private Q_SLOTS:
+    void everyPresetBridgeCallFromTheSettingsQmlIsReachable();
 };
 
 void TestShaderPresetBridge::init()
@@ -509,6 +515,72 @@ void TestShaderPresetBridge::presetsChangedIsRelayedForThisFamilyOnly()
                                        PackPresets{{QStringLiteral("Shipped"), {{QStringLiteral("speed"), 1.0}}}});
     QCOMPARE(changed.count(), 1);
     QCOMPARE(changed.at(0).at(0).toString(), kPack);
+}
+
+void TestShaderPresetBridge::everyPresetBridgeCallFromTheSettingsQmlIsReachable()
+{
+    // Every `presetBridge.<name>` the settings QML calls must exist on this
+    // class. A renamed or mistyped invokable is otherwise a silent runtime
+    // TypeError and a preset control that does nothing, not a build failure —
+    // and this surface is reached from five hosts across three pages, so the
+    // one that breaks is not necessarily the one being edited.
+    //
+    // Shaped after the decoration preview's own previewController guard, and
+    // swept rather than listed for the same reason given there: a hardcoded
+    // file list rots, and a new editor that binds the bridge would simply go
+    // unchecked, which is the failure the guard exists to prevent one level up.
+    const QString qmlRoot = QStringLiteral(P_MODULE_QML_DIR);
+
+    // Every spelling a host reaches a preset bridge by, not just the literal
+    // `presetBridge`. Three real call sites went unchecked under that one name —
+    // `_shaderPresetBridge` (ActionShaderParamsEditor), `_bridge` (ActionPresetEditor)
+    // and a local in OverlayShaderAssignmentCard, since renamed to `presetBridge` so it
+    // is swept rather than special-cased — and a missed site is exactly the silent
+    // runtime TypeError this guard exists to catch.
+    //
+    // A receiver-name alternation rather than "any identifier": scraping every `x.y(`
+    // in the QML tree collects hundreds of names this bridge has no business answering
+    // (CurvePresets.curveLabel, a springPresets array's .length) and the assertion
+    // becomes noise. A host that invents a new spelling adds it here, a one-line change
+    // the failure message points at.
+    static const QRegularExpression callRe(
+        QStringLiteral("\\b(?:presetBridge|_bridge|_shaderPresetBridge|animationPresets|overlayPresets"
+                       "|decorationPresets|pointerPresets)\\.([A-Za-z_][A-Za-z0-9_]*)"));
+
+    QSet<QString> used;
+    QDirIterator sweep(qmlRoot, QStringList{QStringLiteral("*.qml")}, QDir::Files, QDirIterator::Subdirectories);
+    while (sweep.hasNext()) {
+        const QString path = sweep.next();
+        QFile f(path);
+        QVERIFY2(f.open(QIODevice::ReadOnly | QIODevice::Text), qPrintable(QStringLiteral("cannot read ") + path));
+        QString src = QString::fromUtf8(f.readAll());
+        // A commented-out call cannot stand in for a real one.
+        src = PlacementTest::stripComments(src);
+        auto it = callRe.globalMatch(src);
+        while (it.hasNext()) {
+            used.insert(it.next().captured(1));
+        }
+    }
+    QVERIFY2(!used.isEmpty(), "scraped no preset-bridge call names — the QML tree or every receiver name moved");
+
+    const QMetaObject* meta = m_bridge->metaObject();
+    QStringList unreachable;
+    for (const QString& name : used) {
+        const QByteArray raw = name.toUtf8();
+        if (meta->indexOfProperty(raw.constData()) >= 0) {
+            continue;
+        }
+        bool found = false;
+        for (int i = 0; i < meta->methodCount() && !found; ++i) {
+            found = meta->method(i).name() == raw;
+        }
+        if (!found) {
+            unreachable.append(name);
+        }
+    }
+    QVERIFY2(unreachable.isEmpty(),
+             qPrintable(QStringLiteral("the settings QML calls these on presetBridge, but the bridge lacks them: %1")
+                            .arg(unreachable.join(QStringLiteral(", ")))));
 }
 
 QTEST_MAIN(TestShaderPresetBridge)

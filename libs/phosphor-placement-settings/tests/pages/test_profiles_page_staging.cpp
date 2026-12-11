@@ -21,6 +21,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QSignalSpy>
 #include <QTest>
 #include <QUrl>
@@ -34,6 +35,7 @@
 #include "pages/settingsvaluesource.h"
 #include "rules/rulecontroller.h"
 #include "stores/profilestore.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -82,6 +84,11 @@ struct Fixture
 };
 
 } // namespace
+
+QString readSource(const char* relativePath)
+{
+    return PlacementTest::readModuleFile(QString(QLatin1String(relativePath)));
+}
 
 class TestProfilesPageStaging : public QObject
 {
@@ -194,6 +201,23 @@ private Q_SLOTS:
         QVERIFY(f.store()->activateProfile(work));
         QVERIFY(!f.profiles->property("dirty").toBool());
         QVERIFY(!f.app.isDirty());
+    }
+
+    /// The page reads its store and the row reads its catalogs from the
+    /// parts, and neither reads them from settingsController.
+    void page_readsItsParts()
+    {
+        const QString page = readSource("qml/pages/profiles/ProfilesPage.qml");
+        QVERIFY(page.contains(QStringLiteral("root.controller.parts.profiles")));
+        QVERIFY(page.contains(QStringLiteral("controller: root.controller")));
+        QVERIFY(!page.contains(QStringLiteral("controller.bridge")));
+        const QString row = readSource("qml/pages/profiles/ProfileRow.qml");
+        QVERIFY(row.contains(QStringLiteral("required property QtObject controller")));
+        for (const char* read : {"parts.catalog.layouts", "parts.catalog.virtualDesktopNames", "parts.scope.screens",
+                                 "parts.animations", "parts.decorations", "parts.overlays"}) {
+            QVERIFY2(row.contains(QStringLiteral("row.controller.") + QLatin1String(read)), read);
+        }
+        QVERIFY(!row.contains(QStringLiteral("settingsController")));
     }
 };
 

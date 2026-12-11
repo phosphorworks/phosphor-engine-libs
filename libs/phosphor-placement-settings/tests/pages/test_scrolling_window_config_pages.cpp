@@ -16,6 +16,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
 #include <QSet>
 #include <QTest>
@@ -27,6 +28,7 @@
 #include "pages/configpage.h"
 #include "pages/pagedata.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -45,6 +47,11 @@ KeySet keySet(const QList<PhosphorControl::ConfigEntry>& entries)
 }
 
 } // namespace
+
+QString readSource(const QString& fileName)
+{
+    return PlacementTest::readModuleFile(QStringLiteral("qml/pages/scrolling/") + fileName);
+}
 
 class TestScrollingWindowConfigPages : public QObject
 {
@@ -201,6 +208,52 @@ private Q_SLOTS:
             QVERIFY2(!options.isEmpty(), qPrintable(anchor));
             QCOMPARE(options, choiceOptions(group, key, settings.schema().choicesFor(group, key)));
         }
+    }
+
+    /// Every anchor of the data is bound in the page QML or in a card that the
+    /// page hosts, and every section of the data is a card there.
+    void data_anchorsAreThePageAnchors()
+    {
+        QFETCH(bool, window);
+        QFETCH(QStringList, files);
+        QString text;
+        for (const QString& file : files) {
+            const QString source = readSource(file);
+            QVERIFY2(!source.isEmpty(), qPrintable(file));
+            text += source;
+        }
+        int checked = 0;
+        for (const PhosphorControl::ConfigEntry& entry :
+             window ? scrollingWindowPageEntries() : scrollingSimplePageEntries()) {
+            // A key with no row (the preset list that the simple page only
+            // reads) has no section.
+            if (entry.section.isEmpty()) {
+                continue;
+            }
+            QVERIFY2(PlacementTest::bindsAnchor(text, entry.anchor), qPrintable(entry.anchor));
+            QVERIFY2(PlacementTest::hasSearchAnchor(text, entry.section), qPrintable(entry.section));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
+    }
+
+    void data_anchorsAreThePageAnchors_data()
+    {
+        QTest::addColumn<bool>("window");
+        QTest::addColumn<QStringList>("files");
+        const QStringList shared{QStringLiteral("ScrollingWindowHandlingCard.qml"),
+                                 QStringLiteral("ScrollingFocusCard.qml")};
+        QTest::newRow("window") << true
+                                << (QStringList{QStringLiteral("ScrollingWindowPage.qml"),
+                                                QStringLiteral("ScrollingDragInsertCard.qml"),
+                                                QStringLiteral("ScrollingEdgeScrollCard.qml"),
+                                                QStringLiteral("ScrollingDropIndicatorCard.qml"),
+                                                QStringLiteral("ScrollingStripDirectionCard.qml")}
+                                    + shared);
+        QTest::newRow("simple") << false
+                                << (QStringList{QStringLiteral("ScrollingSimplePage.qml"),
+                                                QStringLiteral("ScrollingStripDirectionCard.qml")}
+                                    + shared);
     }
 };
 

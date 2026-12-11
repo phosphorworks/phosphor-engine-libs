@@ -16,6 +16,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
 #include <QSet>
 #include <QTest>
@@ -27,6 +28,7 @@
 #include "pages/configpage.h"
 #include "pages/pagedata.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -45,6 +47,11 @@ KeySet keySet(const QList<PhosphorControl::ConfigEntry>& entries)
 }
 
 } // namespace
+
+QString readSource(const QString& relativePath)
+{
+    return PlacementTest::readModuleFile(QStringLiteral("qml/pages/snapping/") + relativePath);
+}
 
 class TestSnappingBehaviorConfigPages : public QObject
 {
@@ -180,6 +187,54 @@ private Q_SLOTS:
         const QVariantList options = window.options(QStringLiteral("stickyWindows"));
         QVERIFY(!options.isEmpty());
         QCOMPARE(options, choiceOptions(group, key, settings.schema().choicesFor(group, key)));
+    }
+
+    /// Every anchor of the data is bound in the page QML or in a card that the
+    /// page hosts, and every section of the data is a card there. Two entries
+    /// have no row: the enable switch of the mode and the default layout.
+    void data_anchorsAreThePageAnchors()
+    {
+        QFETCH(QString, page);
+        QFETCH(QStringList, files);
+        const QList<PhosphorControl::ConfigEntry>& entries = page == QLatin1String("overlay")
+            ? snappingOverlayBehaviorPageEntries()
+            : page == QLatin1String("window") ? snappingWindowBehaviorPageEntries()
+                                              : snappingSimplePageEntries();
+        QString text;
+        for (const QString& file : files) {
+            const QString source = readSource(file);
+            QVERIFY2(!source.isEmpty(), qPrintable(file));
+            text += source;
+        }
+        const QSet<QString> noRow{QStringLiteral("snappingEnabled"), QStringLiteral("snappingDefaultLayout")};
+        int checked = 0;
+        for (const PhosphorControl::ConfigEntry& entry : entries) {
+            if (noRow.contains(entry.anchor)) {
+                QVERIFY2(entry.section.isEmpty(), qPrintable(entry.anchor));
+                continue;
+            }
+            const bool bound = PlacementTest::bindsAnchor(text, entry.anchor);
+            QVERIFY2(bound, qPrintable(entry.anchor));
+            QVERIFY2(PlacementTest::hasSearchAnchor(text, entry.section), qPrintable(entry.section));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
+    }
+
+    void data_anchorsAreThePageAnchors_data()
+    {
+        QTest::addColumn<QString>("page");
+        QTest::addColumn<QStringList>("files");
+        const QStringList zoneSpan{QStringLiteral("SnappingZoneSpanCard.qml"),
+                                   QStringLiteral("SnappingDragTriggerRow.qml")};
+        const QStringList windowCards{QStringLiteral("SnappingWindowHandlingCard.qml"),
+                                      QStringLiteral("SnappingFocusCard.qml")};
+        QTest::newRow("overlay") << QStringLiteral("overlay")
+                                 << (QStringList{QStringLiteral("SnappingOverlayBehaviorPage.qml")} + zoneSpan);
+        QTest::newRow("window") << QStringLiteral("window")
+                                << (QStringList{QStringLiteral("SnappingWindowBehaviorPage.qml")} + windowCards);
+        QTest::newRow("simple") << QStringLiteral("simple")
+                                << (QStringList{QStringLiteral("SnappingSimplePage.qml")} + zoneSpan + windowCards);
     }
 };
 

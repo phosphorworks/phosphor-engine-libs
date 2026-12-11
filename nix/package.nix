@@ -45,11 +45,11 @@ let
   # it. CMake checks each against the pin's hash again before unpacking it.
   # fetchurl, not fetchFromGitHub: the pin hashes the archive file itself.
   phosphorLibsArchive = {
-    name = "phosphor-libs-9ce70a57bb63667238054b7cacfcf6aff3ea6970.tar.gz";
+    name = "phosphor-libs-94a2b21233520f689a8a3a848b36398d1511327f.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-libs/archive/9ce70a57bb63667238054b7cacfcf6aff3ea6970.tar.gz";
-      # sha256 ac538d392a4d4e25dd9c6a7aa44ac16facf92202054b2cadb65f1fcde687f5c3
-      hash = "sha256-rFONOSpNTiXdnGp6pErBb6z5IgIFSyyttl8fzeaH9cM=";
+      url = "https://github.com/phosphorworks/phosphor-libs/archive/94a2b21233520f689a8a3a848b36398d1511327f.tar.gz";
+      # sha256 920edbe9a1fd74237bdb5809792abb552f27d911a390f9fa047a3e6512f8c4c1
+      hash = "sha256-kg7b6aH9dCN721gJeSq7VS8n2RGjkPn6BHo+ZRL4xME=";
     };
   };
   # The Luau and jsoncons archives of the pinned phosphor-libs commit, which
@@ -129,6 +129,10 @@ stdenv.mkDerivation {
     # Optional lookups, so the package builds the code they switch on:
     # PlasmaActivities (phosphor-workspaces).
     kdePackages.plasma-activities
+    # The QML of the placement settings pages imports Kirigami, and its combo
+    # box test runs under the org.kde.desktop style.
+    kdePackages.kirigami
+    kdePackages.qqc2-desktop-style
   ];
 
   # The CMake packages of the engine libraries find those of phosphor-libs.

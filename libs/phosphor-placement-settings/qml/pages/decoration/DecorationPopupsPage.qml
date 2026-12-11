@@ -1,0 +1,50 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+import QtQuick
+import org.phosphor.placementsettings
+
+// Decoration → Popups. Viewport-virtualized by DecorationSurfaceCardList; thin
+// model declaration like the animation sub-pages, with PlacementI18n.i18n() labels in QML.
+//
+// "All Popups" (path "popup") is the category root card for the transient
+// popups (snap assist, zone selector, layout picker, shortcut cheatsheet);
+// each can override it via the DecorationProfileTree walk-up. No surface here
+// is alwaysEnabled, so every card carries a toggle: the root's doubles as the
+// category's decoration master switch, and a child's engages or clears that
+// child's own override.
+DecorationSurfaceCardList {
+    Accessible.name: PlacementI18n.i18n("Popup decoration surfaces")
+    headerText: PlacementI18n.i18n("Decoration for the transient popups. “All Popups” is the default. Each popup can override it.")
+    surfaceModel: [
+        {
+            "surfacePath": "popup",
+            "cardLabel": PlacementI18n.i18n("All Popups"),
+            "alwaysEnabled": false,
+            "isParentNode": true
+        },
+        {
+            "surfacePath": "popup.snapAssist",
+            "cardLabel": PlacementI18n.i18n("Snap Assist"),
+            "alwaysEnabled": false,
+            "isParentNode": false
+        },
+        {
+            "surfacePath": "popup.zoneSelector",
+            "cardLabel": PlacementI18n.i18n("Zone Selector"),
+            "alwaysEnabled": false,
+            "isParentNode": false
+        },
+        {
+            "surfacePath": "popup.layoutPicker",
+            "cardLabel": PlacementI18n.i18n("Layout Picker"),
+            "alwaysEnabled": false,
+            "isParentNode": false
+        },
+        {
+            "surfacePath": "popup.cheatsheet",
+            "cardLabel": PlacementI18n.i18n("Shortcut Cheatsheet"),
+            "alwaysEnabled": false,
+            "isParentNode": false
+        }
+    ]
+}

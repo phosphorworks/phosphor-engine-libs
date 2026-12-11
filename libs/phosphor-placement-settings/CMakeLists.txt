@@ -190,6 +190,18 @@ set(phosphorplacementsettings_SRCS
     # The search providers of the module.
     src/search/searchproviders.cpp
     src/search/searchproviders.h
+    # The C++ types of the QML module: the translation and settings
+    # singletons of the pages, the file URL helper, the expansion state for
+    # the accessibility of the expandable rows, and the shader preview items.
+    src/qml/accessibleexpansion.h
+    src/qml/accessibleexpansion.cpp
+    src/qml/fileurl.h
+    src/qml/fileurl.cpp
+    src/qml/placementcontext.h
+    src/qml/placementcontext.cpp
+    src/qml/placementqmli18n.h
+    src/qml/placementqmli18n.cpp
+    src/qml/shaderpreviewitems.h
     # Small helpers that several pages share.
     src/utils/animationfileutils.h
     src/utils/animationfileutils.cpp
@@ -297,6 +309,250 @@ target_link_libraries(PhosphorPlacementSettings
         PhosphorZoneRendering::PhosphorZoneRendering
         PhosphorZones::PhosphorZones
 )
+
+# The QML module of the pages, org.phosphor.placementsettings. Each file is
+# served at its path in this directory (qml/<path>) under the module, so a
+# page keeps the relative imports of its directory. The pages reach the
+# settings and the window through PlacementContext and PlacementWindow, not
+# through context properties of the host.
+set(phosphorplacementsettings_QML
+    qml/EditorPage.qml
+    qml/GeneralPage.qml
+    qml/OrderingPage.qml
+    qml/PlacementWindow.qml
+    qml/components/ConfigComboBox.qml
+    qml/components/ConfigIntPercentSlider.qml
+    qml/components/ConfigModifierComboBox.qml
+    qml/components/ConfigPercentSlider.qml
+    qml/components/ConfigShortcutField.qml
+    qml/components/ConfigSpinBox.qml
+    qml/components/ConfigSwitch.qml
+    qml/components/ConfigTriggerGraceRow.qml
+    qml/components/ExpandableRowDelegate.qml
+    qml/components/FileDropZone.qml
+    qml/components/FilterMenuButton.qml
+    qml/components/GlobalTimingDefaultsCard.qml
+    qml/components/GroupSortBar.qml
+    qml/components/InputCapture.qml
+    qml/components/MatchValueCombo.qml
+    qml/components/MetadataChip.qml
+    qml/components/ModifierAndMouseCheckBoxes.qml
+    qml/components/ModifierComboBox.qml
+    qml/components/ReorderableColumn.qml
+    qml/components/SectionHeaderPill.qml
+    qml/components/ShortcutCaptureField.qml
+    qml/components/StayOpenMenuItem.qml
+    qml/components/ThemeFallbackColorControl.qml
+    qml/components/ThemeFallbackColorRow.qml
+    qml/components/TriggerGraceRow.qml
+    qml/components/TriggerLabels.qml
+    qml/components/WindowFilterCard.qml
+    qml/dialogs/DiscardChangesDialog.qml
+    qml/dialogs/FontPickerDialog.qml
+    qml/dialogs/PositionPicker.qml
+    qml/dialogs/WindowPickerDialog.qml
+    qml/js/AlgorithmCapabilities.js
+    qml/js/EasingCurve.js
+    qml/js/ExportFileName.js
+    qml/js/FontUtils.js
+    qml/js/GroupSortLogic.js
+    qml/js/LayoutFilterLogic.js
+    qml/js/MatchWireValue.js
+    qml/js/MenuInsert.js
+    qml/js/PresetList.js
+    qml/js/ProfileDiffTree.js
+    qml/js/SearchAnchorHelpers.js
+    qml/js/SpringPhysics.js
+    qml/js/WizardUtils.js
+    qml/pages/animations/AnimatedBoxTrack.qml
+    qml/pages/animations/AnimationEventCard.qml
+    qml/pages/animations/AnimationEventCardBanners.qml
+    qml/pages/animations/AnimationEventCardList.qml
+    qml/pages/animations/AnimationEventCardShaderIo.qml
+    qml/pages/animations/AnimationEventCardTimingIo.qml
+    qml/pages/animations/AnimationEventCardWriters.qml
+    qml/pages/animations/AnimationProfileEditor.qml
+    qml/pages/animations/AnimationWindowFilterCard.qml
+    qml/pages/animations/AnimationsDesktopsPage.qml
+    qml/pages/animations/AnimationsEditorPage.qml
+    qml/pages/animations/AnimationsGeneralPage.qml
+    qml/pages/animations/AnimationsMotionSetsPage.qml
+    qml/pages/animations/AnimationsOsdsPage.qml
+    qml/pages/animations/AnimationsOverlaysPage.qml
+    qml/pages/animations/AnimationsPresetsPage.qml
+    qml/pages/animations/AnimationsScrollingPage.qml
+    qml/pages/animations/AnimationsShadersPage.qml
+    qml/pages/animations/AnimationsSidePanelsPage.qml
+    qml/pages/animations/AnimationsSimplePage.qml
+    qml/pages/animations/AnimationsWidgetsPage.qml
+    qml/pages/animations/AnimationsWindowDraggingPage.qml
+    qml/pages/animations/AnimationsWindowMotionPage.qml
+    qml/pages/animations/AnimationsWindowsPage.qml
+    qml/pages/animations/CurveEditorDialog.qml
+    qml/pages/animations/CurvePresets.qml
+    qml/pages/animations/CurveThumbnail.qml
+    qml/pages/animations/EasingPreview.qml
+    qml/pages/animations/InertAnimationEventChip.qml
+    qml/pages/animations/SpringPreview.qml
+    qml/pages/animations/StockAnimationConflictChip.qml
+    qml/pages/decoration/DecorationOsdsPage.qml
+    qml/pages/decoration/DecorationPointerPage.qml
+    qml/pages/decoration/DecorationPopupsPage.qml
+    qml/pages/decoration/DecorationSetsPage.qml
+    qml/pages/decoration/DecorationShadersPage.qml
+    qml/pages/decoration/DecorationSurfaceCard.qml
+    qml/pages/decoration/DecorationSurfaceCardList.qml
+    qml/pages/decoration/DecorationWindowsPage.qml
+    qml/pages/decoration/OsdCard.qml
+    qml/pages/decoration/WindowAppearancePage.qml
+    qml/pages/layouts/AspectRatioLabels.qml
+    qml/pages/layouts/GapsSettingsCard.qml
+    qml/pages/layouts/LayoutBrowserPage.qml
+    qml/pages/layouts/LayoutComboBox.qml
+    qml/pages/layouts/LayoutContextMenu.qml
+    qml/pages/layouts/LayoutFilterBar.qml
+    qml/pages/layouts/LayoutGridDelegate.qml
+    qml/pages/layouts/LayoutManageCard.qml
+    qml/pages/layouts/LayoutMenus.qml
+    qml/pages/layouts/LayoutThumbnail.qml
+    qml/pages/layouts/NewLayoutDialog.qml
+    qml/pages/layouts/QuickLayoutSlotsCard.qml
+    qml/pages/overlays/OverlaySetsPage.qml
+    qml/pages/overlays/OverlayShaderAssignmentCard.qml
+    qml/pages/overlays/OverlaysAppearancePage.qml
+    qml/pages/overlays/OverlaysAssignmentsPage.qml
+    qml/pages/overlays/OverlaysLibraryPage.qml
+    qml/pages/profiles/NewProfileDialog.qml
+    qml/pages/profiles/ProfileComboBox.qml
+    qml/pages/profiles/ProfileDiffView.qml
+    qml/pages/profiles/ProfileRow.qml
+    qml/pages/profiles/ProfileSignature.qml
+    qml/pages/profiles/ProfileSwitcherHeader.qml
+    qml/pages/profiles/ProfilesPage.qml
+    qml/pages/rules/ActionListEditor.qml
+    qml/pages/rules/ActionListView.qml
+    qml/pages/rules/ActionParamEditors.qml
+    qml/pages/rules/ActionParamPickers.qml
+    qml/pages/rules/ActionPresetEditor.qml
+    qml/pages/rules/ActionRow.qml
+    qml/pages/rules/ActionShaderParamsEditor.qml
+    qml/pages/rules/AddRuleWizard.qml
+    qml/pages/rules/MatchExpressionEditor.qml
+    qml/pages/rules/MatchExpressionView.qml
+    qml/pages/rules/MatchLeafEditor.qml
+    qml/pages/rules/RuleEditorBody.qml
+    qml/pages/rules/RuleEditorSheet.qml
+    qml/pages/rules/RuleEditorStatusBar.qml
+    qml/pages/rules/RuleRow.qml
+    qml/pages/rules/RuleSectionList.qml
+    qml/pages/rules/RuleStartPicker.qml
+    qml/pages/rules/RuleStartTile.qml
+    qml/pages/rules/RulesPage.qml
+    qml/pages/screens/DisplayMap.qml
+    qml/pages/screens/MonitorModePreviews.qml
+    qml/pages/screens/MonitorOverview.qml
+    qml/pages/screens/MonitorOverviewTile.qml
+    qml/pages/screens/MonitorScopeChip.qml
+    qml/pages/screens/MonitorStatePage.qml
+    qml/pages/screens/PerScreenOverrideHelper.qml
+    qml/pages/screens/ScopedSettingsCard.qml
+    qml/pages/screens/ScrollingZoneSelectorSection.qml
+    qml/pages/screens/VirtualScreenPreview.qml
+    qml/pages/screens/VirtualScreensPage.qml
+    qml/pages/screens/ZoneSelectorPositionCard.qml
+    qml/pages/screens/ZoneSelectorPreviewSizeCard.qml
+    qml/pages/screens/ZoneSelectorSection.qml
+    qml/pages/scrolling/PresetListEditor.qml
+    qml/pages/scrolling/ScrollingColumnsPage.qml
+    qml/pages/scrolling/ScrollingDragInsertCard.qml
+    qml/pages/scrolling/ScrollingDropIndicatorCard.qml
+    qml/pages/scrolling/ScrollingEdgeScrollCard.qml
+    qml/pages/scrolling/ScrollingFocusCard.qml
+    qml/pages/scrolling/ScrollingOrderingPage.qml
+    qml/pages/scrolling/ScrollingQuickShortcutsPage.qml
+    qml/pages/scrolling/ScrollingSimplePage.qml
+    qml/pages/scrolling/ScrollingStripDirectionCard.qml
+    qml/pages/scrolling/ScrollingTabsPage.qml
+    qml/pages/scrolling/ScrollingTemplatesPage.qml
+    qml/pages/scrolling/ScrollingWindowHandlingCard.qml
+    qml/pages/scrolling/ScrollingWindowPage.qml
+    qml/pages/scrolling/ScrollingZoneSelectorPage.qml
+    qml/pages/shaders/AnimationPreviewPane.qml
+    qml/pages/shaders/DecorationChainPreview.qml
+    qml/pages/shaders/DecorationPreviewPane.qml
+    qml/pages/shaders/ImportDropCard.qml
+    qml/pages/shaders/PackEditorBody.qml
+    qml/pages/shaders/PackPreview.qml
+    qml/pages/shaders/PointerPackNotices.qml
+    qml/pages/shaders/PointerPreviewCanvas.qml
+    qml/pages/shaders/PointerPreviewPane.qml
+    qml/pages/shaders/PresetRow.qml
+    qml/pages/shaders/PreviewCanvas.qml
+    qml/pages/shaders/ShaderBrowserCard.qml
+    qml/pages/shaders/ShaderBrowserDetailDialog.qml
+    qml/pages/shaders/ShaderBrowserPage.qml
+    qml/pages/shaders/ShaderSetCard.qml
+    qml/pages/shaders/ShaderSetsPage.qml
+    qml/pages/snapping/SnappingDragTriggerRow.qml
+    qml/pages/snapping/SnappingFocusCard.qml
+    qml/pages/snapping/SnappingLayoutsPage.qml
+    qml/pages/snapping/SnappingOrderingPage.qml
+    qml/pages/snapping/SnappingOverlayBehaviorPage.qml
+    qml/pages/snapping/SnappingQuickShortcutsPage.qml
+    qml/pages/snapping/SnappingSimplePage.qml
+    qml/pages/snapping/SnappingWindowBehaviorPage.qml
+    qml/pages/snapping/SnappingWindowHandlingCard.qml
+    qml/pages/snapping/SnappingZoneSelectorPage.qml
+    qml/pages/snapping/SnappingZoneSpanCard.qml
+    qml/pages/tiling/AlgorithmPreview.qml
+    qml/pages/tiling/AlgorithmPreviewCard.qml
+    qml/pages/tiling/ChainEditor.qml
+    qml/pages/tiling/NewAlgorithmDialog.qml
+    qml/pages/tiling/TilingAlgorithmPage.qml
+    qml/pages/tiling/TilingBehaviorPage.qml
+    qml/pages/tiling/TilingFocusCard.qml
+    qml/pages/tiling/TilingLibraryPage.qml
+    qml/pages/tiling/TilingOrderingPage.qml
+    qml/pages/tiling/TilingQuickShortcutsPage.qml
+    qml/pages/tiling/TilingSimplePage.qml
+    qml/pages/tiling/TilingWindowHandlingCard.qml
+    qml/pages/wizard/WizardConfigCard.qml
+    qml/pages/wizard/WizardFooter.qml
+    qml/pages/wizard/WizardPreviewBadge.qml
+    qml/pages/wizard/WizardPreviewFrame.qml
+    qml/pages/wizard/WizardStepIndicator.qml
+    qml/pages/wizard/WizardTemplateCard.qml
+    qml/pages/workspaces/NamedWorkspaceRow.qml
+    qml/pages/workspaces/NamedWorkspacesPage.qml
+    qml/pages/workspaces/WorkspacesBehaviorPage.qml
+    qml/pages/workspaces/WorkspacesShortcutsPage.qml
+)
+
+# The singletons of the module. qt_add_qml_module writes the `singleton`
+# keyword into the qmldir only when the property is set on the file, so set it
+# before the call.
+set_source_files_properties(
+    qml/PlacementWindow.qml
+    qml/components/TriggerLabels.qml
+    qml/pages/animations/CurvePresets.qml
+    qml/pages/layouts/AspectRatioLabels.qml
+    qml/pages/layouts/LayoutMenus.qml
+    qml/pages/shaders/PreviewCanvas.qml
+    PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+
+qt_add_qml_module(PhosphorPlacementSettings
+    URI org.phosphor.placementsettings
+    VERSION 1.0
+    RESOURCE_PREFIX /qt/qml
+    OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/qml/org/phosphor/placementsettings
+    QML_FILES ${phosphorplacementsettings_QML}
+)
+
+# The type registration of qt_add_qml_module includes each header of a QML
+# type by its file name only.
+target_include_directories(PhosphorPlacementSettings PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/qml
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/rules)
 
 if(PHOSPHOR_ENGINE_LIBS_TESTS)
     add_subdirectory(tests)

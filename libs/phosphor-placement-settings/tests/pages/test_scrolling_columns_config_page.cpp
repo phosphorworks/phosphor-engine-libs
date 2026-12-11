@@ -16,6 +16,7 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
 #include <QSet>
 #include <QSignalSpy>
@@ -31,6 +32,7 @@
 #include "pages/pagedata.h"
 #include "pages/perscreenoverrides.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -52,6 +54,11 @@ const QString kFirstScreen = QStringLiteral("DP-1");
 const QString kSecondScreen = QStringLiteral("HDMI-A-1");
 
 } // namespace
+
+QString readSource(const QString& path)
+{
+    return PlacementTest::readModuleFile(QStringLiteral("qml/pages/") + path);
+}
 
 class TestScrollingColumnsConfigPage : public QObject
 {
@@ -180,6 +187,25 @@ private Q_SLOTS:
         QVERIFY(overrides->hasOverrides(kSecondScreen, QStringLiteral("axis")));
         // The global value does not move.
         QCOMPARE(settings.scrollingDefaultColumnDisplay(), CD::scrollingDefaultColumnDisplay());
+    }
+
+    /// Every anchor of the data is bound in the page QML, and every section of
+    /// the data is a card there. The keys with no row (the enable switch and
+    /// the default template) have no section.
+    void data_anchorsAreThePageAnchors()
+    {
+        const QString text = readSource(QStringLiteral("scrolling/ScrollingColumnsPage.qml"));
+        QVERIFY(!text.isEmpty());
+        int checked = 0;
+        for (const PhosphorControl::ConfigEntry& entry : scrollingColumnsPageEntries()) {
+            if (entry.section.isEmpty()) {
+                continue;
+            }
+            QVERIFY2(PlacementTest::bindsAnchor(text, entry.anchor), qPrintable(entry.anchor));
+            QVERIFY2(PlacementTest::hasSearchAnchor(text, entry.section), qPrintable(entry.section));
+            ++checked;
+        }
+        QVERIFY(checked > 0);
     }
 };
 

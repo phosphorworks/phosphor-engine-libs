@@ -15,9 +15,10 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <QFile>
 #include <QJSEngine>
-#include <QSet>
 #include <QScopeGuard>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -29,6 +30,7 @@
 #include "pages/namedworkspaces.h"
 #include "pages/pagedata.h"
 #include "pages/settingsvaluesource.h"
+#include "qmlsource.h"
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -55,6 +57,11 @@ const QString kId1 = QStringLiteral("{11111111-1111-1111-1111-111111111111}");
 const QString kId2 = QStringLiteral("{22222222-2222-2222-2222-222222222222}");
 
 } // namespace
+
+QString readQml(const QString& name)
+{
+    return PlacementTest::readModuleFile(QStringLiteral("qml/pages/workspaces/") + name);
+}
 
 class TestWorkspacesConfigPages : public QObject
 {
@@ -281,6 +288,41 @@ private Q_SLOTS:
         QVERIFY(!part.active());
         QCOMPARE(active.count(), 0);
 #endif
+    }
+
+    /// The anchors of the Behavior rows are bound in the page, and their
+    /// section is the Behavior card.
+    void behavior_anchorsAreThePageAnchors()
+    {
+        const QString text = readQml(QStringLiteral("WorkspacesBehaviorPage.qml"));
+        QVERIFY(!text.isEmpty());
+        for (const PhosphorControl::ConfigEntry& e : workspacesBehaviorPageEntries()) {
+            if (e.section.isEmpty()) {
+                continue;
+            }
+            QVERIFY2(text.contains(QStringLiteral("searchAnchor: \"%1\"").arg(e.anchor)), qPrintable(e.anchor));
+            QVERIFY2(text.contains(QStringLiteral("searchAnchor: \"%1\"").arg(e.section)), qPrintable(e.section));
+        }
+    }
+
+    /// Each page QML takes its ConfigPage as `controller`, reads the
+    /// `workspaces` part, and reads nothing from settingsController.
+    void pages_readTheirParts_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("behavior") << QStringLiteral("WorkspacesBehaviorPage.qml");
+        QTest::newRow("named") << QStringLiteral("NamedWorkspacesPage.qml");
+        QTest::newRow("shortcuts") << QStringLiteral("WorkspacesShortcutsPage.qml");
+        QTest::newRow("named row") << QStringLiteral("NamedWorkspaceRow.qml");
+    }
+    void pages_readTheirParts()
+    {
+        QFETCH(QString, file);
+        const QString text = readQml(file);
+        QVERIFY(!text.isEmpty());
+        QVERIFY(!text.contains(QStringLiteral("settingsController")));
+        QVERIFY(text.contains(QStringLiteral("controller.parts.workspaces"))
+                || text.contains(QStringLiteral("required property QtObject workspaces")));
     }
 };
 
