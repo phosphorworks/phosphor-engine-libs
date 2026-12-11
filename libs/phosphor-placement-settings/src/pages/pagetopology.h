@@ -14,8 +14,8 @@
 
 namespace PhosphorPlacementSettings {
 
-/// The ids of the navigable leaf pages. Keep it in sync with the `regPage`
-/// and `regVirtual` registrations in buildApplicationController.
+/// The ids of the navigable leaf pages. Keep it in sync with the pages of the
+/// metadata of the module (module/placement-module.json).
 const QSet<QString>& validPageNames();
 
 /// Condensed SimpleOnly page id → the advanced pages whose config keys it

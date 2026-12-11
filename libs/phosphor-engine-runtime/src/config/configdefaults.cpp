@@ -9,6 +9,8 @@
 #include <PhosphorAnimation/Profile.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 
+#include <QDir>
+#include <QFileInfo>
 #include <QJsonObject>
 #include <QStandardPaths>
 
@@ -29,6 +31,14 @@ QString ConfigDefaults::sessionFilePath()
 QString ConfigDefaults::rulesFilePath()
 {
     return PhosphorPaths::appConfigDir() + QStringLiteral("/rules.json");
+}
+
+QString ConfigDefaults::rulesFilePathBeside(const QString& configPath)
+{
+    if (configPath.isEmpty()) {
+        return {};
+    }
+    return QFileInfo(configPath).absoluteDir().filePath(QFileInfo(rulesFilePath()).fileName());
 }
 
 QString ConfigDefaults::profilesDir()

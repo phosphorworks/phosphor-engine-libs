@@ -85,16 +85,6 @@ bool olderThanRuleStore(int version)
     return oldest > 0 && version < oldest;
 }
 
-/// The rule store beside the config file at @p configPath. The host keeps
-/// both in one folder, under the file name of ConfigDefaults::rulesFilePath().
-/// A host can open its config file in another folder than the default one
-/// (a settings module given a config backend), so the folder comes from the
-/// config file and not from the defaults.
-QString rulesFileBeside(const QString& configPath)
-{
-    return QFileInfo(configPath).absoluteDir().filePath(QFileInfo(ConfigDefaults::rulesFilePath()).fileName());
-}
-
 /// Whether the rule store at @p rulesPath holds rules. See the refusal in
 /// importAll for why an older document over such a store loses data.
 bool haveValidRuleStore(const QString& rulesPath)
@@ -260,7 +250,7 @@ bool SettingsTransfer::exportAll(const QString& filePath)
         return false;
     }
     // The file of the config backend of the store, which a host can open in
-    // another folder than the default one.
+    // a folder other than the default one.
     const QString configPath = m_settings.configFilePath();
     // An export onto the live config is refused. It would write the current
     // settings into the file that the app uses, which is a Save of the
@@ -334,10 +324,10 @@ bool SettingsTransfer::importAll(const QString& filePath)
     }
 
     // The file of the config backend of the store, and the rule store beside
-    // it. A host can open its config file in another folder than the default
+    // it. A host can open its config file in a folder other than the default
     // one, so neither comes from ConfigDefaults.
     const QString configPath = m_settings.configFilePath();
-    const QString rulesPath = rulesFileBeside(configPath);
+    const QString rulesPath = ConfigDefaults::rulesFilePathBeside(configPath);
 
     // An import of the live config onto itself changes nothing. The backup,
     // the write and the reload below would only do work for nothing, and a

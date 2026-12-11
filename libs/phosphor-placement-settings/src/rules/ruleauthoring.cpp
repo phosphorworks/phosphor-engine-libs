@@ -307,7 +307,7 @@ QList<WindowTypeOption> windowTypeOptions()
         {PhosphorProtocol::WindowType::Desktop, PlacementI18n::tr("Desktop")},
         {PhosphorProtocol::WindowType::OnScreenDisplay, PlacementI18n::tr("On-screen display")},
         {PhosphorProtocol::WindowType::Popup, PlacementI18n::tr("Popup")},
-        {PhosphorProtocol::WindowType::AppletPopup, PlacementI18n::tr("Plasma applet popup")},
+        {PhosphorProtocol::WindowType::AppletPopup, PlacementI18n::tr("Applet popup")},
     });
     QList<WindowTypeOption> out;
     out.reserve(static_cast<int>(entries.size()));

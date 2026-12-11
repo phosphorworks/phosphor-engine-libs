@@ -137,7 +137,7 @@ void AnimationsPageController::openUserShaderDirectory()
 bool AnimationsPageController::installShaderPack(const QString& sourceUrl)
 {
     // All validation + copy lives in the shared ShaderPackInstaller
-    // helper (settings/src/services/shaderpackinstaller.{h,cpp}). The snapping-
+    // helper (src/services/shaderpackinstaller.{h,cpp}). The snapping-
     // shaders page uses the same primitive; the security-sensitive
     // bits (symlink rejection, metadata.json verification, rollback)
     // only need an audit in one place.

@@ -62,8 +62,8 @@ class PointerPreviewController;
 ///
 /// NOTE that NO settings page binds "": the Decoration nav has no General surface
 /// page because there is no meaningful global default (borders and title bars are
-/// window-only, and the daemon surfaces default to no decoration as
-/// app/compositionroot_pages.cpp shows). The baseline is reachable over D-Bus
+/// window-only, and the daemon surfaces default to no decoration, so
+/// pageGroupChildren() has no such page). The baseline is reachable over D-Bus
 /// and from tests, and the resolve walk-up honors it, but the UI edits the
 /// category root cards ("window", "osd", "popup", "shell") instead. Decoration SETS
 /// deliberately neither capture nor apply a baseline for the same reason: an
@@ -76,8 +76,8 @@ class PointerPreviewController;
 /// setter's NOTIFY (`decorationProfileTreeChanged`) is routed by
 /// the meta-object loop of `SettingsSession` into the active page's dirty
 /// flag. So this controller carries NO per-page staged state:
-/// `isDirty()` / `apply()` / `discard()` are no-ops, exactly like
-/// `GeneralPageController`. Apply /
+/// `isDirty()` is always false, and `apply()` / `discard()` change nothing
+/// and report success. Apply /
 /// Discard / Defaults are driven globally by `SettingsSession`.
 class DecorationPageController : public PhosphorControl::PageController
 {
@@ -137,15 +137,19 @@ public:
     // ── PhosphorControl::StagingDomain contract ───────────────────────────
     // No per-page staged state. Mutations write straight to Settings and
     // the global SettingsSession dirty loop tracks them (see class doc).
+    // Apply and Discard still report that they finished, as the contract of
+    // StagingDomain asks, so a caller that waits on them is not left waiting.
     bool isDirty() const override
     {
         return false;
     }
     void apply() override
     {
+        Q_EMIT applyResult(true, QString());
     }
     void discard() override
     {
+        Q_EMIT discardResult(true, QString());
     }
 
     // ── Available packs ───────────────────────────────────────────────────

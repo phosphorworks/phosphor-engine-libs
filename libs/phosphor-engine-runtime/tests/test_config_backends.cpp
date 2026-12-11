@@ -14,6 +14,7 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 
 #include <QFile>
+#include <QFileInfo>
 #include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QTest>
@@ -135,6 +136,22 @@ private Q_SLOTS:
                  (QStringList{QStringLiteral("migrate:/config.json"), QStringLiteral("migrate:/fail"),
                               QStringLiteral("convert:/old.ini>/config.json")}));
         QCOMPARE(configMigrationHost().oldestImportOverRules, 4);
+    }
+
+    /// The rule store goes in the folder of the given config file, under the
+    /// name of the default rule store.
+    void rulesFilePathBeside_takesTheFolderOfTheConfigFile()
+    {
+        const QString name = QFileInfo(ConfigDefaults::rulesFilePath()).fileName();
+        QVERIFY(!name.isEmpty());
+        QCOMPARE(ConfigDefaults::rulesFilePathBeside(QStringLiteral("/x/y/config.json")),
+                 QStringLiteral("/x/y/") + name);
+    }
+
+    /// Without a config file there is no folder, so there is no rule store.
+    void rulesFilePathBeside_isEmptyWithoutAConfigFile()
+    {
+        QVERIFY(ConfigDefaults::rulesFilePathBeside(QString()).isEmpty());
     }
 };
 

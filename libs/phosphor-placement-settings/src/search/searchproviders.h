@@ -6,13 +6,15 @@
 #include <PhosphorControl/ISearchProvider.h>
 #include <PhosphorControl/SearchEntry.h>
 
+#include <QObject>
 #include <QVector>
 
 namespace PhosphorPlacementSettings {
 
 // Each provider gives the scoped id of its page (pageids.h) in
 // SearchEntry::pageId, because the host keeps only the entries on the pages
-// of the module.
+// of the module. Each one is a QObject, so a host that outlives it no longer
+// asks it once it is deleted (ModuleContext::registerSearchProvider).
 
 class LayoutStore;
 class ProfilePageController;
@@ -23,13 +25,17 @@ class RuleController;
  *
  * Snapshots `LayoutStore::layouts()` on demand; results navigate to the
  * Layouts page. Re-snapshot is driven by the store's `layoutsChanged`
- * signal wired to SearchController::invalidate in main.cpp.
+ * signal, through the SearchProviderNotifier that the module registers with
+ * the provider (module/placementcomposition_register.cpp).
  */
-class LayoutsSearchProvider : public PhosphorControl::ISearchProvider
+class LayoutsSearchProvider : public QObject, public PhosphorControl::ISearchProvider
 {
+    Q_OBJECT
+
 public:
-    explicit LayoutsSearchProvider(const LayoutStore* source)
-        : m_source(source)
+    explicit LayoutsSearchProvider(const LayoutStore* source, QObject* parent = nullptr)
+        : QObject(parent)
+        , m_source(source)
     {
     }
 
@@ -46,11 +52,14 @@ private:
  * Rules page. Re-snapshot is driven by the model's `countChanged` (add /
  * remove) and `dataChanged` (in-place edits like a rename or summary change).
  */
-class RulesSearchProvider : public PhosphorControl::ISearchProvider
+class RulesSearchProvider : public QObject, public PhosphorControl::ISearchProvider
 {
+    Q_OBJECT
+
 public:
-    explicit RulesSearchProvider(RuleController* source)
-        : m_source(source)
+    explicit RulesSearchProvider(RuleController* source, QObject* parent = nullptr)
+        : QObject(parent)
+        , m_source(source)
     {
     }
 
@@ -66,14 +75,18 @@ private:
  * Snapshots `ProfileStore::availableProfiles()` (name + what it inherits from);
  * results navigate to the Profiles page and reveal the individual row, which
  * registers a "profile:<id>" anchor. Re-snapshot is driven by the store's
- * `profilesChanged` signal wired to SearchController::invalidate in main.cpp,
- * so a rename, import, or delete is reflected without a restart.
+ * `profilesChanged` signal, through the SearchProviderNotifier that the
+ * module registers with the provider, so a rename, import, or delete is
+ * reflected without a restart.
  */
-class ProfilesSearchProvider : public PhosphorControl::ISearchProvider
+class ProfilesSearchProvider : public QObject, public PhosphorControl::ISearchProvider
 {
+    Q_OBJECT
+
 public:
-    explicit ProfilesSearchProvider(const ProfilePageController* source)
-        : m_source(source)
+    explicit ProfilesSearchProvider(const ProfilePageController* source, QObject* parent = nullptr)
+        : QObject(parent)
+        , m_source(source)
     {
     }
 

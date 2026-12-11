@@ -36,7 +36,7 @@ ShaderSetsPage {
         case "popup":
             return PlacementI18n.i18nc("@label decoration surface group", "Popups");
         case "shell":
-            return PlacementI18n.i18nc("@label decoration surface group", "Plasma shell");
+            return PlacementI18n.i18nc("@label decoration surface group", "Desktop shell");
         case "pointer":
             return PlacementI18n.i18nc("@label decoration surface group", "Pointer");
         default:

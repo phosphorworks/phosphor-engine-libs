@@ -16,7 +16,7 @@ import org.phosphor.control
 // Card list is viewport-virtualized by AnimationEventCardList.
 //
 // The Focused card also holds the Focused animation row: a host
-// setting (HostSettings) that the compositor side reads to pick when the Focused
+// setting (HostSettingsExtension) that the compositor side reads to pick when the Focused
 // animation plays and on which part of the window. It is the entry of
 // animationsWindowsPageEntries(), so it binds through `controller.values`,
 // and the dirty state, Reset and Discard of this page cover it.

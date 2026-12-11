@@ -34,6 +34,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: `DaemonScreenScale.h` asks the daemon for the scale and the pixel size of a screen, and
   reads its reply.
 - `phosphor-engine-runtime`: `Settings::hasModifiedKeys()` says whether a key of the schema carries an unsaved edit.
+- `phosphor-engine-runtime`: `ConfigDefaults::rulesFilePathBeside()` gives the path of the rule store beside a given
+  config file.
 - `phosphor-engine-runtime`: `createConfigBackend(path)` in `ConfigBackends.h` opens a config file of the app's shape
   at a given path, with the resolver, root group and version stamp of the default config backend.
 - `phosphor-placement-settings` has the slices of the state that the pages read: `DirtyState`, `EditActions`,
@@ -45,6 +47,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   its Reset resets that scope through the session. The scope of a condensed simple page is the group that it stands
   in for. A Reset that the session cannot do reaches the user as `pageResetFailed` with the reason
   `reset-unsupported`. A page whose session is destroyed first reports clean.
+- `phosphor-placement-settings` has the module plugin `placement` of the `control` seam (`module/`). It builds the
+  settings session, the stores, the page controllers and the pages of the module, and registers them with the
+  `ModuleHost` of the host. It registers the staging domains, the search providers, the enable switches of the
+  placement groups, the notice of an unreadable config file, the footer message of a staged profile switch, and the
+  profile switcher as the sidebar header of the primary module. It leaves out the workspaces pages when the host has
+  no dynamic workspaces. The host keeps the migration of the config file. The module reads no installed or user
+  surface pack while the host has not called `PhosphorSurfaceShaders::setSurfacePackDataSubdir()`. In that case, the
+  import of a surface pack and the opening of the pack folder are refused with a message. The module registers nothing
+  when the config backend of the host reads no file.
+- `phosphor-placement-settings` has the Shell pages of Animations and Decoration (`animations-shell`,
+  `decorations-shell`), for the surfaces that the desktop shell owns.
 - `org.phosphor.zonerendering` has a SHARED form, `PhosphorZoneRenderingQmlShared`, for a program that loads plugins
   and links no QML module. It is built when `PHOSPHOR_ZONE_RENDERING_QML_INSTALL` is on (the default), and installs
   with phosphor-libs' `phosphor_install_qml_module()`.
@@ -70,6 +83,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- The libraries build against phosphor-libs `a8785da3`, and the test suite builds Phosphor.Components from
+  phosphor-components `e699a40a`.
 - `ConfigMigrationHost` has two new members, `oldestProfileVersion` and `migrateProfile`, and `migrateHostProfile()`
   runs the second. A settings module brings an older settings profile up to the host's schema version with them. The
   struct is larger, so this breaks the ABI: rebuild a host against the new header.
@@ -97,6 +112,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `workspace/tools/sync` writes that file from the one list of the suite, which the prose check of an app reads too.
 - `phosphor-pack-validate` reports more British spellings, from the extended list of the suite: the -ise verbs
   with a prefix or with an -able or -er ending, more -ise stems, and words such as "centring" and "licence".
+
+### Fixed
+
+- `phosphor-engine-runtime`: `Settings` in a program that runs a plain `QCoreApplication` reads no palette and
+  installs no palette event filter. The color scheme stays unknown there, and the theme colors use their fallback
+  constants.
 
 ## [0.2.1] - 2026-12-10
 

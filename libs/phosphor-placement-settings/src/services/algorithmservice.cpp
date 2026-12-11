@@ -205,7 +205,7 @@ AlgorithmService::~AlgorithmService()
     // is owned by the composition root (m_localAlgorithmRegistry) and is
     // destroyed after this destructor body runs thanks to the reverse-order
     // member-destruction invariant (AlgorithmService unique_ptr declared
-    // AFTER the registry unique_ptr in CompositionRoot). Eager disconnect
+    // AFTER the registry unique_ptr in PlacementComposition). Eager disconnect
     // keeps the window between here and ~unique_ptr closed so any in-flight
     // watcher signal queued mid-destruction cannot fire into a
     // half-destructed service.

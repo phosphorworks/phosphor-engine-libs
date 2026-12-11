@@ -86,6 +86,12 @@ QString surfacePathLabel(const QString& path)
 
 QString DecorationPageController::userShaderDirectoryPath() const
 {
+    // Empty while the host has not set the data subdirectory of the surface
+    // packs (PhosphorSurfaceShaders::setSurfacePackDataSubdir). The path would
+    // then be the XDG data directory itself.
+    if (ConfigDefaults::surfacePacksSubdir().isEmpty()) {
+        return QString();
+    }
     // cleanPath normalizes any stray double-slash (same defensive shape as
     // AnimationsPageController::userShaderDirectoryPath).
     const QString base = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation);
@@ -130,6 +136,11 @@ bool DecorationPageController::installShaderPack(const QString& sourceUrl)
     const QString target =
         pointer ? QDir::cleanPath(base + ConfigDefaults::userPointerSubdir()) : userShaderDirectoryPath();
 
+    if (target.isEmpty()) {
+        qCWarning(lcConfig) << "installShaderPack (surface): the host set no folder for the surface packs";
+        Q_EMIT toastRequested(PlacementI18n::tr("This program has no folder for surface packs."));
+        return false;
+    }
     const auto result = ShaderPackInstaller::install(sourceUrl, target);
     if (result != ShaderPackInstaller::Result::Success) {
         const QString message = ShaderPackInstaller::errorMessage(result);
@@ -146,6 +157,11 @@ bool DecorationPageController::installShaderPack(const QString& sourceUrl)
 void DecorationPageController::openUserShaderDirectory()
 {
     const QString dir = userShaderDirectoryPath();
+    if (dir.isEmpty()) {
+        qCWarning(lcConfig) << "openUserShaderDirectory (surface): the host set no folder for the surface packs";
+        Q_EMIT toastRequested(PlacementI18n::tr("This program has no folder for surface packs."));
+        return;
+    }
     if (!QDir().mkpath(dir)) {
         qCWarning(lcConfig) << "openUserShaderDirectory (surface): mkpath failed for" << dir;
         Q_EMIT toastRequested(PlacementI18n::tr("Could not create the user shader directory."));

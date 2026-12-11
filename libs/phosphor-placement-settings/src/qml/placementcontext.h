@@ -16,10 +16,11 @@ namespace PhosphorPlacementSettings {
  * singleton `PlacementContext`: the settings object of the session, whose
  * properties the pages read and write.
  *
- * The composition of the module installs the settings with setSettings()
- * before it registers its pages, and installs null before the settings
- * object goes. The value is the same for every QML engine of the process,
- * as the module has one session.
+ * One value serves every QML engine of the process. Each composition of
+ * the module installs its settings with setSettings() before it registers
+ * its pages. When a composition goes, the module installs the settings of
+ * the newest bound composition (PlacementSettingsModule), or the
+ * composition installs null.
  */
 class PlacementContext : public QObject
 {

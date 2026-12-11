@@ -227,7 +227,7 @@ private Q_SLOTS:
         QVERIFY(!row.contains(QStringLiteral("settingsController")));
     }
 
-    /// A host can open the config file in another folder than the default
+    /// A host can open the config file in a folder other than the default
     /// one. The profiles then live beside that file, and the default folder
     /// gets none.
     void profiles_liveBesideTheConfigFileOfTheBackend()

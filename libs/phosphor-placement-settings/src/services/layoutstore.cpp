@@ -211,7 +211,9 @@ LayoutStore::LayoutStore(PhosphorZones::LayoutRegistry& registry, const Phosphor
     // load runs before any answer can arrive, so a device-pixel layout's first
     // preview keeps its last scale until this reply reloads it. A new primary
     // screen invalidates the cache, which keys on the screen.
-    connect(qGuiApp, &QGuiApplication::primaryScreenChanged, this, &LayoutStore::refreshPrimaryScreenScale);
+    if (auto* guiApp = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
+        connect(guiApp, &QGuiApplication::primaryScreenChanged, this, &LayoutStore::refreshPrimaryScreenScale);
+    }
 }
 
 QVariantList LayoutStore::layouts() const

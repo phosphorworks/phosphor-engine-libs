@@ -38,18 +38,18 @@
 let
   # The pinned phosphor-libs commit (cmake/PhosphorEngineLibsDependencies.cmake)
   # and the Luau and jsoncons archives that commit pins in its
-  # cmake/PhosphorDependencies.cmake, with the shader packs that the tests
-  # read when the tests are built. The sandbox has no network, so they
-  # are fetched here as fixed-output derivations and handed to CMake as one
+  # cmake/PhosphorDependencies.cmake, with the shader packs and the components
+  # that the tests read when the tests are built. The sandbox has no network,
+  # so they are fetched here as fixed-output derivations and handed to CMake as one
   # directory (PHOSPHOR_DEPS_ARCHIVES), each under the FILE name its pin gives
   # it. CMake checks each against the pin's hash again before unpacking it.
   # fetchurl, not fetchFromGitHub: the pin hashes the archive file itself.
   phosphorLibsArchive = {
-    name = "phosphor-libs-94a2b21233520f689a8a3a848b36398d1511327f.tar.gz";
+    name = "phosphor-libs-a8785da3c16bac8ec2f68c668d68d92eec1bd2ed.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-libs/archive/94a2b21233520f689a8a3a848b36398d1511327f.tar.gz";
-      # sha256 920edbe9a1fd74237bdb5809792abb552f27d911a390f9fa047a3e6512f8c4c1
-      hash = "sha256-kg7b6aH9dCN721gJeSq7VS8n2RGjkPn6BHo+ZRL4xME=";
+      url = "https://github.com/phosphorworks/phosphor-libs/archive/a8785da3c16bac8ec2f68c668d68d92eec1bd2ed.tar.gz";
+      # sha256 5c27fca0d43e1ad8f41a1d2c9a915bc861e6c97fc5b0f5dd9ce78064eb676167
+      hash = "sha256-XCf8oNQ+Gtj0Gh0smpFbyGHmyX/FsPXdnOeAZOtnYWc=";
     };
   };
   # The Luau and jsoncons archives of the pinned phosphor-libs commit, which
@@ -73,7 +73,8 @@ let
     }
   ];
   # The phosphor-libs archive, whose CMake modules (the install functions and
-  # the test helpers) this tree reads, and the shader packs of the tests.
+  # the test helpers) this tree reads, and the shader packs and the components
+  # of the tests.
   depsArchives = linkFarm "phosphor-engine-libs-deps-archives" (
     [ phosphorLibsArchive ]
     ++ lib.optionals withTests [
@@ -83,6 +84,14 @@ let
           url = "https://github.com/phosphorworks/phosphor-shader-packs/archive/3b8acb84ff88256e2483fc51bd5ba17947ef5403.tar.gz";
           # sha256 fe81e47433ed83ec8cb90741489c7eaf2144b6c0fd03eab87d4cbe8842c7f194
           hash = "sha256-/oHkdDPtg+yMuQdBSJx+ryFEtsD9A+q4fUy+iELH8ZQ=";
+        };
+      }
+      {
+        name = "phosphor-components-e699a40a27be24a90f007bb0f968998ffd3a73ae.tar.gz";
+        path = fetchurl {
+          url = "https://github.com/phosphorworks/phosphor-components/archive/e699a40a27be24a90f007bb0f968998ffd3a73ae.tar.gz";
+          # sha256 4fe3c54238378621854dcee69e9bde75d5d573d1310ecc5818d0a9629221133d
+          hash = "sha256-T+PFQjg3hiGFTc7mnpveddXVc9ExDsxYGNCpYpIhEz0=";
         };
       }
     ]

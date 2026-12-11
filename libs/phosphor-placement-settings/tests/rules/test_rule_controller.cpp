@@ -56,6 +56,7 @@ private Q_SLOTS:
     void matchIsContextOnlyClassifies();
     void validationIssuesForJsonFlags();
     void asyncCommitAndRevertAreInvokable();
+    void discardOfACleanPageSucceedsWithoutThePlacementService();
     void stageUserRulesEnforcesTheAddRuleBoundary();
     void stageUserRulesRaisesTheCommitGate();
     void promotedLeafRootRoundTrips();
@@ -996,6 +997,20 @@ void TestRuleController::asyncCommitAndRevertAreInvokable()
     QVERIFY2(mo->indexOfMethod("revert()") >= 0,
              "RuleController::revert must remain Q_INVOKABLE — the daemon-changed banner's "
              "'Discard and reload' action calls it directly from QML");
+}
+
+/// A Discard of a page with no staged edit discards nothing, so it succeeds
+/// at once, as a Save of a clean page does. The placement service is absent
+/// here, so a refetch would fail.
+void TestRuleController::discardOfACleanPageSucceedsWithoutThePlacementService()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    QVERIFY(!controller.isDirty());
+    QSignalSpy results(&controller, &RuleController::discardResult);
+    controller.discard();
+    QCOMPARE(results.size(), 1);
+    QCOMPARE(results.at(0).at(0).toBool(), true);
+    QVERIFY(results.at(0).at(1).toString().isEmpty());
 }
 
 /// stageUserRules is the profile-activation staging path, a public entry

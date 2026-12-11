@@ -167,9 +167,12 @@ list(APPEND CMAKE_MODULE_PATH "${PHOSPHOR_LIBS_CMAKE_DIR}")
 # fixture packs on the shared contracts, and of the placement settings, which
 # read the real packs. Test data only, so fetched only when this repository's
 # tests are built, and before the libraries, so their tests can read it.
+# The tests also build Phosphor.Components from phosphor-components, which the
+# pages import from the host, so that their test compiles every page.
 if(PHOSPHOR_ENGINE_LIBS_TESTS)
     phosphor_engine_libs_fetch_test_dependency(phosphor-shader-packs)
     include("${phosphor-shader-packs_SOURCE_DIR}/cmake/PhosphorShaderPacks.cmake")
+    phosphor_engine_libs_fetch_test_dependency(phosphor-components)
 endif()
 
 add_subdirectory(libs/phosphor-engine-rules)     # the rule action vocabulary of the engines and their host (depends on phosphor-rules only)
@@ -256,6 +259,7 @@ set(PHOSPHOR_PLACEMENT_MODULE_TARGETS
     PhosphorEngineRuntime
     PhosphorZoneRendering
     PhosphorPlacementSettings
+    PhosphorPlacementSettingsModule
 )
 if(TARGET PhosphorZoneRenderingQmlShared)
     list(APPEND PHOSPHOR_PLACEMENT_MODULE_TARGETS PhosphorZoneRenderingQmlShared)

@@ -121,7 +121,7 @@ DecorationPreviewController::DecorationPreviewController(PhosphorSurfaceShaders:
         connect(m_registry, &PhosphorSurfaceShaders::SurfaceShaderRegistry::effectsChanged, this,
                 &DecorationPreviewController::bumpDecorationReloadGeneration);
     }
-    if (auto* app = qGuiApp) {
+    if (auto* app = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         // The palette is the fallback for both colors AND the source of the
         // window background and foreground the theme-neutral resolver lerps
         // between, so a color-scheme switch moves a preview even when the

@@ -1,0 +1,231 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+// What the `placement` module shows in the window outside its pages: the
+// enable switch of each placement group, the notice of an unreadable config
+// file, the footer message of a staged profile switch, the sidebar header,
+// and a notification for a refusal.
+
+#include "helpers/ModuleHarness.h"
+
+#include <PhosphorControl/ConfigPageController.h>
+#include <PhosphorControl/Notice.h>
+#include <PhosphorControl/PageController.h>
+#include <PhosphorControl/PageToggle.h>
+#include <PhosphorControl/StagingDomain.h>
+#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
+
+#include <QFile>
+#include <QQmlPropertyMap>
+#include <QSignalSpy>
+#include <QTest>
+
+using PhosphorControl::Notice;
+using PhosphorControl::PageToggle;
+using PhosphorPlacementSettings::TestHelpers::ModuleHarness;
+
+namespace {
+
+PageToggle* toggleOf(const ModuleHarness& h, const QString& localId)
+{
+    return h.host->pageToggles(ModuleHarness::moduleId()).value(ModuleHarness::scoped(localId));
+}
+
+/// Flip the first switch setting of the page @p localId that is not
+/// @p except, as the page does. Returns its anchor, or empty when the page
+/// has none.
+QString flipASwitch(const ModuleHarness& h, const QString& localId, const QString& except = QString())
+{
+    auto* page = qobject_cast<PhosphorControl::ConfigPageController*>(h.controller(localId));
+    if (page == nullptr) {
+        return QString();
+    }
+    for (const QString& anchor : page->anchors()) {
+        if (anchor == except) {
+            continue;
+        }
+        const QVariant value = page->values()->value(anchor);
+        if (value.typeId() == QMetaType::Bool) {
+            page->values()->setProperty(anchor.toUtf8().constData(), !value.toBool());
+            return anchor;
+        }
+    }
+    return QString();
+}
+
+} // namespace
+
+class TestPlacementModuleChrome : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    /// The snapping, tiling and scrolling groups have a switch, and the
+    /// workspaces group has one when the host has dynamic workspaces. Each
+    /// shows its feature's state and names its action.
+    void toggles_onEachGroup()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QStringList groups{QStringLiteral("snapping"), QStringLiteral("tiling"), QStringLiteral("scrolling")};
+        if (PhosphorEngineRuntime::placementSettingsHost().supportsDynamicWorkspaces) {
+            groups << QStringLiteral("workspaces");
+        }
+        QCOMPARE(h.host->pageToggles(ModuleHarness::moduleId()).size(), groups.size());
+        for (const QString& group : groups) {
+            PageToggle* toggle = toggleOf(h, group);
+            QVERIFY2(toggle != nullptr, qPrintable(group));
+            QVERIFY2(toggle->accessibleName().startsWith(QLatin1String("Enable ")), qPrintable(group));
+            QCOMPARE(toggle->uncheckConfirmationAction(), QStringLiteral("Discard and Disable"));
+            // Nothing is unsaved, so turning it off asks nothing.
+            QVERIFY2(toggle->uncheckConfirmation().isEmpty(), qPrintable(group));
+            QCOMPARE(h.app.pageToggle(ModuleHarness::scoped(group)), toggle);
+        }
+    }
+
+    /// A request flips the feature, which the switch then shows, and the
+    /// change is unsaved.
+    void toggle_requestFlipsTheFeature()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        PageToggle* toggle = toggleOf(h, QStringLiteral("tiling"));
+        QVERIFY(toggle != nullptr);
+        const bool before = toggle->isChecked();
+        toggle->requestChecked(!before);
+        QTRY_COMPARE(toggle->isChecked(), !before);
+        QTRY_VERIFY(h.app.isDirty());
+        toggle->requestChecked(before);
+        QTRY_COMPARE(toggle->isChecked(), before);
+    }
+
+    /// While a group holds unsaved edits, turning it off asks first, and the
+    /// switch-off discards them. The switch-off itself stays unsaved.
+    void toggle_offWithUnsavedEditsAsksAndDiscards()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        PageToggle* toggle = toggleOf(h, QStringLiteral("snapping"));
+        QVERIFY(toggle != nullptr);
+        if (!toggle->isChecked()) {
+            toggle->requestChecked(true);
+            QTRY_VERIFY(toggle->isChecked());
+            h.app.applyAll();
+            QTRY_VERIFY(!h.app.isDirty());
+        }
+        // An edit of another setting, since the switch-off writes the
+        // enable setting itself.
+        const QString anchor =
+            flipASwitch(h, QStringLiteral("snapping-overlay-behavior"), QStringLiteral("snappingEnabled"));
+        QVERIFY(!anchor.isEmpty());
+        QTRY_VERIFY(h.app.isDirty());
+        QTRY_COMPARE(toggle->uncheckConfirmation(),
+                     QStringLiteral("Disabling Snapping will discard your unsaved Snapping changes. Continue?"));
+
+        toggle->requestChecked(false);
+        QTRY_VERIFY(!toggle->isChecked());
+        auto* page = qobject_cast<PhosphorControl::ConfigPageController*>(
+            h.controller(QStringLiteral("snapping-overlay-behavior")));
+        QVERIFY(page != nullptr);
+        QTRY_VERIFY(!page->isModified(anchor));
+        // The switch-off is an unsaved edit of its own, which Save applies.
+        QVERIFY(h.app.isDirty());
+    }
+
+    /// An unreadable config file shows a warning that names it.
+    void notice_followsAnUnreadableConfigFile()
+    {
+        QString path;
+        bool written = false;
+        ModuleHarness h([&path, &written](const QString& configPath) {
+            path = configPath;
+            QFile file(configPath);
+            // A QVERIFY here would only leave the lambda, so the test checks
+            // the result after the harness is made.
+            written = file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write("{ this is not json") > 0;
+        });
+        QVERIFY2(written, qPrintable(path));
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        const QList<Notice*> notices = h.host->notices(ModuleHarness::moduleId());
+        QCOMPARE(notices.size(), 1);
+        Notice* notice = notices.first();
+        QVERIFY(notice != nullptr);
+        QCOMPARE(notice->severity(), Notice::Severity::Warning);
+        QVERIFY(!notice->text().isEmpty());
+        QVERIFY(notice->detail().contains(QLatin1String("cannot be read")));
+        QVERIFY(h.app.notices().contains(notice));
+    }
+
+    /// A readable config file shows no notice.
+    void notice_emptyForAReadableFile()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        const QList<Notice*> notices = h.host->notices(ModuleHarness::moduleId());
+        QCOMPARE(notices.size(), 1);
+        QVERIFY(notices.first()->text().isEmpty());
+    }
+
+    /// A staged profile switch makes the footer say which profile a Save
+    /// applies.
+    void footer_namesTheStagedProfile()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        Notice* message = h.host->unsavedChangesMessage(ModuleHarness::moduleId());
+        QVERIFY(message != nullptr);
+        QVERIFY(message->text().isEmpty());
+
+        QObject* store = h.parts(QStringLiteral("profiles")).value(QStringLiteral("profiles")).value<QObject*>();
+        QVERIFY(store != nullptr);
+        QString work;
+        QString home;
+        QVERIFY(QMetaObject::invokeMethod(store, "createProfile", Q_RETURN_ARG(QString, work),
+                                          Q_ARG(QString, QStringLiteral("Work")), Q_ARG(QString, QString()),
+                                          Q_ARG(QString, QString())));
+        QVERIFY(QMetaObject::invokeMethod(store, "createProfile", Q_RETURN_ARG(QString, home),
+                                          Q_ARG(QString, QStringLiteral("Home")), Q_ARG(QString, QString()),
+                                          Q_ARG(QString, QString())));
+        QVERIFY(!work.isEmpty());
+        h.app.applyAll();
+        QTRY_VERIFY(!h.app.isDirty());
+        QVERIFY(message->text().isEmpty());
+
+        bool activated = false;
+        QVERIFY(
+            QMetaObject::invokeMethod(store, "activateProfile", Q_RETURN_ARG(bool, activated), Q_ARG(QString, work)));
+        QVERIFY(activated);
+        QTRY_COMPARE(message->text(), QStringLiteral("Unsaved changes. Saving applies the profile “Work”."));
+        QCOMPARE(h.app.unsavedChangesMessage(), message->text());
+
+        h.app.discardAll();
+        QTRY_VERIFY(message->text().isEmpty());
+    }
+
+    /// The primary module shows the profile switcher over its Profiles page.
+    void sidebarHeader_isTheProfileSwitcher()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QCOMPARE(h.app.sidebarHeaderSource(),
+                 QUrl(QStringLiteral(
+                     "qrc:/qt/qml/org/phosphor/placementsettings/qml/pages/profiles/ProfileSwitcherHeader.qml")));
+        QCOMPARE(h.app.sidebarHeaderObject(), h.controller(QStringLiteral("profiles")));
+    }
+
+    /// A Reset that the page cannot do says so in the window.
+    void notification_onARefusedReset()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QSignalSpy notified(&h.app, &PhosphorControl::ApplicationController::notificationRequested);
+        PhosphorControl::PageController* library = h.controller(QStringLiteral("snapping-layouts"));
+        QVERIFY(library != nullptr);
+        library->resetToDefaults();
+        QTRY_COMPARE(notified.count(), 1);
+        QCOMPARE(notified.first().first().toString(), QStringLiteral("This page cannot be reset."));
+    }
+};
+
+QTEST_MAIN(TestPlacementModuleChrome)
+#include "test_placement_module_chrome.moc"

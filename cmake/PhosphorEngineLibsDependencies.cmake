@@ -4,8 +4,9 @@
 # What the engine libraries build from that is not in this repository: the
 # phosphor-libs commit they build against, pinned to its archive by version,
 # URL and SHA-256. The test suite also reads a pinned phosphor-shader-packs
-# commit and runs a pinned glslang release. This file is the only place the
-# pins live. The phosphor-libs
+# commit, builds the Phosphor.Components QML of a pinned phosphor-components
+# commit for the page-compile test, and runs a pinned glslang release. This
+# file is the only place the pins live. The phosphor-libs
 # tree pins its own third-party sources (Luau, jsoncons) in its
 # cmake/PhosphorDependencies.cmake, at the commit pinned here.
 #
@@ -58,16 +59,16 @@ set(PHOSPHOR_ENGINE_LIBS_DEPS phosphor-libs)
 # The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs)
 # the engine libraries build against. A commit, not a release, so VERSION is the
 # commit hash.
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_VERSION "94a2b21233520f689a8a3a848b36398d1511327f")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/94a2b21233520f689a8a3a848b36398d1511327f.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-94a2b21233520f689a8a3a848b36398d1511327f.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_SHA256 "920edbe9a1fd74237bdb5809792abb552f27d911a390f9fa047a3e6512f8c4c1")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_VERSION "a8785da3c16bac8ec2f68c668d68d92eec1bd2ed")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/a8785da3c16bac8ec2f68c668d68d92eec1bd2ed.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-a8785da3c16bac8ec2f68c668d68d92eec1bd2ed.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_SHA256 "5c27fca0d43e1ad8f41a1d2c9a915bc861e6c97fc5b0f5dd9ce78064eb676167")
 
-# Test data: read by the test suite and by nothing that is built or installed,
-# so fetched only when this repository's tests are built, and not part of
-# PHOSPHOR_ENGINE_LIBS_DEPS. A packaging build that skips the tests never needs
-# these.
-set(PHOSPHOR_ENGINE_LIBS_TEST_DEPS phosphor-shader-packs)
+# Test dependencies: read or built by the test suite and by nothing that is
+# built or installed, so fetched only when this repository's tests are built,
+# and not part of PHOSPHOR_ENGINE_LIBS_DEPS. A packaging build that skips the
+# tests never needs these.
+set(PHOSPHOR_ENGINE_LIBS_TEST_DEPS phosphor-shader-packs phosphor-components)
 
 # The shader packs (LGPL-2.1-or-later with some GPL-3.0-or-later shaders,
 # phosphorworks/phosphor-shader-packs), whose shared contracts the
@@ -77,6 +78,15 @@ set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_VERSION "3b8acb84ff88256e2483
 set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_URL "${PHOSPHOR_FORGE}/phosphor-shader-packs/archive/3b8acb84ff88256e2483fc51bd5ba17947ef5403.tar.gz")
 set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_FILE "phosphor-shader-packs-3b8acb84ff88256e2483fc51bd5ba17947ef5403.tar.gz")
 set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_SHA256 "fe81e47433ed83ec8cb90741489c7eaf2144b6c0fd03eab87d4cbe8842c7f194")
+
+# The components (LGPL-2.1-or-later, phosphorworks/phosphor-components), whose
+# Phosphor.Components QML module the placement settings test builds so that it
+# compiles every page. It pins the same phosphor-libs commit as this file. A
+# commit, not a release, so VERSION is the commit hash.
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_VERSION "e699a40a27be24a90f007bb0f968998ffd3a73ae")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/e699a40a27be24a90f007bb0f968998ffd3a73ae.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_FILE "phosphor-components-e699a40a27be24a90f007bb0f968998ffd3a73ae.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_SHA256 "4fe3c54238378621854dcee69e9bde75d5d573d1310ecc5818d0a9629221133d")
 
 # glslang's prebuilt tools, a test-time program and not a source dependency:
 # phosphor-pack-validate runs glslangValidator to compile the compositor's

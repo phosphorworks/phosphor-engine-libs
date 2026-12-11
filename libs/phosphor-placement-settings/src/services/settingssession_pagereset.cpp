@@ -126,7 +126,7 @@ bool SettingsSession::pageSupportsReset(const QString& page) const
     //
     // Parent categories too, PLUS the leaves. This is the single predicate for
     // both kebab actions. pageSupportsDiscard delegates straight to it.
-    // Reset is invoked with activeDirtyScope (Main.qml / ConfirmDialogs), which
+    // Reset is invoked with activeDirtyScope (ConfigPage::resetToDefaults), which
     // hoists a condensed page to its group, so "snapping" / "tiling" arrive here
     // and resetPage has a parent-category branch that resets the group's
     // resettable leaves. Without this the kebab's Reset item would hide in

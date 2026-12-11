@@ -131,7 +131,7 @@ constexpr int QUICK_LAYOUT_SLOT_COUNT = PhosphorProtocol::Service::QuickLayoutSl
 /// external-edit envelope. Consumers: isPageDirty's never-dirty early return,
 /// dirtyScopeFor's hoist count (services/pageregistry.cpp), and (through
 /// LayoutLibrary::isLibraryPage) the window-scoped layoutOperationFailed
-/// fallback in Main.qml.
+/// notification of the module (module/placementchrome.cpp).
 bool isLibraryPage(const QString& page);
 
 /// Every animation leaf shares one staging domain and one ShaderProfileTree
@@ -140,9 +140,9 @@ bool isAnimationPage(const QString& page);
 
 /// The leaves of the Animations tree that read the animations controller: the
 /// event pages (AnimationEventCardList.qml) and Animations > Presets. Each is a
-/// ConfigPage with that controller as its `shaders` part. Consumers: the
-/// CompositionRoot constructor, which makes the pages, and the page
-/// registration.
+/// ConfigPage with that controller as its `shaders` part. Consumer: the
+/// composition of the module (module/placementcomposition.cpp), which makes
+/// and registers the pages.
 const QStringList& animationControllerPageIds();
 
 /// Animation config keys owned by the General leaf alone.

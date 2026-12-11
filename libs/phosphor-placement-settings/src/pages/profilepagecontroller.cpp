@@ -25,7 +25,7 @@ ProfilePageController::ProfilePageController(Settings& settings, RuleController&
     config.profilesDir = [this]() {
         // Beside the config file of the store, under the folder name of
         // ConfigDefaults::profilesDir(). A host can open its config file in
-        // another folder than the default one, and a profile belongs to that
+        // a folder other than the default one, and a profile belongs to that
         // config.
         return QFileInfo(m_settings.configFilePath())
             .absoluteDir()

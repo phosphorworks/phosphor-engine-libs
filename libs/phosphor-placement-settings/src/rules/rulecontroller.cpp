@@ -154,6 +154,13 @@ void RuleController::discard()
         Q_EMIT discardResult(false, PlacementI18n::tr("Discard already in flight."));
         return;
     }
+    // Nothing is staged, so nothing is discarded, as a save of a clean
+    // page (asyncCommit). A refetch here would fail while the daemon is
+    // down, for a page that holds no edit.
+    if (!m_dirty) {
+        Q_EMIT discardResult(true, QString());
+        return;
+    }
     m_discardInFlight = true;
     // Qt::SingleShotConnection self-disconnects on first fire, so no
     // heap-allocated QMetaObject::Connection* needed (the prior
@@ -470,9 +477,9 @@ void RuleController::revert()
     // dropping the staged edits.
     //
     // Tag this fetch explicitly as fromRevert=true so the reply handler
-    // emits revertFinished. The composition root connects a PERMANENT listener
-    // to it (app/compositionroot.cpp, next to the rulesLoaded and applyResult
-    // ones) which re-derives the page's dirty state from userRulesDirty, so a
+    // emits revertFinished. The composition of the module connects a PERMANENT
+    // listener to it (module/placementcomposition.cpp, next to the rulesLoaded
+    // and applyResult ones) which re-derives the page's dirty state from userRulesDirty, so a
     // failed revert re-adds the "rules" entry that the surrounding
     // setNeedsSave(false) blanket-clear had dropped, and a successful one
     // leaves the page clean. The prior counter-based tagging was

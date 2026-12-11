@@ -13,6 +13,8 @@
 
 #include <QTest>
 
+#include <type_traits>
+
 #include "helpers/IsolatedConfigGuard.h"
 #include "pageids.h"
 #include "pages/profilepagecontroller.h"
@@ -63,6 +65,20 @@ class TestSearchProviders : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    /// Each provider is a QObject, so a host that outlives it stops asking it
+    /// once it is deleted, and asks no freed object.
+    void providers_areQObjects()
+    {
+        static_assert(std::is_base_of_v<QObject, LayoutsSearchProvider>);
+        static_assert(std::is_base_of_v<QObject, RulesSearchProvider>);
+        static_assert(std::is_base_of_v<QObject, ProfilesSearchProvider>);
+        // The host finds the QObject through the interface (ModuleContext).
+        RuleController rules{scopedPageId(QStringLiteral("rules"))};
+        const RulesSearchProvider provider(&rules);
+        const PhosphorControl::ISearchProvider& asProvider = provider;
+        QVERIFY(dynamic_cast<const QObject*>(&asProvider) != nullptr);
+    }
+
     void scopedPageId_roundTrips()
     {
         QCOMPARE(scopedPageId(QStringLiteral("general")), QStringLiteral("placement:general"));
