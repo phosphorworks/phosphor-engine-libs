@@ -66,6 +66,10 @@ inline constexpr QLatin1StringView OsdEnabled{"osd-enabled"};
 inline constexpr QLatin1StringView DragSelectorEnabled{"drag-selector-enabled"};
 inline constexpr QLatin1StringView Manage{"manage"};
 inline constexpr QLatin1StringView Float{"float"};
+/// Window-scoped own-workspace opt-out slot, filled by
+/// `ActionType::ExcludeOwnWorkspace`. Read daemon-side by the workspace
+/// controller through WindowTracker::refusesOwnWorkspace.
+inline constexpr QLatin1StringView OwnWorkspace{"own-workspace"};
 /// Window-scoped open-placement slot — filled by `ActionType::SnapToZone`. A
 /// single slot (first-matching-rule-wins), carrying the zone-ordinal list
 /// (`ActionParam::Zones`) and/or the zone-name list (`ActionParam::ZoneNames`)

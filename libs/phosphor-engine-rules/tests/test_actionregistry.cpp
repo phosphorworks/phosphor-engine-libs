@@ -119,6 +119,10 @@ private Q_SLOTS:
         // exactly the failure this test exists to catch.
         QCOMPARE(reg.slotFor(makeAction(ActionType::ExcludePlacement)), QString(ActionSlot::Manage));
         QCOMPARE(reg.slotFor(makeAction(ActionType::ExcludeDecorations)), QString(ActionSlot::DecorationExclude));
+        // Its own slot and not terminal: keeping a window out of the own
+        // workspaces leaves every placement action of the cascade in force.
+        QCOMPARE(reg.slotFor(makeAction(ActionType::ExcludeOwnWorkspace)), QString(ActionSlot::OwnWorkspace));
+        QVERIFY(!reg.isTerminal(makeAction(ActionType::ExcludeOwnWorkspace)));
     }
 
     void testTerminalFlagCompleteness()

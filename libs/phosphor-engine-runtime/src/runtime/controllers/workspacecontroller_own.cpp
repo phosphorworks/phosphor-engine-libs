@@ -25,6 +25,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGlobalStatic>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -38,10 +40,42 @@ namespace PhosphorEngineRuntime {
 
 namespace OWD = OwnWorkspaceDecisions;
 
+namespace {
+
+/// The rule check of each controller (setOwnWorkspaceRefusal). It is kept
+/// beside the controller, not in it, so that the layout of the class does not
+/// change on this release branch.
+using OwnWorkspaceRefusals = QHash<const WorkspaceController*, std::function<bool(const QString&)>>;
+Q_GLOBAL_STATIC(OwnWorkspaceRefusals, ownWorkspaceRefusals)
+
+OWD::WindowKind windowKindOf(const PhosphorEngine::WindowMetadata& meta)
+{
+    return OWD::WindowKind{meta.isTransient.value_or(false), meta.isNotification.value_or(false),
+                           meta.skipTaskbar.value_or(false)};
+}
+
+} // namespace
+
 void WorkspaceController::setOwnWorkspaceStateProvider(
     std::function<OwnWorkspaceWindowState(const QString& instanceId)> provider)
 {
     m_ownWorkspaceState = std::move(provider);
+}
+
+void WorkspaceController::setOwnWorkspaceRefusal(std::function<bool(const QString& instanceId)> refuses)
+{
+    if (ownWorkspaceRefusals.isDestroyed()) {
+        return;
+    }
+    if (!ownWorkspaceRefusals->contains(this)) {
+        const WorkspaceController* const key = this;
+        connect(this, &QObject::destroyed, [key]() {
+            if (!ownWorkspaceRefusals.isDestroyed()) {
+                ownWorkspaceRefusals->remove(key);
+            }
+        });
+    }
+    ownWorkspaceRefusals->insert(this, std::move(refuses));
 }
 
 void WorkspaceController::setOwnWorkspaceHoldHandler(std::function<void(const QString& instanceId, bool hold)> handler)
@@ -236,7 +270,8 @@ void WorkspaceController::enterOwnWorkspace(const QString& instanceId)
     // empty and the slice indices must be the settled ones.
     runWhenQuiet([this, instanceId]() {
         m_ownWorkspaceEnterPending.remove(instanceId);
-        if (!m_registry->metadata(instanceId) || m_ownWorkspaces.contains(instanceId) || !m_ownWorkspaceState) {
+        const auto meta = m_registry->metadata(instanceId);
+        if (!meta || m_ownWorkspaces.contains(instanceId) || !m_ownWorkspaceState) {
             return;
         }
         const OwnWorkspaceWindowState state = m_ownWorkspaceState(instanceId);
@@ -256,6 +291,7 @@ void WorkspaceController::enterOwnWorkspace(const QString& instanceId)
             originIsOwn = originIsOwn || record.ownDesktopId == origin;
         }
         OWD::EnterFacts facts;
+        facts.accessory = windowKindOf(*meta).isAccessory();
         facts.sticky = isStickyWindow(instanceId);
         facts.singleDesktop = !origin.isEmpty();
         facts.originShown = !screenId.isEmpty() && m_reconciler.currentDesktopIdOf(screenId) == origin;
@@ -263,11 +299,19 @@ void WorkspaceController::enterOwnWorkspace(const QString& instanceId)
         facts.othersOnOrigin = origin.isEmpty() ? 0 : othersOnDesktop(origin, instanceId);
         facts.trailingEmpty = !trailing.isEmpty() && trailing != origin && m_populationById.value(trailing, 0) == 0;
         facts.movePending = m_pendingWindowMoves.contains(instanceId);
+        // The rules last, and only when nothing else refuses: they cost the
+        // most. A copy, so that a change to the table cannot touch the call.
+        if (OWD::mayEnter(facts) && !ownWorkspaceRefusals.isDestroyed()) {
+            const std::function<bool(const QString&)> refuses = ownWorkspaceRefusals->value(this);
+            facts.excludedByRule = refuses && refuses(instanceId);
+        }
         if (!OWD::mayEnter(facts)) {
-            qCDebug(lcWorkspaceCtl) << "own workspace for window" << instanceId << "not opened: sticky" << facts.sticky
-                                    << "single desktop" << facts.singleDesktop << "origin shown" << facts.originShown
-                                    << "origin is own" << facts.originIsOwnWorkspace << "others" << facts.othersOnOrigin
-                                    << "trailing empty" << facts.trailingEmpty << "move pending" << facts.movePending;
+            qCDebug(lcWorkspaceCtl) << "own workspace for window" << instanceId << "not opened: accessory"
+                                    << facts.accessory << "excluded by rule" << facts.excludedByRule << "sticky"
+                                    << facts.sticky << "single desktop" << facts.singleDesktop << "origin shown"
+                                    << facts.originShown << "origin is own" << facts.originIsOwnWorkspace << "others"
+                                    << facts.othersOnOrigin << "trailing empty" << facts.trailingEmpty << "move pending"
+                                    << facts.movePending;
             return;
         }
         const int desktop = m_vdm->desktopIndexOf(trailing);
@@ -346,11 +390,9 @@ void WorkspaceController::noteOwnWorkspaceVisitor(const QString& instanceId)
         return;
     }
     const auto meta = m_registry->metadata(instanceId);
-    // A dialog, a notification or a helper window that keeps out of the task
-    // bar belongs with the window it serves: a game's own dialogs stay with
-    // the game.
-    if (!meta || meta->isTransient.value_or(false) || meta->isNotification.value_or(false)
-        || meta->skipTaskbar.value_or(false)) {
+    // A dialog, a notification or a helper window belongs with the window it
+    // serves: a game's own dialogs stay with the game.
+    if (!meta || windowKindOf(*meta).isAccessory()) {
         return;
     }
     const QStringList desktops = m_windowCensusDesktopIds.value(instanceId);

@@ -59,6 +59,10 @@ inline constexpr PhosphorRules::Field TiledWindowCount{PhosphorRules::FirstRegis
 /// "autotile:<algorithm>", or the bare "scrolling:" sentinel). Context field,
 /// string. Present on every query, empty where a resolver does not stamp it.
 inline constexpr PhosphorRules::Field ActiveLayout{PhosphorRules::FirstRegisteredField + 6};
+/// "windowTag": the tag that the app gives the window (xdg-toplevel-tag-v1),
+/// for example "region-editor". Window field, string. Absent when the
+/// compositor reports no tags, and empty when the app gives none.
+inline constexpr PhosphorRules::Field WindowTag{PhosphorRules::FirstRegisteredField + 7};
 } // namespace MatchField
 
 /// The closed wire vocabulary of MatchField::Mode — the placement mode a

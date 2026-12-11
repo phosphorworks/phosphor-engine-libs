@@ -22,10 +22,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   takes along the strip. Its minimum is the largest declared minimum in the column less that space, at most the extent
   of the span. `ScrollingService::centeredResizeSpan` gives it to a compositor. When a compositor resizes the window
   symmetrically in the span, nothing moves at the release.
+- `phosphor-engine-rules`: the `excludeOwnWorkspace` window action keeps a matching window out of the own workspaces.
+  The registered window field `MatchField::WindowTag` (`windowTag`) matches the tag that an app gives a window
+  (xdg-toplevel-tag-v1).
+- `phosphor-engine-runtime`: `WindowTracker::refusesOwnWorkspace()` and `WorkspaceController::setOwnWorkspaceRefusal()`
+  let the workspace controller ask whether a rule keeps a window out of the own workspaces. `WindowTags.h` adds
+  `setWindowTag()` and `windowTag()`, which keep the tag of each window beside its metadata.
+  `buildRuleQueryForWindow()` stamps the tag, so a consumer reads it after a rebuild against these headers. The
+  release adds functions and constants only. No type changes its layout, so the ABI stays the same.
 
 ### Changed
 
 - The libraries build against phosphor-libs `bd200c0b`, the `v0.3` head with the `windowTag` window metadata key.
+
+### Fixed
+
+- `phosphor-engine-runtime`: a dialog, a notification or a window that keeps out of the task bar no longer gets an own
+  workspace when it goes fullscreen, is maximized or covers its screen with no frame. A window of this kind already
+  did not follow another window to its own workspace.
 
 ## [0.2.1] - 2026-12-10
 
