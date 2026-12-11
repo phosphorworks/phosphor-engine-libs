@@ -133,6 +133,8 @@ QString RuleModel::fieldLabel(PhosphorRules::Field field)
         return PlacementI18n::tr("Position Y");
     case Field::CaptionNormal:
         return PlacementI18n::tr("Title (no suffix)");
+    case Field::WindowTag:
+        return PlacementI18n::tr("Window tag");
     case Field::ScreenOrientation:
         return PlacementI18n::tr("Screen orientation");
     case Field::ScreenWidth:

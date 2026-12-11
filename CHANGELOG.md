@@ -84,6 +84,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   takes along the strip. Its minimum is the largest declared minimum in the column less that space, at most the extent
   of the span. `ScrollingService::centeredResizeSpan` gives it to a compositor. When a compositor resizes the window
   symmetrically in the span, nothing moves at the release.
+- `phosphor-engine-rules`: the `excludeOwnWorkspace` window action keeps a matching window out of the own workspaces.
+  `phosphor-engine-runtime` reads it through `WindowTracker::refusesOwnWorkspace`, and carries the `windowTag` field
+  of the window metadata to the rule query.
+- `phosphor-placement-settings`: the rules editor shows the "Window tag" field and the "Exclude from own workspaces"
+  action.
 
 ### Changed
 
@@ -95,6 +100,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `ConfigMigrationHost` has a new member, `quarantineCopies`, and `hostQuarantineCopies()` calls it. A settings
   module lists the copies that the host made of a config file that it could not read. The struct is larger again,
   so this breaks the ABI too.
+- `phosphor-engine`: `WindowMetadata` has a new member, `windowTag`, the xdg-toplevel tag of the window. The struct
+  is larger, so this breaks the ABI: rebuild a host against the new header.
+- `phosphor-engine-runtime`: `WorkspaceController::OwnWorkspaceWindowState` has a new member, `excludedByRule`. The
+  struct is larger, so this breaks the ABI too.
 - `ConfigMigrationHost` has three new members for an imported config file: `migrateImportedConfig` migrates it,
   `convertLegacyConfig` converts a file in an earlier format, and `oldestImportOverRules` is the oldest version of a
   file that can replace the config while the rule store holds rules. `migrateImportedHostConfig()` and
@@ -119,6 +128,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`: a dialog, a notification or a window that keeps out of the task bar no longer gets an own
+  workspace when it goes fullscreen, is maximized or covers its screen with no frame. The visitor path already refused
+  such windows.
 - `phosphor-engine-runtime`: `Settings` in a program that runs a plain `QCoreApplication` reads no palette and
   installs no palette event filter. The color scheme stays unknown there, and the theme colors use their fallback
   constants.

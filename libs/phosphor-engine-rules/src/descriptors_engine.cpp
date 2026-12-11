@@ -301,6 +301,19 @@ void appendEngineDescriptors(QList<ActionDescriptor>& out)
         .displayOrder = 5,
     });
 
+    // ── own-workspace slot, with no params. Empty `allowedKeys` skips the
+    //    strict-key check, as for the two exclusions above. ──
+    out.append(ActionDescriptor{
+        .type = QString(ActionType::ExcludeOwnWorkspace),
+        .slotFor = constantSlot(ActionSlot::OwnWorkspace),
+        .validate = &acceptAny,
+        .terminal = false,
+        .allowedKeys = {},
+        .domain = ActionDomain::Window,
+        .category = QStringLiteral("windowManagement"),
+        .displayOrder = 14, // the next ordinal neither builtin file uses (see RouteToWorkspace)
+    });
+
     // ── float slot — intentionally free-form (future float-geometry hints);
     //    empty `allowedKeys` opts out of the strict-key check. ──
     out.append(ActionDescriptor{

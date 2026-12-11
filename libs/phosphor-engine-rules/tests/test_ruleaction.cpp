@@ -158,6 +158,7 @@ const QList<QLatin1StringView> kWindowDomainTypes = {
     // (shouldDecorateWindow) respectively.
     ActionType::ExcludePlacement,
     ActionType::ExcludeDecorations,
+    ActionType::ExcludeOwnWorkspace,
     ActionType::Float,
     ActionType::SnapToZone,
     // Open-routing actions are window-domain — resolved per window on the

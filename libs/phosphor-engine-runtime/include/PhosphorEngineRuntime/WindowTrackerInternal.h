@@ -409,6 +409,7 @@ buildRuleQueryForWindow(const QPointer<PhosphorEngine::WindowRegistry>& registry
     query.positionX = meta->positionX;
     query.positionY = meta->positionY;
     query.captionNormal = meta->captionNormal;
+    query.windowTag = meta->windowTag;
     return query;
 }
 

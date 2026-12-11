@@ -55,7 +55,7 @@ evaluator.useEvaluatorScope(PhosphorEngineRules::evaluatorScope(PhosphorEngineRu
 
 | Function | Actions | Scopes |
 |---|---|---|
-| `registerPlacementActions()` | The window-domain actions that the engine runtime reads: snap to zone, route, float, restore, open column, tab and drop-indicator colors, `excludePlacement` | `all`, `placement` |
+| `registerPlacementActions()` | The window-domain actions that the engine runtime reads: snap to zone, route, float, restore, open column, tab and drop-indicator colors, `excludePlacement`, `excludeOwnWorkspace` | `all`, `placement` |
 | `registerContextActions()` | The context-domain actions: engine mode, layout, algorithm, template, disable, lock, assignment, gaps, overlay, OSD, tiling and scrolling params, tab and drop indicators | `all`, `context` |
 | `registerAppearanceActions()` | The window-domain actions that the compositor reads: animation, decoration, opacity, layer, border, tint, `excludeAnimations`, `excludeDecorations`, and the verdicts open fullscreen, scroll factor and keep placement | `all`, `appearance`, `verdict` |
 
