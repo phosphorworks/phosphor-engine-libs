@@ -575,6 +575,15 @@ target_include_directories(PhosphorPlacementSettings PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src/rules)
 
 # The `placement` control module plugin over the library and its QML module.
+# The tests of this repository translate its metadata with a fixture catalog
+# (tests/module/test_placement_module_localized.cpp), unless the project
+# that adds this tree gives catalogs of its own.
+if(PHOSPHOR_ENGINE_LIBS_TESTS AND NOT DEFINED PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FILES)
+    set(PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FILES
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/module/data/control-module-placement_de.ts)
+    set(PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_UNFINISHED ON)
+    set(PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FIXTURE ON)
+endif()
 add_subdirectory(module)
 
 if(PHOSPHOR_ENGINE_LIBS_TESTS)
