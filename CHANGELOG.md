@@ -87,7 +87,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
-- The libraries build against phosphor-libs `a8785da3`, and the test suite builds Phosphor.Components from
+- The libraries build against phosphor-libs `68532926`, and the test suite builds Phosphor.Components from
   phosphor-components `e699a40a`.
 - `ConfigMigrationHost` has two new members, `oldestProfileVersion` and `migrateProfile`, and `migrateHostProfile()`
   runs the second. A settings module brings an older settings profile up to the host's schema version with them. The
