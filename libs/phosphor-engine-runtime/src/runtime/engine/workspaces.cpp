@@ -714,6 +714,9 @@ void EngineRuntime::initializeWorkspaces()
         }
         return state;
     });
+    controller->setOwnWorkspaceRefusal([this](const QString& instanceId) {
+        return m_windowTracker && m_windowTracker->refusesOwnWorkspace(instanceId);
+    });
     controller->setOwnWorkspaceHoldHandler([this](const QString& instanceId, bool hold) {
         for (PhosphorEngine::PlacementEngineBase* engine :
              {m_scrollEngine.get(), m_autotileEngine.get(), m_snapEngine.get()}) {

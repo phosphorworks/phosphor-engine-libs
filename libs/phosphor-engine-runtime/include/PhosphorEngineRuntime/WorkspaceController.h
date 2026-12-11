@@ -226,6 +226,10 @@ public:
     /// Inject the state reader. The daemon backs it with the engines' answers
     /// and the window registry. Unset, the feature never moves a window.
     void setOwnWorkspaceStateProvider(std::function<OwnWorkspaceWindowState(const QString& instanceId)> provider);
+    /// Inject the rule check (WindowTracker::refusesOwnWorkspace): true when a
+    /// window rule keeps the window out of the own workspaces. Asked only when
+    /// the window's state would open one. Unset, no rule refuses.
+    void setOwnWorkspaceRefusal(std::function<bool(const QString& instanceId)> refuses);
     /// Inject the engines' hold (PlacementEngineBase::holdForOwnWorkspace):
     /// called with true just before a window moves to its own workspace, and
     /// with false when its own workspace ends without the window coming back.

@@ -63,12 +63,15 @@ private Q_SLOTS:
         QCOMPARE(fieldToString(MatchField::Mode), QStringLiteral("mode"));
         QCOMPARE(fieldToString(MatchField::TiledWindowCount), QStringLiteral("tiledWindowCount"));
         QCOMPARE(fieldToString(MatchField::ActiveLayout), QStringLiteral("activeLayout"));
+        // The wire string of the built-in field that later releases have, so
+        // a rule keeps loading across the upgrade.
+        QCOMPARE(fieldToString(MatchField::WindowTag), QStringLiteral("windowTag"));
     }
 
     void testShape()
     {
         registerPlacementFields(FieldRegistry::instance());
-        QCOMPARE(FieldRegistry::instance().registeredFields().size(), 7);
+        QCOMPARE(FieldRegistry::instance().registeredFields().size(), 8);
 
         for (const Field f : {MatchField::IsFloating, MatchField::IsSnapped, MatchField::IsTiled}) {
             QVERIFY(fieldIsBool(f));
@@ -83,6 +86,8 @@ private Q_SLOTS:
         QVERIFY(fieldIsContext(MatchField::TiledWindowCount));
         QVERIFY(fieldIsString(MatchField::ActiveLayout));
         QVERIFY(fieldIsContext(MatchField::ActiveLayout));
+        QVERIFY(fieldIsString(MatchField::WindowTag));
+        QVERIFY(windowSourcedFields().contains(MatchField::WindowTag));
 
         // The operators of each value kind, as when the fields were built in,
         // so a stored `activeLayout startsWith "autotile:"` keeps loading.

@@ -346,6 +346,26 @@ bool WindowTracker::shouldRestoreSizeOnUnsnap(const QString& windowId)
     return globalDefault;
 }
 
+bool WindowTracker::refusesOwnWorkspace(const QString& windowId)
+{
+    if (!m_ruleStore) {
+        return false;
+    }
+    std::optional<PhosphorRules::WindowQuery> query = buildRuleQueryForWindow(m_windowRegistry, windowId, m_settings);
+    if (!query) {
+        return false;
+    }
+    // Uncached and stamped, as shouldRestoreSizeOnUnsnap is: the question comes
+    // mid-session, on each fullscreen or maximize edge, long after the open
+    // that seeds the memo.
+    stampScreenAndMode(*query, windowId,
+                       m_service ? m_service->screenForWindow(windowId, m_lastActiveScreenId) : QString());
+    ensureRuleEvaluator();
+    const PhosphorRules::ResolvedActions resolved =
+        m_ruleEvaluator->resolveFiltered(*query, admitWith(admissionForStamped(*query), *query));
+    return resolved.slot(QString(PhosphorEngineRules::ActionSlot::OwnWorkspace)).has_value();
+}
+
 bool WindowTracker::shouldUnfloatFallbackToZone(const QString& windowId, const QString& screenId)
 {
     // A matched SetUnfloatFallbackToZone rule wins, otherwise the global

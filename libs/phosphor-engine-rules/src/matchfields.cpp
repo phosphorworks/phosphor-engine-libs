@@ -64,6 +64,12 @@ QList<FieldDefinition> placementFieldDefinitions()
             .defaultValue = QString(),
             .kind = QString(MatchFieldKind::Layout),
         },
+        FieldDefinition{
+            .field = MatchField::WindowTag,
+            .wire = QStringLiteral("windowTag"),
+            .type = FieldType::String,
+            .source = FieldSource::Window,
+        },
     };
 }
 

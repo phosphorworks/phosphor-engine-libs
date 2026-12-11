@@ -28,6 +28,8 @@
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorEngineRuntime/Logging.h>
+#include <PhosphorEngineRuntime/WindowTags.h>
+#include <PhosphorEngineRules/MatchFields.h>
 #include "phosphorengineruntime_export.h"
 
 namespace PhosphorSnapEngine {
@@ -409,6 +411,9 @@ buildRuleQueryForWindow(const QPointer<PhosphorEngine::WindowRegistry>& registry
     query.positionX = meta->positionX;
     query.positionY = meta->positionY;
     query.captionNormal = meta->captionNormal;
+    if (const std::optional<QString> tag = windowTag(registry.data(), instanceId)) {
+        query.registeredValues.insert(PhosphorEngineRules::MatchField::WindowTag, *tag);
+    }
     return query;
 }
 

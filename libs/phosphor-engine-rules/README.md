@@ -55,7 +55,7 @@ evaluator.useEvaluatorScope(PhosphorEngineRules::evaluatorScope(PhosphorEngineRu
 
 | Function | Actions | Scopes |
 |---|---|---|
-| `registerPlacementActions()` | The window-domain actions that the engine runtime reads: snap to zone, route, float, restore, open column, tab and drop-indicator colors, `excludePlacement` | `all`, `placement` |
+| `registerPlacementActions()` | The window-domain actions that the engine runtime reads: snap to zone, route, float, restore, open column, tab and drop-indicator colors, `excludePlacement`, `excludeOwnWorkspace` | `all`, `placement` |
 | `registerContextActions()` | The context-domain actions: engine mode, layout, algorithm, template, disable, lock, assignment, gaps, overlay, OSD, tiling and scrolling params, tab and drop indicators | `all`, `context` |
 | `registerAppearanceActions()` | The window-domain actions that the compositor reads: animation, decoration, opacity, layer, border, tint, `excludeAnimations`, `excludeDecorations`, and the verdicts open fullscreen, scroll factor and keep placement | `all`, `appearance`, `verdict` |
 
@@ -75,6 +75,7 @@ of them.
 | `mode` | `MatchField::Mode` | context, empty when not stamped | string, a `ModeToken` |
 | `tiledWindowCount` | `MatchField::TiledWindowCount` | context, absent when unknown | int |
 | `activeLayout` | `MatchField::ActiveLayout` | context, empty when not stamped | string, a layout id |
+| `windowTag` | `MatchField::WindowTag` | window, absent when the compositor reports none | string, the xdg-toplevel tag |
 
 A producer stamps a value with `query.registeredValues.insert(MatchField::Mode, QString(ModeToken::Tiling))`. A
 process that did not register the fields keeps a leaf on one of them as an opaque leaf that never matches, and

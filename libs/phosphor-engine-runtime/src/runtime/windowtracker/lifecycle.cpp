@@ -704,6 +704,9 @@ void WindowTracker::setWindowMetadata(const QString& instanceId, const QString& 
         // QLatin1String key to a temporary QString (~23 allocations per full
         // push, and full pushes now also ride every minimize edge). Absent
         // keys leave the optionals disengaged, same as before.
+        // The tag is kept beside the metadata (WindowTags.h). A full push
+        // without the key clears it, as it would clear an optional field.
+        std::optional<QString> tag;
         for (auto it = extended.constBegin(); it != extended.constEnd(); ++it) {
             const QString& k = it.key();
             const QVariant& v = it.value();
@@ -761,6 +764,8 @@ void WindowTracker::setWindowMetadata(const QString& instanceId, const QString& 
                 meta.positionY = v.toInt();
             } else if (k == Key::CaptionNormal) {
                 meta.captionNormal = v.toString();
+            } else if (k == Key::WindowTag) {
+                tag = v.toString();
             } else if (k == Key::VirtualDesktops) {
                 // Multi-desktop span list (absent for single-desktop / sticky
                 // windows, so an absent key correctly clears a previous span).
@@ -789,6 +794,12 @@ void WindowTracker::setWindowMetadata(const QString& instanceId, const QString& 
                     }
                 }
             }
+        }
+        // Before the upsert below, so that a reader woken by the metadata edge
+        // finds the tag. The tab-color memo compares the metadata, which does
+        // not hold the tag, so a new tag drops the memo. Tags change rarely.
+        if (setWindowTag(m_windowRegistry, instanceId, tag)) {
+            m_tabColorMemo.clear();
         }
     }
     // WindowMetadata's invariant on both arms: a span lists two or more
