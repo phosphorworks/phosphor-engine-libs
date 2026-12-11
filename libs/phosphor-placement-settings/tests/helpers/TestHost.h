@@ -6,13 +6,20 @@
 // A settings host for the tests of the placement settings module. Every test
 // executable links TestHost.cpp, which installs this host before main, as a
 // host program does at the top of its own main(): an app directory name, the
-// decoration surfaces of the engine, the rule vocabulary, and a settings
-// extension with keys of the shapes that a real host adds. The module must
-// keep the keys of a host that it does not know, so the tests check it
-// against these.
+// decoration surfaces of the engine, the rule vocabulary, a settings
+// extension with keys of the shapes that a real host adds, and the host's
+// part of the placement settings. The module must keep the keys of a host
+// that it does not know, so the tests check it against these.
+//
+// The host has dynamic workspaces, whose prerequisite is its consent key, and
+// a layout import source. A test registered with NO_WORKSPACES
+// (phosphor_placement_settings_add_test) links the same host built with
+// PLACEMENT_TEST_HOST_NO_WORKSPACES, a host without dynamic workspaces.
 
 #include <QString>
 #include <QStringList>
+#include <QPointF>
+#include <QtGlobal>
 
 namespace PhosphorPlacementSettings::TestHost {
 
@@ -34,5 +41,38 @@ QString rebindShortcutsKey();
 QString focusedModeKey();
 QString defaultFocusedMode();
 QStringList focusedModeOptions();
+
+/// The layout import source of the test host. Its config import reports
+/// configImportCount() layouts, and its file import reports one layout per
+/// call, with the id fileImportLayoutId().
+QString layoutImportSourceId();
+int configImportCount();
+QString fileImportLayoutId();
+/// The path that the last file import got.
+QString lastImportedFile();
+/// Whether the source finds layouts in the config of its program. Tests set
+/// it.
+void setLayoutImportConfigAvailable(bool available);
+
+/// The move lattice of the test host: it counts its calls, and each step
+/// returns the offset (i, -i) for node i.
+struct MoveLatticeCalls
+{
+    int created = 0;
+    int resets = 0;
+    QPointF lastGrip;
+    int steps = 0;
+    qreal lastDeltaMs = 0.0;
+};
+MoveLatticeCalls moveLatticeCalls();
+void clearMoveLatticeCalls();
+
+/// The part of the workspaces prerequisite that is outside the settings,
+/// true at the start. The prerequisite is met when the consent key is true
+/// and this is true. Set it, then announce the change.
+void setExternalWorkspacesPrerequisite(bool met);
+/// The test host's watch of the workspaces prerequisite: call it to announce
+/// a change outside the settings.
+void announceWorkspacesPrerequisiteChange();
 
 } // namespace PhosphorPlacementSettings::TestHost

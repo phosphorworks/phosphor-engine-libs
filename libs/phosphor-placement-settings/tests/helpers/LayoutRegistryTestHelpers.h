@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#pragma once
+
+#include "placementsettingsnamespace.h"
+
+#include <PhosphorRules/RuleStore.h>
+#include <PhosphorZones/LayoutRegistry.h>
+
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
+
+namespace PhosphorPlacementSettings {
+namespace TestHelpers {
+
+/**
+ * @brief Construct a LayoutRegistry wired to an owned RuleStore.
+ *
+ * Phase 3b removed the temporary IBackend-taking LayoutRegistry ctor — the
+ * registry now resolves its per-context assignment cascade entirely through a
+ * @ref PhosphorRules::RuleStore. Tests need a store that outlives
+ * the registry (the registry's RuleEvaluator holds a reference to the store's
+ * rule set), so this helper creates the store first, hands its pointer to the
+ * registry, then re-parents the store to the registry: the store is destroyed
+ * by @c ~QObject of the registry, which runs AFTER the registry's member
+ * destructors (so the evaluator's reference is already gone).
+ *
+ * The store points at @c ConfigDefaults::rulesFilePath(), which resolves
+ * inside the test's @ref IsolatedConfigGuard tempdir — each test gets a fresh,
+ * empty rule set on disk.
+ *
+ * @param layoutSubdirectory XDG-relative layout discovery path (callers pass
+ *        @c "phosphor-works/layouts" to match production).
+ * @param parent Qt parent for the registry.
+ */
+inline PhosphorZones::LayoutRegistry* makeLayoutRegistry(const QString& layoutSubdirectory, QObject* parent = nullptr)
+{
+    auto* store = new PhosphorRules::RuleStore(ConfigDefaults::rulesFilePath());
+    auto* registry = new PhosphorZones::LayoutRegistry(store, layoutSubdirectory, parent);
+    store->setParent(registry);
+    return registry;
+}
+
+} // namespace TestHelpers
+} // namespace PhosphorPlacementSettings

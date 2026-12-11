@@ -56,6 +56,8 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
 | `ConfigDefaults` | `ConfigDefaults.h` | Default values and the config group and key accessors |
 | `HostSettingsExtension` | `SettingsSchema.h` | A host's own keys, machine-scoped keys and labels |
 | `ConfigMigrationHost` | `ConfigMigrationHost.h` | A host's schema version and the migration that brings an older config up to it |
+| `PlacementSettingsHost` | `PlacementSettingsHost.h` | What a host gives the placement settings module: the preview lattice, dynamic workspaces, layout import sources |
+| `parseDaemonScreenScale`, `queryDaemonScreenScale` | `DaemonScreenScale.h` | The scale and pixel size of a screen, from the daemon |
 | `PerScreenResolver` | `PerScreenResolver.h` | Per-screen overrides resolved over the global values |
 | `IOverlayService` | `IOverlayService.h` | The overlays, zone selector, snap assist, OSDs and pickers the runtime shows |
 | `ScreenModeRouter` | `ScreenModeRouter.h` | Which placement mode each screen runs, per desktop and activity |

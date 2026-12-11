@@ -163,6 +163,15 @@ list(APPEND CMAKE_MODULE_PATH "${PHOSPHOR_LIBS_CMAKE_DIR}")
 # scripting, rendering, shaders, animation, layer, overlay, surfaces) is
 # declared by the time it is added above.
 
+# The shader packs, for the tests of phosphor-pack-validate, which build their
+# fixture packs on the shared contracts, and of the placement settings, which
+# read the real packs. Test data only, so fetched only when this repository's
+# tests are built, and before the libraries, so their tests can read it.
+if(PHOSPHOR_ENGINE_LIBS_TESTS)
+    phosphor_engine_libs_fetch_test_dependency(phosphor-shader-packs)
+    include("${phosphor-shader-packs_SOURCE_DIR}/cmake/PhosphorShaderPacks.cmake")
+endif()
+
 add_subdirectory(libs/phosphor-engine-rules)     # the rule action vocabulary of the engines and their host (depends on phosphor-rules only)
 add_subdirectory(libs/phosphor-zones)            # zone primitives + LayoutManager (depends on phosphor-config IBackend, phosphor-screens ScreenIdentity)
 add_subdirectory(libs/phosphor-context-resolver) # frozen-snapshot per-screen mode + disable/lock cascade façade (depends on phosphor-zones for AssignmentEntry::Mode)
@@ -179,13 +188,6 @@ add_subdirectory(libs/phosphor-zone-rendering)   # zone overlays drawn with shad
 add_subdirectory(libs/phosphor-engine-runtime)   # the placement engine runtime a host embeds - depends on the engines, zones, screens, config, animation, layer/overlay/surfaces and zone rendering
 add_subdirectory(libs/phosphor-placement-settings) # the code of the placement settings control module (depends on the engine runtime and zone rendering)
 
-# The shader packs, for the phosphor-pack-validate tests that build their
-# fixture packs on the shared contracts. Test data only, so fetched only when
-# this repository's tests are built.
-if(PHOSPHOR_ENGINE_LIBS_TESTS)
-    phosphor_engine_libs_fetch_test_dependency(phosphor-shader-packs)
-    include("${phosphor-shader-packs_SOURCE_DIR}/cmake/PhosphorShaderPacks.cmake")
-endif()
 add_subdirectory(tools/phosphor-pack-validate)   # the shader pack checker - depends on zone rendering, surface, animation, pointer and shaders
 
 # ═══════════════════════════════════════════════════════════════════════════════

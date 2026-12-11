@@ -14,9 +14,10 @@ namespace PhosphorPlacementSettings {
 
 /// Connects each signal with which @p settings announces an edit to @p sink,
 /// a method of @p receiver that takes no arguments. These signals are the
-/// NOTIFY signal of each Q_PROPERTY of Settings, and hostValueChanged for the
-/// keys that the host declares (HostSettings), which have no Q_PROPERTY on
-/// Settings. SettingsSession marks the page of an edit dirty through it.
+/// NOTIFY signal of each Q_PROPERTY of Settings. SettingsSession marks the
+/// page of an edit dirty through it. A key that the host's settings extension
+/// declares is left out: no page of the module owns it, and the host's
+/// extension tracks its edits in its own staging domain.
 void connectSettingsEdits(Settings& settings, QObject* receiver, const QMetaMethod& sink);
 
 } // namespace PhosphorPlacementSettings

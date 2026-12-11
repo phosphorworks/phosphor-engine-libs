@@ -16,6 +16,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `PhosphorPlacementSettings`. It holds the settings profiles, the shader sets and presets, the animation preset
   library, the algorithm and shader pack services, the zone shader preview and the value labels of the settings. The
   placement module firewall checks it. The host supplies its own keys and config history through the engine runtime.
+- `phosphor-placement-settings` has the page controllers and the search of the `placement` module. Each page of the
+  module has its controller and its page data. The page registry and the page topology list the pages. The settings
+  session keeps the dirty mark, Reset and Discard of each page. It also stages the pages that write outside the
+  config file. The library also has the rule editor, the layout store and the search providers. The host supplies its
+  part of these pages through `setPlacementSettingsHost()`.
+- `phosphor-engine-runtime`: `PlacementSettingsHost.h` holds what the host gives the placement settings module.
+  `createMoveLattice` makes the lattice that moves the window in the animation preview. Without it, the preview does
+  not move. `supportsDynamicWorkspaces` and the prerequisite of that feature control the workspaces pages. Without
+  dynamic workspaces, the module shows no workspaces page. `layoutImportSources` lists the formats of other programs
+  that the host imports layouts from. Without a source, the module offers no import.
+- `phosphor-engine-runtime`: `DaemonScreenScale.h` asks the daemon for the scale and the pixel size of a screen, and
+  reads its reply.
 - `org.phosphor.zonerendering` has a SHARED form, `PhosphorZoneRenderingQmlShared`, for a program that loads plugins
   and links no QML module. It is built when `PHOSPHOR_ZONE_RENDERING_QML_INSTALL` is on (the default), and installs
   with phosphor-libs' `phosphor_install_qml_module()`.
@@ -44,6 +56,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `ConfigMigrationHost` has two new members, `oldestProfileVersion` and `migrateProfile`, and `migrateHostProfile()`
   runs the second. A settings module brings an older settings profile up to the host's schema version with them. The
   struct is larger, so this breaks the ABI: rebuild a host against the new header.
+- `ConfigMigrationHost` has a new member, `quarantineCopies`, and `hostQuarantineCopies()` calls it. A settings
+  module lists the copies that the host made of a config file that it could not read. The struct is larger again,
+  so this breaks the ABI too.
 - The engine QML firewall uses phosphor-libs' `phosphor_link_firewall()`, from `cmake/PhosphorEngineFirewalls.cmake`.
   It runs at the end of the configure, so it also sees a link that an app adds to an engine library.
 - The libraries need Qt 6.11 or newer. The configure stops with an error on Qt 6.10. `QT_MIN_VERSION` is 6.11.0, and
