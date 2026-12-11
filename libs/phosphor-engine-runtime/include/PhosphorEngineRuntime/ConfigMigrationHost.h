@@ -18,6 +18,8 @@
 
 #include "phosphorengineruntime_export.h"
 
+#include <QString>
+#include <QStringList>
 #include <QtGlobal>
 
 QT_BEGIN_NAMESPACE
@@ -58,6 +60,11 @@ struct ConfigMigrationHost
     /// false when the migration failed. Null when the host has nothing to
     /// migrate.
     bool (*migrateProfile)(QJsonObject& delta, bool hasParent) = nullptr;
+    /// The copies of the config file @p filePath that the host's migration
+    /// moved aside because it could not read the file, oldest first. A
+    /// settings module compares two answers to tell the user which copy a
+    /// start of the host just made. Null when the host makes no such copy.
+    QStringList (*quarantineCopies)(const QString& filePath) = nullptr;
 };
 
 /// Install the host's config history. Call once at startup, before the first
@@ -74,5 +81,8 @@ PHOSPHORENGINERUNTIME_EXPORT bool ensureHostConfig();
 /// Run the host's migration of a profile delta (migrateProfile) on @p delta.
 /// True, with @p delta unchanged, when the host has none.
 PHOSPHORENGINERUNTIME_EXPORT bool migrateHostProfile(QJsonObject& delta, bool hasParent);
+/// The host's quarantine copies of @p filePath (quarantineCopies). Empty when
+/// the host has none.
+PHOSPHORENGINERUNTIME_EXPORT QStringList hostQuarantineCopies(const QString& filePath);
 
 } // namespace PhosphorEngineRuntime

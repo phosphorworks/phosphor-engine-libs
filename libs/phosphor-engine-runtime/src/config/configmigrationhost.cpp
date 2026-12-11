@@ -57,4 +57,10 @@ bool migrateHostProfile(QJsonObject& delta, bool hasParent)
     return migrate ? migrate(delta, hasParent) : true;
 }
 
+QStringList hostQuarantineCopies(const QString& filePath)
+{
+    const auto copies = configMigrationHost().quarantineCopies;
+    return copies ? copies(filePath) : QStringList();
+}
+
 } // namespace PhosphorEngineRuntime

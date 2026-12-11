@@ -174,6 +174,7 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/ControlService.h
     include/PhosphorEngineRuntime/CrossSurfaceResolver.h
     include/PhosphorEngineRuntime/DaemonGeometryResolver.h
+    include/PhosphorEngineRuntime/DaemonScreenScale.h
     include/PhosphorEngineRuntime/DecorationSurfaces.h
     include/PhosphorEngineRuntime/DesktopRuleRemap.h
     include/PhosphorEngineRuntime/DisableRuleNames.h
@@ -211,6 +212,7 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/OverlayServiceTypes.h
     include/PhosphorEngineRuntime/OverlayShaderTree.h
     include/PhosphorEngineRuntime/PerScreenResolver.h
+    include/PhosphorEngineRuntime/PlacementSettingsHost.h
     include/PhosphorEngineRuntime/RuleService.h
     include/PhosphorEngineRuntime/RuntimeI18n.h
     include/PhosphorEngineRuntime/ScreenIdResolver.h
@@ -260,6 +262,7 @@ set(phosphorengineruntime_SRCS
     src/config/configlogging.cpp
     src/config/configmigrationhost.cpp
     src/config/perscreenresolver.cpp
+    src/config/placementsettingshost.cpp
     src/config/settings.cpp
     src/config/settings/animationprofile.cpp
     src/config/settings/disable.cpp

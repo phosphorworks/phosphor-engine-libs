@@ -3,8 +3,9 @@
 
 /**
  * @file test_settings_edits.cpp
- * @brief connectSettingsEdits(): every edit of a setting reaches the dirty
- *        tracking of SettingsSession, a key of the host included.
+ * @brief connectSettingsEdits(): every edit of a setting of the engine reaches
+ *        the dirty tracking of SettingsSession, and an edit of a key of the
+ *        host does not.
  */
 
 #include "placementsettingsnamespace.h"
@@ -50,9 +51,10 @@ private Q_SLOTS:
     }
 
     /// A write of a key that the host declares (HostSettingsExtension)
-    /// reaches the sink. These keys have no Q_PROPERTY on Settings: before
-    /// the fix, a change of one of them marked no page dirty.
-    void hostEdit_reachesTheSink_data()
+    /// reaches no sink. No page of the module owns such a key: the host's
+    /// extension tracks it in its own staging domain, so a mark of the
+    /// module's page would stay on a page that has nothing to save.
+    void hostEdit_reachesNoSink_data()
     {
         QTest::addColumn<QString>("group");
         QTest::addColumn<QString>("key");
@@ -66,7 +68,7 @@ private Q_SLOTS:
         QTest::newRow("token key") << ConfigDefaults::animationsGroup() << TestHost::focusedModeKey()
                                    << QVariant(QStringLiteral("revealed"));
     }
-    void hostEdit_reachesTheSink()
+    void hostEdit_reachesNoSink()
     {
         QFETCH(QString, group);
         QFETCH(QString, key);
@@ -77,24 +79,10 @@ private Q_SLOTS:
         connectSettingsEdits(settings, &sink, QMetaMethod::fromSignal(&EditSink::edited));
         QSignalSpy spy(&sink, &EditSink::edited);
 
+        QSignalSpy hostSpy(&settings, &Settings::hostValueChanged);
         QVERIFY(settings.setHostValue(group, key, value));
 
-        QCOMPARE(spy.count(), 1);
-    }
-
-    /// A write that does not move the value reaches no sink.
-    void hostNoOp_reachesNoSink()
-    {
-        IsolatedConfigGuard guard;
-        Settings settings;
-        EditSink sink;
-        connectSettingsEdits(settings, &sink, QMetaMethod::fromSignal(&EditSink::edited));
-        QSignalSpy spy(&sink, &EditSink::edited);
-
-        const QString group = ConfigDefaults::workspacesBehaviorGroup();
-        settings.setHostValue(group, TestHost::rebindShortcutsKey(),
-                              settings.hostValue(group, TestHost::rebindShortcutsKey()));
-
+        QCOMPARE(hostSpy.count(), 1);
         QCOMPARE(spy.count(), 0);
     }
 };

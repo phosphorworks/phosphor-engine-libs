@@ -8,10 +8,18 @@
 #include <PhosphorEngineRules/Registration.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/DecorationSurfaces.h>
+#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
+#include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 #include <PhosphorEngineRuntime/SettingsSchemaChoices.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorRules/RuleAction.h>
+
+#include <QList>
+#include <QPointer>
+
+#include <functional>
+#include <memory>
 
 namespace PhosphorPlacementSettings::TestHost {
 
@@ -62,7 +70,52 @@ QStringList focusedModeOptions()
     return {QStringLiteral("always"), QStringLiteral("covered"), QStringLiteral("revealed")};
 }
 
+QString layoutImportSourceId()
+{
+    return QStringLiteral("test-format");
+}
+
+int configImportCount()
+{
+    return 2;
+}
+
+QString fileImportLayoutId()
+{
+    return QStringLiteral("{00000000-0000-0000-0000-00000000f11e}");
+}
+
 namespace {
+
+QString s_lastImportedFile;
+bool s_layoutImportConfigAvailable = false;
+#ifndef PLACEMENT_TEST_HOST_NO_WORKSPACES
+// Only the host with dynamic workspaces reads it.
+bool s_externalWorkspacesPrerequisite = true;
+#endif
+MoveLatticeCalls s_moveLatticeCalls;
+
+class TestMoveLattice : public PhosphorEngineRuntime::IMoveLattice
+{
+public:
+    void reset(const QRectF&, const QPointF& grip) override
+    {
+        ++s_moveLatticeCalls.resets;
+        s_moveLatticeCalls.lastGrip = grip;
+    }
+    QVector<QVector2D> step(const QRectF&, qreal deltaMs) override
+    {
+        ++s_moveLatticeCalls.steps;
+        s_moveLatticeCalls.lastDeltaMs = deltaMs;
+        QVector<QVector2D> offsets;
+        for (int i = 0; i < 16; ++i) {
+            offsets.append(QVector2D(float(i), float(-i)));
+        }
+        return offsets;
+    }
+};
+QList<QPointer<QObject>> s_prerequisiteContexts;
+QList<std::function<void()>> s_prerequisiteCallbacks;
 
 void appendTestHostSchema(PhosphorConfig::Schema& schema)
 {
@@ -102,6 +155,60 @@ QList<PhosphorEngineRuntime::HostEnumLabels> testHostEnumLabels()
     };
 }
 
+#ifndef PLACEMENT_TEST_HOST_NO_WORKSPACES
+bool testHostWorkspacesPrerequisiteMet(const PhosphorEngineRuntime::Settings& settings)
+{
+    return s_externalWorkspacesPrerequisite
+        && settings.hostValue(ConfigDefaults::workspacesBehaviorGroup(), consentKey()).toBool();
+}
+
+void watchTestHostWorkspacesPrerequisite(QObject* context, std::function<void()> changed)
+{
+    for (int i = s_prerequisiteContexts.size() - 1; i >= 0; --i) {
+        if (!s_prerequisiteContexts.at(i)) {
+            s_prerequisiteContexts.removeAt(i);
+            s_prerequisiteCallbacks.removeAt(i);
+        }
+    }
+    s_prerequisiteContexts.append(QPointer<QObject>(context));
+    s_prerequisiteCallbacks.append(std::move(changed));
+}
+#endif
+
+PhosphorEngineRuntime::PlacementSettingsHost testPlacementSettingsHost()
+{
+    PhosphorEngineRuntime::PlacementSettingsHost host;
+    host.createMoveLattice = []() -> std::unique_ptr<PhosphorEngineRuntime::IMoveLattice> {
+        ++s_moveLatticeCalls.created;
+        return std::make_unique<TestMoveLattice>();
+    };
+#ifndef PLACEMENT_TEST_HOST_NO_WORKSPACES
+    host.supportsDynamicWorkspaces = true;
+    host.workspacesPrerequisiteMet = &testHostWorkspacesPrerequisiteMet;
+    host.watchWorkspacesPrerequisite = &watchTestHostWorkspacesPrerequisite;
+#endif
+    PhosphorEngineRuntime::LayoutImportSource source;
+    source.id = layoutImportSourceId();
+    source.importLabel = QStringLiteral("Import from the test format");
+    source.fileLabel = QStringLiteral("Import a test format file");
+    source.fileDialogTitle = QStringLiteral("Import a test format file");
+    source.fileNameFilters = {QStringLiteral("JSON files (*.json)")};
+    source.configAvailable = [] {
+        return s_layoutImportConfigAvailable;
+    };
+    source.importConfig = [] {
+        return PhosphorEngineRuntime::LayoutImportResult{configImportCount(), QStringLiteral("Imported two layouts."),
+                                                         QString()};
+    };
+    source.importFile = [](const QString& path) {
+        s_lastImportedFile = path;
+        return PhosphorEngineRuntime::LayoutImportResult{1, QStringLiteral("Imported one layout."),
+                                                         fileImportLayoutId()};
+    };
+    host.layoutImportSources = {source};
+    return host;
+}
+
 const bool s_installed = [] {
     PhosphorPaths::setAppDirectoryName(appDirectoryName());
     PhosphorEngineRuntime::registerDecorationSurfaces();
@@ -109,9 +216,48 @@ const bool s_installed = [] {
         {&appendTestHostSchema, &isTestHostMachineScopedKey, &testHostEnumLabels});
     PhosphorEngineRules::registerAllActions(PhosphorRules::ActionRegistry::instance());
     PhosphorEngineRules::registerPlacementFields(PhosphorRules::FieldRegistry::instance());
+    PhosphorEngineRuntime::setPlacementSettingsHost(testPlacementSettingsHost());
     return true;
 }();
 
 } // namespace
+
+QString lastImportedFile()
+{
+    return s_lastImportedFile;
+}
+
+void setLayoutImportConfigAvailable(bool available)
+{
+    s_layoutImportConfigAvailable = available;
+}
+
+MoveLatticeCalls moveLatticeCalls()
+{
+    return s_moveLatticeCalls;
+}
+
+void clearMoveLatticeCalls()
+{
+    s_moveLatticeCalls = {};
+}
+
+void setExternalWorkspacesPrerequisite(bool met)
+{
+#ifndef PLACEMENT_TEST_HOST_NO_WORKSPACES
+    s_externalWorkspacesPrerequisite = met;
+#else
+    Q_UNUSED(met)
+#endif
+}
+
+void announceWorkspacesPrerequisiteChange()
+{
+    for (int i = 0; i < s_prerequisiteCallbacks.size(); ++i) {
+        if (s_prerequisiteContexts.at(i)) {
+            s_prerequisiteCallbacks.at(i)();
+        }
+    }
+}
 
 } // namespace PhosphorPlacementSettings::TestHost

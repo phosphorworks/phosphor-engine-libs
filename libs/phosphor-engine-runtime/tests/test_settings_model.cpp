@@ -8,6 +8,7 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
+#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 
@@ -128,6 +129,52 @@ private Q_SLOTS:
         QVERIFY(migrateHostProfile(child, true));
         QCOMPARE(child.value(ConfigDefaults::versionKey()).toInt(), TestSchemaVersion);
         QVERIFY(child.value(QStringLiteral("_hasParent")).toBool());
+    }
+
+    /// The quarantine copies come from the host's function, and a host
+    /// without one has none.
+    void quarantineCopiesComeFromTheHost()
+    {
+        QVERIFY(hostQuarantineCopies(QStringLiteral("/config.json")).isEmpty());
+        ConfigMigrationHost host{TestSchemaVersion, &countEnsureConfig};
+        host.quarantineCopies = [](const QString& filePath) {
+            return QStringList{filePath + QStringLiteral(".broken")};
+        };
+        setConfigMigrationHost(host);
+        const auto restoreHost = qScopeGuard([] {
+            setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig});
+        });
+        QCOMPARE(hostQuarantineCopies(QStringLiteral("/config.json")),
+                 QStringList{QStringLiteral("/config.json.broken")});
+    }
+
+    /// An empty placement settings host turns every feature off, and the
+    /// installed host is what the host installed. An install after the first
+    /// read is a wiring mistake, and the install says so.
+    void placementSettingsHostIsWhatTheHostInstalled()
+    {
+        const PlacementSettingsHost empty;
+        QVERIFY(!empty.supportsDynamicWorkspaces);
+        QVERIFY(!empty.createMoveLattice);
+        QVERIFY(!empty.workspacesPrerequisiteMet);
+        QVERIFY(empty.layoutImportSources.isEmpty());
+
+        PlacementSettingsHost host;
+        host.supportsDynamicWorkspaces = true;
+        LayoutImportSource source;
+        source.id = QStringLiteral("other-program");
+        host.layoutImportSources = {source};
+        setPlacementSettingsHost(host);
+        const auto restoreHost = qScopeGuard([] {
+            QTest::ignoreMessage(QtWarningMsg,
+                                 QRegularExpression(QStringLiteral("installed after the module read it")));
+            setPlacementSettingsHost({});
+        });
+        QVERIFY(placementSettingsHost().supportsDynamicWorkspaces);
+        QCOMPARE(placementSettingsHost().layoutImportSources.size(), 1);
+        QCOMPARE(placementSettingsHost().layoutImportSources.first().id, QStringLiteral("other-program"));
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("installed after the module read it")));
+        setPlacementSettingsHost(host);
     }
 
     /// A host whose oldest profile version is above its schema version is
