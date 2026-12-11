@@ -23,6 +23,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   of the span. `ScrollingService::centeredResizeSpan` gives it to a compositor. When a compositor resizes the window
   symmetrically in the span, nothing moves at the release.
 
+### Changed
+
+- The libraries build against phosphor-libs `bd200c0b`, the `v0.3` head with the `windowTag` window metadata key.
+
 ## [0.2.1] - 2026-12-10
 
 ### Added
