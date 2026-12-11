@@ -155,8 +155,16 @@ that backend reads no file, the module registers nothing. Each application gets 
 when its application goes. When the host refuses the registration of a composition, the composition goes at the next
 turn of the event loop or at the next load. `PlacementContext` holds one `Settings` for the process. A new composition
 installs its own. When a composition goes, the newest composition that the host bound installs its `Settings` again.
-The page names and the search entries of `placement-module.json` have no localized keys (`Name[<locale>]`,
-`Title[<locale>]`, `Keywords[<locale>]`), so the host shows them in English.
+This repository has no translations. A host that builds the plugin gives the catalogs that translate the page names
+and the search entries of `placement-module.json` (context `PhosphorControlModule`), before it adds this tree:
+
+| Variable | What it holds |
+| --- | --- |
+| `PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FILES` | The `.ts` files. The build writes their translations into the metadata as `Name[<locale>]`, `Title[<locale>]` and `Keywords[<locale>]`. |
+| `PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_UNFINISHED` | `ON` when the catalogs ship their unfinished translations, so that the metadata uses them too. |
+
+Without catalogs, the host shows the names in English. The `MODULE_STRINGS_FILE` property of the target
+`PhosphorPlacementSettingsModule` names the strings of the metadata, for the `lupdate` run of the host.
 
 The config file is shared with the host and its other modules. The module reparses the whole config document when it
 loads, on a Discard and on an external reload. Across that reparse it keeps only its own unsaved keys and the keys

@@ -45,10 +45,25 @@ set_target_properties(PhosphorPlacementSettingsModule PROPERTIES
 
 # The metadata: the pages, their tree and the static search entries. The
 # function generates the module_metadata.json that Q_PLUGIN_METADATA embeds.
-# The library has no translation catalogs, so the names are not translated
-# here.
+#
+# This repository has no translations. A host that builds the plugin gives
+# the catalogs that translate the names and the search entries of the
+# metadata (context PhosphorControlModule) before it adds this tree:
+#
+#   PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FILES       the .ts files
+#   PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_UNFINISHED  ON when the catalogs ship
+#                                                     unfinished translations
+#
+# Without catalogs the names stay in English. The MODULE_STRINGS_FILE property
+# of the plugin target names the strings, for the lupdate run of the host.
+set(_placement_module_metadata_flags "")
+if(PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_UNFINISHED)
+    set(_placement_module_metadata_flags UNFINISHED)
+endif()
 phosphor_add_control_module_metadata(PhosphorPlacementSettingsModule
-    METADATA ${CMAKE_CURRENT_SOURCE_DIR}/placement-module.json)
+    METADATA ${CMAKE_CURRENT_SOURCE_DIR}/placement-module.json
+    TS_FILES ${PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FILES}
+    ${_placement_module_metadata_flags})
 
 # Installs the plugin under the `control` seam and writes the ABI stamp,
 # without which the plugin catalog refuses it.

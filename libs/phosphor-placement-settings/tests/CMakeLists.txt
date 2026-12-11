@@ -142,6 +142,11 @@ phosphor_placement_settings_add_test(components/test_menu_order.cpp QML)
 phosphor_placement_settings_add_test(config/test_settingsvaluelabels.cpp)
 phosphor_placement_settings_add_test(module/test_placement_module.cpp MODULE)
 phosphor_placement_settings_add_test(module/test_placement_module_chrome.cpp MODULE)
+# The metadata carries the translations of the fixture catalog only when this
+# repository's own build chose it (see the CMakeLists.txt of the library).
+if(PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FIXTURE)
+    phosphor_placement_settings_add_test(module/test_placement_module_localized.cpp MODULE)
+endif()
 phosphor_placement_settings_add_test(module/test_placement_module_metadata.cpp)
 phosphor_placement_settings_add_test(module/test_placement_module_pages.cpp MODULE)
 phosphor_placement_settings_add_test(module/test_placement_module_testhost.cpp MODULE)

@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-placement-settings`: a host that builds the `placement` module plugin can translate its metadata. It names
+  its catalogs in `PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FILES`, and sets
+  `PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_UNFINISHED` when they ship unfinished translations. The page names and the
+  search entries then show in the language of the user.
 - `phosphor-placement-settings`: the start of the `placement` settings control module, the static library
   `PhosphorPlacementSettings`. It holds the settings profiles, the shader sets and presets, the animation preset
   library, the algorithm and shader pack services, the zone shader preview and the value labels of the settings. The
