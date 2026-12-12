@@ -33,7 +33,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
-- The libraries build against phosphor-libs `bd200c0b`, the `v0.3` head with the `windowTag` window metadata key.
+- The libraries build against phosphor-libs `2a783c74`, the `v0.3` head with the `windowTag` window metadata key and
+  `applyQmlRuntimeFixes()`.
 
 ### Fixed
 
