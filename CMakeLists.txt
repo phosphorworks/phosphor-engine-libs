@@ -287,6 +287,10 @@ if(PHOSPHOR_ENGINE_LIBS_TOP_LEVEL)
     if(PHOSPHOR_ENGINE_LIBS_TESTS)
         include(PhosphorTestIsolation)
         phosphor_check_test_isolation()
+        # Link the QML runtime fixes of an app's main() into each test program
+        # that can create a QML engine.
+        include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PhosphorEngineLibsTestQmlRuntime.cmake")
+        phosphor_engine_libs_apply_test_qml_runtime_fixes()
     endif()
 
     feature_summary(WHAT REQUIRED_PACKAGES_FOUND REQUIRED_PACKAGES_NOT_FOUND
