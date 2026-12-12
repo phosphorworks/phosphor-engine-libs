@@ -391,8 +391,16 @@ void WorkspaceController::noteOwnWorkspaceVisitor(const QString& instanceId)
         }
     }
     const OwnWorkspace& record = m_ownWorkspaces[owner];
-    OwnWorkspaceVisitor visit{record.screenId, record.originDesktopId, record.ownDesktopId, owner};
-    runWhenQuiet([this, instanceId, visit]() {
+    const OwnWorkspaceVisitor noted{record.screenId, record.originDesktopId, record.ownDesktopId, owner};
+    runWhenQuiet([this, instanceId, noted]() {
+        // The identifier of the screen can change while the visit waits for
+        // the structure to settle. So the screen comes from the owner's record
+        // as it is now, while that record still holds the same own workspace.
+        OwnWorkspaceVisitor visit = noted;
+        if (const auto live = m_ownWorkspaces.constFind(noted.owner);
+            live != m_ownWorkspaces.constEnd() && live->ownDesktopId == noted.ownDesktopId) {
+            visit.screenId = live->screenId;
+        }
         const int originDesktop = m_vdm->desktopIndexOf(visit.originDesktopId);
         if (originDesktop <= 0 || !m_registry->metadata(instanceId)
             || !m_windowCensusDesktopIds.value(instanceId).contains(visit.ownDesktopId)) {
