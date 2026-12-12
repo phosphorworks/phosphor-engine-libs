@@ -133,6 +133,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: the action summary of a rule row on the Rules page gets narrower when the row has
+  less space, down to 6 grid units. Before, it kept a width of 18 grid units, so in a window of 940 px the buttons of
+  the row went past its right edge.
 - `phosphor-placement-settings`: the Focused card of the Windows animations page no longer shows a Focused animation
   row that no setting backs. The card has the extension point `focused-event` for the rows of a host.
 - `phosphor-placement-settings`: the Discard of one page discards the staged edits of that page, through

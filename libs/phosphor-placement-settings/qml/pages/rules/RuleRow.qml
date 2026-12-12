@@ -309,9 +309,15 @@ ExpandableRowDelegate {
     // labels like "Engine: Snapping · Snapping: Portrait 2-Row" don't get
     // cut at "Portrait..." (a constant-width single-line elide makes the
     // user open the editor just to see which layout the rule picks).
+    // Its column is 18 grid units wide when the row has the space. In a
+    // narrow window it gives up width down to 6 grid units, so that the
+    // badges and the buttons stay inside the row. Without fillWidth, a
+    // layout gives the label its preferred width and never less.
     Label {
         Layout.alignment: Qt.AlignVCenter
-        Layout.maximumWidth: Kirigami.Units.gridUnit * 22
+        Layout.fillWidth: true
+        Layout.minimumWidth: Kirigami.Units.gridUnit * 6
+        Layout.maximumWidth: Kirigami.Units.gridUnit * 18
         Layout.preferredWidth: Kirigami.Units.gridUnit * 18
         elide: Text.ElideRight
         font.bold: true
