@@ -269,14 +269,24 @@ void EngineRuntime::initializeWorkspaces()
                 }
             });
     // Window relocation: the same handoff machinery the cross-mode
-    // directional moves use, same-engine allowed (plan §4.2 reuse).
+    // directional moves use, same-engine allowed (plan §4.2 reuse). A move
+    // onto the window's own workspace keeps the window's own state there.
     connect(controller, &WorkspaceController::windowWorkspaceMoveRequested, wiring,
-            [this](const QString& windowId, const QString& targetScreenId, int targetDesktop,
-                   const QString& targetDesktopId, const QString& direction, bool moveOutput, bool subjectOfVerb) {
-                if (m_windowTracker) {
-                    m_windowTracker->moveWindowToWorkspaceVerb(windowId, targetScreenId, targetDesktop, targetDesktopId,
-                                                               direction, moveOutput, subjectOfVerb);
+            [this, controller](const QString& windowId, const QString& targetScreenId, int targetDesktop,
+                               const QString& targetDesktopId, const QString& direction, bool moveOutput,
+                               bool subjectOfVerb) {
+                if (!m_windowTracker) {
+                    return;
                 }
+                if (!subjectOfVerb && !targetDesktopId.isEmpty()
+                    && controller->ownWorkspaceOf(PhosphorIdentity::WindowId::extractInstanceId(windowId))
+                        == targetDesktopId) {
+                    m_windowTracker->moveWindowToOwnWorkspace(windowId, targetScreenId, targetDesktop, targetDesktopId,
+                                                              direction, moveOutput);
+                    return;
+                }
+                m_windowTracker->moveWindowToWorkspaceVerb(windowId, targetScreenId, targetDesktop, targetDesktopId,
+                                                           direction, moveOutput, subjectOfVerb);
             });
     // Owner-wins snap-back hint (toggleable). The user's switch was undone,
     // so it reads as a refusal.

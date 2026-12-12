@@ -643,6 +643,26 @@ void ScrollEngine::holdForOwnWorkspace(const QString& rawWindowId)
     m_ownWorkspaceHolds.insert(id, hold);
 }
 
+void ScrollEngine::maximizeToEdgesOnArrival(const QString& rawWindowId)
+{
+    const QString id = canonicalizeForLookup(rawWindowId);
+    if (id.isEmpty()) {
+        return;
+    }
+    // A hold of this engine's own keeps its place on the origin too. Any
+    // other is a hold with no origin, which only the arrival takes.
+    OwnWorkspaceHold& hold = m_ownWorkspaceHolds[id];
+    hold.maximizedToEdges = true;
+}
+
+void ScrollEngine::dropMaximizeOnArrival(const QString& rawWindowId)
+{
+    const auto it = m_ownWorkspaceHolds.find(canonicalizeForLookup(rawWindowId));
+    if (it != m_ownWorkspaceHolds.end() && it->origin.screenId.isEmpty()) {
+        m_ownWorkspaceHolds.erase(it);
+    }
+}
+
 void ScrollEngine::dropOwnWorkspaceHold(const QString& rawWindowId)
 {
     m_ownWorkspaceHolds.remove(canonicalizeForLookup(rawWindowId));

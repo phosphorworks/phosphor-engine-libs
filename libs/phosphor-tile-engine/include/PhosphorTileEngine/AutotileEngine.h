@@ -792,6 +792,19 @@ public:
     /// Whether the window is maximized to the edges (see toggleMaximizeToEdges).
     bool isMaximizedToEdges(const QString& windowId) const;
 
+    /// Take @p windowId maximized to the edges when a tiling state of this
+    /// engine next takes it in. For a window that another engine had
+    /// maximized and that comes here with its maximize kept: a maximized
+    /// window on its way to its own workspace
+    /// (WindowTracker::moveWindowToOwnWorkspace). From then on the state ends
+    /// as toggleMaximizeToEdges says.
+    void maximizeToEdgesOnArrival(const QString& windowId);
+    /// Drop the maximize that maximizeToEdgesOnArrival kept for @p windowId
+    /// while no state of this engine holds the window. A window that this
+    /// engine tracks, or that is away from it on its own workspace
+    /// (holdForOwnWorkspace), keeps its maximize.
+    void dropMaximizeOnArrival(const QString& windowId);
+
     /// PlacementEngineBase: hold the window's place in its tiling order and its
     /// maximize to edges across a trip to an own workspace. The window's
     /// maximize survives the handoff on the way out, so it arrives maximized,
