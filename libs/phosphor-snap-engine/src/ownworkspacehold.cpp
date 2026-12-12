@@ -7,6 +7,8 @@
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorSnapEngine/SnapState.h>
 
+#include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
+
 #include "pendingcarries_p.h"
 
 #include <QJsonArray>
@@ -33,8 +35,12 @@ void SnapEngine::holdForOwnWorkspace(const QString& windowId)
 
 void SnapEngine::dropOwnWorkspaceHold(const QString& windowId)
 {
-    if (OwnWorkspaceHolds* holds = ownWorkspaceHolds(this)) {
-        holds->remove(canonicalWindowId(windowId));
+    OwnWorkspaceHolds* const holds = ownWorkspaceHolds(this);
+    if (!holds) {
+        return;
+    }
+    if (const auto it = PhosphorEngine::findOwnWorkspaceHold(*holds, canonicalWindowId(windowId)); it != holds->end()) {
+        holds->erase(it);
     }
 }
 
@@ -44,7 +50,7 @@ QJsonObject SnapEngine::ownWorkspaceHoldJson(const QString& windowId) const
     if (!holds) {
         return {};
     }
-    const auto it = holds->constFind(canonicalWindowId(windowId));
+    const auto it = PhosphorEngine::findOwnWorkspaceHold(*holds, canonicalWindowId(windowId));
     if (it == holds->constEnd()) {
         return {};
     }

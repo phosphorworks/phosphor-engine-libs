@@ -895,6 +895,13 @@ void SnapEngine::handoffRelease(const QString& windowId)
         }
         return;
     }
+    // The release is the trip out here too, so no later snap arrival is taken
+    // for it.
+    if (OwnWorkspaceHolds* const holds = ownWorkspaceHolds(this)) {
+        if (const auto it = holds->find(canonical); it != holds->end()) {
+            it->outbound = false;
+        }
+    }
     qCInfo(PhosphorSnapEngine::lcSnapEngine) << "SnapEngine::handoffRelease:" << windowId << "keeps" << kept.size()
                                              << "snapping context(s) on other desktops";
 }
