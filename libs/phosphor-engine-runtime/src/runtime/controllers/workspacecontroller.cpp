@@ -5,6 +5,7 @@
 
 #include <PhosphorPaths/SuiteDirectories.h>
 
+#include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorScreens/Manager.h>
@@ -15,6 +16,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonObject>
 #include <QLoggingCategory>
 #include <QSaveFile>
 #include <QScopedValueRollback>
@@ -345,6 +347,48 @@ void WorkspaceController::wireScreens()
         if (m_snapBackRetryPending.remove(from) && !m_snapBackRetryPending.contains(to)) {
             const qint64 elapsed = m_clock.elapsed() - m_lastSnapBackMs.value(to, m_clock.elapsed());
             scheduleSnapBackRetry(to, qMax<qint64>(0, SnapBackCooldownMs - elapsed));
+        }
+        // A window on its own workspace goes back to the screen under its new
+        // id. Left under the old id, the return reads no current desktop
+        // there, so the screen stays on the own workspace.
+        bool ownWorkspacesRenamed = false;
+        for (OwnWorkspace& record : m_ownWorkspaces) {
+            if (record.screenId == from) {
+                record.screenId = to;
+                ownWorkspacesRenamed = true;
+            }
+        }
+        for (OwnWorkspaceVisitor& visit : m_ownWorkspaceVisitors) {
+            if (visit.screenId == from) {
+                visit.screenId = to;
+            }
+        }
+        // The engines' own-workspace holds follow the screen too. The holds
+        // name the screen as the screen manager does, so the raw ids apply.
+        // A hold that an engine moved itself (the snap engine's, which the
+        // tracking service renames first) is unchanged here and is not
+        // imported again. The others go out and come back under the new id.
+        if (m_ownWorkspaceHoldExport && m_ownWorkspaceHoldImport) {
+            for (const QString& instanceId : m_ownWorkspaces.keys()) {
+                const QJsonObject holds = m_ownWorkspaceHoldExport(instanceId);
+                QJsonObject renamed;
+                for (auto it = holds.constBegin(); it != holds.constEnd(); ++it) {
+                    QJsonObject hold = it.value().toObject();
+                    const QString screen = PhosphorEngine::screenIdAfterRename(
+                        hold.value(QLatin1String("screen")).toString(), oldId, newId);
+                    if (!screen.isEmpty()) {
+                        hold[QLatin1String("screen")] = screen;
+                        renamed[it.key()] = hold;
+                    }
+                }
+                if (!renamed.isEmpty()) {
+                    m_ownWorkspaceHoldImport(instanceId, renamed);
+                    ownWorkspacesRenamed = true;
+                }
+            }
+        }
+        if (ownWorkspacesRenamed) {
+            saveOwnWorkspaces();
         }
         m_reconciler.onScreenRenamed(from, to);
         refreshScreenOrder();

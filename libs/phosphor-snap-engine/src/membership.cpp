@@ -35,6 +35,7 @@
 #include <PhosphorSnapEngine/SnapState.h>
 #include <PhosphorSnapEngine/INavigationStateProvider.h>
 #include <PhosphorEngine/EngineTypes.h>
+#include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -1316,6 +1317,29 @@ void SnapEngine::renameScreen(const QString& oldPhysicalId, const QString& newPh
         }
         from->migrateWindowTo(to, move.windowId, move.to.screenId);
         m_states.migrate(move.windowId, move.from, move.to);
+    }
+    // The carries that wait for a context of this screen follow it too.
+    // Left under the old id, they wait for a context that never shows. They
+    // are the zones that a window on its own workspace gets back, a snap
+    // carried to another activity and a float-back owed on a hidden desktop.
+    if (OwnWorkspaceHolds* const holds = ownWorkspaceHolds(this)) {
+        PhosphorEngine::renameOwnWorkspaceHoldScreen(*holds, oldPhysicalId, newPhysicalId);
+    }
+    if (m_pendingCarries) {
+        for (PendingActivityCarry& carry : m_pendingCarries->byWindow) {
+            if (const QString renamed =
+                    PhosphorEngine::screenIdAfterRename(carry.screenId, oldPhysicalId, newPhysicalId);
+                !renamed.isEmpty()) {
+                carry.screenId = renamed;
+            }
+        }
+        for (OwedFloatBack& owed : m_pendingCarries->owedFloatBacks) {
+            if (const QString renamed =
+                    PhosphorEngine::screenIdAfterRename(owed.key.screenId, oldPhysicalId, newPhysicalId);
+                !renamed.isEmpty()) {
+                owed.key.screenId = renamed;
+            }
+        }
     }
     if (!moves.isEmpty()) {
         qCInfo(lcSnapEngine) << "renameScreen:" << moves.size() << "membership(s) re-filed from" << oldPhysicalId
