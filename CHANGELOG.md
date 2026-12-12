@@ -168,6 +168,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: the own-workspace hold of a window that
   closed while the daemon was down is found by the bare instance id of the window. The workspace controller drops it
   at start, and a save keeps it. The new `PhosphorEngine/OwnWorkspaceHoldLookup.h` does the lookup.
+- `phosphor-engine`, `phosphor-engine-runtime`, `phosphor-snap-engine`: a window on its own workspace goes back to its
+  output after the identifier of that output changed. The identifier flips when a monitor of the same model connects
+  or leaves. Before, the workspace controller kept the old id, so the output stayed on the own workspace. The
+  own-workspace hold of each engine also named a context that the return never reached. Now the records, the
+  visitors and the holds follow the new id. The snap engine also moves a snap carried to another activity and a
+  float-back owed on a hidden desktop. The new functions `PhosphorEngine::screenIdAfterRename()` and
+  `PhosphorEngine::renameOwnWorkspaceHoldScreen()` in `PhosphorEngine/OwnWorkspaceHoldLookup.h` do the rename.
 - `phosphor-tile-engine`: a window that comes back from its own workspace to an autotiling desktop is no longer
   maximized there. Before, a window restored on an own workspace that the tile engine did not run came back
   maximized, and so went to a new own workspace again and again.
