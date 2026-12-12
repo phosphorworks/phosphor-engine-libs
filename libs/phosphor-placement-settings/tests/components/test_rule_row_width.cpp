@@ -10,6 +10,9 @@
  * summary must give up width, and no part may reach past the right edge of the
  * row. A summary of a fixed width pushed the buttons of the row past its right
  * edge in a window of 940 px.
+ *
+ * The match view of an open row keeps a long value inside its width too. The
+ * value pill of a condition elides.
  */
 
 #include "helpers/KirigamiGuard.h"
@@ -23,6 +26,7 @@
 #include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTest>
+#include <QtMath>
 
 #include <memory>
 
@@ -54,6 +58,40 @@ Window {
         inertAnimationActionCount: 1
         priority: 599
         sectionLabel: "Application"
+    }
+}
+)";
+
+const QByteArray kMatchScene = R"(
+import QtQuick
+import org.kde.kirigami as Kirigami
+import org.phosphor.placementsettings
+
+Window {
+    readonly property real gridUnit: Kirigami.Units.gridUnit
+
+    width: 940
+    height: 300
+
+    MatchExpressionView {
+        objectName: "view"
+        width: parent.width
+        controller: QtObject {
+            property var zoneMatchOptions: []
+            function operatorsForField(field) {
+                return [{ "wire": "equals", "label": "is" }];
+            }
+        }
+        matchFieldOptions: [
+            { "wire": "appId", "label": "Application ID", "value": 1 },
+            { "wire": "isFullscreen", "label": "Fullscreen", "value": 2 }
+        ]
+        matchJson: ({
+                "all": [
+                    { "field": "appId", "op": "equals", "value": "org.freedesktop.impl.portal.desktop.kde" },
+                    { "field": "isFullscreen", "op": "equals", "value": true }
+                ]
+            })
     }
 }
 )";
@@ -194,6 +232,68 @@ private Q_SLOTS:
         for (QQuickItem* part : parts) {
             checkOverflow(part, left, right, failures);
         }
+        QVERIFY2(failures.isEmpty(), qPrintable(failures.join(QLatin1Char('\n'))));
+    }
+
+    void matchValueStaysInsideTheView_data()
+    {
+        // The width of the view. A wide view has space for the value, and
+        // the value must not elide. A narrow view leaves the value pill less
+        // than its text needs, and the value must elide.
+        QTest::addColumn<bool>("narrow");
+        QTest::newRow("wide") << false;
+        QTest::newRow("narrow") << true;
+    }
+
+    void matchValueStaysInsideTheView()
+    {
+        QFETCH(bool, narrow);
+        QQmlEngine engine;
+        REQUIRE_KIRIGAMI(engine);
+        QQmlComponent component(&engine);
+        component.setData(kMatchScene, QUrl(QStringLiteral("file:///test_rule_row_width/MatchScene.qml")));
+        QVERIFY2(component.isReady(), qPrintable(component.errorString()));
+        std::unique_ptr<QObject> root(component.create());
+        QVERIFY2(root, qPrintable(component.errorString()));
+        auto* const window = qobject_cast<QQuickWindow*>(root.get());
+        QVERIFY(window);
+        window->show();
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        auto* const view = root->findChild<QQuickItem*>(QStringLiteral("view"));
+        QVERIFY(view);
+        const QString longValue = QStringLiteral("org.freedesktop.impl.portal.desktop.kde");
+        QTRY_VERIFY(findText(view, longValue) != nullptr);
+        QQuickItem* const value = findText(view, longValue);
+
+        QQuickItem* const valuePill = value->parentItem();
+        QVERIFY(valuePill);
+
+        const qreal gridUnit = root->property("gridUnit").toReal();
+        QVERIFY(gridUnit > 0.0);
+        int width = 940;
+        window->setWidth(width);
+        QTRY_COMPARE(view->width(), qreal(width));
+        QVERIFY(waitForFrame(window));
+        if (narrow) {
+            // Measure the parts left of the pill in the wide view, so the
+            // narrow width does not depend on the font. The narrow view
+            // gives the pill about half of its text, which is more than its
+            // minimum of 3 grid units. One grid unit holds the margin and
+            // the spacing right of the pill.
+            const qreal pillLeft = valuePill->mapToItem(view, QPointF()).x();
+            width = qCeil(pillLeft + valuePill->implicitWidth() / 2 + gridUnit);
+            window->setWidth(width);
+            QTRY_COMPARE(view->width(), qreal(width));
+            QVERIFY(waitForFrame(window));
+            // A pill at its minimum would show a test setup that is wrong,
+            // not a layout bug.
+            QVERIFY2(valuePill->width() > gridUnit * 3, qPrintable(QString::number(valuePill->width())));
+            QVERIFY2(value->property("truncated").toBool(), qPrintable(QString::number(value->width())));
+        } else {
+            QVERIFY(!value->property("truncated").toBool());
+        }
+        QStringList failures;
+        checkOverflow(view, 0.0, width, failures);
         QVERIFY2(failures.isEmpty(), qPrintable(failures.join(QLatin1Char('\n'))));
     }
 
