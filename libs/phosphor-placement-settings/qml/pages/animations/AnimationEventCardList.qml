@@ -129,8 +129,11 @@ SettingsFlickable {
                 required property var modelData
 
                 // Latch: once the card has entered the viewport it stays
-                // built. `_everInView` flips true and never back.
-                property bool _everInView: false
+                // built. `_everInView` flips true and never back. A card with
+                // extra rows builds at once: the rows of another module
+                // (an ExtensionSlot) register their search anchors only once
+                // they exist, so a search could not reach them otherwise.
+                property bool _everInView: !!cardLoader.modelData.extraComponent
 
                 // Deep-link reveal: register this delegate under its event's
                 // path so global search can scroll the page to it. The OUTER
