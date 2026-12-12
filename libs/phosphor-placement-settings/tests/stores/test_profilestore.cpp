@@ -89,9 +89,13 @@ struct Migration
 };
 QList<Migration> s_migrations;
 
+/// A key that the test migration adds at the root of a delta, as a host's
+/// step adds a marker of its own to the root of its config file.
+const QString RootMarker = QStringLiteral("_testMigrationMarker");
+
 /// The test host's migration of a profile delta. It moves Old.Group/k to
-/// GroupA/k1 in the nested shape, fails on a `Fail` group, and stops short of
-/// MigratedVersion on a `Short` group.
+/// GroupA/k1 in the nested shape, adds RootMarker at the root, fails on a
+/// `Fail` group, and stops short of MigratedVersion on a `Short` group.
 bool testMigrateProfile(QJsonObject& delta, bool hasParent)
 {
     s_migrations.append({hasParent, delta.value(QStringLiteral("_version")).toInt()});
@@ -105,6 +109,7 @@ bool testMigrateProfile(QJsonObject& delta, bool hasParent)
         delta[QStringLiteral("GroupA")] = groupA;
         delta.remove(QStringLiteral("Old"));
     }
+    delta[RootMarker] = QJsonArray{QStringLiteral("marked")};
     delta[QStringLiteral("_version")] = delta.contains(QStringLiteral("Short")) ? MigratedVersion - 1 : MigratedVersion;
     return true;
 }
@@ -945,8 +950,10 @@ private Q_SLOTS:
     /// A profile file stamped with an older version that the host reads goes
     /// through the host's migrateProfile: in the nested shape of the config
     /// file, with the parent flag, and back through the schema's keys, so a
-    /// key that the migration retired drops out. The record is served under
-    /// the current version.
+    /// key that the migration retired drops out. A key that the migration
+    /// adds at the root also drops out of the record, so a marker of the
+    /// host's config file never reaches a saved or exported profile. The
+    /// record is served under the current version.
     void olderProfileFileGoesThroughTheHostMigration()
     {
         const QUuid parent = QUuid::createUuid();
@@ -972,6 +979,17 @@ private Q_SLOTS:
         QVERIFY(!m_lastApplied.contains(QStringLiteral("Old")));
         QVERIFY(!m_lastApplied.contains(QStringLiteral("Old.Group")));
         QCOMPARE(m_lastApplied.value(QStringLiteral("_version")).toInt(), MigratedVersion);
+
+        // The export writes the record as it is, so it shows each key that
+        // the record holds.
+        const QString destPath = m_dir->path() + QStringLiteral("/exported-migrated");
+        QVERIFY(store.exportProfile(id.toString(), destPath));
+        QFile exported(destPath);
+        QVERIFY(exported.open(QIODevice::ReadOnly));
+        const QJsonObject exportedConfig =
+            QJsonDocument::fromJson(exported.readAll()).object().value(QStringLiteral("config")).toObject();
+        QVERIFY(exportedConfig.contains(QStringLiteral("GroupB")));
+        QVERIFY2(!exportedConfig.contains(RootMarker), "the root marker of the migration reached the record");
     }
 
     /// A file older than the host reads, a file newer than this store, a
