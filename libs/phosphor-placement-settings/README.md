@@ -84,7 +84,7 @@ pages take no context property from a host:
 | A translated string | `PlacementI18n.i18n()`, `i18nc()`, `i18np()` and `i18ncp()`. `%1` to `%5` take the arguments, and `%n` takes the count of a plural. The host installs the catalog of the context `PhosphorPlacementSettings`. |
 | A notification, or a hold of page stepping | `PlacementWindow.showToast()` and `PlacementWindow.holdHistoryInput()`, which call `showPassiveNotification()`, `holdHistoryInput()` and `releaseHistoryInput()` of the window of the page (`SettingsAppWindow` of phosphor-control). A window without them ignores the call. |
 | The layout context menu | `LayoutMenus.contextMenu()`: one menu for each window, which the layout pages of that window share. Each layout page reads the parts `catalog`, `library`, `algorithms`, `order`, `scope` and `edits` of its page object. The open menu holds page stepping. |
-| A section of the host on a page | An `ExtensionSlot` of phosphor-control. The General page has `after:onScreenDisplay`, and the Behavior page of the workspaces has `before:workspacesBehavior` and `after:workspacesBehavior`. |
+| A section of the host on a page | An `ExtensionSlot` of phosphor-control. The General page has `after:onScreenDisplay`, and the Behavior page of the workspaces has `before:workspacesBehavior` and `after:workspacesBehavior`. The Focused card of the Windows animations page has the extension point `focused-event`. |
 
 The pages also import `org.phosphor.control`, `org.phosphor.animation`, `org.phosphor.surface`,
 `org.phosphor.zonerendering`, `Phosphor.Components` and Kirigami at run time, from the plugins that the host process

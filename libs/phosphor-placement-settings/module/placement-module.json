@@ -3,6 +3,9 @@
     "ApiVersion": 1,
     "Name": "Placement",
     "SearchProviders": true,
+    "ExtensionPoints": [
+        {"Page": "animations-windows", "Id": "focused-event"}
+    ],
     "Pages": [
         {"Id": "overview", "Name": "Overview", "Icon": "monitor", "Keywords": ["monitor", "display", "mode", "active layout"]},
         {"Id": "profiles", "Name": "Profiles", "Icon": "bookmarks", "Visibility": "AdvancedOnly", "Keywords": ["profile", "profiles", "preset", "switch", "import", "export", "inherit", "create", "save"], "Anchors": ["saveCurrent", "importProfile", "profilesList"]},
@@ -50,7 +53,7 @@
         {"Id": "animations-transitions", "Name": "Transitions", "Icon": "preferences-desktop-multimedia", "Parent": "animations", "Group": true, "Collapsible": true},
         {"Id": "animations-motion", "Name": "Motion", "Icon": "chronometer", "Parent": "animations", "Group": true, "Collapsible": true},
         {"Id": "animations-library", "Name": "Library", "Icon": "folder-open", "Parent": "animations", "Group": true, "Collapsible": true},
-        {"Id": "animations-windows", "Name": "Windows", "Icon": "window-new", "Parent": "animations-transitions", "Visibility": "AdvancedOnly", "Keywords": ["window", "animation", "appearance", "open", "close", "minimize", "focus"], "Anchors": ["window.appearance.open", "window.appearance.close", "window.appearance.minimize", "window.appearance.focus", "animationFocusedMode"]},
+        {"Id": "animations-windows", "Name": "Windows", "Icon": "window-new", "Parent": "animations-transitions", "Visibility": "AdvancedOnly", "Keywords": ["window", "animation", "appearance", "open", "close", "minimize", "focus"], "Anchors": ["window.appearance.open", "window.appearance.close", "window.appearance.minimize", "window.appearance.focus"]},
         {"Id": "animations-osds", "Name": "OSDs", "Icon": "dialog-information", "Parent": "animations-transitions", "Visibility": "AdvancedOnly", "Keywords": ["osd", "notification", "on-screen display"], "Anchors": ["osd.show", "osd.hide", "osd.pop"]},
         {"Id": "animations-overlays", "Name": "Overlays", "Icon": "view-presentation", "Parent": "animations-transitions", "Visibility": "AdvancedOnly", "Keywords": ["overlay", "popup", "animation"], "Anchors": ["popup.zoneSelector.show", "popup.zoneSelector.hide", "popup.layoutPicker.show", "popup.layoutPicker.hide", "popup.snapAssist.show", "popup.snapAssist.hide", "popup.cheatsheet.show", "popup.cheatsheet.hide"]},
         {"Id": "animations-desktops", "Name": "Desktop", "Icon": "virtual-desktops", "Parent": "animations-transitions", "Visibility": "AdvancedOnly", "Keywords": ["desktop", "virtual desktop", "workspace", "switch", "peek", "show desktop"], "Anchors": ["desktop.switch", "desktop.peek"]},
@@ -429,7 +432,6 @@
         {"Page": "animations-windows", "Anchor": "window.appearance.close", "Title": "Closed"},
         {"Page": "animations-windows", "Anchor": "window.appearance.minimize", "Title": "Minimized"},
         {"Page": "animations-windows", "Anchor": "window.appearance.focus", "Title": "Focused"},
-        {"Page": "animations-windows", "Anchor": "animationFocusedMode", "Title": "Focused animation", "Keywords": ["focus", "raise", "covered", "overlap", "front"]},
         {"Page": "animations-window-dragging", "Anchor": "window.movement.move", "Title": "Dragged"},
         {"Page": "animations-window-motion", "Anchor": "window.movement.placeIn", "Title": "Placed"},
         {"Page": "animations-window-motion", "Anchor": "window.movement.placeOut", "Title": "Released"},

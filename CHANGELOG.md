@@ -133,6 +133,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: the Focused card of the Windows animations page no longer shows a Focused animation
+  row that no setting backs. The card has the extension point `focused-event` for the rows of a host.
+- `phosphor-placement-settings`: the Discard of one page discards the staged edits of that page, through
+  `ConfigPage::discardPage()`. Before, it did nothing on a page of the settings session. A host shows the Reset of a
+  page only when the session can reset it (`ConfigPage::supportsReset()`). `ConfigPage::coversItsGroup()` tells a host
+  when the Reset and the Discard of a condensed simple page reach its whole group.
 - `phosphor-placement-settings`: the layout context menu of the three library pages (snapping, tiling and scrolling
   layouts) works. Before, those pages did not get the `scope` and `edits` parts that the menu reads.
 - `phosphor-engine-runtime`: a window keeps its maximize when it moves to its own workspace and that workspace runs a
