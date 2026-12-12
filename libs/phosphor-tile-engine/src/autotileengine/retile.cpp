@@ -17,6 +17,7 @@
 #include <PhosphorTiles/TilingState.h>
 #include <PhosphorTiles/SplitTree.h>
 #include <PhosphorEngine/PerScreenKeys.h>
+#include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
 #include <PhosphorTiles/AutotileConstants.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -336,7 +337,10 @@ void AutotileEngine::holdForOwnWorkspace(const QString& rawWindowId)
 
 void AutotileEngine::dropOwnWorkspaceHold(const QString& rawWindowId)
 {
-    m_ownWorkspaceHolds.remove(canonicalizeForLookup(rawWindowId));
+    if (const auto it = PhosphorEngine::findOwnWorkspaceHold(m_ownWorkspaceHolds, canonicalizeForLookup(rawWindowId));
+        it != m_ownWorkspaceHolds.end()) {
+        m_ownWorkspaceHolds.erase(it);
+    }
     // The trip is over, so a maximize kept for it or for an arrival that did
     // not come goes too, as the scroll engine drops its arrival hold here.
     dropMaximizeOnArrival(rawWindowId);
@@ -344,7 +348,8 @@ void AutotileEngine::dropOwnWorkspaceHold(const QString& rawWindowId)
 
 QJsonObject AutotileEngine::ownWorkspaceHoldJson(const QString& rawWindowId) const
 {
-    const auto it = m_ownWorkspaceHolds.constFind(canonicalizeForLookup(rawWindowId));
+    const auto it =
+        PhosphorEngine::findOwnWorkspaceHold(std::as_const(m_ownWorkspaceHolds), canonicalizeForLookup(rawWindowId));
     if (it == m_ownWorkspaceHolds.constEnd()) {
         return {};
     }

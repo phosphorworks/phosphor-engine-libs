@@ -10,6 +10,8 @@
 
 #include <PhosphorScrollEngine/ScrollEngine.h>
 
+#include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
+
 #include "enginelimits.h"
 #include "scrollenginelogging.h"
 
@@ -689,7 +691,8 @@ void ScrollEngine::restoreStripState(const QJsonObject& state)
 
 QJsonObject ScrollEngine::ownWorkspaceHoldJson(const QString& rawWindowId) const
 {
-    const auto it = m_ownWorkspaceHolds.constFind(canonicalizeForLookup(rawWindowId));
+    const auto it =
+        PhosphorEngine::findOwnWorkspaceHold(std::as_const(m_ownWorkspaceHolds), canonicalizeForLookup(rawWindowId));
     if (it == m_ownWorkspaceHolds.constEnd()) {
         return {};
     }

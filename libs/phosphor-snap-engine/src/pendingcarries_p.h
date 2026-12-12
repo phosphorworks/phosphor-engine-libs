@@ -45,6 +45,8 @@ struct OwnWorkspaceZoneHold
     bool outbound = true;
 };
 
+using OwnWorkspaceHolds = QHash<QString, OwnWorkspaceZoneHold>;
+
 /// The snap engine's carries waiting for their context to show, per canonical
 /// window id. The carries are not persisted: a restart leaves the window where
 /// it is. The workspace controller's state file keeps the own-workspace holds
@@ -53,7 +55,7 @@ struct SnapPendingCarries
 {
     QHash<QString, PendingActivityCarry> byWindow;
     QHash<QString, OwedFloatBack> owedFloatBacks;
-    QHash<QString, OwnWorkspaceZoneHold> ownWorkspaceHolds;
+    OwnWorkspaceHolds ownWorkspaceHolds;
 };
 
 /// Whether @p arrival is the trip out of @p canonicalId to its own
