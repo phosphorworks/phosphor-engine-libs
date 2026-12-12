@@ -289,6 +289,18 @@ public:
     /// in whichever context the window is tracked. False for a window no strip holds.
     bool isMaximizedToEdges(const QString& windowId) const;
 
+    /// Open @p windowId as a column of its own, maximized to the edges, when a
+    /// strip of this engine next takes it in. For a window that another
+    /// engine had maximized and that comes here with its maximize kept: a
+    /// maximized window on its way to its own workspace
+    /// (WindowTracker::moveWindowToOwnWorkspace). From then on the maximize
+    /// ends as toggleMaximizeToEdges says.
+    void maximizeToEdgesOnArrival(const QString& windowId);
+    /// Drop what maximizeToEdgesOnArrival kept for @p windowId when no strip
+    /// took the window in. A hold of the window's own trip from a strip of
+    /// this engine (holdForOwnWorkspace) stays.
+    void dropMaximizeOnArrival(const QString& windowId);
+
     /// PlacementEngineBase: hold the window's column slot across a trip to an
     /// own workspace. On the own workspace it opens as a column of its own with
     /// its width and, when it was alone in a maximized column, its maximize to

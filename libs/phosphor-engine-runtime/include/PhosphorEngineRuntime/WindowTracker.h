@@ -1766,6 +1766,14 @@ private:
                            const QString& targetScreenId, int targetDesktop, const QString& direction,
                            bool allowSameEngine, const WorkspaceMoveWire& wire);
 
+    /// The body of moveWindowToWorkspaceVerb and moveWindowToOwnWorkspace.
+    /// @p ownWorkspaceTrip reaches crossModeMoveImpl through
+    /// s_ownWorkspaceTrip in crossmode.cpp. WorkspaceMoveWire keeps its v0.2
+    /// layout.
+    void moveWindowToWorkspaceImpl(const QString& rawWindowId, const QString& targetScreenId, int targetDesktop,
+                                   const QString& targetDesktopId, const QString& direction, bool moveOutput,
+                                   bool subjectOfVerb, bool ownWorkspaceTrip);
+
     /// Send the compositor legs of a move: @p desktop (> 0) or @p desktopId
     /// for the desktop leg, @p outputScreenId (non-empty) for the output leg.
     /// A workspace verb, or any move with an output leg, rides
@@ -1813,6 +1821,25 @@ public:
     void moveWindowToWorkspaceVerb(const QString& rawWindowId, const QString& targetScreenId, int targetDesktop,
                                    const QString& targetDesktopId, const QString& direction, bool moveOutput = true,
                                    bool subjectOfVerb = true);
+    /**
+     * @brief The workspace controller's move of a window to its own
+     * workspace (WorkspaceController, the own-workspace option), or back onto
+     * it after the window left it.
+     *
+     * The same move as moveWindowToWorkspaceVerb with @p subjectOfVerb false,
+     * so the window keeps its fullscreen.
+     * The window also keeps its maximize: the engine that runs the own
+     * workspace takes it as it is. A snapping destination takes it with no
+     * zone, so its frame stays KWin's. A tiling destination of another
+     * engine takes it maximized to the edges when its source engine had it
+     * maximized (AutotileEngine::maximizeToEdgesOnArrival,
+     * ScrollEngine::maximizeToEdgesOnArrival). The source engine's own hold
+     * (holdForOwnWorkspace) keeps it when that engine runs the destination.
+     * Every other move drops a maximize kept for an arrival that did not
+     * come (dropMaximizeOnArrival).
+     */
+    void moveWindowToOwnWorkspace(const QString& rawWindowId, const QString& targetScreenId, int targetDesktop,
+                                  const QString& targetDesktopId, const QString& direction, bool moveOutput);
     /**
      * @brief The scroll half of move-workspace-to-monitor (ws_to_monitor).
      *

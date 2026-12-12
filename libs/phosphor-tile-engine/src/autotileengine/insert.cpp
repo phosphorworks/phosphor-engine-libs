@@ -262,10 +262,14 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
     // A window back from its own workspace takes its place among the windows
     // still in the context it left: after as many of its old predecessors as
     // are there now. Its float bit never changed, since a floating window
-    // keeps no hold worth taking (it is not in the order's tiles).
+    // keeps no hold worth taking (it is not in the order's tiles). The return
+    // ends the maximize that the hold kept for the trip, as the scroll
+    // engine's return does. A restore on an own workspace that another engine
+    // runs did not end it here.
     if (!inserted) {
         if (const auto hold = m_ownWorkspaceHolds.constFind(windowId);
             hold != m_ownWorkspaceHolds.constEnd() && hold->origin == currentKeyForScreen(screenId)) {
+            m_maximizedToEdgesWindows.remove(windowId);
             int insertAt = 0;
             for (const QString& earlier : hold->order) {
                 if (earlier == windowId) {

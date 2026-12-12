@@ -196,6 +196,8 @@ private Q_SLOTS:
     void aBurstStillLandsOnTheStashedTabWhenItArrivesLast();
     void aLateArrivalDoesNotRewindAUserHeightOwnerChange();
     void anOwnWorkspaceTripKeepsTheMaximizeAndTheSlot();
+    void anArrivalFromAnotherEngineKeepsItsMaximize();
+    void anArrivalThatDidNotComeIsDropped();
     void anOwnWorkspaceReturnTakesTheStripFocus_data();
     void anOwnWorkspaceReturnTakesTheStripFocus();
 };
@@ -1247,6 +1249,58 @@ void TestScrollEngineMaximize::anOwnWorkspaceTripKeepsTheMaximizeAndTheSlot()
     QCOMPARE(back->strip().columnOfWindow(QStringLiteral("app|a")), 0);
     QCOMPARE(back->strip().columnOfWindow(QStringLiteral("app|b")), 1);
     QCOMPARE(back->strip().columnOfWindow(QStringLiteral("app|c")), 2);
+    QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("app|b")));
+}
+
+// A maximized window that another engine placed comes to its own workspace,
+// which scrolls, for example a window from an autotiling desktop. It
+// opens as a column of its own that is maximized to the edges. The hold ends
+// with that arrival, so a later open of the window is an ordinary one.
+void TestScrollEngineMaximize::anArrivalFromAnotherEngineKeepsItsMaximize()
+{
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 2);
+    engine->windowOpened(QStringLiteral("app|a"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+
+    engine->maximizeToEdgesOnArrival(QStringLiteral("app|b"));
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+    QVERIFY(engine->isMaximizedToEdges(QStringLiteral("app|b")));
+    QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("app|a")));
+    QCOMPARE(columnCountOn(engine), 2);
+    QVERIFY(engine->ownWorkspaceHoldJson(QStringLiteral("app|b")).isEmpty());
+
+    QVERIFY(engine->toggleMaximizeToEdges(QStringLiteral("S1"), QStringLiteral("app|b")));
+    engine->windowClosed(QStringLiteral("app|b"));
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+    QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("app|b")));
+}
+
+// The window that a maximize was kept for went elsewhere. The drop removes
+// what the arrival would have taken, and leaves the hold of a trip from a
+// strip of this engine alone.
+void TestScrollEngineMaximize::anArrivalThatDidNotComeIsDropped()
+{
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 1);
+    engine->windowOpened(QStringLiteral("app|a"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+    QVERIFY(engine->toggleMaximizeToEdges(QStringLiteral("S1"), QStringLiteral("app|a")));
+    engine->holdForOwnWorkspace(QStringLiteral("app|a"));
+    engine->handoffRelease(QStringLiteral("app|a"));
+
+    engine->maximizeToEdgesOnArrival(QStringLiteral("app|b"));
+    engine->dropMaximizeOnArrival(QStringLiteral("app|b"));
+    engine->dropMaximizeOnArrival(QStringLiteral("app|a"));
+    QVERIFY(!engine->ownWorkspaceHoldJson(QStringLiteral("app|a")).isEmpty());
+
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+    QVERIFY(engine->isWindowTracked(QStringLiteral("app|b")));
     QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("app|b")));
 }
 

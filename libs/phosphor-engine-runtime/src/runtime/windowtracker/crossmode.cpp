@@ -38,6 +38,16 @@ namespace PhosphorEngineRuntime {
 
 namespace {
 
+/// True while the next crossModeMoveImpl takes a window to its own workspace
+/// (moveWindowToOwnWorkspace). The window then keeps its own state there. A
+/// snapping destination takes it with no zone. A tiling destination of another
+/// engine maximizes it to the edges when it left maximized.
+/// moveWindowToWorkspaceImpl sets it right before its call, and
+/// crossModeMoveImpl takes it as its first statement. It is a file static, so
+/// that no type of this release branch changes its layout. The tracker runs on
+/// the GUI thread only.
+bool s_ownWorkspaceTrip = false;
+
 /// The zone in @p target's layout on the destination context that carries
 /// the same ordinal as the zone @p windowId holds in its snap source, or
 /// empty when either layout lacks one (ws_to_monitor: a snap window keeps its
@@ -63,6 +73,19 @@ QString zoneWithSameOrdinal(PhosphorZones::LayoutRegistry* layouts, PhosphorSnap
     const PhosphorZones::Layout* toLayout = layouts->layoutForScreen(targetScreenId, targetDesktop, activity);
     const PhosphorZones::Zone* toZone = toLayout ? toLayout->zoneByNumber(fromZone->zoneNumber()) : nullptr;
     return toZone ? toZone->id().toString() : QString();
+}
+
+/// Whether @p source, the engine that places @p windowId, has it maximized to
+/// the edges. Only the tiling engines keep a maximize of their own.
+bool sourceMaximizedToEdges(PhosphorEngine::PlacementEngineBase* source, const QString& windowId)
+{
+    if (const auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(source)) {
+        return scroll->isMaximizedToEdges(windowId);
+    }
+    if (const auto* tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(source)) {
+        return tile->isMaximizedToEdges(windowId);
+    }
+    return false;
 }
 
 } // namespace
@@ -93,6 +116,23 @@ void WindowTracker::moveWindowToWorkspaceVerb(const QString& rawWindowId, const 
                                               int targetDesktop, const QString& targetDesktopId,
                                               const QString& direction, bool moveOutput, bool subjectOfVerb)
 {
+    moveWindowToWorkspaceImpl(rawWindowId, targetScreenId, targetDesktop, targetDesktopId, direction, moveOutput,
+                              subjectOfVerb, /*ownWorkspaceTrip=*/false);
+}
+
+void WindowTracker::moveWindowToOwnWorkspace(const QString& rawWindowId, const QString& targetScreenId,
+                                             int targetDesktop, const QString& targetDesktopId,
+                                             const QString& direction, bool moveOutput)
+{
+    moveWindowToWorkspaceImpl(rawWindowId, targetScreenId, targetDesktop, targetDesktopId, direction, moveOutput,
+                              /*subjectOfVerb=*/false, /*ownWorkspaceTrip=*/true);
+}
+
+void WindowTracker::moveWindowToWorkspaceImpl(const QString& rawWindowId, const QString& targetScreenId,
+                                              int targetDesktop, const QString& targetDesktopId,
+                                              const QString& direction, bool moveOutput, bool subjectOfVerb,
+                                              bool ownWorkspaceTrip)
+{
     if (rawWindowId.isEmpty() || targetDesktop < 1) {
         return;
     }
@@ -109,6 +149,17 @@ void WindowTracker::moveWindowToWorkspaceVerb(const QString& rawWindowId, const 
         qCDebug(lcDbusWindow) << "workspace move: refusing" << windowId
                               << (isInteractiveDragWindow(windowId) ? "(being dragged)" : "(on all desktops)");
         return;
+    }
+    // Any other move ends a maximize that an earlier trip to the window's own
+    // workspace kept for an arrival that did not come: the window was not
+    // adopted there, and it must not open maximized in a later context.
+    if (!ownWorkspaceTrip) {
+        if (auto* const tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(m_autotileEngine.data())) {
+            tile->dropMaximizeOnArrival(windowId);
+        }
+        if (auto* const scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.data())) {
+            scroll->dropMaximizeOnArrival(windowId);
+        }
     }
 
     // The engine that genuinely holds the window, by MEMBERSHIP. isWindowTracked
@@ -218,6 +269,7 @@ void WindowTracker::moveWindowToWorkspaceVerb(const QString& rawWindowId, const 
     // refused receive nowhere to re-home the window (C33).
     wire.sourceScreenId = sourceScreen;
     wire.sourceDesktop = backgroundDesktop;
+    s_ownWorkspaceTrip = ownWorkspaceTrip;
     crossModeMoveImpl(sourceEngine, windowId, landingScreen, targetDesktop, direction, /*allowSameEngine=*/true, wire);
 }
 
@@ -338,6 +390,7 @@ void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourc
                                       const QString& targetScreenId, int targetDesktop, const QString& direction,
                                       bool allowSameEngine, const WorkspaceMoveWire& wire)
 {
+    const bool ownWorkspaceTrip = std::exchange(s_ownWorkspaceTrip, false);
     if (!sourceEngine || windowId.isEmpty() || targetScreenId.isEmpty() || !m_layoutManager) {
         return;
     }
@@ -385,9 +438,11 @@ void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourc
     // zone facing the way the window came, on the layout of the desktop it
     // lands on. A tiling target needs no zone (a strip's landing is
     // insertIndex, below).
+    // A window on its way to its own workspace gets no zone: it keeps its
+    // maximize or its fullscreen there, and a zone would end it.
     QStringList landingZoneIds;
     auto* const snapTarget = qobject_cast<PhosphorSnapEngine::SnapEngine*>(targetEngine);
-    if (snapTarget) {
+    if (snapTarget && !ownWorkspaceTrip) {
         QString zoneId;
         if (wire.workspaceVerb && sourceEngine == m_snapEngine.data()) {
             zoneId = zoneWithSameOrdinal(m_layoutManager, snapEngine(), windowId, targetScreenId, effectiveDesktop,
@@ -515,6 +570,18 @@ void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourc
         // releases its record slot too: the window leaves the desktop it was
         // snapped on, and a slot left snapped would read back as a zone on
         // the desktop it moved to (F516).
+        // A window on its way to its own workspace keeps its maximize there.
+        // The maximize is its source engine's own state, which the release
+        // ends unless that engine runs the destination too (its own hold
+        // keeps it), so a tiling destination of another engine takes it over
+        // first.
+        if (ownWorkspaceTrip && targetEngine != sourceEngine && sourceMaximizedToEdges(sourceEngine, windowId)) {
+            if (auto* const tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(targetEngine)) {
+                tile->maximizeToEdgesOnArrival(windowId);
+            } else if (auto* const scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(targetEngine)) {
+                scroll->maximizeToEdgesOnArrival(windowId);
+            }
+        }
         sourceEngine->handoffRelease(windowId);
         if (sourceEngine == m_snapEngine.data()) {
             m_service->releaseEngineSlot(windowId, PhosphorEngine::WindowPlacement::snapEngineId());

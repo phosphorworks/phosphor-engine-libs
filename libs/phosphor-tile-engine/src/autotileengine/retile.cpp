@@ -306,6 +306,23 @@ bool AutotileEngine::isMaximizedToEdges(const QString& rawWindowId) const
     return m_maximizedToEdgesWindows.contains(canonicalizeForLookup(rawWindowId));
 }
 
+void AutotileEngine::maximizeToEdgesOnArrival(const QString& rawWindowId)
+{
+    const QString windowId = canonicalizeWindowId(rawWindowId);
+    if (!windowId.isEmpty()) {
+        m_maximizedToEdgesWindows.insert(windowId);
+    }
+}
+
+void AutotileEngine::dropMaximizeOnArrival(const QString& rawWindowId)
+{
+    const QString windowId = canonicalizeForLookup(rawWindowId);
+    if (windowId.isEmpty() || isWindowTracked(windowId) || m_ownWorkspaceHolds.contains(windowId)) {
+        return;
+    }
+    m_maximizedToEdgesWindows.remove(windowId);
+}
+
 void AutotileEngine::holdForOwnWorkspace(const QString& rawWindowId)
 {
     const QString windowId = canonicalizeForLookup(rawWindowId);
@@ -320,6 +337,9 @@ void AutotileEngine::holdForOwnWorkspace(const QString& rawWindowId)
 void AutotileEngine::dropOwnWorkspaceHold(const QString& rawWindowId)
 {
     m_ownWorkspaceHolds.remove(canonicalizeForLookup(rawWindowId));
+    // The trip is over, so a maximize kept for it or for an arrival that did
+    // not come goes too, as the scroll engine drops its arrival hold here.
+    dropMaximizeOnArrival(rawWindowId);
 }
 
 QJsonObject AutotileEngine::ownWorkspaceHoldJson(const QString& rawWindowId) const
