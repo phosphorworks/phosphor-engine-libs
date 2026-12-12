@@ -138,7 +138,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-placement-settings`: the Discard of one page discards the staged edits of that page, through
   `ConfigPage::discardPage()`. Before, it did nothing on a page of the settings session. A host shows the Reset of a
   page only when the session can reset it (`ConfigPage::supportsReset()`). `ConfigPage::coversItsGroup()` tells a host
-  when the Reset and the Discard of a condensed simple page reach its whole group.
+  when the Reset and the Discard of a condensed simple page reach its whole group. `ConfigPage::coveredPageIds()` lists
+  the pages of that group, so the sections that a host adds to them count toward the condensed page too.
 - `phosphor-placement-settings`: the layout context menu of the three library pages (snapping, tiling and scrolling
   layouts) works. Before, those pages did not get the `scope` and `edits` parts that the menu reads.
 - `phosphor-engine-runtime`: a window keeps its maximize when it moves to its own workspace and that workspace runs a

@@ -104,8 +104,9 @@ runtime. It makes them at the top of its `main()`, before it uses the library:
 | `setPlacementSettingsHost()` (`PlacementSettingsHost.h`) | The lattice that moves the window in the animation preview (`createMoveLattice`). Whether the host has dynamic workspaces, the prerequisite of the feature and a watch of it. The sources that import layouts from another program (`layoutImportSources`). What the host binds to each `Settings` that the module makes (`settingsCreated`), for example its animation profiles with `AnimationBootstrap::bindToSettings()`. |
 
 The host adds a row for one of its own keys to a page through an extension (`ModuleContext::registerExtension`). The
-extension has its own staging domain. No page of the module owns a key of the host, so an edit of one marks no page,
-and the Reset and Discard of a page leave it alone. The domain of the extension follows these rules:
+extension has its own staging domain. No page of the module owns a key of the host. The host attaches the domain to
+the page of the extension. The dirty mark, the Reset and the Discard of that page reach it. A condensed simple page
+that covers the page reaches it too (`ConfigPage::coveredPageIds`). The domain of the extension follows these rules:
 
 | Action | What the domain does |
 | --- | --- |

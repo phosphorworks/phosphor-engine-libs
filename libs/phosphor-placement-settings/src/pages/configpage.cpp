@@ -5,6 +5,7 @@
 #include "appstate/isettingssession.h"
 #include "choiceoptions.h"
 #include "pageids.h"
+#include "pages/pagetopology.h"
 #include "placementsettingsnamespace.h"
 #include "services/pageregistry.h"
 
@@ -123,6 +124,20 @@ void ConfigPage::discard()
 bool ConfigPage::coversItsGroup() const
 {
     return dirtyScope() != m_localId;
+}
+
+QStringList ConfigPage::coveredPageIds() const
+{
+    const QString scope = dirtyScope();
+    if (scope == m_localId) {
+        return {};
+    }
+    QStringList ids;
+    for (const QString& local : pageGroupChildren().value(scope)) {
+        ids.append(scopedPageId(local));
+    }
+    ids.sort();
+    return ids;
 }
 
 bool ConfigPage::supportsReset() const

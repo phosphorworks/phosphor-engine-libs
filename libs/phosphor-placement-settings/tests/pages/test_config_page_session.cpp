@@ -136,6 +136,30 @@ void mark(PageRegistry& pages, const QString& page, bool dirty)
     }
 }
 
+/// The staging domain of a section that another module adds to a page.
+struct SectionDomain : PhosphorControl::StagingDomain
+{
+    bool isDirty() const override
+    {
+        return dirty;
+    }
+    void apply() override
+    {
+    }
+    void discard() override
+    {
+        setDirty(false);
+    }
+    void setDirty(bool value)
+    {
+        if (dirty != value) {
+            dirty = value;
+            Q_EMIT dirtyChanged();
+        }
+    }
+    bool dirty = false;
+};
+
 } // namespace
 
 class TestConfigPageSession : public QObject
@@ -270,6 +294,7 @@ private Q_SLOTS:
         QVERIFY(general.supportsReset());
         QVERIFY(!snapping.supportsReset());
         QVERIFY(!general.coversItsGroup());
+        QVERIFY(general.coveredPageIds().isEmpty());
     }
 
     /// The Discard of one page discards its scope through the session. The
@@ -324,12 +349,34 @@ private Q_SLOTS:
         QVERIFY(tree->registerPage(treeEntry(adapter(QStringLiteral("snapping-overlay-behavior")),
                                              QStringLiteral("snapping-overlay-behavior"), QStringLiteral("snapping"),
                                              true, PV::AdvancedOnly, QStringLiteral("snapping-simple"))));
+        // A second advanced page, as the real group has: the advanced mode
+        // then shows more than one page of the group.
+        QVERIFY(tree->registerPage(treeEntry(adapter(QStringLiteral("snapping-zoneselector")),
+                                             QStringLiteral("snapping-zoneselector"), QStringLiteral("snapping"), true,
+                                             PV::AdvancedOnly)));
         tree->setShowAdvanced(false);
         PageRegistry pages;
         pages.setApplication(&app);
         simple->setSession(&session, &pages);
         QCOMPARE(simple->dirtyScope(), QStringLiteral("snapping"));
         QVERIFY(simple->coversItsGroup());
+        QVERIFY(simple->coveredPageIds().contains(QStringLiteral("placement:snapping-overlay-behavior")));
+
+        // A section that another module adds to a covered page marks the
+        // condensed page, and its Discard reaches the section.
+        SectionDomain section;
+        QVERIFY(app.registerDomain(&section));
+        app.attachDomainToPage(&section, QStringLiteral("placement:snapping-overlay-behavior"));
+        section.setDirty(true);
+        QTRY_VERIFY(app.isPageDirty(QStringLiteral("placement:snapping-simple")));
+        app.setCurrentPageId(QStringLiteral("placement:snapping-simple"));
+        app.discardCurrentPage();
+        QVERIFY(!section.isDirty());
+
+        // In the advanced mode the condensed page covers nothing.
+        tree->setShowAdvanced(true);
+        QVERIFY(simple->coveredPageIds().isEmpty());
+        tree->setShowAdvanced(false);
 
         // An edit of the advanced page behind it makes the group dirty.
         QSignalSpy dirtyChanged(simple, &PhosphorControl::StagingDomain::dirtyChanged);

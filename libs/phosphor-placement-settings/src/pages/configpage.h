@@ -93,6 +93,10 @@ public:
     /// session (ISettingsSession::discardPage), for the Discard of this page
     /// only. discard() leaves the work to the Discard of the application.
     void discardPage() override;
+    /// The scoped ids of the pages of the group while coversItsGroup(), so
+    /// that the sections that other modules add to those pages share the
+    /// dirty mark, the Reset and the Discard of this page. Empty otherwise.
+    QStringList coveredPageIds() const override;
 
 private:
     /// The session, or null when the page follows none or the session is

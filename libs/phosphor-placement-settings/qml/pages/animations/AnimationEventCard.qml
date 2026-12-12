@@ -104,10 +104,11 @@ Item {
     /// Optional rows that belong to this one event and are not part of its
     /// profile, such as the extension point of the Focused event on the
     /// Windows page. The card shows them below the banners and above the
-    /// shared editor. The host page owns their values, and the card only
-    /// places them. The
-    /// rows must not hide themselves (advancedOnly, a visible binding), because
-    /// the card keeps their height and the separator above them.
+    /// shared editor. The host page or the domains of the modules that fill
+    /// the slot own their values, and the card only places them. The card
+    /// shows the rows and the separator below them while the item is ready
+    /// and, when the item has a `shownCount` (an ExtensionSlot), while it
+    /// shows a section.
     property Component extraComponent: null
 
     /// True while _setOverrideMerged is writing, so the overrideChanged each
@@ -882,13 +883,16 @@ Item {
                 id: extraLoader
 
                 Layout.fillWidth: true
+                // Not item.visible: an item that hides itself would latch off.
+                readonly property bool extraShown: extraLoader.status === Loader.Ready && (extraLoader.item.shownCount === undefined || extraLoader.item.shownCount > 0)
+
                 active: root.extraComponent !== null
-                visible: extraLoader.status === Loader.Ready
+                visible: extraLoader.extraShown
                 sourceComponent: root.extraComponent
             }
 
             SettingsSeparator {
-                visible: extraLoader.status === Loader.Ready
+                visible: extraLoader.extraShown
             }
 
             // Section visibility splits the per-axis behavior the
