@@ -16,6 +16,9 @@
 // (phosphor_placement_settings_add_test) links the same host built with
 // PLACEMENT_TEST_HOST_NO_WORKSPACES, a host without dynamic workspaces.
 
+#include <QList>
+#include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QPointF>
@@ -74,5 +77,10 @@ void setExternalWorkspacesPrerequisite(bool met);
 /// The test host's watch of the workspaces prerequisite: call it to announce
 /// a change outside the settings.
 void announceWorkspacesPrerequisiteChange();
+
+/// Each Settings that the module made (PlacementSettingsHost::
+/// settingsCreated), in order. One that is gone reads null.
+QList<QPointer<QObject>> createdSettings();
+void clearCreatedSettings();
 
 } // namespace PhosphorPlacementSettings::TestHost

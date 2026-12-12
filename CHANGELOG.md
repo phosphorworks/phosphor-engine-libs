@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`: `PlacementSettingsHost::settingsCreated` gives the host each `Settings` that the
+  `placement` module makes. A host can bind its animation profiles to it, so that a preview plays the timing of the user.
+- `phosphor-placement-settings`: the `PlacementContext` singleton of each QML engine gives the installed `Settings` to
+  `ZoneColorDefaults` of `Phosphor.Components`. The zone previews of the pages show the colors of the user, and the
+  host does not set them.
 - `phosphor-placement-settings`: a host that builds the `placement` module plugin can translate its metadata. It names
   its catalogs in `PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_FILES`, and sets
   `PHOSPHOR_PLACEMENT_SETTINGS_MODULE_TS_UNFINISHED` when they ship unfinished translations. The page names and the
@@ -128,6 +133,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: the layout context menu of the three library pages (snapping, tiling and scrolling
+  layouts) works. Before, those pages did not get the `scope` and `edits` parts that the menu reads.
 - `phosphor-engine-runtime`: a window keeps its maximize when it moves to its own workspace and that workspace runs a
   placement mode that is different from the mode of the desktop it came from. A snapping own workspace takes the
   window with no zone, so its frame stays the frame of the maximize. A tiling own workspace of the other tiling engine

@@ -7,6 +7,7 @@
 // omits the workspaces pages.
 
 #include "helpers/ModuleHarness.h"
+#include "helpers/TestHost.h"
 
 #include <PhosphorControl/ModuleMetadata.h>
 #include <PhosphorControl/PageController.h>
@@ -127,6 +128,26 @@ private Q_SLOTS:
         }
     }
 
+    /// The three library pages read six parts of their page object
+    /// (LayoutBrowserPage.qml), the layout context menu the last two. Each
+    /// one is there.
+    void libraryPages_getEveryPartTheyRead()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        for (const QString& id : {QStringLiteral("snapping-layouts"), QStringLiteral("tiling-library"),
+                                  QStringLiteral("scrolling-templates")}) {
+            QObject* const page = h.controller(id);
+            QVERIFY2(page, qPrintable(id));
+            const QVariantMap parts = page->property("parts").toMap();
+            for (const QString& part :
+                 {QStringLiteral("catalog"), QStringLiteral("library"), QStringLiteral("algorithms"),
+                  QStringLiteral("order"), QStringLiteral("scope"), QStringLiteral("edits")}) {
+                QVERIFY2(parts.value(part).value<QObject*>() != nullptr, qPrintable(id + QLatin1Char('.') + part));
+            }
+        }
+    }
+
     /// The headless domains: the profiles controller attached to its page,
     /// the three shader domain controllers, and the session's domain.
     void domains_areRegistered()
@@ -235,6 +256,29 @@ private Q_SLOTS:
         QVERIFY(seen.values.isEmpty());
         QCOMPARE(context->property("settings").value<QObject*>(), secondSettings);
         QCOMPARE(second.controller(QStringLiteral("general")), secondGeneral.data());
+    }
+
+    /// The host gets each Settings that the module makes, the one that the
+    /// QML of the pages reads, so that it can bind to it what follows the
+    /// settings in its own process (the animation profiles of a preview).
+    void settingsCreated_reachesTheHost()
+    {
+        PhosphorPlacementSettings::TestHost::clearCreatedSettings();
+        QQmlEngine engine;
+        {
+            ModuleHarness harness;
+            QVERIFY2(harness.loaded, qPrintable(harness.error));
+            QObject* context = engine.singletonInstance<QObject*>(QStringLiteral("org.phosphor.placementsettings"),
+                                                                  QStringLiteral("PlacementContext"));
+            QVERIFY(context != nullptr);
+            const QList<QPointer<QObject>> created = PhosphorPlacementSettings::TestHost::createdSettings();
+            QCOMPARE(created.size(), 1);
+            QVERIFY(!created.constFirst().isNull());
+            QCOMPARE(created.constFirst().data(), context->property("settings").value<QObject*>());
+        }
+        const QList<QPointer<QObject>> created = PhosphorPlacementSettings::TestHost::createdSettings();
+        QCOMPARE(created.size(), 1);
+        QVERIFY2(created.constFirst().isNull(), "the Settings outlived its composition");
     }
 
     /// A host that set no data subdirectory for the surface packs gets a

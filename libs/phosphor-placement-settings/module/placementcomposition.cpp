@@ -69,6 +69,7 @@
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Constants.h>
 #include <PhosphorEngineRuntime/LayoutBundleBuilder.h>
+#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include <PhosphorEngineRuntime/ScreenIdResolver.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ShaderRegistry.h>
@@ -190,6 +191,11 @@ PlacementComposition::PlacementComposition(PhosphorControl::ModuleContext& conte
     m_ruleStore->load();
     m_ruleStoreWatcher = std::make_unique<PhosphorRules::RuleStoreWatcher>(*m_ruleStore);
     m_settings = std::make_unique<Settings>(backend, nullptr, m_ruleStore.get(), nullptr);
+    // What the host binds to the settings in its own process, such as the
+    // animation profiles of the previews.
+    if (const auto& settingsCreated = PhosphorEngineRuntime::placementSettingsHost().settingsCreated) {
+        settingsCreated(*m_settings);
+    }
     // The QML of the pages reads this Settings (PlacementContext). The module
     // hands the slot back to another composition when this one goes.
     installSettings();
@@ -939,14 +945,18 @@ void PlacementComposition::buildPages()
     addPage(QStringLiteral("rules"), m_rulesPage, QStringLiteral("pages/rules/RulesPage.qml"));
 
     // The three library pages: the layout list, the actions on the stores,
-    // the algorithm list and the order of their mode. The stores write at
-    // once, so the pages have no settings and are never dirty.
+    // the algorithm list and the order of their mode, and the per-monitor
+    // scope and the edit actions that the layout context menu uses. The
+    // stores write at once, so the pages have no settings and are never
+    // dirty.
     const auto libraryPage = [this, &page](const QString& id, const QString& qmlFile, PlacementOrder* order) {
         page(id, qmlFile, {},
              {{QStringLiteral("catalog"), part(m_catalog)},
               {QStringLiteral("library"), part(m_layoutLibrary)},
               {QStringLiteral("algorithms"), part(m_algorithmCatalog)},
-              {QStringLiteral("order"), part(order)}});
+              {QStringLiteral("order"), part(order)},
+              {QStringLiteral("scope"), part(m_monitorScope)},
+              {QStringLiteral("edits"), part(m_edits)}});
     };
     libraryPage(QStringLiteral("snapping-layouts"), QStringLiteral("pages/snapping/SnappingLayoutsPage.qml"),
                 snappingOrder);

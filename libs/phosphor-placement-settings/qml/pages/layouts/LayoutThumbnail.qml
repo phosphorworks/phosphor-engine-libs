@@ -20,8 +20,8 @@ import org.phosphor.placementsettings
  * padding, 3 gridUnits vertical chrome). Everything visual is LayoutCard.
  *
  * Zone colors and opacities are NOT passed explicitly. LayoutCard's
- * ZoneColorDefaults preview* defaults resolve through the injected
- * `settingsSource` of the host to the same effective settings-pipeline
+ * ZoneColorDefaults preview* defaults resolve through the
+ * `settingsSource` that PlacementContext sets to the same effective settings-pipeline
  * values the daemon pushes into the popup slots. Only the opacities and
  * the card-state highlight need the explicit settingsSource read because
  * LayoutCard has no singleton default for them.
@@ -198,7 +198,7 @@ Item {
         // Effective settings-pipeline values. The daemon pushes the same
         // settings->activeOpacity()/inactiveOpacity()/highlightColor() into
         // the popup slots (internal.h writeColorSettings); here they come
-        // from the injected settingsSource. Zone fill/border colors need no
+        // from the settingsSource that PlacementContext sets. Zone fill/border colors need no
         // override: LayoutCard's ZoneColorDefaults preview* defaults already
         // resolve through the same source.
         activeOpacity: Components.ZoneColorDefaults.settingsSource ? Components.ZoneColorDefaults.settingsSource.activeOpacity : root._fallbackActiveOpacity
