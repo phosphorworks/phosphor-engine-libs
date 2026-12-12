@@ -11,13 +11,18 @@
 #include <PhosphorSnapEngine/SnapState.h>
 #include "evacueepark_p.h"
 #include "snapenginelogging.h"
+#include <PhosphorEngine/IWindowRegistry.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/LayoutUtils.h>
 
+#include <QSet>
+#include <QStringList>
+
 #include <algorithm>
+#include <optional>
 
 namespace PhosphorSnapEngine {
 
@@ -131,7 +136,33 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
         m_states.addMembership(canonical, key);
         return state;
     };
+    // Whether the compositor shows the window on the desktop and activity in
+    // view on the screen of @p key. A span that the registry does not know,
+    // or a window on every desktop, counts as shown.
+    const auto windowShownOn = [this, &windowId](const PhosphorEngine::PlacementStateKey& key) {
+        const auto ctx = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
+        const std::optional<QSet<int>> desktops = ctx ? ctx->desktopSet() : std::nullopt;
+        if (!desktops) {
+            return true;
+        }
+        const PhosphorEngine::PlacementStateKey shown = currentKeyForScreen(key.screenId);
+        if (!desktops->contains(shown.desktop)) {
+            return false;
+        }
+        const QStringList activities = !ctx->activities.isEmpty()
+            ? ctx->activities
+            : (ctx->activity.isEmpty() ? QStringList{} : QStringList{ctx->activity});
+        return activities.isEmpty() || shown.activity.isEmpty() || activities.contains(shown.activity);
+    };
     bool seated = false;
+    // The zone of a window whose one context was seated out of view,
+    // re-stated once the loop ends.
+    struct HiddenRestatement
+    {
+        QStringList zoneIds;
+        QString screen;
+    };
+    std::optional<HiddenRestatement> hiddenRestatement;
     for (const ParkedSnapContext& ctx : contexts) {
         const QString screen = translateOntoOutput(ctx.key.screenId, returnedPhysicalId, mgr);
         const int desktop = ctx.key.desktop;
@@ -201,6 +232,9 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
                         m_windowTracker->placementStore().record(std::move(*placement));
                     }
                 }
+                if (contexts.size() == 1 && !windowShownOn(key)) {
+                    hiddenRestatement = HiddenRestatement{ctx.zoneIds, screen};
+                }
             }
         } else {
             continue;
@@ -209,6 +243,20 @@ bool SnapEngine::readoptParked(const QString& windowId, const QString& parkedPhy
             seat(key)->markAsAutoSnapped(windowId);
         }
         seated = true;
+    }
+    // A window snapped only on a desktop out of view has its zone stated
+    // too, as one in view has. While the output was away the compositor took
+    // its snapped mark (title bar, border) and KWin moved and shrank it. The
+    // assignment alone gives back neither. A zone apply marks the window
+    // snapped again, and the compositor re-applies the zone when that desktop
+    // is shown. A window with more contexts, or one shown on the screen, is
+    // left to the context in view and to the membership pass.
+    if (hiddenRestatement && m_windowTracker) {
+        const QRect geo = m_windowTracker->resolveZoneGeometry(hiddenRestatement->zoneIds, hiddenRestatement->screen);
+        if (geo.isValid()) {
+            Q_EMIT restatementGeometryRequested(windowId, geo.x(), geo.y(), geo.width(), geo.height(),
+                                                hiddenRestatement->zoneIds.first(), hiddenRestatement->screen);
+        }
     }
     if (seated) {
         qCInfo(PhosphorSnapEngine::lcSnapEngine) << "SnapEngine::readoptParked:" << canonical << "re-seated from"
