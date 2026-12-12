@@ -320,6 +320,9 @@ void SnapEngine::forgetWindow(const QString& windowId)
         m_pendingCarries->byWindow.remove(canonical);
         m_pendingCarries->owedFloatBacks.remove(canonical);
     }
+    if (OwnWorkspaceHolds* holds = ownWorkspaceHolds(this)) {
+        holds->remove(canonical);
+    }
 }
 
 bool SnapEngine::holdsWindowInState(const QString& windowId, const SnapState* state) const
@@ -460,6 +463,11 @@ QSet<int> SnapEngine::desktopsWithActiveState() const
         }
         for (const OwedFloatBack& owed : std::as_const(m_pendingCarries->owedFloatBacks)) {
             out.insert(owed.key.desktop);
+        }
+    }
+    if (const OwnWorkspaceHolds* holds = ownWorkspaceHolds(this)) {
+        for (const OwnWorkspaceZoneHold& hold : *holds) {
+            out.insert(hold.origin.desktop);
         }
     }
     return out;
@@ -650,6 +658,12 @@ int SnapEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
     for (const QString& windowId : tracked) {
         if (!aliveWindowIds.contains(windowId)) {
             m_states.removeWindow(windowId);
+        }
+    }
+    // A window that died away on its own workspace has no return to wait for.
+    if (OwnWorkspaceHolds* holds = ownWorkspaceHolds(this)) {
+        for (auto it = holds->begin(); it != holds->end();) {
+            it = aliveWindowIds.contains(it.key()) ? std::next(it) : holds->erase(it);
         }
     }
     return pruned;

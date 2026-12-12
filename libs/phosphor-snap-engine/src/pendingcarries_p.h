@@ -6,6 +6,7 @@
 #include <PhosphorEngine/EngineTypes.h>
 
 #include <QHash>
+#include <QObject>
 #include <QRect>
 #include <QString>
 #include <QStringList>
@@ -33,6 +34,18 @@ struct OwedFloatBack
     QRect frame;
 };
 
+/// The zones a snapped window held in @c origin when it left for its own
+/// workspace (holdForOwnWorkspace). A trip to a desktop that another engine
+/// runs releases them, so the return takes them back from here.
+struct OwnWorkspaceZoneHold
+{
+    PhosphorEngine::PlacementStateKey origin;
+    QStringList zoneIds;
+    /// True until the first arrival in another context, the trip out. Only
+    /// that arrival leaves its zone behind: a later one is an ordinary move.
+    bool outbound = true;
+};
+
 /// The snap engine's carries waiting for their context to show, per canonical
 /// window id. Not persisted: a restart leaves the window where it is.
 struct SnapPendingCarries
@@ -40,5 +53,78 @@ struct SnapPendingCarries
     QHash<QString, PendingActivityCarry> byWindow;
     QHash<QString, OwedFloatBack> owedFloatBacks;
 };
+
+/// The own-workspace holds of the snap engine, per canonical window id. The
+/// workspace controller's state file keeps them (ownWorkspaceHoldJson).
+using OwnWorkspaceHolds = QHash<QString, OwnWorkspaceZoneHold>;
+
+/// The holder of the own-workspace holds: a child object of the engine. On
+/// this release branch no existing type changes its layout, so the holds
+/// are not a member of SnapPendingCarries or of SnapEngine.
+class OwnWorkspaceHoldStore : public QObject
+{
+public:
+    using QObject::QObject;
+    OwnWorkspaceHolds holds;
+};
+
+inline QString ownWorkspaceHoldStoreName()
+{
+    return QStringLiteral("phosphor-snap-engine-own-workspace-holds");
+}
+
+/// The holds of @p engine, or null when it has none yet.
+inline OwnWorkspaceHolds* ownWorkspaceHolds(const QObject* engine)
+{
+    auto* const store = static_cast<OwnWorkspaceHoldStore*>(
+        engine->findChild<QObject*>(ownWorkspaceHoldStoreName(), Qt::FindDirectChildrenOnly));
+    return store ? &store->holds : nullptr;
+}
+
+/// The holds of @p engine, made on the first use.
+inline OwnWorkspaceHolds& ensureOwnWorkspaceHolds(QObject* engine)
+{
+    if (OwnWorkspaceHolds* holds = ownWorkspaceHolds(engine)) {
+        return *holds;
+    }
+    auto* const store = new OwnWorkspaceHoldStore(engine);
+    store->setObjectName(ownWorkspaceHoldStoreName());
+    return store->holds;
+}
+
+/// Whether @p arrival is the trip out of @p canonicalId to its own
+/// workspace: the window has a hold for another context and has not arrived
+/// anywhere since the hold began. Ends the trip out, so it is true once.
+inline bool takeOwnWorkspaceTripOut(OwnWorkspaceHolds* holds, const QString& canonicalId,
+                                    const PhosphorEngine::PlacementStateKey& arrival)
+{
+    if (!holds) {
+        return false;
+    }
+    const auto it = holds->find(canonicalId);
+    if (it == holds->end() || it->origin == arrival || !it->outbound) {
+        return false;
+    }
+    it->outbound = false;
+    return true;
+}
+
+/// Takes the own-workspace hold of @p canonicalId back when the window
+/// arrives in the context it left (@p arrival), and gives its zones. Any
+/// other arrival (the trip out) keeps the hold and gives nothing.
+inline QStringList takeOwnWorkspaceHold(OwnWorkspaceHolds* holds, const QString& canonicalId,
+                                        const PhosphorEngine::PlacementStateKey& arrival)
+{
+    if (!holds) {
+        return {};
+    }
+    const auto it = holds->constFind(canonicalId);
+    if (it == holds->constEnd() || !(it->origin == arrival)) {
+        return {};
+    }
+    const QStringList zoneIds = it->zoneIds;
+    holds->erase(it);
+    return zoneIds;
+}
 
 } // namespace PhosphorSnapEngine

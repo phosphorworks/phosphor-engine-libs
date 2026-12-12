@@ -81,6 +81,11 @@ void SnapEngine::renumberDesktopsAfterRemoval(int removedDesktop)
             highest = std::max(highest, owed.key.desktop);
         }
     }
+    if (const OwnWorkspaceHolds* holds = ownWorkspaceHolds(this)) {
+        for (const OwnWorkspaceZoneHold& hold : *holds) {
+            highest = std::max(highest, hold.origin.desktop);
+        }
+    }
     applyDesktopRemap(DesktopRemap::removal(removedDesktop, highest));
     // The tracker sizes its own removal map to the numbers its records hold.
     if (m_windowTracker) {
@@ -200,6 +205,14 @@ void SnapEngine::applyDesktopRemap(const DesktopRemap& remap)
         for (auto it = m_pendingCarries->owedFloatBacks.begin(); it != m_pendingCarries->owedFloatBacks.end();) {
             it->key.desktop = remap.map(it->key.desktop);
             it = it->key.desktop == 0 ? m_pendingCarries->owedFloatBacks.erase(it) : std::next(it);
+        }
+    }
+    // An own-workspace hold names the desktop it gives back by number. A hold
+    // whose desktop went has no place left to give back.
+    if (OwnWorkspaceHolds* holds = ownWorkspaceHolds(this)) {
+        for (auto it = holds->begin(); it != holds->end();) {
+            it->origin.desktop = remap.map(it->origin.desktop);
+            it = it->origin.desktop == 0 ? holds->erase(it) : std::next(it);
         }
     }
     if (!moving.isEmpty()) {
