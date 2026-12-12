@@ -103,6 +103,7 @@ add_library(PhosphorSnapEngine SHARED
     src/navigation.cpp
     src/navigation_actions.cpp
     src/navigation_crosssurface.cpp
+    src/ownworkspacehold.cpp
     src/pendingcarries_p.h
     src/resnap_calc.cpp
     src/snapnavigationtargets.cpp
