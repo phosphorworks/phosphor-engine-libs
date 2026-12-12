@@ -179,12 +179,14 @@ private Q_SLOTS:
     void maximizeSurvivesAModeRoundTripWithoutItsRestoreSlot();
     void expellingFromAMaximizedColumnDoesNotMaximizeTheExpelledTile();
     void aWindowAddressedMaximizeExpelsTheActiveTabAndMaximizesItAlone();
-    void aBackgroundTabsMaximizeTakesTheWholeColumn();
+    void aBackgroundTabsMaximizeExpelsOnlyThatTab();
+    void aTabOfABackgroundColumnIsExpelledWithoutTakingTheFocus_data();
+    void aTabOfABackgroundColumnIsExpelledWithoutTakingTheFocus();
     void aStackedColumnsActiveTileIsExpelledToo();
     void anAlreadyMaximizedTabGroupIsUnmaximizedWhole();
     void theFocusedColumnShortcutStillMaximizesAWholeTabGroup();
     void closingTheExpelledTabLeavesTheLauncherUnmaximized();
-    void theFrontTabOfANonActiveColumnStillMaximizesItsWholeColumn();
+    void theFrontTabOfANonActiveColumnIsExpelledWithoutTakingTheFocus();
     void verbReportsWhetherTheStripActuallyChanged();
     void maximizedToEdgesRoundTripsThroughTheBlob();
     void maximizedToEdgesTransfersOnAFuzzyAppIdClaim();
@@ -309,24 +311,77 @@ void TestScrollEngineMaximize::aWindowAddressedMaximizeExpelsTheActiveTabAndMaxi
     QVERIFY(!columnFlagged(engine, QStringLiteral("app|a")));
 }
 
-// A BACKGROUND tab's request keeps the column-wide behaviour. The strip's expel
-// removes the active tile and takes no window id, so expelling on behalf of a
-// tab that is not the active tile would move the wrong window.
-void TestScrollEngineMaximize::aBackgroundTabsMaximizeTakesTheWholeColumn()
+// A BACKGROUND tab's request names that tab too, so it leaves its column the
+// same way, and only it ends up maximized. The column keeps the tab it shows
+// and the strip keeps its focus: the user did not ask for either to change.
+// Before, the whole column took the maximize, so every tab of it read as
+// maximized, and the own-workspace option opened a workspace for each tab.
+void TestScrollEngineMaximize::aBackgroundTabsMaximizeExpelsOnlyThatTab()
 {
     QObject owner;
     ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
     buildATwoTabColumn(engine, QStringLiteral("app|a"));
+    ScrollState* state = stateFor(engine, QStringLiteral("S1"));
+    QVERIFY(state);
     QCOMPARE(columnCountOn(engine), 1);
     QCOMPARE(shownTabOf(engine, QStringLiteral("app|b")), QStringLiteral("app|a"));
+    QCOMPARE(state->strip().activeWindowId(), QStringLiteral("app|a"));
 
     QVERIFY(engine->toggleMaximizeToEdges(QStringLiteral("S1"), QStringLiteral("app|b")));
     QCoreApplication::processEvents();
 
-    QCOMPARE(columnCountOn(engine), 1);
-    QVERIFY(columnFlagged(engine, QStringLiteral("app|a")));
+    QCOMPARE(columnCountOn(engine), 2);
+    QCOMPARE(state->strip().columnOfWindow(QStringLiteral("app|a")), 0);
+    QCOMPARE(state->strip().columnOfWindow(QStringLiteral("app|b")), 1);
     QVERIFY(columnFlagged(engine, QStringLiteral("app|b")));
-    QCOMPARE(shownTabOf(engine, QStringLiteral("app|b")), QStringLiteral("app|a"));
+    QVERIFY(!columnFlagged(engine, QStringLiteral("app|a")));
+    QVERIFY(engine->isMaximizedToEdges(QStringLiteral("app|b")));
+    QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("app|a")));
+    QCOMPARE(state->strip().activeWindowId(), QStringLiteral("app|a"));
+}
+
+// The same for a tab of a column that does not have the strip's focus, with
+// the focused column on either side of it. The focused column keeps the focus
+// and its place in the view.
+void TestScrollEngineMaximize::aTabOfABackgroundColumnIsExpelledWithoutTakingTheFocus_data()
+{
+    QTest::addColumn<bool>("focusLeft");
+    QTest::newRow("focused column left of the tabs") << true;
+    QTest::newRow("focused column right of the tabs") << false;
+}
+
+void TestScrollEngineMaximize::aTabOfABackgroundColumnIsExpelledWithoutTakingTheFocus()
+{
+    QFETCH(bool, focusLeft);
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+    const QString s1 = QStringLiteral("S1");
+    if (focusLeft) {
+        engine->windowOpened(QStringLiteral("app|x"), s1, 0, 0);
+    }
+    buildATwoTabColumn(engine, QStringLiteral("app|a"));
+    if (!focusLeft) {
+        engine->windowOpened(QStringLiteral("app|x"), s1, 0, 0);
+    }
+    engine->windowFocused(QStringLiteral("app|x"), s1);
+    QCoreApplication::processEvents();
+    ScrollState* state = stateFor(engine, s1);
+    QVERIFY(state);
+    QCOMPARE(columnCountOn(engine), 2);
+    const int tabsColumn = state->strip().columnOfWindow(QStringLiteral("app|b"));
+    QCOMPARE(state->strip().columnOfWindow(QStringLiteral("app|a")), tabsColumn);
+    QCOMPARE(state->strip().activeWindowId(), QStringLiteral("app|x"));
+
+    QVERIFY(engine->toggleMaximizeToEdges(s1, QStringLiteral("app|b")));
+    QCoreApplication::processEvents();
+
+    QCOMPARE(columnCountOn(engine), 3);
+    QCOMPARE(state->strip().columnOfWindow(QStringLiteral("app|a")), tabsColumn);
+    QCOMPARE(state->strip().columnOfWindow(QStringLiteral("app|b")), tabsColumn + 1);
+    QVERIFY(engine->isMaximizedToEdges(QStringLiteral("app|b")));
+    QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("app|a")));
+    QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("app|x")));
+    QCOMPARE(state->strip().activeWindowId(), QStringLiteral("app|x"));
 }
 
 // The expel is not a tab feature: a stacked column's active tile asked to
@@ -421,9 +476,9 @@ void TestScrollEngineMaximize::closingTheExpelledTabLeavesTheLauncherUnmaximized
     QVERIFY(maximizedInBatch(tiled).isEmpty());
 }
 
-// The strip's expel acts on the ACTIVE column only, so a front tab of a
-// non-active shared column takes the column-wide arm.
-void TestScrollEngineMaximize::theFrontTabOfANonActiveColumnStillMaximizesItsWholeColumn()
+// The front tab of a column that does not have the focus leaves its column
+// too, and the focus stays on the active column.
+void TestScrollEngineMaximize::theFrontTabOfANonActiveColumnIsExpelledWithoutTakingTheFocus()
 {
     QObject owner;
     ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
@@ -441,8 +496,8 @@ void TestScrollEngineMaximize::theFrontTabOfANonActiveColumnStillMaximizesItsWho
 
     QVERIFY(engine->toggleMaximizeToEdges(QStringLiteral("S1"), QStringLiteral("app|b")));
     QCoreApplication::processEvents();
-    QCOMPARE(columnCountOn(engine), 2);
-    QVERIFY(columnFlagged(engine, QStringLiteral("app|a")));
+    QCOMPARE(columnCountOn(engine), 3);
+    QVERIFY(!columnFlagged(engine, QStringLiteral("app|a")));
     QVERIFY(columnFlagged(engine, QStringLiteral("app|b")));
     QVERIFY(!columnFlagged(engine, QStringLiteral("app|c")));
     QCOMPARE(state->strip().activeWindowId(), QStringLiteral("app|c"));
@@ -935,16 +990,16 @@ void TestScrollEngineMaximize::floatingOneTileOfTwoLeavesTheFlagWithTheColumn()
     QVERIFY(state);
     QCOMPARE(state->strip().columnCount(), 1);
     QCOMPARE(state->strip().columns().first().tiles.size(), 2);
-    // The premises the named press below rests on: the consume focused the
-    // tile it pulled in, so app|a is NOT the active tile, and the column is a
-    // plain stack. Either alone keeps the window-addressed expel out, and the
-    // flag lands on the shared column.
+    // The press below is the focused-column shortcut, so the flag lands on the
+    // shared column: a window-addressed press would take its tile out of the
+    // column first.
     QCOMPARE(state->strip().activeWindowId(), QStringLiteral("app|b"));
     QCOMPARE(state->strip().columns().first().display, ColumnDisplay::Normal);
 
-    engine->toggleMaximizeToEdges(QStringLiteral("S1"), QStringLiteral("app|a"));
+    engine->toggleMaximizeToEdges(QStringLiteral("S1"));
     QCoreApplication::processEvents();
     QVERIFY(columnFlagged(engine, QStringLiteral("app|a")));
+    QVERIFY(columnFlagged(engine, QStringLiteral("app|b")));
 
     engine->setWindowFloat(QStringLiteral("app|b"), true, QStringLiteral("S1"));
     QCoreApplication::processEvents();

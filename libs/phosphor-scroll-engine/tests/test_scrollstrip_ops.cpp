@@ -65,6 +65,8 @@ private Q_SLOTS:
 
     void consumePullsNextColumnsWindow();
     void expelPushesOutToOwnColumn();
+    void expelTileTakesANamedTileAndKeepsTheFocus();
+    void expelTileLeftOfTheFocusKeepsTheView();
     void consumeOrExpelLeadTrail();
     void moveColumnAndTiles();
     void moveColumnToFirstLast();
@@ -148,6 +150,55 @@ void TestScrollStripOps::expelPushesOutToOwnColumn()
     QCOMPARE(strip.activeWindowId(), QStringLiteral("c"));
     // A single-tile column cannot expel.
     QVERIFY(!strip.expelWindowFromColumn(params));
+}
+
+// expelTileFromColumn takes the tile it names, also one that is not the
+// active tile, and moves no focus. The column keeps the tile it shows.
+void TestScrollStripOps::expelTileTakesANamedTileAndKeepsTheFocus()
+{
+    const auto params = defaultParams();
+    ScrollStrip strip = threeColumns(params);
+    QCOMPARE(strip.columnCount(), 3);
+    QVERIFY(strip.focusColumn(1, params));
+    QVERIFY(strip.consumeWindowIntoColumn(params)); // a | b+c, active c
+    QCOMPARE(strip.activeWindowId(), QStringLiteral("c"));
+
+    QVERIFY(strip.expelTileFromColumn(QStringLiteral("b"), params));
+    QCOMPARE(strip.columnCount(), 3);
+    QCOMPARE(strip.columnOfWindow(QStringLiteral("c")), 1);
+    QCOMPARE(strip.columnOfWindow(QStringLiteral("b")), 2);
+    QCOMPARE(strip.activeColumnIndex(), 1);
+    QCOMPARE(strip.activeWindowId(), QStringLiteral("c"));
+    QCOMPARE(strip.columns().at(2).display, ColumnDisplay::Normal);
+    // A lone tile and an unknown window refuse.
+    QVERIFY(!strip.expelTileFromColumn(QStringLiteral("b"), params));
+    QVERIFY(!strip.expelTileFromColumn(QStringLiteral("nope"), params));
+}
+
+// A column inserted left of the focused one must not move the focused column
+// on screen: the anchor is its place in the view. Three half-width columns are
+// wider than the view, so no clamp hides a change.
+void TestScrollStripOps::expelTileLeftOfTheFocusKeepsTheView()
+{
+    const auto params = defaultParams();
+    ScrollStrip strip = threeColumns(params);
+    QCOMPARE(strip.columnCount(), 3);
+    QVERIFY(strip.focusColumn(0, params));
+    QVERIFY(strip.consumeWindowIntoColumn(params)); // a+b | c, active b
+    QVERIFY(strip.insertWindow(QStringLiteral("d"), kHalf, ColumnDisplay::Normal, params));
+    QCOMPARE(strip.columnCount(), 3);
+    QCOMPARE(strip.columnOfWindow(QStringLiteral("a")), 0);
+    QVERIFY(strip.focusColumn(2, params));
+    const QString focused = strip.activeWindowId();
+    const int anchorBefore = strip.viewAnchor();
+    QVERIFY2(anchorBefore > 0, "the strip must be wider than the view");
+
+    QVERIFY(strip.expelTileFromColumn(QStringLiteral("a"), params));
+    QCOMPARE(strip.columnCount(), 4);
+    QCOMPARE(strip.columnOfWindow(QStringLiteral("a")), 1);
+    QCOMPARE(strip.activeColumnIndex(), 3);
+    QCOMPARE(strip.activeWindowId(), focused);
+    QCOMPARE(strip.viewAnchor(), anchorBefore);
 }
 
 void TestScrollStripOps::consumeOrExpelLeadTrail()

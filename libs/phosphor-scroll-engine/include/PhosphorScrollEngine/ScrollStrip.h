@@ -286,6 +286,14 @@ public:
     /// Push the active tile out into its own new column immediately AFTER
     /// the current one along the strip (niri expel-window-from-column).
     bool expelWindowFromColumn(const ScrollLayoutParams& params);
+    /// Push @p windowId, a tile of a column that holds more than one, out into
+    /// its own new column immediately AFTER that column. Unlike
+    /// expelWindowFromColumn it takes any tile, not only the active tile of the
+    /// active column, and it moves no focus: the active column stays the same
+    /// column, and the source column keeps the tile it shows. The view keeps the
+    /// active column where it is. False when @p windowId is not in the strip or
+    /// is alone in its column.
+    bool expelTileFromColumn(const QString& windowId, const ScrollLayoutParams& params);
     /// niri consume-or-expel: when the active tile is alone in its column it
     /// is consumed into the neighbour column in @p delta's direction
     /// (appended); otherwise it is expelled into its own new column on that

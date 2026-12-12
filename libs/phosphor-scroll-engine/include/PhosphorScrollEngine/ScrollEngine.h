@@ -369,10 +369,11 @@ public:
     /// Toggle a column's maximize-to-edges state (full raw work area on both
     /// axes, gap-free; niri maximize-window-to-edges generalized to the
     /// column). Addressing and return as toggleMaximizeColumn. A named window
-    /// that is the active tile of a SHARED column is first expelled into its own
-    /// column. This is the verb the compositor's maximize interception
-    /// dispatches, and the KWin maximize bit mirrors THIS state alone: false
-    /// means no batch is coming, so the effect puts KWin's bit back.
+    /// that shares a column (a tab or a stacked tile) is first expelled into its
+    /// own column on the way in. The active tile of the active column takes the
+    /// focus with it. Any other tile leaves the focus where it is. This is the verb the compositor's maximize
+    /// interception dispatches, and the KWin maximize bit mirrors THIS state alone: false means no batch is coming, so
+    /// the effect puts KWin's bit back.
     bool toggleMaximizeToEdges(const QString& screenId, const QString& windowId = QString());
     void expandColumnToAvailableWidth(const QString& screenId);
     /// Equal shares of the viewport for every column intersecting it, clipped
