@@ -74,10 +74,21 @@ inline QString ownWorkspaceHoldStoreName()
 }
 
 /// The holds of @p engine, or null when it has none yet.
-inline OwnWorkspaceHolds* ownWorkspaceHolds(const QObject* engine)
+inline OwnWorkspaceHoldStore* ownWorkspaceHoldStore(const QObject* engine)
 {
-    auto* const store = static_cast<OwnWorkspaceHoldStore*>(
+    return dynamic_cast<OwnWorkspaceHoldStore*>(
         engine->findChild<QObject*>(ownWorkspaceHoldStoreName(), Qt::FindDirectChildrenOnly));
+}
+
+inline OwnWorkspaceHolds* ownWorkspaceHolds(QObject* engine)
+{
+    OwnWorkspaceHoldStore* const store = ownWorkspaceHoldStore(engine);
+    return store ? &store->holds : nullptr;
+}
+
+inline const OwnWorkspaceHolds* ownWorkspaceHolds(const QObject* engine)
+{
+    const OwnWorkspaceHoldStore* const store = ownWorkspaceHoldStore(engine);
     return store ? &store->holds : nullptr;
 }
 
