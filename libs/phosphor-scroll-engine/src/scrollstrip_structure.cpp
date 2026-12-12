@@ -65,7 +65,7 @@ void handOffTabbedHeightOwner(Column& col, const QString& departedId)
 /// itself full width, the same sub-fallback the maximize toggle uses to avoid
 /// handing back a column that is still full.
 ///
-/// Shared by expelWindowFromColumn and consumeOrExpel's expel arm: the chord
+/// Shared by expelWindowFromColumn, expelTileFromColumn and consumeOrExpel's expel arm: the chord
 /// creates the same second column and must narrow it the same way.
 ColumnWidth expelledColumnWidth(const Column& source, const ScrollLayoutParams& params)
 {
@@ -862,6 +862,53 @@ bool ScrollStrip::expelWindowFromColumn(const ScrollLayoutParams& params)
     }
     m_activeColumnIdx = insertAt;
     reanchorAfterFocusChange(prevIdx, oldViewOffset, params);
+    return true;
+}
+
+bool ScrollStrip::expelTileFromColumn(const QString& windowId, const ScrollLayoutParams& params)
+{
+    const int sourceIdx = columnOfWindow(windowId);
+    if (sourceIdx < 0) {
+        return false;
+    }
+    Column& source = m_columns[sourceIdx];
+    const int tileIdx = source.indexOfWindow(windowId);
+    if (source.tiles.size() < 2 || tileIdx < 0) {
+        return false;
+    }
+    const int oldViewOffset = viewOffsetFor(params);
+    const Tile expelled = source.tiles.takeAt(tileIdx);
+    // The source keeps showing the tile it showed. A tile before it moved down
+    // by one, and the expelled one, when it was the shown one, hands the place
+    // to the tile that now holds its index.
+    if (tileIdx < source.activeTileIdx) {
+        --source.activeTileIdx;
+    }
+    if (source.activeTileIdx >= source.tiles.size()) {
+        source.activeTileIdx = source.tiles.size() - 1;
+    }
+    // By-index removal, so the chokepoint's owner handoff has to happen here.
+    handOffTabbedHeightOwner(source, expelled.windowId);
+    Column newCol;
+    newCol.width = expelledColumnWidth(source, params);
+    newCol.display = ColumnDisplay::Normal;
+    newCol.tiles.append(expelled);
+    const int insertAt = sourceIdx + 1;
+    // A column inserted left of the active one moves the active column along
+    // the strip, so the view offset must move with it, as a removal left of
+    // the active column keeps the anchor (removeWindowInternal).
+    const bool leftOfActive = insertAt <= m_activeColumnIdx;
+    m_columns.insert(insertAt, newCol);
+    if (m_preMaximizeColumnIdx >= insertAt) {
+        ++m_preMaximizeColumnIdx;
+    }
+    if (m_activeColumnIdx >= insertAt) {
+        ++m_activeColumnIdx;
+    }
+    // The focus does not move, so the view keeps the active column where it
+    // was on screen (keepOrRecenterAnchor, which also lets the centering
+    // policy take the view).
+    m_viewAnchor = keepOrRecenterAnchor(leftOfActive ? viewOffsetFor(params) : oldViewOffset, params);
     return true;
 }
 
