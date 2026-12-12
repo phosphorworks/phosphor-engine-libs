@@ -94,6 +94,7 @@ bool s_layoutImportConfigAvailable = false;
 bool s_externalWorkspacesPrerequisite = true;
 #endif
 MoveLatticeCalls s_moveLatticeCalls;
+QList<QPointer<QObject>> s_createdSettings;
 
 class TestMoveLattice : public PhosphorEngineRuntime::IMoveLattice
 {
@@ -206,6 +207,9 @@ PhosphorEngineRuntime::PlacementSettingsHost testPlacementSettingsHost()
                                                          fileImportLayoutId()};
     };
     host.layoutImportSources = {source};
+    host.settingsCreated = [](PhosphorEngineRuntime::Settings& settings) {
+        s_createdSettings.append(QPointer<QObject>(&settings));
+    };
     return host;
 }
 
@@ -240,6 +244,16 @@ MoveLatticeCalls moveLatticeCalls()
 void clearMoveLatticeCalls()
 {
     s_moveLatticeCalls = {};
+}
+
+QList<QPointer<QObject>> createdSettings()
+{
+    return s_createdSettings;
+}
+
+void clearCreatedSettings()
+{
+    s_createdSettings.clear();
 }
 
 void setExternalWorkspacesPrerequisite(bool met)

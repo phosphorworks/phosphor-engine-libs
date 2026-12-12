@@ -6,8 +6,12 @@
 #include <PhosphorEngineRuntime/Settings.h>
 
 #include <QList>
+#include <QLoggingCategory>
+#include <QQmlEngine>
 
 namespace PhosphorPlacementSettings {
+
+Q_STATIC_LOGGING_CATEGORY(lcPlacementContext, "phosphor.placementsettings.context")
 
 namespace {
 
@@ -45,6 +49,42 @@ PlacementContext::PlacementContext(QObject* parent)
 PlacementContext::~PlacementContext()
 {
     s_instances.removeOne(this);
+}
+
+PlacementContext* PlacementContext::create(QQmlEngine* engine, QJSEngine* scriptEngine)
+{
+    Q_UNUSED(scriptEngine)
+    auto* context = new PlacementContext(nullptr);
+    if (engine != nullptr) {
+        context->bindZoneColors(*engine);
+    }
+    return context;
+}
+
+void PlacementContext::bindZoneColors(QQmlEngine& engine)
+{
+    QObject* zoneColors =
+        engine.singletonInstance<QObject*>(QStringLiteral("Phosphor.Components"), QStringLiteral("ZoneColorDefaults"));
+    if (zoneColors == nullptr) {
+        return;
+    }
+    // A write to a property that the object does not have adds a dynamic
+    // property and changes no color, so say it once here.
+    if (zoneColors->metaObject()->indexOfProperty("settingsSource") < 0) {
+        qCWarning(lcPlacementContext) << "ZoneColorDefaults of Phosphor.Components has no settingsSource property."
+                                      << "The zone previews show the colors of the theme.";
+        return;
+    }
+    m_zoneColors = zoneColors;
+    connect(this, &PlacementContext::settingsChanged, this, &PlacementContext::updateZoneColors);
+    updateZoneColors();
+}
+
+void PlacementContext::updateZoneColors()
+{
+    if (m_zoneColors) {
+        m_zoneColors->setProperty("settingsSource", QVariant::fromValue<QObject*>(s_settings.data()));
+    }
 }
 
 PhosphorEngineRuntime::Settings* PlacementContext::settings() const

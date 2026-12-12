@@ -108,6 +108,15 @@ struct PlacementSettingsHost
 
     /// The formats that the host imports layouts from.
     QList<LayoutImportSource> layoutImportSources;
+
+    /// Called with each Settings that the module makes, once, right after the
+    /// module makes it and before the pages read it. The host binds to it what
+    /// follows the settings in its own process, for example its animation
+    /// profiles (AnimationBootstrap::bindToSettings), so that a preview plays
+    /// the timing of the user. The Settings goes when the module drops the
+    /// application that it was made for, so bind with connections that end
+    /// with it. Null: nothing follows the settings.
+    std::function<void(Settings& settings)> settingsCreated;
 };
 
 /// Install the host's part of the placement settings. Call once at startup,

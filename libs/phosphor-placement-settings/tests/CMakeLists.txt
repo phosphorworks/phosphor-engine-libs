@@ -233,6 +233,11 @@ target_link_libraries(test_placement_qml_pages_load
         PhosphorZoneRenderingQmlplugin
         phosphor_placement_settings_test_componentsplugin
 )
+# The singleton PlacementContext gives its settings to the zone colors of
+# Phosphor.Components, which a host supplies, and warns without them.
+target_link_libraries(test_placement_context PRIVATE phosphor_placement_settings_test_componentsplugin)
+target_link_libraries(test_placement_qml_module PRIVATE phosphor_placement_settings_test_componentsplugin)
+target_link_libraries(test_placement_module PRIVATE phosphor_placement_settings_test_componentsplugin)
 phosphor_placement_settings_add_test(rules/test_rule_controller.cpp)
 phosphor_placement_settings_add_test(rules/test_rule_controller_overview.cpp)
 phosphor_placement_settings_add_test(rules/test_rule_controller_vocabulary.cpp)
@@ -264,6 +269,7 @@ phosphor_placement_settings_add_test(pages/test_workspaces_config_pages.cpp
     NAME test_workspaces_config_pages_no_workspaces NO_WORKSPACES)
 phosphor_placement_settings_add_test(module/test_placement_module.cpp NAME test_placement_module_no_workspaces
     NO_WORKSPACES MODULE)
+target_link_libraries(test_placement_module_no_workspaces PRIVATE phosphor_placement_settings_test_componentsplugin)
 phosphor_placement_settings_add_test(module/test_placement_module_testhost.cpp
     NAME test_placement_module_testhost_no_workspaces NO_WORKSPACES MODULE)
 

@@ -4,18 +4,17 @@
 // The QML module org.phosphor.placementsettings: what its pages ask of the
 // window (PlacementWindow), the shared layout menu of each window
 // (LayoutMenus), the aspect-ratio labels, the translations from QML, the
-// scoped settings card and the shader preview items.
+// scoped settings card, the layout thumbnail and the shader preview items.
+
+#include "helpers/KirigamiGuard.h"
 
 #include <QCoreApplication>
-#include <QFileInfo>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRegularExpression>
 #include <QTest>
-
-#include <algorithm>
 
 #include <memory>
 
@@ -30,14 +29,6 @@ std::unique_ptr<QObject> create(QQmlEngine& engine, const QByteArray& qml)
         qWarning().noquote() << component.errorString();
     }
     return object;
-}
-
-bool hasKirigami(const QQmlEngine& engine)
-{
-    const QStringList paths = engine.importPathList();
-    return std::any_of(paths.cbegin(), paths.cend(), [](const QString& path) {
-        return QFileInfo::exists(path + QStringLiteral("/org/kde/kirigami/qmldir"));
-    });
 }
 
 QStringList strings(const QVariant& value)
@@ -291,12 +282,7 @@ private Q_SLOTS:
     void manageCard_importMenuKeepsTheSourcesInOrder()
     {
         QQmlEngine engine;
-        if (!hasKirigami(engine)) {
-            if (qEnvironmentVariableIsSet("CI")) {
-                QFAIL("Kirigami is not installed");
-            }
-            QSKIP("Kirigami is not installed");
-        }
+        REQUIRE_KIRIGAMI(engine);
         const std::unique_ptr<QObject> root = create(
             engine,
             QByteArrayLiteral("import QtQuick\n"
@@ -337,17 +323,42 @@ private Q_SLOTS:
         }
     }
 
+    /// A layout page reaches LayoutCard of Phosphor.Components through
+    /// LayoutThumbnail, which declares the strip properties itself and hands
+    /// them on. Tested at the card only, it would pass with the thumbnail
+    /// unwired.
+    void layoutThumbnail_forwardsTheStripPropertiesToItsCard()
+    {
+        QQmlEngine engine;
+        REQUIRE_KIRIGAMI(engine);
+        const std::unique_ptr<QObject> root =
+            create(engine,
+                   QByteArrayLiteral("import QtQuick\n"
+                                     "import org.phosphor.placementsettings\n"
+                                     "LayoutThumbnail {\n"
+                                     "    layout: ({ zones: [], displayName: \"Fixture\" })\n"
+                                     "    stripAxisHint: \"vertical\"\n"
+                                     "    stripEmptyCaption: \"No windows on the strip yet\"\n"
+                                     "}\n"));
+        QVERIFY(root);
+        bool sawCaption = false;
+        const auto children = root->findChildren<QQuickItem*>();
+        for (QQuickItem* child : children) {
+            const QVariant caption = child->property("caption");
+            if (caption.isValid() && caption.toString() == QLatin1String("No windows on the strip yet")) {
+                sawCaption = true;
+                QCOMPARE(child->property("verticalAxis").toBool(), true);
+            }
+        }
+        QVERIFY(sawCaption);
+    }
+
     /// A scoped card shows the monitor scope chip only when it has both the
     /// scope and the overrides.
     void scopedCard_showsTheChipWithScopeAndOverrides()
     {
         QQmlEngine engine;
-        if (!hasKirigami(engine)) {
-            if (qEnvironmentVariableIsSet("CI")) {
-                QFAIL("Kirigami is not installed");
-            }
-            QSKIP("Kirigami is not installed");
-        }
+        REQUIRE_KIRIGAMI(engine);
         const std::unique_ptr<QObject> root =
             create(engine,
                    QByteArrayLiteral("import QtQuick\n"
