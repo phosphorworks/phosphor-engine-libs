@@ -18,6 +18,8 @@
 
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngine/IPlacementEngine.h>
+#include <PhosphorEngine/WindowRegistry.h>
+#include <PhosphorIdentity/WindowId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
@@ -29,6 +31,7 @@
 #include <PhosphorZones/Zone.h>
 
 #include <QHash>
+#include <QJsonObject>
 
 #include <array>
 #include <optional>
@@ -75,9 +78,12 @@ QString zoneWithSameOrdinal(PhosphorZones::LayoutRegistry* layouts, PhosphorSnap
     return toZone ? toZone->id().toString() : QString();
 }
 
-/// Whether @p source, the engine that places @p windowId, has it maximized to
-/// the edges. Only the tiling engines keep a maximize of their own.
-bool sourceMaximizedToEdges(PhosphorEngine::PlacementEngineBase* source, const QString& windowId)
+/// Whether @p windowId, which @p source places, is maximized. A tiling engine
+/// keeps a maximize of its own (to the edges). The compositor maximizes a
+/// window that another engine places (a snapped one), and @p registry has
+/// that state from the window's metadata.
+bool sourceMaximized(PhosphorEngine::PlacementEngineBase* source, const PhosphorEngine::WindowRegistry* registry,
+                     const QString& windowId)
 {
     if (const auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(source)) {
         return scroll->isMaximizedToEdges(windowId);
@@ -85,7 +91,24 @@ bool sourceMaximizedToEdges(PhosphorEngine::PlacementEngineBase* source, const Q
     if (const auto* tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(source)) {
         return tile->isMaximizedToEdges(windowId);
     }
-    return false;
+    if (!registry) {
+        return false;
+    }
+    const std::optional<PhosphorEngine::WindowMetadata> meta =
+        registry->metadata(PhosphorIdentity::WindowId::extractInstanceId(windowId));
+    return meta && meta->isMaximized.value_or(false);
+}
+
+/// Whether the own-workspace hold that @p snap keeps for @p windowId gives
+/// back zones in the context that a move lands in: @p screenId, @p desktop
+/// and @p activity name the context that the window left.
+bool snapHoldReturnsTo(const PhosphorEngine::PlacementEngineBase* snap, const QString& windowId,
+                       const QString& screenId, int desktop, const QString& activity)
+{
+    const QJsonObject hold = snap->ownWorkspaceHoldJson(windowId);
+    return !hold.isEmpty() && hold.value(QLatin1String("desktop")).toInt() == desktop
+        && hold.value(QLatin1String("activity")).toString() == activity
+        && PhosphorScreens::ScreenIdentity::screensMatch(hold.value(QLatin1String("screen")).toString(), screenId);
 }
 
 } // namespace
@@ -232,10 +255,16 @@ void WindowTracker::moveWindowToWorkspaceImpl(const QString& rawWindowId, const 
     // lands on). A minimized window's float is the engine's suspension of its
     // placement, not the user's float, so it still hands off and keeps its
     // place.
+    const bool snapSource = sourceEngine && sourceEngine == m_snapEngine.data();
     const bool placedBySource = sourceEngine
-        && (sourceEngine == m_snapEngine.data() ? !snapEngine()->zoneForWindow(windowId).isEmpty()
-                                                : sourceEngine->isWindowTiled(windowId));
-    if (!sourceEngine || (!placedBySource && !m_service->isSuspensionFloat(windowId))) {
+        && (snapSource ? !snapEngine()->zoneForWindow(windowId).isEmpty() : sourceEngine->isWindowTiled(windowId));
+    // A snapped window on its way back from its own workspace is free there,
+    // but its own-workspace hold gives it its zones back on the desktop it
+    // left, so the return hands it off like a snapped window.
+    const bool returnsToHold = snapSource && !placedBySource
+        && snapHoldReturnsTo(sourceEngine, windowId, landingScreen, targetDesktop,
+                             m_layoutManager ? m_layoutManager->currentActivity() : QString());
+    if (!sourceEngine || (!placedBySource && !returnsToHold && !m_service->isSuspensionFloat(windowId))) {
         // The output leg matters here too: a move-workspace-to-monitor rider
         // keeps its desktop, so the desktop leg alone would leave the floating
         // rider on the source output. The effect skips a leg that is already
@@ -571,11 +600,13 @@ void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourc
         // snapped on, and a slot left snapped would read back as a zone on
         // the desktop it moved to (F516).
         // A window on its way to its own workspace keeps its maximize there.
-        // The maximize is its source engine's own state, which the release
-        // ends unless that engine runs the destination too (its own hold
-        // keeps it), so a tiling destination of another engine takes it over
-        // first.
-        if (ownWorkspaceTrip && targetEngine != sourceEngine && sourceMaximizedToEdges(sourceEngine, windowId)) {
+        // A tiling destination of another engine takes the maximize over
+        // first. A tiling source's maximize is its own state, which the
+        // release ends unless that engine runs the destination too (its own
+        // hold keeps it). The first tiling of the destination would end a
+        // compositor maximize (a snapped window).
+        if (ownWorkspaceTrip && targetEngine != sourceEngine
+            && sourceMaximized(sourceEngine, m_windowRegistry.data(), windowId)) {
             if (auto* const tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(targetEngine)) {
                 tile->maximizeToEdgesOnArrival(windowId);
             } else if (auto* const scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(targetEngine)) {

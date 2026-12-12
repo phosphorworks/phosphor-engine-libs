@@ -403,6 +403,13 @@ public:
     /// Per context: keeps a membership on another desktop still in snapping
     /// mode (the window stays snapped there); forgets the window otherwise.
     void handoffRelease(const QString& windowId) override;
+    /// Keeps the zones of a snapped window that leaves for its own workspace.
+    /// A trip to a desktop that another engine runs releases them, and the
+    /// return (handoffReceive into the context it left) takes them back.
+    void holdForOwnWorkspace(const QString& windowId) override;
+    void dropOwnWorkspaceHold(const QString& windowId) override;
+    QJsonObject ownWorkspaceHoldJson(const QString& windowId) const override;
+    void restoreOwnWorkspaceHold(const QString& windowId, const QJsonObject& hold) override;
     QString screenForTrackedWindow(const QString& windowId) const override;
     /// Whether some store of this engine holds the window, in any context:
     /// snapped, snap-floated, a residence, a screenless float in the global
