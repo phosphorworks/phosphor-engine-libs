@@ -657,11 +657,7 @@ int AnimationsPageController::setShaderParametersOnPaths(const QStringList& rawP
                                      // that pack back to inherited the first time a slider moved.
                                      // `hasStored` needs no test here: the shared helper already
                                      // hands over a default-constructed profile when there is none.
-                                     ShaderProfile profile = stored;
-                                     if (bounded.isEmpty())
-                                         profile.parameters.reset();
-                                     else
-                                         profile.parameters = bounded;
+                                     //
                                      // Nothing engaged means there is no override left to store, so
                                      // the entry goes rather than becoming an empty one. This is also
                                      // how "revert my parameters to inherited" lands, and how
@@ -672,9 +668,21 @@ int AnimationsPageController::setShaderParametersOnPaths(const QStringList& rawP
                                      // preset instead of dropping the edits made on top of it. All
                                      // three slots are independently engaged; the sibling
                                      // setShaderPresetOnPaths tests all three.
-                                     if (!profile.effectId.has_value() && !profile.parameters.has_value()
-                                         && !profile.presetId.has_value())
+                                     //
+                                     // The test runs BEFORE the copy, on the stored slots and the new map.
+                                     // The copy then goes straight into the returned optional. A local
+                                     // copy that the lambda then dropped or moved out made GCC warn in an
+                                     // LTO build (-Wmaybe-uninitialized). The warning said that a
+                                     // disengaged optional QString may be read uninitialized. The code
+                                     // never reads it.
+                                     if (!stored.effectId.has_value() && bounded.isEmpty()
+                                         && !stored.presetId.has_value())
                                          return std::nullopt;
+                                     std::optional<ShaderProfile> profile(std::in_place, stored);
+                                     if (bounded.isEmpty())
+                                         profile->parameters.reset();
+                                     else
+                                         profile->parameters = bounded;
                                      return profile;
                                  });
 }
