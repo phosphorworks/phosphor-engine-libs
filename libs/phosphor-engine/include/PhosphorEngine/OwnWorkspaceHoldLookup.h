@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIdentity/WindowId.h>
 
 #include <QString>
@@ -37,6 +38,45 @@ auto findOwnWorkspaceHold(Holds& holds, const QString& windowId) -> decltype(hol
         }
     }
     return holds.end();
+}
+
+/// The id of @p screenId after the screen @p oldId became @p newId: the
+/// screen itself or a virtual screen of it. Empty when @p screenId is on
+/// another screen.
+///
+/// The identifier of an output flips between its bare and its
+/// connector-qualified spelling when a monitor of the same model connects or
+/// leaves.
+inline QString screenIdAfterRename(const QString& screenId, const QString& oldId, const QString& newId)
+{
+    if (oldId.isEmpty() || newId.isEmpty() || oldId == newId) {
+        return QString();
+    }
+    if (screenId == oldId) {
+        return newId;
+    }
+    if (screenId.startsWith(oldId + PhosphorIdentity::VirtualScreenId::Separator)) {
+        return newId + screenId.mid(oldId.size());
+    }
+    return QString();
+}
+
+/// Moves the origin of each own-workspace hold in @p holds from the screen
+/// @p oldId to @p newId (see screenIdAfterRename()). A hold whose origin
+/// still names the old id never matches the context that the window returns
+/// to. Returns the number of holds that moved.
+template<typename Holds>
+int renameOwnWorkspaceHoldScreen(Holds& holds, const QString& oldId, const QString& newId)
+{
+    int moved = 0;
+    for (auto it = holds.begin(); it != holds.end(); ++it) {
+        const QString renamed = screenIdAfterRename(it->origin.screenId, oldId, newId);
+        if (!renamed.isEmpty()) {
+            it->origin.screenId = renamed;
+            ++moved;
+        }
+    }
+    return moved;
 }
 
 } // namespace PhosphorEngine
