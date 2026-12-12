@@ -519,10 +519,14 @@ ColumnLayout {
                 }
 
                 // ── Leaf row ──
+                // It takes the width that it prefers, and gives up width when
+                // the row is narrower. Its value pill then elides.
                 Loader {
                     active: delegate.kind === "leaf"
                     visible: active
                     Layout.alignment: Qt.AlignVCenter
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: item ? Math.ceil(item.implicitWidth) : 0
                     sourceComponent: leafRow
                 }
 
@@ -636,14 +640,20 @@ ColumnLayout {
                         Kirigami.Theme.colorSet: Kirigami.Theme.View
                         Kirigami.Theme.inherit: false
                         Layout.alignment: Qt.AlignVCenter
-                        implicitWidth: valueLabel.implicitWidth + Kirigami.Units.largeSpacing * 2
+                        // The layout rounds a maximum width down to whole pixels. A
+                        // fractional width here would make the pill narrower than its
+                        // text, and the text would elide.
+                        implicitWidth: Math.ceil(valueLabel.implicitWidth) + Kirigami.Units.largeSpacing * 2
                         implicitHeight: valueLabel.implicitHeight + Kirigami.Units.smallSpacing
                         // Cap the pill so a long Title, a regex, or a raw zone
                         // UUID elides inside it instead of running past the row
                         // edge. The label below keeps its full text as its
                         // implicitWidth, so a short value still sizes the pill
-                        // to fit exactly.
-                        Layout.maximumWidth: Kirigami.Units.gridUnit * 20
+                        // to fit exactly. In a narrow row the pill gives up
+                        // width down to its minimum.
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: Math.min(implicitWidth, Kirigami.Units.gridUnit * 3)
+                        Layout.maximumWidth: Math.min(implicitWidth, Kirigami.Units.gridUnit * 20)
                         radius: Kirigami.Units.smallSpacing
                         color: Kirigami.Theme.alternateBackgroundColor
                         border.width: 1

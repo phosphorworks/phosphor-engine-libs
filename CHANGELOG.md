@@ -133,6 +133,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: a long value in the match view of an open rule row, such as the application ID
+  `org.freedesktop.impl.portal.desktop.kde`, elides in a narrow window. Before, it went past the right edge of the row.
 - `phosphor-placement-settings`: the action summary of a rule row on the Rules page gets narrower when the row has
   less space, down to 6 grid units. Before, it kept a width of 18 grid units, so in a window of 940 px the buttons of
   the row went past its right edge.
