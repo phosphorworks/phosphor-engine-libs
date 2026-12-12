@@ -139,6 +139,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-tile-engine`: a window that comes back from its own workspace to an autotiling desktop is no longer
   maximized there. Before, a window restored on an own workspace that the tile engine did not run came back
   maximized, and so went to a new own workspace again and again.
+- `phosphor-scroll-engine`: a maximize request that names a window in a shared column now takes only that tile out of
+  the column. This also holds for a hidden tab and for a column without the focus. Before, such a request maximized the
+  whole column, so every tab of it read as maximized. With an own-workspace option on, each tab then got a workspace of
+  its own. `ScrollStrip::expelTileFromColumn` expels a tile by its id and keeps the focus.
 - `phosphor-engine-runtime`: a dialog, a notification or a window that keeps out of the task bar no longer gets an own
   workspace when it goes fullscreen, is maximized or covers its screen with no frame. The visitor path already refused
   such windows.
