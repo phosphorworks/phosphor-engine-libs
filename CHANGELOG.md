@@ -38,6 +38,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-snap-engine`: a window snapped only on a desktop out of view gets its zone stated again when its output
+  returns and the window is re-seated, as a window in view does. Before, only its assignment came back, so the
+  compositor did not mark it snapped again and did not re-apply its zone.
 - `phosphor-scroll-engine`: a maximize request that names a window in a shared column now takes only that tile out of
   the column. This also holds for a hidden tab and for a column without the focus. Before, such a request maximized the
   whole column, so every tab of it read as maximized. With an own-workspace option on, each tab then got a workspace of
