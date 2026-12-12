@@ -16,6 +16,7 @@
 #include <PhosphorScrollEngine/ScrollEngine.h>
 
 #include <PhosphorEngine/IWindowTrackingService.h>
+#include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
 #include <PhosphorEngine/WindowPlacementStore.h>
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorScrollEngine/IScrollSettings.h>
@@ -665,7 +666,10 @@ void ScrollEngine::dropMaximizeOnArrival(const QString& rawWindowId)
 
 void ScrollEngine::dropOwnWorkspaceHold(const QString& rawWindowId)
 {
-    m_ownWorkspaceHolds.remove(canonicalizeForLookup(rawWindowId));
+    if (const auto it = PhosphorEngine::findOwnWorkspaceHold(m_ownWorkspaceHolds, canonicalizeForLookup(rawWindowId));
+        it != m_ownWorkspaceHolds.end()) {
+        m_ownWorkspaceHolds.erase(it);
+    }
 }
 
 bool ScrollEngine::columnHoldsFullscreenHold(const ScrollStrip& strip, int columnIdx) const

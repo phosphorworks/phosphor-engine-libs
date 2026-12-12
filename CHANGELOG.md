@@ -162,6 +162,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   (`PlacementEngineBase::holdForOwnWorkspace()`), and the state file of the workspace controller keeps the hold. An
   own workspace that snaps no longer keeps the zone in its own state, so no read there finds the maximized window in
   a zone.
+- `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: the own-workspace hold of a window that
+  closed while the daemon was down is found by the bare instance id of the window. The workspace controller drops it
+  at start, and a save keeps it. The new `PhosphorEngine/OwnWorkspaceHoldLookup.h` does the lookup.
 - `phosphor-tile-engine`: a window that comes back from its own workspace to an autotiling desktop is no longer
   maximized there. Before, a window restored on an own workspace that the tile engine did not run came back
   maximized, and so went to a new own workspace again and again.
