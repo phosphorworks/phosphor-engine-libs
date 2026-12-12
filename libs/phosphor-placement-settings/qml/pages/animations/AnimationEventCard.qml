@@ -102,9 +102,10 @@ Item {
     /// falls back to the controller's label for an ancestor with no card here.
     property var pageEventLabels: ({})
     /// Optional rows that belong to this one event and are not part of its
-    /// profile, such as the Focused animation choice on the Windows page.
-    /// The card shows them below the banners and above the shared editor.
-    /// The host page owns their values, and the card only places them. The
+    /// profile, such as the extension point of the Focused event on the
+    /// Windows page. The card shows them below the banners and above the
+    /// shared editor. The host page owns their values, and the card only
+    /// places them. The
     /// rows must not hide themselves (advancedOnly, a visible binding), because
     /// the card keeps their height and the separator above them.
     property Component extraComponent: null

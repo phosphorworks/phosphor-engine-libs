@@ -69,6 +69,12 @@ public:
     /// page follows no registry.
     QString dirtyScope() const;
 
+    /// True when the page stands in for its whole group (dirtyScope() is not
+    /// the local id), as a condensed simple page does. Its Reset and Discard
+    /// then reach the pages of the group that are hidden now. A host says so
+    /// in its prompts.
+    Q_INVOKABLE bool coversItsGroup() const;
+
     /// The options of the picker of the setting at @p anchor, as
     /// `[{ text, value }, ...]`: a WideComboBox model with textRole "text"
     /// and valueRole "value". See choiceOptions(). An empty list, with a
@@ -79,6 +85,14 @@ public:
     void apply() override;
     void discard() override;
     void resetToDefaults() override;
+    /// True when the session can reset the scope of the page
+    /// (ISettingsSession::pageSupportsReset). False while the page follows no
+    /// session.
+    bool supportsReset() const override;
+    /// Discards the staged edits of the scope of the page through the
+    /// session (ISettingsSession::discardPage), for the Discard of this page
+    /// only. discard() leaves the work to the Discard of the application.
+    void discardPage() override;
 
 private:
     /// The session, or null when the page follows none or the session is

@@ -120,6 +120,29 @@ void ConfigPage::discard()
     Q_EMIT discardResult(true, QString());
 }
 
+bool ConfigPage::coversItsGroup() const
+{
+    return dirtyScope() != m_localId;
+}
+
+bool ConfigPage::supportsReset() const
+{
+    const ISettingsSession* const current = session();
+    return current != nullptr && m_pages && current->pageSupportsReset(dirtyScope());
+}
+
+void ConfigPage::discardPage()
+{
+    ISettingsSession* const current = session();
+    if (current == nullptr || !m_pages) {
+        return;
+    }
+    const QString scope = dirtyScope();
+    if (current->pageSupportsDiscard(scope)) {
+        current->discardPage(scope);
+    }
+}
+
 void ConfigPage::resetToDefaults()
 {
     // The session resets the keys of the scope, from pageOwnedConfigKeys, and

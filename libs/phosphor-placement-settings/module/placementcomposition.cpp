@@ -866,8 +866,9 @@ void PlacementComposition::buildPages()
             qCWarning(lcPlacementModule) << "No QML file for the animation page" << id;
             continue;
         }
-        // Windows also has the Focused animation row, a key of the host that
-        // reaches the dirty mark through Settings::hostValueChanged.
+        // Windows has no row of the config file of its own. The rows that
+        // another module adds at its extension point "focused-event" have
+        // their own domains.
         const bool windows = id == QLatin1String("animations-windows");
         page(id, *file, windows ? animationsWindowsPageEntries() : QList<PhosphorControl::ConfigEntry>{},
              animationParts);

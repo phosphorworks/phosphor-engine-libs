@@ -49,7 +49,9 @@ struct FakeSession : QObject, ISettingsSession
     QStringList dirty;
     std::function<bool(const QString&)> truth;
     QStringList resettable{QStringLiteral("general")};
+    QStringList discardable{QStringLiteral("general")};
     QStringList resets;
+    QStringList discards;
     QStringList refusals;
 
     bool isPageDirty(const QString& page) const override
@@ -60,16 +62,17 @@ struct FakeSession : QObject, ISettingsSession
     {
         return resettable.contains(page);
     }
-    bool pageSupportsDiscard(const QString&) const override
+    bool pageSupportsDiscard(const QString& page) const override
     {
-        return true;
+        return discardable.contains(page);
     }
     void resetPage(const QString& page) override
     {
         resets << page;
     }
-    void discardPage(const QString&) override
+    void discardPage(const QString& page) override
     {
+        discards << page;
     }
     void refuseReset(const QString& page) override
     {
@@ -250,6 +253,48 @@ private Q_SLOTS:
         QCOMPARE(session.refusals, QStringList{QStringLiteral("snapping-overlay-behavior")});
     }
 
+    /// The page supports a reset only when the session can reset its scope,
+    /// and only while it follows a session.
+    void supportsReset_followsTheSession()
+    {
+        IsolatedConfigGuard guard;
+        Settings settings;
+        SettingsValueSource values{settings};
+        PageRegistry pages;
+        FakeSession session;
+        ConfigPage general(scopedPageId(QStringLiteral("general")), values, {});
+        ConfigPage snapping(scopedPageId(QStringLiteral("snapping-overlay-behavior")), values, {});
+        QVERIFY(!general.supportsReset());
+        general.setSession(&session, &pages);
+        snapping.setSession(&session, &pages);
+        QVERIFY(general.supportsReset());
+        QVERIFY(!snapping.supportsReset());
+        QVERIFY(!general.coversItsGroup());
+    }
+
+    /// The Discard of one page discards its scope through the session. The
+    /// Discard of the application, discard(), leaves the work to the session
+    /// domain and discards nothing itself.
+    void discardPage_goesThroughTheSession()
+    {
+        IsolatedConfigGuard guard;
+        Settings settings;
+        SettingsValueSource values{settings};
+        PageRegistry pages;
+        FakeSession session;
+        ConfigPage general(scopedPageId(QStringLiteral("general")), values, {});
+        ConfigPage snapping(scopedPageId(QStringLiteral("snapping-overlay-behavior")), values, {});
+        general.discardPage();
+        QVERIFY(session.discards.isEmpty());
+        general.setSession(&session, &pages);
+        snapping.setSession(&session, &pages);
+        general.discard();
+        QVERIFY(session.discards.isEmpty());
+        general.discardPage();
+        snapping.discardPage();
+        QCOMPARE(session.discards, QStringList{QStringLiteral("general")});
+    }
+
     /// A condensed simple page stands in for its group: it reports the dirty
     /// mark of the group, and the Reset of the host resets the whole group,
     /// as the Reset of the module does.
@@ -284,6 +329,7 @@ private Q_SLOTS:
         pages.setApplication(&app);
         simple->setSession(&session, &pages);
         QCOMPARE(simple->dirtyScope(), QStringLiteral("snapping"));
+        QVERIFY(simple->coversItsGroup());
 
         // An edit of the advanced page behind it makes the group dirty.
         QSignalSpy dirtyChanged(simple, &PhosphorControl::StagingDomain::dirtyChanged);
@@ -296,6 +342,12 @@ private Q_SLOTS:
         app.resetCurrentPage();
         QCOMPARE(session.resets, QStringList{QStringLiteral("snapping")});
         QVERIFY(session.refusals.isEmpty());
+        QVERIFY(app.canResetPage(QStringLiteral("placement:snapping-simple")));
+
+        // The Discard of the host discards the whole group too.
+        session.discardable = {QStringLiteral("snapping")};
+        app.discardCurrentPage();
+        QCOMPARE(session.discards, QStringList{QStringLiteral("snapping")});
     }
 
     /// A page that follows its session before the registry joins the host

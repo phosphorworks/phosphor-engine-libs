@@ -15,18 +15,12 @@ import org.phosphor.control
 //
 // Card list is viewport-virtualized by AnimationEventCardList.
 //
-// The Focused card also holds the Focused animation row: a host
-// setting (HostSettingsExtension) that the compositor side reads to pick when the Focused
-// animation plays and on which part of the window. It is the entry of
-// animationsWindowsPageEntries(), so it binds through `controller.values`,
-// and the dirty state, Reset and Discard of this page cover it.
+// The Focused card also holds the extension point "focused-event": the rows
+// that another module adds for the Focused event, for example a setting of
+// the host about when the event plays. Their staging domains count toward
+// the dirty mark, Reset and Discard of this page.
 AnimationEventCardList {
     id: windowsPage
-
-    // The anchor of the Focused animation row. The Focused entry gives it to
-    // the card's placeholder, the row registers it for search, and the combo
-    // binds the key of that anchor.
-    readonly property string focusedModeAnchor: "animationFocusedMode"
 
     Accessible.name: PlacementI18n.i18n("Window appearance animation events")
     headerText: PlacementI18n.i18n("Animations for windows opening and closing. “All Windows” is the default. Each event can override it.")
@@ -55,24 +49,17 @@ AnimationEventCardList {
             "eventPath": "window.appearance.focus",
             "eventLabel": PlacementI18n.i18n("Focused"),
             "isParentNode": false,
-            "extraComponent": focusedModeRow,
-            "extraAnchors": [windowsPage.focusedModeAnchor]
+            "extraComponent": focusedEventSlot
         }
     ]
 
     Component {
-        id: focusedModeRow
+        id: focusedEventSlot
 
-        SettingsRow {
-            title: PlacementI18n.i18n("Focused animation")
-            searchAnchor: windowsPage.focusedModeAnchor
-            description: PlacementI18n.i18n("Choose when the Focused animation plays, and on which part of the window.")
-
-            ConfigComboBox {
-                Accessible.name: PlacementI18n.i18n("Focused animation")
-                controller: windowsPage.controller
-                anchor: windowsPage.focusedModeAnchor
-            }
+        ExtensionSlot {
+            settingsApp: windowsPage.settingsApp
+            pageId: "placement:animations-windows"
+            slot: "focused-event"
         }
     }
 }
