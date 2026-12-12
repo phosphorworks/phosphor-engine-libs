@@ -105,6 +105,10 @@ void SnapEngine::pruneStatesForDesktop(int removedDesktop)
         for (auto it = owed.begin(); it != owed.end();) {
             it = it->key.desktop == removedDesktop ? owed.erase(it) : std::next(it);
         }
+        auto& holds = m_pendingCarries->ownWorkspaceHolds;
+        for (auto it = holds.begin(); it != holds.end();) {
+            it = it->origin.desktop == removedDesktop ? holds.erase(it) : std::next(it);
+        }
     }
     // A window still open there leaves its snap memory like any other leave:
     // the record slot is released, and one that held a zone is told it is
@@ -164,6 +168,10 @@ void SnapEngine::pruneStatesForActivities(const QStringList& validActivities)
         auto& owed = m_pendingCarries->owedFloatBacks;
         for (auto it = owed.begin(); it != owed.end();) {
             it = matches(it->key) ? owed.erase(it) : std::next(it);
+        }
+        auto& holds = m_pendingCarries->ownWorkspaceHolds;
+        for (auto it = holds.begin(); it != holds.end();) {
+            it = matches(it->origin) ? holds.erase(it) : std::next(it);
         }
     }
     if (m_evacueePark) {

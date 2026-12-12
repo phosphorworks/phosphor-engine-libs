@@ -153,11 +153,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: a window keeps its maximize when it moves to its own workspace and that workspace runs a
   placement mode that is different from the mode of the desktop it came from. A snapping own workspace takes the
   window with no zone, so its frame stays the frame of the maximize. A tiling own workspace of the other tiling engine
-  takes a window that its engine maximized to the edges as maximized to the edges, so the window no longer goes back
-  at once. The workspace controller moves the window with the new `WindowTracker::moveWindowToOwnWorkspace()`.
+  takes a maximized window as maximized to the edges, so the window no longer goes back at once. This holds for a
+  window that its tiling engine maximized and for a snapped window that the compositor maximized. The workspace
+  controller moves the window with the new `WindowTracker::moveWindowToOwnWorkspace()`.
   `AutotileEngine::maximizeToEdgesOnArrival()` and `ScrollEngine::maximizeToEdgesOnArrival()` keep the maximize for
   the arrival. Any other move of the window drops a maximize kept for an arrival that did not come
   (`dropMaximizeOnArrival()` of both engines).
+- `phosphor-snap-engine`: a snapped window that goes to its own workspace gets its zone back when it returns. Before,
+  a trip to an own workspace that autotiled or scrolled lost the zone, and the return put the window into the zone at
+  the edge that it came from. `SnapEngine` keeps the zones in its own-workspace hold
+  (`PlacementEngineBase::holdForOwnWorkspace()`), and the state file of the workspace controller keeps the hold. An
+  own workspace that snaps no longer keeps the zone in its own state, so no read there finds the maximized window in
+  a zone.
 - `phosphor-tile-engine`: a window that comes back from its own workspace to an autotiling desktop is no longer
   maximized there. Before, a window restored on an own workspace that the tile engine did not run came back
   maximized, and so went to a new own workspace again and again.

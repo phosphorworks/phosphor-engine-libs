@@ -665,16 +665,48 @@ void SnapEngine::handoffReceive(const HandoffContext& ctx)
     // (F611). Read before the migrate, which can move another context's data
     // into the arrival key.
     QStringList landing = ctx.sourceZoneIds;
+    bool keptZones = false;
     if (ctx.toDesktop > 0) {
         const QString canonical = canonicalWindowId(ctx.windowId);
         const SnapState* const arrival = m_states.stateForKey(arrivalKey);
         if (arrival && holdsWindowInState(canonical, arrival)) {
             if (const QStringList kept = arrival->zonesForWindow(canonical); !kept.isEmpty()) {
                 landing = kept;
+                keptZones = true;
             }
         }
     }
+    // A window back from its own workspace in the context it left takes the
+    // zones it held there (holdForOwnWorkspace). A trip through a desktop
+    // that another engine runs released them, and the return names only the
+    // entry zone of a crossing. When the layout of that context no longer has
+    // each of the zones, the landing stays as it is.
+    if (const QStringList held =
+            takeOwnWorkspaceHold(m_pendingCarries.get(), canonicalWindowId(ctx.windowId), arrivalKey);
+        !keptZones && !held.isEmpty()
+        && PhosphorZones::LayoutUtils::contextLayoutHoldsZones(m_layoutManager, arrivalKey.screenId, arrivalKey.desktop,
+                                                               arrivalKey.activity, held)
+        && m_windowTracker->resolveZoneGeometry(held, ctx.toScreenId).isValid()) {
+        landing = held;
+    }
     migrateWindowToKey(ctx.windowId, arrivalKey);
+    // A snapped window on its trip out to an own workspace that this engine
+    // runs arrives with no zone, but the migrate carried the zones of the
+    // context it left. They stay in its hold for the return. Left in the
+    // arrival store, a read there finds the maximized window in a zone that it
+    // does not fill.
+    if (const QString canonical = canonicalWindowId(ctx.windowId);
+        takeOwnWorkspaceTripOut(m_pendingCarries.get(), canonical, arrivalKey) && landing.isEmpty()) {
+        SnapState* const arrival = m_states.stateForKey(arrivalKey);
+        if (arrival && arrival->isWindowSnapped(canonical)) {
+            const QStringList removed = arrival->zonesForWindow(canonical);
+            bool lastUsedCleared = arrival->unassignWindow(canonical).lastUsedZoneCleared;
+            lastUsedCleared |= clearGlobalLastUsedIfRemoved(removed);
+            if (lastUsedCleared) {
+                m_windowTracker->markLastUsedZoneDirty();
+            }
+        }
+    }
     // The migrate only reaches a store the window is a member of. A home kept
     // where it is not (a tiling engine took it and the snap release kept the
     // capture, or it was never re-keyed) still answers every pre-float lookup,
@@ -848,8 +880,19 @@ void SnapEngine::handoffRelease(const QString& windowId)
     }
     if (kept.isEmpty()) {
         // Nothing of the window is snapping's any more: drop the reverse-map
-        // record so this engine no longer claims it.
+        // record so this engine no longer claims it. A window on its way to
+        // its own workspace keeps its own-workspace hold, because its return
+        // takes the zones back from it. A close drops the hold in forgetWindow.
+        // A hold always names zones, so an empty one is no hold.
+        const OwnWorkspaceZoneHold hold =
+            m_pendingCarries ? m_pendingCarries->ownWorkspaceHolds.take(canonical) : OwnWorkspaceZoneHold{};
         forgetWindow(windowId);
+        if (!hold.zoneIds.isEmpty()) {
+            // The release is the trip out: the window left the context.
+            OwnWorkspaceZoneHold away = hold;
+            away.outbound = false;
+            m_pendingCarries->ownWorkspaceHolds.insert(canonical, away);
+        }
         return;
     }
     qCInfo(PhosphorSnapEngine::lcSnapEngine) << "SnapEngine::handoffRelease:" << windowId << "keeps" << kept.size()
