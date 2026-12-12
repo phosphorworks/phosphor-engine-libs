@@ -403,8 +403,8 @@ bool ScrollEngine::toggleMaximizeToEdges(const QString& screenId, const QString&
     // stateForWindow and applyLayout, and it earns less than it costs at two
     // call sites. They must stay in step by hand, with the three recorded
     // exceptions below: the refusal here is LOGGED and the twin's is not, for
-    // the reason the log itself gives, the asking active tab of a tabbed
-    // column is expelled first, and the isInfoEnabled diagnostic block runs
+    // the reason the log itself gives, the asking tile of a shared column is
+    // expelled first, and the isInfoEnabled diagnostic block runs
     // here only.
     //
     // The changed-reporting answer matters MOST here: this verb is what the
@@ -446,14 +446,19 @@ bool ScrollEngine::toggleMaximizeToEdges(const QString& screenId, const QString&
         // maximizes a tab group whole.
         //
         // Only on the way IN: an un-maximize must reach the column that holds
-        // the state. Only for the ACTIVE TILE of the ACTIVE column, tested on
-        // the raw activeTileIdx: the strip's expel takes no window id and
-        // removes exactly that tile, while activeWindowId() walks past a
-        // minimized active tile and would let the expel take a different
-        // window than the one asking. A background tab's request keeps the
-        // column-wide behavior rather than moving the strip's active column.
-        // For ANY shared column, tabbed or stacked: the request names one
-        // window, and the neighbors it shares a column with did not ask.
+        // the state. For ANY tile of ANY shared column, tabbed or stacked: the
+        // request names one window, and the neighbors it shares a column with
+        // did not ask. A column-wide maximize from a background tab left every
+        // tab maximized, so the own-workspace option opened a workspace for
+        // each of them.
+        //
+        // The ACTIVE TILE of the ACTIVE column goes through the strip's own
+        // expel, which moves the focus to the new column, as a user's press on
+        // the focused window expects. It is tested on the raw activeTileIdx:
+        // that expel takes no window id and removes exactly that tile, while
+        // activeWindowId() walks past a minimized active tile. Any other tile
+        // (a hidden tab, a tile of a column without the focus) goes through
+        // expelTileFromColumn, which takes the tile by id and moves no focus.
         // Only with a real work area: that is the toggle's one remaining
         // refusal, so checking it here means an expel is always followed by a
         // toggle that takes. The result is folded into `changed` regardless,
@@ -465,16 +470,17 @@ bool ScrollEngine::toggleMaximizeToEdges(const QString& screenId, const QString&
         // background strip is restructured on its own state like every other
         // window-keyed mutation in this file.
         bool expelled = false;
-        if (const int ownerIdx = state->strip().columnOfWindow(canonicalId);
-            ownerIdx >= 0 && ownerIdx == state->strip().activeColumnIndex()) {
+        if (const int ownerIdx = state->strip().columnOfWindow(canonicalId); ownerIdx >= 0) {
             const Column& owner = state->strip().columns().at(ownerIdx);
-            if (owner.tiles.size() > 1 && !owner.maximizedToEdges && owner.activeTileIdx >= 0
-                && owner.activeTileIdx < owner.tiles.size()
-                && owner.tiles.at(owner.activeTileIdx).windowId == canonicalId
-                && params.axis.mainSize(params.workArea) > 0) {
+            if (owner.tiles.size() > 1 && !owner.maximizedToEdges && params.axis.mainSize(params.workArea) > 0) {
+                const bool activeTile = ownerIdx == state->strip().activeColumnIndex() && owner.activeTileIdx >= 0
+                    && owner.activeTileIdx < owner.tiles.size()
+                    && owner.tiles.at(owner.activeTileIdx).windowId == canonicalId;
                 qCInfo(lcScrollEngine) << "toggleMaximizeToEdges: expelling" << canonicalId
-                                       << "from its shared column before maximizing it alone";
-                expelled = state->strip().expelWindowFromColumn(params);
+                                       << "from its shared column before maximizing it alone, active tile:"
+                                       << activeTile;
+                expelled = activeTile ? state->strip().expelWindowFromColumn(params)
+                                      : state->strip().expelTileFromColumn(canonicalId, params);
             }
         }
         const bool toggled = state->strip().toggleMaximizeToEdgesForWindow(canonicalId, params);
