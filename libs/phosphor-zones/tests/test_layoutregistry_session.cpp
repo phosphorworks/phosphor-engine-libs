@@ -235,6 +235,36 @@ private Q_SLOTS:
         QVERIFY(m_registry->exactContextEntry(Screen, Desktop, QString()).snappingLayout.isEmpty());
     }
 
+    /// A listener of the rule change finds the session switch and the
+    /// allowed screens under the new id already.
+    void renameScreen_rulesChangeLast()
+    {
+        const QString renamed = QStringLiteral("screen-a/DP-2");
+        m_registry->cycleToNextLayout(Screen);
+        m_second->setAllowedScreens({Screen});
+        QList<PhosphorRules::Rule> rules = m_store->ruleSet().rules();
+        for (PhosphorRules::Rule& rule : rules) {
+            rule.match = renamedLeaves(rule.match, Screen, renamed);
+            rule.id = QUuid::createUuid();
+        }
+        bool sawSession = false;
+        bool sawAllowed = false;
+        int seen = 0;
+        const QMetaObject::Connection listener =
+            connect(m_store.get(), &PhosphorRules::RuleStore::rulesChanged, this, [&]() {
+                ++seen;
+                sawSession = m_registry->hasSessionAssignment(renamed, Desktop, QString());
+                sawAllowed = m_second->allowedScreens() == QStringList{renamed};
+            });
+
+        m_registry->renameScreen(Screen, renamed, rules);
+        disconnect(listener);
+
+        QVERIFY(seen > 0);
+        QVERIFY(sawSession);
+        QVERIFY(sawAllowed);
+    }
+
     void savedWrite_replacesCoveringSessionSwitch()
     {
         m_registry->cycleToNextLayout(Screen);

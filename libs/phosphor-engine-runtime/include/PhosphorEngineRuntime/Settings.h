@@ -2127,21 +2127,33 @@ public:
     /// An entry already under the new id is replaced. Emits the change signal
     /// of each store that changed, the snapping signal when a gap moved, and
     /// settingsChanged once. Between beginScreenRename and endScreenRename,
-    /// the signals wait for endScreenRename.
+    /// the signals wait for endScreenRename. The move is in memory only: the
+    /// caller saves (save()) after it.
     void renamePerScreenSettings(const QString& oldPhysicalScreenId, const QString& newPhysicalScreenId);
 
-    /// Hold the change signals of a screen identifier flip until
-    /// endScreenRename. A settings change lays the outputs out at once, so
-    /// the caller moves every per-screen store of the output first (rules,
-    /// per-screen settings, per-output desktops) and lets the signals go
-    /// after that. The held signals are those of renamePerScreenSettings, of
-    /// setWorkspacesNamedEntries, the settingsChanged of
-    /// renameVirtualScreenConfig and the gap re-sync of a rule write. Calls
-    /// nest. The outermost call reads what another process saved. The
-    /// settingsChanged and per-screen signals of that reload are held too.
+    /// Hold the change signals of a screen id flip until endScreenRename. A
+    /// settings change lays the outputs out at once, so the caller moves
+    /// every per-screen store of the output first (rules, per-screen
+    /// settings, per-output desktops) and lets the signals go after that.
+    /// While a hold is open, these signals wait:
+    /// - the signals of renamePerScreenSettings and of every
+    ///   setWorkspacesNamedEntries;
+    /// - the settingsChanged of renameVirtualScreenConfig;
+    /// - the gap re-sync of a rule write;
+    /// - the settingsChanged, per-screen and disable-list signals of every
+    ///   reload, and the signals of every disable-list write.
+    /// The signals of the other properties and virtualScreenConfigsChanged go
+    /// at once.
+    /// Calls nest. When the backend has no unsaved writes, the outermost call
+    /// reads the store again. It adopts the keys that another process saved,
+    /// the named workspace list among them. It reads the per-screen
+    /// overrides, the virtual screens and the rules again only after a
+    /// configuration file that could not be read reads cleanly again.
     void beginScreenRename();
     /// Emit, once each, the signals held since the outermost
-    /// beginScreenRename.
+    /// beginScreenRename. A rule rename can change the disable lists of a
+    /// mode, so disabledMonitorsChanged, disabledDesktopsChanged and
+    /// disabledActivitiesChanged go for each mode whose list changed.
     void endScreenRename();
 
     // Shader Effects — backed by PhosphorConfig::Store (see settingsschema.cpp).
@@ -3135,8 +3147,16 @@ private:
         bool scrolling = false;
         bool namedEntries = false;
         bool settings = false;
+        // The disable lists of each mode at the outermost begin, in canonical
+        // form. Their entries name the screen, and the rule rename changes
+        // them with no signal of its own, so the end compares them.
+        QHash<PhosphorZones::AssignmentEntry::Mode, QStringList> disabledMonitors;
+        QHash<PhosphorZones::AssignmentEntry::Mode, QStringList> disabledDesktops;
+        QHash<PhosphorZones::AssignmentEntry::Mode, QStringList> disabledActivities;
     };
     void emitRenameSignals(const HeldRenameSignals& held);
+    // Emit the change of a disable list, or hold it during a screen rename.
+    void announceDisableListChange(PhosphorZones::AssignmentEntry::Mode mode, DisableModeSignalFn signalFn);
     int m_screenRenameDepth = 0;
     HeldRenameSignals m_heldRenameSignals;
 

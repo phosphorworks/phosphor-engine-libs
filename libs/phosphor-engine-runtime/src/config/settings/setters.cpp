@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngineRuntime/Settings.h>
+#include "config/settings/settings_detail.h"
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Constants.h>
@@ -219,6 +220,16 @@ void Settings::beginScreenRename()
     // with the others. Each property's own signal goes at once.
     if (++m_screenRenameDepth == 1) {
         refreshCleanBackendFromDisk();
+        using settings_detail::canonicalDisableEntries;
+        using settings_detail::DisableAxis;
+        for (const PhosphorZones::AssignmentEntry::Mode mode : PhosphorZones::allModes()) {
+            m_heldRenameSignals.disabledMonitors.insert(
+                mode, canonicalDisableEntries(DisableAxis::Monitor, disabledMonitors(mode)));
+            m_heldRenameSignals.disabledDesktops.insert(
+                mode, canonicalDisableEntries(DisableAxis::Desktop, disabledDesktops(mode)));
+            m_heldRenameSignals.disabledActivities.insert(
+                mode, canonicalDisableEntries(DisableAxis::Activity, disabledActivities(mode)));
+        }
     }
 }
 
@@ -233,6 +244,46 @@ void Settings::endScreenRename()
 
 void Settings::emitRenameSignals(const HeldRenameSignals& held)
 {
+    // The order of reloadFromDisk: the property signal of the named
+    // workspaces, the disable lists, the per-screen maps, settingsChanged.
+    using Mode = PhosphorZones::AssignmentEntry::Mode;
+    using settings_detail::canonicalDisableEntries;
+    using settings_detail::DisableAxis;
+    // Compared before any signal goes, so a handler that writes the lists
+    // does not change what the rename announces.
+    struct Moved
+    {
+        Mode mode;
+        bool monitors;
+        bool desktops;
+        bool activities;
+    };
+    QList<Moved> moved;
+    for (const Mode mode : held.disabledMonitors.isEmpty() ? QList<Mode>{} : PhosphorZones::allModes()) {
+        const Moved entry{
+            mode,
+            canonicalDisableEntries(DisableAxis::Monitor, disabledMonitors(mode)) != held.disabledMonitors.value(mode),
+            canonicalDisableEntries(DisableAxis::Desktop, disabledDesktops(mode)) != held.disabledDesktops.value(mode),
+            canonicalDisableEntries(DisableAxis::Activity, disabledActivities(mode))
+                != held.disabledActivities.value(mode)};
+        if (entry.monitors || entry.desktops || entry.activities) {
+            moved.append(entry);
+        }
+    }
+    if (held.namedEntries) {
+        Q_EMIT workspacesNamedEntriesChanged();
+    }
+    for (const Moved& entry : std::as_const(moved)) {
+        if (entry.monitors) {
+            Q_EMIT disabledMonitorsChanged(entry.mode);
+        }
+        if (entry.desktops) {
+            Q_EMIT disabledDesktopsChanged(entry.mode);
+        }
+        if (entry.activities) {
+            Q_EMIT disabledActivitiesChanged(entry.mode);
+        }
+    }
     if (held.zoneSelector) {
         Q_EMIT perScreenZoneSelectorSettingsChanged();
     }
@@ -242,16 +293,13 @@ void Settings::emitRenameSignals(const HeldRenameSignals& held)
     if (held.autotile) {
         Q_EMIT perScreenAutotileSettingsChanged();
     }
-    if (held.snapping) {
-        Q_EMIT perScreenSnappingSettingsChanged();
-    }
     if (held.scrolling) {
         Q_EMIT perScreenScrollingSettingsChanged();
     }
-    if (held.namedEntries) {
-        Q_EMIT workspacesNamedEntriesChanged();
+    if (held.snapping) {
+        Q_EMIT perScreenSnappingSettingsChanged();
     }
-    if (held.settings) {
+    if (held.settings || !moved.isEmpty()) {
         Q_EMIT settingsChanged();
     }
 }

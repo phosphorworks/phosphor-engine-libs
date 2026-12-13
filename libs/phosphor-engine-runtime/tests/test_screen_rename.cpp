@@ -147,6 +147,27 @@ private Q_SLOTS:
         QCOMPARE(renamed->first().match, floatOnScreen(Qualified).match);
     }
 
+    /// A screen leaf inside an Any or a None group follows the output too.
+    /// The other leaves and the kind of each group stay.
+    void nestedScreenLeavesFollowTheOutput()
+    {
+        using PhosphorRules::Field;
+        using PhosphorRules::MatchExpression;
+        using PhosphorRules::Operator;
+        const auto leaf = [](const QString& screen) {
+            return MatchExpression::makeLeaf(Field::ScreenId, Operator::Equals, screen);
+        };
+        const MatchExpression other = MatchExpression::makeLeaf(Field::ScreenId, Operator::Equals, Sibling);
+        Rule rule = floatOnScreen(Bare);
+        rule.match = MatchExpression::makeAny({other, MatchExpression::makeNone({leaf(Bare)})});
+
+        const auto renamed = renameScreenRules({rule}, Bare, Qualified);
+
+        QVERIFY(renamed);
+        QCOMPARE(renamed->first().match,
+                 MatchExpression::makeAny({other, MatchExpression::makeNone({leaf(Qualified)})}));
+    }
+
     /// Another output, also one whose id only shares the prefix, and a rule
     /// in connector form keep their rules: nothing changes.
     void otherOutputsKeepTheirRules()
@@ -401,6 +422,74 @@ private Q_SLOTS:
 
         settings.endScreenRename();
         QCOMPARE(changed.size(), 1);
+    }
+
+    /// The disable lists name the screen. The rule rename changes them, and
+    /// the end of the rename says so once for each list that changed.
+    void disableListsAnnounceTheRename()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        PhosphorRules::RuleStore store(dir.filePath(QStringLiteral("rules.json")));
+        store.load();
+        const auto backend = PhosphorEngineRuntime::createConfigBackend(dir.filePath(QStringLiteral("config.json")));
+        Settings settings(backend.get(), nullptr, &store, nullptr);
+        settings.setDisabledMonitors(Mode::Autotile, {Bare, Sibling});
+        QSignalSpy monitors(&settings, &Settings::disabledMonitorsChanged);
+        QSignalSpy changed(&settings, &Settings::settingsChanged);
+
+        settings.beginScreenRename();
+        const auto renamed = renameScreenRules(store.ruleSet().rules(), Bare, Qualified);
+        QVERIFY(renamed);
+        store.setAllRules(*renamed);
+        // A disable-list write during the rename waits for the end too.
+        settings.setDisabledMonitors(Mode::Snapping, {Sibling});
+        QCOMPARE(monitors.size(), 0);
+        QCOMPARE(changed.size(), 0);
+        settings.endScreenRename();
+
+        QCOMPARE(monitors.size(), 2);
+        QCOMPARE(monitors.at(0).first().value<Mode>(), Mode::Snapping);
+        QCOMPARE(monitors.at(1).first().value<Mode>(), Mode::Autotile);
+        QCOMPARE(changed.size(), 1);
+        QStringList now = settings.disabledMonitors(Mode::Autotile);
+        now.sort();
+        QStringList expected{Qualified, Sibling};
+        expected.sort();
+        QCOMPARE(now, expected);
+
+        // A rename that leaves the lists alone says nothing about them.
+        settings.beginScreenRename();
+        settings.endScreenRename();
+        QCOMPARE(monitors.size(), 2);
+        QCOMPARE(changed.size(), 1);
+    }
+
+    /// With unsaved local writes, the begin keeps them and reads nothing
+    /// from the disk.
+    void beginKeepsUnsavedWrites()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(QStringLiteral("config.json"));
+        const auto backend = PhosphorEngineRuntime::createConfigBackend(path);
+        Settings settings(backend.get(), nullptr, nullptr, nullptr);
+        const bool initial = settings.zoneSpanEnabled();
+        QVERIFY(settings.save());
+        {
+            const auto otherBackend = PhosphorEngineRuntime::createConfigBackend(path);
+            Settings other(otherBackend.get(), nullptr, nullptr, nullptr);
+            other.setZoneSpanEnabled(!initial);
+            other.setToggleActivation(!other.toggleActivation());
+            QVERIFY(other.save());
+        }
+        const bool toggle = settings.toggleActivation();
+        settings.setShowZoneNumbers(!settings.showZoneNumbers());
+
+        settings.beginScreenRename();
+        QCOMPARE(settings.toggleActivation(), toggle);
+        settings.endScreenRename();
     }
 
     /// A named workspace pinned to the output or to a virtual screen of it

@@ -779,20 +779,29 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     using Mode = PhosphorZones::AssignmentEntry::Mode;
     bool anyDisableChanged = false;
     const bool compareDisableLists = !preserveLocalEdits && before->hasDisableLists;
+    // A screen rename compares the lists at its end and says each change once
+    // (endScreenRename).
+    const bool announceDisableLists = m_screenRenameDepth == 0;
     for (const Mode mode : compareDisableLists ? PhosphorZones::allModes() : QList<Mode>{}) {
         if (canonicalDisableEntries(DisableAxis::Monitor, disabledMonitors(mode))
             != before->disabledMonitors.value(mode)) {
-            Q_EMIT disabledMonitorsChanged(mode);
+            if (announceDisableLists) {
+                Q_EMIT disabledMonitorsChanged(mode);
+            }
             anyDisableChanged = true;
         }
         if (canonicalDisableEntries(DisableAxis::Desktop, disabledDesktops(mode))
             != before->disabledDesktops.value(mode)) {
-            Q_EMIT disabledDesktopsChanged(mode);
+            if (announceDisableLists) {
+                Q_EMIT disabledDesktopsChanged(mode);
+            }
             anyDisableChanged = true;
         }
         if (canonicalDisableEntries(DisableAxis::Activity, disabledActivities(mode))
             != before->disabledActivities.value(mode)) {
-            Q_EMIT disabledActivitiesChanged(mode);
+            if (announceDisableLists) {
+                Q_EMIT disabledActivitiesChanged(mode);
+            }
             anyDisableChanged = true;
         }
     }
