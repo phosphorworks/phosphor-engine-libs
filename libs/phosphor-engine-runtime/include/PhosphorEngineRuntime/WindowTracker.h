@@ -13,6 +13,7 @@
 #include "phosphorengineruntime_export.h"
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
+#include <PhosphorEngine/InteractiveResize.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorSnapEngine/INavigationStateProvider.h>
@@ -468,6 +469,34 @@ public Q_SLOTS:
      */
     void notifyWindowResized(const QString& windowId, int oldX, int oldY, int oldWidth, int oldHeight, int newX,
                              int newY, int newWidth, int newHeight);
+
+    /// Start a live interactive resize session for @p windowId on the engine
+    /// currently holding it in view (scroll, autotile, or snap). Returns a
+    /// tagged generational handle, or nullopt if the window floats, is
+    /// untracked, or all requested edges lie on a screen boundary.
+    std::optional<PhosphorEngine::ResizeSessionHandle> beginInteractiveResize(const QString& windowId,
+                                                                              PhosphorEngine::ResizeEdges edges,
+                                                                              const QString& screenId = QString());
+
+    /// Compute a pure LayoutProposal for an active session from @p totalDelta
+    /// since drag start. Mutates no engine state and emits no layout signals.
+    PhosphorEngine::LayoutProposal updateInteractiveResize(PhosphorEngine::ResizeSessionHandle handle,
+                                                           const QPoint& totalDelta);
+
+    /// Commit the settled frames (or the last update's proposal when
+    /// @p finalFrames is empty) and invalidate @p handle.
+    bool commitInteractiveResize(PhosphorEngine::ResizeSessionHandle handle,
+                                 const QHash<QString, QRect>& finalFrames = {});
+
+    /// Cancel an active interactive resize session, restoring saved ratios or
+    /// strip intents and invalidating @p handle.
+    void cancelInteractiveResize(PhosphorEngine::ResizeSessionHandle handle);
+
+    /// Single-step interactive resize helper for keyboard resize binds: runs
+    /// beginInteractiveResize(), updateInteractiveResize(stepDelta), and
+    /// commitInteractiveResize() in one shot.
+    bool resizeWindowInteractiveStep(const QString& windowId, PhosphorEngine::ResizeEdges edges,
+                                     const QPoint& stepDelta, const QString& screenId = QString());
 
     // The effect's reports to the daemon are named for the event they report
     // (windowActivated, windowScreenChanged, cursorScreenChanged,

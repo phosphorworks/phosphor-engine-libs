@@ -47,6 +47,7 @@ class ScreenManager;
 namespace PhosphorScrollEngine {
 
 struct ScrollEvacueePark;
+struct ScrollInteractiveResizeTable;
 
 /**
  * @brief niri-style scrolling placement engine.
@@ -202,6 +203,15 @@ public:
     PhosphorEngine::CenteredResize::Span centeredResizeSpan(const QString& rawWindowId) const;
     void onWindowResized(const QString& rawWindowId, const QRect& oldFrame, const QRect& newFrame,
                          const QString& screenId) override;
+
+    std::optional<PhosphorEngine::ResizeSessionHandle> beginInteractiveResize(const QString& rawWindowId,
+                                                                              PhosphorEngine::ResizeEdges edges,
+                                                                              const QString& screenId) override;
+    PhosphorEngine::LayoutProposal updateInteractiveResize(PhosphorEngine::ResizeSessionHandle handle,
+                                                           const QPoint& totalDelta) override;
+    bool commitInteractiveResize(PhosphorEngine::ResizeSessionHandle handle,
+                                 const QHash<QString, QRect>& finalFrames = {}) override;
+    void cancelInteractiveResize(PhosphorEngine::ResizeSessionHandle handle) override;
 
     // ═══════════════════════════════════════════════════════════════════════
     // Float management
@@ -2541,6 +2551,7 @@ private:
     /// pruneStaleWindows sweeping it on aliveness as the backstop.
     /// Appended after m_evacueePark (installed header).
     QHash<QString, CommittedExtent> m_committedExtents;
+    std::unique_ptr<ScrollInteractiveResizeTable> m_interactiveResizeSessions;
 };
 
 } // namespace PhosphorScrollEngine

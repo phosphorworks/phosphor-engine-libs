@@ -210,3 +210,4 @@ pse_add_test(test_scrollengine_floatannounce test_scrollengine_floatannounce.cpp
 # panned-view hand-back they share with focusWindowTop/Bottom. Its own file
 # rather than more of the smoke suite.
 pse_add_test(test_scrollengine_tabfocus test_scrollengine_tabfocus.cpp)
+pse_add_test(test_scrollengine_interactiveresize test_scrollengine_interactiveresize.cpp)

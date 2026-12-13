@@ -85,6 +85,7 @@ add_library(PhosphorEngine SHARED
     include/PhosphorEngine/DesktopRemap.h
     include/PhosphorEngine/PlacementEngineBase.h
     include/PhosphorEngine/GapResolution.h
+    include/PhosphorEngine/InteractiveResize.h
     include/PhosphorEngine/LayerFocusSwitch.h
     include/PhosphorEngine/OwnWorkspaceHoldLookup.h
     include/PhosphorEngine/PerScreenStates.h

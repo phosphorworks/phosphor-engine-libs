@@ -906,6 +906,133 @@ void WindowTracker::notifyWindowResized(const QString& windowId, int oldX, int o
     m_autotileEngine->onWindowResized(windowId, oldFrame, newFrame, screenId);
 }
 
+std::optional<PhosphorEngine::ResizeSessionHandle>
+WindowTracker::beginInteractiveResize(const QString& windowId, PhosphorEngine::ResizeEdges edges,
+                                      const QString& screenId)
+{
+    if (!validateWindowId(windowId, QStringLiteral("begin interactive resize"))
+        || edges == PhosphorEngine::ResizeEdge::None) {
+        return std::nullopt;
+    }
+
+    auto tryEngine = [&](PhosphorEngine::PlacementEngineBase* engine,
+                         PhosphorEngine::ResizeEngineTag tag) -> std::optional<PhosphorEngine::ResizeSessionHandle> {
+        if (!engine) {
+            return std::nullopt;
+        }
+        const QString heldScreen = engine->heldScreenForWindow(windowId);
+        if (heldScreen.isEmpty()) {
+            return std::nullopt;
+        }
+        if (!screenId.isEmpty() && heldScreen != screenId) {
+            return std::nullopt;
+        }
+        auto handle = engine->beginInteractiveResize(windowId, edges, heldScreen);
+        if (handle.has_value()) {
+            handle->engineTag = static_cast<uint8_t>(tag);
+        }
+        return handle;
+    };
+
+    if (auto h = tryEngine(m_scrollEngine, PhosphorEngine::ResizeEngineTag::Scroll)) {
+        return h;
+    }
+    if (auto h = tryEngine(m_autotileEngine, PhosphorEngine::ResizeEngineTag::Autotile)) {
+        return h;
+    }
+    if (auto h = tryEngine(m_snapEngine, PhosphorEngine::ResizeEngineTag::Snap)) {
+        return h;
+    }
+    return std::nullopt;
+}
+
+PhosphorEngine::LayoutProposal WindowTracker::updateInteractiveResize(PhosphorEngine::ResizeSessionHandle handle,
+                                                                      const QPoint& totalDelta)
+{
+    if (!handle.isValid()) {
+        return {};
+    }
+    switch (handle.tag()) {
+    case PhosphorEngine::ResizeEngineTag::Autotile:
+        return m_autotileEngine ? m_autotileEngine->updateInteractiveResize(handle, totalDelta)
+                                : PhosphorEngine::LayoutProposal{};
+    case PhosphorEngine::ResizeEngineTag::Scroll:
+        return m_scrollEngine ? m_scrollEngine->updateInteractiveResize(handle, totalDelta)
+                              : PhosphorEngine::LayoutProposal{};
+    case PhosphorEngine::ResizeEngineTag::Snap:
+        return m_snapEngine ? m_snapEngine->updateInteractiveResize(handle, totalDelta)
+                            : PhosphorEngine::LayoutProposal{};
+    case PhosphorEngine::ResizeEngineTag::EngineLocal:
+        return {};
+    }
+    return {};
+}
+
+bool WindowTracker::commitInteractiveResize(PhosphorEngine::ResizeSessionHandle handle,
+                                            const QHash<QString, QRect>& finalFrames)
+{
+    if (!handle.isValid()) {
+        return false;
+    }
+    for (auto it = finalFrames.constBegin(); it != finalFrames.constEnd(); ++it) {
+        if (!it.key().isEmpty() && it.value().isValid()) {
+            m_frameGeometry[shadowWindowId(it.key())] = it.value();
+        }
+    }
+    switch (handle.tag()) {
+    case PhosphorEngine::ResizeEngineTag::Autotile:
+        return m_autotileEngine ? m_autotileEngine->commitInteractiveResize(handle, finalFrames) : false;
+    case PhosphorEngine::ResizeEngineTag::Scroll:
+        return m_scrollEngine ? m_scrollEngine->commitInteractiveResize(handle, finalFrames) : false;
+    case PhosphorEngine::ResizeEngineTag::Snap:
+        return m_snapEngine ? m_snapEngine->commitInteractiveResize(handle, finalFrames) : false;
+    case PhosphorEngine::ResizeEngineTag::EngineLocal:
+        return false;
+    }
+    return false;
+}
+
+void WindowTracker::cancelInteractiveResize(PhosphorEngine::ResizeSessionHandle handle)
+{
+    if (!handle.isValid()) {
+        return;
+    }
+    switch (handle.tag()) {
+    case PhosphorEngine::ResizeEngineTag::Autotile:
+        if (m_autotileEngine) {
+            m_autotileEngine->cancelInteractiveResize(handle);
+        }
+        return;
+    case PhosphorEngine::ResizeEngineTag::Scroll:
+        if (m_scrollEngine) {
+            m_scrollEngine->cancelInteractiveResize(handle);
+        }
+        return;
+    case PhosphorEngine::ResizeEngineTag::Snap:
+        if (m_snapEngine) {
+            m_snapEngine->cancelInteractiveResize(handle);
+        }
+        return;
+    case PhosphorEngine::ResizeEngineTag::EngineLocal:
+        return;
+    }
+}
+
+bool WindowTracker::resizeWindowInteractiveStep(const QString& windowId, PhosphorEngine::ResizeEdges edges,
+                                                const QPoint& stepDelta, const QString& screenId)
+{
+    auto handle = beginInteractiveResize(windowId, edges, screenId);
+    if (!handle.has_value()) {
+        return false;
+    }
+    const PhosphorEngine::LayoutProposal proposal = updateInteractiveResize(*handle, stepDelta);
+    if (!proposal.valid) {
+        cancelInteractiveResize(*handle);
+        return false;
+    }
+    return commitInteractiveResize(*handle);
+}
+
 void WindowTracker::setDesktopSpanQuery(PhosphorEngine::DesktopSpanQuery query)
 {
     m_desktopSpanQuery = std::move(query);

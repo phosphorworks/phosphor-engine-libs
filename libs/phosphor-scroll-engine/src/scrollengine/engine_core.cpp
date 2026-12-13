@@ -10,6 +10,7 @@
 
 #include "enginelimits.h"
 #include "evacueepark_p.h"
+#include "interactive_resize_p.h"
 #include "scrollenginelogging.h"
 
 #include <QMetaObject>

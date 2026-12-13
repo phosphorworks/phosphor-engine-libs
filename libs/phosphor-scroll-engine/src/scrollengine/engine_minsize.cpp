@@ -6,7 +6,10 @@
 #include <PhosphorEngine/IWindowTrackingService.h>
 
 #include "enginelimits.h"
+#include "interactive_resize_p.h"
 #include "scrollenginelogging.h"
+
+#include <algorithm>
 
 namespace PhosphorScrollEngine {
 
@@ -508,6 +511,300 @@ void ScrollEngine::onWindowResized(const QString& rawWindowId, const QRect& oldF
         if (currentContext) {
             scheduleRetileForScreen(key.screenId);
         }
+    }
+}
+
+std::optional<PhosphorEngine::ResizeSessionHandle>
+ScrollEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngine::ResizeEdges edges,
+                                     const QString& screenId)
+{
+    using ResizeEdge = PhosphorEngine::ResizeEdge;
+
+    if (rawWindowId.isEmpty() || edges == ResizeEdge::None) {
+        return std::nullopt;
+    }
+
+    const QString windowId = canonicalizeForLookup(rawWindowId);
+    if (!m_interactiveDragWindow.isEmpty() && windowId == m_interactiveDragWindow) {
+        return std::nullopt;
+    }
+
+    PhosphorEngine::PlacementStateKey key;
+    const ScrollState* state = stateForWindow(windowId, &key);
+    if (!state || state->isFloating(windowId)) {
+        return std::nullopt;
+    }
+    if (!screenId.isEmpty() && key.screenId != screenId) {
+        return std::nullopt;
+    }
+
+    ScrollLayoutParams params = layoutParamsForKey(key);
+    if (!params.workArea.isValid()) {
+        return std::nullopt;
+    }
+
+    const ScrollStrip& strip = state->strip();
+    const int colIdx = strip.columnOfWindow(windowId);
+    if (colIdx < 0 || colIdx >= strip.columns().size()) {
+        return std::nullopt;
+    }
+
+    const ResolvedStrip initialResolved = strip.relayout(params);
+    QRect initialWindowRect;
+    for (const ResolvedColumn& rc : initialResolved.columns) {
+        for (const ResolvedTile& rt : rc.tiles) {
+            if (rt.windowId == windowId) {
+                initialWindowRect = rt.rect;
+                break;
+            }
+        }
+        if (initialWindowRect.isValid()) {
+            break;
+        }
+    }
+    if (!initialWindowRect.isValid()) {
+        return std::nullopt;
+    }
+
+    const StripAxis axis = params.axis;
+    const bool horiz = axis.isHorizontal();
+    const bool wantMainLow = edges.testFlag(horiz ? ResizeEdge::Left : ResizeEdge::Top);
+    const bool wantMainHigh = edges.testFlag(horiz ? ResizeEdge::Right : ResizeEdge::Bottom);
+    const bool wantCrossLow = edges.testFlag(horiz ? ResizeEdge::Top : ResizeEdge::Left);
+    const bool wantCrossHigh = edges.testFlag(horiz ? ResizeEdge::Bottom : ResizeEdge::Right);
+
+    bool mainMoved = (wantMainLow != wantMainHigh);
+    bool crossMoved = (wantCrossLow != wantCrossHigh);
+
+    const Column& col = strip.columns().at(colIdx);
+    if (crossMoved && col.display != ColumnDisplay::Tabbed && !params.centerShortColumns) {
+        int visibleCount = 0;
+        int visiblePos = -1;
+        for (const Tile& tile : col.tiles) {
+            if (tile.minimized) {
+                continue;
+            }
+            if (tile.windowId == windowId) {
+                visiblePos = visibleCount;
+            }
+            ++visibleCount;
+        }
+        constexpr int kBoundaryTolerancePx = 2;
+        if (wantCrossLow && visiblePos == 0
+            && (axis.crossLow(initialWindowRect) - axis.crossLow(params.workArea)) <= kBoundaryTolerancePx) {
+            crossMoved = false;
+        }
+        if (wantCrossHigh && visibleCount >= 2 && visiblePos == visibleCount - 1
+            && (axis.crossHigh(params.workArea) - axis.crossHigh(initialWindowRect)) <= kBoundaryTolerancePx) {
+            crossMoved = false;
+        }
+    }
+
+    if (!mainMoved && !crossMoved) {
+        return std::nullopt;
+    }
+
+    QStringList mainSettled{windowId};
+    QStringList crossSettled{windowId};
+    for (const Tile& tile : col.tiles) {
+        if (tile.windowId == windowId) {
+            continue;
+        }
+        mainSettled.append(tile.windowId);
+        if (col.display == ColumnDisplay::Tabbed) {
+            crossSettled.append(tile.windowId);
+        }
+    }
+
+    // Mask out committed floors on the axes this user drag settles (mirroring
+    // onWindowResized), while preserving declared minimum sizes and every other
+    // column's committed floors.
+    if (mainMoved && params.committedFloor) {
+        auto origMain = params.committedFloor;
+        params.committedFloor = [origMain = std::move(origMain), mainSettled](const QString& wid) -> QSize {
+            if (mainSettled.contains(wid)) {
+                return {};
+            }
+            return origMain(wid);
+        };
+    }
+    if (crossMoved && params.committedCrossFloor) {
+        auto origCross = params.committedCrossFloor;
+        params.committedCrossFloor = [origCross = std::move(origCross), crossSettled](const QString& wid) -> int {
+            if (crossSettled.contains(wid)) {
+                return 0;
+            }
+            return origCross(wid);
+        };
+    }
+
+    const bool activeColumn = (colIdx == strip.activeColumnIndex());
+    const bool viewCentresColumn = relayoutCentersResizedColumn(strip, colIdx, params);
+
+    ScrollInteractiveResizeTable::Slot slot;
+    slot.windowId = windowId;
+    slot.stateKey = key;
+    slot.edges = edges;
+    slot.savedStrip = strip;
+    slot.params = std::move(params);
+    slot.axis = axis;
+    slot.initialWindowRect = initialWindowRect;
+    slot.mainExtentBefore = strip.windowColumnMainExtentPx(windowId, slot.params);
+    slot.mainMoved = mainMoved;
+    slot.crossMoved = crossMoved;
+    slot.mainSign = wantMainHigh ? 1 : -1;
+    slot.crossSign = wantCrossHigh ? 1 : -1;
+    slot.keepTrailingEdge = mainMoved && activeColumn && !viewCentresColumn && wantMainLow;
+    slot.mainSettled = std::move(mainSettled);
+    slot.crossSettled = std::move(crossSettled);
+
+    if (!m_interactiveResizeSessions) {
+        m_interactiveResizeSessions = std::make_unique<ScrollInteractiveResizeTable>();
+    }
+    return m_interactiveResizeSessions->allocate(std::move(slot));
+}
+
+PhosphorEngine::LayoutProposal ScrollEngine::updateInteractiveResize(PhosphorEngine::ResizeSessionHandle handle,
+                                                                     const QPoint& totalDelta)
+{
+    if (!m_interactiveResizeSessions) {
+        return {};
+    }
+    ScrollInteractiveResizeTable::Slot* slot = m_interactiveResizeSessions->resolve(handle);
+    if (!slot) {
+        return {};
+    }
+
+    ScrollStrip probe = slot->savedStrip;
+
+    const int dMain = slot->axis.isHorizontal() ? totalDelta.x() : totalDelta.y();
+    const int dCross = slot->axis.isHorizontal() ? totalDelta.y() : totalDelta.x();
+
+    int targetMain = slot->axis.mainSize(slot->initialWindowRect);
+    int targetCross = slot->axis.crossSize(slot->initialWindowRect);
+    const int maxMain = std::max(1, slot->axis.mainSize(slot->params.workArea));
+    const int maxCross = std::max(1, slot->axis.crossSize(slot->params.workArea));
+
+    if (slot->mainMoved) {
+        targetMain = std::clamp(targetMain + slot->mainSign * dMain, 1, maxMain);
+    }
+    if (slot->crossMoved) {
+        targetCross = std::clamp(targetCross + slot->crossSign * dCross, 1, maxCross);
+    }
+
+    const QSize targetSize =
+        slot->axis.isHorizontal() ? QSize(targetMain, targetCross) : QSize(targetCross, targetMain);
+
+    probe.reconcileWindowSize(slot->windowId, targetSize, slot->mainMoved, slot->crossMoved, slot->params);
+    if (slot->keepTrailingEdge && slot->mainExtentBefore >= 0) {
+        const int grownBy = probe.windowColumnMainExtentPx(slot->windowId, slot->params) - slot->mainExtentBefore;
+        if (grownBy != 0) {
+            probe.restoreViewAnchor(probe.viewAnchor() - grownBy, slot->params);
+        }
+    }
+
+    const ResolvedStrip resolved = probe.relayout(slot->params);
+    PhosphorEngine::LayoutProposal proposal;
+    for (const ResolvedColumn& rc : resolved.columns) {
+        for (const ResolvedTile& rt : rc.tiles) {
+            proposal.frames.append(PhosphorEngine::WindowFrameProposal{rt.windowId, rt.rect});
+        }
+    }
+    proposal.valid = !proposal.frames.isEmpty();
+
+    slot->hasUpdate = true;
+    slot->lastDelta = totalDelta;
+    slot->lastProposedWindowRect = proposal.frameFor(slot->windowId);
+    return proposal;
+}
+
+bool ScrollEngine::commitInteractiveResize(PhosphorEngine::ResizeSessionHandle handle,
+                                           const QHash<QString, QRect>& finalFrames)
+{
+    if (!m_interactiveResizeSessions) {
+        return false;
+    }
+    ScrollInteractiveResizeTable::Slot* slotPtr = m_interactiveResizeSessions->resolve(handle);
+    if (!slotPtr) {
+        return false;
+    }
+
+    const ScrollInteractiveResizeTable::Slot slot = std::move(*slotPtr);
+    m_interactiveResizeSessions->release(handle);
+
+    QRect finalFrame;
+    const auto it = finalFrames.constFind(slot.windowId);
+    if (it != finalFrames.constEnd() && it->isValid()) {
+        finalFrame = *it;
+    } else if (slot.hasUpdate && slot.lastProposedWindowRect.isValid()) {
+        finalFrame = slot.lastProposedWindowRect;
+    } else {
+        return true;
+    }
+
+    PhosphorEngine::PlacementStateKey key;
+    ScrollState* state = stateForWindow(slot.windowId, &key);
+    if (!state || state->isFloating(slot.windowId)) {
+        return false;
+    }
+
+    const bool currentContext = (key == currentKeyForScreen(key.screenId));
+    const ScrollLayoutParams resizeParams = layoutParamsForKey(key);
+    const StripAxis resizeAxis = resizeParams.axis;
+    const int mainExtentBefore = state->strip().windowColumnMainExtentPx(slot.windowId, resizeParams);
+
+    bool floorDropped = false;
+    bool crossFloorDropped = false;
+    if (slot.mainMoved) {
+        for (const QString& settled : slot.mainSettled) {
+            if (dropCommittedForUserResize(settled, resizeAxis)) {
+                floorDropped = true;
+            }
+        }
+    }
+    if (slot.crossMoved) {
+        for (const QString& settled : slot.crossSettled) {
+            if (dropCommittedCrossForUserResize(settled, resizeAxis)) {
+                crossFloorDropped = true;
+            }
+        }
+    }
+
+    const QSize settledSize = finalFrame.size().boundedTo(resizeParams.workArea.size().expandedTo(QSize(1, 1)));
+    if (state->strip().reconcileWindowSize(slot.windowId, settledSize, slot.mainMoved, slot.crossMoved, resizeParams)
+        || floorDropped || crossFloorDropped) {
+        if (slot.keepTrailingEdge && mainExtentBefore >= 0) {
+            const int grownBy = state->strip().windowColumnMainExtentPx(slot.windowId, resizeParams) - mainExtentBefore;
+            if (grownBy != 0) {
+                state->strip().restoreViewAnchor(state->strip().viewAnchor() - grownBy, resizeParams);
+            }
+        }
+        Q_EMIT placementChanged(key.screenId);
+        m_lastAppliedRect.insert(slot.windowId, finalFrame);
+        if (currentContext) {
+            scheduleRetileForScreen(key.screenId);
+        }
+    }
+    return true;
+}
+
+void ScrollEngine::cancelInteractiveResize(PhosphorEngine::ResizeSessionHandle handle)
+{
+    if (!m_interactiveResizeSessions) {
+        return;
+    }
+    ScrollInteractiveResizeTable::Slot* slotPtr = m_interactiveResizeSessions->resolve(handle);
+    if (!slotPtr) {
+        return;
+    }
+
+    const ScrollInteractiveResizeTable::Slot slot = std::move(*slotPtr);
+    m_interactiveResizeSessions->release(handle);
+
+    PhosphorEngine::PlacementStateKey key;
+    ScrollState* state = stateForWindow(slot.windowId, &key);
+    if (state && key == slot.stateKey) {
+        state->strip() = slot.savedStrip;
     }
 }
 
