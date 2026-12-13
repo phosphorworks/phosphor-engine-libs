@@ -28,7 +28,8 @@ public:
 
     /// One more rename whose held settings signals the workspace wiring
     /// releases after the controller has re-keyed (initializeWorkspaces).
-    static void oweRelease(const EngineRuntime& runtime);
+    /// The entry goes when the runtime is destroyed.
+    static void oweRelease(EngineRuntime& runtime);
     /// Takes one owed release. False when none is owed. teardownWorkspaces
     /// takes what is still owed when it drops the wiring.
     static bool takeRelease(const EngineRuntime& runtime);

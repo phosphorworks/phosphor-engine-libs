@@ -216,7 +216,7 @@ void EngineRuntime::initializeWorkspaces()
     // reconciler knows the new id. The named workspace pins that the held
     // signals carry then resolve against it.
     connect(m_screenManager.get(), &PhosphorScreens::ScreenManager::screenIdentifierChanged, wiring, [this]() {
-        if (ScreenRenameAccess::takeRelease(*this)) {
+        if (m_settings && ScreenRenameAccess::takeRelease(*this)) {
             ScreenRenameHold::end(*m_settings);
         }
     });
@@ -911,7 +911,7 @@ void EngineRuntime::teardownWorkspaces()
     // A rename that left its release to the wiring gets it here, or its
     // settings signals stay held. Last, so their handlers find the feature
     // off.
-    while (ScreenRenameAccess::takeRelease(*this)) {
+    while (m_settings && ScreenRenameAccess::takeRelease(*this)) {
         ScreenRenameHold::end(*m_settings);
     }
 }

@@ -3,6 +3,11 @@
 
 #pragma once
 
+#include <PhosphorZones/AssignmentEntry.h>
+
+#include <QHash>
+#include <QStringList>
+
 namespace PhosphorEngineRuntime {
 
 class Settings;
@@ -19,6 +24,12 @@ struct HeldRenameSignals
     bool scrolling = false;
     bool namedEntries = false;
     bool settings = false;
+    // The disable lists of each mode at the outermost begin, in canonical
+    // form. Their entries name the screen, and the rule rename changes them
+    // with no signal of its own, so the end compares them.
+    QHash<PhosphorZones::AssignmentEntry::Mode, QStringList> disabledMonitors;
+    QHash<PhosphorZones::AssignmentEntry::Mode, QStringList> disabledDesktops;
+    QHash<PhosphorZones::AssignmentEntry::Mode, QStringList> disabledActivities;
 };
 
 /// The held signals of @p settings while a ScreenRenameHold is open, or

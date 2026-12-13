@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // The screen rename: every structure this engine keys by screen id follows
-// the identifier flip of an output that stays connected. The autotile
+// the id flip of an output that stays connected. The autotile
 // engine's screenrename.cpp is the twin.
 
 #include <PhosphorScrollEngine/ScrollEngine.h>
@@ -103,6 +103,24 @@ void renameScreen(ScrollEngine& engine, const QString& oldPhysicalId, const QStr
     // migrateStateKey below, a stale entry under the new key would win.
     moveContextEntries(engine.m_contextRectMemory, oldPhysicalId, newPhysicalId, parkedContext);
     moveContextEntries(engine.m_contextParkedEdge, oldPhysicalId, newPhysicalId, parkedContext);
+    // A pending background-focus emit of a strip goes with it. migrateStateKey
+    // drops the one under the old key, so it moves first. A parked context
+    // keeps its emit, as it keeps its other entries.
+    {
+        QList<PlacementStateKey> moved;
+        for (auto it = engine.m_pendingFocusEmitContexts.begin(); it != engine.m_pendingFocusEmitContexts.end();) {
+            const auto to = PhosphorEngine::placementKeyAfterRename(*it, oldPhysicalId, newPhysicalId);
+            if (!to || parkedContext(*it)) {
+                ++it;
+                continue;
+            }
+            moved.append(*to);
+            it = engine.m_pendingFocusEmitContexts.erase(it);
+        }
+        for (const PlacementStateKey& key : std::as_const(moved)) {
+            engine.m_pendingFocusEmitContexts.insert(key);
+        }
+    }
 
     // Every strip of the output, on every desktop and activity, moves whole.
     // migrateStateKey moves the memberships and the context-keyed entries of
@@ -146,7 +164,6 @@ void renameScreen(ScrollEngine& engine, const QString& oldPhysicalId, const QStr
     }
     moveContextEntries(engine.m_burstPendingApplies, oldPhysicalId, newPhysicalId, parkedContext);
     moveContextEntries(engine.m_perScreenOverrides, oldPhysicalId, newPhysicalId, parkedContext);
-    PhosphorEngine::renameScreenKeys(engine.m_pendingFocusEmitContexts, oldPhysicalId, newPhysicalId);
 
     // The per-screen bookkeeping.
     const bool screenSetChanged =

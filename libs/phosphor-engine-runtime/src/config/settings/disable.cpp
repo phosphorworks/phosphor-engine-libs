@@ -4,6 +4,7 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include "config/settings/settings_detail.h"
+#include "config/settings/screenrenamehold_p.h"
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ConfigKeys.h>
 #include <PhosphorEngineRuntime/DisableRuleNames.h>
@@ -149,6 +150,24 @@ QStringList Settings::disableEntriesFor(PhosphorZones::AssignmentEntry::Mode mod
     }
     return out;
 }
+
+namespace {
+
+// Emit the change of a disable list, or leave it to the end of a screen
+// rename, which compares the lists and says each change once, with
+// settingsChanged (ScreenRenameHold::end). A list that is back to what it was
+// then says nothing.
+void announceDisableListChange(Settings& settings, PhosphorZones::AssignmentEntry::Mode mode,
+                               void (Settings::*signalFn)(PhosphorZones::AssignmentEntry::Mode))
+{
+    if (detail::heldRenameSignals(&settings)) {
+        return;
+    }
+    Q_EMIT(settings.*signalFn)(mode);
+    Q_EMIT settings.settingsChanged();
+}
+
+} // namespace
 
 void Settings::writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, int axisInt, const QStringList& entries,
                                    DisableModeSignalFn signalFn)
@@ -313,14 +332,12 @@ void Settings::writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, in
         // list while the getters report the new one — which is the same silent divergence,
         // just from the other side.
         if (canonicalDisableEntries(axis, disableEntriesFor(mode, axisInt)) != before) {
-            Q_EMIT(this->*signalFn)(mode);
-            Q_EMIT settingsChanged();
+            announceDisableListChange(*this, mode, signalFn);
         }
         return;
     }
 
-    Q_EMIT(this->*signalFn)(mode);
-    Q_EMIT settingsChanged();
+    announceDisableListChange(*this, mode, signalFn);
 }
 
 QStringList Settings::disabledMonitors(PhosphorZones::AssignmentEntry::Mode mode) const

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// The configuration of an output when its identifier flips between its bare
+// The configuration of an output when its id flips between its bare
 // and its connector-qualified spelling, as it does when a monitor of the same
 // model connects or leaves. The output stays connected, so its rules (modes,
 // layouts, disable switches, window rules that name it) and its per-screen
@@ -170,6 +170,27 @@ private Q_SLOTS:
         QCOMPARE(renamed->first().id, rule.id);
         QCOMPARE(renamed->first().name, rule.name);
         QCOMPARE(renamed->first().match, floatOnScreen(Qualified).match);
+    }
+
+    /// A screen leaf inside an Any or a None group follows the output too.
+    /// The other leaves and the kind of each group stay.
+    void nestedScreenLeavesFollowTheOutput()
+    {
+        using PhosphorRules::Field;
+        using PhosphorRules::MatchExpression;
+        using PhosphorRules::Operator;
+        const auto leaf = [](const QString& screen) {
+            return MatchExpression::makeLeaf(Field::ScreenId, Operator::Equals, screen);
+        };
+        const MatchExpression other = MatchExpression::makeLeaf(Field::ScreenId, Operator::Equals, Sibling);
+        Rule rule = floatOnScreen(Bare);
+        rule.match = MatchExpression::makeAny({other, MatchExpression::makeNone({leaf(Bare)})});
+
+        const auto renamed = renameScreenRules({rule}, Bare, Qualified);
+
+        QVERIFY(renamed);
+        QCOMPARE(renamed->first().match,
+                 MatchExpression::makeAny({other, MatchExpression::makeNone({leaf(Qualified)})}));
     }
 
     /// Another output, also one whose id only shares the prefix, and a rule
@@ -419,6 +440,93 @@ private Q_SLOTS:
 
         ScreenRenameHold::end(settings);
         QCOMPARE(changed.size(), 1);
+    }
+
+    /// The disable lists name the screen. The rule rename changes them, and
+    /// the end of the rename says so once for each list that changed.
+    void disableListsAnnounceTheRename()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        PhosphorRules::RuleStore store(dir.filePath(QStringLiteral("rules.json")));
+        store.load();
+        const auto backend = PhosphorEngineRuntime::createDefaultConfigBackend();
+        Settings settings(backend.get(), nullptr, &store, nullptr);
+        settings.setDisabledMonitors(Mode::Autotile, {Bare, Sibling});
+        QSignalSpy monitors(&settings, &Settings::disabledMonitorsChanged);
+        QSignalSpy changed(&settings, &Settings::settingsChanged);
+
+        ScreenRenameHold::begin(settings);
+        const auto renamed = renameScreenRules(store.ruleSet().rules(), Bare, Qualified);
+        QVERIFY(renamed);
+        store.setAllRules(*renamed);
+        // A disable-list write during the rename waits for the end too.
+        settings.setDisabledMonitors(Mode::Snapping, {Sibling});
+        QCOMPARE(monitors.size(), 0);
+        QCOMPARE(changed.size(), 0);
+        ScreenRenameHold::end(settings);
+
+        QCOMPARE(monitors.size(), 2);
+        QCOMPARE(monitors.at(0).first().value<Mode>(), Mode::Snapping);
+        QCOMPARE(monitors.at(1).first().value<Mode>(), Mode::Autotile);
+        QCOMPARE(changed.size(), 1);
+        QStringList now = settings.disabledMonitors(Mode::Autotile);
+        now.sort();
+        QStringList expected{Qualified, Sibling};
+        expected.sort();
+        QCOMPARE(now, expected);
+
+        // A rename that leaves the lists alone says nothing about them.
+        ScreenRenameHold::begin(settings);
+        ScreenRenameHold::end(settings);
+        QCOMPARE(monitors.size(), 2);
+        QCOMPARE(changed.size(), 1);
+    }
+
+    /// With unsaved local writes, the begin keeps them and reads nothing
+    /// from the disk.
+    void beginKeepsUnsavedWrites()
+    {
+        const auto backend = PhosphorEngineRuntime::createDefaultConfigBackend();
+        Settings settings(backend.get(), nullptr, nullptr, nullptr);
+        const bool initial = settings.zoneSpanEnabled();
+        QVERIFY(settings.save());
+        {
+            const auto otherBackend = PhosphorEngineRuntime::createDefaultConfigBackend();
+            Settings other(otherBackend.get(), nullptr, nullptr, nullptr);
+            other.setZoneSpanEnabled(!initial);
+            other.setToggleActivation(!other.toggleActivation());
+            QVERIFY(other.save());
+        }
+        const bool toggle = settings.toggleActivation();
+        settings.setShowZoneNumbers(!settings.showZoneNumbers());
+
+        ScreenRenameHold::begin(settings);
+        QCOMPARE(settings.toggleActivation(), toggle);
+        ScreenRenameHold::end(settings);
+    }
+
+    /// A Settings object that goes while a hold is open takes its hold with
+    /// it. A new object afterwards, even at the same address, holds nothing.
+    void destroyedSettingsTakesItsHold()
+    {
+        const auto backend = PhosphorEngineRuntime::createDefaultConfigBackend();
+        {
+            Settings gone(backend.get(), nullptr, nullptr, nullptr);
+            ScreenRenameHold::begin(gone);
+            ScreenRenameHold::begin(gone);
+        }
+        for (int i = 0; i < 4; ++i) {
+            Settings settings(backend.get(), nullptr, nullptr, nullptr);
+            QSignalSpy changed(&settings, &Settings::settingsChanged);
+            stageAllStores(settings, Bare);
+            const qsizetype staged = changed.size();
+            ScreenRenameHold::renamePerScreenSettings(settings, Bare, Qualified);
+            QCOMPARE(changed.size(), staged + 1);
+            ScreenRenameHold::renamePerScreenSettings(settings, Qualified, Bare);
+            QCOMPARE(changed.size(), staged + 2);
+        }
     }
 
     /// A named workspace pinned to the output or to a virtual screen of it

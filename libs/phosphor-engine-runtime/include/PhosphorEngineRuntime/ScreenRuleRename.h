@@ -59,7 +59,7 @@ inline PhosphorRules::MatchExpression renameScreenLeaves(const PhosphorRules::Ma
 } // namespace detail
 
 /// @p rules after the screen @p oldId was renamed @p newId, or std::nullopt
-/// when no rule changed. The identifier of an output flips between its bare
+/// when no rule changed. The id of an output flips between its bare
 /// and its connector-qualified spelling when a monitor of the same model
 /// connects or leaves. Its virtual screen configuration follows the flip, and
 /// so do the rules that name the output or one of its virtual screens. These

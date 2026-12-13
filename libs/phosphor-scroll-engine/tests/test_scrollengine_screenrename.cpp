@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// The scroll engine's screen rename. The identifier of an output flips between
+// The scroll engine's screen rename. The id of an output flips between
 // its bare and its connector-qualified spelling when a monitor of the same
 // model connects or leaves. The output stays connected, so every strip of it,
 // on every desktop, its stashed structure and its rule overrides follow the

@@ -18,7 +18,7 @@
 namespace PhosphorEngine {
 
 // Helpers that move a store keyed by a screen id to the new id of a renamed
-// screen. The identifier of an output flips between its bare and its
+// screen. The id of an output flips between its bare and its
 // connector-qualified spelling when a monitor of the same model connects or
 // leaves. The output stays connected, so its state follows the new id.
 //
