@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-13
+
 ### Added
 
 - `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
@@ -47,8 +49,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
-- The libraries build against phosphor-libs `2a783c74`, the `v0.3` head with the `windowTag` window metadata key and
-  `applyQmlRuntimeFixes()`.
+- The libraries build against phosphor-libs 0.3.2, which adds the `windowTag` window metadata key and
+  `applyQmlRuntimeFixes()`. In it, a flush of `JsonBackend` writes only the changes of the backend over the file, so
+  `Settings` keeps a change that another process saved.
 
 ### Fixed
 
@@ -347,7 +350,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 The first release. It has 11 libraries: `phosphor-context-resolver`, `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-placement`, `phosphor-scroll-engine`, `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-tiles`, `phosphor-workspaces`, `phosphor-zone-rendering`, `phosphor-zones`. The tag `v0.1.0` is commit `bc9c772c`, which PlasmaZones pins.
 
-[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/phosphorworks/phosphor-engine-libs/releases/tag/v0.1.0
