@@ -653,8 +653,9 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     }
 
     // The unsaved edits to keep, read BEFORE the reparse drops them. Only the
-    // schema keys: per-screen and virtual-screen state lives in members the
-    // reparse does not touch, and is skipped below in this mode. A clean
+    // schema keys are read here. Per-screen and virtual-screen state lives in
+    // members that the reparse does not touch, and reloadMembersKeepingEdits
+    // merges them below. A clean
     // backend has no unsaved write, so every key equals its baseline and the
     // sweep would find nothing; skipping it keeps the composite setters'
     // clean-backend refresh cheap.
@@ -711,29 +712,27 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // explicit load call — their getters read through m_store on demand. Enumerating the
     // groups here just drifts as new ones are added, so it is left to the schema.
 
-    // Not when preserving local edits, for the same no-baseline reason as the
-    // rule store above: these maps are members, and a reload would drop their
-    // unsaved edits wholesale.
+    // A full load reads the members from the file. A preserving reload merges
+    // them with the file, because the reparse above moved the backend to what
+    // the file holds now. The next save writes the members back. A member left
+    // at its old value would then remove or revert the new value of the file.
+    // The merge keeps what was changed in memory since the last read or save
+    // (reloadMembersKeepingEdits). It does not run while the file does not
+    // read. The backend then holds a stand-in, and the first clean reload
+    // merges.
     if (!preserveLocalEdits) {
         loadPerScreenOverrides(m_configBackend);
         loadVirtualScreenConfigs(m_configBackend);
         // What the members now hold is what this process last read for them,
-        // so it is the base of any later repaired-file merge.
+        // so it is the base of the next merge.
         m_memberBase = captureMemberState();
         if (m_configBackend->loadFailed()) {
             m_standInMembers = m_memberBase;
         } else {
             m_standInMembers.reset();
         }
-    } else if (m_standInMembers && !m_configBackend->loadFailed()) {
-        // These members were loaded or last saved before config.json became
-        // unreadable, so they reflect a stand-in (empty, for a process that
-        // started on a broken file, or the last state read or saved) and not
-        // what the file now holds. save() writes them over the file wholesale, so keeping
-        // them would erase or revert the per-screen overrides and virtual
-        // screens the repaired file holds. Load the real ones now and carry
-        // over what was changed in memory meanwhile.
-        reloadMembersFromRepairedConfig();
+    } else if (!m_configBackend->loadFailed()) {
+        reloadMembersKeepingEdits();
     }
 
     // Per-screen override maps are not Q_PROPERTYs, so the NOTIFY loop below
@@ -759,6 +758,21 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
         Settings::perScreenGapDimensionsDiffer(membersBefore.autotile, m_perScreenAutotileSettings);
     const bool perScreenChanged = perScreenZoneSelectorChanged || perScreenScrollingZoneSelectorChanged
         || perScreenAutotileChanged || perScreenScrollingChanged;
+    // The virtual-screen configs reach the screen manager through
+    // virtualScreenConfigsChanged. Compared with the float tolerance of the
+    // setter, so a value that only went through a JSON round trip is no change.
+    const bool virtualScreensChanged = [&] {
+        if (membersBefore.virtualScreens.size() != m_virtualScreenConfigs.size()) {
+            return true;
+        }
+        for (auto it = m_virtualScreenConfigs.constBegin(); it != m_virtualScreenConfigs.constEnd(); ++it) {
+            const auto was = membersBefore.virtualScreens.constFind(it.key());
+            if (was == membersBefore.virtualScreens.constEnd() || !was.value().approxEqual(it.value())) {
+                return true;
+            }
+        }
+        return false;
+    }();
 
     // Emit NOTIFY signals for every Q_PROPERTY whose value changed. load()
     // sets members directly (not via setters), so without this loop QML
@@ -832,20 +846,30 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
         if (perScreenGapChanged)
             Q_EMIT perScreenSnappingSettingsChanged();
     }
+    // Held during a screen rename, as the per-screen signals above. The
+    // screen manager has re-keyed its cache already, and the configs here
+    // move to the new id only before the rename ends.
+    if (virtualScreensChanged) {
+        if (m_screenRenameDepth > 0) {
+            m_heldRenameSignals.virtualScreens = true;
+        } else {
+            Q_EMIT virtualScreenConfigsChanged();
+        }
+    }
 
     // The Editor.* settings announce themselves on their own aggregate, not
     // on settingsChanged: see ISettings::editorSettingsChanged.
     emitChangedEditorSettings(before->editor);
 
-    // Aggregate signal: fires when any Q_PROPERTY, any per-mode disable list or
-    // any per-screen override map changed. Each of those has its own signal
-    // above, and the aggregate keeps a cross-process write (daemon shortcut,
+    // Aggregate signal: fires when any Q_PROPERTY, any per-mode disable list,
+    // any per-screen override map or the virtual-screen configs changed. Each
+    // of those has its own signal above, and the aggregate keeps a cross-process write (daemon shortcut,
     // D-Bus call) consistent with the direct setter path, which always ends in
     // settingsChanged (`writeDisableEntries` included).
     const bool anyHostChanged = emitChangedHostValues(before->hostValues);
     emitChangedValues(before->values);
 
-    if (anyChanged || anyDisableChanged || perScreenChanged || anyHostChanged) {
+    if (anyChanged || anyDisableChanged || perScreenChanged || virtualScreensChanged || anyHostChanged) {
         if (m_screenRenameDepth > 0) {
             m_heldRenameSignals.settings = true;
         } else {
@@ -1234,9 +1258,11 @@ bool Settings::save()
         return false;
     }
 
-    // Disk now holds the flushed store — the just-saved values become the new
-    // committed baseline for per-page Discard / dirty checks, and the members
-    // just written become the base of any later repaired-file merge.
+    // Disk now holds every change of the store. The just-saved values become
+    // the new committed baseline for per-page Discard and the dirty checks.
+    // The members just written become the base of the next member merge
+    // (reloadMembersKeepingEdits). The file can also hold a change of another
+    // process that the store reads only at its next reload.
     captureBaseline();
     m_memberBase = captureMemberState();
     // Disk now carries every id the settings page stamped.
@@ -1817,8 +1843,9 @@ bool Settings::reset()
         qCWarning(lcConfig) << "reset: failed to write the cleared configuration to disk — the deletions were "
                                "dropped and the previous values remain";
         // Back out of the deletions: reparse (the deletions were in memory
-        // only), adopt the store from disk without touching the per-screen
-        // members or the rule store, and put the unsaved edits back. The
+        // only), adopt the store from disk, merge the per-screen and
+        // virtual-screen members (reloadMembersKeepingEdits), leave the rule
+        // store alone, and put the unsaved edits back. The
         // reparse comes first so the reload's own capture already reads the
         // restored values and announces nothing for values that never
         // observably changed. The session file and the rule store were never

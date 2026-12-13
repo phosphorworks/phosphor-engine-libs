@@ -36,6 +36,7 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorLayoutApi/LayoutSourceBundle.h>
 #include <PhosphorRules/RuleStore.h>
+#include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -281,7 +282,7 @@ private Q_SLOTS:
     }
 
     /// A save of the module writes an unsaved edit of a key of the host too:
-    /// Save writes the whole config file.
+    /// Save commits the whole document that the module shares with the host.
     void save_writesAHostEdit()
     {
         Fixture f;
@@ -379,6 +380,179 @@ private Q_SLOTS:
         Fixture clean;
         QVERIFY(QMetaObject::invokeMethod(clean.session.get(), "onExternalSettingsChanged"));
         QVERIFY(!clean.session->needsSave());
+    }
+
+    /// An external change of a per-screen override, while a page has an
+    /// edit, shows at once, and the edit stays. A Save of the edit then
+    /// keeps the external override in the file. Before, the override did not
+    /// show until the next load, and the Save removed it from the file.
+    void externalPerScreenChange_showsAndSurvivesASave()
+    {
+        Fixture f;
+        const QString screen = QStringLiteral("DP-2");
+        const QString key = QStringLiteral("MasterCount");
+        const int edited = f.editedFrameRate();
+        f.settings.setShaderFrameRate(edited);
+        QVERIFY(f.session->needsSave());
+        {
+            // Another process, such as the daemon, saves an override.
+            Settings other;
+            other.setPerScreenAutotileSetting(screen, key, 4);
+            QVERIFY(other.save());
+        }
+        QVERIFY(QMetaObject::invokeMethod(f.session.get(), "onExternalSettingsChanged"));
+        QVERIFY(f.session->needsSave());
+        QCOMPARE(f.settings.shaderFrameRate(), edited);
+        QCOMPARE(f.settings.getPerScreenAutotileSettings(screen).value(key).toInt(), 4);
+
+        f.session->save();
+        settle();
+        QVERIFY(!f.session->needsSave());
+        Settings disk;
+        QCOMPARE(disk.shaderFrameRate(), edited);
+        QCOMPARE(disk.getPerScreenAutotileSettings(screen).value(key).toInt(), 4);
+    }
+
+    /// A per-screen edit kept across an external change of another screen's
+    /// override: both reach the file at the next Save.
+    void perScreenEdit_survivesAnExternalChangeOfAnotherScreen()
+    {
+        Fixture f;
+        const QString key = QStringLiteral("MasterCount");
+        f.settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), key, 3);
+        QVERIFY(f.session->needsSave());
+        {
+            Settings other;
+            other.setPerScreenAutotileSetting(QStringLiteral("DP-2"), key, 4);
+            QVERIFY(other.save());
+        }
+        QVERIFY(QMetaObject::invokeMethod(f.session.get(), "onExternalSettingsChanged"));
+        QVERIFY(f.session->needsSave());
+        QCOMPARE(f.settings.getPerScreenAutotileSettings(QStringLiteral("DP-1")).value(key).toInt(), 3);
+        QCOMPARE(f.settings.getPerScreenAutotileSettings(QStringLiteral("DP-2")).value(key).toInt(), 4);
+
+        f.session->save();
+        settle();
+        QVERIFY(!f.session->needsSave());
+        Settings disk;
+        QCOMPARE(disk.getPerScreenAutotileSettings(QStringLiteral("DP-1")).value(key).toInt(), 3);
+        QCOMPARE(disk.getPerScreenAutotileSettings(QStringLiteral("DP-2")).value(key).toInt(), 4);
+    }
+
+    /// An override that another process removes stays removed across a
+    /// reload that keeps a per-screen edit of another screen, and across the
+    /// next save.
+    void externalPerScreenRemoval_survivesASave()
+    {
+        IsolatedConfigGuard guard;
+        const QString key = QStringLiteral("MasterCount");
+        {
+            Settings first;
+            first.setPerScreenAutotileSetting(QStringLiteral("DP-2"), key, 4);
+            QVERIFY(first.save());
+        }
+        Settings settings;
+        settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), key, 3);
+        {
+            Settings other;
+            other.clearPerScreenAutotileSettings(QStringLiteral("DP-2"));
+            QVERIFY(other.save());
+        }
+        settings.reloadPreservingLocalEdits();
+        QVERIFY(!settings.hasPerScreenAutotileSettings(QStringLiteral("DP-2")));
+        QCOMPARE(settings.getPerScreenAutotileSettings(QStringLiteral("DP-1")).value(key).toInt(), 3);
+        QVERIFY(settings.save());
+        Settings disk;
+        QVERIFY(!disk.hasPerScreenAutotileSettings(QStringLiteral("DP-2")));
+        QCOMPARE(disk.getPerScreenAutotileSettings(QStringLiteral("DP-1")).value(key).toInt(), 3);
+    }
+
+    /// A local removal of an override stays across a reload that adopts an
+    /// external change of another screen.
+    void localPerScreenRemoval_survivesAnExternalChange()
+    {
+        IsolatedConfigGuard guard;
+        const QString key = QStringLiteral("MasterCount");
+        {
+            Settings first;
+            first.setPerScreenAutotileSetting(QStringLiteral("DP-1"), key, 3);
+            QVERIFY(first.save());
+        }
+        Settings settings;
+        settings.clearPerScreenAutotileSettings(QStringLiteral("DP-1"));
+        {
+            Settings other;
+            other.setPerScreenAutotileSetting(QStringLiteral("DP-2"), key, 4);
+            QVERIFY(other.save());
+        }
+        settings.reloadPreservingLocalEdits();
+        QVERIFY(!settings.hasPerScreenAutotileSettings(QStringLiteral("DP-1")));
+        QCOMPARE(settings.getPerScreenAutotileSettings(QStringLiteral("DP-2")).value(key).toInt(), 4);
+    }
+
+    /// A reload that adopts a per-screen change announces it once, and a
+    /// reload that adopts nothing announces nothing.
+    void adoptedPerScreenChange_isAnnouncedOnce()
+    {
+        IsolatedConfigGuard guard;
+        Settings settings;
+        QSignalSpy autotile(&settings, &Settings::perScreenAutotileSettingsChanged);
+        QSignalSpy any(&settings, &Settings::settingsChanged);
+        settings.reloadPreservingLocalEdits();
+        QCOMPARE(autotile.count(), 0);
+        QCOMPARE(any.count(), 0);
+        {
+            Settings other;
+            other.setPerScreenAutotileSetting(QStringLiteral("DP-2"), QStringLiteral("MasterCount"), 4);
+            QVERIFY(other.save());
+        }
+        settings.reloadPreservingLocalEdits();
+        QCOMPARE(autotile.count(), 1);
+        QCOMPARE(any.count(), 1);
+    }
+
+    /// A reload that keeps the unsaved edits adopts the virtual screens that
+    /// another process saved, and announces them.
+    void adoptedVirtualScreens_areAnnounced()
+    {
+        IsolatedConfigGuard guard;
+        Settings settings;
+        QSignalSpy changed(&settings, &Settings::virtualScreenConfigsChanged);
+        const QString physical = QStringLiteral("DP-3");
+        PhosphorScreens::VirtualScreenConfig config;
+        config.physicalScreenId = physical;
+        for (int i = 0; i < 2; ++i) {
+            PhosphorScreens::VirtualScreenDef def;
+            def.id = physical + QStringLiteral("/vs:") + QString::number(i);
+            def.physicalScreenId = physical;
+            def.displayName = i == 0 ? QStringLiteral("Left") : QStringLiteral("Right");
+            def.region = QRectF(i * 0.5, 0.0, 0.5, 1.0);
+            def.index = i;
+            config.screens.append(def);
+        }
+        {
+            Settings other;
+            QVERIFY(other.setVirtualScreenConfig(physical, config));
+            QVERIFY(other.save());
+        }
+        settings.reloadPreservingLocalEdits();
+        QCOMPARE(settings.virtualScreenConfig(physical).screens.size(), 2);
+        QCOMPARE(changed.count(), 1);
+        settings.reloadPreservingLocalEdits();
+        QCOMPARE(changed.count(), 1);
+
+        // During a screen rename, the announcement waits for its end.
+        {
+            Settings other;
+            QVERIFY(other.setVirtualScreenConfig(physical, PhosphorScreens::VirtualScreenConfig{physical, {}}));
+            QVERIFY(other.save());
+        }
+        settings.beginScreenRename();
+        settings.reloadPreservingLocalEdits();
+        QVERIFY(settings.virtualScreenConfig(physical).screens.isEmpty());
+        QCOMPARE(changed.count(), 1);
+        settings.endScreenRename();
+        QCOMPARE(changed.count(), 2);
     }
 
     /// A factory reset writes the defaults and leaves the config pages

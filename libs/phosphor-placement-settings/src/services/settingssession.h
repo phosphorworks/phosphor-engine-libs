@@ -353,8 +353,8 @@ private:
     /// at once and deferred the full reload (rules, layouts, staging) instead
     /// of clobbering the edits. Drained (one queued reload) by
     /// maybeDrainPendingExternalReload() when the app next transitions to
-    /// fully clean; cleared without a reload by save(), whose whole-schema
-    /// flush supersedes the external state the reload would have adopted.
+    /// fully clean; cleared without a reload by save(), which writes only
+    /// this process's changes over the external state.
     bool m_pendingExternalReload = false;
     /// An editorSettingsChanged adoption is queued for the next event-loop
     /// turn; onExternalSettingsChanged clears it, since it adopts a superset.

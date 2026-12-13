@@ -245,7 +245,8 @@ void Settings::endScreenRename()
 void Settings::emitRenameSignals(const HeldRenameSignals& held)
 {
     // The order of reloadFromDisk: the property signal of the named
-    // workspaces, the disable lists, the per-screen maps, settingsChanged.
+    // workspaces, the disable lists, the per-screen maps, the virtual
+    // screens, settingsChanged.
     using Mode = PhosphorZones::AssignmentEntry::Mode;
     using settings_detail::canonicalDisableEntries;
     using settings_detail::DisableAxis;
@@ -298,6 +299,9 @@ void Settings::emitRenameSignals(const HeldRenameSignals& held)
     }
     if (held.snapping) {
         Q_EMIT perScreenSnappingSettingsChanged();
+    }
+    if (held.virtualScreens) {
+        Q_EMIT virtualScreenConfigsChanged();
     }
     if (held.settings || !moved.isEmpty()) {
         Q_EMIT settingsChanged();

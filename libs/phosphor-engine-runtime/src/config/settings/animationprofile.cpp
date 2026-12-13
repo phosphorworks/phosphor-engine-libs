@@ -318,10 +318,9 @@ void Settings::refreshCleanBackendFromDisk()
     // advancing the baseline those would be attributed to the local user as
     // unsaved edits (phantom per-page dirty markers, and a per-page Discard
     // would revert the external change to the stale session baseline). The
-    // preserving mode also leaves the per-screen members and the rule store
-    // alone, which a per-write guard has no business reloading, except for
-    // the one-time reload after a config file that could not be read reads
-    // cleanly again (reloadMembersFromRepairedConfig).
+    // preserving mode merges the per-screen members with the file
+    // (reloadMembersKeepingEdits) and leaves the rule store alone, which a
+    // per-write guard has no business reloading.
     reloadFromDisk(true);
 }
 

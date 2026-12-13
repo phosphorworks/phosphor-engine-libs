@@ -442,9 +442,9 @@ void SettingsSession::save()
     //
     // A reload deferred while edits were pending is superseded by a save that
     // WROTE the config. onExternalSettingsChanged() already adopted the
-    // external change's untouched config keys when it arrived, so the
-    // whole-schema flush above wrote them back as they were, and re-reading
-    // disk afterwards would find nothing new. Cleared only on a written
+    // external change's untouched config keys and per-screen members when it
+    // arrived, and the save writes only this process's changes over the file,
+    // so re-reading disk afterwards would find nothing new. Cleared only on a written
     // config: a refused or failed write leaves the external change unread on
     // disk, and the deferred reload is what picks it up once the pages are
     // clean again.
@@ -510,8 +510,9 @@ void SettingsSession::defaults()
             QString(), QString(m_s.settings->configUnreadable() ? ReasonConfigUnreadable : ReasonResetNotWritten));
         return;
     }
-    // A factory reset that landed rewrote the whole schema to disk just like
-    // save() does, superseding any reload deferred while edits were pending.
+    // A factory reset that landed removed every group of the schema from the
+    // file and read the file again, superseding any reload deferred while
+    // edits were pending.
     // Cleared only past the refusal above: a reset that wrote nothing leaves
     // the external change unread, and the deferred reload must still run.
     m_pendingExternalReload = false;
