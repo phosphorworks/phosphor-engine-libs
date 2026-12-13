@@ -49,6 +49,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`: a reload of `Settings` that keeps the unsaved edits (`reloadPreservingLocalEdits()`) now
+  also reads the per-screen overrides and the virtual screens from the file, and keeps the unsaved edits of them.
+  Before, it kept the old values, and the next save removed a per-screen override that another process had saved.
+  A reload that changes the virtual screens emits `virtualScreenConfigsChanged`, held while a `ScreenRenameHold` is open.
 - `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
   `phosphor-snap-engine`, `phosphor-zones`: a second monitor of the same model that connects or disconnects flips the id
   of the first output between its bare and its connector-qualified form. The output now keeps its tiling and scrolling

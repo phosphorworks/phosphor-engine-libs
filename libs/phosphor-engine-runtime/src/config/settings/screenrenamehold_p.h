@@ -23,6 +23,7 @@ struct HeldRenameSignals
     bool snapping = false;
     bool scrolling = false;
     bool namedEntries = false;
+    bool virtualScreens = false;
     bool settings = false;
     // The disable lists of each mode at the outermost begin, in canonical
     // form. Their entries name the screen, and the rule rename changes them

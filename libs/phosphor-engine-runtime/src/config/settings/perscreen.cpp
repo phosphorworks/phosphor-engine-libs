@@ -954,14 +954,14 @@ QVariantMap Settings::getPerScreenSnappingSettings(const QString& screenIdOrName
 
 void Settings::reloadMembersFromRepairedConfig()
 {
-    // Three-way: the members' base (what they held when last read or saved,
-    // before the file became unreadable), what they hold now, and what the
-    // repaired file holds. Only the difference between the first two was done
-    // in memory, so only that is laid over the file's values, removals
-    // included. The base itself is not: it is empty for a process that
-    // started on a broken file, and the last readable or saved state
-    // otherwise, and neither is an edit to keep.
-    const MemberState base = *m_standInMembers;
+    // A three-way merge of three states. The first is the base of the members,
+    // what they held when last read or saved. After an unreadable file, it is
+    // what they held before the file became unreadable. The second is what
+    // they hold now, and the third is what the file holds. Only the
+    // difference between the first two was done in memory, so only that is
+    // laid over the values of the file, removals included. The base itself is
+    // no edit to keep. The name stays from when only a repaired file merged.
+    const MemberState base = m_standInMembers ? *m_standInMembers : m_memberBase;
     const MemberState now = captureMemberState();
     m_standInMembers.reset();
 
@@ -969,6 +969,13 @@ void Settings::reloadMembersFromRepairedConfig()
     loadVirtualScreenConfigs(m_configBackend);
     // The file's values are what disk holds from here on.
     m_memberBase = captureMemberState();
+    // Usually no member was changed in memory. The values of the file are
+    // then the result.
+    if (base.zoneSelector == now.zoneSelector && base.scrollingZoneSelector == now.scrollingZoneSelector
+        && base.autotile == now.autotile && base.scrolling == now.scrolling
+        && base.virtualScreens == now.virtualScreens) {
+        return;
+    }
 
     const auto applyDelta = [](QHash<QString, QVariantMap>& target, QHash<QString, QVariantMap> was,
                                QHash<QString, QVariantMap> is) {
