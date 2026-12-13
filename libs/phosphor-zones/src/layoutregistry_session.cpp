@@ -47,15 +47,6 @@ void LayoutRegistry::renameScreen(const QString& oldId, const QString& newId,
     if (oldId.isEmpty() || newId.isEmpty() || oldId == newId) {
         return;
     }
-    // The rules first, as the registry's own write: an outside edit of an
-    // assignment rule drops the session entries that it covers, and here the
-    // session entries move with the rules.
-    if (renamedRules && m_ruleStore) {
-        const OwnRuleWrite ownWrite(this);
-        if (!m_ruleStore->setAllRules(*renamedRules)) {
-            qCWarning(lcZonesLib) << "renameScreen: could not save the rules of" << oldId << "moved to" << newId;
-        }
-    }
     // The screen itself or a virtual screen of it ("<id>/vs:N").
     const auto renamed = [&](const QString& screenId) -> QString {
         if (screenId == oldId) {
@@ -96,6 +87,16 @@ void LayoutRegistry::renameScreen(const QString& oldId, const QString& newId,
             screens.removeDuplicates();
             // layoutModified saves the layout.
             layout->setAllowedScreens(screens);
+        }
+    }
+    // The rules last, as the registry's own write: an outside edit of an
+    // assignment rule drops the session entries that it covers, and here the
+    // session entries move with the rules. A listener of the rule change then
+    // finds the session entries and the allowed screens moved already.
+    if (renamedRules && m_ruleStore) {
+        const OwnRuleWrite ownWrite(this);
+        if (!m_ruleStore->setAllRules(*renamedRules)) {
+            qCWarning(lcZonesLib) << "renameScreen: could not save the rules of" << oldId << "moved to" << newId;
         }
     }
     if (!moved.isEmpty()) {

@@ -313,12 +313,22 @@ void Settings::writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, in
         // list while the getters report the new one — which is the same silent divergence,
         // just from the other side.
         if (canonicalDisableEntries(axis, disableEntriesFor(mode, axisInt)) != before) {
-            Q_EMIT(this->*signalFn)(mode);
-            Q_EMIT settingsChanged();
+            announceDisableListChange(mode, signalFn);
         }
         return;
     }
 
+    announceDisableListChange(mode, signalFn);
+}
+
+void Settings::announceDisableListChange(PhosphorZones::AssignmentEntry::Mode mode, DisableModeSignalFn signalFn)
+{
+    // A screen rename compares the lists at its end and says each change
+    // once, with settingsChanged (endScreenRename). A list that is back to
+    // what it was then says nothing.
+    if (m_screenRenameDepth > 0) {
+        return;
+    }
     Q_EMIT(this->*signalFn)(mode);
     Q_EMIT settingsChanged();
 }

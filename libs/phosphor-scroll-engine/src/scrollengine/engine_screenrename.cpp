@@ -98,6 +98,24 @@ void ScrollEngine::renameScreen(const QString& oldPhysicalId, const QString& new
     // migrateStateKey below, a stale entry under the new key would win.
     moveContextEntries(m_contextRectMemory, oldPhysicalId, newPhysicalId, parkedContext);
     moveContextEntries(m_contextParkedEdge, oldPhysicalId, newPhysicalId, parkedContext);
+    // A pending background-focus emit of a strip goes with it. migrateStateKey
+    // drops the one under the old key, so it moves first. A parked context
+    // keeps its emit, as it keeps its other entries.
+    {
+        QList<PlacementStateKey> moved;
+        for (auto it = m_pendingFocusEmitContexts.begin(); it != m_pendingFocusEmitContexts.end();) {
+            const auto to = PhosphorEngine::placementKeyAfterRename(*it, oldPhysicalId, newPhysicalId);
+            if (!to || parkedContext(*it)) {
+                ++it;
+                continue;
+            }
+            moved.append(*to);
+            it = m_pendingFocusEmitContexts.erase(it);
+        }
+        for (const PlacementStateKey& key : std::as_const(moved)) {
+            m_pendingFocusEmitContexts.insert(key);
+        }
+    }
 
     // Every strip of the output, on every desktop and activity, moves whole.
     // migrateStateKey moves the memberships and the context-keyed entries of
@@ -141,7 +159,6 @@ void ScrollEngine::renameScreen(const QString& oldPhysicalId, const QString& new
     }
     moveContextEntries(m_burstPendingApplies, oldPhysicalId, newPhysicalId, parkedContext);
     moveContextEntries(m_perScreenOverrides, oldPhysicalId, newPhysicalId, parkedContext);
-    PhosphorEngine::renameScreenKeys(m_pendingFocusEmitContexts, oldPhysicalId, newPhysicalId);
 
     // The per-screen bookkeeping.
     const bool screenSetChanged =

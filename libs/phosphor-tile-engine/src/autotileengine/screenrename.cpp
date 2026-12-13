@@ -82,16 +82,24 @@ void AutotileEngine::renameScreen(const QString& oldPhysicalId, const QString& n
     m_context.renameScreen(oldPhysicalId, newPhysicalId);
     m_configResolver->renameScreen(oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeys(m_pendingInitialOrders, oldPhysicalId, newPhysicalId);
-    PhosphorEngine::renameScreenKeys(m_pendingOrderGeneration, oldPhysicalId, newPhysicalId);
     // The timeout armed for a pending order names the old id and now finds no
     // generation there. A timeout under the new id reaps the order instead. A
     // fresh generation keeps one timer per generation: a flip back before the
-    // first timer fires would otherwise wake that timer again.
-    for (auto it = m_pendingOrderGeneration.begin(); it != m_pendingOrderGeneration.end(); ++it) {
-        if (PhosphorIdentity::VirtualScreenId::samePhysical(it.key(), newPhysicalId)) {
-            it.value() = ++m_pendingOrderSerial;
-            schedulePendingOrderTimeout(it.key(), it.value());
+    // first timer fires would otherwise wake that timer again. Only the moved
+    // orders get one. An order already under the new id that no moved order
+    // replaces keeps its timer.
+    QStringList movedOrders;
+    for (auto it = m_pendingOrderGeneration.cbegin(); it != m_pendingOrderGeneration.cend(); ++it) {
+        const QString to = PhosphorEngine::screenIdAfterRename(it.key(), oldPhysicalId, newPhysicalId);
+        if (!to.isEmpty()) {
+            movedOrders.append(to);
         }
+    }
+    PhosphorEngine::renameScreenKeys(m_pendingOrderGeneration, oldPhysicalId, newPhysicalId);
+    for (const QString& screenId : std::as_const(movedOrders)) {
+        const uint64_t generation = ++m_pendingOrderSerial;
+        m_pendingOrderGeneration[screenId] = generation;
+        schedulePendingOrderTimeout(screenId, generation);
     }
     PhosphorEngine::renameScreenKeys(m_strictInitialOrderScreens, oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeys(m_pendingRetileScreens, oldPhysicalId, newPhysicalId);
