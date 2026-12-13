@@ -2114,9 +2114,35 @@ public:
     /// identifier flips (same-model hotplug) so the user's existing
     /// subdivision doesn't orphan under the old key. No-op if no config
     /// exists at @p oldPhysicalScreenId. Emits @ref virtualScreenConfigsChanged
-    /// exactly once (not twice, as remove+set would).
+    /// exactly once (not twice, as remove+set would). Between
+    /// beginScreenRename and endScreenRename, its settingsChanged waits for
+    /// endScreenRename.
     /// @return true on success or when nothing to migrate.
     bool renameVirtualScreenConfig(const QString& oldPhysicalScreenId, const QString& newPhysicalScreenId);
+
+    /// Move the per-screen overrides (zone selector, strip selector, tiling
+    /// with the gaps, scrolling) of @p oldPhysicalScreenId and its virtual
+    /// screens to @p newPhysicalScreenId, the same identifier flip as
+    /// renameVirtualScreenConfig, and the output pin of each named workspace.
+    /// An entry already under the new id is replaced. Emits the change signal
+    /// of each store that changed, the snapping signal when a gap moved, and
+    /// settingsChanged once. Between beginScreenRename and endScreenRename,
+    /// the signals wait for endScreenRename.
+    void renamePerScreenSettings(const QString& oldPhysicalScreenId, const QString& newPhysicalScreenId);
+
+    /// Hold the change signals of a screen identifier flip until
+    /// endScreenRename. A settings change lays the outputs out at once, so
+    /// the caller moves every per-screen store of the output first (rules,
+    /// per-screen settings, per-output desktops) and lets the signals go
+    /// after that. The held signals are those of renamePerScreenSettings, of
+    /// setWorkspacesNamedEntries, the settingsChanged of
+    /// renameVirtualScreenConfig and the gap re-sync of a rule write. Calls
+    /// nest. The outermost call reads what another process saved. The
+    /// settingsChanged and per-screen signals of that reload are held too.
+    void beginScreenRename();
+    /// Emit, once each, the signals held since the outermost
+    /// beginScreenRename.
+    void endScreenRename();
 
     // Shader Effects — backed by PhosphorConfig::Store (see settingsschema.cpp).
     // Getters read through the store (validator clamps FrameRate and BarCount
@@ -3098,6 +3124,21 @@ private:
     // onRuleStoreChanged so non-gap rule writes (mode/assignment toggles)
     // don't fire it. Seeded in connectRuleStoreGapReactivity.
     QList<GapRuleSlice> m_cachedGapRuleSlices;
+
+    // The signals that beginScreenRename holds until endScreenRename.
+    struct HeldRenameSignals
+    {
+        bool zoneSelector = false;
+        bool stripSelector = false;
+        bool autotile = false;
+        bool snapping = false;
+        bool scrolling = false;
+        bool namedEntries = false;
+        bool settings = false;
+    };
+    void emitRenameSignals(const HeldRenameSignals& held);
+    int m_screenRenameDepth = 0;
+    HeldRenameSignals m_heldRenameSignals;
 
     // Virtual screen configurations (physicalScreenId -> config)
     QHash<QString, PhosphorScreens::VirtualScreenConfig> m_virtualScreenConfigs;

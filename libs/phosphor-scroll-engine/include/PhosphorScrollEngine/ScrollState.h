@@ -298,6 +298,11 @@ public:
     {
         return m_screenId;
     }
+    /// The new id of the screen after an identifier flip (ScrollEngine::renameScreen).
+    void setScreenId(const QString& screenId)
+    {
+        m_screenId = screenId;
+    }
     int windowCount() const override
     {
         // The two sets are disjoint by intent but not by construction — the

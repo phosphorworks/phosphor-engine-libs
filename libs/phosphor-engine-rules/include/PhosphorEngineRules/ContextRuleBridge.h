@@ -829,6 +829,32 @@ inline bool isContextSetting(const Rule& rule, const QString& screenId, int virt
     });
 }
 
+/// The id and the name of the context setting @p rule after its tuple moved
+/// from (@p screenId, @p virtualDesktop, @p activity) to (@p newScreenId,
+/// @p newDesktop, @p activity), written into @p copy. A rule that this bridge
+/// minted gets the deterministic id of the new tuple. A hand-built one keeps
+/// its id. The generated name is the context label, or for a minted disable
+/// rule a mode prefix ending in " · " before it ("Autotile off · DP-1 ·
+/// Desktop 3"). The prefix is kept and the label re-minted. Any other name is
+/// the user's own and stays.
+inline void remintContextRule(const Rule& rule, Rule& copy, const QString& screenId, int virtualDesktop,
+                              const QString& activity, const QString& newScreenId, int newDesktop)
+{
+    const auto mode = disableRuleMode(rule);
+    const bool mintedDisable = mode && rule.id == disableRuleIdFor(screenId, virtualDesktop, activity, *mode);
+    if (rule.id == assignmentRuleIdFor(screenId, virtualDesktop, activity)) {
+        copy.id = assignmentRuleIdFor(newScreenId, newDesktop, activity);
+    } else if (mintedDisable) {
+        copy.id = disableRuleIdFor(newScreenId, newDesktop, activity, *mode);
+    }
+    const QString oldLabel = contextRuleName(screenId, virtualDesktop, activity);
+    if (rule.name == oldLabel) {
+        copy.name = contextRuleName(newScreenId, newDesktop, activity);
+    } else if (mintedDisable && rule.name.endsWith(QStringLiteral(" · ") + oldLabel)) {
+        copy.name = rule.name.chopped(oldLabel.size()) + contextRuleName(newScreenId, newDesktop, activity);
+    }
+}
+
 } // namespace detail
 
 /**
@@ -903,23 +929,7 @@ inline std::optional<QList<Rule>> remapContextRules(const QList<Rule>& rules, co
         Rule copy = rule;
         bool namedGone = false;
         copy.match = detail::remapDesktopLeaves(rule.match, remap.desktop, namedGone);
-        const auto mode = disableRuleMode(rule);
-        const bool mintedDisable = mode && rule.id == disableRuleIdFor(screenId, desktop, activity, *mode);
-        if (rule.id == assignmentRuleIdFor(screenId, desktop, activity)) {
-            copy.id = assignmentRuleIdFor(screenId, newDesktop, activity);
-        } else if (mintedDisable) {
-            copy.id = disableRuleIdFor(screenId, newDesktop, activity, *mode);
-        }
-        // The generated name is the context label, or for a minted disable
-        // rule a mode prefix ending in " · " before it ("Autotile off · DP-1 ·
-        // Desktop 3"). The prefix is kept and the label re-minted; any other
-        // name is the user's own and stays.
-        const QString oldLabel = contextRuleName(screenId, desktop, activity);
-        if (rule.name == oldLabel) {
-            copy.name = contextRuleName(screenId, newDesktop, activity);
-        } else if (mintedDisable && rule.name.endsWith(QStringLiteral(" · ") + oldLabel)) {
-            copy.name = rule.name.chopped(oldLabel.size()) + contextRuleName(screenId, newDesktop, activity);
-        }
+        detail::remintContextRule(rule, copy, screenId, desktop, activity, screenId, newDesktop);
         movedIds.insert(copy.id);
         remapped.append(copy);
         moved.append(true);

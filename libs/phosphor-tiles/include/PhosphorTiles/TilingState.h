@@ -40,7 +40,7 @@ class PHOSPHORTILES_EXPORT TilingState : public QObject, public PhosphorEngine::
 {
     Q_OBJECT
 
-    Q_PROPERTY(QString screenId READ screenId CONSTANT)
+    Q_PROPERTY(QString screenId READ screenId NOTIFY screenIdChanged)
     Q_PROPERTY(int windowCount READ windowCount NOTIFY windowCountChanged)
     Q_PROPERTY(int tiledWindowCount READ tiledWindowCount NOTIFY windowCountChanged)
     Q_PROPERTY(int masterCount READ masterCount WRITE setMasterCount NOTIFY masterCountChanged)
@@ -63,6 +63,16 @@ public:
      * @brief Get the screen ID this state belongs to
      */
     QString screenId() const override;
+
+    /**
+     * @brief Give the state the new id of its screen
+     *
+     * The identifier of an output flips between its bare and its
+     * connector-qualified spelling when a monitor of the same model connects
+     * or leaves. The engine moves the state to the new key and calls this, so
+     * the state keeps its windows, order and script state.
+     */
+    void setScreenId(const QString& screenId);
 
     // ═══════════════════════════════════════════════════════════════════════
     // Window Order Management
@@ -486,6 +496,8 @@ Q_SIGNALS:
      * @brief Emitted when window order changes (move/swap)
      */
     void windowOrderChanged();
+    /// The screen of the state got a new id (setScreenId).
+    void screenIdChanged();
 
     /**
      * @brief Emitted when master count changes

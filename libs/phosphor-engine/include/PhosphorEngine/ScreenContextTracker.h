@@ -236,6 +236,10 @@ public:
     /// Drop entries from both per-screen maps whose SCREEN key matches `pred`
     /// (e.g. an orphaned virtual-screen id that no longer exists).
     void removeScreensIf(const std::function<bool(const QString&)>& pred);
+    /// Move the entries of both per-screen maps from the screen @p oldId and
+    /// its virtual screens to @p newId: the identifier flip of an output that
+    /// stays connected (see screenIdAfterRename()).
+    void renameScreen(const QString& oldId, const QString& newId);
     /// Drop entries from both per-screen maps whose DESKTOP value equals
     /// `removedDesktop` (a virtual desktop was destroyed / renumbered).
     void pruneDesktop(int removedDesktop);

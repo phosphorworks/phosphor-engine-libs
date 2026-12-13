@@ -99,6 +99,7 @@ add_library(PhosphorTileEngine SHARED
     src/autotileengine/core.cpp
     src/autotileengine/context.cpp
     src/autotileengine/desktopremap.cpp
+    src/autotileengine/screenrename.cpp
     src/autotileengine/membership.cpp
     src/autotileengine/algorithm_state.cpp
     src/autotileengine/config.cpp

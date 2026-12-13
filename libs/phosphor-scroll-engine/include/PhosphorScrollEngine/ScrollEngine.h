@@ -1017,6 +1017,13 @@ public:
     void remapDesktops(const PhosphorEngine::DesktopRemap& remap) override; // engine_desktopremap.cpp
     void pruneStatesForActivities(const QStringList& validActivities) override;
     void pruneStatesForRemovedScreen(const QString& physicalScreenId) override;
+    /// Re-file everything keyed on the output @p oldPhysicalId (its virtual screens too) under @p newPhysicalId.
+    /// The id of an output that stays connected flips when a monitor of the same model connects or leaves.
+    /// Every strip of the output (all desktops and activities), its stashed structures and its rule overrides
+    /// keep their place under the new id, and nothing is released. The screen set follows too, so the next
+    /// setActiveScreens with the new id is no change. The parked contexts of disconnected outputs keep their id
+    /// (engine_screenrename.cpp). The daemon calls this before anything resolves the new id.
+    void renameScreen(const QString& oldPhysicalId, const QString& newPhysicalId);
     /// The base release, plus the stashed columns the window holds on any other screen (engine_stashleave.cpp).
     void releaseWindowOffScreen(const QString& windowId, const QString& keepScreenId) override;
 

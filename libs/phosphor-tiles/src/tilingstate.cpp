@@ -24,6 +24,15 @@ QString TilingState::screenId() const
     return m_screenId;
 }
 
+void TilingState::setScreenId(const QString& screenId)
+{
+    if (m_screenId == screenId) {
+        return;
+    }
+    m_screenId = screenId;
+    Q_EMIT screenIdChanged();
+}
+
 // ── Window Order Management ──────────────────────────────────────────────────
 
 int TilingState::windowCount() const

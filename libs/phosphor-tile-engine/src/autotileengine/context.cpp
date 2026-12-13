@@ -701,7 +701,7 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
 // ═══════════════════════════════════════════════════════════════════════════════
 
 bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& oldKey,
-                                     const PhosphorEngine::PlacementStateKey& newKey)
+                                     const PhosphorEngine::PlacementStateKey& newKey, QStringList* displaced)
 {
     if (oldKey == newKey) {
         return false;
@@ -737,7 +737,11 @@ bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& ol
             qCWarning(PhosphorTileEngine::lcTileEngine)
                 << "migrateStateKey: displaced a NON-EMPTY state at" << newKey.screenId << "desktop" << newKey.desktop
                 << "— released" << releasedWindows.size() << "window(s)";
-            Q_EMIT windowsReleased(releasedWindows, QSet<QString>{newKey.screenId});
+            if (displaced) {
+                displaced->append(releasedWindows);
+            } else {
+                Q_EMIT windowsReleased(releasedWindows, QSet<QString>{newKey.screenId});
+            }
         }
         // No deleteLater here: releaseScreenStateForTeardown already posts one.
     }
@@ -762,8 +766,8 @@ bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& ol
     // would mean the layout and its script state part ways: restore never
     // consumes an entry, so oldKey would keep a bag describing windows that now
     // live at newKey, ready to be handed to whatever state is built there next.
-    // Safe to move because the tag is resolved per screen and both keys share a
-    // screenId.
+    // Safe to move because the tag is resolved per screen. Both keys share a
+    // screenId, or renameScreen moves the screen's algorithm with it.
     if (auto oldIt = m_scriptStateStash.find(oldKey); oldIt != m_scriptStateStash.end()) {
         StashedScriptState moved = std::move(oldIt->second);
         m_scriptStateStash.erase(oldIt);

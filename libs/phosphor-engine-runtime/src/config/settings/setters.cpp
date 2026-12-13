@@ -5,9 +5,12 @@
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Constants.h>
+#include <PhosphorEngine/ScreenRename.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTileEngine/AutotileConfig.h>
+
+#include <utility>
 
 namespace PhosphorEngineRuntime {
 
@@ -154,8 +157,103 @@ bool Settings::renameVirtualScreenConfig(const QString& oldPhysicalScreenId, con
     m_virtualScreenConfigs.insert(newPhysicalScreenId, migrated);
     qCInfo(lcConfig) << "VirtualScreen config migrated:" << oldPhysicalScreenId << "→" << newPhysicalScreenId;
     Q_EMIT virtualScreenConfigsChanged();
-    Q_EMIT settingsChanged();
+    if (m_screenRenameDepth > 0) {
+        m_heldRenameSignals.settings = true;
+    } else {
+        Q_EMIT settingsChanged();
+    }
     return true;
+}
+
+void Settings::renamePerScreenSettings(const QString& oldPhysicalScreenId, const QString& newPhysicalScreenId)
+{
+    using PhosphorEngine::renameScreenKeys;
+    // The signals go once at the end, or with the caller's endScreenRename.
+    beginScreenRename();
+    // Keys in connector form follow the output by themselves. Only the
+    // identifier form names the old spelling.
+    const bool zoneSelector =
+        renameScreenKeys(m_perScreenZoneSelectorSettings, oldPhysicalScreenId, newPhysicalScreenId) > 0;
+    const bool stripSelector =
+        renameScreenKeys(m_perScreenScrollingZoneSelectorSettings, oldPhysicalScreenId, newPhysicalScreenId) > 0;
+    const QHash<QString, QVariantMap> autotileBefore = m_perScreenAutotileSettings;
+    const bool autotile = renameScreenKeys(m_perScreenAutotileSettings, oldPhysicalScreenId, newPhysicalScreenId) > 0;
+    const bool scrolling = renameScreenKeys(m_perScreenScrollingSettings, oldPhysicalScreenId, newPhysicalScreenId) > 0;
+    if (zoneSelector || stripSelector || autotile || scrolling) {
+        qCInfo(lcConfig) << "Per-screen settings migrated:" << oldPhysicalScreenId << "→" << newPhysicalScreenId;
+        m_heldRenameSignals.zoneSelector |= zoneSelector;
+        m_heldRenameSignals.stripSelector |= stripSelector;
+        m_heldRenameSignals.autotile |= autotile;
+        // The per-screen gaps live in the tiling store and drive snapping too.
+        // Only a moved gap is a change for snapping, as in the setter.
+        m_heldRenameSignals.snapping |=
+            autotile && perScreenGapDimensionsDiffer(autotileBefore, m_perScreenAutotileSettings);
+        m_heldRenameSignals.scrolling |= scrolling;
+        m_heldRenameSignals.settings = true;
+    }
+    // A named workspace pinned to the output, or to a virtual screen of it.
+    // The outermost beginScreenRename read the configuration from disk, so a
+    // list that another process saved is not overwritten with an old copy.
+    QVariantList entries = workspacesNamedEntries();
+    bool pinMoved = false;
+    for (QVariant& value : entries) {
+        QVariantMap entry = value.toMap();
+        const QString pinned = PhosphorEngine::screenIdAfterRename(
+            entry.value(ConfigDefaults::namedEntryOutputField()).toString(), oldPhysicalScreenId, newPhysicalScreenId);
+        if (!pinned.isEmpty()) {
+            entry.insert(ConfigDefaults::namedEntryOutputField(), pinned);
+            value = entry;
+            pinMoved = true;
+        }
+    }
+    if (pinMoved) {
+        setWorkspacesNamedEntries(entries);
+    }
+    endScreenRename();
+}
+
+void Settings::beginScreenRename()
+{
+    // What another process saved is read before any store moves. The layout
+    // signals of that reload (settingsChanged and the per-screen ones) wait
+    // with the others. Each property's own signal goes at once.
+    if (++m_screenRenameDepth == 1) {
+        refreshCleanBackendFromDisk();
+    }
+}
+
+void Settings::endScreenRename()
+{
+    if (m_screenRenameDepth == 0 || --m_screenRenameDepth > 0) {
+        return;
+    }
+    const HeldRenameSignals held = std::exchange(m_heldRenameSignals, HeldRenameSignals{});
+    emitRenameSignals(held);
+}
+
+void Settings::emitRenameSignals(const HeldRenameSignals& held)
+{
+    if (held.zoneSelector) {
+        Q_EMIT perScreenZoneSelectorSettingsChanged();
+    }
+    if (held.stripSelector) {
+        Q_EMIT perScreenScrollingZoneSelectorSettingsChanged();
+    }
+    if (held.autotile) {
+        Q_EMIT perScreenAutotileSettingsChanged();
+    }
+    if (held.snapping) {
+        Q_EMIT perScreenSnappingSettingsChanged();
+    }
+    if (held.scrolling) {
+        Q_EMIT perScreenScrollingSettingsChanged();
+    }
+    if (held.namedEntries) {
+        Q_EMIT workspacesNamedEntriesChanged();
+    }
+    if (held.settings) {
+        Q_EMIT settingsChanged();
+    }
 }
 
 } // namespace PhosphorEngineRuntime

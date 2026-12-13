@@ -802,16 +802,27 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // before/after comparison, so QML per-screen helpers refresh on Discard /
     // Reset and the daemon resnaps on a per-screen gap change — without firing
     // on reloads that left the maps untouched.
-    if (perScreenZoneSelectorChanged)
-        Q_EMIT perScreenZoneSelectorSettingsChanged();
-    if (perScreenScrollingZoneSelectorChanged)
-        Q_EMIT perScreenScrollingZoneSelectorSettingsChanged();
-    if (perScreenAutotileChanged)
-        Q_EMIT perScreenAutotileSettingsChanged();
-    if (perScreenScrollingChanged)
-        Q_EMIT perScreenScrollingSettingsChanged();
-    if (perScreenGapChanged)
-        Q_EMIT perScreenSnappingSettingsChanged();
+    // A screen rename holds them with its own (beginScreenRename): they lay
+    // the outputs out, and the stores of the renamed output have not moved
+    // yet.
+    if (m_screenRenameDepth > 0) {
+        m_heldRenameSignals.zoneSelector |= perScreenZoneSelectorChanged;
+        m_heldRenameSignals.stripSelector |= perScreenScrollingZoneSelectorChanged;
+        m_heldRenameSignals.autotile |= perScreenAutotileChanged;
+        m_heldRenameSignals.scrolling |= perScreenScrollingChanged;
+        m_heldRenameSignals.snapping |= perScreenGapChanged;
+    } else {
+        if (perScreenZoneSelectorChanged)
+            Q_EMIT perScreenZoneSelectorSettingsChanged();
+        if (perScreenScrollingZoneSelectorChanged)
+            Q_EMIT perScreenScrollingZoneSelectorSettingsChanged();
+        if (perScreenAutotileChanged)
+            Q_EMIT perScreenAutotileSettingsChanged();
+        if (perScreenScrollingChanged)
+            Q_EMIT perScreenScrollingSettingsChanged();
+        if (perScreenGapChanged)
+            Q_EMIT perScreenSnappingSettingsChanged();
+    }
 
     // The Editor.* settings announce themselves on their own aggregate, not
     // on settingsChanged: see ISettings::editorSettingsChanged.
@@ -825,8 +836,13 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     const bool anyHostChanged = emitChangedHostValues(before->hostValues);
     emitChangedValues(before->values);
 
-    if (anyChanged || anyDisableChanged || perScreenChanged || anyHostChanged)
-        Q_EMIT settingsChanged();
+    if (anyChanged || anyDisableChanged || perScreenChanged || anyHostChanged) {
+        if (m_screenRenameDepth > 0) {
+            m_heldRenameSignals.settings = true;
+        } else {
+            Q_EMIT settingsChanged();
+        }
+    }
 
     // The store now mirrors disk, so refresh the committed baseline that
     // per-page Discard reverts to and isKeyModified() compares against. The
@@ -1662,6 +1678,14 @@ void Settings::onRuleStoreChanged()
     QList<GapRuleSlice> slices = gapRuleSlices();
     if (slices != m_cachedGapRuleSlices) {
         m_cachedGapRuleSlices = std::move(slices);
+        // A screen rename moves the output's gap rules before its other
+        // per-screen stores. The re-sync waits for endScreenRename.
+        if (m_screenRenameDepth > 0) {
+            m_heldRenameSignals.autotile = true;
+            m_heldRenameSignals.snapping = true;
+            m_heldRenameSignals.settings = true;
+            return;
+        }
         Q_EMIT perScreenAutotileSettingsChanged();
         Q_EMIT perScreenSnappingSettingsChanged();
         Q_EMIT settingsChanged();
