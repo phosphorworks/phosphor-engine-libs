@@ -4,6 +4,7 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include "config/settings/settings_detail.h"
+#include "config/settings/screenrenamehold_p.h"
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 
 #include <QHash>
@@ -143,6 +144,12 @@ void Settings::setWorkspacesNamedEntries(const QVariantList& entries)
         });
     }
     if (before == after) {
+        return;
+    }
+    // A screen rename holds the signals until every store has moved.
+    if (auto* held = detail::heldRenameSignals(this)) {
+        held->namedEntries = true;
+        held->settings = true;
         return;
     }
     Q_EMIT workspacesNamedEntriesChanged();

@@ -3,6 +3,7 @@
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include "runtime/engine/helpers.h"
+#include "runtime/engine/screen_rename_p.h"
 #include <PhosphorEngineRuntime/OverlayService.h>
 #include <PhosphorEngineRuntime/UnifiedLayoutController.h>
 #include <PhosphorEngineRuntime/ShortcutManager.h>
@@ -35,7 +36,9 @@
 #include <PhosphorZones/ZoneDetector.h>
 #include <QProcess>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QSet>
+#include <PhosphorEngineRuntime/ScreenRenameHold.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <QGuiApplication>
 #include <QScreen>
@@ -114,6 +117,37 @@ void EngineRuntime::connectScreenSignals()
     // construct a manager without Settings don't crash.
     connect(m_screenManager.get(), &PhosphorScreens::ScreenManager::screenIdentifierChanged, this,
             [this](const QString& oldId, const QString& newId) {
+                // The engines' state and the configuration of the output move
+                // first. The desktop manager's seed below lays the output out
+                // again under the new id at once (applyScreenDesktopSeed runs
+                // updateEngineScreens). It must find the same states and
+                // resolve the same modes, layouts and per-screen settings. The
+                // settings signals wait until the per-output desktop has moved
+                // too, because their handler also lays the outputs out. They
+                // go when this handler returns. With dynamic workspaces on,
+                // they wait for the workspace controller's own handler too:
+                // the named workspace pins move to the new id here, and the
+                // controller must know that id before it applies them. The
+                // workspace wiring then releases them (initializeWorkspaces).
+                // Only a wiring that existed before the begin gets the
+                // release. Its slot was connected before this signal was
+                // emitted, so it runs in this emission. The begin can reload
+                // the configuration and build a new wiring, which does not.
+                const QPointer<QObject> wiringAtStart = m_workspaceWiring.get();
+                if (m_settings) {
+                    ScreenRenameHold::begin(*m_settings);
+                }
+                const auto releaseSettingsSignals = qScopeGuard([this, wiringAtStart]() {
+                    if (!m_settings) {
+                        return;
+                    }
+                    if (!wiringAtStart.isNull() && wiringAtStart.data() == m_workspaceWiring.get()) {
+                        ScreenRenameAccess::oweRelease(*this);
+                    } else {
+                        ScreenRenameHold::end(*m_settings);
+                    }
+                });
+                ScreenRenameAccess::renameScreenEverywhere(*this, oldId, newId);
                 // The desktop manager's per-output desktop row follows the
                 // flip, with the dynamic-workspaces feature on or off (F221).
                 // Keyed by the id the KWin effect reports, so both ids pass

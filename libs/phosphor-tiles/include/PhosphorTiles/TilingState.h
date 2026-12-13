@@ -36,9 +36,24 @@ struct SplitNode;
  *
  * Note: Window IDs are KWin's internal resource names (QString).
  */
+class TilingState;
+
+/**
+ * @brief Give @p state the new id of its screen
+ *
+ * The identifier of an output flips between its bare and its
+ * connector-qualified spelling when a monitor of the same model connects
+ * or leaves. The engine moves the state to the new key and calls this, so
+ * the state keeps its windows, order and script state. The property
+ * TilingState::screenId stays CONSTANT on this release branch, so it
+ * announces nothing. A free function, so that the type keeps its ABI.
+ */
+PHOSPHORTILES_EXPORT void setScreenId(TilingState& state, const QString& screenId);
+
 class PHOSPHORTILES_EXPORT TilingState : public QObject, public PhosphorEngine::IPlacementState
 {
     Q_OBJECT
+    friend void setScreenId(TilingState& state, const QString& screenId);
 
     Q_PROPERTY(QString screenId READ screenId CONSTANT)
     Q_PROPERTY(int windowCount READ windowCount NOTIFY windowCountChanged)

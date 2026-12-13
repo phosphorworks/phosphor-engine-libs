@@ -38,8 +38,24 @@ class AutotileEngine;
  * @see AutotileEngine for the owning engine
  * @see AutotileConfig for global configuration
  */
+class PerScreenConfigResolver;
+
+/**
+ * @brief Move the overrides and the remembered algorithm of the screen
+ *        @p oldId and its virtual screens to @p newId in @p resolver.
+ *
+ * The identifier flip of an output that stays connected
+ * (renameScreen(AutotileEngine&, ...)). No wipe: the states move with the
+ * id. A free function, so that the type keeps its ABI on this release
+ * branch.
+ */
+PHOSPHORTILEENGINE_EXPORT void renameScreen(PerScreenConfigResolver& resolver, const QString& oldId,
+                                            const QString& newId);
+
 class PHOSPHORTILEENGINE_EXPORT PerScreenConfigResolver
 {
+    friend void renameScreen(PerScreenConfigResolver& resolver, const QString& oldId, const QString& newId);
+
 public:
     explicit PerScreenConfigResolver(AutotileEngine* engine);
 

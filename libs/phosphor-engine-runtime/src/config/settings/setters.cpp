@@ -8,6 +8,7 @@
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTileEngine/AutotileConfig.h>
+#include "config/settings/screenrenamehold_p.h"
 
 namespace PhosphorEngineRuntime {
 
@@ -154,7 +155,11 @@ bool Settings::renameVirtualScreenConfig(const QString& oldPhysicalScreenId, con
     m_virtualScreenConfigs.insert(newPhysicalScreenId, migrated);
     qCInfo(lcConfig) << "VirtualScreen config migrated:" << oldPhysicalScreenId << "→" << newPhysicalScreenId;
     Q_EMIT virtualScreenConfigsChanged();
-    Q_EMIT settingsChanged();
+    if (auto* held = detail::heldRenameSignals(this)) {
+        held->settings = true;
+    } else {
+        Q_EMIT settingsChanged();
+    }
     return true;
 }
 

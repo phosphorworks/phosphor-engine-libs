@@ -16,6 +16,7 @@
 #include <PhosphorIdentity/VirtualScreenId.h>
 
 #include "evacueepark_p.h"
+#include "stripstashmove_p.h"
 #include "scrollenginelogging.h"
 
 namespace PhosphorScrollEngine {
@@ -307,53 +308,7 @@ bool ScrollEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& oldK
     // only meaningful together (StashedStrip::blueprintIdentity): keeping the
     // displaced entry's cursor while dropping its identity leaves the
     // consumption site unable to tell a resumed template from a swapped one.
-    if (m_stripStash.contains(oldKey) && m_stripStash.value(newKey).isEmpty()) {
-        StashedStrip moved = m_stripStash.take(oldKey);
-        const StashedStrip displaced = m_stripStash.value(newKey);
-        // Absorb the displaced cursor ONLY when the two cursors are counting
-        // against the same blueprint — either the identities match, or the
-        // moved entry has none of its own and takes the displaced one below.
-        // Two entries with DIFFERENT valid identities are counting against
-        // different templates, and a qMax across them would pair this entry's
-        // identity with the other's progress, the pairing the paragraph above
-        // says must hold.
-        const bool sameBlueprint = !moved.blueprintIdentity.isValid() || !displaced.blueprintIdentity.isValid()
-            || moved.blueprintIdentity == displaced.blueprintIdentity;
-        if (sameBlueprint) {
-            moved.blueprintCursor = qMax(moved.blueprintCursor, displaced.blueprintCursor);
-        }
-        if (!moved.blueprintIdentity.isValid() && displaced.blueprintIdentity.isValid()) {
-            moved.blueprintIdentity = displaced.blueprintIdentity;
-        }
-        // The consumed marker is merged the same way the cursor above was,
-        // NOT moved over the top of the destination's. Both sets name ids
-        // already restored out of the stash at their key, and the two stashes
-        // just became one, so the union is what that one entry has had
-        // restored. A plain overwrite dropped the displaced entry's half and a
-        // plain move would have been unreachable for it.
-        //
-        // Intersected with the merged entry's own ids, because
-        // restoreFromStripStash drops the pair once the consumed set reaches
-        // tileCount(). An id from the displaced entry that names no tile here
-        // would inflate the count against a smaller total and retire a stash
-        // that still has tiles waiting to be claimed. Every writer of this set
-        // keeps it a subset of its stash; the intersect is what preserves that.
-        QSet<QString> mergedConsumed = m_stripStashConsumed.take(oldKey);
-        mergedConsumed.unite(m_stripStashConsumed.take(newKey));
-        if (!mergedConsumed.isEmpty()) {
-            QSet<QString> stillStashed;
-            for (const StashedColumn& column : std::as_const(moved.columns)) {
-                for (const StashedTile& tile : column.tiles) {
-                    stillStashed.insert(tile.windowId);
-                }
-            }
-            mergedConsumed.intersect(stillStashed);
-        }
-        m_stripStash.insert(newKey, moved);
-        if (!mergedConsumed.isEmpty()) {
-            m_stripStashConsumed.insert(newKey, mergedConsumed);
-        }
-    }
+    moveStripStashIfVacant(m_stripStash, m_stripStashConsumed, oldKey, newKey);
     // The mid-burst deferred-apply marker is context-keyed too: left at the
     // old key it can never drain (endArrivalBurst resolves live keys), silently
     // dropping the deferred apply and its focusWindowAfter. Same

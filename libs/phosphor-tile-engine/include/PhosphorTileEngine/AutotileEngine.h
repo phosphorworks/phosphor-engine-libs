@@ -64,6 +64,25 @@ class TilingState;
 
 namespace PhosphorTileEngine {
 
+class AutotileEngine;
+
+/**
+ * @brief Re-file everything that @p engine keys on the output
+ *        @p oldPhysicalId (its virtual screens too) under @p newPhysicalId.
+ *
+ * The identifier of an output flips between its bare and its
+ * connector-qualified spelling when a monitor of the same model connects
+ * or leaves. The output stays connected, so every tiling state of it
+ * (all desktops and activities) keeps its windows, order and tuning under
+ * the new id, and nothing is released. The screen set follows too, so
+ * the next setAutotileScreens with the new id is no change. The parked
+ * contexts of disconnected outputs stay as they are. The daemon calls
+ * this before anything resolves the new id. A free function, so that the
+ * engine keeps its ABI on this release branch.
+ */
+PHOSPHORTILEENGINE_EXPORT void renameScreen(AutotileEngine& engine, const QString& oldPhysicalId,
+                                            const QString& newPhysicalId);
+
 /**
  * @brief Core engine for automatic window tiling.
  *
@@ -82,6 +101,9 @@ class PHOSPHORTILEENGINE_EXPORT AutotileEngine : public PhosphorEngine::Placemen
 
     friend class NavigationController;
     friend class PerScreenConfigResolver;
+    friend void renameScreen(AutotileEngine& engine, const QString& oldPhysicalId, const QString& newPhysicalId);
+    friend bool migrateTilingStateKey(AutotileEngine& engine, const PhosphorEngine::PlacementStateKey& oldKey,
+                                      const PhosphorEngine::PlacementStateKey& newKey, QStringList* displaced);
 
 public:
     explicit AutotileEngine(PhosphorZones::LayoutRegistry* layoutManager,
@@ -1589,6 +1611,10 @@ private:
      * windowsReleased, so the daemon's restore consumers can re-home them —
      * a bare delete would strand their reverse-map entries pointing at a key
      * that now resolves to the migrated state, which does not contain them.
+     *
+     * migrateTilingStateKey (context.cpp) is the body. With a list, it
+     * appends the released windows there and does not report them, so that
+     * renameScreen() reports them once its own bookkeeping is done.
      *
      * @return Whether a state existed at @p oldKey and was moved.
      */

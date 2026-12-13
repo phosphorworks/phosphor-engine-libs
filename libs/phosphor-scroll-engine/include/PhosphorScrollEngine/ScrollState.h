@@ -29,6 +29,10 @@ namespace PhosphorScrollEngine {
 class PHOSPHORSCROLLENGINE_EXPORT ScrollState : public QObject, public PhosphorEngine::IPlacementState
 {
     Q_OBJECT
+    // Gives the state the new id of its screen after an identifier flip
+    // (engine_screenrename.cpp). Internal to the engine, and not a member, so
+    // that the type keeps its ABI on this release branch.
+    friend void setScreenId(ScrollState& state, const QString& screenId);
 
 public:
     explicit ScrollState(const QString& screenId, QObject* parent = nullptr)
