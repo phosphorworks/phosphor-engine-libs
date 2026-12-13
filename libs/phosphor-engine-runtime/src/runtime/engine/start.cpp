@@ -74,10 +74,10 @@ void EngineRuntime::connectScreenSignals()
     // The startup call covers the common case; wiring it to screenAdded
     // catches users plugging a second identical monitor mid-session, where
     // the disambiguation "/CONNECTOR" suffix kicks in for the first time.
-    Utils::warnDuplicateScreenIds();
+    Utils::warnDuplicateScreenIds(m_screenManager.get());
     connect(m_screenManager.get(), &PhosphorScreens::ScreenManager::screenAdded, this,
-            [](const PhosphorScreens::PhysicalScreen&) {
-                Utils::warnDuplicateScreenIds();
+            [this](const PhosphorScreens::PhysicalScreen&) {
+                Utils::warnDuplicateScreenIds(m_screenManager.get());
             });
 
     // Settings → PhosphorScreens::ScreenManager refresh flows exclusively through the
@@ -485,17 +485,22 @@ void EngineRuntime::connectScreenSignals()
                     m_geometryUpdatePending = true;
                     m_geometryUpdateTimer.start();
                 }
-                QScreen* const primary = Utils::primaryScreen();
-                if (!primary || PhosphorScreens::ScreenIdentity::identifierFor(primary) != physId) {
+                const QString primaryId = Utils::primaryScreenId(m_screenManager.get());
+                if (primaryId.isEmpty() || primaryId != physId) {
                     return;
                 }
+                QScreen* const primary = m_screenManager->physicalScreenFor(physId).qscreen;
                 const qreal primaryScale =
                     PhosphorZones::GeometryUtils::screenScale(m_screenManager.get(), physId, primary);
                 for (PhosphorZones::Layout* layout : std::as_const(devicePixelLayouts)) {
                     if (!shown.contains(layout)) {
-                        PhosphorZones::LayoutComputeService::recalculateSync(
-                            layout, GeometryUtils::effectiveScreenGeometry(m_screenManager.get(), layout, primary),
-                            primaryScale);
+                        QRectF geom = GeometryUtils::effectiveScreenGeometry(m_screenManager.get(), layout, physId);
+                        if (!geom.isValid() && primary) {
+                            geom = GeometryUtils::effectiveScreenGeometry(m_screenManager.get(), layout, primary);
+                        }
+                        if (geom.isValid()) {
+                            PhosphorZones::LayoutComputeService::recalculateSync(layout, geom, primaryScale);
+                        }
                     }
                 }
             });

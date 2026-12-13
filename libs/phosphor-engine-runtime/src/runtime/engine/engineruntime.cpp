@@ -165,13 +165,15 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     , m_zoneDetector(std::make_unique<PhosphorZones::ZoneDetector>(nullptr))
     , m_settings(std::make_unique<Settings>(m_configBackend.get(), &m_curveRegistry, m_ruleStore.get(), nullptr))
     , m_windowRegistry(std::make_unique<PhosphorEngine::WindowRegistry>(nullptr))
+    , m_physicalScreenSource(std::move(platform.physicalScreens))
     , m_panelSource(platform.panels ? std::move(platform.panels) : std::make_unique<PhosphorScreens::NoOpPanelSource>())
     , m_virtualScreenStore(std::make_unique<SettingsConfigStore>(m_settings.get()))
     , m_screenManager(std::make_unique<PhosphorScreens::ScreenManager>(
           PhosphorScreens::ScreenManager::Config{
+              .physicalScreenSource = m_physicalScreenSource.get(),
               .panelSource = m_panelSource.get(),
               .configStore = m_virtualScreenStore.get(),
-              .useGeometrySensors = true,
+              .useGeometrySensors = platform.useGeometrySensors,
               // Align the lib's cap with the daemon's source-of-truth (Settings
               // uses ConfigDefaults::maxVirtualScreensPerPhysical() when
               // validating writes). A lower cap here would silently reject

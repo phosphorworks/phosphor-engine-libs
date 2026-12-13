@@ -87,8 +87,9 @@ void EngineRuntime::recalculateActiveLayout(PhosphorZones::Layout* layout)
     // the overlay from stale zones. A layout shown nowhere, or only on screens
     // with no usable geometry yet, is recalculated in place against the
     // primary, as the startup pass does for the previews.
-    QScreen* const primary = Utils::primaryScreen();
-    const QString primaryId = primary ? PhosphorScreens::ScreenIdentity::identifierFor(primary) : QString();
+    const QString primaryId = Utils::primaryScreenId(m_screenManager.get());
+    QScreen* const primary =
+        primaryId.isEmpty() ? Utils::primaryScreen() : m_screenManager->physicalScreenFor(primaryId).qscreen;
     const QString activity = currentActivity();
     QStringList candidates = m_screenManager->effectiveScreenIds();
     std::stable_partition(candidates.begin(), candidates.end(), [&primaryId](const QString& screenId) {
@@ -108,6 +109,15 @@ void EngineRuntime::recalculateActiveLayout(PhosphorZones::Layout* layout)
         m_layoutComputeService->requestRecalculate(
             layout, screenId, geometry, PhosphorZones::GeometryUtils::screenScale(m_screenManager.get(), screenId));
         return;
+    }
+    if (!primaryId.isEmpty()) {
+        const QRectF primaryGeom = GeometryUtils::effectiveScreenGeometry(m_screenManager.get(), layout, primaryId);
+        if (primaryGeom.isValid()) {
+            PhosphorZones::LayoutComputeService::recalculateSync(
+                layout, primaryGeom,
+                PhosphorZones::GeometryUtils::screenScale(m_screenManager.get(), primaryId, primary));
+            return;
+        }
     }
     if (primary) {
         PhosphorZones::LayoutComputeService::recalculateSync(
@@ -326,12 +336,21 @@ void EngineRuntime::initLayoutAndSettingsWiring()
 
     // Recalculate zone geometries for ALL layouts so that fixed-mode zones
     // have correct normalized coordinates for preview rendering (KCM, OSD, selector).
-    if (QScreen* primary = Utils::primaryScreen()) {
-        const qreal primaryScale = PhosphorZones::GeometryUtils::screenScale(
-            m_screenManager.get(), PhosphorScreens::ScreenIdentity::identifierFor(primary), primary);
+    const QString primaryId = Utils::primaryScreenId(m_screenManager.get());
+    QScreen* const primary =
+        primaryId.isEmpty() ? Utils::primaryScreen() : m_screenManager->physicalScreenFor(primaryId).qscreen;
+    if (!primaryId.isEmpty() || primary) {
+        const qreal primaryScale = PhosphorZones::GeometryUtils::screenScale(m_screenManager.get(), primaryId, primary);
         for (PhosphorZones::Layout* layout : m_layoutManager->layouts()) {
-            PhosphorZones::LayoutComputeService::recalculateSync(
-                layout, GeometryUtils::effectiveScreenGeometry(m_screenManager.get(), layout, primary), primaryScale);
+            QRectF geom = !primaryId.isEmpty()
+                ? GeometryUtils::effectiveScreenGeometry(m_screenManager.get(), layout, primaryId)
+                : QRectF{};
+            if (!geom.isValid() && primary) {
+                geom = GeometryUtils::effectiveScreenGeometry(m_screenManager.get(), layout, primary);
+            }
+            if (geom.isValid()) {
+                PhosphorZones::LayoutComputeService::recalculateSync(layout, geom, primaryScale);
+            }
         }
     }
 

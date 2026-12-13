@@ -95,12 +95,30 @@ whatever its cause. A host can serve its compositor choices and its rendering se
 
 To start the runtime, a host follows these steps:
 
-1. Construct `EngineRuntime` with an `EngineRuntime::Platform` (the layer-shell transport, panels, desktops,
-   activities, shortcut backends, surface presentation and idle source).
+1. Construct `EngineRuntime` with an `EngineRuntime::Platform` (the layer-shell transport, panels, optional physical
+   screen source, desktops, activities, shortcut backends, surface presentation and idle source).
 2. Give it the host interfaces.
 3. Bind the services to the host's transport.
 4. Call `init()`.
 5. Call `start()`.
+
+### Compositor hosts (in-process screens and panels)
+
+A Wayland-client daemon leaves `Platform::physicalScreens` null and `Platform::useGeometrySensors` true, so
+`ScreenManager` reads `QGuiApplication::screens()` and creates layer-shell sensor windows to measure available area and
+fractional scale.
+
+A compositor hosting `EngineRuntime` in its own process is not a Wayland client:
+
+- **Physical screens:** supply a `PhosphorScreens::IPhysicalScreenSource` in `Platform::physicalScreens`. Emit
+  `PhysicalScreen` value snapshots (connector `name`, stable EDID-based `identifier`, logical `geometry`, and the
+  matching `QScreen*` when exposed through the compositor's QPA plugin).
+- **Screen identity:** populate the `QScreen` fields (geometry, scale, refresh rate, connector name, and EDID
+  manufacturer, model, and serial number) in the compositor's QPA plugin, or set `PhysicalScreen::identifier` directly
+  on each snapshot returned by `IPhysicalScreenSource`.
+- **Available geometry:** set `Platform::useGeometrySensors = false` so `ScreenManager` does not attempt to create
+  layer-shell sensor windows. Supply panel exclusive zones through `Platform::panels` (`PhosphorScreens::IPanelSource`)
+  and/or push authoritative per-output work areas directly via `ScreenManager::setCompositorAvailableGeometry()`.
 
 ## Design notes
 

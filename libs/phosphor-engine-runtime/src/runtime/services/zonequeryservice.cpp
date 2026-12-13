@@ -62,17 +62,20 @@ QString ZoneQueryService::detectZoneAtPosition(int x, int y)
     if (!ensureDeps("detectZoneAtPosition")) {
         return {};
     }
-    // Determine which screen contains (x,y), fall back to primary
+    // Resolve to effective (virtual) screen ID at the cursor position through
+    // ScreenManager first so hosts with an injected IPhysicalScreenSource work
+    // even when QGuiApplication has no QScreen at (x, y).
     QScreen* screen = QGuiApplication::screenAt(QPoint(x, y));
-    if (!screen) {
-        screen = Utils::primaryScreen();
+    QString screenId = Utils::effectiveScreenIdAt(m_screenManager, QPoint(x, y), screen);
+    if (screenId.isEmpty()) {
+        screenId = Utils::primaryScreenId(m_screenManager);
     }
-    if (!screen) {
+    if (screenId.isEmpty()) {
         return QString();
     }
-
-    // Resolve to effective (virtual) screen ID at the cursor position
-    QString screenId = Utils::effectiveScreenIdAt(m_screenManager, QPoint(x, y), screen);
+    if (!screen && m_screenManager) {
+        screen = m_screenManager->physicalScreenFor(screenId).qscreen;
+    }
 
     // Use per-screen layout resolution instead of global activeLayout
     auto* layout = resolveActiveLayoutForScreen(screenId);
@@ -137,21 +140,27 @@ PhosphorProtocol::ZoneGeometryRect ZoneQueryService::getZoneGeometryForScreen(co
         return PhosphorProtocol::ZoneGeometryRect{};
     }
 
-    // Find target screen - use specified screen ID or fall back to primary
-    QScreen* screen = screenId.isEmpty() ? Lookups::getPrimaryScreenOrWarn(QStringLiteral("getZoneGeometryForScreen"))
-                                         : Lookups::resolvePhysicalQScreen(m_screenManager, screenId);
-    if (!screen && !screenId.isEmpty()) {
-        qCWarning(lcDbus) << "getZoneGeometryForScreen: screen not found:" << screenId;
-    }
-    if (!screen) {
+    // Resolve screen ID and optional QScreen (null is valid for synthetic or
+    // compositor-injected screens tracked by ScreenManager).
+    QString resolvedScreenId = screenId.isEmpty() ? Utils::primaryScreenId(m_screenManager)
+                                                  : Lookups::resolveScreenId(m_screenManager, screenId);
+    QScreen* screen = resolvedScreenId.isEmpty()
+        ? Lookups::getPrimaryScreenOrWarn(QStringLiteral("getZoneGeometryForScreen"))
+        : Lookups::resolvePhysicalQScreen(m_screenManager, resolvedScreenId);
+    const bool hasTrackedGeom =
+        m_screenManager && !resolvedScreenId.isEmpty() && m_screenManager->screenGeometry(resolvedScreenId).isValid();
+    if (!screen && !hasTrackedGeom) {
+        if (!screenId.isEmpty()) {
+            qCWarning(lcDbus) << "getZoneGeometryForScreen: screen not found:" << screenId;
+        }
         return PhosphorProtocol::ZoneGeometryRect{};
     }
 
     // Use geometry with gaps (matches snap behavior), auto-resolving virtual screen geometry
     PhosphorZones::Layout* zoneLayout = qobject_cast<PhosphorZones::Layout*>(zone->parent());
-    // Prefer the caller-supplied screenId (may be a virtual screen ID) over
-    // deriving from QScreen which always yields the physical screen ID
-    QString resolvedScreenId = screenId.isEmpty() ? PhosphorScreens::ScreenIdentity::identifierFor(screen) : screenId;
+    if (resolvedScreenId.isEmpty() && screen) {
+        resolvedScreenId = PhosphorScreens::ScreenIdentity::identifierFor(screen);
+    }
     QRect snapped = GeometryUtils::getZoneGeometryForScreen(m_screenManager, zone, screen, resolvedScreenId, zoneLayout,
                                                             m_settings, m_layoutManager);
 
@@ -187,21 +196,23 @@ QStringList ZoneQueryService::detectMultiZoneAtPosition(int x, int y)
     }
     QStringList zoneIds;
 
-    // Determine which screen contains (x,y), fall back to primary
+    // Resolve effective screen ID through ScreenManager first so injected
+    // IPhysicalScreenSource hosts work without QGuiApplication::screenAt().
     QScreen* screen = QGuiApplication::screenAt(QPoint(x, y));
-    if (!screen) {
-        screen = Utils::primaryScreen();
+    QString effectiveId = Utils::effectiveScreenIdAt(m_screenManager, QPoint(x, y), screen);
+    if (effectiveId.isEmpty()) {
+        effectiveId = Utils::primaryScreenId(m_screenManager);
     }
-    if (!screen) {
+    if (effectiveId.isEmpty()) {
         return zoneIds;
     }
-
-    // Resolve to effective (virtual) screen ID at the cursor position
-    QString effectiveId = Utils::effectiveScreenIdAt(m_screenManager, QPoint(x, y), screen);
+    if (!screen && m_screenManager) {
+        screen = m_screenManager->physicalScreenFor(effectiveId).qscreen;
+    }
 
     auto* layout = resolveActiveLayoutForScreen(effectiveId);
     if (!layout) {
-        qCDebug(lcDbus) << "detectMultiZone: no layout for screen" << screen->name();
+        qCDebug(lcDbus) << "detectMultiZone: no layout for screen" << effectiveId;
         return zoneIds;
     }
 

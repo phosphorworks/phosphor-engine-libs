@@ -4,6 +4,7 @@
 #include <PhosphorEngineRuntime/Lookups.h>
 
 #include <PhosphorEngineRuntime/GeometryUtils.h>
+#include <PhosphorEngineRuntime/Utils.h>
 
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
@@ -19,21 +20,17 @@ namespace Lookups {
 QString resolveScreenId(PhosphorScreens::ScreenManager* mgr, const QString& screenId)
 {
     if (screenId.isEmpty()) {
-        // Fall back to the primary screen's effective screen ID.
-        // QCursor::pos() returns stale data for Wayland background daemons,
-        // so we avoid it entirely and use the primary screen instead.
-        QScreen* primary = QGuiApplication::primaryScreen();
-        if (primary && mgr) {
-            // If the primary screen has virtual subdivisions, returns the first
-            // virtual screen ID. Otherwise returns the physical screen ID.
-            const QStringList ids = mgr->virtualScreenIdsFor(PhosphorScreens::ScreenIdentity::identifierFor(primary));
-            return ids.isEmpty() ? PhosphorScreens::ScreenIdentity::identifierFor(primary) : ids.first();
+        // Fall back to the primary screen's effective screen ID via ScreenManager
+        // first so hosts with an injected IPhysicalScreenSource do not bypass it.
+        const QString primaryId = Utils::primaryScreenId(mgr);
+        if (!primaryId.isEmpty() && mgr) {
+            const QStringList ids = mgr->virtualScreenIdsFor(primaryId);
+            return ids.isEmpty() ? primaryId : ids.first();
         }
-        return primary ? PhosphorScreens::ScreenIdentity::identifierFor(primary) : QString();
+        return primaryId;
     }
-    return PhosphorIdentity::VirtualScreenId::isVirtual(screenId)
-        ? screenId
-        : PhosphorScreens::ScreenIdentity::idForName(screenId);
+    return PhosphorIdentity::VirtualScreenId::isVirtual(screenId) ? screenId
+                                                                  : Utils::resolvePhysicalScreenId(mgr, screenId);
 }
 
 QRectF resolveScreenGeometry(PhosphorScreens::ScreenManager* mgr, PhosphorZones::Layout* layout,

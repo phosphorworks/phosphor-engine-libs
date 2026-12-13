@@ -121,14 +121,14 @@ void LayoutService::assignLayoutToScreen(const QString& screenId, const QString&
             << "not found in daemon's screen list. Use org.phosphor_works.Placement.Screen.getScreens for valid names.";
     }
 
-    QString resolvedId = PhosphorScreens::ScreenIdentity::idForName(screenId);
+    QString resolvedId = Utils::resolvePhysicalScreenId(m_screenManager, screenId);
     m_layoutManager->assignLayoutById(resolvedId, 0, QString(), layoutId);
     stageOrApply(resolvedId);
 
     // Update global active layout when assigning to the primary screen (manual layouts only)
     if (layout) {
-        QScreen* primary = Utils::primaryScreen();
-        if (primary && PhosphorScreens::ScreenIdentity::identifierFor(primary) == resolvedId) {
+        const QString primaryId = Utils::primaryScreenId(m_screenManager);
+        if (!primaryId.isEmpty() && primaryId == resolvedId) {
             setActiveLayoutAtApply(layout);
         }
     }
@@ -145,7 +145,7 @@ void LayoutService::clearAssignment(const QString& screenId)
     if (!validateNonEmpty(screenId, QStringLiteral("screen name"), QStringLiteral("clear assignment"))) {
         return;
     }
-    QString resolvedId = PhosphorScreens::ScreenIdentity::idForName(screenId);
+    QString resolvedId = Utils::resolvePhysicalScreenId(m_screenManager, screenId);
     m_layoutManager->clearAssignment(resolvedId);
     stageOrApply(resolvedId);
 }

@@ -22,12 +22,60 @@ bool belongsToPhysicalScreen(const QString& storedScreenId, const QString& physi
     return PhosphorScreens::ScreenIdentity::belongsToPhysicalScreen(storedScreenId, physicalScreenId);
 }
 
-void warnDuplicateScreenIds()
+QString primaryScreenId(PhosphorScreens::ScreenManager* mgr)
+{
+    if (mgr) {
+        const PhosphorScreens::PhysicalScreen primary = mgr->physicalScreenFor(QString());
+        if (primary.isValid()) {
+            return primary.identifier.isEmpty() ? primary.name : primary.identifier;
+        }
+        const PhosphorScreens::PhysicalScreen livePrimary = mgr->primaryScreen();
+        if (livePrimary.isValid()) {
+            return livePrimary.identifier.isEmpty() ? livePrimary.name : livePrimary.identifier;
+        }
+    }
+    QScreen* primary = QGuiApplication::primaryScreen();
+    return primary ? PhosphorScreens::ScreenIdentity::identifierFor(primary) : QString();
+}
+
+QString resolvePhysicalScreenId(PhosphorScreens::ScreenManager* mgr, const QString& screenIdOrName)
+{
+    if (screenIdOrName.isEmpty()) {
+        return QString();
+    }
+    if (mgr) {
+        const PhosphorScreens::PhysicalScreen tracked = mgr->physicalScreenFor(screenIdOrName);
+        if (tracked.isValid()) {
+            return tracked.identifier.isEmpty() ? tracked.name : tracked.identifier;
+        }
+    }
+    return PhosphorScreens::ScreenIdentity::idForName(screenIdOrName);
+}
+
+void warnDuplicateScreenIds(PhosphorScreens::ScreenManager* mgr)
 {
     QHash<QString, QStringList> idToConnectors;
-    for (QScreen* screen : QGuiApplication::screens()) {
-        QString id = PhosphorScreens::ScreenIdentity::baseIdentifierFor(screen);
-        idToConnectors[id].append(screen->name());
+    if (mgr) {
+        const QVector<PhosphorScreens::PhysicalScreen> tracked = mgr->screens();
+        for (const PhosphorScreens::PhysicalScreen& screen : tracked) {
+            if (!screen.isValid()) {
+                continue;
+            }
+            QString baseId;
+            if (screen.qscreen) {
+                baseId = PhosphorScreens::ScreenIdentity::baseIdentifierFor(screen.qscreen);
+            } else {
+                const QString id = screen.identifier.isEmpty() ? screen.name : screen.identifier;
+                const int slash = id.indexOf(QLatin1Char('/'));
+                baseId = (slash > 0) ? id.left(slash) : id;
+            }
+            idToConnectors[baseId].append(screen.name);
+        }
+    } else {
+        for (QScreen* screen : QGuiApplication::screens()) {
+            QString id = PhosphorScreens::ScreenIdentity::baseIdentifierFor(screen);
+            idToConnectors[id].append(screen->name());
+        }
     }
     for (auto it = idToConnectors.constBegin(); it != idToConnectors.constEnd(); ++it) {
         if (it.value().size() > 1) {
@@ -55,15 +103,16 @@ QString effectiveScreenIdAt(PhosphorScreens::ScreenManager* mgr, const QPoint& p
 
 qreal screenAspectRatio(PhosphorScreens::ScreenManager* mgr, const QString& screenNameOrId)
 {
-    // For virtual screen IDs, use the injected ScreenManager for VS geometry
-    if (PhosphorIdentity::VirtualScreenId::isVirtual(screenNameOrId) && mgr) {
-        QRect geom = mgr->screenGeometry(screenNameOrId);
+    // Query ScreenManager first for both physical and virtual screen IDs so
+    // injected IPhysicalScreenSource hosts resolve without QGuiApplication::screens().
+    if (mgr) {
+        const QRect geom = mgr->screenGeometry(screenNameOrId);
         if (geom.isValid() && geom.height() > 0) {
             return static_cast<qreal>(geom.width()) / geom.height();
         }
     }
 
-    // Fallback: physical screen lookup
+    // Fallback: physical QScreen lookup
     return screenAspectRatio(PhosphorScreens::ScreenIdentity::findByIdOrName(screenNameOrId));
 }
 
