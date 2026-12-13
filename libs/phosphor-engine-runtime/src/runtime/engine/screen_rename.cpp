@@ -98,47 +98,9 @@ void ScreenRenameAccess::renameScreenEverywhere(EngineRuntime& runtime, const QS
     qCInfo(lcDaemon) << "Screen" << oldId << "renamed" << newId << "with its rules, settings and engine state";
 }
 
-namespace {
-
-// Only the thread of the runtime reaches it, as for every member of the
-// runtime.
-struct Owed
+ScreenRenameRelease& ScreenRenameAccess::release(EngineRuntime& runtime)
 {
-    int count = 0;
-    // Drops the entry when its runtime goes while a release is still owed.
-    QMetaObject::Connection destroyed;
-};
-
-QHash<const EngineRuntime*, Owed>& owedReleases()
-{
-    static QHash<const EngineRuntime*, Owed> instance;
-    return instance;
-}
-
-} // namespace
-
-void ScreenRenameAccess::oweRelease(EngineRuntime& runtime)
-{
-    Owed& owed = owedReleases()[&runtime];
-    if (owed.count++ == 0) {
-        const EngineRuntime* const key = &runtime;
-        owed.destroyed = QObject::connect(&runtime, &QObject::destroyed, [key]() {
-            owedReleases().remove(key);
-        });
-    }
-}
-
-bool ScreenRenameAccess::takeRelease(const EngineRuntime& runtime)
-{
-    const auto it = owedReleases().find(&runtime);
-    if (it == owedReleases().end()) {
-        return false;
-    }
-    if (--it->count == 0) {
-        QObject::disconnect(it->destroyed);
-        owedReleases().erase(it);
-    }
-    return true;
+    return ScreenRenameRelease::of(runtime);
 }
 
 } // namespace PhosphorEngineRuntime
