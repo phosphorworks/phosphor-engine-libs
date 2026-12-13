@@ -34,7 +34,6 @@
 #include <PhosphorEngineRuntime/SettingsConfigStore.h>
 #include <PhosphorZones/ZoneDetector.h>
 #include <QProcess>
-#include <QPointer>
 #include <QScopeGuard>
 #include <QSet>
 #include <PhosphorEngineRuntime/Settings.h>
@@ -127,36 +126,10 @@ void EngineRuntime::connectScreenSignals()
                 // the named workspace pins move to the new id here, and the
                 // controller must know that id before it applies them. The
                 // workspace wiring then releases them (initializeWorkspaces).
-                // Only a wiring that existed before the begin gets the
-                // release. Its slot was connected before this signal was
-                // emitted, so it runs in this emission. The begin can reload
-                // the configuration and build a new wiring, which does not.
-                const QPointer<QObject> wiringAtStart = m_workspaceWiring.get();
-                if (m_settings) {
-                    m_settings->beginScreenRename();
-                }
-                const auto releaseSettingsSignals = qScopeGuard([this, wiringAtStart]() {
-                    if (!m_settings) {
-                        return;
-                    }
-                    if (!wiringAtStart.isNull() && wiringAtStart.data() == m_workspaceWiring.get()) {
-                        ++m_screenRenameReleasesOwed;
-                        // A backstop for a release that the wiring does not
-                        // make in this emission. It runs at the next pass of
-                        // the event loop and finds nothing owed when the
-                        // wiring released. So no slot of this signal may run
-                        // an event loop of its own.
-                        QMetaObject::invokeMethod(
-                            this,
-                            [this]() {
-                                for (; m_settings && m_screenRenameReleasesOwed > 0; --m_screenRenameReleasesOwed) {
-                                    m_settings->endScreenRename();
-                                }
-                            },
-                            Qt::QueuedConnection);
-                    } else {
-                        m_settings->endScreenRename();
-                    }
+                // ScreenRenameRelease decides which of them releases.
+                m_screenRenameRelease->begin(m_settings.get(), m_workspaceWiring.get());
+                const auto releaseSettingsSignals = qScopeGuard([this]() {
+                    m_screenRenameRelease->finish(m_workspaceWiring.get());
                 });
                 renameScreenEverywhere(oldId, newId);
                 // The desktop manager's per-output desktop row follows the

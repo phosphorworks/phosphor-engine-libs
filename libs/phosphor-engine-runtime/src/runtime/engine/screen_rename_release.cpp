@@ -1,0 +1,76 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include <PhosphorEngineRuntime/ScreenRenameRelease.h>
+
+#include <PhosphorEngineRuntime/Settings.h>
+
+#include <QMetaObject>
+
+namespace PhosphorEngineRuntime {
+
+ScreenRenameRelease::ScreenRenameRelease(QObject* parent)
+    : QObject(parent)
+{
+}
+
+void ScreenRenameRelease::begin(Settings* settings, QObject* wiring)
+{
+    // The wiring is taken before the hold opens: the begin can reload the
+    // configuration and build or drop the wiring.
+    m_open.append(Open{settings, wiring});
+    if (settings) {
+        settings->beginScreenRename();
+    }
+}
+
+void ScreenRenameRelease::finish(QObject* wiring)
+{
+    if (m_open.isEmpty()) {
+        return;
+    }
+    const Open open = m_open.takeLast();
+    if (!open.settings) {
+        return;
+    }
+    // A wiring destroyed since begin() nulls the pointer, so a new wiring at
+    // the same address does not match.
+    if (!open.wiring.isNull() && open.wiring.data() == wiring) {
+        m_owed.append(open.settings);
+        scheduleBackstop();
+        return;
+    }
+    open.settings->endScreenRename();
+}
+
+void ScreenRenameRelease::releaseFromWiring()
+{
+    if (m_owed.isEmpty()) {
+        return;
+    }
+    const QPointer<Settings> settings = m_owed.takeFirst();
+    if (settings) {
+        settings->endScreenRename();
+    }
+}
+
+void ScreenRenameRelease::releaseOwed()
+{
+    while (!m_owed.isEmpty()) {
+        releaseFromWiring();
+    }
+}
+
+int ScreenRenameRelease::owed() const
+{
+    return int(m_owed.size());
+}
+
+void ScreenRenameRelease::scheduleBackstop()
+{
+    // Runs after the emission. It finds nothing owed when the wiring
+    // released.
+    QMetaObject::invokeMethod(this, &ScreenRenameRelease::releaseOwed, Qt::QueuedConnection);
+}
+
+} // namespace PhosphorEngineRuntime
