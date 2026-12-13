@@ -649,12 +649,14 @@ QString LayoutService::createLayout(const QString& name, const QString& type)
     layout->setName(clampName(name));
 
     // Auto-detect aspect ratio class from the primary screen (virtual-screen-aware)
-    QScreen* screen = Utils::primaryScreen();
-    if (screen) {
-        const QString primaryId = PhosphorScreens::ScreenIdentity::identifierFor(screen);
-        auto* mgr = m_screenManager;
-        QRect geo =
-            (mgr && mgr->screenGeometry(primaryId).isValid()) ? mgr->screenGeometry(primaryId) : screen->geometry();
+    const QString primaryId = Utils::primaryScreenId(m_screenManager);
+    QRect geo = (!primaryId.isEmpty() && m_screenManager) ? m_screenManager->screenGeometry(primaryId) : QRect{};
+    if (!geo.isValid()) {
+        if (QScreen* screen = Utils::primaryScreen()) {
+            geo = screen->geometry();
+        }
+    }
+    if (geo.isValid()) {
         layout->setAspectRatioClass(PhosphorLayout::ScreenClassification::classify(geo.width(), geo.height()));
     }
 

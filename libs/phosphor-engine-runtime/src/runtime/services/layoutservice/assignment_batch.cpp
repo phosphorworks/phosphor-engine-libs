@@ -150,10 +150,9 @@ void LayoutService::setAllScreenAssignments(const QVariantMap& assignments)
     // The primary screen's layout becomes the global active one so the zone
     // overlay and drag follow it. Its assignments wait for the closing
     // applyAssignmentChanges, so the active layout does too (F724).
-    QScreen* primary = Utils::primaryScreen();
-    if (primary) {
-        PhosphorZones::Layout* primaryLayout =
-            m_layoutManager->resolveLayoutForScreen(PhosphorScreens::ScreenIdentity::identifierFor(primary));
+    const QString primaryId = Utils::primaryScreenId(m_screenManager);
+    if (!primaryId.isEmpty()) {
+        PhosphorZones::Layout* primaryLayout = m_layoutManager->resolveLayoutForScreen(primaryId);
         if (primaryLayout) {
             m_pendingActiveLayout = primaryLayout;
         }

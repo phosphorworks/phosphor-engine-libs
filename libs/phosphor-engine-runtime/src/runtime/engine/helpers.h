@@ -169,8 +169,7 @@ inline QString resolveVirtualScreenId(PhosphorScreens::ScreenManager* mgr, const
 inline QString resolveShortcutScreenId(PhosphorScreens::ScreenManager* mgr, const WindowTracker* trackingAdaptor)
 {
     if (!trackingAdaptor) {
-        QScreen* primary = Utils::primaryScreen();
-        return primary ? PhosphorScreens::ScreenIdentity::identifierFor(primary) : QString();
+        return Utils::primaryScreenId(mgr);
     }
 
     // Primary: focused window's screen (may already be a virtual ID from the effect)
@@ -192,8 +191,7 @@ inline QString resolveShortcutScreenId(PhosphorScreens::ScreenManager* mgr, cons
     }
 
     // Last resort: primary screen physical ID
-    QScreen* primary = Utils::primaryScreen();
-    return primary ? PhosphorScreens::ScreenIdentity::identifierFor(primary) : QString();
+    return Utils::primaryScreenId(mgr);
 }
 
 /**
@@ -219,7 +217,7 @@ inline QString resolveShortcutScreenId(PhosphorScreens::ScreenManager* mgr, cons
  * signature so the call site mirrors @ref resolveShortcutScreenId and so a
  * future resolution policy that needs ScreenManager has a place to land.
  */
-inline QString resolveCursorScreenId(PhosphorScreens::ScreenManager* /*mgr*/, const WindowTracker* trackingAdaptor)
+inline QString resolveCursorScreenId(PhosphorScreens::ScreenManager* mgr, const WindowTracker* trackingAdaptor)
 {
     if (trackingAdaptor) {
         const QString cursorScreen = trackingAdaptor->lastCursorScreenName();
@@ -231,8 +229,7 @@ inline QString resolveCursorScreenId(PhosphorScreens::ScreenManager* /*mgr*/, co
             return activeScreen;
         }
     }
-    QScreen* primary = Utils::primaryScreen();
-    return primary ? PhosphorScreens::ScreenIdentity::identifierFor(primary) : QString();
+    return Utils::primaryScreenId(mgr);
 }
 
 /**

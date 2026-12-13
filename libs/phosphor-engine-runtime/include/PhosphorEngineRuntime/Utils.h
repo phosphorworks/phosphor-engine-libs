@@ -290,9 +290,32 @@ PHOSPHORENGINERUNTIME_EXPORT bool belongsToPhysicalScreen(const QString& storedS
                                                           const QString& physicalScreenId);
 
 /**
- * @brief Check for duplicate screen identifiers among connected monitors
+ * @brief Resolve the primary physical screen identifier through ScreenManager first.
+ *
+ * Queries ScreenManager's tracked primary output so hosts with an injected
+ * IPhysicalScreenSource (such as compositors or tests) do not fall through to
+ * QGuiApplication::primaryScreen(). Falls back to QGuiApplication::primaryScreen()
+ * only when @p mgr is null or tracks no primary output.
  */
-PHOSPHORENGINERUNTIME_EXPORT void warnDuplicateScreenIds();
+PHOSPHORENGINERUNTIME_EXPORT QString primaryScreenId(PhosphorScreens::ScreenManager* mgr);
+
+/**
+ * @brief Resolve a connector name or screen ID to its canonical physical screen ID.
+ *
+ * Consults @p mgr's tracked outputs first so synthetic or compositor-injected
+ * outputs resolve without touching QGuiApplication::screens(). Falls back to
+ * ScreenIdentity::idForName() when @p mgr is null or does not track the screen.
+ */
+PHOSPHORENGINERUNTIME_EXPORT QString resolvePhysicalScreenId(PhosphorScreens::ScreenManager* mgr,
+                                                             const QString& screenIdOrName);
+
+/**
+ * @brief Check for duplicate screen identifiers among connected monitors.
+ *
+ * When @p mgr is provided, reads its tracked PhysicalScreen snapshots instead
+ * of QGuiApplication::screens().
+ */
+PHOSPHORENGINERUNTIME_EXPORT void warnDuplicateScreenIds(PhosphorScreens::ScreenManager* mgr = nullptr);
 
 /// Build the context lock key for a given mode and screen.
 /// Format: "mode:screenId" (e.g. "0:Dell:U2722D:115107/vs:0").

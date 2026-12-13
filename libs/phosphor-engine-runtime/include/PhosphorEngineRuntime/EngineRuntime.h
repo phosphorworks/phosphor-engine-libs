@@ -33,6 +33,7 @@
 #include <PhosphorEngineRuntime/Types.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorScreens/IPanelSource.h>
+#include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorWorkspaces/IActivityBackend.h>
 #include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
 #include <PhosphorScreens/Manager.h>
@@ -83,6 +84,16 @@ public:
         /// Where the desktop's panels are, so available geometry leaves them
         /// clear. Null means the host has no panels.
         std::unique_ptr<PhosphorScreens::IPanelSource> panels;
+        /// Pluggable physical output source for ScreenManager. Null lets
+        /// ScreenManager build its default QtPhysicalScreenSource over
+        /// QGuiApplication::screens(), leaving standalone daemon hosts unchanged.
+        std::unique_ptr<PhosphorScreens::IPhysicalScreenSource> physicalScreens;
+        /// Whether ScreenManager creates layer-shell geometry sensor windows
+        /// to observe available area and fractional scale. Defaults to true
+        /// for Wayland-client hosts. A compositor host sets this to false and
+        /// supplies available geometry through @ref panels or
+        /// ScreenManager::setCompositorAvailableGeometry().
+        bool useGeometrySensors = true;
         /// The compositor's virtual desktops, for example KWin's. Null
         /// means a single desktop.
         std::unique_ptr<PhosphorWorkspaces::IVirtualDesktopBackend> desktops;
@@ -1448,6 +1459,10 @@ private:
     // Populated by the kwin-effect bridge. Consumers query appIdFor() etc.
     // instead of parsing composite windowId strings.
     std::unique_ptr<PhosphorEngine::WindowRegistry> m_windowRegistry;
+    /// Optional host-provided physical output source (Platform::physicalScreens).
+    /// Declared before m_screenManager because the manager holds a non-owning
+    /// IPhysicalScreenSource* into it.
+    std::unique_ptr<PhosphorScreens::IPhysicalScreenSource> m_physicalScreenSource;
     /// The host's panel-offset source (Platform::panels). Declared before
     /// m_screenManager because the manager holds a non-owning IPanelSource*
     /// into it.
