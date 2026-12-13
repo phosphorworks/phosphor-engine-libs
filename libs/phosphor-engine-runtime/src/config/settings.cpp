@@ -863,9 +863,10 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
 
     // Aggregate signal: fires when any Q_PROPERTY, any per-mode disable list,
     // any per-screen override map or the virtual-screen configs changed. Each
-    // of those has its own signal above, and the aggregate keeps a cross-process write (daemon shortcut,
-    // D-Bus call) consistent with the direct setter path, which always ends in
-    // settingsChanged (`writeDisableEntries` included).
+    // of those has its own signal above, and the aggregate keeps a
+    // cross-process write (daemon shortcut, D-Bus call) consistent with the
+    // direct setter path, which always ends in settingsChanged
+    // (`writeDisableEntries` included).
     const bool anyHostChanged = emitChangedHostValues(before->hostValues);
     emitChangedValues(before->values);
 

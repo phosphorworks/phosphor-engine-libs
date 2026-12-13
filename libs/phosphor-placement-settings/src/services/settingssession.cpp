@@ -443,11 +443,14 @@ void SettingsSession::save()
     // A reload deferred while edits were pending is superseded by a save that
     // WROTE the config. onExternalSettingsChanged() already adopted the
     // external change's untouched config keys and per-screen members when it
-    // arrived, and the save writes only this process's changes over the file,
-    // so re-reading disk afterwards would find nothing new. Cleared only on a written
-    // config: a refused or failed write leaves the external change unread on
-    // disk, and the deferred reload is what picks it up once the pages are
-    // clean again.
+    // arrived, and the save writes only this process's changes over the
+    // file. Re-reading config.json afterwards would find nothing new. The
+    // rest of the deferred state has its own path: the rules reload on the
+    // rulesChanged signal of the daemon, the layouts on the reload of their
+    // registry, and the save wrote the staged state. Cleared only on a
+    // written config. A refused or failed write leaves the external
+    // change unread on disk, and the deferred reload picks it up once the
+    // pages are clean again.
     if (configWritten) {
         m_pendingExternalReload = false;
     }
