@@ -11,11 +11,11 @@ namespace PhosphorEngineRuntime {
 
 class Settings;
 
-/// The settings side of a screen identifier flip. The identifier of an output
-/// flips between its bare and its connector-qualified spelling when a monitor
-/// of the same model connects or leaves. A settings change lays the outputs
-/// out at once, so the caller moves every per-screen store of the output
-/// first (rules, per-screen settings, per-output desktops) and lets the change
+/// The settings side of a screen id flip. The id of an output flips between
+/// its bare and its connector-qualified form when a second monitor of the
+/// same model connects or disconnects. A settings change lays the outputs out
+/// at once, so the caller moves every per-screen store of the output first
+/// (rules, per-screen settings, per-output desktops) and lets the change
 /// signals go after that.
 ///
 /// Static functions on a type of its own, so that Settings keeps its ABI on
@@ -28,24 +28,35 @@ public:
 
     /// Move the per-screen overrides (zone selector, strip selector, tiling
     /// with the gaps, scrolling) of @p oldPhysicalScreenId and its virtual
-    /// screens to @p newPhysicalScreenId, the same identifier flip as
+    /// screens to @p newPhysicalScreenId, the same id flip as
     /// Settings::renameVirtualScreenConfig, and the output pin of each named
     /// workspace. An entry already under the new id is replaced. Emits the
     /// change signal of each store that changed, the snapping signal when a
     /// gap moved, and settingsChanged once. Between begin and end, the
-    /// signals wait for end.
+    /// signals wait for end. The move is in memory only: the caller saves
+    /// (Settings::save) after it.
     static void renamePerScreenSettings(Settings& settings, const QString& oldPhysicalScreenId,
                                         const QString& newPhysicalScreenId);
 
-    /// Hold the change signals of a screen identifier flip until end. The
-    /// held signals are those of renamePerScreenSettings, of
-    /// Settings::setWorkspacesNamedEntries, the settingsChanged of
-    /// Settings::renameVirtualScreenConfig and the gap re-sync of a rule
-    /// write. Calls nest. The outermost call reads what another process
-    /// saved. The settingsChanged and per-screen signals of that reload are
-    /// held too.
+    /// Hold the change signals of a screen id flip until end. While a hold is
+    /// open, these signals wait:
+    /// - the signals of renamePerScreenSettings and of every
+    ///   Settings::setWorkspacesNamedEntries;
+    /// - the settingsChanged of Settings::renameVirtualScreenConfig;
+    /// - the gap re-sync of a rule write;
+    /// - the settingsChanged, per-screen and disable-list signals of every
+    ///   reload, and the signals of every disable-list write.
+    /// The signals of the other properties and virtualScreenConfigsChanged go
+    /// at once. Calls nest. When the backend has no unsaved writes, the
+    /// outermost call reads the store again. It adopts the keys that another
+    /// process saved, the named workspace list among them. It reads the
+    /// per-screen overrides, the virtual screens and the rules again only
+    /// after a configuration file that could not be read reads cleanly again.
     static void begin(Settings& settings);
-    /// Emit, once each, the signals held since the outermost begin. An end
+    /// Emit, once each, the signals held since the outermost begin. A rule
+    /// rename can change the disable lists of a mode, so
+    /// disabledMonitorsChanged, disabledDesktopsChanged and
+    /// disabledActivitiesChanged go for each mode whose list changed. An end
     /// with no open begin does nothing.
     static void end(Settings& settings);
 };

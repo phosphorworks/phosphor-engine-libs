@@ -70,7 +70,7 @@ class AutotileEngine;
  * @brief Re-file everything that @p engine keys on the output
  *        @p oldPhysicalId (its virtual screens too) under @p newPhysicalId.
  *
- * The identifier of an output flips between its bare and its
+ * The id of an output flips between its bare and its
  * connector-qualified spelling when a monitor of the same model connects
  * or leaves. The output stays connected, so every tiling state of it
  * (all desktops and activities) keeps its windows, order and tuning under

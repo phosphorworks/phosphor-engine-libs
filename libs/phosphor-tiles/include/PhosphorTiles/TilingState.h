@@ -41,7 +41,7 @@ class TilingState;
 /**
  * @brief Give @p state the new id of its screen
  *
- * The identifier of an output flips between its bare and its
+ * The id of an output flips between its bare and its
  * connector-qualified spelling when a monitor of the same model connects
  * or leaves. The engine moves the state to the new key and calls this, so
  * the state keeps its windows, order and script state. The property

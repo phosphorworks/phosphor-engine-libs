@@ -13,11 +13,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 ### Added
 
 - `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
-  `phosphor-zones`: the API that moves the state of an output to its new id. It has the free functions
-  `PhosphorTileEngine::renameScreen` for `AutotileEngine` and `PerScreenConfigResolver`,
-  `PhosphorScrollEngine::renameScreen` for `ScrollEngine`, `PhosphorZones::renameScreen` for `LayoutRegistry`,
-  `PhosphorEngine::renameScreen` for `ScreenContextTracker` and `PhosphorTiles::setScreenId` for `TilingState`. The
-  type `ScreenRenameHold` moves the per-screen settings of `Settings` and holds its signals until every store has
+  `phosphor-zones`: new free functions move the state of an output to its new id.
+  `PhosphorTileEngine::renameScreen` moves the state of `AutotileEngine` and of `PerScreenConfigResolver`.
+  `PhosphorScrollEngine::renameScreen` moves the state of `ScrollEngine`. `PhosphorZones::renameScreen` moves the
+  session layout switches and allowed screens of `LayoutRegistry`. `PhosphorEngine::renameScreen` moves the records of
+  `ScreenContextTracker`. `PhosphorTiles::setScreenId` gives a `TilingState` its new id.
+  `PhosphorEngineRuntime::renameScreenRules` moves the rules. The new type `ScreenRenameHold` moves the per-screen
+  settings and named workspace pins of `Settings`. It also holds the change signals of `Settings` until every store has
   moved. The headers `PhosphorEngine/ScreenRename.h`, `PhosphorEngineRuntime/ScreenRuleRename.h` and
   `PhosphorEngineRuntime/ScreenRenameHold.h` are new. The release adds functions and types only, so the ABI stays the
   same.
@@ -48,12 +50,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 ### Fixed
 
 - `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
-  `phosphor-snap-engine`, `phosphor-zones`: when a second monitor of the same model connects or disconnects, the id of
-  the first output flips between its bare form and its connector-qualified form. The output now keeps its tiling and
-  scrolling state on each desktop and activity, and its stashed strips. Its rules, per-screen settings, named
-  workspace pins, session layout switches and allowed layouts also move to the new id, and so does the record of the
-  screen that had focus last. Before, the engines laid out only the current desktop again, and the other desktops
-  lost the order of their windows.
+  `phosphor-snap-engine`, `phosphor-zones`: a second monitor of the same model that connects or disconnects flips the id
+  of the first output between its bare and its connector-qualified form. The output now keeps its tiling and scrolling
+  state on each desktop and activity, and its stashed strips. Its rules, per-screen settings, named workspace pins and
+  session layout switches also move to the new id. Each layout that allows the output lists the new id. The record
+  of the screen that had focus last moves too, and each disable list that names the output sends its change signal.
+  Before, the engines laid out only the current desktop again, and the other desktops lost the order of their windows.
 - `phosphor-snap-engine`: a window snapped only on a desktop out of view gets its zone stated again when its output
   returns and the window is re-seated, as a window in view does. Before, only its assignment came back, so the
   compositor did not mark it snapped again and did not re-apply its zone.

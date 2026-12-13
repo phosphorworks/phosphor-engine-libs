@@ -44,7 +44,7 @@ class PerScreenConfigResolver;
  * @brief Move the overrides and the remembered algorithm of the screen
  *        @p oldId and its virtual screens to @p newId in @p resolver.
  *
- * The identifier flip of an output that stays connected
+ * The id flip of an output that stays connected
  * (renameScreen(AutotileEngine&, ...)). No wipe: the states move with the
  * id. A free function, so that the type keeps its ABI on this release
  * branch.

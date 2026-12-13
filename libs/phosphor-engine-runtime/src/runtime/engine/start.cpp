@@ -143,6 +143,19 @@ void EngineRuntime::connectScreenSignals()
                     }
                     if (!wiringAtStart.isNull() && wiringAtStart.data() == m_workspaceWiring.get()) {
                         ScreenRenameAccess::oweRelease(*this);
+                        // A backstop for a release that the wiring does not
+                        // make in this emission. It runs at the next pass of
+                        // the event loop and finds nothing owed when the
+                        // wiring released. So no slot of this signal may run
+                        // an event loop of its own.
+                        QMetaObject::invokeMethod(
+                            this,
+                            [this]() {
+                                while (m_settings && ScreenRenameAccess::takeRelease(*this)) {
+                                    ScreenRenameHold::end(*m_settings);
+                                }
+                            },
+                            Qt::QueuedConnection);
                     } else {
                         ScreenRenameHold::end(*m_settings);
                     }

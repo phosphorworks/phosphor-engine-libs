@@ -87,7 +87,7 @@ inline size_t qHash(const CombinedAssignmentKey& key, size_t seed = 0) noexcept
 class LayoutRegistry;
 
 /// Move what @p registry names under the screen @p oldId or one of its
-/// virtual screens to @p newId. The identifier of an output flips between its
+/// virtual screens to @p newId. The id of an output flips between its
 /// bare and its connector-qualified spelling when a monitor of the same model
 /// connects or leaves, and the output keeps its layouts.
 ///

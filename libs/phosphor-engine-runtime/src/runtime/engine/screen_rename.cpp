@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// The identifier flip of an output that stays connected. A monitor of the same
+// The id flip of an output that stays connected. A monitor of the same
 // model that connects or leaves flips the id of the other output between its
 // bare and its connector-qualified spelling
 // (ScreenManager::screenIdentifierChanged). Every store keyed on the screen id
@@ -102,17 +102,30 @@ namespace {
 
 // Only the thread of the runtime reaches it, as for every member of the
 // runtime.
-QHash<const EngineRuntime*, int>& owedReleases()
+struct Owed
 {
-    static QHash<const EngineRuntime*, int> instance;
+    int count = 0;
+    // Drops the entry when its runtime goes while a release is still owed.
+    QMetaObject::Connection destroyed;
+};
+
+QHash<const EngineRuntime*, Owed>& owedReleases()
+{
+    static QHash<const EngineRuntime*, Owed> instance;
     return instance;
 }
 
 } // namespace
 
-void ScreenRenameAccess::oweRelease(const EngineRuntime& runtime)
+void ScreenRenameAccess::oweRelease(EngineRuntime& runtime)
 {
-    ++owedReleases()[&runtime];
+    Owed& owed = owedReleases()[&runtime];
+    if (owed.count++ == 0) {
+        const EngineRuntime* const key = &runtime;
+        owed.destroyed = QObject::connect(&runtime, &QObject::destroyed, [key]() {
+            owedReleases().remove(key);
+        });
+    }
 }
 
 bool ScreenRenameAccess::takeRelease(const EngineRuntime& runtime)
@@ -121,7 +134,8 @@ bool ScreenRenameAccess::takeRelease(const EngineRuntime& runtime)
     if (it == owedReleases().end()) {
         return false;
     }
-    if (--it.value() == 0) {
+    if (--it->count == 0) {
+        QObject::disconnect(it->destroyed);
         owedReleases().erase(it);
     }
     return true;

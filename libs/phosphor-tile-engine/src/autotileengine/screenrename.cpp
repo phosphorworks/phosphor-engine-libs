@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 // The screen rename: every structure this engine keys by screen id follows
-// the identifier flip of an output that stays connected. The scroll engine's
+// the id flip of an output that stays connected. The scroll engine's
 // engine_screenrename.cpp is the twin.
 
 #include <PhosphorTileEngine/AutotileEngine.h>
@@ -83,16 +83,24 @@ void renameScreen(AutotileEngine& engine, const QString& oldPhysicalId, const QS
     PhosphorEngine::renameScreen(engine.m_context, oldPhysicalId, newPhysicalId);
     renameScreen(*engine.m_configResolver, oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeys(engine.m_pendingInitialOrders, oldPhysicalId, newPhysicalId);
-    PhosphorEngine::renameScreenKeys(engine.m_pendingOrderGeneration, oldPhysicalId, newPhysicalId);
     // The timeout armed for a pending order names the old id and now finds no
     // generation there. A timeout under the new id reaps the order instead. A
     // fresh generation keeps one timer per generation: a flip back before the
-    // first timer fires would otherwise wake that timer again.
-    for (auto it = engine.m_pendingOrderGeneration.begin(); it != engine.m_pendingOrderGeneration.end(); ++it) {
-        if (PhosphorIdentity::VirtualScreenId::samePhysical(it.key(), newPhysicalId)) {
-            it.value() = ++engine.m_pendingOrderSerial;
-            engine.schedulePendingOrderTimeout(it.key(), it.value());
+    // first timer fires would otherwise wake that timer again. Only the moved
+    // orders get one. An order already under the new id that no moved order
+    // replaces keeps its timer.
+    QStringList movedOrders;
+    for (auto it = engine.m_pendingOrderGeneration.cbegin(); it != engine.m_pendingOrderGeneration.cend(); ++it) {
+        const QString to = PhosphorEngine::screenIdAfterRename(it.key(), oldPhysicalId, newPhysicalId);
+        if (!to.isEmpty()) {
+            movedOrders.append(to);
         }
+    }
+    PhosphorEngine::renameScreenKeys(engine.m_pendingOrderGeneration, oldPhysicalId, newPhysicalId);
+    for (const QString& screenId : std::as_const(movedOrders)) {
+        const uint64_t generation = ++engine.m_pendingOrderSerial;
+        engine.m_pendingOrderGeneration[screenId] = generation;
+        engine.schedulePendingOrderTimeout(screenId, generation);
     }
     PhosphorEngine::renameScreenKeys(engine.m_strictInitialOrderScreens, oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeys(engine.m_pendingRetileScreens, oldPhysicalId, newPhysicalId);
