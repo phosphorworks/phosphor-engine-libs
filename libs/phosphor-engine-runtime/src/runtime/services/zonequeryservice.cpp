@@ -15,6 +15,7 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <limits>
+#include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 
 namespace PhosphorEngineRuntime {
