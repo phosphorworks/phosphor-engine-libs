@@ -969,8 +969,8 @@ void Settings::reloadMembersKeepingEdits()
     loadVirtualScreenConfigs(m_configBackend);
     // The file's values are what disk holds from here on.
     m_memberBase = captureMemberState();
-    // No member was changed in memory, the usual case: the file's values are
-    // the result.
+    // Usually no member was changed in memory. The values of the file are
+    // then the result.
     if (base.zoneSelector == now.zoneSelector && base.scrollingZoneSelector == now.scrollingZoneSelector
         && base.autotile == now.autotile && base.scrolling == now.scrolling
         && base.virtualScreens == now.virtualScreens) {
