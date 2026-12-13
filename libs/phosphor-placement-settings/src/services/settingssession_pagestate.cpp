@@ -114,13 +114,11 @@ void SettingsSession::onExternalSettingsChanged()
     // An external change that arrives while this process is saving is dropped,
     // not deferred: it cannot be told apart from the daemon's echo of the save
     // itself, and adopting that echo would revert just-saved assignments (see
-    // the deferred m_saving release in save()). A write another process makes
-    // just before this Save is worse off than "not adopted": the Save rewrites
-    // the whole file from this process's copy, so that write is reverted on
-    // disk, and the daemon, already holding this Save's values, announces
-    // nothing that would tell the writer. The window is the gap between the
-    // other process's write and its reload reaching the daemon, which is
-    // milliseconds.
+    // the deferred m_saving release in save()). The Save writes only the
+    // changes of this process over the file, so a write that another process
+    // makes in that window stays on disk. This process reads it at its next
+    // load. The window is the gap between the other process's write and its
+    // reload reaching the daemon, which is milliseconds.
     if (m_saving) {
         return;
     }
@@ -129,16 +127,14 @@ void SettingsSession::onExternalSettingsChanged()
     m_editorAdoptionQueued = false;
     // With unsaved edits on any page, a full reload would reparse disk over
     // the in-memory Settings and end in setNeedsSave(false), silently dropping
-    // the user's pending changes and clearing the footer. Deferring the whole
-    // reload is not enough either: Save rewrites every schema key from memory,
-    // so the stale copy of a key someone else just changed would go back over
-    // theirs. So adopt the external values now for every schema key the user
-    // has not touched, keeping the edits, and still defer the full reload for
-    // the state that has no baseline to merge against (rules, layout
-    // assignments, staging, per-screen overrides): the next clean transition
-    // drains it through maybeDrainPendingExternalReload. Those deferred parts
-    // keep the old limit, so an external per-screen override change can still
-    // be overwritten by a Save made before the drain.
+    // the user's pending changes and clearing the footer. So adopt the
+    // external values now for every schema key and per-screen override that
+    // the user has not touched, keeping the edits, so the pages show them. A
+    // Save then keeps them in the file, because the reload merges the members
+    // and the config backend writes only the changes of this process. Still
+    // defer the full reload for the state that has no baseline to merge
+    // against (rules, layout assignments, staging): the next clean transition
+    // drains it through maybeDrainPendingExternalReload.
     if (needsSave()) {
         qCInfo(lcCore) << "External settings change: adopting untouched keys, unsaved local edits kept";
         adoptExternalConfigKeepingEdits();
