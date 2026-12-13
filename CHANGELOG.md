@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-placement-dbus`: new shared D-Bus adaptor library for `org.phosphor_works.Placement`
+  (`PlacementDBusHost`, `CompositorBridgeAdaptor`, `ControlAdaptor`, `DbusHelpers`, `DBusVariantUtils`, and all
+  placement service adaptors). It supports external-bridge daemons and in-process compositors. In in-process mode,
+  `admitCompositorReport` refuses all external bus callers and `registerBridge` refuses external registrations.
 - `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
   `phosphor-zones`: new functions move the state of an output to its new id. They are `AutotileEngine::renameScreen`,
   `PerScreenConfigResolver::renameScreen`, `ScrollEngine::renameScreen`, `LayoutRegistry::renameScreen`,
