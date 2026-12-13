@@ -1616,6 +1616,11 @@ private:
     /// Without this, verb lambdas outlive m_workspaceController (null deref on
     /// the next chord) and a re-enable duplicates every connection.
     std::unique_ptr<QObject> m_workspaceWiring;
+    /// Screen renames whose held settings signals the workspace wiring
+    /// releases after the controller has re-keyed (initializeWorkspaces).
+    /// teardownWorkspaces releases what is still owed when it drops the
+    /// wiring.
+    int m_screenRenameReleasesOwed = 0;
     /// Per-output desktop reports seen, by the desktop manager's screen id
     /// (takeFirstDesktopReport): a screen missing here gets no card for its
     /// next report. Dropped per screen on unplug and rename, and wholesale in
@@ -1802,6 +1807,15 @@ private:
      * (the effect already processed the float from the windowsTileRequested batch).
      */
     void syncAutotileBatchFloatState(const QStringList& windowIds, const QString& screenId);
+
+    /// Moves everything keyed on @p oldId to @p newId when the id of a
+    /// connected output flips (ScreenManager::screenIdentifierChanged). The
+    /// tiling and scrolling engines' state moves first, then this runtime's
+    /// per-screen memos, the rules, the session layout switches and the
+    /// layouts' allowed screens, and the per-screen settings last
+    /// (screen_rename.cpp). Runs before the desktop manager's seed lays the
+    /// output out under the new id.
+    void renameScreenEverywhere(const QString& oldId, const QString& newId);
 
     // Desktop and activity edits (desktop_renumber.cpp): the handlers, the start-up
     // sweep (connectDesktopActivity's last call), and the m_lastEngineOrders prunes.

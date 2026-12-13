@@ -12,6 +12,7 @@
 
 #include "layoutregistry_rulehelpers_p.h"
 
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorRules/MatchExpression.h>
 #include <PhosphorRules/Rule.h>
 #include "zoneslogging.h"
@@ -38,6 +39,69 @@ bool keyCovers(const CombinedAssignmentKey& key, const QString& screenId, int vi
 void LayoutRegistry::setSessionOnlyLayoutSwitchProvider(std::function<bool()> provider)
 {
     m_sessionOnlyLayoutSwitchProvider = std::move(provider);
+}
+
+void LayoutRegistry::renameScreen(const QString& oldId, const QString& newId,
+                                  const std::optional<QList<PhosphorRules::Rule>>& renamedRules)
+{
+    if (oldId.isEmpty() || newId.isEmpty() || oldId == newId) {
+        return;
+    }
+    // The rules first, as the registry's own write: an outside edit of an
+    // assignment rule drops the session entries that it covers, and here the
+    // session entries move with the rules.
+    if (renamedRules && m_ruleStore) {
+        const OwnRuleWrite ownWrite(this);
+        if (!m_ruleStore->setAllRules(*renamedRules)) {
+            qCWarning(lcZonesLib) << "renameScreen: could not save the rules of" << oldId << "moved to" << newId;
+        }
+    }
+    // The screen itself or a virtual screen of it ("<id>/vs:N").
+    const auto renamed = [&](const QString& screenId) -> QString {
+        if (screenId == oldId) {
+            return newId;
+        }
+        if (screenId.startsWith(oldId + PhosphorIdentity::VirtualScreenId::Separator)) {
+            return newId + screenId.mid(oldId.size());
+        }
+        return QString();
+    };
+    QList<std::pair<CombinedAssignmentKey, AssignmentEntry>> moved;
+    for (auto it = m_sessionAssignments.begin(); it != m_sessionAssignments.end();) {
+        const QString screen = renamed(it.key().screenId);
+        if (screen.isEmpty()) {
+            ++it;
+            continue;
+        }
+        moved.append({CombinedAssignmentKey{screen, it.key().virtualDesktop, it.key().activity}, it.value()});
+        it = m_sessionAssignments.erase(it);
+    }
+    for (const auto& [key, entry] : std::as_const(moved)) {
+        m_sessionAssignments.insert(key, entry);
+    }
+    for (Layout* layout : std::as_const(m_layouts)) {
+        if (!layout) {
+            continue;
+        }
+        QStringList screens = layout->allowedScreens();
+        bool changed = false;
+        for (QString& screen : screens) {
+            const QString to = renamed(screen);
+            if (!to.isEmpty()) {
+                screen = to;
+                changed = true;
+            }
+        }
+        if (changed) {
+            screens.removeDuplicates();
+            // layoutModified saves the layout.
+            layout->setAllowedScreens(screens);
+        }
+    }
+    if (!moved.isEmpty()) {
+        qCInfo(lcZonesLib) << "renameScreen:" << moved.size() << "session assignment(s) moved from" << oldId << "to"
+                           << newId;
+    }
 }
 
 bool LayoutRegistry::hasSessionAssignment(const QString& screenId, int virtualDesktop, const QString& activity) const

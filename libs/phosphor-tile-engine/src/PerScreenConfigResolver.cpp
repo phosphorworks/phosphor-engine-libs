@@ -10,6 +10,7 @@
 #include <PhosphorTiles/TilingState.h>
 #include <PhosphorEngine/GapResolution.h>
 #include <PhosphorEngine/PerScreenKeys.h>
+#include <PhosphorEngine/ScreenRename.h>
 #include <PhosphorTiles/AutotileConstants.h>
 #include "tileenginelogging.h"
 
@@ -416,6 +417,12 @@ void PerScreenConfigResolver::forgetScreen(const QString& screenId)
 {
     m_perScreenOverrides.remove(screenId);
     m_rememberedAlgorithmId.remove(screenId);
+}
+
+void PerScreenConfigResolver::renameScreen(const QString& oldId, const QString& newId)
+{
+    PhosphorEngine::renameScreenKeys(m_perScreenOverrides, oldId, newId);
+    PhosphorEngine::renameScreenKeys(m_rememberedAlgorithmId, oldId, newId);
 }
 
 QString PerScreenConfigResolver::algorithmIdFromMap(const QVariantMap& map, const QString& fallback)

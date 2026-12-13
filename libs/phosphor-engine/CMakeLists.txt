@@ -91,6 +91,7 @@ add_library(PhosphorEngine SHARED
     include/PhosphorEngine/PlacementDecorationPaths.h
     include/PhosphorEngine/SnapAssistSizing.h
     include/PhosphorEngine/ScreenContextTracker.h
+    include/PhosphorEngine/ScreenRename.h
     include/PhosphorEngine/WindowPlacement.h
     include/PhosphorEngine/WindowPlacementStore.h
     src/DesktopRemap.cpp

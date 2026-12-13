@@ -403,6 +403,21 @@ public:
     void pruneStatesForRemovedScreen(const QString& physicalScreenId) override;
 
     /**
+     * @brief Re-file everything keyed on the output @p oldPhysicalId (its
+     *        virtual screens too) under @p newPhysicalId.
+     *
+     * The identifier of an output flips between its bare and its
+     * connector-qualified spelling when a monitor of the same model connects
+     * or leaves. The output stays connected, so every tiling state of it
+     * (all desktops and activities) keeps its windows, order and tuning under
+     * the new id, and nothing is released. The screen set follows too, so
+     * the next setAutotileScreens with the new id is no change. The parked
+     * contexts of disconnected outputs stay as they are. The daemon calls
+     * this before anything resolves the new id.
+     */
+    void renameScreen(const QString& oldPhysicalId, const QString& newPhysicalId);
+
+    /**
      * @brief Get the current virtual desktop tracked by the engine
      */
     int currentDesktop() const noexcept
@@ -1590,10 +1605,14 @@ private:
      * a bare delete would strand their reverse-map entries pointing at a key
      * that now resolves to the migrated state, which does not contain them.
      *
+     * With @p displaced, the released windows are appended there and not
+     * reported, so that a caller can report them once its own bookkeeping
+     * is done.
+     *
      * @return Whether a state existed at @p oldKey and was moved.
      */
     bool migrateStateKey(const PhosphorEngine::PlacementStateKey& oldKey,
-                         const PhosphorEngine::PlacementStateKey& newKey);
+                         const PhosphorEngine::PlacementStateKey& newKey, QStringList* displaced = nullptr);
     /// Move every state, stash, tuned flag, dirty mark and parked context through @p remap (the prunes ran first).
     void applyDesktopRemap(const PhosphorEngine::DesktopRemap& remap);
 

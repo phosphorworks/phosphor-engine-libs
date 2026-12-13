@@ -24,6 +24,7 @@ private Q_SLOTS:
     void removeScreen_dropsBothMaps();
     void releaseScreenOwnership_keepsPerOutputDesktop();
     void removeScreensIf_byPredicate();
+    void renameScreen_movesTheOutputAndItsVirtualScreens();
     void pruneDesktop_byValue();
     void virtualScreen_followsItsParentOutput();
     void remap_movesPinsAndShownDesktops();
@@ -190,6 +191,32 @@ void TestScreenContextTracker::removeScreensIf_byPredicate()
     QVERIFY(t.hasStickyPin(QStringLiteral("keep")));
     QVERIFY(!t.hasStickyPin(QStringLiteral("drop")));
     QCOMPARE(t.screenDesktop(QStringLiteral("drop")), 1);
+}
+
+void TestScreenContextTracker::renameScreen_movesTheOutputAndItsVirtualScreens()
+{
+    // An output's id flips when a monitor of the same model connects or
+    // leaves. Its shown desktop and the pins of it and its virtual screens
+    // follow. An id that only shares the prefix is another output.
+    const QString bare = QStringLiteral("M:T:1");
+    const QString qualified = QStringLiteral("M:T:1/DP-2");
+    const QString sibling = QStringLiteral("M:T:10");
+    ScreenContextTracker t;
+    t.setCurrentDesktopForScreen(bare, 3);
+    t.setStickyPin(bare + QStringLiteral("/vs:1"), 2);
+    t.setCurrentDesktopForScreen(sibling, 4);
+
+    t.renameScreen(bare, qualified);
+
+    QCOMPARE(t.screenDesktop(qualified), 3);
+    QCOMPARE(t.stickyPinnedDesktop(qualified + QStringLiteral("/vs:1")), 2);
+    QCOMPARE(t.screenDesktop(bare), 1);
+    QVERIFY(!t.hasStickyPin(bare + QStringLiteral("/vs:1")));
+    QCOMPARE(t.screenDesktop(sibling), 4);
+
+    t.renameScreen(qualified, bare);
+    QCOMPARE(t.screenDesktop(bare), 3);
+    QCOMPARE(t.stickyPinnedDesktop(bare + QStringLiteral("/vs:1")), 2);
 }
 
 void TestScreenContextTracker::releaseScreenOwnership_keepsPerOutputDesktop()

@@ -208,6 +208,17 @@ void EngineRuntime::initializeWorkspaces()
     QObject* const wiring = m_workspaceWiring.get();
     WorkspaceController* const controller = m_workspaceController.get();
     PhosphorWorkspaces::WorkspaceReconciler* const reconciler = &controller->reconciler();
+    // The rename handler of start() holds the settings signals of a screen id
+    // flip and leaves their release to this one while the wiring exists.
+    // Connected after the controller's own handler, so it runs after the
+    // reconciler knows the new id. The named workspace pins that the held
+    // signals carry then resolve against it.
+    connect(m_screenManager.get(), &PhosphorScreens::ScreenManager::screenIdentifierChanged, wiring, [this]() {
+        if (m_screenRenameReleasesOwed > 0) {
+            --m_screenRenameReleasesOwed;
+            m_settings->endScreenRename();
+        }
+    });
     // A desktop the feature adds carries the name the compositor would give
     // it (KWin's own, translated in KWin's catalog). The host outlives the
     // runtime.
@@ -898,6 +909,12 @@ void EngineRuntime::teardownWorkspaces()
     }
     m_workspaceController.reset();
     parkWorkspaceShortcuts(m_shortcutManager.get(), m_workspaceHost);
+    // A rename that left its release to the wiring gets it here, or its
+    // settings signals stay held. Last, so their handlers find the feature
+    // off.
+    for (; m_screenRenameReleasesOwed > 0; --m_screenRenameReleasesOwed) {
+        m_settings->endScreenRename();
+    }
 }
 
 } // namespace PhosphorEngineRuntime

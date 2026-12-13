@@ -218,6 +218,7 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/ScreenIdResolver.h
     include/PhosphorEngineRuntime/ScreenModeRouter.h
     include/PhosphorEngineRuntime/ScreenReshapeTracker.h
+    include/PhosphorEngineRuntime/ScreenRuleRename.h
     include/PhosphorEngineRuntime/ScreenScale.h
     include/PhosphorEngineRuntime/ScrollingService.h
     include/PhosphorEngineRuntime/SeedOrderFilter.h
@@ -345,6 +346,7 @@ set(phosphorengineruntime_SRCS
     src/runtime/engine/macros.h
     src/runtime/engine/navigation.cpp
     src/runtime/engine/osd.cpp
+    src/runtime/engine/screen_rename.cpp
     src/runtime/engine/screenreshapetracker.cpp
     src/runtime/engine/scrolling.cpp
     src/runtime/engine/scrolling_init.cpp

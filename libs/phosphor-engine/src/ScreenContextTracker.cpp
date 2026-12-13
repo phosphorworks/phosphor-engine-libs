@@ -3,6 +3,7 @@
 
 #include <PhosphorEngine/ScreenContextTracker.h>
 #include <PhosphorEngine/DesktopRemap.h>
+#include <PhosphorEngine/ScreenRename.h>
 
 #include <algorithm>
 
@@ -127,6 +128,12 @@ void ScreenContextTracker::removeScreensIf(const std::function<bool(const QStrin
             ++it;
         }
     }
+}
+
+void ScreenContextTracker::renameScreen(const QString& oldId, const QString& newId)
+{
+    renameScreenKeys(m_screenDesktopOverride, oldId, newId);
+    renameScreenKeys(m_screenCurrentDesktop, oldId, newId);
 }
 
 void ScreenContextTracker::pruneDesktop(int removedDesktop)

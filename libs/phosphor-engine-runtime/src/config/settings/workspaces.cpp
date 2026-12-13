@@ -145,6 +145,12 @@ void Settings::setWorkspacesNamedEntries(const QVariantList& entries)
     if (before == after) {
         return;
     }
+    // A screen rename holds the signals until every store has moved.
+    if (m_screenRenameDepth > 0) {
+        m_heldRenameSignals.namedEntries = true;
+        m_heldRenameSignals.settings = true;
+        return;
+    }
     Q_EMIT workspacesNamedEntriesChanged();
     Q_EMIT settingsChanged();
 }

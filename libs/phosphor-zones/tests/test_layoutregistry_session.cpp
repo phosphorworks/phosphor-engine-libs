@@ -74,6 +74,32 @@ private:
         return layout->id().toString();
     }
 
+    /// @p match with each ScreenId leaf equal to @p from set to @p to.
+    static PhosphorRules::MatchExpression renamedLeaves(const PhosphorRules::MatchExpression& match,
+                                                        const QString& from, const QString& to)
+    {
+        using PhosphorRules::MatchExpression;
+        if (match.isLeaf()) {
+            const auto& predicate = match.predicate();
+            if (predicate.field == PhosphorRules::Field::ScreenId && predicate.value.toString() == from) {
+                return MatchExpression::makeLeaf(predicate.field, predicate.op, to);
+            }
+            return match;
+        }
+        QList<MatchExpression> children;
+        for (const MatchExpression& child : match.children()) {
+            children.append(renamedLeaves(child, from, to));
+        }
+        switch (match.kind()) {
+        case MatchExpression::Kind::Any:
+            return MatchExpression::makeAny(children);
+        case MatchExpression::Kind::None:
+            return MatchExpression::makeNone(children);
+        default:
+            return MatchExpression::makeAll(children);
+        }
+    }
+
 private Q_SLOTS:
     void init()
     {
@@ -160,6 +186,53 @@ private Q_SLOTS:
         // After the scope, a write is saved again.
         m_registry->assignLayoutById(Screen, Desktop, QString(), idOf(m_first));
         QCOMPARE(savedLayoutAfterRestart(), idOf(m_first));
+    }
+
+    /// The identifier of an output flips when a monitor of the same model
+    /// connects or leaves. Its session switch and the layouts that are
+    /// allowed on it follow the new id, and the layouts are saved. An id that
+    /// only shares the prefix is another output and stays.
+    void renameScreen_movesSessionSwitchAndAllowedScreens()
+    {
+        const QString renamed = QStringLiteral("screen-a/DP-2");
+        const QString sibling = QStringLiteral("screen-a2");
+        m_registry->cycleToNextLayout(Screen);
+        QVERIFY(m_registry->hasSessionAssignment(Screen, Desktop, QString()));
+        m_second->setAllowedScreens({Screen + QStringLiteral("/vs:1"), sibling});
+
+        m_registry->renameScreen(Screen, renamed);
+
+        QVERIFY(!m_registry->hasSessionAssignment(Screen, Desktop, QString()));
+        QVERIFY(m_registry->hasSessionAssignment(renamed, Desktop, QString()));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+        const QStringList allowed{renamed + QStringLiteral("/vs:1"), sibling};
+        QCOMPARE(m_second->allowedScreens(), allowed);
+        QVERIFY(m_first->allowedScreens().isEmpty());
+        // The change was saved: a saved layout is clean.
+        QVERIFY(!m_second->isDirty());
+    }
+
+    /// The saved assignment rule of the context moves with the session switch
+    /// that covers it. The registry writes the moved rules as its own write,
+    /// so the rule change does not drop the session switch, and both are
+    /// under the new id after the flip.
+    void renameScreen_withTheRules_keepsTheSessionSwitch()
+    {
+        const QString renamed = QStringLiteral("screen-a/DP-2");
+        m_registry->cycleToNextLayout(Screen);
+        QCOMPARE(m_registry->layoutForScreen(Screen, Desktop, QString()), m_second);
+        QList<PhosphorRules::Rule> rules = m_store->ruleSet().rules();
+        for (PhosphorRules::Rule& rule : rules) {
+            rule.match = renamedLeaves(rule.match, Screen, renamed);
+            rule.id = QUuid::createUuid();
+        }
+
+        m_registry->renameScreen(Screen, renamed, rules);
+
+        QVERIFY(m_registry->hasSessionAssignment(renamed, Desktop, QString()));
+        QCOMPARE(m_registry->layoutForScreen(renamed, Desktop, QString()), m_second);
+        QCOMPARE(m_registry->exactContextEntry(renamed, Desktop, QString()).snappingLayout, idOf(m_first));
+        QVERIFY(m_registry->exactContextEntry(Screen, Desktop, QString()).snappingLayout.isEmpty());
     }
 
     void savedWrite_replacesCoveringSessionSwitch()

@@ -12,6 +12,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
+  `phosphor-zones`: the API that moves the state of an output to its new id. It has `AutotileEngine::renameScreen`,
+  `PerScreenConfigResolver::renameScreen`, `ScrollEngine::renameScreen`, `LayoutRegistry::renameScreen`,
+  `ScreenContextTracker::renameScreen`, `TilingState::setScreenId` with the signal `TilingState::screenIdChanged`, and
+  `ScrollState::setScreenId`. `Settings` has `renamePerScreenSettings`, and `beginScreenRename` and `endScreenRename`,
+  which hold its signals until every store has moved. The headers `PhosphorEngine/ScreenRename.h` and
+  `PhosphorEngineRuntime/ScreenRuleRename.h` are new. The property `TilingState::screenId` is no longer `CONSTANT`.
 - `phosphor-engine-runtime`: `PlacementSettingsHost::settingsCreated` gives the host each `Settings` that the
   `placement` module makes. A host can bind its animation profiles to it, so that a preview plays the timing of the user.
 - `phosphor-placement-settings`: the `PlacementContext` singleton of each QML engine gives the installed `Settings` to
@@ -133,6 +140,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
+  `phosphor-snap-engine`, `phosphor-zones`: when a second monitor of the same model connects or disconnects, the id of
+  the first output flips between its bare form and its connector-qualified form. The output now keeps its tiling and
+  scrolling state on each desktop and activity, and its stashed strips. Its rules, per-screen settings, named
+  workspace pins, session layout switches and allowed layouts also move to the new id, and so does the record of the
+  screen that had focus last. Before, the engines laid out only the current desktop again, and the other desktops
+  lost the order of their windows.
 - `phosphor-placement-settings`: a long value in the match view of an open rule row, such as the application ID
   `org.freedesktop.impl.portal.desktop.kde`, elides in a narrow window. Before, it went past the right edge of the row.
 - `phosphor-snap-engine`: a window snapped only on a desktop out of view gets its zone stated again when its output

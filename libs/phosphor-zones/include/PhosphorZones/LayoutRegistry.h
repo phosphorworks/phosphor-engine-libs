@@ -498,6 +498,19 @@ public:
         LayoutRegistry* m_registry;
     };
 
+    /// Move what names the screen @p oldId or one of its virtual screens to
+    /// @p newId. The identifier of an output flips between its bare and its
+    /// connector-qualified spelling when a monitor of the same model connects
+    /// or leaves, and the output keeps its layouts.
+    ///
+    /// The session layer's entries move, and an entry already under the new
+    /// id is replaced. The screens that each layout is allowed on move, and
+    /// the layout is saved. @p renamedRules, when given, is the rule set with
+    /// the rules of the output moved. The registry writes it as its own write,
+    /// so the moved assignment rules do not drop the moved session entries.
+    void renameScreen(const QString& oldId, const QString& newId,
+                      const std::optional<QList<PhosphorRules::Rule>>& renamedRules = std::nullopt);
+
     /// True when the session layer holds an entry for exactly this tuple.
     bool hasSessionAssignment(const QString& screenId, int virtualDesktop, const QString& activity) const;
 

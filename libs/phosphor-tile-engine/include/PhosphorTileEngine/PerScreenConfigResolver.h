@@ -135,6 +135,15 @@ public:
     void removeOverridesMatching(const std::function<bool(const QString&)>& pred);
 
     /**
+     * @brief Move the overrides and the remembered algorithm of the screen
+     *        @p oldId and its virtual screens to @p newId.
+     *
+     * The identifier flip of an output that stays connected
+     * (AutotileEngine::renameScreen). No wipe: the states move with the id.
+     */
+    void renameScreen(const QString& oldId, const QString& newId);
+
+    /**
      * @brief Apply a GLOBAL algorithm switch to every screen that follows it.
      *
      * Called by AutotileEngine::setAlgorithm with the outgoing and incoming
