@@ -106,9 +106,12 @@ were split out of phosphor-libs, with their history, in November 2026.
 ### Pins and ABI
 
 - `cmake/PhosphorEngineLibsDependencies.cmake` pins the phosphor-libs commit and CPM.cmake. For the tests only, it
-  also pins a phosphor-shader-packs commit (`PHOSPHOR_ENGINE_LIBS_TEST_DEPS`) and the glslang release that
-  `phosphor_engine_libs_put_glslang_on_test_path()` puts on `PATH`. Luau and jsoncons come from phosphor-libs' own
-  pins at that commit. `nix/package.nix` repeats the phosphor-libs and phosphor-shader-packs archives.
+  also pins a phosphor-shader-packs commit and a phosphor-components commit (`PHOSPHOR_ENGINE_LIBS_TEST_DEPS`), and
+  the glslang release that `phosphor_engine_libs_put_glslang_on_test_path()` puts on `PATH`. The placement settings
+  test builds the `Phosphor.Components` QML of that phosphor-components commit, so that every page compiles. Pin a
+  phosphor-components commit that pins the same phosphor-libs commit as this file. Luau and jsoncons come from
+  phosphor-libs' own pins at that commit. `nix/package.nix` repeats the phosphor-libs archive, and, for a build
+  with the tests, the phosphor-shader-packs and phosphor-components archives.
 - The Nix package builds the pinned phosphor-libs as a derivation of its own (`nix/phosphor-libs.nix`), links it
   with `-DPHOSPHOR_LIBS_INSTALLED=ON` and propagates it. The tree is then only unpacked, for its CMake modules. A
   library or tool here that links a phosphor-libs target finds its package first (`find_package(... CONFIG)` when
