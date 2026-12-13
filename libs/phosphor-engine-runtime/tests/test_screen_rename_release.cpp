@@ -96,11 +96,14 @@ private Q_SLOTS:
         QCOMPARE(autotile.size(), 1);
         QCOMPARE(release.owed(), 0);
 
+        // The backstop finds nothing owed, so it does not close a hold that
+        // it does not own.
+        world.settings->beginScreenRename();
         QCoreApplication::processEvents();
         QCOMPARE(release.owed(), 0);
-        // The hold is closed: a later write announces itself at once.
-        world.settings->setPerScreenAutotileSetting(
-            Qualified, QString::fromLatin1(PhosphorEngineRuntime::PerScreenAutotileKey::InnerGap), 14);
+        world.settings->renamePerScreenSettings(Qualified, Bare);
+        QCOMPARE(autotile.size(), 1);
+        world.settings->endScreenRename();
         QCOMPARE(autotile.size(), 2);
     }
 
@@ -134,21 +137,23 @@ private Q_SLOTS:
     /// wiring's slot in the current emission.
     void releaseAtOnceWithoutTheSameWiring_data()
     {
-        QTest::addColumn<int>("change");
-        QTest::newRow("no wiring") << 0;
-        QTest::newRow("built during the begin") << 1;
-        QTest::newRow("dropped during the begin") << 2;
+        QTest::addColumn<bool>("wiringAtBegin");
+        QTest::addColumn<bool>("wiringAtFinish");
+        QTest::newRow("no wiring") << false << false;
+        QTest::newRow("built during the begin") << false << true;
+        QTest::newRow("dropped during the begin") << true << false;
     }
 
     void releaseAtOnceWithoutTheSameWiring()
     {
-        QFETCH(int, change);
+        QFETCH(bool, wiringAtBegin);
+        QFETCH(bool, wiringAtFinish);
         World world;
         QVERIFY(world.valid);
         QSignalSpy autotile(world.settings.get(), &Settings::perScreenAutotileSettingsChanged);
         ScreenRenameRelease release;
-        auto before = change == 2 ? std::make_unique<QObject>() : nullptr;
-        auto after = change == 1 ? std::make_unique<QObject>() : nullptr;
+        auto before = wiringAtBegin ? std::make_unique<QObject>() : nullptr;
+        auto after = wiringAtFinish ? std::make_unique<QObject>() : nullptr;
 
         release.begin(world.settings.get(), before.get());
         before.reset();
@@ -218,9 +223,6 @@ private Q_SLOTS:
         release.releaseOwed();
         QCOMPARE(release.owed(), 0);
         QCOMPARE(autotile.size(), 1);
-        // A later wiring release finds nothing owed.
-        release.releaseFromWiring();
-        QCOMPARE(autotile.size(), 1);
     }
 
     /// A settings model destroyed while a release is owed is skipped.
@@ -238,9 +240,12 @@ private Q_SLOTS:
         release.releaseFromWiring();
         QCOMPARE(release.owed(), 0);
 
-        // No settings model: nothing to hold or release.
+        // With no settings model, there is nothing to hold or release.
         release.begin(nullptr, &wiring);
         release.finish(&wiring);
+        QCOMPARE(release.owed(), 0);
+        // The wiring's slot runs on every rename, also with nothing owed.
+        release.releaseFromWiring();
         QCOMPARE(release.owed(), 0);
     }
 };

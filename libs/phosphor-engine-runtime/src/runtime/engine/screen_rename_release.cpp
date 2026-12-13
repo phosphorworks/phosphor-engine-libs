@@ -16,8 +16,8 @@ ScreenRenameRelease::ScreenRenameRelease(QObject* parent)
 
 void ScreenRenameRelease::begin(Settings* settings, QObject* wiring)
 {
-    // The wiring is taken before the hold opens: the begin can reload the
-    // configuration and build or drop the wiring.
+    // The wiring is taken before the hold opens, because the begin can
+    // reload the configuration and build or drop the wiring.
     m_open.append(Open{settings, wiring});
     if (settings) {
         settings->beginScreenRename();
