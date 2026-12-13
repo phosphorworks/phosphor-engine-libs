@@ -12,6 +12,7 @@
 #include <PhosphorTiles/LuauTileAlgorithm.h>
 #include <PhosphorTiles/ScriptedAlgorithmLoader.h>
 #include <PhosphorTiles/SplitTree.h>
+#include <PhosphorTiles/SplitTreeResize.h>
 #include <PhosphorTiles/TileScriptMetadata.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorTiles/TilingState.h>

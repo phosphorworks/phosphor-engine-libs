@@ -7,6 +7,7 @@
 
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/IPlacementState.h>
+#include <PhosphorEngine/InteractiveResize.h>
 #include <PhosphorEngine/NavigationContext.h>
 #include <PhosphorEngine/WindowPlacement.h>
 
@@ -819,6 +820,52 @@ public:
         Q_UNUSED(oldFrame)
         Q_UNUSED(newFrame)
         Q_UNUSED(screenId)
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // Live interactive resize session
+    //
+    // Lets a compositor (or keyboard resize verb) drive a live edge drag
+    // frame-by-frame without side effects until commit:
+    //   1. beginInteractiveResize() snapshots current split ratios / strip
+    //      intents and returns a generational handle, or nullopt if the window
+    //      floats, is untracked, or all dragged edges lie on the screen boundary.
+    //   2. updateInteractiveResize() maps the total pointer delta since drag
+    //      start to a LayoutProposal (flat array of window rects clamped to
+    //      minimum sizes and ratio bounds). It mutates no engine state, emits
+    //      no windowsTiled / placementChanged, and persists nothing.
+    //   3. commitInteractiveResize() writes the settled ratios or strip intents
+    //      and releases the session slot.
+    //   4. cancelInteractiveResize() restores the saved snapshot (if needed)
+    //      and releases the session slot.
+    // ═══════════════════════════════════════════════════════════════════════════
+
+    virtual std::optional<ResizeSessionHandle> beginInteractiveResize(const QString& windowId, ResizeEdges edges,
+                                                                      const QString& screenId)
+    {
+        Q_UNUSED(windowId)
+        Q_UNUSED(edges)
+        Q_UNUSED(screenId)
+        return std::nullopt;
+    }
+
+    virtual LayoutProposal updateInteractiveResize(ResizeSessionHandle handle, const QPoint& totalDelta)
+    {
+        Q_UNUSED(handle)
+        Q_UNUSED(totalDelta)
+        return {};
+    }
+
+    virtual bool commitInteractiveResize(ResizeSessionHandle handle, const QHash<QString, QRect>& finalFrames = {})
+    {
+        Q_UNUSED(handle)
+        Q_UNUSED(finalFrames)
+        return false;
+    }
+
+    virtual void cancelInteractiveResize(ResizeSessionHandle handle)
+    {
+        Q_UNUSED(handle)
     }
 
     // ═══════════════════════════════════════════════════════════════════════════

@@ -108,6 +108,7 @@ set(phosphortiles_public_HDRS
     include/PhosphorTiles/TilingParams.h
     include/PhosphorTiles/TilingState.h
     include/PhosphorTiles/SplitTree.h
+    include/PhosphorTiles/SplitTreeResize.h
     include/PhosphorTiles/AlgorithmPreviewParams.h
     include/PhosphorTiles/AlgorithmRegistry.h
     include/PhosphorTiles/ITileAlgorithmRegistry.h
@@ -129,6 +130,7 @@ set(phosphortiles_SRCS
     src/tilingstatedata.cpp
     src/splittree.cpp
     src/splittreerebuild.cpp
+    src/splittreeresize.cpp
     src/scriptedalgorithmloader.cpp
     src/luautilealgorithm.cpp
     src/tilescriptmetadata.cpp

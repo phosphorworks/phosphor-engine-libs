@@ -46,6 +46,7 @@ namespace PhosphorTileEngine {
 
 struct AutotileConfig;
 struct TileEvacueePark;
+struct TileInteractiveResizeTable;
 
 class NavigationController;
 class PerScreenConfigResolver;
@@ -616,6 +617,15 @@ public:
      */
     void onWindowResized(const QString& rawWindowId, const QRect& oldFrame, const QRect& newFrame,
                          const QString& screenId) override;
+
+    std::optional<PhosphorEngine::ResizeSessionHandle> beginInteractiveResize(const QString& rawWindowId,
+                                                                              PhosphorEngine::ResizeEdges edges,
+                                                                              const QString& screenId) override;
+    PhosphorEngine::LayoutProposal updateInteractiveResize(PhosphorEngine::ResizeSessionHandle handle,
+                                                           const QPoint& totalDelta) override;
+    bool commitInteractiveResize(PhosphorEngine::ResizeSessionHandle handle,
+                                 const QHash<QString, QRect>& finalFrames = {}) override;
+    void cancelInteractiveResize(PhosphorEngine::ResizeSessionHandle handle) override;
     // ═══════════════════════════════════════════════════════════════════════════
     // Settings synchronization
     // ═══════════════════════════════════════════════════════════════════════════
@@ -2176,6 +2186,7 @@ private:
     // Appended last (installed header). Created by the first parkOutput.
     std::unique_ptr<TileEvacueePark> m_evacueePark;
     ContextTilesResolver m_contextModeResolver;
+    std::unique_ptr<TileInteractiveResizeTable> m_interactiveResizeSessions;
 };
 
 } // namespace PhosphorTileEngine
