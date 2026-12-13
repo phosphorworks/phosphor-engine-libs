@@ -124,9 +124,9 @@ void EngineRuntime::connectScreenSignals()
                 // go when this handler returns. With dynamic workspaces on,
                 // they wait for the workspace controller's own handler too:
                 // the named workspace pins move to the new id here, and the
-                // controller must know that id before it applies them. The
-                // workspace wiring then releases them (initializeWorkspaces).
-                // ScreenRenameRelease decides which of them releases.
+                // controller must know that id before it applies them.
+                // ScreenRenameRelease decides whether this handler or the
+                // workspace wiring (initializeWorkspaces) releases them.
                 m_screenRenameRelease->begin(m_settings.get(), m_workspaceWiring.get());
                 const auto releaseSettingsSignals = qScopeGuard([this]() {
                     m_screenRenameRelease->finish(m_workspaceWiring.get());
