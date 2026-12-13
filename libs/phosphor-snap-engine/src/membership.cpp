@@ -36,6 +36,7 @@
 #include <PhosphorSnapEngine/INavigationStateProvider.h>
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
+#include <PhosphorEngine/ScreenRename.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -1341,6 +1342,10 @@ void SnapEngine::renameScreen(const QString& oldPhysicalId, const QString& newPh
             }
         }
     }
+    // The output's per-output desktop and the last screen that had focus,
+    // which navigation without a screen hint falls back to.
+    PhosphorEngine::renameScreen(m_context, oldPhysicalId, newPhysicalId);
+    PhosphorEngine::renameScreenIdValue(m_lastActiveScreenId, oldPhysicalId, newPhysicalId);
     if (!moves.isEmpty()) {
         qCInfo(lcSnapEngine) << "renameScreen:" << moves.size() << "membership(s) re-filed from" << oldPhysicalId
                              << "to" << newPhysicalId;

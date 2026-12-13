@@ -84,9 +84,27 @@ inline size_t qHash(const CombinedAssignmentKey& key, size_t seed = 0) noexcept
  *   - Built-in layout templates (columns, rows, grid, priority, focus).
  *   - JSON-file persistence for layouts.
  */
+class LayoutRegistry;
+
+/// Move what @p registry names under the screen @p oldId or one of its
+/// virtual screens to @p newId. The identifier of an output flips between its
+/// bare and its connector-qualified spelling when a monitor of the same model
+/// connects or leaves, and the output keeps its layouts.
+///
+/// The session layer's entries move, and an entry already under the new id is
+/// replaced. The screens that each layout is allowed on move, and the layout
+/// is saved. @p renamedRules, when given, is the rule set with the rules of
+/// the output moved. The registry writes it as its own write, so the moved
+/// assignment rules do not drop the moved session entries. A free function,
+/// so that the type keeps its ABI on this release branch.
+PHOSPHORZONES_EXPORT void renameScreen(LayoutRegistry& registry, const QString& oldId, const QString& newId,
+                                       const std::optional<QList<PhosphorRules::Rule>>& renamedRules = std::nullopt);
+
 class PHOSPHORZONES_EXPORT LayoutRegistry : public IZoneLayoutRegistry
 {
     Q_OBJECT
+    friend void renameScreen(LayoutRegistry& registry, const QString& oldId, const QString& newId,
+                             const std::optional<QList<PhosphorRules::Rule>>& renamedRules);
 
     Q_PROPERTY(int layoutCount READ layoutCount NOTIFY layoutsChanged)
     // `activeLayout` Q_PROPERTY moved to IZoneLayoutRegistry alongside its

@@ -167,6 +167,7 @@ pse_add_test(test_scrollengine_stashleave test_scrollengine_stashleave.cpp)
 # The desktop renumber: strips, stashes and per-context overrides follow a
 # removal, an insert or a reorder of KWin's desktop list.
 pse_add_test(test_scrollengine_desktopremap test_scrollengine_desktopremap.cpp)
+pse_add_test(test_scrollengine_screenrename test_scrollengine_screenrename.cpp)
 pse_add_test(test_scrollengine_persistence test_scrollengine_persistence.cpp)
 pse_add_test(test_scrollengine_zonenumbers test_scrollengine_zonenumbers.cpp)
 pse_add_test(test_scrollengine_perscreen test_scrollengine_perscreen.cpp scrollstubsettings.h)

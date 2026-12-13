@@ -59,6 +59,9 @@ class PHOSPHORENGINERUNTIME_EXPORT Settings : public ISettings,
 {
     Q_OBJECT
     Q_INTERFACES(PhosphorEngine::IAutotileSettings PhosphorEngine::ISnapSettings PhosphorEngine::IScrollSettings)
+    // The screen rename moves the per-screen maps and reads the configuration
+    // from disk (ScreenRenameHold.h).
+    friend class ScreenRenameHold;
 
 public:
     /** Maximum number of activation triggers in one trigger list (every list
@@ -2114,7 +2117,9 @@ public:
     /// identifier flips (same-model hotplug) so the user's existing
     /// subdivision doesn't orphan under the old key. No-op if no config
     /// exists at @p oldPhysicalScreenId. Emits @ref virtualScreenConfigsChanged
-    /// exactly once (not twice, as remove+set would).
+    /// exactly once (not twice, as remove+set would). While a
+    /// ScreenRenameHold is open, its settingsChanged waits for
+    /// ScreenRenameHold::end.
     /// @return true on success or when nothing to migrate.
     bool renameVirtualScreenConfig(const QString& oldPhysicalScreenId, const QString& newPhysicalScreenId);
 

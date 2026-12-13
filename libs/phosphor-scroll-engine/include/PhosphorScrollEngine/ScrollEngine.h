@@ -84,9 +84,22 @@ struct ScrollEvacueePark;
  *
  * @see PhosphorEngine::IPlacementEngine, ScrollStrip, ScrollState
  */
+class ScrollEngine;
+
+/// Re-file everything that @p engine keys on the output @p oldPhysicalId (its virtual screens too) under
+/// @p newPhysicalId. The id of an output that stays connected flips when a monitor of the same model connects or
+/// leaves. Every strip of the output (all desktops and activities), its stashed structures and its rule overrides
+/// keep their place under the new id, and nothing is released. The screen set follows too, so the next
+/// setActiveScreens with the new id is no change. The parked contexts of disconnected outputs keep their id
+/// (engine_screenrename.cpp). The daemon calls this before anything resolves the new id. A free function, so that
+/// the engine keeps its ABI on this release branch.
+PHOSPHORSCROLLENGINE_EXPORT void renameScreen(ScrollEngine& engine, const QString& oldPhysicalId,
+                                              const QString& newPhysicalId);
+
 class PHOSPHORSCROLLENGINE_EXPORT ScrollEngine : public PhosphorEngine::PlacementEngineBase
 {
     Q_OBJECT
+    friend void renameScreen(ScrollEngine& engine, const QString& oldPhysicalId, const QString& newPhysicalId);
 
 public:
     explicit ScrollEngine(PhosphorEngine::IWindowTrackingService* windowTracker,

@@ -51,6 +51,7 @@ phosphorengineruntime_add_test(test_own_workspace_decisions)
 phosphorengineruntime_add_test(test_window_tags)
 phosphorengineruntime_add_test(test_decoration_surfaces)
 phosphorengineruntime_add_test(test_desktop_rule_remap)
+phosphorengineruntime_add_test(test_screen_rename)
 
 # The bundled data in data/ at this tree's root: every layout and scrolling
 # template against its schema and parser, every algorithm through the loader.

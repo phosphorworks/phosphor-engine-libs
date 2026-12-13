@@ -45,8 +45,18 @@ struct ContextChange
 /// Extracted verbatim (in behaviour) from AutotileEngine so the snap engine can
 /// share it. Plain value/helper type — no QObject, no signals; engines read it
 /// synchronously when resolving keys.
+class ScreenContextTracker;
+
+/// Move the entries of both per-screen maps of @p tracker from the screen
+/// @p oldId and its virtual screens to @p newId: the identifier flip of an
+/// output that stays connected (see screenIdAfterRename()). A free function,
+/// so that the type keeps its ABI on this release branch.
+PHOSPHORENGINE_EXPORT void renameScreen(ScreenContextTracker& tracker, const QString& oldId, const QString& newId);
+
 class PHOSPHORENGINE_EXPORT ScreenContextTracker
 {
+    friend void renameScreen(ScreenContextTracker& tracker, const QString& oldId, const QString& newId);
+
 public:
     ScreenContextTracker() = default;
 

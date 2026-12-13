@@ -700,13 +700,13 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
 // Algorithm selection
 // ═══════════════════════════════════════════════════════════════════════════════
 
-bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& oldKey,
-                                     const PhosphorEngine::PlacementStateKey& newKey)
+bool migrateTilingStateKey(AutotileEngine& engine, const PhosphorEngine::PlacementStateKey& oldKey,
+                           const PhosphorEngine::PlacementStateKey& newKey, QStringList* displaced)
 {
     if (oldKey == newKey) {
         return false;
     }
-    PhosphorTiles::TilingState* migratedState = m_states.stateForKey(oldKey);
+    PhosphorTiles::TilingState* migratedState = engine.m_states.stateForKey(oldKey);
     if (!migratedState) {
         return false;
     }
@@ -718,7 +718,7 @@ bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& ol
     // Release them properly first, on the same terms pruneStatesForDesktop
     // uses: the screen survives, only this context is going away, so neither
     // the screen-keyed overflow bucket nor the screen order maps are cleared.
-    if (PhosphorTiles::TilingState* existing = m_states.stateForKey(newKey)) {
+    if (PhosphorTiles::TilingState* existing = engine.m_states.stateForKey(newKey)) {
         // RELEASE FIRST, then unhook, exactly as the scroll twin does and as
         // removeStatesIf documents for its callers. The teardown's placement
         // capture resolves each window through the reverse map and then looks
@@ -727,52 +727,62 @@ bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& ol
         // silent loss no test would see, since the release list and the emit
         // come from the state's own window lists either way.
         QStringList releasedWindows;
-        releaseScreenStateForTeardown(newKey, existing, releasedWindows, /*drainOverflow=*/false,
-                                      /*clearScreenOrderMaps=*/false);
-        m_states.takeState(newKey);
-        m_states.removeWindowsIf([&](const QString&, const PhosphorEngine::PlacementStateKey& key) {
+        engine.releaseScreenStateForTeardown(newKey, existing, releasedWindows, /*drainOverflow=*/false,
+                                             /*clearScreenOrderMaps=*/false);
+        engine.m_states.takeState(newKey);
+        engine.m_states.removeWindowsIf([&](const QString&, const PhosphorEngine::PlacementStateKey& key) {
             return key == newKey;
         });
         if (!releasedWindows.isEmpty()) {
             qCWarning(PhosphorTileEngine::lcTileEngine)
                 << "migrateStateKey: displaced a NON-EMPTY state at" << newKey.screenId << "desktop" << newKey.desktop
                 << "— released" << releasedWindows.size() << "window(s)";
-            Q_EMIT windowsReleased(releasedWindows, QSet<QString>{newKey.screenId});
+            if (displaced) {
+                displaced->append(releasedWindows);
+            } else {
+                Q_EMIT engine.windowsReleased(releasedWindows, QSet<QString>{newKey.screenId});
+            }
         }
         // No deleteLater here: releaseScreenStateForTeardown already posts one.
     }
-    m_states.takeState(oldKey);
-    m_states.insertState(newKey, migratedState);
+    engine.m_states.takeState(oldKey);
+    engine.m_states.insertState(newKey, migratedState);
 
     // The migrated state keeps its split ratio / master count, so carry its
     // per-key user-tuned flags across; if it wasn't tuned, make sure newKey is
     // not left tuned by the state displaced above.
-    if (m_userTunedSplitRatio.remove(oldKey)) {
-        m_userTunedSplitRatio.insert(newKey);
+    if (engine.m_userTunedSplitRatio.remove(oldKey)) {
+        engine.m_userTunedSplitRatio.insert(newKey);
     } else {
-        m_userTunedSplitRatio.remove(newKey);
+        engine.m_userTunedSplitRatio.remove(newKey);
     }
-    if (m_userTunedMasterCount.remove(oldKey)) {
-        m_userTunedMasterCount.insert(newKey);
+    if (engine.m_userTunedMasterCount.remove(oldKey)) {
+        engine.m_userTunedMasterCount.insert(newKey);
     } else {
-        m_userTunedMasterCount.remove(newKey);
+        engine.m_userTunedMasterCount.remove(newKey);
     }
     // A bag stashed under oldKey belongs to the layout that is moving, so it
     // moves too, on the same terms as the tuned flags above. Leaving it behind
     // would mean the layout and its script state part ways: restore never
     // consumes an entry, so oldKey would keep a bag describing windows that now
     // live at newKey, ready to be handed to whatever state is built there next.
-    // Safe to move because the tag is resolved per screen and both keys share a
-    // screenId.
-    if (auto oldIt = m_scriptStateStash.find(oldKey); oldIt != m_scriptStateStash.end()) {
+    // Safe to move because the tag is resolved per screen. Both keys share a
+    // screenId, or renameScreen moves the screen's algorithm with it.
+    if (auto oldIt = engine.m_scriptStateStash.find(oldKey); oldIt != engine.m_scriptStateStash.end()) {
         StashedScriptState moved = std::move(oldIt->second);
-        m_scriptStateStash.erase(oldIt);
-        m_scriptStateStash.insert_or_assign(newKey, std::move(moved));
+        engine.m_scriptStateStash.erase(oldIt);
+        engine.m_scriptStateStash.insert_or_assign(newKey, std::move(moved));
     } else {
-        m_scriptStateStash.erase(newKey);
+        engine.m_scriptStateStash.erase(newKey);
     }
-    m_states.rekeyWindows(oldKey, newKey);
+    engine.m_states.rekeyWindows(oldKey, newKey);
     return true;
+}
+
+bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& oldKey,
+                                     const PhosphorEngine::PlacementStateKey& newKey)
+{
+    return migrateTilingStateKey(*this, oldKey, newKey, nullptr);
 }
 
 // renumberDesktopsAfterRemoval and remapDesktops are in desktopremap.cpp.

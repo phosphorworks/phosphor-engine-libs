@@ -12,6 +12,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
+  `phosphor-zones`: the API that moves the state of an output to its new id. It has the free functions
+  `PhosphorTileEngine::renameScreen` for `AutotileEngine` and `PerScreenConfigResolver`,
+  `PhosphorScrollEngine::renameScreen` for `ScrollEngine`, `PhosphorZones::renameScreen` for `LayoutRegistry`,
+  `PhosphorEngine::renameScreen` for `ScreenContextTracker` and `PhosphorTiles::setScreenId` for `TilingState`. The
+  type `ScreenRenameHold` moves the per-screen settings of `Settings` and holds its signals until every store has
+  moved. The headers `PhosphorEngine/ScreenRename.h`, `PhosphorEngineRuntime/ScreenRuleRename.h` and
+  `PhosphorEngineRuntime/ScreenRenameHold.h` are new. The release adds functions and types only, so the ABI stays the
+  same.
 - `phosphor-engine`: `PhosphorEngine/CenteredResize.h` gives the symmetric resize of a window that an engine centers
   after a resize. A drag of one edge moves the other edge by the same distance in the other direction, so the size
   changes by twice the cursor distance. The size stops at the span, at the span's minimum and at the window's minimum
@@ -38,6 +47,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
+  `phosphor-snap-engine`, `phosphor-zones`: when a second monitor of the same model connects or disconnects, the id of
+  the first output flips between its bare form and its connector-qualified form. The output now keeps its tiling and
+  scrolling state on each desktop and activity, and its stashed strips. Its rules, per-screen settings, named
+  workspace pins, session layout switches and allowed layouts also move to the new id, and so does the record of the
+  screen that had focus last. Before, the engines laid out only the current desktop again, and the other desktops
+  lost the order of their windows.
 - `phosphor-snap-engine`: a window snapped only on a desktop out of view gets its zone stated again when its output
   returns and the window is re-seated, as a window in view does. Before, only its assignment came back, so the
   compositor did not mark it snapped again and did not re-apply its zone.

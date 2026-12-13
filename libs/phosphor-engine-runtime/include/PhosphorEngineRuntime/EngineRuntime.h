@@ -64,6 +64,8 @@ namespace PhosphorEngineRuntime {
 class PHOSPHORENGINERUNTIME_EXPORT EngineRuntime : public QObject
 {
     Q_OBJECT
+    // The screen rename (screen_rename.cpp).
+    friend class ScreenRenameAccess;
 
 public:
     /// What the runtime draws and measures through, from the host. Handed
