@@ -23,6 +23,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   moved. The headers `PhosphorEngine/ScreenRename.h`, `PhosphorEngineRuntime/ScreenRuleRename.h` and
   `PhosphorEngineRuntime/ScreenRenameHold.h` are new. The release adds functions and types only, so the ABI stays the
   same.
+- `phosphor-engine-runtime`: `ScreenRenameRelease` (`PhosphorEngineRuntime/ScreenRenameRelease.h`) decides when the
+  held signals of `Settings` go after a screen rename. They go at the end of the rename handler, or from the workspace
+  wiring after the workspace controller has the new id. It is a new type, so the ABI stays the same.
 - `phosphor-engine`: `PhosphorEngine/CenteredResize.h` gives the symmetric resize of a window that an engine centers
   after a resize. A drag of one edge moves the other edge by the same distance in the other direction, so the size
   changes by twice the cursor distance. The size stops at the span, at the span's minimum and at the window's minimum

@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <PhosphorEngineRuntime/ScreenRenameRelease.h>
+
 #include <QString>
 
 namespace PhosphorEngineRuntime {
@@ -26,13 +28,13 @@ public:
     /// id.
     static void renameScreenEverywhere(EngineRuntime& runtime, const QString& oldId, const QString& newId);
 
-    /// One more rename whose held settings signals the workspace wiring
-    /// releases after the controller has re-keyed (initializeWorkspaces).
-    /// The entry goes when the runtime is destroyed.
-    static void oweRelease(EngineRuntime& runtime);
-    /// Takes one owed release. False when none is owed. teardownWorkspaces
-    /// takes what is still owed when it drops the wiring.
-    static bool takeRelease(const EngineRuntime& runtime);
+    /// Decides when the held settings signals of a screen rename of
+    /// @p runtime go. The rename handler releases them, or the workspace
+    /// wiring does after the controller re-keys (initializeWorkspaces).
+    /// teardownWorkspaces releases what is still owed when it drops the
+    /// wiring. A child of the runtime, made at the first call
+    /// (ScreenRenameRelease::of).
+    static ScreenRenameRelease& release(EngineRuntime& runtime);
 };
 
 } // namespace PhosphorEngineRuntime

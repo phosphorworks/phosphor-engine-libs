@@ -17,7 +17,6 @@
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
-#include <PhosphorEngineRuntime/ScreenRenameHold.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 #include <PhosphorEngineRuntime/Logging.h>
@@ -216,9 +215,7 @@ void EngineRuntime::initializeWorkspaces()
     // reconciler knows the new id. The named workspace pins that the held
     // signals carry then resolve against it.
     connect(m_screenManager.get(), &PhosphorScreens::ScreenManager::screenIdentifierChanged, wiring, [this]() {
-        if (m_settings && ScreenRenameAccess::takeRelease(*this)) {
-            ScreenRenameHold::end(*m_settings);
-        }
+        ScreenRenameAccess::release(*this).releaseFromWiring();
     });
     // A desktop the feature adds carries the name the compositor would give
     // it (KWin's own, translated in KWin's catalog). The host outlives the
@@ -911,8 +908,9 @@ void EngineRuntime::teardownWorkspaces()
     // A rename that left its release to the wiring gets it here, or its
     // settings signals stay held. Last, so their handlers find the feature
     // off.
-    while (m_settings && ScreenRenameAccess::takeRelease(*this)) {
-        ScreenRenameHold::end(*m_settings);
+    // Only a runtime that saw a rename has a release to drain.
+    if (ScreenRenameRelease* const release = ScreenRenameRelease::find(*this)) {
+        release->releaseOwed();
     }
 }
 
