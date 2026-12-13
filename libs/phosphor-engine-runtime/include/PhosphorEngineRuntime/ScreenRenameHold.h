@@ -44,14 +44,15 @@ public:
     ///   Settings::setWorkspacesNamedEntries;
     /// - the settingsChanged of Settings::renameVirtualScreenConfig;
     /// - the gap re-sync of a rule write;
-    /// - the settingsChanged, per-screen and disable-list signals of every
-    ///   reload, and the signals of every disable-list write.
-    /// The signals of the other properties and virtualScreenConfigsChanged go
-    /// at once. Calls nest. When the backend has no unsaved writes, the
-    /// outermost call reads the store again. It adopts the keys that another
-    /// process saved, the named workspace list among them. It reads the
-    /// per-screen overrides, the virtual screens and the rules again only
-    /// after a configuration file that could not be read reads cleanly again.
+    /// - the settingsChanged, per-screen, virtual-screen and disable-list
+    ///   signals of every reload, and the signals of every disable-list write.
+    /// The signals of the other properties and the virtualScreenConfigsChanged
+    /// of Settings::renameVirtualScreenConfig go at once. Calls nest. When
+    /// the backend has no unsaved writes, the outermost call reads the store
+    /// again. It adopts the keys that another process saved, the named
+    /// workspace list among them. It merges the per-screen overrides and the
+    /// virtual screens with the file and keeps their unsaved edits. It does
+    /// not read the rules again.
     static void begin(Settings& settings);
     /// Emit, once each, the signals held since the outermost begin. A rule
     /// rename can change the disable lists of a mode, so

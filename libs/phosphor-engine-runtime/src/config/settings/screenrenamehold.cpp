@@ -43,7 +43,8 @@ QHash<const Settings*, Hold>& holds()
 void emitRenameSignals(Settings& settings, const detail::HeldRenameSignals& held)
 {
     // The order of reloadFromDisk: the property signal of the named
-    // workspaces, the disable lists, the per-screen maps, settingsChanged.
+    // workspaces, the disable lists, the per-screen maps, the virtual
+    // screens, settingsChanged.
     using Mode = PhosphorZones::AssignmentEntry::Mode;
     using settings_detail::canonicalDisableEntries;
     using settings_detail::DisableAxis;
@@ -97,6 +98,9 @@ void emitRenameSignals(Settings& settings, const detail::HeldRenameSignals& held
     }
     if (held.snapping) {
         Q_EMIT settings.perScreenSnappingSettingsChanged();
+    }
+    if (held.virtualScreens) {
+        Q_EMIT settings.virtualScreenConfigsChanged();
     }
     if (held.settings || !moved.isEmpty()) {
         Q_EMIT settings.settingsChanged();
@@ -176,9 +180,9 @@ void ScreenRenameHold::begin(Settings& settings)
         });
     }
     // What another process saved is read before any store moves. The layout
-    // signals of that reload (settingsChanged, the per-screen and the
-    // disable-list ones) wait with the others. Each property's own signal
-    // goes at once.
+    // signals of that reload (settingsChanged, the per-screen, the
+    // virtual-screen and the disable-list ones) wait with the others. Each
+    // property's own signal goes at once.
     settings.refreshCleanBackendFromDisk();
     // The reload keeps the entry: it only reads it.
     detail::HeldRenameSignals* const held = detail::heldRenameSignals(&settings);

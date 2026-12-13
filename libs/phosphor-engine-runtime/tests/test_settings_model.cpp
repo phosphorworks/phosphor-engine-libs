@@ -8,10 +8,12 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
+#include <PhosphorEngineRuntime/ScreenRenameHold.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 
 #include <PhosphorConfig/Schema.h>
+#include <PhosphorScreens/VirtualScreen.h>
 
 #include <QDir>
 #include <QFile>
@@ -221,6 +223,118 @@ private Q_SLOTS:
         settings.load();
         QCOMPARE(settings.editorBackgroundOpacity(), ConfigDefaults::editorBackgroundOpacity());
         QVERIFY(value.contains(QVariantList{ConfigDefaults::editorBackgroundGroup(), ConfigDefaults::opacityKey()}));
+    }
+
+    /// An override that another process removes stays removed across a
+    /// reload that keeps a per-screen edit of another screen, and across the
+    /// next save.
+    void externalPerScreenRemoval_survivesASave()
+    {
+        const QString key = QStringLiteral("MasterCount");
+        {
+            Settings first;
+            first.setPerScreenAutotileSetting(QStringLiteral("DP-2"), key, 4);
+            QVERIFY(first.save());
+        }
+        Settings settings;
+        settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), key, 3);
+        {
+            Settings other;
+            other.clearPerScreenAutotileSettings(QStringLiteral("DP-2"));
+            QVERIFY(other.save());
+        }
+        settings.reloadPreservingLocalEdits();
+        QVERIFY(!settings.hasPerScreenAutotileSettings(QStringLiteral("DP-2")));
+        QCOMPARE(settings.getPerScreenAutotileSettings(QStringLiteral("DP-1")).value(key).toInt(), 3);
+        QVERIFY(settings.save());
+        Settings disk;
+        QVERIFY(!disk.hasPerScreenAutotileSettings(QStringLiteral("DP-2")));
+        QCOMPARE(disk.getPerScreenAutotileSettings(QStringLiteral("DP-1")).value(key).toInt(), 3);
+    }
+
+    /// A local removal of an override stays across a reload that adopts an
+    /// external change of another screen.
+    void localPerScreenRemoval_survivesAnExternalChange()
+    {
+        const QString key = QStringLiteral("MasterCount");
+        {
+            Settings first;
+            first.setPerScreenAutotileSetting(QStringLiteral("DP-1"), key, 3);
+            QVERIFY(first.save());
+        }
+        Settings settings;
+        settings.clearPerScreenAutotileSettings(QStringLiteral("DP-1"));
+        {
+            Settings other;
+            other.setPerScreenAutotileSetting(QStringLiteral("DP-2"), key, 4);
+            QVERIFY(other.save());
+        }
+        settings.reloadPreservingLocalEdits();
+        QVERIFY(!settings.hasPerScreenAutotileSettings(QStringLiteral("DP-1")));
+        QCOMPARE(settings.getPerScreenAutotileSettings(QStringLiteral("DP-2")).value(key).toInt(), 4);
+    }
+
+    /// A reload that adopts a per-screen change announces it once, and a
+    /// reload that adopts nothing announces nothing.
+    void adoptedPerScreenChange_isAnnouncedOnce()
+    {
+        Settings settings;
+        QSignalSpy autotile(&settings, &Settings::perScreenAutotileSettingsChanged);
+        QSignalSpy any(&settings, &Settings::settingsChanged);
+        settings.reloadPreservingLocalEdits();
+        QCOMPARE(autotile.count(), 0);
+        QCOMPARE(any.count(), 0);
+        {
+            Settings other;
+            other.setPerScreenAutotileSetting(QStringLiteral("DP-2"), QStringLiteral("MasterCount"), 4);
+            QVERIFY(other.save());
+        }
+        settings.reloadPreservingLocalEdits();
+        QCOMPARE(autotile.count(), 1);
+        QCOMPARE(any.count(), 1);
+    }
+
+    /// A reload that keeps the unsaved edits adopts the virtual screens that
+    /// another process saved, and announces them.
+    void adoptedVirtualScreens_areAnnounced()
+    {
+        Settings settings;
+        QSignalSpy changed(&settings, &Settings::virtualScreenConfigsChanged);
+        const QString physical = QStringLiteral("DP-3");
+        PhosphorScreens::VirtualScreenConfig config;
+        config.physicalScreenId = physical;
+        for (int i = 0; i < 2; ++i) {
+            PhosphorScreens::VirtualScreenDef def;
+            def.id = physical + QStringLiteral("/vs:") + QString::number(i);
+            def.physicalScreenId = physical;
+            def.displayName = i == 0 ? QStringLiteral("Left") : QStringLiteral("Right");
+            def.region = QRectF(i * 0.5, 0.0, 0.5, 1.0);
+            def.index = i;
+            config.screens.append(def);
+        }
+        {
+            Settings other;
+            QVERIFY(other.setVirtualScreenConfig(physical, config));
+            QVERIFY(other.save());
+        }
+        settings.reloadPreservingLocalEdits();
+        QCOMPARE(settings.virtualScreenConfig(physical).screens.size(), 2);
+        QCOMPARE(changed.count(), 1);
+        settings.reloadPreservingLocalEdits();
+        QCOMPARE(changed.count(), 1);
+
+        // During a screen rename, the announcement waits for its end.
+        {
+            Settings other;
+            QVERIFY(other.setVirtualScreenConfig(physical, PhosphorScreens::VirtualScreenConfig{physical, {}}));
+            QVERIFY(other.save());
+        }
+        ScreenRenameHold::begin(settings);
+        settings.reloadPreservingLocalEdits();
+        QVERIFY(settings.virtualScreenConfig(physical).screens.isEmpty());
+        QCOMPARE(changed.count(), 1);
+        ScreenRenameHold::end(settings);
+        QCOMPARE(changed.count(), 2);
     }
 
     /// The range of a clamped key is data in the schema.

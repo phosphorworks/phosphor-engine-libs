@@ -2359,11 +2359,11 @@ public:
     /// merge is per key: an edit to one field of a composite blob (the
     /// animation Profile, a trigger list, a profile tree) is re-applied whole,
     /// so an external change to a sibling field of the same blob is lost.
-    /// Per-screen overrides, virtual-screen configs and the rule store are
-    /// left alone: they carry no baseline to tell an unsaved edit from a stale
-    /// value. The exception is the first reload that reads the file cleanly
-    /// after a load that could not (reloadMembersFromRepairedConfig), which
-    /// reloads the per-screen and virtual-screen members and announces them.
+    /// Per-screen overrides and virtual-screen configs merge in the same way,
+    /// against the members as last read or saved
+    /// (reloadMembersFromRepairedConfig), and are announced. The rule store is
+    /// left alone: it carries no baseline to tell an unsaved edit from a stale
+    /// value.
     /// The change signals load() fires for the store keys fire here too; the
     /// per-mode disable-list ones cannot, since that state is not reloaded.
     void reloadPreservingLocalEdits() override;
@@ -2768,21 +2768,22 @@ private:
     /// Shared body of load(), reloadPreservingLocalEdits() and reset(). With
     /// @p preserveLocalEdits the keys isKeyModified() reports are re-applied
     /// over the reparsed document, the baseline is captured from disk before
-    /// that, and the per-screen / virtual-screen members, the owned rule store
-    /// and the per-mode disable lists are not reloaded (except as
-    /// reloadMembersFromRepairedConfig describes).
+    /// that, the per-screen / virtual-screen members are merged
+    /// (reloadMembersFromRepairedConfig), and the owned rule store and the
+    /// per-mode disable lists are not reloaded.
     ///
     /// The change signals compare against @p before when one is given, and
     /// against a capture taken on entry otherwise. reset() passes the state it
     /// captured before deleting anything, so one reload announces every value
     /// the reset moved, each signal once and settingsChanged() at most once.
     void reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* before = nullptr);
-    /// Reload the per-screen and virtual-screen members from a config.json
-    /// that reads cleanly again, carrying over what was changed in memory
-    /// while it could not be read (a three-way merge against
-    /// m_standInMembers, removals included). Called once, by the first clean
-    /// preserving reload after config.json was found unreadable. Defined in
-    /// settings/perscreen.cpp, beside the per-screen helpers it uses.
+    /// Reload the per-screen and virtual-screen members from config.json, and
+    /// keep what was changed in memory since they were last read or saved.
+    /// It is a three-way merge against m_memberBase, or against
+    /// m_standInMembers after the file could not be read, removals included.
+    /// Every preserving reload that reads the file cleanly calls it. The name
+    /// stays from when only a repaired file merged. It is defined in
+    /// settings/perscreen.cpp, beside the per-screen helpers.
     void reloadMembersFromRepairedConfig();
 
     /// One schema key holding an unsaved edit, as collectLocalEdits found it.
@@ -3017,7 +3018,8 @@ private:
     bool m_announcedConfigUnreadable = false;
     void announceConfigUnreadableIfMoved();
     // The per-screen and virtual-screen members as this process last read or
-    // saved them, refreshed by every full load and every successful save.
+    // saved them, refreshed by every load that reads the file cleanly and
+    // every successful save.
     MemberState m_memberBase;
     // Set once config.json is found unreadable (by a load, a reload or a
     // refused write): the base of reloadMembersFromRepairedConfig()'s merge.
