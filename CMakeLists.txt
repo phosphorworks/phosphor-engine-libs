@@ -189,6 +189,7 @@ add_subdirectory(libs/phosphor-scroll-engine)    # niri-style scrolling placemen
 add_subdirectory(libs/phosphor-placement)        # window placement state tracking
 add_subdirectory(libs/phosphor-zone-rendering)   # zone overlays drawn with shader packs (ZoneShaderItem) - depends on rendering/shaders/zones
 add_subdirectory(libs/phosphor-engine-runtime)   # the placement engine runtime a host embeds - depends on the engines, zones, screens, config, animation, layer/overlay/surfaces and zone rendering
+add_subdirectory(libs/phosphor-placement-dbus)   # the org.phosphor_works.Placement D-Bus adaptors and host registration (depends on phosphor-engine-runtime and Qt6::DBus)
 add_subdirectory(libs/phosphor-placement-settings) # the code of the placement settings control module (depends on the engine runtime and zone rendering)
 
 add_subdirectory(tools/phosphor-pack-validate)   # the shader pack checker - depends on zone rendering, surface, animation, pointer and shaders
