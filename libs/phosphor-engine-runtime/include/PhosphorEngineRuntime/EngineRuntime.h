@@ -41,6 +41,7 @@
 #include <PhosphorTiles/AlgorithmPreviewParams.h>
 
 #include <PhosphorEngineRuntime/EngineRuntimeFwd.h>
+#include <PhosphorEngineRuntime/ScreenRenameRelease.h>
 #include <PhosphorEngineRuntime/ScreenReshapeTracker.h>
 #include <PhosphorEngineRuntime/SnapGapTracker.h>
 
@@ -1616,11 +1617,11 @@ private:
     /// Without this, verb lambdas outlive m_workspaceController (null deref on
     /// the next chord) and a re-enable duplicates every connection.
     std::unique_ptr<QObject> m_workspaceWiring;
-    /// Screen renames whose held settings signals the workspace wiring
-    /// releases after the controller has re-keyed (initializeWorkspaces).
-    /// teardownWorkspaces releases what is still owed when it drops the
-    /// wiring.
-    int m_screenRenameReleasesOwed = 0;
+    /// Decides when the held settings signals of a screen rename go. The
+    /// rename handler releases them, or the workspace wiring does after the
+    /// controller re-keys (initializeWorkspaces). teardownWorkspaces releases
+    /// what is still owed when it drops the wiring.
+    ScreenRenameRelease* const m_screenRenameRelease = new ScreenRenameRelease(this);
     /// Per-output desktop reports seen, by the desktop manager's screen id
     /// (takeFirstDesktopReport): a screen missing here gets no card for its
     /// next report. Dropped per screen on unplug and rename, and wholesale in

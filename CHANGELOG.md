@@ -21,6 +21,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   settings and the named workspace pins. `Settings::beginScreenRename` and `Settings::endScreenRename` hold the change
   signals of `Settings` until every store has moved. The headers are `PhosphorEngine/ScreenRename.h` and
   `PhosphorEngineRuntime/ScreenRuleRename.h`.
+- `phosphor-engine-runtime`: `ScreenRenameRelease` (`PhosphorEngineRuntime/ScreenRenameRelease.h`) decides when the
+  held signals of `Settings` go after a screen rename. They go at the end of the rename handler, or from the workspace
+  wiring after the workspace controller has the new id.
 - `phosphor-engine-runtime`: `PlacementSettingsHost::settingsCreated` gives the host each `Settings` that the
   `placement` module makes. A host can bind its animation profiles to it, so that a preview plays the timing of the user.
 - `phosphor-placement-settings`: the `PlacementContext` singleton of each QML engine gives the installed `Settings` to
