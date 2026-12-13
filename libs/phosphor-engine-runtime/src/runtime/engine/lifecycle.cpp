@@ -414,6 +414,8 @@ void EngineRuntime::stop()
     // handler is also its deleteLater) would otherwise survive every
     // stop() → init() cycle. setupShaderWarmBakes creates a fresh host.
     m_bakeWatcherHost.reset();
+    m_pendingWarmupBakes = 0;
+    m_shaderWarmupComplete = false;
     if (m_overlayService) {
         m_overlayService->setAnimationShaderRegistry(nullptr);
     }

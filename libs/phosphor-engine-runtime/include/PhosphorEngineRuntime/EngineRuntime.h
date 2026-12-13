@@ -245,6 +245,11 @@ public:
     /// since a new bridge starts from its own defaults.
     void compositorConnected(const QString& compositorName);
 
+    bool isShaderWarmupComplete() const noexcept
+    {
+        return m_shaderWarmupComplete;
+    }
+
     LayoutService* layoutService() const
     {
         return m_layoutService;
@@ -408,6 +413,11 @@ Q_SIGNALS:
     /// releases already sent, no late call lands in the teardown, and nothing
     /// the teardown emits goes out. Connect it directly.
     void servicesClosing();
+    /// Emitted once the initial background shader warm-up pass scheduled by
+    /// init() has finished (or queued immediately if all packs were already
+    /// cached / none were scheduled). Compositor hosts subscribe to avoid
+    /// triggering synchronous shader bakes on their frame-rendering thread.
+    void shaderWarmupCompleted();
 
 private:
     /// Fallback show on the output captured at keypress. Resolves catalog
@@ -2108,6 +2118,8 @@ private:
     /// never fires finished, so its watcher would otherwise accumulate on the
     /// Daemon across stop() → init() cycles.
     std::unique_ptr<QObject> m_bakeWatcherHost;
+    int m_pendingWarmupBakes = 0;
+    bool m_shaderWarmupComplete = false;
 
     // Geometry update debouncing to prevent cascade of redundant recalculations
     QTimer m_geometryUpdateTimer;

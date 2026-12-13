@@ -404,7 +404,8 @@ OverlayService::~OverlayService()
 
 PhosphorLayer::Surface* OverlayService::createLayerSurface(LayerSurfaceParams params)
 {
-    if (!params.screen) {
+    const bool hostProvidesWindows = m_transport && m_transport->providesWindows();
+    if (!params.screen && (!hostProvidesWindows || params.initialSize.isEmpty())) {
         qCWarning(lcOverlay) << "createLayerSurface: screen is null for" << params.windowType;
         return nullptr;
     }
@@ -422,6 +423,9 @@ PhosphorLayer::Surface* OverlayService::createLayerSurface(LayerSurfaceParams pa
     // empty there → fall back to screen geometry inside surface.cpp).
     cfg.initialSize = params.initialSize;
     cfg.debugName = QString::fromUtf8(params.windowType);
+    if (params.windowFlags.has_value()) {
+        cfg.windowProperties.insert(QStringLiteral("flags"), QVariant::fromValue(*params.windowFlags));
+    }
 
     return m_surfaceManager->createSurface(std::move(cfg), this);
 }
@@ -541,7 +545,8 @@ PhosphorLayer::Surface* OverlayService::createWarmedOsdSurface(const PhosphorLay
                                         .anchorsOverride = anchorsOverride,
                                         .marginsOverride = marginsOverride,
                                         .animateRoot = false,
-                                        .initialSize = initialSize});
+                                        .initialSize = initialSize,
+                                        .windowFlags = Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus});
     if (!surface) {
         return nullptr;
     }

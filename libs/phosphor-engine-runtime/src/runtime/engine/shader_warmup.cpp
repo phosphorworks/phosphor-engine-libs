@@ -246,6 +246,18 @@ void EngineRuntime::setupShaderWarmBakes()
     // never fires finished, so its watcher would leak on a longer-lived parent.
     // stop() destroys the host, reaping every pending watcher with it.
     m_bakeWatcherHost = std::make_unique<QObject>();
+    m_pendingWarmupBakes = 0;
+    m_shaderWarmupComplete = false;
+
+    auto noteBakeFinished = [this]() {
+        if (m_pendingWarmupBakes > 0) {
+            --m_pendingWarmupBakes;
+        }
+        if (m_pendingWarmupBakes == 0 && !m_shaderWarmupComplete) {
+            m_shaderWarmupComplete = true;
+            Q_EMIT shaderWarmupCompleted();
+        }
+    };
 
     // Re-init guard: m_shaderRegistry is ctor-owned and survives stop(), so a
     // stop() → init() cycle would stack a second shadersChanged handler here
@@ -332,7 +344,7 @@ void EngineRuntime::setupShaderWarmBakes()
     // never block the GUI thread waiting for qsb. m_shaderRegistry itself
     // is constructed in the ctor init list (before m_overlayService, which
     // borrows it).
-    auto scheduleWarmForShader = [this, shouldScheduleBake, bakeFingerprint,
+    auto scheduleWarmForShader = [this, shouldScheduleBake, bakeFingerprint, noteBakeFinished,
                                   registryPtr = QPointer<ShaderRegistry>(m_shaderRegistry.get())](
                                      const ShaderRegistry::ShaderInfo& info, const QString& includeFp) {
         if (ShaderRegistry::isNoneShader(info.id) || !info.isValid()) {
@@ -366,18 +378,18 @@ void EngineRuntime::setupShaderWarmBakes()
             return;
         }
         auto* watcher = new QFutureWatcher<PhosphorRendering::WarmShaderBakeResult>(m_bakeWatcherHost.get());
+        ++m_pendingWarmupBakes;
         connect(watcher, &QFutureWatcher<PhosphorRendering::WarmShaderBakeResult>::finished, this,
-                [registryPtr, watcher, shaderId]() {
-                    if (!registryPtr) {
-                        watcher->deleteLater();
-                        return;
+                [registryPtr, watcher, shaderId, noteBakeFinished]() {
+                    if (registryPtr) {
+                        const PhosphorRendering::WarmShaderBakeResult r = watcher->result();
+                        if (!r.success) {
+                            qCWarning(lcDaemon) << "Shader bake: failed for" << shaderId << r.errorMessage;
+                        }
+                        registryPtr->reportShaderBakeFinished(shaderId, r.success, r.errorMessage);
                     }
-                    const PhosphorRendering::WarmShaderBakeResult r = watcher->result();
-                    if (!r.success) {
-                        qCWarning(lcDaemon) << "Shader bake: failed for" << shaderId << r.errorMessage;
-                    }
-                    registryPtr->reportShaderBakeFinished(shaderId, r.success, r.errorMessage);
                     watcher->deleteLater();
+                    noteBakeFinished();
                 });
         reg->reportShaderBakeStarted(shaderId);
         // Pass the registry's authoritative search paths to the bake worker
@@ -468,7 +480,7 @@ void EngineRuntime::setupShaderWarmBakes()
         // is connected to effectsChanged and outlives any sweep, and a user creating
         // a `/shared` directory after startup changes the answer with no search-path
         // change. So it arrives as a parameter, exactly as includeFp does.
-        auto scheduleWarmForAnimEffect = [this, shouldScheduleBake, bakeFingerprint,
+        auto scheduleWarmForAnimEffect = [this, shouldScheduleBake, bakeFingerprint, noteBakeFinished,
                                           registryPtr = QPointer<PhosphorAnimationShaders::AnimationShaderRegistry>(
                                               m_animationShaderRegistry.get())](
                                              const PhosphorAnimationShaders::AnimationShaderEffect& info,
@@ -521,13 +533,15 @@ void EngineRuntime::setupShaderWarmBakes()
             const QList<PhosphorShaders::EntryCandidate> entryCandidates =
                 PhosphorAnimationShaders::AnimationShaderRegistry::animationEntryCandidates();
             auto* watcher = new QFutureWatcher<PhosphorRendering::WarmShaderBakeResult>(m_bakeWatcherHost.get());
+            ++m_pendingWarmupBakes;
             connect(watcher, &QFutureWatcher<PhosphorRendering::WarmShaderBakeResult>::finished, this,
-                    [watcher, effectId]() {
+                    [watcher, effectId, noteBakeFinished]() {
                         const PhosphorRendering::WarmShaderBakeResult r = watcher->result();
                         if (!r.success) {
                             qCWarning(lcDaemon) << "Animation shader bake: failed for" << effectId << r.errorMessage;
                         }
                         watcher->deleteLater();
+                        noteBakeFinished();
                     });
             watcher->setFuture(QtConcurrent::run(&m_shaderBakePool,
                                                  [vertPath, fragPath = info.fragmentShaderPath, animIncludePaths,
@@ -578,7 +592,7 @@ void EngineRuntime::setupShaderWarmBakes()
     // path would error on it too, so there is nothing to warm.
     if (m_surfaceShaderRegistry) {
         auto scheduleWarmForSurfaceEffect =
-            [this, shouldScheduleBake, bakeFingerprint,
+            [this, shouldScheduleBake, bakeFingerprint, noteBakeFinished,
              registryPtr = QPointer<PhosphorSurfaceShaders::SurfaceShaderRegistry>(m_surfaceShaderRegistry.get())](
                 const PhosphorSurfaceShaders::SurfaceShaderEffect& info, const QString& includeFp) {
                 if (!info.isValid() || info.fragmentShaderPath.isEmpty() || !QFile::exists(info.fragmentShaderPath)) {
@@ -643,13 +657,15 @@ void EngineRuntime::setupShaderWarmBakes()
                 const QList<PhosphorShaders::EntryCandidate> entryCandidates =
                     PhosphorSurfaceShaders::SurfaceShaderRegistry::surfaceEntryCandidates();
                 auto* watcher = new QFutureWatcher<PhosphorRendering::WarmShaderBakeResult>(m_bakeWatcherHost.get());
+                ++m_pendingWarmupBakes;
                 connect(watcher, &QFutureWatcher<PhosphorRendering::WarmShaderBakeResult>::finished, this,
-                        [watcher, effectId]() {
+                        [watcher, effectId, noteBakeFinished]() {
                             const PhosphorRendering::WarmShaderBakeResult r = watcher->result();
                             if (!r.success) {
                                 qCWarning(lcDaemon) << "Surface shader bake: failed for" << effectId << r.errorMessage;
                             }
                             watcher->deleteLater();
+                            noteBakeFinished();
                         });
                 watcher->setFuture(QtConcurrent::run(&m_shaderBakePool,
                                                      [vertPath, fragPath = info.fragmentShaderPath, includePaths,
@@ -680,6 +696,11 @@ void EngineRuntime::setupShaderWarmBakes()
                 scheduleWarmForSurfaceEffect(info, includeFp);
             }
         }
+    }
+
+    if (m_pendingWarmupBakes == 0 && !m_shaderWarmupComplete) {
+        m_shaderWarmupComplete = true;
+        QMetaObject::invokeMethod(this, &EngineRuntime::shaderWarmupCompleted, Qt::QueuedConnection);
     }
 }
 
