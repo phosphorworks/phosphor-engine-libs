@@ -59,6 +59,40 @@ target_link_libraries(test_compositor_screens PRIVATE PhosphorEngineRules::Phosp
 phosphorengineruntime_add_test(test_interactive_resize)
 target_link_libraries(test_interactive_resize PRIVATE PhosphorTiles::PhosphorTiles PhosphorTileEngine::PhosphorTileEngine
                                                       PhosphorScrollEngine::PhosphorScrollEngine)
+phosphorengineruntime_add_test(test_offscreen_overlay)
+target_link_libraries(test_offscreen_overlay PRIVATE Qt6::Quick Qt6::Qml)
+if(TARGET PhosphorAnimationQmlplugin)
+    target_link_libraries(test_offscreen_overlay PRIVATE PhosphorAnimationQmlplugin)
+endif()
+if(TARGET PhosphorSurfaceQuickQmlplugin)
+    target_link_libraries(test_offscreen_overlay PRIVATE PhosphorSurfaceQuickQmlplugin)
+endif()
+if(TARGET PhosphorZoneRenderingQmlplugin)
+    target_link_libraries(test_offscreen_overlay PRIVATE PhosphorZoneRenderingQmlplugin)
+endif()
+if(DEFINED phosphor-components_SOURCE_DIR
+   AND EXISTS "${phosphor-components_SOURCE_DIR}/libs/phosphor-components/qml/Phosphor/Components")
+    set(_per_components_qml_dir "${phosphor-components_SOURCE_DIR}/libs/phosphor-components/qml/Phosphor/Components")
+    file(GLOB _per_components_qml CONFIGURE_DEPENDS "${_per_components_qml_dir}/*.qml")
+    foreach(_qml IN LISTS _per_components_qml)
+        get_filename_component(_qml_basename "${_qml}" NAME)
+        set_source_files_properties("${_qml}" PROPERTIES QT_RESOURCE_ALIAS "${_qml_basename}")
+        file(STRINGS "${_qml}" _singleton_pragma REGEX "^pragma Singleton[ \t\r]*(//.*)?$")
+        if(_singleton_pragma)
+            set_source_files_properties("${_qml}" PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+        endif()
+    endforeach()
+    qt_add_qml_module(phosphor_engine_runtime_test_components
+        URI Phosphor.Components
+        VERSION 1.0
+        STATIC
+        QML_FILES ${_per_components_qml}
+        OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/test-qml/Phosphor/Components
+    )
+    target_link_libraries(phosphor_engine_runtime_test_components PUBLIC Qt6::Qml Qt6::Quick)
+    target_link_libraries(test_offscreen_overlay PRIVATE phosphor_engine_runtime_test_componentsplugin)
+endif()
+phosphor_append_test_environment(test_offscreen_overlay "QSG_RHI_BACKEND=null")
 
 # The bundled data in data/ at this tree's root: every layout and scrolling
 # template against its schema and parser, every algorithm through the loader.

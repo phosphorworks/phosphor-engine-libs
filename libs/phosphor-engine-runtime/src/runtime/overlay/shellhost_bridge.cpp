@@ -25,6 +25,7 @@
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 
+#include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorLayer/Surface.h>
 
 #include <QGuiApplication>
@@ -142,12 +143,16 @@ void OverlayService::wirePassiveShellSlots(const QString& screenId, PhosphorOver
 {
     // Look up the per-content slot Items by their QML object names -
     // exposed as `osdSlotItem` / `snapAssistSlotItem` / … on the shell
-    // window root via QML aliases - and cache them under the daemon's
-    // slot-key vocabulary in the lib's generic slot map. Per-show
-    // writeQmlProperty / animator beginShow target these Items via
-    // the PerScreenOverlayState::xxxSlot() accessors.
+    // Item root (or Window root for legacy Window-rooted QML) via QML aliases
+    // - and cache them under the daemon's slot-key vocabulary in the lib's
+    // generic slot map. Per-show writeQmlProperty / animator beginShow target
+    // these Items via the PerScreenOverlayState::xxxSlot() accessors.
     auto* window = shellState.shellWindow();
-    if (!window) {
+    QObject* rootObj = shellState.shellRoot();
+    if (!rootObj) {
+        rootObj = window;
+    }
+    if (!window || !rootObj) {
         // QML hasn't materialized the wrapper window yet (async path).
         // The lib's ensureShell already set shellState.m_shellSurface
         // before invoking this callback; if we only called markFailure
@@ -159,8 +164,8 @@ void OverlayService::wirePassiveShellSlots(const QString& screenId, PhosphorOver
         // the next call falls through to the failure-flag check) AND
         // mark the failure so subsequent attempts no-op until a
         // hot-plug clearFailure unblocks a clean re-create.
-        qCWarning(lcOverlay) << "wirePassiveShellSlots: shellWindow null at PostCreate for screen=" << screenId
-                             << "- tearing down half-wired shell and marking failure";
+        qCWarning(lcOverlay) << "wirePassiveShellSlots: shellWindow/shellRoot null at PostCreate for screen="
+                             << screenId << "- tearing down half-wired shell and marking failure";
         m_shellHost->destroyShell(screenId);
         m_shellHost->markFailure(screenId);
         return;
@@ -168,7 +173,7 @@ void OverlayService::wirePassiveShellSlots(const QString& screenId, PhosphorOver
 
     auto wireSlot = [&](const QString& slotKey, const char* qmlObjectName, const PhosphorLayer::Role& role,
                         const char* descriptionForLog) {
-        auto* item = qvariant_cast<QQuickItem*>(window->property(qmlObjectName));
+        auto* item = qvariant_cast<QQuickItem*>(rootObj->property(qmlObjectName));
         if (!item) {
             qCWarning(lcOverlay) << "PassiveOverlayShell on screen=" << screenId << "did not expose `" << qmlObjectName
                                  << "`:" << descriptionForLog << "will fail. Check QML resource.";
@@ -201,13 +206,13 @@ void OverlayService::wirePassiveShellSlots(const QString& screenId, PhosphorOver
     // signals are declared on `PassiveOverlayShell.qml` (a QML object's
     // dynamic signal list), not on a C++ type - the function-pointer form
     // can't resolve them at compile time.
-    QObject::connect(window, SIGNAL(osdDismissRequested()), this, SLOT(onOsdDismissRequested()));
-    QObject::connect(window, SIGNAL(snapAssistDismissRequested()), this, SLOT(onSnapAssistDismissRequested()));
-    QObject::connect(window, SIGNAL(snapAssistWindowSelected(QString, QString, QString)), this,
+    QObject::connect(rootObj, SIGNAL(osdDismissRequested()), this, SLOT(onOsdDismissRequested()));
+    QObject::connect(rootObj, SIGNAL(snapAssistDismissRequested()), this, SLOT(onSnapAssistDismissRequested()));
+    QObject::connect(rootObj, SIGNAL(snapAssistWindowSelected(QString, QString, QString)), this,
                      SLOT(onSnapAssistWindowSelected(QString, QString, QString)));
-    QObject::connect(window, SIGNAL(layoutPickerSelected(QString)), this, SLOT(onLayoutPickerSelected(QString)));
-    QObject::connect(window, SIGNAL(layoutPickerDismissRequested()), this, SLOT(onLayoutPickerDismissRequested()));
-    QObject::connect(window, SIGNAL(cheatsheetDismissRequested()), this, SLOT(onCheatsheetDismissRequested()));
+    QObject::connect(rootObj, SIGNAL(layoutPickerSelected(QString)), this, SLOT(onLayoutPickerSelected(QString)));
+    QObject::connect(rootObj, SIGNAL(layoutPickerDismissRequested()), this, SLOT(onLayoutPickerDismissRequested()));
+    QObject::connect(rootObj, SIGNAL(cheatsheetDismissRequested()), this, SLOT(onCheatsheetDismissRequested()));
     // No zoneSelectorZoneSelected wiring: the zone-selector slot is input-
     // transparent by design and hit-testing runs in C++ via
     // updateSelectorPosition. ZoneSelectorContent's zone previews declare no
@@ -236,11 +241,12 @@ void OverlayService::warmUpNotifications()
 {
     const QStringList effectiveIds = (m_screenManager ? m_screenManager->effectiveScreenIds() : QStringList());
     qsizetype warmed = 0;
+    const bool hostProvidesWindows = m_transport && m_transport->providesWindows();
     for (const QString& sid : effectiveIds) {
         // effectiveIds is empty unless m_screenManager is non-null, so the
         // loop body only runs when it is.
         QScreen* physScreen = m_screenManager->physicalScreenFor(sid).qscreen;
-        if (physScreen) {
+        if (physScreen || hostProvidesWindows) {
             auto* state = ensurePassiveShellFor(sid, physScreen);
             if (state && state->shell && state->shell->shellSurface()) {
                 ++warmed;

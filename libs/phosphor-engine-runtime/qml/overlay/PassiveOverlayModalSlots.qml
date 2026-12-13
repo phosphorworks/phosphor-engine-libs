@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import org.phosphor.surface as PhosphorSurface
 import Phosphor.Components as Components
@@ -26,7 +25,7 @@ import Phosphor.Components as Components
 Item {
     id: modalSlotsRoot
 
-    required property Window shellRoot
+    required property Item shellRoot
 
     readonly property alias snapAssistSlotItem: snapAssistSlot
     readonly property alias layoutPickerSlotItem: layoutPickerSlot

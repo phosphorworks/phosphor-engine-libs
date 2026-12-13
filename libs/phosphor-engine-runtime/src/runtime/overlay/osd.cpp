@@ -591,14 +591,20 @@ void OverlayService::onOsdDismissRequested()
     // by project convention (see PassiveOverlayShell.qml's
     // osdDismissRequested and its wiring in wirePassiveShellSlots).
     QObject* senderObj = sender();
+    auto* senderItem = qobject_cast<QQuickItem*>(senderObj);
     auto* senderWindow = qobject_cast<QQuickWindow*>(senderObj);
-    if (!senderWindow) {
+    if (!senderItem && !senderWindow) {
         return;
     }
     QString matchedId;
     PerScreenOverlayState* state = nullptr;
     for (auto it = m_screenStates.begin(); it != m_screenStates.end(); ++it) {
-        if (it->shell && it->shell->shellWindow() == senderWindow) {
+        if (!it->shell) {
+            continue;
+        }
+        const bool matched = (senderItem && it->shell->shellRoot() == senderItem)
+            || (senderWindow && it->shell->shellWindow() == senderWindow);
+        if (matched) {
             matchedId = it.key();
             state = &it.value();
             break;

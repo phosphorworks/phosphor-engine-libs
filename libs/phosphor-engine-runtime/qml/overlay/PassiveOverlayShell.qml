@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Window
 import org.kde.kirigami as Kirigami
 import org.phosphor.surface as PhosphorSurface
 import Phosphor.Components as Components
@@ -38,10 +37,14 @@ import Phosphor.Components as Components
  * PassiveOverlayModalSlots.qml (instantiated below as `modalSlots`).
  *
  * C++ side accesses each slot Item via the `osdSlotItem` (etc.) alias
- * exposed on this Window root; property writes target the slot Item
+ * exposed on this Item root; property writes target the slot Item
  * directly and SurfaceAnimator targets the slot Item for show/hide.
+ * The hosting QQuickWindow (either PhosphorLayer::Surface's wrapper or
+ * a compositor host's QQuickRenderControl window) is configured in C++
+ * with Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus and a
+ * transparent background.
  */
-Window {
+Item {
     // ── OSD slot ──────────────────────────────────────────────────────────
     // Host for LayoutOsd + NavigationOsd content. Inner card (loaded via
     // the per-mode Component below) carries `property bool shaderAnchor:
@@ -116,40 +119,13 @@ Window {
     /// primary Escape goes via the dedicated ad-hoc grab).
     signal cheatsheetDismissRequested
 
-    // Qt::WindowTransparentForInput is driven imperatively by C++:
-    // ShellHost::syncSurfaceState, reached from
-    // syncPassiveShellSurfaceState, sets it directly whenever no modal slot
-    // is visible, so clicks pass through. Surface::show()/hide() only map
-    // and unmap this shell and never touch the flag. The input region
-    // itself is always the whole surface; the flag alone decides whether
-    // the surface takes input.
-    // Driving it from a QML flags binding here would race the C++
-    // path: a slot visibility change triggers BOTH a binding
-    // re-evaluation that calls QQuickWindow::setFlags AND the C++
-    // syncPassiveShellSurfaceState, and the order is undefined.
-    flags: Qt.FramelessWindowHint | Qt.WindowDoesNotAcceptFocus
-    color: "transparent"
-    // No explicit width/height — `OverlayService::createWarmedOsdSurface`
-    // passes `initialSize = screenGeom.size()` to `createLayerSurface`,
-    // and `surface.cpp::computeWarmupGeometry` calls `setGeometry` with
-    // that screen-sized rect BEFORE `completeCreate` fires QML
-    // evaluation. A QML `width: …` / `height: …` binding here would
-    // re-evaluate during `completeCreate` and OVERWRITE the C++-set
-    // screen-sized geometry — committing the wl_surface at the QML
-    // binding's value (15×4 gridUnits ≈ 270×72 px) and forcing the
-    // compositor to configure the first frame at that small size. The
-    // first OSD show on login then rendered with a wl_surface still
-    // sized to ~270×72 while the QML internal layout was at the
-    // (eventually-re-asserted) screen size — `container.centerIn` math
-    // produced negative scene Y, surfaceAnimator pushed
-    // `iSurfaceScreenPos.xy` with that negative Y, and fly-in's
-    // `cardCenterClip.y` landed above clip-y = -1, rendering the OSD
-    // card above the screen top with the bottom partially cut off.
-    // Leaving the size to C++ entirely closes the race.
-    // Start hidden. The render-pipeline prime maps it once at creation,
-    // then each per-content show maps it again, and the wl_surface unmaps
-    // once all slots are hidden.
-    visible: false
+    // Window flags (Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus),
+    // transparent clear color, initial visibility, and
+    // Qt::WindowTransparentForInput are driven imperatively in C++ on the
+    // hosting QQuickWindow (OverlayService::createWarmedOsdSurface +
+    // ShellHost::syncSurfaceState). Surface::bindSize() keeps this root Item
+    // sized to the wrapper window, so leaving width/height unbound avoids
+    // overwriting the C++-set screen geometry during component completion.
 
     Item {
         // OSD properties — bindings inside the per-mode Components below

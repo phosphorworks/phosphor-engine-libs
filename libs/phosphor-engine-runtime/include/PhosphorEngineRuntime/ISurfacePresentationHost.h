@@ -14,6 +14,7 @@
 #include <functional>
 
 class QQmlEngine;
+class QRhiTexture;
 class QVulkanInstance;
 
 namespace PhosphorEngineRuntime {
@@ -30,6 +31,54 @@ namespace PhosphorEngineRuntime {
  * Given to OverlayService at construction (EngineRuntime::Platform::presentation)
  * and owned by it; it outlives the overlay QML engine, which the service
  * destroys first.
+ *
+ * ## Offscreen QQuickRenderControl host contracts
+ *
+ * When the host's ILayerShellTransport::providesWindows() returns true and
+ * createWindow() supplies a QQuickWindow backed by a QQuickRenderControl:
+ *
+ * 1. **frameSwapped contract (priming and keyboard grab)**:
+ *    OverlayService::primeSurfaceRenderPipeline() shows a freshly constructed
+ *    shell once and waits for QQuickWindow::frameSwapped() before hiding it
+ *    back to idle. ShellHost::syncSurfaceState() also defers promoting a
+ *    newly remapped surface to KeyboardInteractivity::Exclusive (cheatsheet)
+ *    until its first QQuickWindow::frameSwapped(). Qt's QQuickRenderControl
+ *    does not emit frameSwapped() automatically after render(); an offscreen
+ *    host must emit QQuickWindow::frameSwapped() (queued) after each presented
+ *    sync()/render() pass on a mapped overlay window so both priming and
+ *    exclusive keyboard promotion complete cleanly.
+ *
+ * 2. **Overlay input, focus, and grab expectations**:
+ *    - *Zone overlay, scroll drop indicator, OSD*: click-through
+ *      (Qt::WindowTransparentForInput set by ShellHost) and
+ *      KeyboardInteractivity::None.
+ *    - *Zone selector*: click-through (Qt::WindowTransparentForInput) and
+ *      KeyboardInteractivity::None. Selection is driven from C++
+ *      (updateSelectorPosition); ZoneSelectorContent declares no pointer or
+ *      key handlers.
+ *    - *Snap assist and layout picker*: pointer-modal
+ *      (Qt::WindowTransparentForInput cleared while visible) and
+ *      KeyboardInteractivity::None. The host hit-tests the overlay node and
+ *      delivers pointer/wheel events into the offscreen QQuickWindow in window
+ *      coordinates; keyboard navigation and Escape arrive through global
+ *      shortcuts, not window focus.
+ *    - *Shortcut cheatsheet*: pointer-modal (Qt::WindowTransparentForInput
+ *      cleared while visible) and KeyboardInteractivity::Exclusive while
+ *      visible. The host activates the offscreen QQuickWindow and routes key
+ *      events into it so typing reaches the cheatsheet search field.
+ *
+ * 3. **Animation timing**: Overlay QML animations connect to
+ *    QQuickWindow::beforeRendering (QtQuickClock) and advance through Qt's
+ *    QAnimationDriver. An in-process compositor host installs its own
+ *    QAnimationDriver driven by its frame scheduler and advances it in
+ *    lockstep with QQuickRenderControl::polishItems()/sync()/render().
+ *
+ * 4. **Shader bake threading**: QShaderBaker / glslang bakes serialize on a
+ *    single process-wide mutex inside PhosphorRendering::ShaderCompiler.
+ *    EngineRuntime runs warm-up bakes on a single-threaded background pool
+ *    and emits EngineRuntime::shaderWarmupCompleted() when the initial pass
+ *    finishes. A compositor host must never invoke shader bakes on the thread
+ *    that renders its output frames.
  */
 class PHOSPHORENGINERUNTIME_EXPORT ISurfacePresentationHost
 {
@@ -68,6 +117,17 @@ public:
     /// @p reveal runs, now or once the buffer is ready, with its URL.
     virtual bool importThumbnail(const QString& compositorHandle, const DmabufThumbnailDesc& desc,
                                  RevealThumbnail reveal) = 0;
+
+    /// Optional in-process fast path: import a window thumbnail directly from a
+    /// host-owned QRhiTexture without exporting a dma-buf. Returns true when
+    /// taken and calls @p reveal with its image:// URL. Default returns false.
+    virtual bool importThumbnailTexture(const QString& compositorHandle, QRhiTexture* texture, RevealThumbnail reveal)
+    {
+        Q_UNUSED(compositorHandle)
+        Q_UNUSED(texture)
+        Q_UNUSED(reveal)
+        return false;
+    }
 
     /// The URL of an already-revealed imported thumbnail for the window, or
     /// empty, for the warm cache snap assist reads when it opens.

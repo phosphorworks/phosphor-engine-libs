@@ -172,7 +172,7 @@ struct LayoutOsdContentParams
 struct LayerSurfaceParams
 {
     // Required.
-    QUrl qmlUrl = {}; ///< QML file (Window-rooted - the runtime's overlay QML convention)
+    QUrl qmlUrl = {}; ///< QML file (Item-rooted for offscreen/wrapper hosting, or Window-rooted)
     QScreen* screen = nullptr; ///< target screen (physical; virtual-screen positioning is the caller's job)
     PhosphorLayer::Role role = {}; ///< protocol-level preset (see phosphor_roles.h)
     const char* windowType = ""; ///< debug/telemetry label
@@ -196,6 +196,10 @@ struct LayerSurfaceParams
     /// the warm-up commit. Forwarded verbatim to
     /// SurfaceConfig::initialSize, including the empty-as-unset sentinel.
     QSize initialSize = {};
+    /// Optional window flags applied to the hosting QQuickWindow before attach
+    /// (e.g. Qt::FramelessWindowHint | Qt::WindowDoesNotAcceptFocus for Item-rooted
+    /// overlay shells).
+    std::optional<Qt::WindowFlags> windowFlags = std::nullopt;
 };
 
 /**
