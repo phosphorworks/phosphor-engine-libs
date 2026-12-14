@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-14
+
 ### Added
 
 - `phosphor-scroll-engine`: `ScrollStrip::columnHoldsArrival` answers whether a column has room for one more tile,
@@ -18,6 +20,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `ScrollStrip::consumeCandidateTileIndex` names the tile that a consume takes.
 - `phosphor-workspaces`: `WorkspaceReconciler::setKeepDesktopPredicate` lets the owner keep an empty desktop that
   its configuration names, and `WorkspaceReconciler::onKeptDesktopsChanged` makes the reaper check the desktops again.
+  `WorkspaceReconciler` keeps the predicate in a new data member. The sizes of `WorkspaceReconciler` and of
+  `WorkspaceController`, which holds one, change. This breaks the ABI of `PhosphorWorkspaces` and
+  `PhosphorEngineRuntime`, and `SOVERSION` stays 0. Code that creates either class must build against these headers.
+  The release stays a patch release of the branch `v0.2`, because each app builds these libraries from its pin.
 - `phosphor-engine-runtime`: `PhosphorEngineRuntime/DesktopRuleRemap.h` adds `contextSettingDesktop`,
   `isContextSettingRule` and `contextSettingsNameDesktop`. They tell which rules are context settings and which
   desktops those rules name. `keepDesktopsThatRulesName` (`PhosphorEngineRuntime/WorkspaceRuleKeep.h`) makes a
@@ -29,7 +35,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `ScrollEngine::prepareReveal` lays out a desktop before the daemon shows it, and sends the layout on
   `ScrollEngine::hiddenWindowsTiled`. `TilingService` relays it as `hiddenWindowsTileRequested`.
   `WorkspaceController::setOwnWorkspaceReturnHandler` and `WorkspaceController::setRevealHandler` inject the two steps.
-  The functions and signals are new and come after the existing ones, so the ABI does not change.
+  The functions and signals are new and come after the existing ones. They do not change the ABI.
 
 ### Fixed
 
@@ -392,7 +398,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 The first release. It has 11 libraries: `phosphor-context-resolver`, `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-placement`, `phosphor-scroll-engine`, `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-tiles`, `phosphor-workspaces`, `phosphor-zone-rendering`, `phosphor-zones`. The tag `v0.1.0` is commit `bc9c772c`, which PlasmaZones pins.
 
-[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.3...HEAD
+[0.2.3]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.1.0...v0.2.0
