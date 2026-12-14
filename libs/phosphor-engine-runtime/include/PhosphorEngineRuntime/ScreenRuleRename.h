@@ -99,9 +99,7 @@ inline std::optional<QList<PhosphorRules::Rule>> renameScreenRules(const QList<P
     };
     const auto slotOf = [](const PhosphorRules::Rule& rule) -> std::optional<Slot> {
         Slot slot;
-        if (!rule.match.isContextOnly() || Bridge::pinsNonDimensionContextField(rule.match)
-            || !Bridge::contextDimsOf(rule.match, slot.screenId, slot.desktop, slot.activity)
-            || !Bridge::detail::isContextSetting(rule, slot.screenId, slot.desktop, slot.activity)) {
+        if (!Bridge::contextSettingDims(rule, slot.screenId, slot.desktop, slot.activity)) {
             return std::nullopt;
         }
         if (const auto mode = Bridge::disableRuleMode(rule)) {

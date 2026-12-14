@@ -163,6 +163,14 @@ public:
     /// label from a name a user chose. Unset, the untranslated
     /// "Desktop <n>" form VirtualDesktopManager also uses is assumed.
     void setDefaultDesktopNameProvider(std::function<QString(int)> provider);
+    /// Pull predicate for the desktops the destroy sweep must keep although
+    /// they are empty, asked with a desktop id each time a desktop is checked.
+    /// The owner answers true for a desktop that its configuration names by
+    /// number. Removing a desktop renumbers the desktops after it, so the
+    /// owner loses that configuration. Such a desktop is kept like a named
+    /// one. The predicate usually captures the owner, so the
+    /// owner clears it (passes an empty function) before it goes away.
+    void setKeepDesktopPredicate(std::function<bool(const QString& desktopId)> predicate);
 
     // ── Inputs (notifications; plain calls) ─────────────────────────────────
     /// Authoritative ordered KWin id list settled (from desktopListChanged).
@@ -237,6 +245,9 @@ public:
     void onScreenRenamed(const QString& fromScreenId, const QString& toScreenId);
     /// Screen order recomputed by the controller (geometry left-to-right).
     void onScreenOrderChanged(const QStringList& order);
+    /// The answers of the keep predicate changed (setKeepDesktopPredicate).
+    /// Each desktop that is surplus now is checked for removal again.
+    void onKeptDesktopsChanged();
 
     /// First-run / restart adoption (plan §4.3): distribute `ids` (KWin global
     /// order) over screens given each screen's current desktop id. Existing
@@ -494,10 +505,14 @@ private:
     /// true when the map changed (a donor transfer).
     bool maintainInvariants();
     bool maintainScreen(const QString& screenId);
+    /// Arm the destroy check of each surplus desktop of the screen: every
+    /// reapable entry before the last one.
+    void scheduleSurplusChecks(const QString& screenId);
     void scheduleDestroyCheck(const QString& desktopId);
     /// Whether the destroy sweep may reap this desktop right now: owned,
-    /// empty, dynamic, not displaced by hotplug, not shown on any screen, and
-    /// neither its slice's last entry nor its only one.
+    /// empty, dynamic, not displaced by hotplug, not shown on any screen, not
+    /// kept by the keep predicate, and neither its slice's last entry nor its
+    /// only one.
     bool isReapable(const QString& desktopId) const;
     /// Request a desktop for a screen. Unnamed: the slice's next last entry.
     /// Named: realized at `declaredPosition` (namedSliceIndex).
@@ -580,6 +595,7 @@ private:
     QString m_focusedScreen;
     std::function<QString()> m_focusedScreenProvider;
     std::function<QString(int)> m_defaultNameProvider;
+    std::function<bool(const QString&)> m_keepDesktopPredicate;
     int m_configuredCap = DefaultDesktopCap;
     int m_desktopCap = DefaultDesktopCap;
     bool m_capHintShown = false;

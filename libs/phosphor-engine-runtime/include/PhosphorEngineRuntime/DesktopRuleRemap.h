@@ -8,12 +8,47 @@
 #include <PhosphorRules/Rule.h>
 
 #include <QList>
+#include <QString>
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <utility>
 
 namespace PhosphorEngineRuntime {
+
+/// Returns the desktop that @p rule names when the rule is one context's own
+/// setting: its assignment, a disable switch, or another rule of the exact
+/// context shape that carries only context actions. The result is 1-based,
+/// 0 for every desktop, or -1 for any other rule (a window rule).
+/// The test is ContextRuleBridge::contextSettingDims, which remapContextRules
+/// applies to pick the rules that it moves with their desktop and drops with a
+/// removed one.
+inline int contextSettingDesktop(const PhosphorRules::Rule& rule)
+{
+    QString screenId;
+    int desktop = 0;
+    QString activity;
+    return PhosphorEngineRules::ContextRuleBridge::contextSettingDims(rule, screenId, desktop, activity) ? desktop : -1;
+}
+
+/// Whether @p rule is one context's own setting (contextSettingDesktop).
+inline bool isContextSettingRule(const PhosphorRules::Rule& rule)
+{
+    return contextSettingDesktop(rule) >= 0;
+}
+
+/// Whether a context setting in @p rules names desktop @p desktop (1-based),
+/// on any screen and in any activity. Such a setting is lost when that
+/// desktop is removed and another desktop takes its number, so the dynamic
+/// workspaces keep the desktop (WorkspaceReconciler::setKeepDesktopPredicate).
+/// False for a desktop number below 1.
+inline bool contextSettingsNameDesktop(const QList<PhosphorRules::Rule>& rules, int desktop)
+{
+    return desktop >= 1 && std::any_of(rules.cbegin(), rules.cend(), [desktop](const PhosphorRules::Rule& rule) {
+               return contextSettingDesktop(rule) == desktop;
+           });
+}
 
 /// @p rules after KWin's desktop list changed by @p remap, or std::nullopt when
 /// no rule changed. The rules of a desktop that moved move with it. The rules

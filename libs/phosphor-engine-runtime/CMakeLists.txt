@@ -251,6 +251,7 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/WindowTracker.h
     include/PhosphorEngineRuntime/WindowTrackerInternal.h
     include/PhosphorEngineRuntime/WorkspaceController.h
+    include/PhosphorEngineRuntime/WorkspaceRuleKeep.h
     include/PhosphorEngineRuntime/ZoneQueryService.h
     include/PhosphorEngineRuntime/ZoneSelectorLayout.h
 )
@@ -360,6 +361,7 @@ set(phosphorengineruntime_SRCS
     src/runtime/engine/snapgaptracker.cpp
     src/runtime/engine/start.cpp
     src/runtime/engine/workspaces.cpp
+    src/runtime/engine/workspace_rule_keep.cpp
     src/runtime/overlay/animation_config.cpp
     src/runtime/overlay/cheatsheet.cpp
     src/runtime/overlay/decoration.cpp

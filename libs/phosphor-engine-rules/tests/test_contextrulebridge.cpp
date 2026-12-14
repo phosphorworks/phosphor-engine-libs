@@ -18,6 +18,8 @@
 
 #include <QTest>
 
+#include <algorithm>
+
 #include <PhosphorEngineRules/ContextRuleBridge.h>
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorRules/MatchExpression.h>
@@ -920,8 +922,9 @@ private Q_SLOTS:
 
     /// A desktop inserted at the front moves desktop 2 onto 3. A stale rule
     /// already at 3, past the old two-desktop list, is not the map's to move
-    /// and would now share the moved rule's id: the moved one is kept.
-    void testRemap_staleRuleOnAMovedIdIsDropped()
+    /// and would now share the moved rule's id. The moved one keeps the id,
+    /// and the stale one moves on to 4 with its own setting.
+    void testRemap_staleRuleOnAMovedIdMovesPastIt()
     {
         const QString s = QStringLiteral("DP-1");
         const QList<Rule> rules{
@@ -935,9 +938,55 @@ private Q_SLOTS:
         };
         const auto remapped = CRB::remapContextRules(rules, {insertAtFront, {}});
         QVERIFY(remapped);
-        QCOMPARE(remapped->size(), 1);
-        QCOMPARE(remapped->first().id, CRB::assignmentRuleIdFor(s, 3, QString()));
-        QVERIFY(remapped->first().actions == rules.at(1).actions);
+        QCOMPARE(remapped->size(), 2);
+        const auto byId = [&remapped](const QUuid& id) {
+            return std::find_if(remapped->cbegin(), remapped->cend(), [&id](const Rule& rule) {
+                return rule.id == id;
+            });
+        };
+        const auto moved = byId(CRB::assignmentRuleIdFor(s, 3, QString()));
+        QVERIFY(moved != remapped->cend());
+        QVERIFY(moved->actions == rules.at(1).actions);
+        const auto stale = byId(CRB::assignmentRuleIdFor(s, 4, QString()));
+        QVERIFY(stale != remapped->cend());
+        QVERIFY(stale->actions == rules.at(0).actions);
+        QVERIFY(CRB::matchIsExactContext(stale->match, s, 4, QString()));
+    }
+
+    /// Two stale rules at 3 and 4, and the insert moves a rule onto 3. The
+    /// stale rule of 3 skips 4, which the other stale rule holds, and moves
+    /// to 5.
+    void testRemap_staleRuleSkipsATakenNumber()
+    {
+        const QString s = QStringLiteral("DP-1");
+        const QList<Rule> rules{
+            CRB::makeAssignmentRule(QString(), s, 3, QString(), QStringLiteral("snapping"), kLayoutB, QString(),
+                                    CRB::kContextBandBase, QString()),
+            CRB::makeAssignmentRule(QString(), s, 4, QString(), QStringLiteral("autotile"), QString(),
+                                    QStringLiteral("bsp"), CRB::kContextBandBase, QString()),
+            CRB::makeAssignmentRule(QString(), s, 2, QString(), QStringLiteral("snapping"), kLayoutA, QString(),
+                                    CRB::kContextBandBase, QString()),
+        };
+        const auto insertAtFront = [](int d) {
+            return d >= 1 && d <= 2 ? d + 1 : d;
+        };
+        const auto remapped = CRB::remapContextRules(rules, {insertAtFront, {}});
+        QVERIFY(remapped);
+        QCOMPARE(remapped->size(), 3);
+        QList<QUuid> ids;
+        for (const Rule& rule : *remapped) {
+            ids.append(rule.id);
+        }
+        const auto actionsOf = [&remapped](const QUuid& id) {
+            const auto it = std::find_if(remapped->cbegin(), remapped->cend(), [&id](const Rule& rule) {
+                return rule.id == id;
+            });
+            return it == remapped->cend() ? QList<PhosphorRules::RuleAction>() : it->actions;
+        };
+        QVERIFY(ids.contains(CRB::assignmentRuleIdFor(s, 3, QString())));
+        QVERIFY(actionsOf(CRB::assignmentRuleIdFor(s, 3, QString())) == rules.at(2).actions);
+        QVERIFY(actionsOf(CRB::assignmentRuleIdFor(s, 4, QString())) == rules.at(1).actions);
+        QVERIFY(actionsOf(CRB::assignmentRuleIdFor(s, 5, QString())) == rules.at(0).actions);
     }
 
 private:
