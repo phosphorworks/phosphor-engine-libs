@@ -31,10 +31,12 @@
 
 #include <PhosphorEngineRuntime/RuntimeI18n.h>
 #include <PhosphorEngineRuntime/IWorkspaceHost.h>
+#include <PhosphorEngineRuntime/WorkspaceRuleKeep.h>
 
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
+#include <PhosphorRules/RuleStore.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorIdentity/WindowId.h>
@@ -224,6 +226,17 @@ void EngineRuntime::initializeWorkspaces()
     reconciler->setDefaultDesktopNameProvider([workspaceHost](int oneBasedPosition) {
         return workspaceHost->defaultDesktopName(oneBasedPosition);
     });
+    // The reaper keeps an empty desktop that the user's context settings
+    // name, so no automatic reap deletes them.
+    if (m_ruleStore) {
+        PhosphorWorkspaces::VirtualDesktopManager* const desktops = m_virtualDesktopManager.get();
+        keepDesktopsThatRulesName(
+            *reconciler, *m_ruleStore,
+            [desktops]() {
+                return desktops ? desktops->desktopIds() : QStringList();
+            },
+            wiring);
+    }
 
     // Workspace hints: the shared navigation-OSD gate first (OSD style None,
     // global suppression, the per-context rule), then the OSD style. The
@@ -887,6 +900,7 @@ void EngineRuntime::teardownWorkspaces()
     // The provider captures the daemon's screen manager and adaptor, so it is
     // dropped before anything it reads can go.
     m_workspaceController->reconciler().setFocusedScreenProvider({});
+    m_workspaceController->reconciler().setKeepDesktopPredicate({});
     // Sever EVERY connection this feature made (m_workspaceWiring is the
     // receiver context for all of them), drop the adhoc named binds, then
     // tear the controller down (its dtor writes the final state file) and

@@ -10,6 +10,28 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Added
+
+- `phosphor-workspaces`: `WorkspaceReconciler::setKeepDesktopPredicate` lets the owner keep an empty desktop that
+  its configuration names, and `WorkspaceReconciler::onKeptDesktopsChanged` makes the reaper check the desktops again.
+- `phosphor-engine-runtime`: `PhosphorEngineRuntime/DesktopRuleRemap.h` adds `contextSettingDesktop`,
+  `isContextSettingRule` and `contextSettingsNameDesktop`. They tell which rules are context settings and which
+  desktops those rules name. `keepDesktopsThatRulesName` (`PhosphorEngineRuntime/WorkspaceRuleKeep.h`) makes a
+  reconciler keep the desktops that the rules of a `RuleStore` name.
+- `phosphor-engine-rules`: `ContextRuleBridge::contextSettingDims` is the one test of a context setting.
+  `remapContextRules`, `renameScreenRules` and `contextSettingDesktop` use it.
+
+### Fixed
+
+- `phosphor-workspaces`, `phosphor-engine-runtime`: dynamic workspaces no longer delete the context settings of a
+  desktop (its mode, layout or disable switch). Before, the reaper removed an empty desktop that was not the last one.
+  The next desktop took its number, and the renumber dropped the settings of that number. The reaper now keeps an
+  empty desktop that a context setting names.
+- `phosphor-engine-rules`: a desktop insert no longer deletes the context setting of a desktop number past the end of
+  the desktop list. Before, `remapContextRules` dropped such a rule when a moved rule took its number. The rule now
+  moves to the next free number past its own. Dynamic workspaces insert desktops on their own, so this loss could
+  happen without a user action.
+
 ## [0.2.2] - 2026-12-13
 
 ### Added

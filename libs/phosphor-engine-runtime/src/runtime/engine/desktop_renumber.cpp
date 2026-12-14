@@ -30,6 +30,7 @@
 #include <PhosphorWorkspaces/ActivityManager.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 
+#include <algorithm>
 #include <functional>
 #include <utility>
 
@@ -47,7 +48,18 @@ void applyDesktopRenumber(PhosphorRules::RuleStore* store, const PhosphorEngine:
     if (!store) {
         return;
     }
-    if (const auto remapped = renumberDesktopRules(store->ruleSet().rules(), remap, std::move(applies))) {
+    const QList<PhosphorRules::Rule> rules = store->ruleSet().rules();
+    // A removed desktop whose number another desktop holds now loses its
+    // context settings. The log says so, so that the loss is never silent.
+    const auto dropped = std::count_if(rules.cbegin(), rules.cend(), [&](const PhosphorRules::Rule& rule) {
+        const int desktop = contextSettingDesktop(rule);
+        return desktop >= 1 && remap.settingTarget(desktop) == 0 && (!applies || applies(rule));
+    });
+    if (const auto remapped = renumberDesktopRules(rules, remap, std::move(applies))) {
+        if (dropped > 0) {
+            qCWarning(lcDaemon) << "Virtual desktop removed:" << dropped
+                                << "context setting(s) of the removed desktop deleted";
+        }
         store->setAllRules(*remapped);
     }
 }
@@ -66,21 +78,6 @@ std::function<bool(const PhosphorRules::Rule&)> unchangedStartupRule(const QList
     };
 }
 
-/// Whether @p rule is one context's own setting (its assignment, a disable
-/// switch, or another rule of the exact context shape carrying only context
-/// actions), which remapContextRules moves with its desktop. The same test
-/// remapContextRules applies; anything else is a window rule.
-bool isContextSettingRule(const PhosphorRules::Rule& rule)
-{
-    namespace Bridge = PhosphorEngineRules::ContextRuleBridge;
-    QString screenId;
-    int desktop = 0;
-    QString activity;
-    return rule.match.isContextOnly() && !Bridge::pinsNonDimensionContextField(rule.match)
-        && Bridge::contextDimsOf(rule.match, screenId, desktop, activity)
-        && Bridge::detail::isContextSetting(rule, screenId, desktop, activity);
-}
-
 /// @p applies narrowed to the context settings while dynamic workspaces run
 /// (decision rule_reap, F402). The controller creates and reaps desktops as
 /// windows come and go, so a desktop number is a position that churns many
@@ -88,7 +85,8 @@ bool isContextSettingRule(const PhosphorRules::Rule& rule)
 /// naming a reaped desktop for good and rewrite rules.json each time, so the
 /// window rules are held exactly as written: not renumbered and not switched
 /// off for a removed desktop. A context's own settings still move with their
-/// desktop.
+/// desktop, and the reaper keeps each desktop that one of them names
+/// (initializeWorkspaces), so no reap drops them.
 std::function<bool(const PhosphorRules::Rule&)>
 holdWindowRulesWhile(bool workspacesLive, std::function<bool(const PhosphorRules::Rule&)> applies)
 {

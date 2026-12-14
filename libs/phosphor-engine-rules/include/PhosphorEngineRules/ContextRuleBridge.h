@@ -855,7 +855,58 @@ inline void remintContextRule(const Rule& rule, Rule& copy, const QString& scree
     }
 }
 
+/// Returns a copy of @p rule, a context setting for a desktop past the desktop
+/// list, moved to the next desktop number past its own whose minted id is not
+/// in @p takenIds.
+/// The id and the generated name follow the new tuple (remintContextRule).
+/// std::nullopt for a rule of another shape, which has no such number.
+inline std::optional<Rule> movePastTakenIds(const Rule& rule, const QSet<QUuid>& takenIds);
+
 } // namespace detail
+
+/// Whether @p rule is one context's own setting, with its tuple decoded into
+/// @p screenId, @p virtualDesktop and @p activity. The rule has the exact
+/// context shape (context-only, no pinned non-dimension field, decoded by
+/// contextDimsOf), and this bridge minted it or it carries only context-domain
+/// actions (detail::isContextSetting). remapContextRules moves such a rule
+/// with its desktop and drops it with a removed one. Every caller that must
+/// agree with that choice uses this test.
+inline bool contextSettingDims(const Rule& rule, QString& screenId, int& virtualDesktop, QString& activity)
+{
+    return rule.match.isContextOnly() && !pinsNonDimensionContextField(rule.match)
+        && contextDimsOf(rule.match, screenId, virtualDesktop, activity)
+        && detail::isContextSetting(rule, screenId, virtualDesktop, activity);
+}
+
+inline std::optional<Rule> detail::movePastTakenIds(const Rule& rule, const QSet<QUuid>& takenIds)
+{
+    QString screenId;
+    int desktop = 0;
+    QString activity;
+    if (!contextSettingDims(rule, screenId, desktop, activity) || desktop <= 0) {
+        return std::nullopt;
+    }
+    // Each taken id blocks one number at most, so a free number comes within
+    // takenIds.size() + 1 steps.
+    for (qsizetype step = 1; step <= takenIds.size() + 1; ++step) {
+        const int target = desktop + static_cast<int>(step);
+        Rule copy = rule;
+        bool namedGone = false;
+        copy.match = remapDesktopLeaves(
+            rule.match,
+            [desktop, target](int d) {
+                return d == desktop ? target : d;
+            },
+            namedGone);
+        remintContextRule(rule, copy, screenId, desktop, activity, screenId, target);
+        if (!takenIds.contains(copy.id)) {
+            qCInfo(lcRule) << "ContextRuleBridge: context setting" << rule.name << "of absent desktop" << desktop
+                           << "moved to desktop" << target << "because a moved desktop holds its number";
+            return copy;
+        }
+    }
+    return std::nullopt;
+}
 
 /**
  * @brief @p rules with the desktops and activities they name moved by @p remap.
@@ -876,9 +927,14 @@ inline void remintContextRule(const Rule& rule, Rule& copy, const QString& scree
  * named a removed desktop; the activities it names are not touched.
  *
  * The walk builds a fresh list, so a reorder cannot collide two re-minted
- * ids. A rule left in place that ends on a moved rule's id (a stale rule past
- * the old desktop list) is dropped and the moved one kept, unless
- * ContextRemap::applies held it: then the moved one is dropped.
+ * ids. A moved rule can land on the id of a rule left in place, which is a
+ * stale rule that names a desktop past the old list. The moved one keeps the id, because
+ * it belongs to a desktop that has the number now. The stale rule is not
+ * deleted: it moves to the next number past its own that no other rule's id
+ * holds (detail::movePastTakenIds). It keeps its context setting for a
+ * desktop that is absent. When ContextRemap::applies held the rule left in
+ * place, the held rule is newer truth for that context, and the moved one is
+ * dropped.
  *
  * @return the remapped list, or std::nullopt when nothing changed.
  */
@@ -904,9 +960,7 @@ inline std::optional<QList<Rule>> remapContextRules(const QList<Rule>& rules, co
         QString screenId;
         int desktop = 0;
         QString activity;
-        const bool contextRule = rule.match.isContextOnly() && !pinsNonDimensionContextField(rule.match)
-            && contextDimsOf(rule.match, screenId, desktop, activity)
-            && detail::isContextSetting(rule, screenId, desktop, activity);
+        const bool contextRule = contextSettingDims(rule, screenId, desktop, activity);
         if (!contextRule) {
             Rule copy = rule;
             const bool ruleMoved = remap.desktop && detail::remapRuleDesktops(copy, remap.desktop);
@@ -939,15 +993,30 @@ inline std::optional<QList<Rule>> remapContextRules(const QList<Rule>& rules, co
         return std::nullopt;
     }
     if (!movedIds.isEmpty()) {
+        QSet<QUuid> takenIds;
+        for (const Rule& rule : std::as_const(remapped)) {
+            takenIds.insert(rule.id);
+        }
         QList<Rule> deduped;
         deduped.reserve(remapped.size());
         for (qsizetype i = 0; i < remapped.size(); ++i) {
             const QUuid& id = remapped.at(i).id;
             // A held rule is newer truth than a moved one, so the moved one
-            // gives way to it. Otherwise the moved one outranks the stale rule.
-            const bool keep = moved.at(i) ? !heldIds.contains(id) : (heldIds.contains(id) || !movedIds.contains(id));
-            if (keep) {
+            // gives way to it.
+            if (moved.at(i)) {
+                if (!heldIds.contains(id)) {
+                    deduped.append(remapped.at(i));
+                }
+                continue;
+            }
+            if (heldIds.contains(id) || !movedIds.contains(id)) {
                 deduped.append(remapped.at(i));
+                continue;
+            }
+            // A stale rule on a moved rule's id moves past it.
+            if (auto stale = detail::movePastTakenIds(remapped.at(i), takenIds)) {
+                takenIds.insert(stale->id);
+                deduped.append(*stale);
             }
         }
         return deduped;
