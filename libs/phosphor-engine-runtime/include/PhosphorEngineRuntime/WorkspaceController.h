@@ -229,12 +229,29 @@ public:
     /// Inject the state reader. The daemon backs it with the engines' answers
     /// and the window registry. Unset, the feature never moves a window.
     void setOwnWorkspaceStateProvider(std::function<OwnWorkspaceWindowState(const QString& instanceId)> provider);
-    /// Inject the engines' hold (PlacementEngineBase::holdForOwnWorkspace):
-    /// called with true just before a window moves to its own workspace, and
-    /// with false when its own workspace ends without the window coming back.
-    /// The return itself needs no call, since the engine takes its hold back
-    /// on the arrival.
-    void setOwnWorkspaceHoldHandler(std::function<void(const QString& instanceId, bool hold)> handler);
+    /// What the hold handler is told about a window's own workspace.
+    enum class OwnWorkspaceHoldChange {
+        /// The window is about to move to its own workspace
+        /// (PlacementEngineBase::holdForOwnWorkspace).
+        Hold,
+        /// The window is about to move back to its origin
+        /// (PlacementEngineBase::returnFromOwnWorkspace). The engine gives the
+        /// window its place back when the origin becomes the context in view.
+        Return,
+        /// The own workspace ended without the window coming back
+        /// (PlacementEngineBase::dropOwnWorkspaceHold).
+        Drop,
+    };
+    /// Inject the engines' hold: told Hold just before a window moves to its
+    /// own workspace, Return just before it moves back, and Drop when its own
+    /// workspace ends without the window coming back.
+    void
+    setOwnWorkspaceHoldHandler(std::function<void(const QString& instanceId, OwnWorkspaceHoldChange change)> handler);
+    /// Inject the engines' layout of a hidden desktop
+    /// (PlacementEngineBase::prepareReveal): called just before the controller
+    /// switches @p screenId back to the origin of a returning window, so the
+    /// compositor shows that desktop already laid out.
+    void setRevealHandler(std::function<void(const QString& screenId, int desktop)> handler);
     /// Inject the engines' hold JSON (PlacementEngineBase::ownWorkspaceHoldJson
     /// and restoreOwnWorkspaceHold), so the records in the state file keep the
     /// window's place across a daemon restart. The export answers one object
@@ -377,7 +394,8 @@ private:
     void noteOwnWorkspaceCensus(const QString& instanceId);
     int othersOnDesktop(const QString& desktopId, const QString& exceptInstanceId) const;
     std::function<OwnWorkspaceWindowState(const QString&)> m_ownWorkspaceState;
-    std::function<void(const QString&, bool)> m_ownWorkspaceHold;
+    std::function<void(const QString&, OwnWorkspaceHoldChange)> m_ownWorkspaceHold;
+    std::function<void(const QString&, int)> m_reveal;
     std::function<QJsonObject(const QString&)> m_ownWorkspaceHoldExport;
     std::function<void(const QString&, const QJsonObject&)> m_ownWorkspaceHoldImport;
     /// The records with their windows' holds, in own-workspaces.json beside

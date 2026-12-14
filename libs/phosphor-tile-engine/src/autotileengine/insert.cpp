@@ -270,16 +270,7 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
         if (const auto hold = m_ownWorkspaceHolds.constFind(windowId);
             hold != m_ownWorkspaceHolds.constEnd() && hold->origin == currentKeyForScreen(screenId)) {
             m_maximizedToEdgesWindows.remove(windowId);
-            int insertAt = 0;
-            for (const QString& earlier : hold->order) {
-                if (earlier == windowId) {
-                    break;
-                }
-                if (state->containsWindow(earlier)) {
-                    ++insertAt;
-                }
-            }
-            inserted = state->addWindow(windowId, insertAt);
+            inserted = state->addWindow(windowId, ownWorkspaceReturnIndex(*hold, windowId, *state));
             m_ownWorkspaceHolds.remove(windowId);
         }
     }

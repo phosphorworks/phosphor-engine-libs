@@ -308,21 +308,21 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // width, maximized to the edges when it left maximized, so the trip keeps
     // the user's maximize.
     if (!inserted) {
-        if (const auto hold = m_ownWorkspaceHolds.constFind(windowId); hold != m_ownWorkspaceHolds.constEnd()) {
+        // A returning window that turns up in another context than its origin
+        // keeps its hold for the origin: its maximize for the trip out has
+        // already ended, so the arrival-on-the-own-workspace arm below is not
+        // its arm either. It went elsewhere, so a later switch to the origin
+        // must not place it (placeReturningWindows). Its arrival on the
+        // origin still finds the hold.
+        if (const auto away = m_ownWorkspaceHolds.find(windowId);
+            away != m_ownWorkspaceHolds.end() && away->returning && away->origin != currentKeyForScreen(screenId)) {
+            away->arrivedElsewhere = true;
+        }
+        if (const auto hold = m_ownWorkspaceHolds.constFind(windowId); hold != m_ownWorkspaceHolds.constEnd()
+            && (!hold->returning || hold->origin == currentKeyForScreen(screenId))) {
             ScrollStrip& strip = state->strip();
             if (hold->origin == currentKeyForScreen(screenId)) {
-                const int stackColumn = hold->stackAnchor.isEmpty() ? -1 : strip.columnOfWindow(hold->stackAnchor);
-                if (stackColumn >= 0) {
-                    inserted = strip.insertWindowIntoColumnAt(stackColumn, hold->tileIndex, windowId, params, minWidth,
-                                                              minHeight);
-                }
-                if (!inserted) {
-                    const int leftColumn = hold->leftAnchor.isEmpty() ? -1 : strip.columnOfWindow(hold->leftAnchor);
-                    const int at = hold->leftAnchor.isEmpty() ? 0 : leftColumn + 1;
-                    if (hold->leftAnchor.isEmpty() || leftColumn >= 0) {
-                        inserted = strip.insertWindowAt(at, windowId, hold->width, hold->display, params);
-                    }
-                }
+                inserted = insertAtOwnWorkspaceSlot(strip, windowId, *hold, params, minWidth, minHeight);
                 // The return is the window's way back from its fullscreen or
                 // maximize, and the workspace controller activates it with the
                 // move. The compositor reports that focus before the window is

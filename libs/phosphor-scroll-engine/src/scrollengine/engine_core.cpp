@@ -333,6 +333,10 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
         if (announceStripContextIfChanged(screenId)) {
             m_forceEmitScreens.insert(screenId);
         }
+        // A screen that enters scrolling on the origin of a window coming
+        // back from an own workspace that does not scroll: the context switch
+        // found the screen outside the set, so the window is placed here.
+        placeReturningWindows(screenId);
         scheduleRetileForScreen(screenId);
     }
     // The screens that STAYED get the same treatment the identical-set branch

@@ -21,6 +21,7 @@ TilingAdaptor::TilingAdaptor(TilingService* service, QObject* parent)
     connect(service, &TilingService::activeLayoutsChanged, this, &TilingAdaptor::activeLayoutsChanged);
     connect(service, &TilingService::tilingChanged, this, &TilingAdaptor::tilingChanged);
     connect(service, &TilingService::windowsTileRequested, this, &TilingAdaptor::windowsTileRequested);
+    connect(service, &TilingService::hiddenWindowsTileRequested, this, &TilingAdaptor::hiddenWindowsTileRequested);
     connect(service, &TilingService::focusWindowRequested, this, &TilingAdaptor::focusWindowRequested);
     connect(service, &TilingService::windowsReleasedFromTiling, this, &TilingAdaptor::windowsReleasedFromTiling);
     connect(service, &TilingService::scrollTabStripsChanged, this, &TilingAdaptor::scrollTabStripsChanged);

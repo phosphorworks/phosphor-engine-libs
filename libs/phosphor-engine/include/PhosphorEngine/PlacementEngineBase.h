@@ -71,6 +71,25 @@ public:
     {
         Q_UNUSED(windowId)
     }
+    /// The workspace controller is moving @p windowId back from its own
+    /// workspace to the desktop it left. An engine that holds the window's
+    /// place there gives it back when that desktop becomes the context in view,
+    /// before the context switch lays the desktop out, and not when the
+    /// compositor announces the window there one round trip later. The hold
+    /// ends as holdForOwnWorkspace says. The default does nothing.
+    virtual void returnFromOwnWorkspace(const QString& windowId)
+    {
+        Q_UNUSED(windowId)
+    }
+    /// The daemon is about to show @p desktop on @p screenId. An engine that
+    /// places that context while it is not in view sends its layout now, so
+    /// that the compositor commits the frames before the desktop shows. The
+    /// default does nothing.
+    virtual void prepareReveal(const QString& screenId, int desktop)
+    {
+        Q_UNUSED(screenId)
+        Q_UNUSED(desktop)
+    }
     /// The own workspace ended without the window coming back (it moved on, or
     /// its origin went away): forget the hold.
     virtual void dropOwnWorkspaceHold(const QString& windowId)

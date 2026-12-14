@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine`, `phosphor-scroll-engine`, `phosphor-engine-runtime`, `phosphor-placement-dbus`:
+  `PlacementEngineBase::returnFromOwnWorkspace` tells an engine that a window moves back from its own workspace.
+  `PlacementEngineBase::prepareReveal` asks it to lay out a desktop before the daemon shows it. `ScrollEngine` sends that layout on `hiddenWindowsTiled`. `TilingService` relays it as
+  `hiddenWindowsTileRequested`, which `TilingAdaptor` puts on the D-Bus Tiling interface.
+  `WorkspaceController::setRevealHandler` injects the layout step.
+
 - `phosphor-scroll-engine`: `ScrollStrip::columnHoldsArrival` answers whether a column has room for one more tile,
   and `ScrollStrip::tilesFitAsStack` whether tiles fit a column as a stack. `ScrollStrip::toggleActiveColumnTabbed`
   has an overload with layout parameters that refuses to leave tabbed display when the tabs do not fit as a stack.
@@ -129,6 +135,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine-runtime`: `WorkspaceController::setOwnWorkspaceHoldHandler` takes an `OwnWorkspaceHoldChange`
+  (`Hold`, `Return` or `Drop`) instead of a bool, so that the engines also hear of a return.
+- `phosphor-engine`: `PlacementEngineBase` has 2 new virtual functions (`returnFromOwnWorkspace`, `prepareReveal`), so
+  this breaks the ABI. Rebuild an engine against the new header.
+
 - The libraries build against phosphor-libs `68532926`, and the test suite builds Phosphor.Components from
   phosphor-components `e699a40a`.
 - `ConfigMigrationHost` has two new members, `oldestProfileVersion` and `migrateProfile`, and `migrateHostProfile()`
@@ -164,6 +175,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   with a prefix or with an -able or -er ending, more -ise stems, and words such as "centring" and "licence".
 
 ### Fixed
+
+- `phosphor-scroll-engine`, `phosphor-tile-engine`: a window that comes back from its own workspace takes its slot and
+  the focus when the screen switches to its origin. It does this before the switch is laid out. Before, it took them
+  only when the compositor announced the window there, so the view scrolled from a neighbor to the window. The scroll
+  engine also lays out the hidden origin before the switch, so the desktop shows already laid out.
 
 - `phosphor-scroll-engine`, `phosphor-engine-runtime`: a window no longer goes off the screen when it joins a column
   that has no room for it. Before, a join stacked the window even when the column was too small. The minimum sizes of
