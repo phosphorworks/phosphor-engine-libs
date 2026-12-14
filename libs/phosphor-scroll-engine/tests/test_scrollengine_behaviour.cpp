@@ -96,6 +96,7 @@ private Q_SLOTS:
 
     void focusNewWindowsOverrideIsPerScreen();
     void replacementTakesNoFocus();
+    void openIntoAColumnWithNoRoomOpensAColumn();
     void alwaysCenterSingleColumnOverrideIsPerScreen();
     void centerShortColumnsOverrideIsPerScreen();
     void centerFocusedColumnOverrideIsPerScreen();
@@ -209,6 +210,60 @@ void TestScrollEngineBehaviour::focusNewWindowsOverrideIsPerScreen()
     engine->windowOpened(QStringLiteral("app|b1"), kS2, 0, 0);
     engine->windowOpened(QStringLiteral("app|b2"), kS2, 0, 0);
     QCOMPARE(activeWindowOn(engine, kS2), QStringLiteral("app|b2"));
+}
+
+void TestScrollEngineBehaviour::openIntoAColumnWithNoRoomOpensAColumn()
+{
+    // An open into the focused column, by a consume rule or by the insert
+    // position, opens a column of its own when the focused column cannot hold
+    // the window's minimum. 420 + 420 does not fit the 800 px cross extent.
+    const QSize min420 = Ax::t(QSize(0, 420));
+    {
+        // The consume rule: the window opens right after the focused column.
+        // The insert position is Last, so a fall through to the plain open
+        // arms would put it at the end of the strip.
+        QObject owner;
+        auto* settings = new StubScrollSettings(&owner);
+        settings->insertPosition = static_cast<int>(ScrollInsertPosition::Last);
+        settings->respectMinimumSize = true;
+        ScrollEngine* engine = makeEngine(&owner, settings);
+        engine->windowOpened(QStringLiteral("app|a"), kS1, min420.width(), min420.height());
+        engine->windowOpened(QStringLiteral("app|b"), kS1, 0, 0);
+        engine->windowOpened(QStringLiteral("app|c"), kS1, 0, 0);
+        engine->windowFocused(QStringLiteral("app|a"), kS1);
+        engine->setOpenParamsResolver([](const QString& windowId, const QString&) {
+            ScrollOpenParams params;
+            if (windowId == QStringLiteral("app|d")) {
+                params.consume = true;
+            }
+            return params;
+        });
+        engine->windowOpened(QStringLiteral("app|d"), kS1, min420.width(), min420.height());
+        auto* state = static_cast<ScrollState*>(engine->stateForScreen(kS1));
+        QVERIFY(state);
+        QCOMPARE(state->strip().columnCount(), 4);
+        QCOMPARE(state->strip().columnOfWindow(QStringLiteral("app|d")), 1);
+    }
+    {
+        // The insert position: two minimums of 600 open as two columns, and
+        // both lie inside the screen.
+        QObject owner;
+        auto* settings = new StubScrollSettings(&owner);
+        settings->insertPosition = static_cast<int>(ScrollInsertPosition::IntoActiveColumn);
+        settings->respectMinimumSize = true;
+        ScrollEngine* engine = makeEngine(&owner, settings);
+        const QSize min600 = Ax::t(QSize(0, 600));
+        engine->windowOpened(QStringLiteral("app|a"), kS1, min600.width(), min600.height());
+        engine->windowOpened(QStringLiteral("app|b"), kS1, min600.width(), min600.height());
+        auto* state = static_cast<ScrollState*>(engine->stateForScreen(kS1));
+        QVERIFY(state);
+        QCOMPARE(state->strip().columnCount(), 2);
+        for (const QString& id : {QStringLiteral("app|a"), QStringLiteral("app|b")}) {
+            const QRect rect = tileRectOn(engine, kS1, id);
+            QVERIFY(!rect.isNull());
+            QVERIFY(Ax::crossEnd(rect) <= Ax::crossEnd(Ax::defaultScreenRect()));
+        }
+    }
 }
 
 void TestScrollEngineBehaviour::replacementTakesNoFocus()

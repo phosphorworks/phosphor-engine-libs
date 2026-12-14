@@ -208,8 +208,20 @@ void ScrollEngine::consumeWindowIntoColumn(const QString& screenId)
     // that is the macro's own behavior and the right answer for "there was
     // nothing to consume".
     const QString moved = changed ? state->strip().activeWindowId() : beforeWindow;
-    Q_EMIT navigationFeedback(changed, QStringLiteral("consume"), changed ? QString() : QStringLiteral("no_target"),
-                              moved, changed ? state->strip().activeWindowId() : QString(), screen);
+    QString reason;
+    if (!changed) {
+        const ScrollStrip& strip = state->strip();
+        const int active = strip.activeColumnIndex();
+        reason = QStringLiteral("no_target");
+        const int takeIdx = strip.consumeCandidateTileIndex();
+        if (takeIdx >= 0
+            && !strip.columnHoldsArrival(active, strip.columns().at(active + 1).tiles.at(takeIdx).minCross(params.axis),
+                                         params)) {
+            reason = QStringLiteral("no_room");
+        }
+    }
+    Q_EMIT navigationFeedback(changed, QStringLiteral("consume"), reason, moved,
+                              changed ? state->strip().activeWindowId() : QString(), screen);
 }
 
 void ScrollEngine::expelWindowFromColumn(const QString& screenId)
@@ -244,13 +256,21 @@ void ScrollEngine::consumeOrExpelWindow(int delta, const QString& screenId)
         return;
     }
     const QString sourceWindow = state->strip().activeWindowId();
+    // Judged before the op, which moves nothing when it refuses: a consume
+    // that the neighbor column cannot hold says so, instead of "nothing to
+    // consume".
+    const int neighbour = state->strip().activeColumnIndex() + delta;
+    const bool noRoom = !willExpel && activeColumn != nullptr && !activeColumn->tiles.isEmpty() && neighbour >= 0
+        && neighbour < state->strip().columnCount()
+        && !state->strip().columnHoldsArrival(neighbour, activeColumn->tiles.at(0).minCross(params.axis), params);
     const bool changed = state->strip().consumeOrExpel(delta, params);
     if (changed) {
         applyLayout(screen, true);
         Q_EMIT placementChanged(screen);
     }
-    Q_EMIT navigationFeedback(changed, action, changed ? QString() : QStringLiteral("no_target"), sourceWindow,
-                              changed ? state->strip().activeWindowId() : QString(), screen);
+    Q_EMIT navigationFeedback(changed, action,
+                              changed ? QString() : (noRoom ? QStringLiteral("no_room") : QStringLiteral("no_target")),
+                              sourceWindow, changed ? state->strip().activeWindowId() : QString(), screen);
 }
 
 void ScrollEngine::centerColumn(const QString& screenId)
@@ -273,7 +293,27 @@ void ScrollEngine::centerColumn(const QString& screenId)
 
 void ScrollEngine::toggleColumnTabbed(const QString& screenId)
 {
-    P_SCROLL_VERB(screenId, state->strip().toggleActiveColumnTabbed(), "tabbed", false, QString());
+    // P_SCROLL_VERB's body with one more refusal token: leaving Tabbed is
+    // refused when the tabs cannot fit the column as a stack, and that says
+    // so rather than "no window".
+    P_SCROLL_RESOLVE(screenId);
+    const QString action = QStringLiteral("tabbed");
+    if (!state || state->strip().isEmpty()) {
+        Q_EMIT navigationFeedback(false, action, QStringLiteral("no_windows"), QString(), QString(), screen);
+        return;
+    }
+    const QString sourceWindow = state->strip().activeWindowId();
+    const Column* column = state->strip().activeColumn();
+    const bool noRoom = column != nullptr && column->display == ColumnDisplay::Tabbed
+        && !ScrollStrip::tilesFitAsStack(column->tiles, column->maximizedToEdges, params);
+    const bool changed = state->strip().toggleActiveColumnTabbed(params);
+    if (changed) {
+        applyLayout(screen, false);
+        Q_EMIT placementChanged(screen);
+    }
+    Q_EMIT navigationFeedback(changed, action,
+                              changed ? QString() : (noRoom ? QStringLiteral("no_room") : QStringLiteral("no_target")),
+                              sourceWindow, changed ? state->strip().activeWindowId() : QString(), screen);
 }
 
 void ScrollEngine::cycleColumnPresetWidth(int delta, const QString& screenId)

@@ -939,14 +939,19 @@ void ScrollEngine::rotateWindows(bool clockwise, const PhosphorEngine::Navigatio
     // screen-hinted press, and the success feedback should name the window
     // focus started on.
     const QString focusedBefore = state->strip().activeWindowId();
+    const int visibleColumns = state->strip().visibleColumnIndices(params).size();
     const int rotated = state->strip().rotateVisibleColumns(clockwise, params);
     if (rotated < 2) {
         // `rotated` is a TILE count: 0 when fewer than two visible columns
         // exist (the strip is untouched), and the tiles across the visible
         // columns otherwise. Every visible column holds at least one tile
         // (empty columns are removed on their last take), so < 2 here means
-        // the no-op arm — nothing meaningfully rotated.
-        Q_EMIT navigationFeedback(false, action, QStringLiteral("no_target"), ctx.windowId, QString(), screen);
+        // the no-op arm, where nothing rotated. With two visible
+        // columns or more, 0 is the strip's refusal of tabs that cannot fit a
+        // Normal slot as a stack.
+        const QString reason =
+            (rotated == 0 && visibleColumns >= 2) ? QStringLiteral("no_room") : QStringLiteral("no_target");
+        Q_EMIT navigationFeedback(false, action, reason, ctx.windowId, QString(), screen);
         return;
     }
     applyLayout(screen, true);
