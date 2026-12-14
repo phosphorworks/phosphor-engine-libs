@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-tiles`, `phosphor-tile-engine`, `data/algorithms`: `AutotileEngine::updateInteractiveResize` now reflows
+  neighbor windows live during drags for non-tree algorithms that define `onWindowResized`. It runs the hook on a
+  scratch `TilingState` without mutating live state. `HookState` exposes the last applied `zones` array. The bundled
+  `bsp`, `three-column`, `centered-master`, `columns`, and `rows` algorithms now define `onWindowResized` hooks for
+  live interactive resizing.
+
 - `phosphor-engine`, `phosphor-scroll-engine`, `phosphor-engine-runtime`, `phosphor-placement-dbus`:
   `PlacementEngineBase::returnFromOwnWorkspace` tells an engine that a window moves back from its own workspace.
   `PlacementEngineBase::prepareReveal` asks it to lay out a desktop before the daemon shows it. `ScrollEngine` sends that layout on `hiddenWindowsTiled`. `TilingService` relays it as

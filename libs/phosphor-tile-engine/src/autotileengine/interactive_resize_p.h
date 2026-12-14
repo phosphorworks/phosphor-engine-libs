@@ -5,7 +5,9 @@
 
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/InteractiveResize.h>
+#include <PhosphorLayoutApi/EdgeGaps.h>
 #include <PhosphorTiles/SplitTreeResize.h>
+#include <PhosphorTiles/TilingParams.h>
 
 #include <QJsonObject>
 #include <QPoint>
@@ -14,6 +16,7 @@
 #include <QString>
 #include <QStringList>
 #include <QVarLengthArray>
+#include <QVariantMap>
 #include <QVector>
 
 #include <cstdint>
@@ -24,8 +27,9 @@ namespace PhosphorTileEngine {
 
 /// Flat generational slot table holding active interactive resize sessions for
 /// AutotileEngine. Snapshots all read-only geometry and constraint data at
-/// beginInteractiveResize() so per-frame updateInteractiveResize() runs purely
-/// over contiguous value arrays with zero engine-state mutation.
+/// beginInteractiveResize() so per-frame updateInteractiveResize() runs without
+/// mutating live engine state (pure value-array math for Tier A; a stack-local
+/// scratch TilingState for Tier B resize hooks).
 struct TileInteractiveResizeTable
 {
     struct EdgeBinding
@@ -67,7 +71,16 @@ struct TileInteractiveResizeTable
         QVarLengthArray<EdgeBinding, 2> edgeBindings;
 
         // Tier B (non-tree resize hook) snapshot
+        QString algorithmId;
+        ::PhosphorLayout::EdgeGaps outerGaps;
         qreal savedSplitRatio = PhosphorTiles::AutotileDefaults::DefaultSplitRatio;
+        int savedMasterCount = PhosphorTiles::AutotileDefaults::DefaultMasterCount;
+        bool screenPortrait = false;
+        QString focusedWindow;
+        int focusedIndex = -1;
+        QVector<PhosphorTiles::WindowInfo> windowInfos;
+        PhosphorTiles::TilingScreenInfo screenInfo;
+        QVariantMap customParams;
         QJsonObject savedScriptState;
 
         // Last proposal delta/overrides for commitInteractiveResize() when
@@ -75,6 +88,8 @@ struct TileInteractiveResizeTable
         // updateInteractiveResize(), which always computes from initial snapshot.
         bool hasUpdate = false;
         QPoint lastDelta;
+        QRect lastProposedRect;
+        QRect lastProposedFrame;
         QVector<PhosphorTiles::SplitRatioOverride> lastOverrides;
     };
 

@@ -57,4 +57,8 @@ return pluau.algorithm {
 
         return pluau.threeColumnLayout(area, count, gap, splitRatio, 1, minSizes)
     end,
+
+    onWindowResized = function(state, resize)
+        return pluau.threeColumnResize(state, resize, 1)
+    end,
 }

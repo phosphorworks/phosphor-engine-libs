@@ -4,8 +4,9 @@
 local pluau = pluau
 
 -- ─── Node helpers ────────────────────────────────────────────────────────────
-local function makeNode()
+local function makeNode(path)
     return {
+        path = path or "r",
         first = nil,
         second = nil,
         geometry = { x = 0, y = 0, width = 0, height = 0 },
@@ -165,8 +166,8 @@ local function growTree(root, defaultRatio, scheme, order, buildRect)
     if not root then return false end
     local leaf, depth = findLargestLeaf(root, 0, order)
     if not leaf or not isLeaf(leaf) then return false end
-    leaf.first = makeNode()
-    leaf.second = makeNode()
+    leaf.first = makeNode(leaf.path .. "0")
+    leaf.second = makeNode(leaf.path .. "1")
     if leaf.geometry.width > 0 and leaf.geometry.height > 0 then
         leaf.splitHorizontal = pluau.splitHorizontally(leaf.geometry, depth, scheme, buildRect)
     else
@@ -179,7 +180,7 @@ end
 local function buildTree(windowCount, defaultRatio, refRect, scheme, order)
     if windowCount <= 0 then return nil end
     local ratio = math.min(math.max(defaultRatio, pluau.MIN_SPLIT), pluau.MAX_SPLIT)
-    local root = makeNode()
+    local root = makeNode("r")
     local buildRect
     if refRect and refRect.width > 0 and refRect.height > 0 then
         buildRect = refRect
@@ -210,6 +211,134 @@ local function collectLeaves(node, zones, depth)
     end
 end
 
+local function applyStoredSplits(node, splits, depth)
+    if not node or isLeaf(node) or depth > pluau.MAX_TREE_DEPTH then return end
+    local saved = splits[node.path]
+    if type(saved) == "number" and saved == saved then
+        node.splitRatio = pluau.clampSplitRatio(saved)
+    end
+    applyStoredSplits(node.first, splits, depth + 1)
+    applyStoredSplits(node.second, splits, depth + 1)
+end
+
+local function inferAreaAndGap(zones)
+    local minX, minY = math.huge, math.huge
+    local maxR, maxB = -math.huge, -math.huge
+    for i = 1, #zones do
+        local z = zones[i]
+        if z.x < minX then minX = z.x end
+        if z.y < minY then minY = z.y end
+        if z.x + z.width > maxR then maxR = z.x + z.width end
+        if z.y + z.height > maxB then maxB = z.y + z.height end
+    end
+    local area = { x = minX, y = minY, width = math.max(1, maxR - minX), height = math.max(1, maxB - minY) }
+    local minGap = math.huge
+    for i = 1, #zones do
+        local a = zones[i]
+        local aR, aB = a.x + a.width, a.y + a.height
+        for j = i + 1, #zones do
+            local b = zones[j]
+            local bR, bB = b.x + b.width, b.y + b.height
+            if math.max(a.y, b.y) < math.min(aB, bB) then
+                local dx = (b.x >= aR) and (b.x - aR) or ((a.x >= bR) and (a.x - bR) or nil)
+                if dx and dx < minGap then minGap = dx end
+            end
+            if math.max(a.x, b.x) < math.min(aR, bR) then
+                local dy = (b.y >= aB) and (b.y - aB) or ((a.y >= bB) and (a.y - bB) or nil)
+                if dy and dy < minGap then minGap = dy end
+            end
+        end
+    end
+    local gap = (minGap < math.huge) and minGap or 0
+    return area, gap
+end
+
+local function matchTree(count, defaultRatio, area, gap, splits, zones)
+    local combos = {
+        { pluau.SPLIT_LONGEST_SIDE, pluau.SPLIT_FIRST },
+        { pluau.SPLIT_LONGEST_SIDE, pluau.SPLIT_LAST },
+        { pluau.SPLIT_ALTERNATE, pluau.SPLIT_FIRST },
+        { pluau.SPLIT_ALTERNATE, pluau.SPLIT_LAST },
+    }
+    local bestRoot = nil
+    local bestErr = math.huge
+    for _, combo in ipairs(combos) do
+        local root = buildTree(count, defaultRatio, area, combo[1], combo[2])
+        if root then
+            if splits then
+                applyStoredSplits(root, splits, 0)
+            end
+            bspApplyGeometry(root, area, gap, {}, 0, 0)
+            if not zones then
+                return root
+            end
+            local candZones = {}
+            collectLeaves(root, candZones, 0)
+            if #candZones == #zones then
+                local err = 0
+                for k = 1, #zones do
+                    err = err
+                        + math.abs(candZones[k].x - zones[k].x)
+                        + math.abs(candZones[k].y - zones[k].y)
+                        + math.abs(candZones[k].width - zones[k].width)
+                        + math.abs(candZones[k].height - zones[k].height)
+                end
+                if err <= #zones * 4 then
+                    return root
+                end
+                if err < bestErr then
+                    bestErr = err
+                    bestRoot = root
+                end
+            end
+        end
+    end
+    return bestRoot
+end
+
+-- Locate 0-based leaf `targetIdx`, recording its ancestor chain and each
+-- internal node's leaf range [firstLeaf, lastLeaf] (1-based) so subtree bounds
+-- can be read directly from state.zones.
+local function indexLeavesAndFind(node, targetIdx, nextIdx, ancestors, leafRanges, depth)
+    if not node or depth > pluau.MAX_TREE_DEPTH then return false, nextIdx end
+    if isLeaf(node) then
+        local myIdx = nextIdx
+        leafRanges[node.path] = { first = myIdx + 1, last = myIdx + 1 }
+        return myIdx == targetIdx, nextIdx + 1
+    end
+    local startLeaf = nextIdx + 1
+    local foundFirst, afterFirst = indexLeavesAndFind(node.first, targetIdx, nextIdx, ancestors, leafRanges, depth + 1)
+    local foundSecond, afterSecond =
+        indexLeavesAndFind(node.second, targetIdx, afterFirst, ancestors, leafRanges, depth + 1)
+    leafRanges[node.path] = { first = startLeaf, last = afterSecond }
+    if foundFirst then
+        ancestors[#ancestors + 1] = { node = node, inFirst = true }
+        return true, afterSecond
+    end
+    if foundSecond then
+        ancestors[#ancestors + 1] = { node = node, inFirst = false }
+        return true, afterSecond
+    end
+    return false, afterSecond
+end
+
+local function nodeBoundsFromZones(node, leafRanges, zones)
+    local range = zones and leafRanges[node.path]
+    if not range or range.first > range.last or range.last > #zones then
+        return node.geometry
+    end
+    local minX, minY = math.huge, math.huge
+    local maxR, maxB = -math.huge, -math.huge
+    for k = range.first, range.last do
+        local z = zones[k]
+        if z.x < minX then minX = z.x end
+        if z.y < minY then minY = z.y end
+        if z.x + z.width > maxR then maxR = z.x + z.width end
+        if z.y + z.height > maxB then maxB = z.y + z.height end
+    end
+    return { x = minX, y = minY, width = math.max(1, maxR - minX), height = math.max(1, maxB - minY) }
+end
+
 return pluau.algorithm {
     metadata = {
         name = "Binary Split",
@@ -223,6 +352,7 @@ return pluau.algorithm {
         minimumWindows = 1,
         zoneNumberDisplay = "all",
         supportsMemory = false,
+        supportsScriptState = true,
         customParams = {
             pluau.splitSchemeParam(pluau.SPLIT_LONGEST_SIDE),
             pluau.splitOrderParam(),
@@ -241,6 +371,10 @@ return pluau.algorithm {
 
         local root = buildTree(count, splitRatio, area, pluau.splitScheme(ctx, pluau.SPLIT_LONGEST_SIDE),
             pluau.splitOrder(ctx))
+        local st = ctx.state
+        if st and st.count == count and type(st.splits) == "table" then
+            applyStoredSplits(root, st.splits, 0)
+        end
         bspApplyGeometry(root, area, gap, minSizes, 0, 0)
 
         local zones = {}
@@ -267,5 +401,85 @@ return pluau.algorithm {
         end
 
         return zones
+    end,
+
+    -- Reflow on interactive resize: adjust only the ancestor split node(s)
+    -- owning the dragged interior edge(s) and persist per-split ratios in
+    -- ctx.state so sibling subtrees keep their own ratios intact.
+    onWindowResized = function(state, resize)
+        local count = state.windowCount
+        if count <= 1 then return state.scriptState end
+        local idx = resize.index
+        if type(idx) ~= "number" or idx < 0 or idx >= count then return state.scriptState end
+        local edges = resize.edges
+        local new = resize.newRect
+        if not edges or not new then return nil end
+
+        local zones = state.zones
+        if type(zones) ~= "table" or #zones ~= count then
+            return nil
+        end
+        local area, gap = inferAreaAndGap(zones)
+
+        local bag = state.scriptState
+        local splits = {}
+        if type(bag) == "table" and bag.count == count and type(bag.splits) == "table" then
+            for k, v in pairs(bag.splits) do
+                if type(k) == "string" and type(v) == "number" and v == v then
+                    splits[k] = pluau.clampSplitRatio(v)
+                end
+            end
+        end
+
+        local defaultRatio = pluau.clampSplitRatio(state.splitRatio or 0.5)
+        local root = matchTree(count, defaultRatio, area, gap, splits, zones)
+        if not root then return nil end
+
+        -- ancestors is populated bottom-up (nearest parent first).
+        local ancestors = {}
+        local leafRanges = {}
+        local found = indexLeavesAndFind(root, idx, 0, ancestors, leafRanges, 0)
+        if not found then return nil end
+
+        local changed = false
+
+        if edges.left ~= edges.right then
+            for _, anc in ipairs(ancestors) do
+                if not anc.node.splitHorizontal then
+                    if (edges.right and anc.inFirst) or (edges.left and not anc.inFirst) then
+                        local sr = nodeBoundsFromZones(anc.node, leafRanges, zones)
+                        local contentW = sr.width - gap
+                        if contentW > 0 then
+                            local raw = edges.right and (((new.x + new.width) - sr.x) / contentW)
+                                or ((new.x - sr.x - gap) / contentW)
+                            splits[anc.node.path] = pluau.clampSplitRatio(raw)
+                            changed = true
+                        end
+                        break
+                    end
+                end
+            end
+        end
+
+        if edges.top ~= edges.bottom then
+            for _, anc in ipairs(ancestors) do
+                if anc.node.splitHorizontal then
+                    if (edges.bottom and anc.inFirst) or (edges.top and not anc.inFirst) then
+                        local sr = nodeBoundsFromZones(anc.node, leafRanges, zones)
+                        local contentH = sr.height - gap
+                        if contentH > 0 then
+                            local raw = edges.bottom and (((new.y + new.height) - sr.y) / contentH)
+                                or ((new.y - sr.y - gap) / contentH)
+                            splits[anc.node.path] = pluau.clampSplitRatio(raw)
+                            changed = true
+                        end
+                        break
+                    end
+                end
+            end
+        end
+
+        if not changed then return nil end
+        return { count = count, splits = splits }
     end,
 }

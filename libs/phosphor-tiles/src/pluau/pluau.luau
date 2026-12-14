@@ -1119,6 +1119,171 @@ local function masterStackResize(state, resize, horizontal)
     return nil
 end
 
+-- Shared onWindowResized glue for three-column and centered-master layouts.
+-- When stackCount == 1 the layout degrades to two columns (master left, stack
+-- right). When stackCount >= 2 the center column is symmetric, so a one-edge
+-- drag of delta shifts both seams by delta (2*delta center change) and a side
+-- column inner-edge drag shrinks or grows both side columns together.
+local function threeColumnResize(state, resize, masterCount)
+    local count = state and state.windowCount or 0
+    if count <= 1 then return nil end
+    local mc = math.max(1, math.min(masterCount or 1, count))
+    local stackCount = count - mc
+    if stackCount <= 0 then return nil end
+    local oldRatio = state.splitRatio
+    local old, new, edges, idx = resize and resize.oldRect, resize and resize.newRect, resize and resize.edges,
+        resize and resize.index
+    if type(idx) ~= "number" or idx < 0 or idx >= count or not old or not new or not edges then
+        return nil
+    end
+    if type(oldRatio) ~= "number" or old.width <= 0 or oldRatio <= 0 or oldRatio >= 1 then
+        return nil
+    end
+    if stackCount == 1 then
+        if idx < mc and edges.right and not edges.left then
+            return { splitRatio = resizeRatioGrow(new.width, old.width, oldRatio) }
+        elseif idx >= mc and edges.left and not edges.right then
+            return { splitRatio = resizeRatioShrink(new.width, old.width, oldRatio) }
+        end
+        return nil
+    end
+    if idx < mc then
+        if edges.left ~= edges.right then
+            local newCenterWidth = 2 * new.width - old.width
+            return { splitRatio = resizeRatioGrow(newCenterWidth, old.width, oldRatio) }
+        end
+    else
+        local isLeft = ((idx - mc) % 2 == 0)
+        if (isLeft and edges.right and not edges.left) or ((not isLeft) and edges.left and not edges.right) then
+            return { splitRatio = resizeRatioShrink(new.width, old.width, oldRatio) }
+        end
+    end
+    return nil
+end
+
+-- Validate and normalize a fraction array of length n. Rejects non-finite and
+-- non-positive values; returns nil when invalid so callers can fall back.
+local function normalizeFractions(arr, n)
+    if type(arr) ~= "table" or #arr ~= n or n <= 0 then return nil end
+    local sum = 0
+    for i = 1, n do
+        local v = arr[i]
+        if type(v) ~= "number" or not (v > 0 and v < math.huge) then return nil end
+        sum = sum + v
+    end
+    if not (sum > 0 and sum < math.huge) then return nil end
+    local out = {}
+    for i = 1, n do
+        out[i] = arr[i] / sum
+    end
+    return out
+end
+
+-- Distribute `content` pixels across #fractions cells so every cell gets at
+-- least 1px and the sizes sum exactly to `content` (requires content >= #fractions).
+local function distributeFractions(content, fractions)
+    local n = #fractions
+    if n <= 0 then return {} end
+    local sizes = {}
+    local used = 0
+    for i = 1, n - 1 do
+        local maxHere = content - used - (n - i)
+        local target = math.floor(content * fractions[i] + 0.5)
+        sizes[i] = math.max(1, math.min(maxHere, target))
+        used = used + sizes[i]
+    end
+    sizes[n] = math.max(1, content - used)
+    return sizes
+end
+
+-- Shared onWindowResized glue for linear strip layouts (columns or rows) that
+-- persist normalized cell fractions under `fieldKey` in ctx.state.
+local function resizeStripFractions(state, resize, fieldKey, vertical)
+    local count = state and state.windowCount or 0
+    if count <= 1 then return state and state.scriptState or nil end
+    local idx = resize and resize.index
+    local old, new, edges = resize and resize.oldRect, resize and resize.newRect, resize and resize.edges
+    if type(idx) ~= "number" or idx < 0 or idx >= count or not old or not new or not edges then
+        return nil
+    end
+    local oldDim = vertical and old.height or old.width
+    if oldDim <= 0 then return nil end
+
+    local bag = state.scriptState
+    local fr = (type(bag) == "table" and bag.count == count) and normalizeFractions(bag[fieldKey], count) or nil
+    local content = nil
+
+    -- Prefer live zone extents when available so min-size-skewed initial layouts
+    -- start dragging from their actual widths/heights without a dead zone.
+    local zones = state.zones
+    if type(zones) == "table" and #zones == count then
+        local total = 0
+        local allPositive = true
+        for i = 1, count do
+            local d = vertical and zones[i].height or zones[i].width
+            if type(d) ~= "number" or not (d > 0 and d < math.huge) then
+                allPositive = false
+                break
+            end
+            total = total + d
+        end
+        if allPositive and total > 0 and total < math.huge then
+            content = total
+            if not fr then
+                fr = {}
+                for i = 1, count do
+                    local d = vertical and zones[i].height or zones[i].width
+                    fr[i] = d / total
+                end
+            end
+        end
+    end
+
+    if not fr then
+        fr = {}
+        for i = 1, count do fr[i] = 1.0 / count end
+    end
+    if not content then
+        content = oldDim / fr[idx + 1]
+    end
+    if not (content > 0 and content < math.huge) then return nil end
+
+    local growIdx, shrinkIdx, delta
+    if vertical then
+        if edges.bottom and not edges.top and idx < count - 1 then
+            growIdx, shrinkIdx = idx + 1, idx + 2
+            delta = ((new.y + new.height) - (old.y + old.height)) / content
+        elseif edges.top and not edges.bottom and idx > 0 then
+            growIdx, shrinkIdx = idx + 1, idx
+            delta = (old.y - new.y) / content
+        else
+            return nil
+        end
+    else
+        if edges.right and not edges.left and idx < count - 1 then
+            growIdx, shrinkIdx = idx + 1, idx + 2
+            delta = ((new.x + new.width) - (old.x + old.width)) / content
+        elseif edges.left and not edges.right and idx > 0 then
+            growIdx, shrinkIdx = idx + 1, idx
+            delta = (old.x - new.x) / content
+        else
+            return nil
+        end
+    end
+
+    local minFrac = math.min(0.05, 0.5 / count)
+    if delta > 0 then
+        delta = math.min(delta, math.max(0, fr[shrinkIdx] - minFrac))
+    elseif delta < 0 then
+        delta = -math.min(-delta, math.max(0, fr[growIdx] - minFrac))
+    end
+    if delta ~= 0 then
+        fr[growIdx] = fr[growIdx] + delta
+        fr[shrinkIdx] = fr[shrinkIdx] - delta
+    end
+    return { count = count, [fieldKey] = fr }
+end
+
 -- General horizontal/vertical strip of `count` cells filling a panel, appended to
 -- `zones`. When the gaps alone exceed the strip length it degrades to equal,
 -- overlapping fills; otherwise cells are distributed evenly (gap-aware).
@@ -1279,6 +1444,10 @@ pluau = {
     resizeRatioGrow = resizeRatioGrow,
     resizeRatioShrink = resizeRatioShrink,
     masterStackResize = masterStackResize,
+    threeColumnResize = threeColumnResize,
+    normalizeFractions = normalizeFractions,
+    distributeFractions = distributeFractions,
+    resizeStripFractions = resizeStripFractions,
     stripLayout = stripLayout,
     -- split schemes
     splitSchemeParam = splitSchemeParam,

@@ -341,16 +341,22 @@ QRect applyDeltaToEdges(const QRect& initial, PhosphorEngine::ResizeEdges edges,
 
     if (left != right) {
         if (left) {
-            l = std::clamp(l + totalDelta.x(), bounds.x(), r - minW);
+            const int maxL = std::max(bounds.x(), r - minW);
+            l = std::clamp(l + totalDelta.x(), bounds.x(), maxL);
         } else {
-            r = std::clamp(r + totalDelta.x(), l + minW, bounds.x() + bounds.width());
+            const int maxR = bounds.x() + bounds.width();
+            const int minR = std::min(maxR, l + minW);
+            r = std::clamp(r + totalDelta.x(), minR, maxR);
         }
     }
     if (top != bottom) {
         if (top) {
-            t = std::clamp(t + totalDelta.y(), bounds.y(), b - minH);
+            const int maxT = std::max(bounds.y(), b - minH);
+            t = std::clamp(t + totalDelta.y(), bounds.y(), maxT);
         } else {
-            b = std::clamp(b + totalDelta.y(), t + minH, bounds.y() + bounds.height());
+            const int maxB = bounds.y() + bounds.height();
+            const int minB = std::min(maxB, t + minH);
+            b = std::clamp(b + totalDelta.y(), minB, maxB);
         }
     }
     return QRect(l, t, std::max(1, r - l), std::max(1, b - t));
@@ -513,13 +519,28 @@ AutotileEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngin
             return std::nullopt;
         }
     } else if (algo->supportsResizeHook()) {
-        if (zones.isEmpty() || winIdx >= zones.size() || !zones[winIdx].isValid()) {
+        if (zones.isEmpty() || zones.size() > tiled.size() || winIdx >= zones.size() || !zones[winIdx].isValid()) {
             return std::nullopt;
         }
+        const int activeCount = static_cast<int>(zones.size());
         slot.isTreeMode = false;
         slot.initialWindowRect = zones[winIdx];
+        slot.algorithmId = effectiveAlgorithmId(resolvedScreen);
+        slot.outerGaps = outerGaps;
         slot.savedSplitRatio = state->splitRatio();
+        slot.savedMasterCount = state->masterCount();
+        slot.screenPortrait = state->screenPortrait();
+        slot.focusedWindow = state->focusedWindow();
         slot.savedScriptState = state->scriptState();
+        slot.windowInfos = PhosphorTiles::buildWindowInfos(
+            state, activeCount,
+            [this](const QString& wid) {
+                return currentAppIdFor(wid);
+            },
+            slot.focusedIndex);
+        slot.screenInfo = buildTilingScreenInfo(resolvedScreen, m_screenManager);
+        slot.customParams = resolveAlgorithmCustomParams(resolvedScreen, slot.algorithmId, algo, m_config.get(),
+                                                         m_configResolver.get());
 
         // Check that at least one dragged edge is not pinned to the screen boundary
         // (unless this is a single-window layout that handles its own resize).
@@ -553,9 +574,9 @@ AutotileEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngin
             }
         }
 
-        slot.leafMinSizes.reserve(tiled.size());
-        for (const QString& wid : tiled) {
-            slot.leafMinSizes.append(m_windowMinSizes.value(wid, QSize(0, 0)));
+        slot.leafMinSizes.reserve(activeCount);
+        for (int i = 0; i < activeCount && i < tiled.size(); ++i) {
+            slot.leafMinSizes.append(m_windowMinSizes.value(tiled[i], QSize(0, 0)));
         }
     } else {
         return std::nullopt;
@@ -623,8 +644,17 @@ PhosphorEngine::LayoutProposal AutotileEngine::updateInteractiveResize(PhosphorE
         return proposal;
     }
 
-    // Tier B (non-tree algorithms with resize hook): preview the dragged window's
-    // clamped rect without executing the Luau hook until commit.
+    // Tier B (non-tree algorithms with resize hook): evaluate onWindowResized and
+    // calculateZones against a stack-local scratch TilingState so every neighbor
+    // window reflows live in the same frame with zero mutation of live state.
+    if (effectiveAlgorithmId(slot->screenId) != slot->algorithmId) {
+        return {};
+    }
+    PhosphorTiles::TilingAlgorithm* algo = effectiveAlgorithm(slot->screenId);
+    if (!algo || !algo->supportsResizeHook()) {
+        return {};
+    }
+
     const QSize minSize =
         (slot->respectMinSizes && slot->windowIndex >= 0 && slot->windowIndex < slot->leafMinSizes.size())
         ? slot->leafMinSizes[slot->windowIndex]
@@ -632,14 +662,94 @@ PhosphorEngine::LayoutProposal AutotileEngine::updateInteractiveResize(PhosphorE
     const QRect proposedRect =
         applyDeltaToEdges(slot->initialWindowRect, slot->edges, totalDelta, minSize, slot->contentArea);
 
-    proposal.frames.reserve(slot->initialZones.size());
-    for (int i = 0; i < slot->initialZones.size() && i < slot->tiledWindows.size(); ++i) {
-        proposal.frames.append(PhosphorEngine::WindowFrameProposal{
-            slot->tiledWindows[i], (i == slot->windowIndex) ? proposedRect : slot->initialZones[i]});
+    const int activeCount = static_cast<int>(std::min(slot->initialZones.size(), slot->tiledWindows.size()));
+    PhosphorTiles::TilingState previewState(slot->screenId);
+    previewState.setMasterCount(slot->savedMasterCount);
+    previewState.setSplitRatio(slot->savedSplitRatio);
+    previewState.setScreenPortrait(slot->screenPortrait);
+    previewState.setScriptState(slot->savedScriptState);
+    for (int i = 0; i < activeCount; ++i) {
+        previewState.addWindow(slot->tiledWindows[i]);
+    }
+    previewState.clearSplitTree();
+    if (!slot->focusedWindow.isEmpty()) {
+        previewState.setFocusedWindow(slot->focusedWindow);
+    }
+    previewState.setCalculatedZones(slot->initialZones);
+
+    PhosphorTiles::ResizeEvent ev;
+    ev.index = slot->windowIndex;
+    ev.oldRect = slot->initialWindowRect;
+    ev.newRect = proposedRect;
+    const bool wantLeft = slot->edges.testFlag(PhosphorEngine::ResizeEdge::Left);
+    const bool wantRight = slot->edges.testFlag(PhosphorEngine::ResizeEdge::Right);
+    const bool wantTop = slot->edges.testFlag(PhosphorEngine::ResizeEdge::Top);
+    const bool wantBottom = slot->edges.testFlag(PhosphorEngine::ResizeEdge::Bottom);
+    ev.left = wantLeft && !wantRight;
+    ev.right = wantRight && !wantLeft;
+    ev.top = wantTop && !wantBottom;
+    ev.bottom = wantBottom && !wantTop;
+
+    if (ev.left || ev.right || ev.top || ev.bottom) {
+        algo->onWindowResized(&previewState, ev);
+    }
+
+    PhosphorTiles::TilingParams tilingParams;
+    tilingParams.windowCount = activeCount;
+    tilingParams.screenGeometry = slot->screenRect;
+    tilingParams.state = &previewState;
+    tilingParams.innerGap = slot->innerGap;
+    tilingParams.outerGaps = slot->outerGaps;
+    tilingParams.minSizes = slot->respectMinSizes ? slot->leafMinSizes : QVector<QSize>{};
+    tilingParams.windowInfos = slot->windowInfos;
+    tilingParams.focusedIndex = slot->focusedIndex;
+    tilingParams.screenInfo = slot->screenInfo;
+    tilingParams.customParams = slot->customParams;
+    tilingParams.currentGeometries = slot->initialZones;
+
+    QVector<QRect> zones = algo->calculateZones(tilingParams);
+    if (zones.size() != activeCount) {
+        return {};
+    }
+
+    if (slot->respectMinSizes && slot->supportsMinSizes && slot->leafMinSizes.size() == zones.size()) {
+        if (!slot->producesOverlappingZones) {
+            const int threshold = slot->innerGap + PhosphorTiles::AutotileDefaults::GapEdgeThresholdPx;
+            PhosphorGeometry::enforceMinSizes(zones, slot->leafMinSizes, threshold, slot->innerGap);
+        } else {
+            for (int i = 0; i < zones.size(); ++i) {
+                if (slot->leafMinSizes[i].width() > zones[i].width()) {
+                    zones[i].setWidth(slot->leafMinSizes[i].width());
+                }
+                if (slot->leafMinSizes[i].height() > zones[i].height()) {
+                    zones[i].setHeight(slot->leafMinSizes[i].height());
+                }
+            }
+        }
+    }
+
+    if (slot->leafMinSizes.size() == zones.size()) {
+        PhosphorGeometry::clampZonesToScreen(zones, slot->leafMinSizes, slot->screenRect);
+    }
+    for (QRect& zone : zones) {
+        if (zone.width() < 1) {
+            zone.setWidth(1);
+        }
+        if (zone.height() < 1) {
+            zone.setHeight(1);
+        }
+    }
+
+    proposal.frames.reserve(zones.size());
+    for (int i = 0; i < zones.size() && i < slot->tiledWindows.size(); ++i) {
+        proposal.frames.append(PhosphorEngine::WindowFrameProposal{slot->tiledWindows[i], zones[i]});
     }
     proposal.valid = !proposal.frames.isEmpty();
     slot->hasUpdate = true;
     slot->lastDelta = totalDelta;
+    slot->lastProposedRect = proposedRect;
+    slot->lastProposedFrame =
+        (slot->windowIndex >= 0 && slot->windowIndex < zones.size()) ? zones[slot->windowIndex] : QRect{};
     return proposal;
 }
 
@@ -701,6 +811,9 @@ bool AutotileEngine::commitInteractiveResize(PhosphorEngine::ResizeSessionHandle
     }
 
     // Tier B: run the algorithm's resize hook once at commit.
+    if (effectiveAlgorithmId(slot.screenId) != slot.algorithmId) {
+        return false;
+    }
     PhosphorTiles::TilingAlgorithm* algo = effectiveAlgorithm(slot.screenId);
     if (!algo || !algo->supportsResizeHook()) {
         return false;
@@ -709,13 +822,25 @@ bool AutotileEngine::commitInteractiveResize(PhosphorEngine::ResizeSessionHandle
     QRect finalRect;
     const auto finalIt = finalFrames.constFind(slot.windowId);
     if (finalIt != finalFrames.constEnd() && finalIt->isValid()) {
-        finalRect = *finalIt;
+        if (slot.hasUpdate && *finalIt == slot.lastProposedFrame && slot.lastProposedRect.isValid()) {
+            // Live preview already ran onWindowResized on lastProposedRect and
+            // returned lastProposedFrame. Re-feed lastProposedRect so symmetric
+            // algorithms (three-column, centered-master, zen) do not double-apply.
+            finalRect = slot.lastProposedRect;
+        } else {
+            finalRect = *finalIt;
+        }
     } else if (slot.hasUpdate) {
-        const QSize minSize =
-            (slot.respectMinSizes && slot.windowIndex >= 0 && slot.windowIndex < slot.leafMinSizes.size())
-            ? slot.leafMinSizes[slot.windowIndex]
-            : QSize(1, 1);
-        finalRect = applyDeltaToEdges(slot.initialWindowRect, slot.edges, slot.lastDelta, minSize, slot.contentArea);
+        if (slot.lastProposedRect.isValid()) {
+            finalRect = slot.lastProposedRect;
+        } else {
+            const QSize minSize =
+                (slot.respectMinSizes && slot.windowIndex >= 0 && slot.windowIndex < slot.leafMinSizes.size())
+                ? slot.leafMinSizes[slot.windowIndex]
+                : QSize(1, 1);
+            finalRect =
+                applyDeltaToEdges(slot.initialWindowRect, slot.edges, slot.lastDelta, minSize, slot.contentArea);
+        }
     } else {
         return true;
     }
@@ -770,7 +895,7 @@ void AutotileEngine::cancelInteractiveResize(PhosphorEngine::ResizeSessionHandle
         if (PhosphorTiles::SplitTree* tree = state->splitTree()) {
             PhosphorTiles::applyFlatRatiosToTree(*tree, slot.savedRatios);
         }
-    } else {
+    } else if (effectiveAlgorithmId(slot.screenId) == slot.algorithmId) {
         state->setSplitRatio(slot.savedSplitRatio);
         state->setScriptState(slot.savedScriptState);
     }
