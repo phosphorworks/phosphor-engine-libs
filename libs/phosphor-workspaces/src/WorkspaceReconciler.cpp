@@ -120,6 +120,34 @@ void WorkspaceReconciler::setDefaultDesktopNameProvider(std::function<QString(in
     m_defaultNameProvider = std::move(provider);
 }
 
+void WorkspaceReconciler::setKeepDesktopPredicate(std::function<bool(const QString& desktopId)> predicate)
+{
+    m_keepDesktopPredicate = std::move(predicate);
+}
+
+void WorkspaceReconciler::onKeptDesktopsChanged()
+{
+    if (!m_adopted) {
+        return;
+    }
+    // A desktop that the predicate kept until now can be surplus. The
+    // destroy check asks the predicate again when its debounce fires.
+    const QStringList order = m_map.screenOrder();
+    for (const QString& screenId : order) {
+        scheduleSurplusChecks(screenId);
+    }
+}
+
+void WorkspaceReconciler::scheduleSurplusChecks(const QString& screenId)
+{
+    const QList<WorkspaceEntry> entries = m_map.slice(screenId);
+    for (qsizetype i = entries.size() - 2; i >= 0; --i) {
+        if (isReapable(entries.at(i).desktopId)) {
+            scheduleDestroyCheck(entries.at(i).desktopId);
+        }
+    }
+}
+
 void WorkspaceReconciler::bumpGeneration()
 {
     ++m_generation;
@@ -1569,6 +1597,12 @@ bool WorkspaceReconciler::isReapable(const QString& desktopId) const
     if (!isDesktopEmpty(desktopId) || isShown(desktopId)) {
         return false;
     }
+    // Kept by the owner's configuration: removing it would renumber the
+    // desktops after it, and the configuration of this number would then be
+    // lost (setKeepDesktopPredicate).
+    if (m_keepDesktopPredicate && m_keepDesktopPredicate(desktopId)) {
+        return false;
+    }
     const QList<WorkspaceEntry> entries = m_map.slice(owner);
     if (entries.size() <= 1) {
         return false; // a slice never becomes empty
@@ -1857,12 +1891,8 @@ bool WorkspaceReconciler::maintainScreen(const QString& screenId)
     // Surplus empties: destroy from the second-to-last inward. The scan does
     // NOT stop at the first occupied desktop: an explicit named-workspace
     // position can land a create mid-slice and leave an empty dynamic desktop
-    // behind it. isReapable keeps named, displaced and shown ones.
-    for (int i = entries.size() - 2; i >= 0; --i) {
-        if (isReapable(entries.at(i).desktopId)) {
-            scheduleDestroyCheck(entries.at(i).desktopId);
-        }
-    }
+    // behind it. isReapable keeps named, displaced, shown and kept ones.
+    scheduleSurplusChecks(screenId);
     return false;
 }
 
