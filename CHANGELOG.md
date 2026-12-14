@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`: `EnginePlacementTransport` (`PhosphorEngineRuntime/EnginePlacementTransport.h`) implements
+  `PhosphorCompositor::IPlacementTransport` in process over `EngineRuntime` without D-Bus. It routes signals over
+  queued connections and queues call replies after dispatch so signals arrive before replies. It enforces the
+  `CompositorBridge.registerBridge` API version gate and detaches on `EngineRuntime::servicesClosing`.
 - `phosphor-placement-dbus`: new shared D-Bus adaptor library for `org.phosphor_works.Placement`
   (`PlacementDBusHost`, `CompositorBridgeAdaptor`, `ControlAdaptor`, `DbusHelpers`, `DBusVariantUtils`, and all
   placement service adaptors). It supports external-bridge daemons and in-process compositors. In in-process mode,

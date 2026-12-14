@@ -183,6 +183,7 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/DragResolver.h
     include/PhosphorEngineRuntime/DropProxy.h
     include/PhosphorEngineRuntime/EngineFactory.h
+    include/PhosphorEngineRuntime/EnginePlacementTransport.h
     include/PhosphorEngineRuntime/EngineRouting.h
     include/PhosphorEngineRuntime/EngineRuntime.h
     include/PhosphorEngineRuntime/EngineRuntimeFwd.h
@@ -409,6 +410,9 @@ set(phosphorengineruntime_SRCS
     src/runtime/services/tilingservice/relay.cpp
     src/runtime/services/tilingservice/tilingservice.cpp
     src/runtime/services/zonequeryservice.cpp
+    src/runtime/transport/engineplacementtransport.cpp
+    src/runtime/transport/engineplacementtransport_dispatch.cpp
+    src/runtime/transport/engineplacementtransport_internal.h
     src/runtime/windowtracker/activation.cpp
     src/runtime/windowtracker/convenience.cpp
     src/runtime/windowtracker/crossmode.cpp

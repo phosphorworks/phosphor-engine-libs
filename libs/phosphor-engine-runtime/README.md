@@ -71,6 +71,7 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
 | `LayoutService`, `SettingsService`, `SnapService`, ... | `<Name>Service.h` | The services a host binds to its transport |
 | `IWorkspaceHost`, `ISystemOsd`, `IHostApps`, `IShellCheatsheet`, `IIdleSource` | `IWorkspaceHost.h`, `ISystemOsd.h`, `IHostApps.h`, `IShellCheatsheet.h`, `IIdleSource.h` | What the runtime needs from its host |
 | `EngineRuntime` | `EngineRuntime.h` | The hub a host constructs and starts |
+| `EnginePlacementTransport` | `EnginePlacementTransport.h` | In-process `PhosphorCompositor::IPlacementTransport` over `EngineRuntime` with queued signal-before-reply delivery |
 | `OverlayService` | `OverlayService.h` | The overlays, their surfaces, animation and QML |
 | `ISurfacePresentationHost` | `ISurfacePresentationHost.h` | The host's render backend and GPU thumbnail import |
 | `ShortcutManager` | `ShortcutManager.h` | The runtime's global shortcuts and the cheatsheet model |
