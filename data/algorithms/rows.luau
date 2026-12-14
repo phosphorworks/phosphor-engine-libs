@@ -15,6 +15,7 @@ return pluau.algorithm {
         minimumWindows = 1,
         zoneNumberDisplay = "all",
         supportsMemory = false,
+        supportsScriptState = true,
     },
 
     tile = function(ctx)
@@ -24,8 +25,16 @@ return pluau.algorithm {
         if early then return early end
         local gap = ctx.innerGap
 
-        local minHeights = pluau.extractMinHeights(ctx.minSizes, count)
-        local rowHeights = pluau.distributeWithOptionalMins(area.height, count, gap, minHeights)
+        local st = ctx.state
+        local fr = (st and st.count == count) and pluau.normalizeFractions(st.rowFractions, count) or nil
+        local contentH = area.height - (count - 1) * gap
+        local rowHeights
+        if fr and contentH >= count then
+            rowHeights = pluau.distributeFractions(contentH, fr)
+        else
+            local minHeights = pluau.extractMinHeights(ctx.minSizes, count)
+            rowHeights = pluau.distributeWithOptionalMins(area.height, count, gap, minHeights)
+        end
         local rowYs = pluau.cumulativeOffsets(area.y, rowHeights, gap)
 
         local zones = {}
@@ -33,5 +42,9 @@ return pluau.algorithm {
             zones[i] = { x = area.x, y = rowYs[i], width = area.width, height = rowHeights[i] }
         end
         return zones
+    end,
+
+    onWindowResized = function(state, resize)
+        return pluau.resizeStripFractions(state, resize, "rowFractions", true)
     end,
 }

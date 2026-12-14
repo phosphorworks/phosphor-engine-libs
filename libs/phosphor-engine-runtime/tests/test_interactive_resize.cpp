@@ -14,6 +14,7 @@
 #include <PhosphorScrollEngine/ScrollState.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
+#include <PhosphorTiles/ScriptedAlgorithmLoader.h>
 #include <PhosphorTiles/SplitTree.h>
 #include <PhosphorTiles/SplitTreeResize.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
@@ -21,6 +22,9 @@
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/ZoneDetector.h>
 
+#include <QDir>
+#include <QFile>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -365,6 +369,241 @@ private Q_SLOTS:
         auto* scState = static_cast<ScrollState*>(scrollEngine.stateForScreen(QStringLiteral("S2")));
         QVERIFY(scState != nullptr);
         QCOMPARE(scState->strip().columns().at(0).width.kind, ColumnWidth::Fixed);
+    }
+
+    void scriptedTierBLiveNeighborReflowAndBspSplits()
+    {
+        const bool hadDataDirs = qEnvironmentVariableIsSet("XDG_DATA_DIRS");
+        const QByteArray prevDataDirs = qgetenv("XDG_DATA_DIRS");
+        const bool hadDataHome = qEnvironmentVariableIsSet("XDG_DATA_HOME");
+        const QByteArray prevDataHome = qgetenv("XDG_DATA_HOME");
+        const auto restoreEnv = qScopeGuard([&]() {
+            if (hadDataDirs) {
+                qputenv("XDG_DATA_DIRS", prevDataDirs);
+            } else {
+                qunsetenv("XDG_DATA_DIRS");
+            }
+            if (hadDataHome) {
+                qputenv("XDG_DATA_HOME", prevDataHome);
+            } else {
+                qunsetenv("XDG_DATA_HOME");
+            }
+        });
+
+        QTemporaryDir xdgRoot;
+        QVERIFY(xdgRoot.isValid());
+        QVERIFY(QDir().mkpath(xdgRoot.filePath(QStringLiteral("phosphor-works"))));
+        const QString algoDir = QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR) + QStringLiteral("/algorithms");
+        QVERIFY(QFile::link(algoDir, xdgRoot.filePath(QStringLiteral("phosphor-works/algorithms"))));
+        qputenv("XDG_DATA_DIRS", xdgRoot.path().toUtf8());
+        qputenv("XDG_DATA_HOME", xdgRoot.filePath(QStringLiteral("home")).toUtf8());
+
+        // 1. master-stack: Tier-B live neighbor reflow during updateInteractiveResize
+        {
+            AutotileFixture fx(QRect(0, 0, 1200, 800));
+            ScriptedAlgorithmLoader loader(QStringLiteral("phosphor-works/algorithms"), &fx.registry);
+            loader.scanAndRegister(PhosphorFsLoader::LiveReload::Off);
+            QVERIFY(fx.registry.algorithm(QStringLiteral("master-stack")) != nullptr);
+
+            const QString s1 = QStringLiteral("S1");
+            fx.engine.setAlgorithm(QStringLiteral("master-stack"));
+            fx.engine.windowOpened(QStringLiteral("m1"), s1, 300, 200);
+            fx.engine.windowOpened(QStringLiteral("s1"), s1, 350, 200);
+            fx.engine.windowOpened(QStringLiteral("s2"), s1, 350, 200);
+            QCoreApplication::processEvents();
+
+            auto* state = static_cast<TilingState*>(fx.engine.stateForScreen(s1));
+            QVERIFY(state != nullptr);
+            const qreal initialRatio = state->splitRatio();
+            const QVector<QRect> initialZones = state->calculatedZones();
+            QCOMPARE(initialZones.size(), 3);
+
+            QSignalSpy tiledSpy(&fx.engine, &AutotileEngine::windowsTiled);
+
+            auto h1 = fx.engine.beginInteractiveResize(QStringLiteral("m1"), ResizeEdge::Right, s1);
+            QVERIFY(h1.has_value());
+
+            LayoutProposal pInc;
+            for (int dx : {30, 75, 140}) {
+                pInc = fx.engine.updateInteractiveResize(*h1, QPoint(dx, 0));
+                QVERIFY(pInc.valid);
+            }
+            // Zero side effects on live TilingState during drag.
+            QCOMPARE(tiledSpy.count(), 0);
+            QCOMPARE(state->splitRatio(), initialRatio);
+            QCOMPARE(state->calculatedZones(), initialZones);
+
+            // Both stack neighbors must reflow live in the same proposal.
+            QVERIFY(pInc.frameFor(QStringLiteral("m1")).width() > initialZones[0].width());
+            QVERIFY(pInc.frameFor(QStringLiteral("s1")).width() < initialZones[1].width());
+            QVERIFY(pInc.frameFor(QStringLiteral("s2")).width() < initialZones[2].width());
+            QCOMPARE(pInc.frameFor(QStringLiteral("s1")).x(), pInc.frameFor(QStringLiteral("s2")).x());
+
+            // Single-step update matches incremental sequence exactly.
+            auto h2 = fx.engine.beginInteractiveResize(QStringLiteral("m1"), ResizeEdge::Right, s1);
+            QVERIFY(h2.has_value());
+            const LayoutProposal pDirect = fx.engine.updateInteractiveResize(*h2, QPoint(140, 0));
+            QCOMPARE(pInc.frames, pDirect.frames);
+
+            // Min-size clamping prevents shrinking stack neighbors below 350px.
+            const LayoutProposal pExtreme = fx.engine.updateInteractiveResize(*h2, QPoint(900, 0));
+            QVERIFY(pExtreme.valid);
+            QVERIFY(pExtreme.frameFor(QStringLiteral("s1")).width() >= 350);
+            QVERIFY(pExtreme.frameFor(QStringLiteral("s2")).width() >= 350);
+
+            fx.engine.cancelInteractiveResize(*h2);
+            QCOMPARE(state->splitRatio(), initialRatio);
+
+            QHash<QString, QRect> finalFrames;
+            for (const auto& entry : pDirect.frames) {
+                finalFrames.insert(entry.windowId, entry.geometry);
+            }
+            QVERIFY(fx.engine.commitInteractiveResize(*h1, finalFrames));
+            QCoreApplication::processEvents();
+            QVERIFY(state->splitRatio() > initialRatio);
+            QCOMPARE(state->calculatedZones().size(), 3);
+            QCOMPARE(state->calculatedZones()[0].width(), pDirect.frameFor(QStringLiteral("m1")).width());
+            QCOMPARE(state->calculatedZones()[1].width(), pDirect.frameFor(QStringLiteral("s1")).width());
+        }
+
+        // 2. bsp (default algorithm): 4-window corner drag adjusts H and V splits
+        // independently without disturbing the right column's own horizontal split.
+        {
+            AutotileFixture fx(QRect(0, 0, 1600, 900));
+            ScriptedAlgorithmLoader loader(QStringLiteral("phosphor-works/algorithms"), &fx.registry);
+            loader.scanAndRegister(PhosphorFsLoader::LiveReload::Off);
+            QVERIFY(fx.registry.algorithm(QStringLiteral("bsp")) != nullptr);
+            QVERIFY(fx.registry.algorithm(QStringLiteral("bsp"))->supportsResizeHook());
+
+            const QString s1 = QStringLiteral("S1");
+            fx.engine.setAlgorithm(QStringLiteral("bsp"));
+            fx.engine.windowOpened(QStringLiteral("b0"), s1);
+            fx.engine.windowOpened(QStringLiteral("b1"), s1);
+            fx.engine.windowOpened(QStringLiteral("b2"), s1);
+            fx.engine.windowOpened(QStringLiteral("b3"), s1);
+            QCoreApplication::processEvents();
+
+            auto* state = static_cast<TilingState*>(fx.engine.stateForScreen(s1));
+            QVERIFY(state != nullptr);
+            const QVector<QRect> initZones = state->calculatedZones();
+            QCOMPARE(initZones.size(), 4);
+
+            auto h = fx.engine.beginInteractiveResize(QStringLiteral("b0"), ResizeEdge::Right | ResizeEdge::Bottom, s1);
+            QVERIFY(h.has_value());
+            const LayoutProposal p = fx.engine.updateInteractiveResize(*h, QPoint(150, 100));
+            QVERIFY(p.valid);
+            QVERIFY(state->scriptState().isEmpty()); // no side effect during drag
+
+            // b0 grows in width and height. b1 grows in width and shrinks in height.
+            QVERIFY(p.frameFor(QStringLiteral("b0")).width() > initZones[0].width());
+            QVERIFY(p.frameFor(QStringLiteral("b0")).height() > initZones[0].height());
+            QCOMPARE(p.frameFor(QStringLiteral("b1")).width(), p.frameFor(QStringLiteral("b0")).width());
+            QVERIFY(p.frameFor(QStringLiteral("b1")).height() < initZones[1].height());
+            // Right column (b2, b3) narrows in width, and keeps its own split height unchanged.
+            QVERIFY(p.frameFor(QStringLiteral("b2")).width() < initZones[2].width());
+            QCOMPARE(p.frameFor(QStringLiteral("b2")).height(), initZones[2].height());
+            QCOMPARE(p.frameFor(QStringLiteral("b3")).height(), initZones[3].height());
+
+            QHash<QString, QRect> finalFrames;
+            for (const auto& entry : p.frames) {
+                finalFrames.insert(entry.windowId, entry.geometry);
+            }
+            QVERIFY(fx.engine.commitInteractiveResize(*h, finalFrames));
+            QCoreApplication::processEvents();
+            QVERIFY(!state->scriptState().isEmpty());
+            QCOMPARE(state->calculatedZones().size(), 4);
+            QCOMPARE(state->calculatedZones()[0], p.frameFor(QStringLiteral("b0")));
+            QCOMPARE(state->calculatedZones()[1], p.frameFor(QStringLiteral("b1")));
+            QCOMPARE(state->calculatedZones()[2], p.frameFor(QStringLiteral("b2")));
+            QCOMPARE(state->calculatedZones()[3], p.frameFor(QStringLiteral("b3")));
+        }
+    }
+
+    void scriptedAlgorithmLiveResize_data()
+    {
+        QTest::addColumn<QString>("algoId");
+        QTest::addColumn<bool>("vertical");
+        QTest::newRow("columns") << QStringLiteral("columns") << false;
+        QTest::newRow("rows") << QStringLiteral("rows") << true;
+        QTest::newRow("three-column") << QStringLiteral("three-column") << false;
+        QTest::newRow("centered-master") << QStringLiteral("centered-master") << false;
+    }
+
+    void scriptedAlgorithmLiveResize()
+    {
+        QFETCH(QString, algoId);
+        QFETCH(bool, vertical);
+
+        const bool hadDataDirs = qEnvironmentVariableIsSet("XDG_DATA_DIRS");
+        const QByteArray prevDataDirs = qgetenv("XDG_DATA_DIRS");
+        const bool hadDataHome = qEnvironmentVariableIsSet("XDG_DATA_HOME");
+        const QByteArray prevDataHome = qgetenv("XDG_DATA_HOME");
+        const auto restoreEnv = qScopeGuard([&]() {
+            if (hadDataDirs) {
+                qputenv("XDG_DATA_DIRS", prevDataDirs);
+            } else {
+                qunsetenv("XDG_DATA_DIRS");
+            }
+            if (hadDataHome) {
+                qputenv("XDG_DATA_HOME", prevDataHome);
+            } else {
+                qunsetenv("XDG_DATA_HOME");
+            }
+        });
+
+        QTemporaryDir xdgRoot;
+        QVERIFY(xdgRoot.isValid());
+        QVERIFY(QDir().mkpath(xdgRoot.filePath(QStringLiteral("phosphor-works"))));
+        const QString algoDir = QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR) + QStringLiteral("/algorithms");
+        QVERIFY(QFile::link(algoDir, xdgRoot.filePath(QStringLiteral("phosphor-works/algorithms"))));
+        qputenv("XDG_DATA_DIRS", xdgRoot.path().toUtf8());
+        qputenv("XDG_DATA_HOME", xdgRoot.filePath(QStringLiteral("home")).toUtf8());
+
+        AutotileFixture fx(QRect(0, 0, 1500, 900));
+        ScriptedAlgorithmLoader loader(QStringLiteral("phosphor-works/algorithms"), &fx.registry);
+        loader.scanAndRegister(PhosphorFsLoader::LiveReload::Off);
+        QVERIFY(fx.registry.algorithm(algoId) != nullptr);
+        QVERIFY(fx.registry.algorithm(algoId)->supportsResizeHook());
+
+        const QString s1 = QStringLiteral("S1");
+        fx.engine.setAlgorithm(algoId);
+        fx.engine.windowOpened(QStringLiteral("w0"), s1);
+        fx.engine.windowOpened(QStringLiteral("w1"), s1);
+        fx.engine.windowOpened(QStringLiteral("w2"), s1);
+        QCoreApplication::processEvents();
+
+        auto* state = static_cast<TilingState*>(fx.engine.stateForScreen(s1));
+        QVERIFY(state != nullptr);
+        const QVector<QRect> initZones = state->calculatedZones();
+        QCOMPARE(initZones.size(), 3);
+
+        const ResizeEdge edge = vertical ? ResizeEdge::Bottom : ResizeEdge::Right;
+        const QPoint delta = vertical ? QPoint(0, 90) : QPoint(90, 0);
+
+        auto h = fx.engine.beginInteractiveResize(QStringLiteral("w0"), edge, s1);
+        QVERIFY(h.has_value());
+        const LayoutProposal p = fx.engine.updateInteractiveResize(*h, delta);
+        QVERIFY(p.valid);
+        if (vertical) {
+            QVERIFY(p.frameFor(QStringLiteral("w0")).height() > initZones[0].height());
+            QVERIFY(p.frameFor(QStringLiteral("w1")).height() < initZones[1].height());
+        } else {
+            QVERIFY(p.frameFor(QStringLiteral("w0")).width() > initZones[0].width());
+            QVERIFY(p.frameFor(QStringLiteral("w1")).width() < initZones[1].width());
+        }
+
+        // Pass finalFrames directly from proposal.frames to verify commit does not
+        // double-apply deltas on symmetric algorithms (three-column, centered-master).
+        QHash<QString, QRect> finalFrames;
+        for (const auto& entry : p.frames) {
+            finalFrames.insert(entry.windowId, entry.geometry);
+        }
+        QVERIFY(fx.engine.commitInteractiveResize(*h, finalFrames));
+        QCoreApplication::processEvents();
+        QCOMPARE(state->calculatedZones().size(), 3);
+        QCOMPARE(state->calculatedZones()[0], p.frameFor(QStringLiteral("w0")));
+        QCOMPARE(state->calculatedZones()[1], p.frameFor(QStringLiteral("w1")));
+        QCOMPARE(state->calculatedZones()[2], p.frameFor(QStringLiteral("w2")));
     }
 };
 

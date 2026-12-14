@@ -56,6 +56,7 @@ export type HookState = {
     scriptState: { [string]: any }?, -- prior persistent bag; only with supportsScriptState set and a non-empty bag
     countAfterRemoval: number?, -- onWindowRemoved only: windowCount minus the departing window
     portrait: boolean, -- the screen is taller than wide; same value as Context.portrait
+    zones: { Zone }?, -- last applied zones (up to 256), in tiled order; absent before the first layout
 }
 export type SplitNode = {
     splitRatio: number,
@@ -239,6 +240,11 @@ export type Pluau = {
     resizeRatioGrow: (newSize: number, oldSize: number, oldRatio: number) -> number,
     resizeRatioShrink: (newSize: number, oldSize: number, oldRatio: number) -> number,
     masterStackResize: (state: HookState, resize: ResizeEvent, horizontal: boolean) -> { [string]: any }?,
+    threeColumnResize: (state: HookState, resize: ResizeEvent, masterCount: number) -> { [string]: any }?,
+    normalizeFractions: (arr: any, n: number) -> { number }?,
+    distributeFractions: (content: number, fractions: { number }) -> { number },
+    resizeStripFractions: (state: HookState, resize: ResizeEvent, fieldKey: string, vertical: boolean)
+        -> { [string]: any }?,
     stripLayout: (zones: { Zone }, startX: number, startY: number, panelW: number, panelH: number,
         count: number, gap: number, horizontal: boolean) -> (),
     -- split schemes: shared custom parameters for algorithms built from successive splits. List the

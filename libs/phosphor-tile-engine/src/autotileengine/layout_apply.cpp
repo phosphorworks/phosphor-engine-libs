@@ -135,54 +135,12 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
         focusedIndex);
 
     // Build screen metadata for orientation-aware algorithms
-    PhosphorTiles::TilingScreenInfo screenInfo;
-    screenInfo.id = screenId;
-    {
-        QScreen* qscreen = PhosphorScreens::ScreenIdentity::findByIdOrName(screenId);
-        if (qscreen) {
-            const QRect geom = qscreen->geometry();
-            screenInfo.portrait = geom.height() > geom.width();
-            screenInfo.aspectRatio = geom.height() > 0 ? static_cast<qreal>(geom.width()) / geom.height() : 0.0;
-        } else if (m_screenManager) {
-            // Virtual screen IDs have no QScreen — use PhosphorScreens::ScreenManager geometry
-            const QRect geom = m_screenManager->screenGeometry(screenId);
-            if (geom.isValid()) {
-                screenInfo.portrait = geom.height() > geom.width();
-                screenInfo.aspectRatio =
-                    (geom.width() > 0 && geom.height() > 0) ? static_cast<double>(geom.width()) / geom.height() : 0.0;
-            }
-        }
-    }
+    const PhosphorTiles::TilingScreenInfo screenInfo = buildTilingScreenInfo(screenId, m_screenManager);
 
-    // Resolve custom params for this algorithm from saved settings.
-    // Filter out stale params that no longer match the algorithm's declarations
-    // (e.g., user edited the .luau file and renamed/removed a custom param).
-    QVariantMap customParams;
-    if (m_config) {
-        const auto it = m_config->savedAlgorithmSettings.constFind(algoId);
-        if (it != m_config->savedAlgorithmSettings.constEnd() && !it->customParams.isEmpty()) {
-            if (algo->supportsCustomParams()) {
-                for (auto pit = it->customParams.constBegin(); pit != it->customParams.constEnd(); ++pit) {
-                    if (algo->hasCustomParam(pit.key())) {
-                        customParams[pit.key()] = pit.value();
-                    }
-                }
-            }
-            // else: algorithm doesn't support custom params — don't pass any
-        }
-    }
-    // Layer a per-context SetAlgorithmParam rule override on top of the config
-    // (rule wins per-param). The daemon injected these only when the rule's target
-    // algorithm is this screen's effective algorithm; the hasCustomParam filter is
-    // a second guard so a stale key for another algorithm is dropped.
-    if (m_configResolver && algo->supportsCustomParams()) {
-        const QVariantMap ruleParams = m_configResolver->effectiveCustomParamsOverride(screenId);
-        for (auto pit = ruleParams.constBegin(); pit != ruleParams.constEnd(); ++pit) {
-            if (algo->hasCustomParam(pit.key())) {
-                customParams[pit.key()] = pit.value();
-            }
-        }
-    }
+    // Resolve custom params for this algorithm from saved settings and rule
+    // overrides, filtering out stale params that the algorithm no longer declares.
+    const QVariantMap customParams =
+        resolveAlgorithmCustomParams(screenId, algoId, algo, m_config.get(), m_configResolver.get());
 
     // Before the algorithm gets a chance to build a fresh tree: a toggle-off
     // rescued the old one, and prepareTilingState would otherwise replace the

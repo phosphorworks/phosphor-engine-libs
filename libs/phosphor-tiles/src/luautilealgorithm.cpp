@@ -875,6 +875,19 @@ QVariantMap LuauTileAlgorithm::buildStateMap(const TilingState* state, bool incl
     st[QStringLiteral("focusedIndex")] = focusedIndex;
     st[QStringLiteral("portrait")] = state->screenPortrait();
 
+    // Last applied zones (capped at MaxZones), in tiled order. Lets resize
+    // hooks reconstruct exact split bounds and screen aspect without guessing.
+    const QVector<QRect> calcZones = state->calculatedZones();
+    if (!calcZones.isEmpty()) {
+        QVariantList zoneList;
+        const int zcap = std::min<int>(static_cast<int>(calcZones.size()), MaxZones);
+        zoneList.reserve(zcap);
+        for (int i = 0; i < zcap; ++i) {
+            zoneList.append(rectToVariant(calcZones[i]));
+        }
+        st[QStringLiteral("zones")] = zoneList;
+    }
+
     // Persistent bag, so a hook can read its own prior state (e.g. column widths)
     // before computing the update it returns. Gated on the same opt-in as
     // buildContext's ctx.state, so a non-opted-in algorithm's hooks can't read
