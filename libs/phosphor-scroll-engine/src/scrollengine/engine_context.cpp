@@ -223,6 +223,16 @@ void ScrollEngine::setCurrentDesktopForScreen(const QString& screenId, int deskt
     const PhosphorEngine::PlacementStateKey before = currentKeyForScreen(screenId);
     m_isDesktopContextSwitch |= m_context.setCurrentDesktopForScreen(screenId, desktop).armSwitch;
     swapContextRectMemory(screenId, before, currentKeyForScreen(screenId));
+    // A window on its way back from its own workspace takes its slot with the
+    // switch, ahead of the switch's batch (engine_ownworkspace.cpp). Every
+    // strip is asked, since the report can name the output of several virtual
+    // screens, and only a strip whose context is a returning window's origin
+    // places it.
+    if (!m_ownWorkspaceHolds.isEmpty()) {
+        for (const QString& scrolling : QStringList(m_scrollingScreens.cbegin(), m_scrollingScreens.cend())) {
+            placeReturningWindows(scrolling);
+        }
+    }
 }
 
 void ScrollEngine::clearCurrentDesktopForScreen(const QString& screenId)
@@ -398,6 +408,7 @@ void ScrollEngine::setCurrentActivity(const QString& activity)
     m_isDesktopContextSwitch |= m_context.setCurrentActivity(activity).armSwitch;
     for (auto it = before.cbegin(); it != before.cend(); ++it) {
         swapContextRectMemory(it.key(), it.value(), currentKeyForScreen(it.key()));
+        placeReturningWindows(it.key());
     }
 }
 

@@ -335,6 +335,76 @@ void AutotileEngine::holdForOwnWorkspace(const QString& rawWindowId)
     m_ownWorkspaceHolds.insert(windowId, OwnWorkspaceHold{*key, state->windowOrder()});
 }
 
+void AutotileEngine::returnFromOwnWorkspace(const QString& rawWindowId)
+{
+    if (const auto it = m_ownWorkspaceHolds.find(canonicalizeForLookup(rawWindowId)); it != m_ownWorkspaceHolds.end()) {
+        it->returning = true;
+    }
+}
+
+int AutotileEngine::ownWorkspaceReturnIndex(const OwnWorkspaceHold& hold, const QString& windowId,
+                                            const PhosphorTiles::TilingState& state)
+{
+    int insertAt = 0;
+    for (const QString& earlier : hold.order) {
+        if (earlier == windowId) {
+            break;
+        }
+        if (state.containsWindow(earlier)) {
+            ++insertAt;
+        }
+    }
+    return insertAt;
+}
+
+void AutotileEngine::placeReturningWindows(const QString& screenId)
+{
+    if (m_ownWorkspaceHolds.isEmpty() || !isAutotileScreen(screenId)) {
+        return;
+    }
+    const TilingStateKey key = currentKeyForScreen(screenId);
+    PhosphorTiles::TilingState* state = m_states.stateForKey(key);
+    if (!state) {
+        // The origin's state went away: the arrival builds one and places the
+        // window, as before.
+        return;
+    }
+    QStringList returning;
+    for (auto it = m_ownWorkspaceHolds.constBegin(); it != m_ownWorkspaceHolds.constEnd(); ++it) {
+        if (it->returning && it->origin == key) {
+            returning.append(it.key());
+        }
+    }
+    bool placed = false;
+    for (const QString& windowId : std::as_const(returning)) {
+        // A window another context still holds, a floating one among them,
+        // is left to its arrival: the compositor's report of its new desktop
+        // has not released it yet.
+        if (state->containsWindow(windowId) || m_states.windowKey(windowId)) {
+            continue;
+        }
+        const OwnWorkspaceHold hold = m_ownWorkspaceHolds.value(windowId);
+        m_states.addMembership(windowId, key);
+        if (!state->addWindow(windowId, ownWorkspaceReturnIndex(hold, windowId, *state))) {
+            // The hold stays: the arrival tries again.
+            m_states.removeMembership(windowId, key);
+            continue;
+        }
+        m_ownWorkspaceHolds.remove(windowId);
+        m_maximizedToEdgesWindows.remove(windowId);
+        notifyAlgorithmWindowAdded(state, screenId, windowId);
+        // The controller activates the window with the move.
+        state->setFocusedWindow(windowId);
+        placed = true;
+        qCInfo(PhosphorTileEngine::lcTileEngine) << "own workspace return:" << windowId << "back on desktop"
+                                                 << key.desktop << "of" << screenId << "with the switch";
+    }
+    if (placed) {
+        m_activeScreen = screenId;
+        scheduleRetileForScreen(screenId);
+    }
+}
+
 void AutotileEngine::dropOwnWorkspaceHold(const QString& rawWindowId)
 {
     if (const auto it = PhosphorEngine::findOwnWorkspaceHold(m_ownWorkspaceHolds, canonicalizeForLookup(rawWindowId));

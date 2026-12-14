@@ -27,17 +27,17 @@
 
 namespace PhosphorEngineRuntime {
 
-void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
+PhosphorProtocol::TileRequestList TilingService::parseTileRequestsJson(const QString& tileRequestsJson)
 {
     if (tileRequestsJson.isEmpty()) {
-        return;
+        return {};
     }
 
     QJsonParseError parseError;
     QJsonDocument doc = QJsonDocument::fromJson(tileRequestsJson.toUtf8(), &parseError);
     if (parseError.error != QJsonParseError::NoError || !doc.isArray()) {
-        qCWarning(lcDbusTiling) << "relayTileRequestsJson: invalid JSON:" << parseError.errorString();
-        return;
+        qCWarning(lcDbusTiling) << "parseTileRequestsJson: invalid JSON:" << parseError.errorString();
+        return {};
     }
 
     PhosphorProtocol::TileRequestList requests;
@@ -60,7 +60,7 @@ void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
         // malformed first entry does not consume the window's slot and shut
         // out a good second one.
         if (seenWindowIds.contains(entry.windowId)) {
-            qCDebug(lcDbusTiling) << "relayTileRequestsJson: dropping duplicate entry for" << entry.windowId;
+            qCDebug(lcDbusTiling) << "parseTileRequestsJson: dropping duplicate entry for" << entry.windowId;
             continue;
         }
         entry.floating = obj.value(QLatin1String("floating")).toBool(false);
@@ -101,7 +101,7 @@ void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
         if (!entry.floating) {
             entry.viewDelta = obj.value(QLatin1String("viewDelta")).toInt(0);
         } else if (obj.contains(QLatin1String("viewDelta"))) {
-            qCDebug(lcDbusTiling) << "relayTileRequestsJson: dropping viewDelta on floating entry" << entry.windowId;
+            qCDebug(lcDbusTiling) << "parseTileRequestsJson: dropping viewDelta on floating entry" << entry.windowId;
         }
         // Set only by the scroll engine's drag edge auto-scroll batches;
         // absent everywhere else, which is what the default gives. Dropped
@@ -112,7 +112,7 @@ void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
         if (!entry.floating) {
             entry.viewImmediate = obj.value(QLatin1String("viewImmediate")).toBool(false);
         } else if (obj.contains(QLatin1String("viewImmediate"))) {
-            qCDebug(lcDbusTiling) << "relayTileRequestsJson: dropping viewImmediate on floating entry"
+            qCDebug(lcDbusTiling) << "parseTileRequestsJson: dropping viewImmediate on floating entry"
                                   << entry.windowId;
         }
         // Present only for a parked scrolling column; absent means the
@@ -148,7 +148,7 @@ void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
             }
         }
         if (!visualPosValid && (!visualXVal.isUndefined() || !visualYVal.isUndefined())) {
-            qCDebug(lcDbusTiling) << "relayTileRequestsJson: ignoring malformed visual position for" << entry.windowId;
+            qCDebug(lcDbusTiling) << "parseTileRequestsJson: ignoring malformed visual position for" << entry.windowId;
         }
         // The tab this entry is replacing, present only on a tab being
         // activated in a tabbed column. Never on a floating entry: a floating
@@ -160,7 +160,7 @@ void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
         if (!entry.floating) {
             entry.tabFrom = obj.value(QLatin1String("tabFrom")).toString();
         } else if (obj.contains(QLatin1String("tabFrom"))) {
-            qCDebug(lcDbusTiling) << "relayTileRequestsJson: dropping tabFrom on floating entry" << entry.windowId;
+            qCDebug(lcDbusTiling) << "parseTileRequestsJson: dropping tabFrom on floating entry" << entry.windowId;
         }
         // The protocol type ships its own validator (empty windowId /
         // screenId, degenerate rect, a tabFrom naming its own window) — run
@@ -173,7 +173,7 @@ void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
             // construction a bug report, not noise. (The duplicate and
             // malformed-visual-position drops above stay at debug; both
             // have documented benign shapes.)
-            qCWarning(lcDbusTiling) << "relayTileRequestsJson: dropping entry:" << validationError;
+            qCWarning(lcDbusTiling) << "parseTileRequestsJson: dropping entry:" << validationError;
             continue;
         }
         seenWindowIds.insert(entry.windowId);
@@ -192,13 +192,19 @@ void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
     // suppressed errors either.
     if (requests.isEmpty() && !batchEntries.isEmpty()) {
         if (sawValidatorDrop) {
-            qCWarning(lcDbusTiling) << "relayTileRequestsJson: every entry of a" << batchEntries.size()
+            qCWarning(lcDbusTiling) << "parseTileRequestsJson: every entry of a" << batchEntries.size()
                                     << "entry batch was dropped — nothing emitted";
         } else {
-            qCDebug(lcDbusTiling) << "relayTileRequestsJson: every entry of a" << batchEntries.size()
+            qCDebug(lcDbusTiling) << "parseTileRequestsJson: every entry of a" << batchEntries.size()
                                   << "entry batch was benignly dropped — nothing emitted";
         }
     }
+    return requests;
+}
+
+void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
+{
+    PhosphorProtocol::TileRequestList requests = parseTileRequestsJson(tileRequestsJson);
     if (requests.isEmpty()) {
         return;
     }
@@ -232,6 +238,22 @@ void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
     // client could have SEEN.
     recordTileBatch(requests);
     Q_EMIT windowsTileRequested(requests);
+}
+
+void TilingService::relayHiddenTileRequestsJson(const QString& tileRequestsJson)
+{
+    const PhosphorProtocol::TileRequestList requests = parseTileRequestsJson(tileRequestsJson);
+    if (requests.isEmpty()) {
+        return;
+    }
+    // Not held behind a pending screens announce, unlike an ordinary batch.
+    // Its order contract is with the desktop switch that follows it on the
+    // same connection, and an announce held ahead of it would let the switch
+    // land first. Nor is it recorded for the replay: it describes a desktop
+    // that is not on screen yet, and the forced batch after the switch is the
+    // screen's own.
+    qCDebug(lcDbusTiling) << "Emitting hiddenWindowsTileRequested:" << requests.size() << "windows";
+    Q_EMIT hiddenWindowsTileRequested(requests);
 }
 
 void TilingService::flushTileBatchesHeldForAnnounce()

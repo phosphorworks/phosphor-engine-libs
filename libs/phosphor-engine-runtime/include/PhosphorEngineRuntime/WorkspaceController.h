@@ -236,6 +236,16 @@ public:
     /// The return itself needs no call, since the engine takes its hold back
     /// on the arrival.
     void setOwnWorkspaceHoldHandler(std::function<void(const QString& instanceId, bool hold)> handler);
+    /// Inject the engines' return mark (ScrollEngine::returnFromOwnWorkspace,
+    /// AutotileEngine::returnFromOwnWorkspace): called just before a window
+    /// moves back to its origin. The engine gives the window its place back
+    /// when the origin becomes the context in view.
+    void setOwnWorkspaceReturnHandler(std::function<void(const QString& instanceId)> handler);
+    /// Inject the engines' layout of a hidden desktop
+    /// (ScrollEngine::prepareReveal): called just before the controller
+    /// switches @p screenId back to the origin of a returning window, so the
+    /// compositor shows that desktop already laid out.
+    void setRevealHandler(std::function<void(const QString& screenId, int desktop)> handler);
     /// Inject the engines' hold JSON (PlacementEngineBase::ownWorkspaceHoldJson
     /// and restoreOwnWorkspaceHold), so the records in the state file keep the
     /// window's place across a daemon restart. The export answers one object

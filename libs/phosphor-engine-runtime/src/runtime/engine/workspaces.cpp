@@ -767,6 +767,30 @@ void EngineRuntime::initializeWorkspaces()
             Q_EMIT m_windowTracker->ownWorkspaceHoldChanged(m_windowTracker->shadowWindowId(instanceId), hold);
         }
     });
+    // The return mark and the reveal are not functions of PlacementEngineBase
+    // on this release branch, so that its ABI does not change. The engines
+    // that have them are asked by their own type.
+    controller->setOwnWorkspaceReturnHandler([this](const QString& instanceId) {
+        if (auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get())) {
+            scroll->returnFromOwnWorkspace(instanceId);
+        }
+        if (auto* tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(m_autotileEngine.get())) {
+            tile->returnFromOwnWorkspace(instanceId);
+        }
+    });
+    controller->setRevealHandler([this](const QString& screenId, int desktop) {
+        auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
+        if (!scroll) {
+            return;
+        }
+        // The controller names the output. The engine keys its contexts by
+        // the virtual screens on it.
+        const QStringList screens =
+            m_screenManager ? m_screenManager->virtualScreenIdsFor(screenId) : QStringList{screenId};
+        for (const QString& virtualScreenId : screens) {
+            scroll->prepareReveal(virtualScreenId, desktop);
+        }
+    });
     controller->setOwnWorkspaceHoldCodec(
         [this](const QString& instanceId) {
             QJsonObject holds;

@@ -207,6 +207,12 @@ public:
     /// While a coalesced screens announce is queued the batch is HELD and
     /// goes out right behind it (m_tileBatchesHeldForAnnounce documents why).
     void relayTileRequestsJson(const QString& tileRequestsJson);
+    /// The layout of a context that is not on screen yet (an engine's
+    /// hiddenWindowsTiled, ScrollEngine::prepareReveal), parsed like an
+    /// ordinary batch and re-emitted as hiddenWindowsTileRequested at once,
+    /// never held behind a screens announce and never recorded for the
+    /// replay.
+    void relayHiddenTileRequestsJson(const QString& tileRequestsJson);
     /// Float-state relay with the last-broadcast dedup gate — REQUIRED for
     /// every producer since multiple engines feed one D-Bus signal.
     void relayWindowFloatingChanged(const QString& windowId, bool isFloating, const QString& screenId);
@@ -674,6 +680,19 @@ Q_SIGNALS:
      * @param windowId The window now focused there, or empty
      */
     void focusedWindowChanged(const QString& screenId, const QString& windowId);
+    /**
+     * @brief The layout of a desktop that is not on screen yet, which the
+     *        daemon is about to show (relayHiddenTileRequestsJson)
+     *
+     * Same wire shape as windowsTileRequested, with only the window, the
+     * screen and the rect set. The compositor commits these frames at once,
+     * with no animation and no change to what it tracks, before the desktop
+     * shows. The one window that is still in view when the batch arrives is a
+     * window returning from its own workspace, whose move and desktop switch
+     * follow on the same connection. Last of the signals, so that the index
+     * of every earlier one stays on this release branch.
+     */
+    void hiddenWindowsTileRequested(const PhosphorProtocol::TileRequestList& tileRequests);
 
 private Q_SLOTS:
     /**
@@ -731,6 +750,10 @@ private:
     /// Emit the batches parked in m_tileBatchesHeldForAnnounce, in order.
     /// Called from the coalesced announce right after it emits.
     void flushTileBatchesHeldForAnnounce();
+    /// An engine's tile-request JSON as the wire's typed list: one entry per
+    /// window (the first valid one wins), every entry validated, a garbled
+    /// one logged and dropped.
+    static PhosphorProtocol::TileRequestList parseTileRequestsJson(const QString& tileRequestsJson);
     /// The pipeline engine whose live set claims @p screenId, else the
     /// primary (first) engine — screen-keyed dispatch for open/focus.
     PhosphorEngine::IPlacementEngine* engineOwningScreen(const QString& screenId) const;

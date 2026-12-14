@@ -121,6 +121,19 @@ private Q_SLOTS:
         // The user moved it on: the workspace is an ordinary one now.
         QCOMPARE(leaveActionFor(false, false, true), LeaveAction::Forget);
     }
+
+    // The engines hear of the return before the move, so the compositor's
+    // report of the window's new desktop finds the hold returning, and the
+    // hidden origin is laid out before the switch goes out on the same
+    // connection. Without the switch nothing is revealed.
+    void returnStepsFor_order()
+    {
+        QCOMPARE(returnStepsFor(true),
+                 (QList<ReturnStep>{ReturnStep::MarkReturning, ReturnStep::RevealOrigin, ReturnStep::MoveWindow,
+                                    ReturnStep::ShowOrigin, ReturnStep::ActivateWindow}));
+        QCOMPARE(returnStepsFor(false),
+                 (QList<ReturnStep>{ReturnStep::MarkReturning, ReturnStep::MoveWindow, ReturnStep::ActivateWindow}));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestOwnWorkspaceDecisions)

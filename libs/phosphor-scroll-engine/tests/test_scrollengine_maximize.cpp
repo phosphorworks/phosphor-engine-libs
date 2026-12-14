@@ -159,6 +159,64 @@ QSet<QString> windowsInBatch(const QSignalSpy& spy)
     return out;
 }
 
+QHash<QString, QRect> rectsInBatch(const QString& json)
+{
+    QHash<QString, QRect> out;
+    for (const QJsonValue& v : QJsonDocument::fromJson(json.toUtf8()).array()) {
+        const QJsonObject o = v.toObject();
+        out.insert(o.value(QLatin1String("windowId")).toString(),
+                   QRect(o.value(QLatin1String("x")).toInt(), o.value(QLatin1String("y")).toInt(),
+                         o.value(QLatin1String("width")).toInt(), o.value(QLatin1String("height")).toInt()));
+    }
+    return out;
+}
+
+const QStringList kSixWindows{QStringLiteral("app|a"), QStringLiteral("app|b"), QStringLiteral("app|c"),
+                              QStringLiteral("app|d"), QStringLiteral("app|e"), QStringLiteral("app|f")};
+
+/// Six half-width columns on desktop 1 (three times the viewport, so the
+/// strip scrolls), app|b focused, maximized, and sent to its own workspace on
+/// desktop 2. The screen shows desktop 2 with app|b on it, maximized.
+ScrollEngine* engineWithWindowAway(QObject* owner)
+{
+    ScrollEngine* engine = makeProviderEngine(owner, {QStringLiteral("S1")});
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 1);
+    for (const QString& id : kSixWindows) {
+        engine->windowOpened(id, QStringLiteral("S1"), 0, 0);
+    }
+    engine->windowFocused(QStringLiteral("app|b"), QStringLiteral("S1"));
+    QCoreApplication::processEvents();
+    engine->toggleMaximizeToEdges(QStringLiteral("S1"), QStringLiteral("app|b"));
+    engine->holdForOwnWorkspace(QStringLiteral("app|b"));
+    engine->handoffRelease(QStringLiteral("app|b"));
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 2);
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+    return engine;
+}
+
+/// The user restores app|b on its own workspace, and the controller sends it
+/// back: the return mark when @p returning, then the release that the
+/// compositor's report of the window's new desktop causes.
+void sendBack(ScrollEngine* engine, bool returning)
+{
+    engine->toggleMaximizeToEdges(QStringLiteral("S1"), QStringLiteral("app|b"));
+    if (returning) {
+        engine->returnFromOwnWorkspace(QStringLiteral("app|b"));
+    }
+    engine->handoffRelease(QStringLiteral("app|b"));
+}
+
+bool fullyInView(ScrollEngine* engine, const QString& windowId)
+{
+    for (const ScrollEngine::VisibleTile& tile : engine->visibleTiles(QStringLiteral("S1"))) {
+        if (tile.windowId == windowId) {
+            return ScrollTestUtils::defaultScreenRect().contains(tile.rect);
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 class TestScrollEngineMaximize : public QObject
@@ -200,6 +258,11 @@ private Q_SLOTS:
     void anArrivalThatDidNotComeIsDropped();
     void anOwnWorkspaceReturnTakesTheStripFocus_data();
     void anOwnWorkspaceReturnTakesTheStripFocus();
+    void aReturnTakesItsSlotWithTheSwitch();
+    void aSwitchWithoutTheReturnLeavesTheWindowToItsArrival();
+    void aReturningWindowThatClosesIsNotPlaced();
+    void aReturningWindowElsewhereStaysThere();
+    void theRevealLaysOutTheOriginBeforeTheSwitch();
 };
 
 // The maximize-to-edges flag lives on the COLUMN and must not travel with an
@@ -1373,6 +1436,155 @@ void TestScrollEngineMaximize::anOwnWorkspaceReturnTakesTheStripFocus()
         }
     }
     QVERIFY2(inView, "the returned window is not fully in the view");
+}
+
+// The return in the order the daemon makes it. The controller marks the hold
+// as returning, the compositor reports the window's new desktop (the
+// release), and then the switch to the origin. The switch puts the window in
+// its slot with the strip's focus before the switch's batch, so the strip is
+// never laid out without it and the view does not scroll from the neighbor
+// once the window is announced. That announce is then a re-announce.
+void TestScrollEngineMaximize::aReturnTakesItsSlotWithTheSwitch()
+{
+    QObject owner;
+    ScrollEngine* engine = engineWithWindowAway(&owner);
+    sendBack(engine, /*returning=*/true);
+    QSignalSpy tiled(engine, &ScrollEngine::windowsTiled);
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 1);
+
+    ScrollState* origin = stateFor(engine, QStringLiteral("S1"));
+    QVERIFY(origin);
+    QCOMPARE(origin->strip().columnOfWindow(QStringLiteral("app|b")), 1);
+    QCOMPARE(origin->strip().activeWindowId(), QStringLiteral("app|b"));
+    QVERIFY2(fullyInView(engine, QStringLiteral("app|b")), "the returned window is not fully in the view");
+    QVERIFY(engine->isWindowTracked(QStringLiteral("app|b")));
+
+    QCoreApplication::processEvents();
+    QVERIFY2(!tiled.isEmpty(), "the switch sent no batch");
+    QVERIFY(windowsInBatch(tiled).contains(QStringLiteral("app|b")));
+
+    // The compositor's announce on the origin changes nothing.
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+    QCOMPARE(columnCountOn(engine), kSixWindows.size());
+    QCOMPARE(origin->strip().columnOfWindow(QStringLiteral("app|b")), 1);
+    QCOMPARE(origin->strip().activeWindowId(), QStringLiteral("app|b"));
+}
+
+// A switch to the origin before the return is marked (the user switches
+// there by hand while the window is still away) leaves the window where it
+// is: only the controller's return sends it back.
+void TestScrollEngineMaximize::aSwitchWithoutTheReturnLeavesTheWindowToItsArrival()
+{
+    QObject owner;
+    ScrollEngine* engine = engineWithWindowAway(&owner);
+    sendBack(engine, /*returning=*/false);
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 1);
+    QCoreApplication::processEvents();
+    ScrollState* origin = stateFor(engine, QStringLiteral("S1"));
+    QVERIFY(origin);
+    QCOMPARE(origin->strip().columnOfWindow(QStringLiteral("app|b")), -1);
+    QVERIFY(!engine->ownWorkspaceHoldJson(QStringLiteral("app|b")).isEmpty());
+
+    // Its arrival still takes the slot.
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+    QCOMPARE(origin->strip().columnOfWindow(QStringLiteral("app|b")), 1);
+}
+
+// A window that closes on its way back gives up its slot: the switch places
+// nothing.
+void TestScrollEngineMaximize::aReturningWindowThatClosesIsNotPlaced()
+{
+    QObject owner;
+    ScrollEngine* engine = engineWithWindowAway(&owner);
+    sendBack(engine, /*returning=*/true);
+    engine->windowClosed(QStringLiteral("app|b"));
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 1);
+    QCoreApplication::processEvents();
+    ScrollState* origin = stateFor(engine, QStringLiteral("S1"));
+    QVERIFY(origin);
+    QCOMPARE(origin->strip().columnOfWindow(QStringLiteral("app|b")), -1);
+    QCOMPARE(columnCountOn(engine), kSixWindows.size() - 1);
+    QVERIFY(!engine->isWindowTracked(QStringLiteral("app|b")));
+}
+
+// A returning window that turns up on another desktop (the user sent it
+// there on the way, or the move was refused) stays there. The switch to the
+// origin does not take it from where the compositor shows it.
+void TestScrollEngineMaximize::aReturningWindowElsewhereStaysThere()
+{
+    QObject owner;
+    ScrollEngine* engine = engineWithWindowAway(&owner);
+    sendBack(engine, /*returning=*/true);
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 3);
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+    QVERIFY(engine->isWindowTracked(QStringLiteral("app|b")));
+
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 1);
+    QCoreApplication::processEvents();
+    ScrollState* origin = stateFor(engine, QStringLiteral("S1"));
+    QVERIFY(origin);
+    QCOMPARE(origin->strip().columnOfWindow(QStringLiteral("app|b")), -1);
+    const std::optional<PhosphorEngine::PlacementStateKey> held = engine->heldKeyForWindow(QStringLiteral("app|b"));
+    QVERIFY(held);
+    QCOMPARE(held->desktop, 3);
+
+    // The user sends it on from there. A switch to the origin that comes
+    // between that release and its arrival elsewhere still places nothing:
+    // the window is no longer on its way back.
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 3);
+    engine->handoffRelease(QStringLiteral("app|b"));
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 1);
+    QCoreApplication::processEvents();
+    QCOMPARE(origin->strip().columnOfWindow(QStringLiteral("app|b")), -1);
+    QVERIFY(!engine->isWindowTracked(QStringLiteral("app|b")));
+}
+
+// Before the switch, the daemon lays out the origin while it is hidden, with
+// the returning window in its slot and in view. The strip does not change, and
+// the batch the switch sends resolves the same rects, so the compositor shows
+// the origin already laid out and the switch's batch moves nothing. The steps
+// come in the daemon's order: the return mark, the reveal, and then the
+// release that the compositor's report of the move causes. So the reveal runs
+// while the window still has its own workspace's memories.
+void TestScrollEngineMaximize::theRevealLaysOutTheOriginBeforeTheSwitch()
+{
+    QObject owner;
+    ScrollEngine* engine = engineWithWindowAway(&owner);
+    engine->toggleMaximizeToEdges(QStringLiteral("S1"), QStringLiteral("app|b"));
+    QCoreApplication::processEvents();
+    engine->returnFromOwnWorkspace(QStringLiteral("app|b"));
+    QSignalSpy hidden(engine, &ScrollEngine::hiddenWindowsTiled);
+    QSignalSpy tiled(engine, &ScrollEngine::windowsTiled);
+
+    // The context in view needs no reveal.
+    engine->prepareReveal(QStringLiteral("S1"), 2);
+    QVERIFY(hidden.isEmpty());
+
+    engine->prepareReveal(QStringLiteral("S1"), 1);
+    QCOMPARE(hidden.size(), 1);
+    // Nor does the reveal schedule a layout of the screen.
+    QCoreApplication::processEvents();
+    QVERIFY(tiled.isEmpty());
+    const QHash<QString, QRect> revealed = rectsInBatch(hidden.first().at(0).toString());
+    QCOMPARE(revealed.size(), kSixWindows.size());
+    QVERIFY2(ScrollTestUtils::defaultScreenRect().contains(revealed.value(QStringLiteral("app|b"))),
+             "the returning window is not in view in the revealed layout");
+    // The strip is untouched until the switch.
+    const std::optional<PhosphorEngine::PlacementStateKey> held = engine->heldKeyForWindow(QStringLiteral("app|b"));
+    QVERIFY(held);
+    QCOMPARE(held->desktop, 2);
+
+    engine->handoffRelease(QStringLiteral("app|b"));
+    engine->setCurrentDesktopForScreen(QStringLiteral("S1"), 1);
+    QCoreApplication::processEvents();
+    QVERIFY(!tiled.isEmpty());
+    const QHash<QString, QRect> switched = rectsInBatch(tiled.last().at(0).toString());
+    for (const QString& id : kSixWindows) {
+        QCOMPARE(switched.value(id), revealed.value(id));
+    }
 }
 
 QTEST_GUILESS_MAIN(TestScrollEngineMaximize)
