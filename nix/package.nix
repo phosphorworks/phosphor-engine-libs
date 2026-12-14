@@ -45,11 +45,11 @@ let
   # it. CMake checks each against the pin's hash again before unpacking it.
   # fetchurl, not fetchFromGitHub: the pin hashes the archive file itself.
   phosphorLibsArchive = {
-    name = "phosphor-libs-44ebdcba4515362ebbce28366ee7b8e897102bcd.tar.gz";
+    name = "phosphor-libs-4f5ebea77ec25b2fe37b65c4a14a5db18200f7a2.tar.gz";
     path = fetchurl {
-      url = "https://github.com/phosphorworks/phosphor-libs/archive/44ebdcba4515362ebbce28366ee7b8e897102bcd.tar.gz";
-      # sha256 69fffe475fd0413ec58f58c3904722641064569d0b80c84aaebf49b644da2e35
-      hash = "sha256-af/+R1/QQT7Fj1jDkEciZBBkVp0LgMhKrr9JtkTaLjU=";
+      url = "https://github.com/phosphorworks/phosphor-libs/archive/4f5ebea77ec25b2fe37b65c4a14a5db18200f7a2.tar.gz";
+      # sha256 04a1d48ad3eef4e1f83b269297938aefc88e7d082cb0e51b78394d2e32296a23
+      hash = "sha256-BKHUitPu9OH4OyaSl5OK78iOfQgssOUbeDlNLjIpaiM=";
     };
   };
   # The Luau and jsoncons archives of the pinned phosphor-libs commit, which
@@ -87,11 +87,11 @@ let
         };
       }
       {
-        name = "phosphor-components-5cec86a46c4d0c9fb36f3e76b60b309a86ec4845.tar.gz";
+        name = "phosphor-components-0200e2d426a751c3b88bea4f747fb00b393e920f.tar.gz";
         path = fetchurl {
-          url = "https://github.com/phosphorworks/phosphor-components/archive/5cec86a46c4d0c9fb36f3e76b60b309a86ec4845.tar.gz";
-          # sha256 4d15e788044cf456ef2c3b82031993c440506c71ff03810eca23b18e9ca5cb37
-          hash = "sha256-TRXniARM9FbvLDuCAxmTxEBQbHH/A4EOyiOxjpylyzc=";
+          url = "https://github.com/phosphorworks/phosphor-components/archive/0200e2d426a751c3b88bea4f747fb00b393e920f.tar.gz";
+          # sha256 fddaadc9160c0ae49dd40cfe7200fd4cd2d32dd79439ebfbe9bc3d2ae8868d89
+          hash = "sha256-/dqtyRYMCuSd1Az+cgD9TNLTLdeUOev76bw9KuiGjYk=";
         };
       }
     ]

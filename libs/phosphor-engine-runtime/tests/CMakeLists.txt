@@ -56,6 +56,8 @@ phosphorengineruntime_add_test(test_screen_rename)
 phosphorengineruntime_add_test(test_screen_rename_release)
 phosphorengineruntime_add_test(test_compositor_screens)
 target_link_libraries(test_compositor_screens PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)
+phosphorengineruntime_add_test(test_engine_placement_transport)
+target_link_libraries(test_engine_placement_transport PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)
 phosphorengineruntime_add_test(test_interactive_resize)
 target_link_libraries(test_interactive_resize PRIVATE PhosphorTiles::PhosphorTiles PhosphorTileEngine::PhosphorTileEngine
                                                       PhosphorScrollEngine::PhosphorScrollEngine)
