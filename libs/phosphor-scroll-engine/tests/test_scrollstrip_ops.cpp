@@ -107,6 +107,7 @@ private Q_SLOTS:
     void minimizePicksNearestVisibleSibling();
     void renormalizationRespectsAutoFloors();
     void minHeightClampStaysInBudget();
+    void joinsRefuseAStackTheMinimumsCannotFit();
     void centeringPolicySurvivesCollapseAndConsume();
     void takeWindowLeavesFocusPolicyAlone();
     void leadOfActiveRemovalHoldsTheActiveColumnStill();
@@ -1412,10 +1413,11 @@ void TestScrollStripOps::minHeightClampStaysInBudget()
     const QSize min200 = Ax::t(QSize(0, 200));
     QVERIFY(
         strip.insertWindow(QStringLiteral("a"), kHalf, ColumnDisplay::Normal, params, min400.width(), min400.height()));
-    QVERIFY(strip.insertWindowIntoActiveColumn(QStringLiteral("b"), kHalf, ColumnDisplay::Normal, params,
-                                               min400.width(), min400.height()));
-    QVERIFY(strip.insertWindowIntoActiveColumn(QStringLiteral("c"), kHalf, ColumnDisplay::Normal, params,
-                                               min200.width(), min200.height()));
+    // Through insertWindowIntoColumnAt: the restore paths still build such a
+    // stack, while the join verbs refuse it
+    // (joinsRefuseAStackTheMinimumsCannotFit).
+    QVERIFY(strip.insertWindowIntoColumnAt(0, 1, QStringLiteral("b"), params, min400.width(), min400.height()));
+    QVERIFY(strip.insertWindowIntoColumnAt(0, 2, QStringLiteral("c"), params, min200.width(), min200.height()));
 
     const ResolvedStrip r = strip.relayout(params);
     // The walk below is the whole assertion, so its shape is pinned first: a
@@ -1863,6 +1865,179 @@ void TestScrollStripOps::scrollViewByClampsTheDeltaNotThePosition()
     QCOMPARE(viewX(), overshot - 1); // one step back, not a snap to maxViewX
     QVERIFY(!strip.scrollViewBy(1, params));
     QCOMPARE(viewX(), overshot - 1);
+}
+
+void TestScrollStripOps::joinsRefuseAStackTheMinimumsCannotFit()
+{
+    // Two windows whose minimums across the strip fit the column one at a
+    // time, but not together with the gap between them: 420 + 10 + 420 = 850
+    // is past the 800 the column has. A join made such a stack, and the
+    // relayout laid the second tile out past the work area, where the engine
+    // parked it. The window was gone from the screen. Every join verb refuses
+    // that stack, and the positive control shows that a stack that fits still
+    // joins.
+    const auto params = defaultParams();
+    const QSize min420 = Ax::t(QSize(0, 420));
+    const QSize min390 = Ax::t(QSize(0, 390));
+    const auto twoColumns = [&params](const QSize& minA, const QSize& minB) {
+        ScrollStrip strip;
+        const bool ok =
+            strip.insertWindow(QStringLiteral("a"), kHalf, ColumnDisplay::Normal, params, minA.width(), minA.height())
+            && strip.insertWindow(QStringLiteral("b"), kHalf, ColumnDisplay::Normal, params, minB.width(),
+                                  minB.height());
+        return (ok && strip.columnCount() == 2) ? strip : ScrollStrip{};
+    };
+
+    {
+        const ScrollStrip strip = twoColumns(min420, min420);
+        QCOMPARE(strip.columnCount(), 2);
+        QVERIFY(!strip.columnHoldsArrival(0, 420, params));
+        // A tabbed column shows one tab at a time, so every tab has the whole
+        // column and any arrival fits.
+        QVERIFY(strip.columnHoldsArrival(0, 420, params, ColumnDisplay::Tabbed));
+        // No column there.
+        QVERIFY(!strip.columnHoldsArrival(2, 0, params));
+    }
+    QVERIFY(twoColumns(min390, min390).columnHoldsArrival(0, 390, params));
+    // A column maximized to the edges stacks with no gap: 396 + 396 = 792
+    // fits there, while 396 + 10 + 396 = 802 does not fit a plain column.
+    {
+        const QSize min396 = Ax::t(QSize(0, 396));
+        ScrollStrip strip = twoColumns(min396, min396);
+        QCOMPARE(strip.columnCount(), 2);
+        QVERIFY(!strip.columnHoldsArrival(0, 396, params));
+        QVERIFY(strip.setMaximizedToEdgesForWindow(QStringLiteral("a"), true));
+        QVERIFY(strip.columnHoldsArrival(0, 396, params));
+    }
+    // A minimized tile is laid out nowhere, so its minimum takes no room.
+    {
+        ScrollStrip strip = twoColumns(min420, min420);
+        QCOMPARE(strip.columnCount(), 2);
+        QVERIFY(strip.insertWindowIntoColumnAt(0, 1, QStringLiteral("m"), params, min420.width(), min420.height()));
+        QVERIFY(strip.setWindowMinimized(QStringLiteral("m"), true, params));
+        QVERIFY(!strip.columnHoldsArrival(0, 420, params));
+        QVERIFY(strip.setWindowMinimized(QStringLiteral("a"), true, params));
+        QVERIFY(strip.columnHoldsArrival(0, 420, params));
+    }
+
+    // Consume: b stays in its own column, and nothing moves.
+    {
+        ScrollStrip strip = twoColumns(min420, min420);
+        QCOMPARE(strip.columnCount(), 2);
+        QVERIFY(strip.focusColumn(0, params));
+        QVERIFY(!strip.consumeWindowIntoColumn(params));
+        QCOMPARE(strip.columnCount(), 2);
+        QCOMPARE(strip.activeWindowId(), QStringLiteral("a"));
+    }
+    {
+        ScrollStrip strip = twoColumns(min390, min390);
+        QCOMPARE(strip.columnCount(), 2);
+        QVERIFY(strip.focusColumn(0, params));
+        QVERIFY(strip.consumeWindowIntoColumn(params));
+        QCOMPARE(strip.columnCount(), 1);
+    }
+
+    // Consume-or-expel of a lone tile into the lead neighbor.
+    {
+        ScrollStrip strip = twoColumns(min420, min420);
+        QCOMPARE(strip.columnCount(), 2);
+        QCOMPARE(strip.activeWindowId(), QStringLiteral("b"));
+        QVERIFY(!strip.consumeOrExpel(-1, params));
+        QCOMPARE(strip.columnCount(), 2);
+        QCOMPARE(strip.activeWindowId(), QStringLiteral("b"));
+    }
+    {
+        ScrollStrip strip = twoColumns(min390, min390);
+        QCOMPARE(strip.columnCount(), 2);
+        QVERIFY(strip.consumeOrExpel(-1, params));
+        QCOMPARE(strip.columnCount(), 1);
+    }
+
+    // An open into the active column: refused, so the caller opens the window
+    // in a column of its own. A tabbed override still joins.
+    {
+        ScrollStrip strip;
+        QVERIFY(strip.insertWindow(QStringLiteral("a"), kHalf, ColumnDisplay::Normal, params, min420.width(),
+                                   min420.height()));
+        QVERIFY(!strip.insertWindowIntoActiveColumn(QStringLiteral("b"), kHalf, std::nullopt, params, min420.width(),
+                                                    min420.height()));
+        QCOMPARE(strip.columns().at(0).tiles.size(), 1);
+        QCOMPARE(strip.columns().at(0).display, ColumnDisplay::Normal);
+        QVERIFY(strip.insertWindowIntoActiveColumn(QStringLiteral("b"), kHalf, ColumnDisplay::Tabbed, params,
+                                                   min420.width(), min420.height()));
+        QCOMPARE(strip.columns().at(0).tiles.size(), 2);
+        QCOMPARE(strip.columns().at(0).display, ColumnDisplay::Tabbed);
+        // A Normal override on the tabbed host is judged as a stack, and the
+        // refusal leaves the host tabbed.
+        QVERIFY(!strip.insertWindowIntoActiveColumn(QStringLiteral("c"), kHalf, ColumnDisplay::Normal, params,
+                                                    min420.width(), min420.height()));
+        QCOMPARE(strip.columns().at(0).tiles.size(), 2);
+        QCOMPARE(strip.columns().at(0).display, ColumnDisplay::Tabbed);
+
+        // Leaving Tabbed would stack a and b: refused by the checked toggle.
+        QVERIFY(!strip.toggleActiveColumnTabbed(params));
+        QCOMPARE(strip.columns().at(0).display, ColumnDisplay::Tabbed);
+    }
+
+    // A rotate that would land two tabs in a Normal slot whose stack cannot
+    // fit them moves nothing.
+    {
+        ScrollStrip strip;
+        QVERIFY(strip.insertWindow(QStringLiteral("a"), kHalf, ColumnDisplay::Normal, params, min420.width(),
+                                   min420.height()));
+        QVERIFY(strip.insertWindowIntoActiveColumn(QStringLiteral("b"), kHalf, ColumnDisplay::Tabbed, params,
+                                                   min420.width(), min420.height()));
+        QVERIFY(strip.insertWindow(QStringLiteral("c"), kHalf, ColumnDisplay::Normal, params));
+        QCOMPARE(strip.columnCount(), 2);
+        QCOMPARE(strip.visibleColumnIndices(params).size(), 2);
+        const QStringList before = strip.windowsInOrder();
+        QCOMPARE(strip.rotateVisibleColumns(true, params), 0);
+        QCOMPARE(strip.windowsInOrder(), before);
+        // The control: with the minimums gone the same rotate moves them.
+        QVERIFY(strip.setWindowMinimumSize(QStringLiteral("a"), 0, 0));
+        QVERIFY(strip.setWindowMinimumSize(QStringLiteral("b"), 0, 0));
+        QVERIFY(strip.rotateVisibleColumns(true, params) >= 2);
+        QVERIFY(strip.windowsInOrder() != before);
+    }
+
+    // A Normal stack that overflows already, built by a restore path, keeps
+    // its fit when it moves to another Normal slot, so it does not block the
+    // rotate.
+    {
+        ScrollStrip strip;
+        QVERIFY(strip.insertWindow(QStringLiteral("a"), kHalf, ColumnDisplay::Normal, params, min420.width(),
+                                   min420.height()));
+        QVERIFY(strip.insertWindowIntoColumnAt(0, 1, QStringLiteral("b"), params, min420.width(), min420.height()));
+        QVERIFY(strip.insertWindow(QStringLiteral("c"), kHalf, ColumnDisplay::Normal, params));
+        QCOMPARE(strip.columnCount(), 2);
+        QCOMPARE(strip.visibleColumnIndices(params).size(), 2);
+        QVERIFY(!ScrollStrip::tilesFitAsStack(strip.columns().at(0).tiles, false, params));
+        QVERIFY(strip.rotateVisibleColumns(true, params) >= 2);
+    }
+
+    // consumeCandidateTileIndex names the next column's active tile, and -1
+    // when the active column is the last one.
+    {
+        ScrollStrip strip;
+        QVERIFY(strip.insertWindow(QStringLiteral("a"), kHalf, ColumnDisplay::Normal, params));
+        QVERIFY(strip.insertWindow(QStringLiteral("b"), kHalf, ColumnDisplay::Normal, params));
+        QVERIFY(strip.insertWindowIntoColumnAt(1, 1, QStringLiteral("c"), params));
+        QVERIFY(strip.setWindowMinimized(QStringLiteral("c"), true, params));
+        strip.focusWindow(QStringLiteral("b"), params);
+        QCOMPARE(strip.activeWindowId(), QStringLiteral("b"));
+        QCOMPARE(strip.consumeCandidateTileIndex(), -1);
+        strip.focusWindow(QStringLiteral("a"), params);
+        QCOMPARE(strip.activeWindowId(), QStringLiteral("a"));
+        QCOMPARE(strip.consumeCandidateTileIndex(), 0);
+    }
+
+    // With minimum sizes not respected the relayout ignores them, so nothing
+    // overflows and the join stands.
+    {
+        ScrollLayoutParams loose = params;
+        loose.respectMinimumSize = false;
+        QVERIFY(twoColumns(min420, min420).columnHoldsArrival(0, 420, loose));
+    }
 }
 
 QTEST_APPLESS_MAIN(TestScrollStripOps)

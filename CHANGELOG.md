@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-scroll-engine`: `ScrollStrip::columnHoldsArrival` answers whether a column has room for one more tile,
+  and `ScrollStrip::tilesFitAsStack` whether tiles fit a column as a stack. `ScrollStrip::toggleActiveColumnTabbed`
+  has an overload with layout parameters that refuses to leave tabbed display when the tabs do not fit as a stack.
+  `ScrollStrip::consumeCandidateTileIndex` names the tile that a consume takes.
 - `phosphor-engine-runtime`: `EnginePlacementTransport` (`PhosphorEngineRuntime/EnginePlacementTransport.h`) implements
   `PhosphorCompositor::IPlacementTransport` in process over `EngineRuntime` without D-Bus. It routes signals over
   queued connections and queues call replies after dispatch so signals arrive before replies. It enforces the
@@ -161,6 +165,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-scroll-engine`, `phosphor-engine-runtime`: a window no longer goes off the screen when it joins a column
+  that has no room for it. Before, a join stacked the window even when the column was too small. The minimum sizes of
+  the tiles across the strip and the gaps between them did not fit. The last tile was then laid out past the work area
+  and parked off the screen. Now a drop on the middle of such a column opens a new column, and so does an open into
+  the active column. Consume and consume or expel refuse the join. Leaving tabbed display and a rotate also refuse a
+  stack that does not fit. The navigation OSD says that the column has no room.
 - `phosphor-workspaces`, `phosphor-engine-runtime`: dynamic workspaces no longer delete the context settings of a
   desktop (its mode, layout or disable switch). Before, the reaper removed an empty desktop that was not the last one.
   The next desktop took its number, and the renumber dropped the settings of that number. The reaper now keeps an

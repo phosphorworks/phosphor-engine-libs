@@ -547,14 +547,19 @@ private Q_SLOTS:
         engine->refreshConfigFromSettings();
 
         QSignalSpy tiled(engine, &ScrollEngine::windowsTiled);
-        // Two tiles stacked into one column, each with a 600px minimum
-        // ACROSS the strip on an 800px cross extent: the min-size clamp lays
-        // the second tile out past the work area (relayout documents the
-        // overflow as standing). The minimum is transposed with the fixture,
-        // because what overflows a stack is the extent the stack divides.
+        // Two tiles stack into one column. After the join, each raises its
+        // minimum ACROSS the strip to 600px on an 800px cross extent, and the
+        // min-size clamp lays the second tile out past the work area
+        // (relayout documents the overflow as standing). A join refuses such
+        // a stack (ScrollStrip::columnHoldsArrival), so the minimums grow
+        // after it, as a client's can. The minimum is transposed with the
+        // fixture, because what overflows a stack is the extent the stack
+        // divides.
+        engine->windowOpened(QStringLiteral("app|a"), kS1, 0, 0);
+        engine->windowOpened(QStringLiteral("app|b"), kS1, 0, 0);
         const QSize minSize = Ax::t(QSize(0, 600));
-        engine->windowOpened(QStringLiteral("app|a"), kS1, minSize.width(), minSize.height());
-        engine->windowOpened(QStringLiteral("app|b"), kS1, minSize.width(), minSize.height());
+        engine->windowMinSizeUpdated(QStringLiteral("app|a"), minSize.width(), minSize.height());
+        engine->windowMinSizeUpdated(QStringLiteral("app|b"), minSize.width(), minSize.height());
         engine->retile(kS1);
         QCoreApplication::processEvents();
 
