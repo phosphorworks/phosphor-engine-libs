@@ -67,6 +67,7 @@ private Q_SLOTS:
     }
 
     void plainColumnFocusStopsAtTheEdge();
+    void stackVerbsReportNoRoom();
     void wrapColumnFocusWrapsToTheFarEnd();
     void wrapOnASingleColumnRefusesBothWays();
     void focusWindowTopBottomWalkTheColumn();
@@ -164,6 +165,70 @@ void TestScrollEngineVerbs::plainColumnFocusStopsAtTheEdge()
     engine->focusColumnPlain(2, QStringLiteral("S1"));
     QCOMPARE(feedback.count(), countBefore);
     QCOMPARE(state->strip().activeWindowId(), QStringLiteral("app|b"));
+}
+
+void TestScrollEngineVerbs::stackVerbsReportNoRoom()
+{
+    // Each verb refuses to make a stack that cannot fit its minimums, and
+    // says that the column has no room rather than that nothing is there.
+    // The minimums are 420 across the strip on an 800 px cross extent, so
+    // two tiles need 840.
+    const QString s1 = QStringLiteral("S1");
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {s1});
+    const QSize min420 = Ax::t(QSize(0, 420));
+    engine->windowOpened(QStringLiteral("app|a"), s1, min420.width(), min420.height());
+    engine->windowOpened(QStringLiteral("app|b"), s1, min420.width(), min420.height());
+    ScrollState* state = stateFor(engine, s1);
+    QVERIFY(state);
+    QCOMPARE(state->strip().columnCount(), 2);
+    QSignalSpy feedback(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback);
+
+    engine->windowFocused(QStringLiteral("app|a"), s1);
+    engine->consumeWindowIntoColumn(s1);
+    QCOMPARE(state->strip().columnCount(), 2);
+    QVERIFY(!feedback.isEmpty());
+    QCOMPARE(feedback.last().at(0).toBool(), false);
+    QCOMPARE(feedback.last().at(1).toString(), QStringLiteral("consume"));
+    QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("no_room"));
+
+    engine->windowFocused(QStringLiteral("app|b"), s1);
+    feedback.clear();
+    engine->consumeOrExpelWindow(-1, s1);
+    QCOMPARE(state->strip().columnCount(), 2);
+    QVERIFY(!feedback.isEmpty());
+    QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("no_room"));
+
+    // A tabbed column whose tabs grow minimums that a stack cannot fit: it
+    // cannot leave Tabbed, and a rotate that would land its tabs in the Normal
+    // slot of b is refused too.
+    engine->windowOpened(QStringLiteral("app|c"), s1, 0, 0);
+    engine->windowOpened(QStringLiteral("app|d"), s1, 0, 0);
+    engine->windowFocused(QStringLiteral("app|d"), s1);
+    engine->consumeOrExpelWindow(-1, s1); // d joins c
+    QCOMPARE(state->strip().columnOfWindow(QStringLiteral("app|d")),
+             state->strip().columnOfWindow(QStringLiteral("app|c")));
+    engine->toggleColumnTabbed(s1);
+    const int tabbedColumn = state->strip().columnOfWindow(QStringLiteral("app|c"));
+    QCOMPARE(state->strip().columns().at(tabbedColumn).display, ColumnDisplay::Tabbed);
+    engine->windowMinSizeUpdated(QStringLiteral("app|c"), min420.width(), min420.height());
+    engine->windowMinSizeUpdated(QStringLiteral("app|d"), min420.width(), min420.height());
+    feedback.clear();
+    engine->toggleColumnTabbed(s1);
+    QCOMPARE(state->strip().columns().at(tabbedColumn).display, ColumnDisplay::Tabbed);
+    QVERIFY(!feedback.isEmpty());
+    QCOMPARE(feedback.last().at(1).toString(), QStringLiteral("tabbed"));
+    QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("no_room"));
+
+    // Only c+d and b are on screen once the strip scrolls to the tabbed
+    // column, so the rotate moves c+d into b's Normal slot.
+    const QStringList orderBefore = state->strip().windowsInOrder();
+    feedback.clear();
+    engine->rotateWindows(true, PhosphorEngine::NavigationContext{QString(), s1});
+    QCOMPARE(state->strip().windowsInOrder(), orderBefore);
+    QVERIFY(!feedback.isEmpty());
+    QCOMPARE(feedback.last().at(1).toString(), QStringLiteral("rotate"));
+    QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("no_room"));
 }
 
 void TestScrollEngineVerbs::wrapColumnFocusWrapsToTheFarEnd()

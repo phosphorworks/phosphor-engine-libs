@@ -41,6 +41,33 @@ namespace {
 constexpr int kEdgeBandMaxPx = 96;
 constexpr int kEdgeBandDivisor = 4;
 
+using DropTarget = PhosphorEngine::IPlacementEngine::DragInsertTarget;
+
+/// The target that a drop on @p target lands on in @p strip. A join of a
+/// column that cannot hold the dragged window (ScrollStrip::columnHoldsArrival,
+/// with @p draggedMin, the minimum that the preview carries) opens a column
+/// right after that column instead. Otherwise the relayout lays the trailing
+/// tile out past the work area, and the engine parks it off the screen. The
+/// hit-test answers a column for such a drop already. This covers a minimum
+/// that changed after the last hit-test, and the commit and the indicator
+/// share it, so the indicator still shows where the drop lands.
+DropTarget heldDropTarget(const ScrollStrip& strip, DropTarget target, const QSize& draggedMin,
+                          const ScrollLayoutParams& params)
+{
+    if (!target.isValid() || target.newSlot || strip.isEmpty()) {
+        return target;
+    }
+    const int joinColumn = std::clamp(target.primary, 0, strip.columnCount() - 1);
+    if (strip.columnHoldsArrival(joinColumn, params.axis.crossSize(draggedMin), params)) {
+        return target;
+    }
+    target.primary = joinColumn + 1;
+    target.secondary = -1;
+    target.newSlot = true;
+    target.leadingEdge = false;
+    return target;
+}
+
 /// Make @p windowId the active window of @p strip again, as it was when a
 /// hold began, without moving the view. A cancel's re-insert leaves whichever
 /// column inherited the focus at begin's take active (insertWindowAt takes no
@@ -483,8 +510,11 @@ void ScrollEngine::commitDragInsertPreview()
     // (new slot, empty strip, and the no-target append/restore fallbacks
     // below) adds one, so absent a valid join target the +1 is the better
     // prediction for the defensive arms too.
+    // A join keeps the column count, so the check runs against the live one.
+    const DropTarget dropTarget = heldDropTarget(strip, p.lastTarget, QSize(p.carried.minWidth, p.carried.minHeight),
+                                                 layoutParamsForScreen(p.targetScreenId));
     const int postDropColumns =
-        strip.columnCount() + ((!p.lastTarget.isValid() || p.lastTarget.newSlot || strip.isEmpty()) ? 1 : 0);
+        strip.columnCount() + ((!dropTarget.isValid() || dropTarget.newSlot || strip.isEmpty()) ? 1 : 0);
     const ScrollLayoutParams params = layoutParamsForScreen(p.targetScreenId, postDropColumns);
     // The view the drop was AIMED against, captured before the insert can
     // move the active column (the anchor is active-relative, so reading it
@@ -529,15 +559,15 @@ void ScrollEngine::commitDragInsertPreview()
     // Whether the drop JOINED a host column, for the tabbed-extent hand-back
     // below.
     bool joinedColumn = false;
-    if (p.lastTarget.isValid()) {
-        if (p.lastTarget.newSlot || strip.isEmpty()) {
-            inserted = strip.insertWindowAt(std::clamp(p.lastTarget.primary, 0, strip.columnCount()), p.windowId,
+    if (dropTarget.isValid()) {
+        if (dropTarget.newSlot || strip.isEmpty()) {
+            inserted = strip.insertWindowAt(std::clamp(dropTarget.primary, 0, strip.columnCount()), p.windowId,
                                             dropIntents.width, dropIntents.display, params);
             createdColumn = inserted;
         } else {
-            const int joinColumn = std::clamp(p.lastTarget.primary, 0, strip.columnCount() - 1);
-            const int tileIndex = p.lastTarget.secondary >= 0
-                ? p.lastTarget.secondary
+            const int joinColumn = std::clamp(dropTarget.primary, 0, strip.columnCount() - 1);
+            const int tileIndex = dropTarget.secondary >= 0
+                ? dropTarget.secondary
                 : static_cast<int>(strip.columns().at(joinColumn).tiles.size());
             inserted = strip.insertWindowIntoColumnAt(joinColumn, tileIndex, p.windowId, params, dropIntents.minWidth,
                                                       dropIntents.minHeight);
@@ -1026,13 +1056,28 @@ ScrollEngine::computeDragInsertTargetAtPoint(const QString& screenId, const QPoi
         // Floor of 1 so integer division on a degenerate sliver still
         // leaves bands.
         const int band = std::clamp(params.axis.mainSize(column.rect) / kEdgeBandDivisor, 1, kEdgeBandMaxPx);
-        if (cursorMain < params.axis.mainLow(column.rect) + band) {
+        // The middle band joins only a column that can hold the dragged
+        // window beside its tiles. A stack that cannot fit its minimums lays
+        // its trailing tiles out past the work area. There they are parked off
+        // the screen, and the window is gone from view. For such a column the
+        // leading half answers as the leading band and the trailing half as
+        // the trailing band, so every drop on it opens a column. The dragged
+        // window's minimum is the one that the preview carries.
+        // windowMinSizeUpdated keeps it current through the drag.
+        const QSize draggedMin = m_dragInsertPreview
+            ? QSize(m_dragInsertPreview->carried.minWidth, m_dragInsertPreview->carried.minHeight)
+            : QSize(0, 0);
+        const bool joinFits =
+            state->strip().columnHoldsArrival(column.columnIndex, params.axis.crossSize(draggedMin), params);
+        const int leadingBandEnd = joinFits ? params.axis.mainLow(column.rect) + band
+                                            : params.axis.mainLow(column.rect) + params.axis.mainSize(column.rect) / 2;
+        if (cursorMain < leadingBandEnd) {
             target.primary = column.columnIndex;
             target.newSlot = true;
             target.leadingEdge = isFirstVisible;
             return target;
         }
-        if (cursorMain > params.axis.mainHigh(column.rect) - band) {
+        if (!joinFits || cursorMain > params.axis.mainHigh(column.rect) - band) {
             target.primary = isLastVisible ? column.columnIndex + 1 : column.columnIndex;
             target.newSlot = true;
             return target;
@@ -1083,8 +1128,7 @@ QRect ScrollEngine::dragInsertIndicatorRect(const QString& screenId) const
         || !PhosphorScreens::ScreenIdentity::screensMatch(m_dragInsertPreview->targetScreenId, screenId)) {
         return {};
     }
-    const DragInsertTarget target = m_dragInsertPreview->lastTarget;
-    if (!target.isValid()) {
+    if (!m_dragInsertPreview->lastTarget.isValid()) {
         return {};
     }
     // The preview's CAPTURED key, like commit and the hit-test: a context
@@ -1095,6 +1139,11 @@ QRect ScrollEngine::dragInsertIndicatorRect(const QString& screenId) const
         return {};
     }
     const DragInsertPreview& p = *m_dragInsertPreview;
+    // The target commit lands on (heldDropTarget), so the indicator does not
+    // promise a join that the commit turns into a column.
+    const DragInsertTarget target =
+        heldDropTarget(state->strip(), p.lastTarget, QSize(p.carried.minWidth, p.carried.minHeight),
+                       layoutParamsForScreen(p.targetScreenId));
 
     // SIMULATE THE DROP RATHER THAN MODEL IT.
     //

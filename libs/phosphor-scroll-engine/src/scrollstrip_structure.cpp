@@ -259,6 +259,17 @@ bool ScrollStrip::insertWindowIntoActiveColumn(const QString& windowId, const Co
     // overwriting with the config default would silently un-tab a column
     // the user toggled.
     //
+    Tile tile;
+    tile.windowId = windowId;
+    tile.minWidth = minWidth;
+    tile.minHeight = minHeight;
+    // A stack whose minimums cannot fit the column lays the trailing tiles
+    // out past the work area, where they are parked off the screen. Refused
+    // before the display override touches the host, so the host stays as it
+    // was. The caller then opens the window in a column of its own.
+    if (!columnHoldsArrival(m_activeColumnIdx, tile.minCross(params.axis), params, displayOverride)) {
+        return false;
+    }
     // Applied BEFORE the tile joins, so an openTabbed rule that turns the host
     // tabbed hands the extent to the tab already on show. Run after the
     // append it would name the ARRIVAL, whose height is the context default —
@@ -267,10 +278,6 @@ bool ScrollStrip::insertWindowIntoActiveColumn(const QString& windowId, const Co
     if (displayOverride) {
         applyColumnDisplay(*col, *displayOverride);
     }
-    Tile tile;
-    tile.windowId = windowId;
-    tile.minWidth = minWidth;
-    tile.minHeight = minHeight;
     tile.height = params.defaultWindowHeight;
     col->tiles.append(tile);
     col->activeTileIdx = col->tiles.size() - 1;
@@ -781,21 +788,20 @@ bool ScrollStrip::moveActiveTile(int delta)
     return true;
 }
 
-bool ScrollStrip::consumeWindowIntoColumn(const ScrollLayoutParams& params)
+int ScrollStrip::consumeCandidateTileIndex() const
 {
     if (m_activeColumnIdx < 0 || m_activeColumnIdx + 1 >= m_columns.size()) {
-        return false;
+        return -1;
     }
     // A fully-minimized neighbour is invisible (every focus verb skips it);
     // pulling a hidden tile out of it would surprise. Match the focus
     // verbs and refuse.
-    if (m_columns.at(m_activeColumnIdx + 1).isFullyMinimized()) {
-        return false;
+    const Column& source = m_columns.at(m_activeColumnIdx + 1);
+    if (source.isFullyMinimized()) {
+        return -1;
     }
-    const int oldViewOffset = viewOffsetFor(params);
-    Column& source = m_columns[m_activeColumnIdx + 1];
-    int takeIdx = qBound(0, source.activeTileIdx, source.tiles.size() - 1);
-    // The neighbour is not fully minimized (guarded above), but its ACTIVE
+    const int takeIdx = qBound(0, source.activeTileIdx, int(source.tiles.size()) - 1);
+    // The neighbor is not fully minimized (guarded above), but its ACTIVE
     // tile still can be — taking that one would pull an invisible window into
     // this column and make it the active tile. Walk to the nearest visible
     // tile instead. Ties break DOWNWARD, matching setWindowMinimized's
@@ -803,16 +809,28 @@ bool ScrollStrip::consumeWindowIntoColumn(const ScrollLayoutParams& params)
     // and must not answer it differently. (consumeOrExpel does NOT walk at
     // all in this situation — it refuses outright.)
     if (source.tiles.at(takeIdx).minimized) {
-        const int visible = nearestVisibleTileIdx(source.tiles, takeIdx);
-        if (visible < 0) {
-            return false;
-        }
-        takeIdx = visible;
+        return nearestVisibleTileIdx(source.tiles, takeIdx);
+    }
+    return takeIdx;
+}
+
+bool ScrollStrip::consumeWindowIntoColumn(const ScrollLayoutParams& params)
+{
+    const int takeIdx = consumeCandidateTileIndex();
+    if (takeIdx < 0) {
+        return false;
+    }
+    const int oldViewOffset = viewOffsetFor(params);
+    Column& source = m_columns[m_activeColumnIdx + 1];
+    // A stack whose minimums cannot fit the column would lay its trailing
+    // tiles out past the work area, where they are parked off the screen.
+    if (!columnHoldsArrival(m_activeColumnIdx, source.tiles.at(takeIdx).minCross(params.axis), params)) {
+        return false;
     }
     const Tile taken = source.tiles.takeAt(takeIdx);
-    // The walk above can take a tile ABOVE a minimized active one, and the
-    // take then shifts that tile up a slot: follow it, or the slot names the
-    // tile that used to sit below it. Taking the active tile itself leaves
+    // The pick (consumeCandidateTileIndex) can take a tile ABOVE a minimized
+    // active one, and the take then shifts that tile up a slot: follow it, or
+    // the slot names the tile that used to sit below it. Taking the active tile itself leaves
     // the index on the tile that slid into its place, clamped at the end.
     if (source.activeTileIdx > takeIdx) {
         --source.activeTileIdx;
@@ -970,6 +988,11 @@ bool ScrollStrip::consumeOrExpel(int delta, const ScrollLayoutParams& params)
     if (m_columns.at(neighbourIdx).isFullyMinimized() || col->tiles.at(0).minimized) {
         return false;
     }
+    // Same refusal as consumeWindowIntoColumn for a stack whose minimums
+    // cannot fit the neighbor column.
+    if (!columnHoldsArrival(neighbourIdx, col->tiles.at(0).minCross(params.axis), params)) {
+        return false;
+    }
     const Tile taken = col->tiles.takeAt(0);
     removeColumnAt(m_activeColumnIdx);
     const int destIdx = delta > 0 ? m_activeColumnIdx : m_activeColumnIdx - 1;
@@ -1079,8 +1102,23 @@ int ScrollStrip::rotateVisibleColumns(bool clockwise, const ScrollLayoutParams& 
         display.append(source.display);
         maximizedToEdges.append(source.maximizedToEdges);
     }
-    int rotated = 0;
     const int n = visible.size();
+    // Tiles travel and the display stays with the slot, so a tabbed column's
+    // tabs that land in a Normal slot become a stack there. When such a stack
+    // cannot fit its minimums, the relayout lays its trailing tiles out past
+    // the work area, where they are parked off the screen. The rotate is then
+    // refused as a whole, before anything moves. A Normal stack that moves to
+    // a Normal slot keeps its fit, because its maximize-to-edges flag travels
+    // with it. Such a move is never refused, also when the stack overflows
+    // already.
+    for (int i = 0; i < n; ++i) {
+        const int from = clockwise ? (i - 1 + n) % n : (i + 1) % n;
+        if (display.at(from) == ColumnDisplay::Tabbed && m_columns.at(visible.at(i)).display != ColumnDisplay::Tabbed
+            && !tilesFitAsStack(tiles.at(from), maximizedToEdges.at(from), params)) {
+            return 0;
+        }
+    }
+    int rotated = 0;
     const int extentBefore = stripExtentPx(params);
     for (int i = 0; i < n; ++i) {
         const int from = clockwise ? (i - 1 + n) % n : (i + 1) % n;
@@ -1140,6 +1178,21 @@ bool ScrollStrip::toggleActiveColumnTabbed()
     // every tile's own height still intact.
     applyColumnDisplay(*col, col->display == ColumnDisplay::Tabbed ? ColumnDisplay::Normal : ColumnDisplay::Tabbed);
     return true;
+}
+
+bool ScrollStrip::toggleActiveColumnTabbed(const ScrollLayoutParams& params)
+{
+    const Column* col = activeColumn();
+    if (!col) {
+        return false;
+    }
+    // Leaving Tabbed turns every visible tab into a tile of a stack. When the
+    // stack cannot fit its minimums, the relayout lays its trailing tiles out
+    // past the work area, where they are parked off the screen.
+    if (col->display == ColumnDisplay::Tabbed && !tilesFitAsStack(col->tiles, col->maximizedToEdges, params)) {
+        return false;
+    }
+    return toggleActiveColumnTabbed();
 }
 
 bool ScrollStrip::toggleActiveWindowedFullscreen()

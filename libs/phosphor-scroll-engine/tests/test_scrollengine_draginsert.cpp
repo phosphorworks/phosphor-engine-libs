@@ -65,6 +65,8 @@ private Q_SLOTS:
     void hitTestResolvesTargets();
     void hitTestResolvesStackedTileSlots();
     void hitTestMapsThroughAMinimizedTile();
+    void hitTestOpensAColumnWhenTheStackCannotHoldTheMinimums();
+    void commitOpensAColumnWhenAMinimumGrowsAfterTheHitTest();
     void indicatorRectTracksTarget();
     void indicatorRectMatchesTheDropUnderAGap();
     void indicatorRectMatchesTheDropForANewColumn();
@@ -619,6 +621,96 @@ void TestScrollEngineDragInsert::hitTestResolvesStackedTileSlots()
     QVERIFY(!bottom.newSlot);
     QCOMPARE(bottom.secondary, 2);
     engine->cancelDragInsertPreview();
+}
+
+void TestScrollEngineDragInsert::hitTestOpensAColumnWhenTheStackCannotHoldTheMinimums()
+{
+    // A drop on the middle of a column stacks the dragged window under or
+    // over its tile. When the two minimums across the strip and the gap
+    // between them are more than the column has, the relayout lays the
+    // second tile out past the work area and the engine parks it, so the
+    // window is gone from the screen. Seen with two windows whose minimum
+    // heights were 500 and 444 under a 150 px inner gap on a 962 px work
+    // area. Here the minimums are 400 each: 400 + 6 + 400 = 806 is past the
+    // 800 of the work area, while either one alone fits, and with no gap the
+    // pair would fit.
+    const QString s1 = QStringLiteral("S1");
+    const auto run = [&s1](int minCross, bool expectJoin) {
+        QObject owner;
+        ScrollEngine* engine = makeGappedProviderEngine(&owner, {s1});
+        openWindows(engine, s1, {QStringLiteral("a"), QStringLiteral("b")});
+        const QSize minSize = Ax::t(QSize(100, minCross));
+        engine->windowMinSizeUpdated(QStringLiteral("a"), minSize.width(), minSize.height());
+        engine->windowMinSizeUpdated(QStringLiteral("b"), minSize.width(), minSize.height());
+        ScrollState* state = stateFor(engine, s1);
+        QVERIFY(state);
+
+        QVERIFY(engine->beginDragInsertPreview(QStringLiteral("b"), s1));
+        const QRect rectA = tileRectOn(engine, s1, QStringLiteral("a"));
+        QVERIFY(!rectA.isNull());
+        // The trail half across the tile, in the middle band along the
+        // strip: the join slot after a.
+        const DragTarget target = engine->computeDragInsertTargetAtPoint(s1, Ax::pointIn(rectA, 0.5, 0.75));
+        QVERIFY(target.isValid());
+        QCOMPARE(target.newSlot, !expectJoin);
+        engine->updateDragInsertPreview(target);
+        engine->commitDragInsertPreview();
+
+        const ScrollStrip& strip = state->strip();
+        QCOMPARE(strip.columnOfWindow(QStringLiteral("a")) == strip.columnOfWindow(QStringLiteral("b")), expectJoin);
+        QCOMPARE(strip.columnCount(), expectJoin ? 1 : 2);
+        // Either way the dropped window is on screen, inside the work area
+        // across the strip, and not parked past its end.
+        const QRect rectB = tileRectOn(engine, s1, QStringLiteral("b"));
+        QVERIFY(!rectB.isNull());
+        QVERIFY2(Ax::crossEnd(rectB) <= Ax::crossEnd(Ax::defaultScreenRect()),
+                 qPrintable(QStringLiteral("b ends at %1 across the strip").arg(Ax::crossEnd(rectB))));
+    };
+    run(400, false);
+    if (QTest::currentTestFailed()) {
+        return;
+    }
+    // The positive control: 390 + 6 + 390 = 786 fits, so the drop stacks.
+    run(390, true);
+}
+
+void TestScrollEngineDragInsert::commitOpensAColumnWhenAMinimumGrowsAfterTheHitTest()
+{
+    // The hit-test answers a join while the two 390 minimums fit (786 of
+    // 800). Then the dragged window's minimum grows to 400 before the drop,
+    // and 806 no longer fits. The indicator and the commit both judge the
+    // join again, so the drop opens a column where the indicator shows it.
+    const QString s1 = QStringLiteral("S1");
+    QObject owner;
+    ScrollEngine* engine = makeGappedProviderEngine(&owner, {s1});
+    openWindows(engine, s1, {QStringLiteral("a"), QStringLiteral("b")});
+    const QSize min390 = Ax::t(QSize(100, 390));
+    const QSize min400 = Ax::t(QSize(100, 400));
+    engine->windowMinSizeUpdated(QStringLiteral("a"), min400.width(), min400.height());
+    engine->windowMinSizeUpdated(QStringLiteral("b"), min390.width(), min390.height());
+    ScrollState* state = stateFor(engine, s1);
+    QVERIFY(state);
+
+    QVERIFY(engine->beginDragInsertPreview(QStringLiteral("b"), s1));
+    const QRect rectA = tileRectOn(engine, s1, QStringLiteral("a"));
+    QVERIFY(!rectA.isNull());
+    // 400 + 6 + 390 = 796 fits, so this is a join.
+    const DragTarget target = engine->computeDragInsertTargetAtPoint(s1, Ax::pointIn(rectA, 0.5, 0.75));
+    QVERIFY(target.isValid());
+    QVERIFY(!target.newSlot);
+    engine->updateDragInsertPreview(target);
+    engine->windowMinSizeUpdated(QStringLiteral("b"), min400.width(), min400.height());
+    const QRect promised = engine->dragInsertIndicatorRect(s1);
+    QVERIFY(!promised.isNull());
+    engine->commitDragInsertPreview();
+
+    const ScrollStrip& strip = state->strip();
+    QCOMPARE(strip.columnCount(), 2);
+    QVERIFY(strip.columnOfWindow(QStringLiteral("a")) != strip.columnOfWindow(QStringLiteral("b")));
+    const QRect rectB = tileRectOn(engine, s1, QStringLiteral("b"));
+    QVERIFY(!rectB.isNull());
+    QCOMPARE(Ax::crossLen(rectB), Ax::crossLen(promised));
+    QCOMPARE(Ax::mainLen(rectB), Ax::mainLen(promised));
 }
 
 void TestScrollEngineDragInsert::hitTestMapsThroughAMinimizedTile()

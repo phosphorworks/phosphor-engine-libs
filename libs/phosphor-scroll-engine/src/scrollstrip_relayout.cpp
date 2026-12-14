@@ -214,6 +214,70 @@ int ScrollStrip::tileCrossCapacityPx(const QString& windowId, const ScrollLayout
     return qMax(0, availH - siblingFloors);
 }
 
+namespace {
+
+/// Whether @p tiles, laid out as a stack, fit across the strip, with one more
+/// tile of declared minimum @p arrivingMinCrossPx when that is 0 or more.
+/// The relayout keeps each visible tile at its floor and an Auto tile at one
+/// pixel at least. So the floors and the gaps between the tiles are the least
+/// that the stack takes. Only the declared minimums count. A committed floor
+/// that the stack cannot hold is dropped by the engine's settle sweep, and the
+/// tile then takes its share.
+bool stackFits(const QVector<Tile>& tiles, bool maximizedToEdges, int arrivingMinCrossPx,
+               const ScrollLayoutParams& params)
+{
+    // With minimum sizes not respected, the relayout reads no floor.
+    if (!params.respectMinimumSize) {
+        return true;
+    }
+    // The relayout's own area and gap for the column: a column maximized to
+    // the edges stacks in the raw work area with no gap between its tiles.
+    const int fullCross = params.axis.crossSize(maximizedToEdges ? rawAreaFor(params) : params.workArea);
+    if (fullCross <= 0) {
+        return true; // a degenerate area lays nothing out, so there is nothing to judge
+    }
+    const int gap = maximizedToEdges ? 0 : params.gap;
+    int count = 0;
+    qint64 needed = 0;
+    if (arrivingMinCrossPx >= 0) {
+        count = 1;
+        needed = qMax(1, arrivingMinCrossPx);
+    }
+    for (const Tile& tile : tiles) {
+        if (tile.minimized) {
+            continue;
+        }
+        ++count;
+        needed += qMax(1, tile.minCross(params.axis));
+    }
+    if (count == 0) {
+        return true;
+    }
+    needed += static_cast<qint64>(gap) * (count - 1);
+    return needed <= fullCross;
+}
+
+} // namespace
+
+bool ScrollStrip::columnHoldsArrival(int columnIndex, int arrivingMinCrossPx, const ScrollLayoutParams& params,
+                                     std::optional<ColumnDisplay> display) const
+{
+    if (columnIndex < 0 || columnIndex >= m_columns.size()) {
+        return false;
+    }
+    const Column& c = m_columns.at(columnIndex);
+    // Every tab is laid out at the one content rect, so nothing can overflow.
+    if (display.value_or(c.display) == ColumnDisplay::Tabbed) {
+        return true;
+    }
+    return stackFits(c.tiles, c.maximizedToEdges, qMax(0, arrivingMinCrossPx), params);
+}
+
+bool ScrollStrip::tilesFitAsStack(const QVector<Tile>& tiles, bool maximizedToEdges, const ScrollLayoutParams& params)
+{
+    return stackFits(tiles, maximizedToEdges, -1, params);
+}
+
 int ScrollStrip::tabbedColumnCrossPx(const Column& c, const ScrollLayoutParams& params)
 {
     const int fullCross = crossExtent(params);

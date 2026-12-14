@@ -377,6 +377,15 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
             consumePendingInitialOrder(screenId, windowId);
             inserted = true;
             insertArm = "consume-rule";
+        } else if (state->strip().insertWindow(windowId, widthFor(display), display, params, minWidth, minHeight,
+                                               ScrollInsertPosition::RightOfActive)) {
+            // The focused column cannot hold the window
+            // (ScrollStrip::columnHoldsArrival). It opens next to that column,
+            // where its config twin below opens it too, rather than at the
+            // position a mode-transition seed or a blueprint names.
+            consumePendingInitialOrder(screenId, windowId);
+            inserted = true;
+            insertArm = "consume-rule-no-room";
         }
     }
 
