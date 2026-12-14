@@ -245,6 +245,11 @@ Item {
             if (reason === "no_active_layout")
                 return noLayoutText;
 
+            // Scrolling: tabs would land in a stacked column that cannot fit
+            // their minimum sizes.
+            if (reason === "no_room")
+                return qsTr("The windows do not fit the columns they would rotate into");
+
             if (isInternalReason)
                 return unavailableText;
 
@@ -353,6 +358,10 @@ Item {
             if (reason === "no_window" || reason === "no_windows" || reason === "no_focus" || reason === "no_target")
                 return noWindowText;
 
+            // Leaving Tabbed: the tabs cannot fit the column as a stack.
+            if (reason === "no_room")
+                return qsTr("The windows do not fit this column as a stack");
+
             return qsTr("Tabbing is unavailable");
         } else if (action === "fullscreen") {
             // no_target is NOT the same answer as an empty strip here. The
@@ -375,6 +384,11 @@ Item {
         } else if (action === "consume" || action === "expel") {
             if (reason === "no_window" || reason === "no_windows" || reason === "no_focus")
                 return noWindowText;
+
+            // The column cannot fit the minimum sizes of its windows and the
+            // one that would join it.
+            if (reason === "no_room")
+                return qsTr("The column has no room for that window");
 
             return qsTr("No window to move between columns");
         } else if (action === "center") {

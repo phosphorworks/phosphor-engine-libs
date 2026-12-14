@@ -169,6 +169,8 @@ public:
     /// rule): a plain consume-open must not overwrite the host column's
     /// user-toggled display with the config default. The empty-strip
     /// fallback opens with the override when engaged, else Normal.
+    /// False, with the host untouched, when the host cannot hold the arrival
+    /// (columnHoldsArrival, judged as the display the override sets).
     bool insertWindowIntoActiveColumn(const QString& windowId, const ColumnWidth& width,
                                       std::optional<ColumnDisplay> displayOverride, const ScrollLayoutParams& params,
                                       int minWidth = 0, int minHeight = 0);
@@ -282,7 +284,13 @@ public:
     bool moveActiveTile(int delta);
     /// Pull the next column's active tile onto the END of the active
     /// column's stack (niri consume-window-into-column).
+    /// Refused when the active column cannot hold the tile
+    /// (columnHoldsArrival).
     bool consumeWindowIntoColumn(const ScrollLayoutParams& params);
+    /// The index, in the next column, of the tile that consumeWindowIntoColumn
+    /// takes: the active tile, or the nearest visible one when the active tile
+    /// is minimized. -1 when there is no next column or no visible tile in it.
+    int consumeCandidateTileIndex() const;
     /// Push the active tile out into its own new column immediately AFTER
     /// the current one along the strip (niri expel-window-from-column).
     bool expelWindowFromColumn(const ScrollLayoutParams& params);
@@ -298,6 +306,8 @@ public:
     /// is consumed into the neighbour column in @p delta's direction
     /// (appended); otherwise it is expelled into its own new column on that
     /// side. @p delta is -1 (towards the strip's start) / +1 (towards its end).
+    /// The consume is refused when the neighbor cannot hold the tile
+    /// (columnHoldsArrival).
     bool consumeOrExpel(int delta, const ScrollLayoutParams& params);
     /// Remove @p windowId with no focus policy beyond index fixups — the
     /// cross-context transfer / float path (the caller re-homes the window).
@@ -673,6 +683,33 @@ public:
     /// floor past this is one the column can never hold
     /// (ScrollEngine::outgrowsWorkArea).
     int tileCrossCapacityPx(const QString& windowId, const ScrollLayoutParams& params) const;
+    /// Whether the column at @p columnIndex can take one more tile whose
+    /// declared minimum across the strip is @p arrivingMinCrossPx, and still
+    /// lay every tile out inside the work area. For a stack, the declared
+    /// minimums of the visible tiles and of the arrival must fit the column's
+    /// cross extent. The gaps between the tiles count too, and each tile takes
+    /// a pixel at least. Otherwise the relayout lays the trailing tiles past
+    /// the work area, and the engine parks them off the screen. A committed
+    /// floor does not count, because the engine drops one that the stack
+    /// cannot hold. A minimized tile does not count, because it is laid out
+    /// nowhere. Its unminimize can still make a stack that does not fit, as
+    /// can a minimum that grows after the join. The check reads @p params as
+    /// they are before the join. Under smart gaps, a consume that leaves one
+    /// column gains the room of the outer gaps after it, so a consume that
+    /// would just fit there can be refused. A tabbed column shows one tab at
+    /// a time, so it always holds the arrival. Every column holds it when
+    /// minimum sizes are not respected. @p display judges the column as that
+    /// display in place of its own, for a join that also changes it. False
+    /// when @p columnIndex names no column. The join verbs refuse a join that
+    /// this answers false for: consumeWindowIntoColumn, consumeOrExpel,
+    /// insertWindowIntoActiveColumn and the engine's drop on a column. The
+    /// restore paths that use insertWindowIntoColumnAt do not ask.
+    bool columnHoldsArrival(int columnIndex, int arrivingMinCrossPx, const ScrollLayoutParams& params,
+                            std::optional<ColumnDisplay> display = std::nullopt) const;
+    /// Whether @p tiles fit across the strip as a stack, by the same terms as
+    /// columnHoldsArrival with no arrival. @p maximizedToEdges is the column's
+    /// flag: such a column stacks in the raw work area with no gap.
+    static bool tilesFitAsStack(const QVector<Tile>& tiles, bool maximizedToEdges, const ScrollLayoutParams& params);
     /// Pixels the tab indicator takes out of column @p c ALONG the strip: the
     /// difference between the column's main extent and the one its tiles are
     /// offered. 0 for a column that is not tabbed, and whenever the
@@ -692,7 +729,14 @@ public:
 
     // ── Display ──────────────────────────────────────────────────────────────
     /// Toggle the active column between Normal and Tabbed presentation.
+    /// It does not check that the tabs fit the column as a stack: use the
+    /// overload with params for a user's toggle.
     bool toggleActiveColumnTabbed();
+    /// The same toggle, refused (false) when the column leaves Tabbed and its
+    /// visible tabs do not fit it as a stack (tilesFitAsStack). Otherwise the
+    /// relayout lays the trailing tiles out past the work area, where they are
+    /// parked off the screen.
+    bool toggleActiveColumnTabbed(const ScrollLayoutParams& params);
 
     /// Toggle windowed fullscreen on the active tile of the active column.
     /// Layout-neutral: the tile keeps its column slot; the flag only rides
@@ -784,7 +828,8 @@ public:
     /// shrank, so the view cannot be stranded past its end. The active column
     /// index stays put (focus follows the slot; callers activate its new
     /// window). Returns the number of windows rotated, 0 when fewer than two
-    /// columns are visible.
+    /// columns are visible. Also 0, with nothing moved, when a Normal slot
+    /// would receive tiles that do not fit it as a stack (tilesFitAsStack).
     int rotateVisibleColumns(bool clockwise, const ScrollLayoutParams& params);
 
     // ── View ─────────────────────────────────────────────────────────────────
