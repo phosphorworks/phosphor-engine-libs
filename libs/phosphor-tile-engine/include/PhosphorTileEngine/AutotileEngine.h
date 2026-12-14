@@ -833,6 +833,10 @@ public:
     /// and its return to the origin context inserts it where it was among the
     /// windows still there.
     void holdForOwnWorkspace(const QString& windowId) override;
+    /// The window is on its way back. The switch to its origin context puts it
+    /// back among the windows there, with the focus, before that context is
+    /// retiled, instead of its later announce there.
+    void returnFromOwnWorkspace(const QString& windowId);
     void dropOwnWorkspaceHold(const QString& windowId) override;
     QJsonObject ownWorkspaceHoldJson(const QString& windowId) const override;
     void restoreOwnWorkspaceHold(const QString& windowId, const QJsonObject& hold) override;
@@ -1891,7 +1895,17 @@ private:
     {
         PhosphorEngine::TilingStateKey origin;
         QStringList order;
+        /// On its way back (returnFromOwnWorkspace): the switch to the origin
+        /// places it.
+        bool returning = false;
     };
+    /// Where a window back from its own workspace goes in @p state: after as
+    /// many of its old predecessors as are there now.
+    static int ownWorkspaceReturnIndex(const OwnWorkspaceHold& hold, const QString& windowId,
+                                       const PhosphorTiles::TilingState& state);
+    /// Put every returning window whose origin is @p screenId's context in view
+    /// back into that context, focused, and schedule its retile.
+    void placeReturningWindows(const QString& screenId);
     /// Canonical id → hold. Taken back by insertWindow on the origin, and
     /// dropped on close, on dropOwnWorkspaceHold and by pruneStaleWindows.
     QHash<QString, OwnWorkspaceHold> m_ownWorkspaceHolds;

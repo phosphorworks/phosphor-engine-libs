@@ -241,11 +241,8 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     // Parking bounds come from the FULL screen geometry, not the work area —
     // a rect just outside the work area could still sit on-screen over a
     // panel. Fall back to the work area when the screen rect is unknown.
-    QRect screenRect = m_screenManager ? m_screenManager->screenGeometry(screenId)
-                                       : (m_screenGeometryProvider ? m_screenGeometryProvider(screenId) : QRect());
-    if (!screenRect.isValid()) {
-        screenRect = params.workArea;
-    }
+    // parkFrameFor (engine_ownworkspace.cpp) computes the rule below, which
+    // the hidden layout of prepareReveal shares.
 
     // Parking answers WHERE to put an off-viewport column. It deliberately
     // does NOT answer which way that column appears to move — that travels
@@ -273,34 +270,13 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     // rests on the region below the union belonging to NO monitor. The
     // modest offset — just past the union, not at extreme coordinates — is
     // the same stuck-off-screen-folklore guard the old parks carried.
-    int unionBottom = screenRect.bottom();
+    //
     // Every other output, for the straddle clamp: an edge with none past it
     // keeps true rects (resolveTilePlacement). nullopt when no source knows
-    // the topology, which keeps the clamp at every edge.
-    std::optional<QList<QRect>> otherScreens;
-    if (m_screenManager) {
-        // screens() copies the vector; accepted. This runs per applyLayout,
-        // which is per retile except during an edge auto-scroll, where it
-        // runs on every tick; the copy is a handful of small structs either
-        // way, and caching it would add a screen-change invalidation path.
-        const auto allScreens = m_screenManager->screens();
-        otherScreens.emplace();
-        for (const auto& s : allScreens) {
-            unionBottom = qMax(unionBottom, s.geometry.bottom());
-            if (s.geometry != screenRect) {
-                otherScreens->append(s.geometry);
-            }
-        }
-    } else if (m_allScreenGeometriesProvider) {
-        const QList<QRect> allRects = m_allScreenGeometriesProvider();
-        otherScreens.emplace();
-        for (const QRect& r : allRects) {
-            unionBottom = qMax(unionBottom, r.bottom());
-            if (r != screenRect) {
-                otherScreens->append(r);
-            }
-        }
-    }
+    // the topology, which keeps the clamp at every edge (parkFrameFor).
+    const ParkFrame parkFrame = parkFrameFor(screenId, params);
+    const QRect& screenRect = parkFrame.screenRect;
+    const std::optional<QList<QRect>>& otherScreens = parkFrame.otherScreens;
     // How far the VIEW slid since the last emitted batch, as opposed to how
     // far any one window moved. Every carried window in this batch shares it,
     // so the effect can spring it ONCE per output and let the strip ride it
@@ -438,7 +414,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     // Storing the park line per state would close it, at the cost of one
     // more cross-batch memory for a single cosmetic frame — deliberately not
     // taken.
-    const int parkTop = unionBottom + 1 + Detail::kParkMargin;
+    const int parkTop = parkFrame.parkTop;
     // BOTH pairing predicates demand POSITIVE evidence, symmetrically: an
     // entry must exist AND sit on the right side of the park line. A missing
     // entry means neither — onWindowResized's refused-ack arm drops a live
@@ -480,18 +456,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
     if (!dragPreviewSteersView) {
         endStalePeeks(state->strip(), resolved, currentKey, params, screenRect, parkTop, otherScreens);
     }
-    QHash<QString, QSize> tileMinSizes;
-    if (params.respectMinimumSize) {
-        const bool horizontal = params.axis.isHorizontal();
-        for (const Column& column : state->strip().columns()) {
-            for (const Tile& tile : column.tiles) {
-                const int committedMain = committedPeekPx(tile.windowId, params.axis);
-                tileMinSizes.insert(tile.windowId,
-                                    horizontal ? QSize(qMax(tile.minWidth, committedMain), tile.minHeight)
-                                               : QSize(tile.minWidth, qMax(tile.minHeight, committedMain)));
-            }
-        }
-    }
+    const QHash<QString, QSize> tileMinSizes = tileMinSizesFor(state->strip(), params);
     for (const ResolvedColumn& column : resolved.columns) {
         // TAB SWITCH pairing. A tabbed column shows one tile and parks the
         // rest, so activating a tab is two commits that share one rect: the

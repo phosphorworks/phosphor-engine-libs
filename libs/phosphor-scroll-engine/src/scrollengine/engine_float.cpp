@@ -632,6 +632,10 @@ void ScrollEngine::holdForOwnWorkspace(const QString& rawWindowId)
     hold.origin = key;
     hold.width = source.width;
     hold.display = source.display;
+    if (const int tileIdx = source.indexOfWindow(id); tileIdx >= 0) {
+        hold.minWidth = source.tiles.at(tileIdx).minWidth;
+        hold.minHeight = source.tiles.at(tileIdx).minHeight;
+    }
     if (source.tiles.size() > 1) {
         hold.tileIndex = source.indexOfWindow(id);
         hold.stackAnchor = source.anchorSiblingFor(hold.tileIndex);

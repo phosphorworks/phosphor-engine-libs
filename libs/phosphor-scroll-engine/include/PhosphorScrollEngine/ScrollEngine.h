@@ -320,6 +320,20 @@ public:
     /// edges. Back on the origin it returns to the column it shared, or to a
     /// column of its own right of the column that was on its left.
     void holdForOwnWorkspace(const QString& windowId) override;
+    /// The window is on its way back to its origin. The
+    /// hold now waits for the origin to become the context in view
+    /// (setCurrentDesktopForScreen, setCurrentActivity), which gives the
+    /// window its slot and the strip's focus before the switch's batch, so the
+    /// strip is never shown without it. The minimum size of the window's tile
+    /// on the own workspace goes with it.
+    void returnFromOwnWorkspace(const QString& windowId);
+    /// Lay out the strip of @p desktop on @p screenId
+    /// while it is not in view, with every window that returns to it in its
+    /// slot (returnFromOwnWorkspace), and send that layout on
+    /// hiddenWindowsTiled. The strip itself does not change. The context
+    /// switch places the returning windows the same way, so the batch that
+    /// follows the switch resolves the same rects.
+    void prepareReveal(const QString& screenId, int desktop);
     void dropOwnWorkspaceHold(const QString& windowId) override;
     QJsonObject ownWorkspaceHoldJson(const QString& windowId) const override;
     void restoreOwnWorkspaceHold(const QString& windowId, const QJsonObject& hold) override;
@@ -1279,6 +1293,14 @@ Q_SIGNALS:
     /// compositor enriches the window ids with titles and urgency and paints
     /// the pills itself.
     void tabStripsChanged(const QString& screenId, const QString& stripsJson);
+    /// The layout of a strip that is not in view, which the daemon is about to
+    /// show (prepareReveal). Same JSON form as windowsTiled, with only the
+    /// window, the screen and the rect in each entry. The compositor commits
+    /// these frames before the context shows. The batch changes no engine
+    /// memory. The forced batch after the switch is the strip's own. Last of
+    /// the signals, so that the index of every earlier one stays on this
+    /// release branch.
+    void hiddenWindowsTiled(const QString& tileRequestsJson);
 
 private:
     // engine_core.cpp
@@ -2038,7 +2060,40 @@ private:
         ColumnWidth width;
         ColumnDisplay display = ColumnDisplay::Normal;
         bool maximizedToEdges = false;
+        /// The window is on its way back (returnFromOwnWorkspace): the switch
+        /// to the origin places it, not its arrival there.
+        bool returning = false;
+        /// The returning window arrived in another context than its origin
+        /// (the user sent it there, or the move went elsewhere). The switch
+        /// to the origin no longer places it. Its arrival there still does.
+        bool arrivedElsewhere = false;
+        /// The minimum size of the window's tile when it set out back, for
+        /// a return that the switch places before the compositor announces
+        /// the window again.
+        int minWidth = 0;
+        int minHeight = 0;
     };
+    /// Put @p windowId into @p strip at the slot @p hold kept: the column it
+    /// shared, found by a surviving sibling, or a column of its own right of
+    /// the column that was on its left. False when neither anchor is in the
+    /// strip any more. Focus is not moved.
+    bool insertAtOwnWorkspaceSlot(ScrollStrip& strip, const QString& windowId, const OwnWorkspaceHold& hold,
+                                  const ScrollLayoutParams& params, int minWidth, int minHeight) const;
+    /// Give every returning window whose origin is now @p screenId's context
+    /// in view its slot and the strip's focus (returnFromOwnWorkspace). Runs
+    /// on the context switch, before the switch's batch.
+    void placeReturningWindows(const QString& screenId);
+    /// Where parked tiles of @p screenId go, and the other outputs the
+    /// straddle clamp reads (applyLayout's parking rule).
+    struct ParkFrame
+    {
+        QRect screenRect;
+        int parkTop = 0;
+        std::optional<QList<QRect>> otherScreens;
+    };
+    ParkFrame parkFrameFor(const QString& screenId, const ScrollLayoutParams& params) const;
+    /// The minimum size the park rule reads for each tile of @p strip.
+    QHash<QString, QSize> tileMinSizesFor(const ScrollStrip& strip, const ScrollLayoutParams& params) const;
     /// Canonical id → hold. Taken back by the open path on the origin, and
     /// dropped on close, on dropOwnWorkspaceHold and by pruneStaleWindows.
     QHash<QString, OwnWorkspaceHold> m_ownWorkspaceHolds;

@@ -24,9 +24,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   reconciler keep the desktops that the rules of a `RuleStore` name.
 - `phosphor-engine-rules`: `ContextRuleBridge::contextSettingDims` is the one test of a context setting.
   `remapContextRules`, `renameScreenRules` and `contextSettingDesktop` use it.
+- `phosphor-scroll-engine`, `phosphor-tile-engine`, `phosphor-engine-runtime`: `ScrollEngine::returnFromOwnWorkspace`
+  and `AutotileEngine::returnFromOwnWorkspace` tell an engine that a window moves back from its own workspace.
+  `ScrollEngine::prepareReveal` lays out a desktop before the daemon shows it, and sends the layout on
+  `ScrollEngine::hiddenWindowsTiled`. `TilingService` relays it as `hiddenWindowsTileRequested`.
+  `WorkspaceController::setOwnWorkspaceReturnHandler` and `WorkspaceController::setRevealHandler` inject the two steps.
+  The functions and signals are new and come after the existing ones, so the ABI does not change.
 
 ### Fixed
 
+- `phosphor-scroll-engine`, `phosphor-tile-engine`: a window that comes back from its own workspace takes its slot and
+  the focus when the screen switches to its origin. It does this before the switch is laid out. Before, it took them
+  only when the compositor announced the window there, so the view scrolled from a neighbor to the window. The scroll
+  engine also lays out the hidden origin before the switch, so the desktop shows already laid out.
 - `phosphor-scroll-engine`, `phosphor-engine-runtime`: a window no longer goes off the screen when it joins a column
   that has no room for it. Before, a join stacked the window even when the column was too small. The minimum sizes of
   the tiles across the strip and the gaps between them did not fit. The last tile was then laid out past the work area

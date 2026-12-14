@@ -115,6 +115,7 @@ add_library(PhosphorScrollEngine SHARED
     src/scrollengine/engine_reopen.cpp
     src/scrollengine/engine_handoff.cpp
     src/scrollengine/engine_float.cpp
+    src/scrollengine/engine_ownworkspace.cpp
     src/scrollengine/engine_navigation.cpp
     src/scrollengine/engine_verbs.cpp
     src/scrollengine/engine_serialize.cpp

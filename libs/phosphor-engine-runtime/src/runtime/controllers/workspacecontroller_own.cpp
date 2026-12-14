@@ -48,6 +48,35 @@ namespace {
 using OwnWorkspaceRefusals = QHash<const WorkspaceController*, std::function<bool(const QString&)>>;
 Q_GLOBAL_STATIC(OwnWorkspaceRefusals, ownWorkspaceRefusals)
 
+/// The return mark and the reveal of each controller
+/// (setOwnWorkspaceReturnHandler, setRevealHandler), kept beside the
+/// controller for the same reason.
+struct OwnWorkspaceReturnHandlers
+{
+    std::function<void(const QString&)> markReturning;
+    std::function<void(const QString&, int)> reveal;
+};
+using OwnWorkspaceReturns = QHash<const WorkspaceController*, OwnWorkspaceReturnHandlers>;
+Q_GLOBAL_STATIC(OwnWorkspaceReturns, ownWorkspaceReturns)
+
+/// The entry of @p controller in the table, made on first use and removed
+/// when the controller goes. Null once the table is gone at exit.
+OwnWorkspaceReturnHandlers* returnHandlersOf(WorkspaceController* controller)
+{
+    if (ownWorkspaceReturns.isDestroyed()) {
+        return nullptr;
+    }
+    if (!ownWorkspaceReturns->contains(controller)) {
+        const WorkspaceController* const key = controller;
+        QObject::connect(controller, &QObject::destroyed, [key]() {
+            if (!ownWorkspaceReturns.isDestroyed()) {
+                ownWorkspaceReturns->remove(key);
+            }
+        });
+    }
+    return &(*ownWorkspaceReturns)[controller];
+}
+
 OWD::WindowKind windowKindOf(const PhosphorEngine::WindowMetadata& meta)
 {
     return OWD::WindowKind{meta.isTransient.value_or(false), meta.isNotification.value_or(false),
@@ -76,6 +105,20 @@ void WorkspaceController::setOwnWorkspaceRefusal(std::function<bool(const QStrin
         });
     }
     ownWorkspaceRefusals->insert(this, std::move(refuses));
+}
+
+void WorkspaceController::setOwnWorkspaceReturnHandler(std::function<void(const QString& instanceId)> handler)
+{
+    if (OwnWorkspaceReturnHandlers* handlers = returnHandlersOf(this)) {
+        handlers->markReturning = std::move(handler);
+    }
+}
+
+void WorkspaceController::setRevealHandler(std::function<void(const QString& screenId, int desktop)> handler)
+{
+    if (OwnWorkspaceReturnHandlers* handlers = returnHandlersOf(this)) {
+        handlers->reveal = std::move(handler);
+    }
 }
 
 void WorkspaceController::setOwnWorkspaceHoldHandler(std::function<void(const QString& instanceId, bool hold)> handler)
@@ -487,14 +530,37 @@ void WorkspaceController::leaveOwnWorkspace(const QString& instanceId, bool clos
     case OWD::LeaveAction::ReturnWindow:
         qCInfo(lcWorkspaceCtl) << "closing own workspace" << record.ownDesktopId << "of window" << instanceId
                                << "— back to" << record.originDesktopId;
-        issueWindowMove(instanceId, record.screenId, originDesktop, record.originDesktopId, QStringLiteral("up"),
-                        /*moveOutput=*/false, /*subjectOfVerb=*/false);
-        if (showsOwn) {
-            switchScreenToDesktop(record.screenId, record.originDesktopId,
-                                  PhosphorProtocol::ScreenDesktopSwitchPurpose::Correction);
+        {
+            // A copy, so that a change to the table cannot touch the calls.
+            const OwnWorkspaceReturnHandlers handlers =
+                ownWorkspaceReturns.isDestroyed() ? OwnWorkspaceReturnHandlers{} : ownWorkspaceReturns->value(this);
+            for (const OWD::ReturnStep step : OWD::returnStepsFor(showsOwn)) {
+                switch (step) {
+                case OWD::ReturnStep::MarkReturning:
+                    if (handlers.markReturning) {
+                        handlers.markReturning(instanceId);
+                    }
+                    break;
+                case OWD::ReturnStep::RevealOrigin:
+                    if (handlers.reveal) {
+                        handlers.reveal(record.screenId, originDesktop);
+                    }
+                    break;
+                case OWD::ReturnStep::MoveWindow:
+                    issueWindowMove(instanceId, record.screenId, originDesktop, record.originDesktopId,
+                                    QStringLiteral("up"), /*moveOutput=*/false, /*subjectOfVerb=*/false);
+                    break;
+                case OWD::ReturnStep::ShowOrigin:
+                    switchScreenToDesktop(record.screenId, record.originDesktopId,
+                                          PhosphorProtocol::ScreenDesktopSwitchPurpose::Correction);
+                    break;
+                case OWD::ReturnStep::ActivateWindow:
+                    Q_EMIT windowActivationRequested(instanceId);
+                    break;
+                }
+            }
+            return;
         }
-        Q_EMIT windowActivationRequested(instanceId);
-        return;
     case OWD::LeaveAction::ReturnScreen:
         qCInfo(lcWorkspaceCtl) << "window" << instanceId << "closed on its own workspace" << record.ownDesktopId
                                << "— back to" << record.originDesktopId;

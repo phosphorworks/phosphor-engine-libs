@@ -8,6 +8,8 @@
 // workspace of its own directly after the one it was on, and goes back when it
 // leaves that state. WorkspaceController performs what these decide.
 
+#include <QList>
+
 namespace PhosphorEngineRuntime::OwnWorkspaceDecisions {
 
 /// Why a window holds an own workspace. Fullscreen wins when both hold, so a
@@ -136,6 +138,38 @@ inline constexpr LeaveAction leaveActionFor(bool closed, bool onOwnWorkspace, bo
         return LeaveAction::ReturnScreen;
     }
     return onOwnWorkspace ? LeaveAction::ReturnWindow : LeaveAction::Forget;
+}
+
+/// One step of a window's way back from its own workspace
+/// (LeaveAction::ReturnWindow).
+enum class ReturnStep {
+    /// The engines' holds wait for the origin to become the context in view,
+    /// which places the window before the switch is laid out
+    /// (the engines' returnFromOwnWorkspace).
+    MarkReturning,
+    /// The engines lay out the hidden origin, so the compositor shows it laid
+    /// out (ScrollEngine::prepareReveal).
+    RevealOrigin,
+    /// Move the window to its origin.
+    MoveWindow,
+    /// Switch the screen to its origin.
+    ShowOrigin,
+    /// Activate the window.
+    ActivateWindow,
+};
+
+/// The steps of a return, in the order they are taken. @p showsOwn the screen
+/// shows the own workspace, so the return shows the origin. The engines learn
+/// of the return before the move, so that the compositor's report of the
+/// window's new desktop already finds the hold returning, and the hidden
+/// origin is laid out before the switch is sent, on the same connection.
+inline QList<ReturnStep> returnStepsFor(bool showsOwn)
+{
+    if (!showsOwn) {
+        return {ReturnStep::MarkReturning, ReturnStep::MoveWindow, ReturnStep::ActivateWindow};
+    }
+    return {ReturnStep::MarkReturning, ReturnStep::RevealOrigin, ReturnStep::MoveWindow, ReturnStep::ShowOrigin,
+            ReturnStep::ActivateWindow};
 }
 
 } // namespace PhosphorEngineRuntime::OwnWorkspaceDecisions
