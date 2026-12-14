@@ -54,9 +54,15 @@ void WorkspaceController::setOwnWorkspaceStateProvider(
     m_ownWorkspaceState = std::move(provider);
 }
 
-void WorkspaceController::setOwnWorkspaceHoldHandler(std::function<void(const QString& instanceId, bool hold)> handler)
+void WorkspaceController::setOwnWorkspaceHoldHandler(
+    std::function<void(const QString& instanceId, OwnWorkspaceHoldChange change)> handler)
 {
     m_ownWorkspaceHold = std::move(handler);
+}
+
+void WorkspaceController::setRevealHandler(std::function<void(const QString& screenId, int desktop)> handler)
+{
+    m_reveal = std::move(handler);
 }
 
 void WorkspaceController::setOwnWorkspaceHoldCodec(
@@ -154,7 +160,7 @@ void WorkspaceController::pruneAbsentOwnWorkspaces()
             continue;
         }
         if (m_ownWorkspaceHold) {
-            m_ownWorkspaceHold(it.key(), false);
+            m_ownWorkspaceHold(it.key(), OwnWorkspaceHoldChange::Drop);
         }
         it = m_ownWorkspaces.erase(it);
         changed = true;
@@ -302,7 +308,7 @@ void WorkspaceController::enterOwnWorkspace(const QString& instanceId)
         // The engine keeps the window's place and its maximize first, since
         // the move's handoff releases both.
         if (m_ownWorkspaceHold) {
-            m_ownWorkspaceHold(instanceId, true);
+            m_ownWorkspaceHold(instanceId, OwnWorkspaceHoldChange::Hold);
             saveOwnWorkspaces();
         }
         // Not the subject of a verb, so the move leaves the window's
@@ -348,7 +354,7 @@ void WorkspaceController::noteOwnWorkspaceCensus(const QString& instanceId)
                                << "— forgetting the record";
         m_ownWorkspaces.erase(it);
         if (m_ownWorkspaceHold) {
-            m_ownWorkspaceHold(instanceId, false);
+            m_ownWorkspaceHold(instanceId, OwnWorkspaceHoldChange::Drop);
         }
         saveOwnWorkspaces();
     }
@@ -458,13 +464,31 @@ void WorkspaceController::leaveOwnWorkspace(const QString& instanceId, bool clos
     case OWD::LeaveAction::ReturnWindow:
         qCInfo(lcWorkspaceCtl) << "closing own workspace" << record.ownDesktopId << "of window" << instanceId
                                << "— back to" << record.originDesktopId;
-        issueWindowMove(instanceId, record.screenId, originDesktop, record.originDesktopId, QStringLiteral("up"),
-                        /*moveOutput=*/false, /*subjectOfVerb=*/false);
-        if (showsOwn) {
-            switchScreenToDesktop(record.screenId, record.originDesktopId,
-                                  PhosphorProtocol::ScreenDesktopSwitchPurpose::Correction);
+        for (const OWD::ReturnStep step : OWD::returnStepsFor(showsOwn)) {
+            switch (step) {
+            case OWD::ReturnStep::MarkReturning:
+                if (m_ownWorkspaceHold) {
+                    m_ownWorkspaceHold(instanceId, OwnWorkspaceHoldChange::Return);
+                }
+                break;
+            case OWD::ReturnStep::RevealOrigin:
+                if (m_reveal) {
+                    m_reveal(record.screenId, originDesktop);
+                }
+                break;
+            case OWD::ReturnStep::MoveWindow:
+                issueWindowMove(instanceId, record.screenId, originDesktop, record.originDesktopId,
+                                QStringLiteral("up"), /*moveOutput=*/false, /*subjectOfVerb=*/false);
+                break;
+            case OWD::ReturnStep::ShowOrigin:
+                switchScreenToDesktop(record.screenId, record.originDesktopId,
+                                      PhosphorProtocol::ScreenDesktopSwitchPurpose::Correction);
+                break;
+            case OWD::ReturnStep::ActivateWindow:
+                Q_EMIT windowActivationRequested(instanceId);
+                break;
+            }
         }
-        Q_EMIT windowActivationRequested(instanceId);
         return;
     case OWD::LeaveAction::ReturnScreen:
         qCInfo(lcWorkspaceCtl) << "window" << instanceId << "closed on its own workspace" << record.ownDesktopId
@@ -481,7 +505,7 @@ void WorkspaceController::leaveOwnWorkspace(const QString& instanceId, bool clos
         return;
     case OWD::LeaveAction::Forget:
         if (m_ownWorkspaceHold) {
-            m_ownWorkspaceHold(instanceId, false);
+            m_ownWorkspaceHold(instanceId, OwnWorkspaceHoldChange::Drop);
         }
         return;
     }

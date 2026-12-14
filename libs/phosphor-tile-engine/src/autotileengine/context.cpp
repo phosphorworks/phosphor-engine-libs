@@ -172,6 +172,15 @@ void AutotileEngine::setCurrentDesktopForScreen(const QString& screenId, int des
         // updateEngineScreens, which runs strictly after this in the same
         // handler.
         clearPendingInitialOrder(screenId);
+        // A window on its way back from its own workspace takes its place with
+        // the switch, before the context is retiled. Every autotile screen is
+        // asked, since the report can name the output of several virtual
+        // screens, and only one whose context is the window's origin places it.
+        if (!m_ownWorkspaceHolds.isEmpty()) {
+            for (const QString& autotiled : QStringList(m_autotileScreens.cbegin(), m_autotileScreens.cend())) {
+                placeReturningWindows(autotiled);
+            }
+        }
     }
 }
 
@@ -225,6 +234,7 @@ void AutotileEngine::setCurrentActivity(const QString& activity)
         m_isDesktopContextSwitch |= change.armSwitch;
         for (const QString& screenId : std::as_const(m_autotileScreens)) {
             retileIfDirtyBackground(screenId);
+            placeReturningWindows(screenId);
         }
         // Every screen's seed, for the reason the per-screen desktop switch
         // gives: activity is the other half of the context key, so this moves
@@ -422,6 +432,9 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
         if (addedState && addedState->scriptState().isEmpty()) {
             restoreStashedScriptState(currentKeyForScreen(screenId), addedState);
         }
+        // A screen that enters autotile on the origin of a window coming back
+        // from an own workspace that does not autotile.
+        placeReturningWindows(screenId);
         // Skip retile if windows are expected to arrive shortly (pending initial
         // order from seedAutotileOrderForScreen). The KWin effect sends windowOpened
         // D-Bus calls after receiving autotileScreensChanged, and each insertWindow

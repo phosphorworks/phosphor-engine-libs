@@ -72,6 +72,7 @@ Q_SIGNALS:
     void activeLayoutsChanged(const QVariantMap& activeLayouts);
     void tilingChanged(const QString& screenId);
     void windowsTileRequested(const PhosphorProtocol::TileRequestList& tileRequests);
+    void hiddenWindowsTileRequested(const PhosphorProtocol::TileRequestList& tileRequests);
     void focusWindowRequested(const QString& windowId);
     void windowsReleasedFromTiling(const QStringList& windowIds);
     void scrollTabStripsChanged(const QString& screenId, const QString& stripsJson);

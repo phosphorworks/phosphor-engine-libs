@@ -750,22 +750,48 @@ void EngineRuntime::initializeWorkspaces()
         }
         return state;
     });
-    controller->setOwnWorkspaceHoldHandler([this](const QString& instanceId, bool hold) {
+    controller->setOwnWorkspaceHoldHandler(
+        [this](const QString& instanceId, WorkspaceController::OwnWorkspaceHoldChange change) {
+            using Change = WorkspaceController::OwnWorkspaceHoldChange;
+            for (PhosphorEngine::PlacementEngineBase* engine :
+                 {m_scrollEngine.get(), m_autotileEngine.get(), m_snapEngine.get()}) {
+                if (!engine) {
+                    continue;
+                }
+                switch (change) {
+                case Change::Hold:
+                    engine->holdForOwnWorkspace(instanceId);
+                    break;
+                case Change::Return:
+                    engine->returnFromOwnWorkspace(instanceId);
+                    break;
+                case Change::Drop:
+                    engine->dropOwnWorkspaceHold(instanceId);
+                    break;
+                }
+            }
+            // The compositor hears of the hold's start and end only: the
+            // departure that a hold marks is the one to the own workspace.
+            if (m_windowTracker && change != Change::Return) {
+                // The window's full id, as the move that follows names it: the
+                // controller keys its own workspaces on the bare instance id.
+                Q_EMIT m_windowTracker->ownWorkspaceHoldChanged(m_windowTracker->shadowWindowId(instanceId),
+                                                                change == Change::Hold);
+            }
+        });
+    controller->setRevealHandler([this](const QString& screenId, int desktop) {
+        // The controller names the output. The engines key their contexts by
+        // the virtual screens on it.
+        const QStringList screens =
+            m_screenManager ? m_screenManager->virtualScreenIdsFor(screenId) : QStringList{screenId};
         for (PhosphorEngine::PlacementEngineBase* engine :
              {m_scrollEngine.get(), m_autotileEngine.get(), m_snapEngine.get()}) {
             if (!engine) {
                 continue;
             }
-            if (hold) {
-                engine->holdForOwnWorkspace(instanceId);
-            } else {
-                engine->dropOwnWorkspaceHold(instanceId);
+            for (const QString& virtualScreenId : screens) {
+                engine->prepareReveal(virtualScreenId, desktop);
             }
-        }
-        if (m_windowTracker) {
-            // The window's full id, as the move that follows names it: the
-            // controller keys its own workspaces on the bare instance id.
-            Q_EMIT m_windowTracker->ownWorkspaceHoldChanged(m_windowTracker->shadowWindowId(instanceId), hold);
         }
     });
     controller->setOwnWorkspaceHoldCodec(
