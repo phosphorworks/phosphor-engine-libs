@@ -66,11 +66,17 @@ struct EngineSlot
     /// its maximize back with its tile. False for every other engine, which
     /// keeps its own (scrolling saves the column's flag with its strip).
     bool maximizedToEdges = false;
+    /// scrolling slot — the engine set this floating state by its own verdict
+    /// (a window that no column can hold, a float rule), not by the user's
+    /// word. The record still floats its own window. A reopen gives it to no
+    /// other window of the app. False for every other engine and every other
+    /// state.
+    bool engineDecided = false;
 
     bool operator==(const EngineSlot& o) const
     {
         return state == o.state && zoneIds == o.zoneIds && order == o.order && zonesByDesktop == o.zonesByDesktop
-            && maximizedToEdges == o.maximizedToEdges;
+            && maximizedToEdges == o.maximizedToEdges && engineDecided == o.engineDecided;
     }
     bool operator!=(const EngineSlot& o) const
     {
@@ -332,6 +338,9 @@ struct WindowPlacement
             if (s.maximizedToEdges) {
                 so[QLatin1String("maximizedToEdges")] = true;
             }
+            if (s.engineDecided) {
+                so[QLatin1String("engineDecided")] = true;
+            }
             if (!s.zonesByDesktop.isEmpty()) {
                 // Desktop number as the key, stringified because JSON objects
                 // take no integer keys. Only written when the window actually
@@ -408,6 +417,7 @@ struct WindowPlacement
             }
             s.order = so.value(QLatin1String("order")).toInt(-1);
             s.maximizedToEdges = so.value(QLatin1String("maximizedToEdges")).toBool(false);
+            s.engineDecided = so.value(QLatin1String("engineDecided")).toBool(false);
             const QJsonObject byDesktop = so.value(QLatin1String("zonesByDesktop")).toObject();
             for (auto d = byDesktop.constBegin(); d != byDesktop.constEnd(); ++d) {
                 bool ok = false;

@@ -52,12 +52,18 @@ bool isPureFloatRecord(const WindowPlacement& p)
     return true;
 }
 
-/// Reopen accept predicate shared by the tiling engines.
-bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QString& windowId, const QString& screenId)
+/// Reopen accept predicate shared by the tiling engines. With
+/// @p fallbackUserFloatsOnly, another window's record must hold a float that
+/// the user made (EngineSlot::engineDecided false).
+bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QString& windowId, const QString& screenId,
+                   bool fallbackUserFloatsOnly)
 {
     const EngineSlot s = p.slotFor(engineId);
     if (s.state == WindowPlacement::stateFloating()) {
         const bool sameInstance = sameWindowInstance(p.windowId, windowId);
+        if (!sameInstance && fallbackUserFloatsOnly && s.engineDecided) {
+            return false;
+        }
         if (!sameInstance && !p.anyFreeGeometry().isValid()) {
             return false;
         }
@@ -529,7 +535,8 @@ bool WindowPlacementStore::record(WindowPlacement incoming)
                     const auto storedSlot = stored.engines.constFind(e.key());
                     if (storedSlot == stored.engines.constEnd() || storedSlot->state != e->state
                         || storedSlot->zoneIds != e->zoneIds || storedSlot->order != e->order
-                        || storedSlot->maximizedToEdges != e->maximizedToEdges) {
+                        || storedSlot->maximizedToEdges != e->maximizedToEdges
+                        || storedSlot->engineDecided != e->engineDecided) {
                         identical = false;
                         break;
                     }
@@ -686,6 +693,14 @@ bool WindowPlacementStore::collapsePureFloatSiblings(const QString& appId, const
         || m_records[initialKeepDense].freeGeometryByScreen.isEmpty()) {
         return false;
     }
+    // A float that the engine decided does not replace the user's floats. The
+    // gated reopen gives it to no other window (EngineSlot::engineDecided), so
+    // the app's next window takes the user's older float.
+    for (const EngineSlot& slot : std::as_const(m_records[initialKeepDense].engines)) {
+        if (slot.engineDecided) {
+            return false;
+        }
+    }
 
     bool removedAny = false;
     bool changed = true;
@@ -836,8 +851,15 @@ WindowPlacementStore::peekLiveSibling(const QString& windowId, const QString& ap
 std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString& engineId, const QString& windowId,
                                                                    const QString& appId, const QString& screenId)
 {
+    return takeForReopen(engineId, windowId, appId, screenId, /*fallbackUserFloatsOnly=*/false);
+}
+
+std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString& engineId, const QString& windowId,
+                                                                   const QString& appId, const QString& screenId,
+                                                                   bool fallbackUserFloatsOnly)
+{
     const auto accept = [&](const WindowPlacement& p) {
-        return acceptsReopen(p, engineId, windowId, screenId);
+        return acceptsReopen(p, engineId, windowId, screenId, fallbackUserFloatsOnly);
     };
     if (const auto own = peekExact(windowId); own && own->engines.contains(engineId) && !accept(*own)) {
         qCDebug(lcPlacementStore) << "takeForReopen:" << engineId << "exact record for" << windowId

@@ -623,6 +623,8 @@ void ScrollEngine::commitDragInsertPreview()
         // true must not leak in through the degrade arm — a future unfloat
         // that honored the field would resurrect fullscreen on a float.
         carried.windowedFullscreen = false;
+        // Every insert refused the drop, so the engine floated the window.
+        carried.engineDecided = true;
         m_floatRestore.insert(p.windowId, carried);
         // Mode marker: this is a scroll-decided float, same as every other
         // float-producing exit (begin removed the marker on the way in).

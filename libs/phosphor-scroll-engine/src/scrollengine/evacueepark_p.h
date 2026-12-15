@@ -24,6 +24,10 @@ struct ScrollEvacueePark
     QHash<QString, QHash<PhosphorEngine::PlacementStateKey, QSet<QString>>> byOutput;
     /// Windows parked floating, which re-enter floating.
     QSet<QString> floating;
+    /// The windows of `floating` that the engine floated by its own verdict
+    /// (FloatRestore::engineDecided). The release forgot the mark, and a
+    /// re-entry without it records the float as the user's.
+    QSet<QString> engineFloats;
     /// Each parked window's minimum size, which the release forgot.
     QHash<QString, QSize> minSizes;
     /// Each parked window's committed extents (ScrollEngine::m_committedExtents),

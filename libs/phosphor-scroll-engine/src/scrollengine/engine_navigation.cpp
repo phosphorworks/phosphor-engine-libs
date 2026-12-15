@@ -411,6 +411,8 @@ void ScrollEngine::adoptAsFloatAfterRefusal(ScrollState* owner, const QString& w
         restore.minHeight = minSize.height();
         m_floatRestore.insert(windowId, restore);
     }
+    // The strip refused the window, so the engine floated it.
+    m_floatRestore[windowId].engineDecided = true;
     m_scrollFloatedWindows.insert(windowId);
     m_lastAppliedRect.remove(windowId);
     m_parkedScrollEdge.remove(windowId);
