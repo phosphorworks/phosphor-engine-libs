@@ -53,3 +53,7 @@ phosphorenginerules_add_test(test_contextrulebridge)
 # Slicers for the exclusion rule subsets that the snap engine and a
 # compositor's gates bind to their evaluators.
 phosphorenginerules_add_test(test_exclusionrules)
+phosphorenginerules_add_test(test_enginerules_dod)
+target_link_libraries(test_enginerules_dod PRIVATE ${CMAKE_DL_LIBS})
+phosphorenginerules_add_test(test_enginerules_benchmark)
+set_property(TEST test_enginerules_benchmark APPEND PROPERTY LABELS "benchmark")

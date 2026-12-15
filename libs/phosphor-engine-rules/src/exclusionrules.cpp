@@ -11,6 +11,11 @@
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleSet.h>
 
+#include <QSet>
+#include <QStringView>
+
+#include <utility>
+
 namespace PhosphorEngineRules {
 
 using namespace PhosphorRules;
@@ -47,14 +52,20 @@ bool ruleHasAction(const Rule& rule, QLatin1StringView actionType)
 RuleSet rulesWithAction(const RuleSet& source, QLatin1StringView actionType)
 {
     QList<Rule> kept;
-    kept.reserve(source.count());
-    for (const Rule& rule : source.rules()) {
+    const QList<Rule>& rules = source.rules();
+    for (qsizetype i = 0; i < rules.size(); ++i) {
+        const Rule& rule = rules.at(i);
         if (rule.enabled && ruleHasAction(rule, actionType)) {
+            if (kept.isEmpty()) {
+                kept.reserve(rules.size() - i);
+            }
             kept.append(rule);
         }
     }
     RuleSet derived;
-    derived.setRules(kept);
+    if (!kept.isEmpty()) {
+        derived.setRules(kept);
+    }
     return derived;
 }
 
@@ -68,14 +79,20 @@ RuleSet rulesWithAction(const RuleSet& source, QLatin1StringView actionType)
 RuleSet rulesWithEitherAction(const RuleSet& source, QLatin1StringView actionTypeA, QLatin1StringView actionTypeB)
 {
     QList<Rule> kept;
-    kept.reserve(source.count());
-    for (const Rule& rule : source.rules()) {
+    const QList<Rule>& rules = source.rules();
+    for (qsizetype i = 0; i < rules.size(); ++i) {
+        const Rule& rule = rules.at(i);
         if (rule.enabled && (ruleHasAction(rule, actionTypeA) || ruleHasAction(rule, actionTypeB))) {
+            if (kept.isEmpty()) {
+                kept.reserve(rules.size() - i);
+            }
             kept.append(rule);
         }
     }
     RuleSet derived;
-    derived.setRules(kept);
+    if (!kept.isEmpty()) {
+        derived.setRules(kept);
+    }
     return derived;
 }
 
@@ -102,14 +119,20 @@ RuleSet excludePlacementRulesFrom(const RuleSet& source)
     // Membership must stay in lockstep with applicationExcludePatternsFrom's
     // harvest filter — both go through isPlacementExclusion.
     QList<Rule> kept;
-    kept.reserve(source.count());
-    for (const Rule& rule : source.rules()) {
+    const QList<Rule>& rules = source.rules();
+    for (qsizetype i = 0; i < rules.size(); ++i) {
+        const Rule& rule = rules.at(i);
         if (rule.enabled && isPlacementExclusion(rule)) {
+            if (kept.isEmpty()) {
+                kept.reserve(rules.size() - i);
+            }
             kept.append(rule);
         }
     }
     RuleSet derived;
-    derived.setRules(kept);
+    if (!kept.isEmpty()) {
+        derived.setRules(kept);
+    }
     return derived;
 }
 
@@ -125,31 +148,14 @@ RuleSet excludeAnimationsRulesFrom(const RuleSet& source)
 
 QStringList applicationExcludePatternsFrom(const RuleSet& source)
 {
+    constexpr qsizetype kLinearDedupLimit = 32;
     QStringList patterns;
+    QSet<QString> seenSet;
     for (const Rule& rule : source.rules()) {
-        // Skip disabled rules — the daemon's placement prune
-        // consumes the returned patterns to discard the placement records of
-        // matching apps, so harvesting from a disabled rule would prune
-        // restores the user explicitly opted into keeping. Mirrors the
-        // disabled-rule skip in the slicers above. Every in-tree caller
-        // currently hands this helper the ALREADY-sliced placement set, so
-        // the enabled and membership re-checks are defensive against a
-        // future caller passing the unfiltered store — redundant today,
-        // idempotent, and the shared isPlacementExclusion predicate keeps
-        // them in lockstep with the slice regardless.
         if (!rule.enabled || !isPlacementExclusion(rule)) {
             continue;
         }
         const MatchExpression& match = rule.match;
-        // KNOWN LIMITATION (EXCL-3): only a single `AppId AppIdMatches` leaf
-        // is harvested into the pattern list. WindowClass / Equals /
-        // composite Exclude or ExcludePlacement rules contribute no pattern,
-        // so their stale placement records aren't pruned through THIS
-        // path. Not a leak — the snap engine re-checks each stored placement
-        // against the live RuleSet at restore time and discards excluded
-        // ones, so growth self-heals (just delayed). A full fix evaluates
-        // the placement-exclusion RuleSet against each stored WindowQuery
-        // instead of harvesting strings — deferred.
         if (match.kind() != MatchExpression::Kind::Leaf) {
             continue;
         }
@@ -157,18 +163,40 @@ QStringList applicationExcludePatternsFrom(const RuleSet& source)
         if (leaf.field != Field::AppId || leaf.op != Operator::AppIdMatches) {
             continue;
         }
-        const QString pattern = leaf.value.toString().trimmed();
-        if (pattern.isEmpty()) {
+        const QString raw = leaf.value.toString();
+        const QStringView trimmed = QStringView(raw).trimmed();
+        if (trimmed.isEmpty()) {
             continue;
         }
-        patterns.append(pattern);
+        if (seenSet.isEmpty()) {
+            bool duplicate = false;
+            for (const QString& existing : std::as_const(patterns)) {
+                if (QStringView(existing) == trimmed) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) {
+                continue;
+            }
+            QString pattern = (trimmed.size() == raw.size()) ? raw : trimmed.toString();
+            if (patterns.size() == kLinearDedupLimit) {
+                seenSet.reserve(patterns.size() * 2);
+                for (const QString& existing : std::as_const(patterns)) {
+                    seenSet.insert(existing);
+                }
+                seenSet.insert(pattern);
+            }
+            patterns.append(std::move(pattern));
+        } else {
+            QString pattern = (trimmed.size() == raw.size()) ? raw : trimmed.toString();
+            if (seenSet.contains(pattern)) {
+                continue;
+            }
+            seenSet.insert(pattern);
+            patterns.append(std::move(pattern));
+        }
     }
-    // De-duplicate: a blanket Exclude rule and a scoped ExcludePlacement rule
-    // for the same app (the natural result of the excludeApp template
-    // retarget landing next to a v4-migrated rule) would otherwise walk the
-    // prune's removeIf twice for one pattern. The prune is idempotent, so
-    // this only saves the redundant sweep.
-    patterns.removeDuplicates();
     return patterns;
 }
 

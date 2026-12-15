@@ -3,17 +3,24 @@
 
 #pragma once
 
+#include <QByteArrayView>
 #include <QJsonObject>
 #include <QList>
 #include <QLoggingCategory>
 #include <QSet>
 #include <QString>
+#include <QStringView>
 #include <QUuid>
 
 #include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <functional>
-#include <iterator>
 #include <optional>
+#include <vector>
 
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
@@ -117,8 +124,32 @@ inline ContextAxis contextAxisOf(const QString& screenId, int virtualDesktop, co
  */
 inline QString contextRuleName(const QString& screenId, int virtualDesktop, const QString& activity)
 {
-    return screenId + (virtualDesktop > 0 ? QStringLiteral(" · Desktop ") + QString::number(virtualDesktop) : QString())
-        + (activity.isEmpty() ? QString() : QStringLiteral(" · Activity"));
+    if (virtualDesktop <= 0 && activity.isEmpty()) {
+        return screenId;
+    }
+    char digits[16];
+    qsizetype digitLen = 0;
+    if (virtualDesktop > 0) {
+        const auto [ptr, ec] = std::to_chars(digits, digits + sizeof(digits), virtualDesktop);
+        if (ec == std::errc{}) {
+            digitLen = static_cast<qsizetype>(ptr - digits);
+        }
+    }
+    constexpr QStringView kDesktopPrefix = u" \u00B7 Desktop ";
+    constexpr QStringView kActivitySuffix = u" \u00B7 Activity";
+    const qsizetype totalLen = screenId.size() + (virtualDesktop > 0 ? kDesktopPrefix.size() + digitLen : 0)
+        + (activity.isEmpty() ? 0 : kActivitySuffix.size());
+    QString out;
+    out.reserve(totalLen);
+    out.append(screenId);
+    if (virtualDesktop > 0) {
+        out.append(kDesktopPrefix);
+        out.append(QLatin1StringView(digits, digitLen));
+    }
+    if (!activity.isEmpty()) {
+        out.append(kActivitySuffix);
+    }
+    return out;
 }
 
 namespace detail {
@@ -140,6 +171,89 @@ inline const QUuid& namespaceUuid()
 /// the three bridges share one implementation.
 using PhosphorRules::Detail::encodeSegment;
 
+inline bool appendAsciiSegmentRaw(char* buf, std::size_t cap, std::size_t& pos, const char* data,
+                                  std::size_t len) noexcept
+{
+    char lenBuf[24];
+    const auto [ptr, ec] = std::to_chars(lenBuf, lenBuf + sizeof(lenBuf), len);
+    if (ec != std::errc{}) {
+        return false;
+    }
+    const auto lenChars = static_cast<std::size_t>(ptr - lenBuf);
+    if (lenChars + 1 > cap - pos || len > cap - pos - lenChars - 1) {
+        return false;
+    }
+    std::memcpy(buf + pos, lenBuf, lenChars);
+    pos += lenChars;
+    buf[pos++] = ':';
+    if (len > 0) {
+        std::memcpy(buf + pos, data, len);
+        pos += len;
+    }
+    return true;
+}
+
+inline bool appendAsciiSegmentQString(char* buf, std::size_t cap, std::size_t& pos, QStringView s) noexcept
+{
+    const auto len = static_cast<std::size_t>(s.size());
+    char lenBuf[24];
+    const auto [ptr, ec] = std::to_chars(lenBuf, lenBuf + sizeof(lenBuf), len);
+    if (ec != std::errc{}) {
+        return false;
+    }
+    const auto lenChars = static_cast<std::size_t>(ptr - lenBuf);
+    if (lenChars + 1 > cap - pos || len > cap - pos - lenChars - 1) {
+        return false;
+    }
+    const QChar* chars = s.constData();
+    for (qsizetype i = 0; i < s.size(); ++i) {
+        if (chars[i].unicode() >= 0x80) {
+            return false;
+        }
+    }
+    std::memcpy(buf + pos, lenBuf, lenChars);
+    pos += lenChars;
+    buf[pos++] = ':';
+    for (qsizetype i = 0; i < s.size(); ++i) {
+        buf[pos++] = static_cast<char>(chars[i].unicode());
+    }
+    return true;
+}
+
+inline bool appendAsciiPrefixedSegmentQString(char* buf, std::size_t cap, std::size_t& pos, QLatin1StringView prefix,
+                                              QStringView suffix) noexcept
+{
+    const auto prefixLen = static_cast<std::size_t>(prefix.size());
+    const auto suffixLen = static_cast<std::size_t>(suffix.size());
+    const std::size_t total = prefixLen + suffixLen;
+    char lenBuf[24];
+    const auto [ptr, ec] = std::to_chars(lenBuf, lenBuf + sizeof(lenBuf), total);
+    if (ec != std::errc{}) {
+        return false;
+    }
+    const auto lenChars = static_cast<std::size_t>(ptr - lenBuf);
+    if (lenChars + 1 > cap - pos || total > cap - pos - lenChars - 1) {
+        return false;
+    }
+    const QChar* chars = suffix.constData();
+    for (qsizetype i = 0; i < suffix.size(); ++i) {
+        if (chars[i].unicode() >= 0x80) {
+            return false;
+        }
+    }
+    std::memcpy(buf + pos, lenBuf, lenChars);
+    pos += lenChars;
+    buf[pos++] = ':';
+    if (prefixLen > 0) {
+        std::memcpy(buf + pos, prefix.data(), prefixLen);
+        pos += prefixLen;
+    }
+    for (qsizetype i = 0; i < suffix.size(); ++i) {
+        buf[pos++] = static_cast<char>(chars[i].unicode());
+    }
+    return true;
+}
+
 /// Stable per-rule key for the v5-UUID derivation. @p family distinguishes the
 /// rule kinds that share a (screen, desktop, activity) tuple — an assignment
 /// rule and a disable rule for the same context must not collide on id.
@@ -147,8 +261,30 @@ using PhosphorRules::Detail::encodeSegment;
 inline QString contextIdentityKey(QLatin1StringView family, const QString& screenId, int virtualDesktop,
                                   const QString& activity)
 {
-    return encodeSegment(QString(family)) + encodeSegment(screenId) + encodeSegment(QString::number(virtualDesktop))
-        + encodeSegment(activity);
+    char deskBuf[16];
+    const auto [deskEnd, deskEc] = std::to_chars(deskBuf, deskBuf + sizeof(deskBuf), virtualDesktop);
+    const qsizetype deskLen = (deskEc == std::errc{}) ? static_cast<qsizetype>(deskEnd - deskBuf) : qsizetype(0);
+
+    auto appendLenColon = [](QString& dst, qsizetype n) {
+        char num[24];
+        const auto [p, ec] = std::to_chars(num, num + sizeof(num), static_cast<long long>(n));
+        if (ec == std::errc{}) {
+            dst.append(QLatin1StringView(num, static_cast<qsizetype>(p - num)));
+        }
+        dst.append(QLatin1Char(':'));
+    };
+
+    QString out;
+    out.reserve(family.size() + screenId.size() + deskLen + activity.size() + 24);
+    appendLenColon(out, family.size());
+    out.append(family);
+    appendLenColon(out, screenId.size());
+    out.append(screenId);
+    appendLenColon(out, deskLen);
+    out.append(QLatin1StringView(deskBuf, deskLen));
+    appendLenColon(out, activity.size());
+    out.append(activity);
+    return out;
 }
 
 } // namespace detail
@@ -167,6 +303,16 @@ inline QString contextIdentityKey(QLatin1StringView family, const QString& scree
  */
 inline QUuid assignmentRuleIdFor(const QString& screenId, int virtualDesktop, const QString& activity)
 {
+    char buf[256];
+    std::size_t pos = 0;
+    char deskBuf[16];
+    const auto [deskEnd, deskEc] = std::to_chars(deskBuf, deskBuf + sizeof(deskBuf), virtualDesktop);
+    if (deskEc == std::errc{} && detail::appendAsciiSegmentRaw(buf, sizeof(buf), pos, "assignment", 10)
+        && detail::appendAsciiSegmentQString(buf, sizeof(buf), pos, screenId)
+        && detail::appendAsciiSegmentRaw(buf, sizeof(buf), pos, deskBuf, static_cast<std::size_t>(deskEnd - deskBuf))
+        && detail::appendAsciiSegmentQString(buf, sizeof(buf), pos, activity)) {
+        return QUuid::createUuidV5(detail::namespaceUuid(), QByteArrayView(buf, static_cast<qsizetype>(pos)));
+    }
     return QUuid::createUuidV5(
         detail::namespaceUuid(),
         detail::contextIdentityKey(QLatin1StringView("assignment"), screenId, virtualDesktop, activity));
@@ -188,16 +334,17 @@ inline QUuid assignmentRuleIdFor(const QString& screenId, int virtualDesktop, co
 inline QUuid disableRuleIdFor(const QString& screenId, int virtualDesktop, const QString& activity,
                               const QString& modeToken)
 {
-    // contextIdentityKey() takes a QLatin1StringView, but the source bytes
-    // are produced via `toUtf8()` so non-Latin1 tokens (a future
-    // non-ASCII mode wire string) injectively distinguish their UUIDs —
-    // `toLatin1()` replaces every non-Latin1 codepoint with '?', collapsing
-    // distinct tokens onto identical UUIDs. For the current ASCII-only
-    // vocabulary ("snapping" / "autotile" / "scrolling") UTF-8 and
-    // Latin1 produce identical bytes, so existing rule UUIDs are preserved
-    // verbatim; only future non-ASCII tokens diverge. The view's source
-    // bytes must live for the full call — naming the QByteArray local
-    // keeps it from expiring before createUuidV5 reads through the view.
+    char buf[256];
+    std::size_t pos = 0;
+    char deskBuf[16];
+    const auto [deskEnd, deskEc] = std::to_chars(deskBuf, deskBuf + sizeof(deskBuf), virtualDesktop);
+    if (deskEc == std::errc{}
+        && detail::appendAsciiPrefixedSegmentQString(buf, sizeof(buf), pos, QLatin1StringView("disable-"), modeToken)
+        && detail::appendAsciiSegmentQString(buf, sizeof(buf), pos, screenId)
+        && detail::appendAsciiSegmentRaw(buf, sizeof(buf), pos, deskBuf, static_cast<std::size_t>(deskEnd - deskBuf))
+        && detail::appendAsciiSegmentQString(buf, sizeof(buf), pos, activity)) {
+        return QUuid::createUuidV5(detail::namespaceUuid(), QByteArrayView(buf, static_cast<qsizetype>(pos)));
+    }
     const QByteArray tag = QByteArray("disable-") + modeToken.toUtf8();
     return QUuid::createUuidV5(
         detail::namespaceUuid(),
@@ -426,11 +573,13 @@ inline bool contextDimsOf(const MatchExpression& match, QString& screenId, int& 
     if (!match.isLeaf() && match.kind() != MatchExpression::Kind::All) {
         return false;
     }
-    const QList<MatchExpression> leaves = match.isLeaf() ? QList<MatchExpression>{match} : match.children();
+    const MatchExpression* const leafData = match.isLeaf() ? &match : match.children().constData();
+    const qsizetype leafCount = match.isLeaf() ? 1 : match.children().size();
     bool sawScreen = false;
     bool sawDesktop = false;
     bool sawActivity = false;
-    for (const MatchExpression& leaf : leaves) {
+    for (qsizetype i = 0; i < leafCount; ++i) {
+        const MatchExpression& leaf = leafData[i];
         if (isContextEqualsLeaf(leaf, Field::ScreenId)) {
             if (sawScreen) {
                 qCWarning(lcRule) << "ContextRuleBridge::contextDimsOf: duplicate ScreenId leaf — refusing to coerce.";
@@ -526,18 +675,54 @@ inline constexpr Field kContextDimensionFields[] = {Field::ScreenId, Field::Virt
 /// dims, which would drop the leaf.
 inline bool pinsNonDimensionContextField(const MatchExpression& match)
 {
-    if (match.isOpaque()) {
-        return true;
-    }
-    if (match.isLeaf()) {
-        const Field field = match.predicate().field;
-        return fieldIsContext(field)
-            && std::find(std::begin(kContextDimensionFields), std::end(kContextDimensionFields), field)
-            == std::end(kContextDimensionFields);
-    }
-    for (const MatchExpression& child : match.children()) {
-        if (pinsNonDimensionContextField(child)) {
+    std::array<const MatchExpression*, 32> inlineStack{};
+    std::size_t inlineSize = 0;
+    std::vector<const MatchExpression*> overflowStack;
+
+    auto push = [&](const MatchExpression* node) {
+        if (overflowStack.empty() && inlineSize < inlineStack.size()) {
+            inlineStack[inlineSize++] = node;
+            return;
+        }
+        if (overflowStack.empty()) {
+            overflowStack.reserve(inlineStack.size() * 2);
+            overflowStack.insert(overflowStack.end(), inlineStack.begin(), inlineStack.begin() + inlineSize);
+            inlineSize = 0;
+        }
+        overflowStack.push_back(node);
+    };
+
+    push(&match);
+    while (inlineSize > 0 || !overflowStack.empty()) {
+        const MatchExpression* current = nullptr;
+        if (!overflowStack.empty()) {
+            current = overflowStack.back();
+            overflowStack.pop_back();
+        } else {
+            current = inlineStack[--inlineSize];
+        }
+        if (current->isOpaque()) {
             return true;
+        }
+        if (current->isLeaf()) {
+            const Field field = current->predicate().field;
+            if (fieldIsContext(field)) {
+                bool isDimension = false;
+                for (const Field dim : kContextDimensionFields) {
+                    if (field == dim) {
+                        isDimension = true;
+                        break;
+                    }
+                }
+                if (!isDimension) {
+                    return true;
+                }
+            }
+            continue;
+        }
+        const QList<MatchExpression>& children = current->children();
+        for (const MatchExpression& child : children) {
+            push(&child);
         }
     }
     return false;
@@ -689,7 +874,7 @@ inline std::optional<QString> disableRuleMode(const Rule& rule)
 {
     const RuleAction* disableAction = nullptr;
     for (const RuleAction& action : rule.actions) {
-        if (action.type != QString(ActionType::DisableEngine)) {
+        if (action.type != ActionType::DisableEngine) {
             continue;
         }
         if (disableAction != nullptr) {
@@ -757,12 +942,23 @@ inline MatchExpression remapDesktopLeaves(const MatchExpression& match, const st
         }
         return moved == old ? match : MatchExpression::makeLeaf(Field::VirtualDesktop, Operator::Equals, moved);
     }
+    const QList<MatchExpression>& origChildren = match.children();
     QList<MatchExpression> children;
-    children.reserve(match.children().size());
     bool changed = false;
-    for (const MatchExpression& child : match.children()) {
-        children.append(remapDesktopLeaves(child, desktop, namedGone));
-        changed = changed || children.constLast() != child;
+    for (qsizetype i = 0; i < origChildren.size(); ++i) {
+        const MatchExpression& child = origChildren.at(i);
+        MatchExpression remappedChild = remapDesktopLeaves(child, desktop, namedGone);
+        if (!changed) {
+            if (remappedChild == child) {
+                continue;
+            }
+            changed = true;
+            children.reserve(origChildren.size());
+            for (qsizetype j = 0; j < i; ++j) {
+                children.append(origChildren.at(j));
+            }
+        }
+        children.append(std::move(remappedChild));
     }
     if (!changed) {
         return match;
@@ -787,20 +983,25 @@ inline bool remapRuleDesktops(Rule& rule, const std::function<int(int)>& desktop
     bool namedGone = false;
     MatchExpression match = remapDesktopLeaves(rule.match, desktop, namedGone);
     bool changed = match != rule.match;
-    rule.match = std::move(match);
-    for (RuleAction& action : rule.actions) {
-        if (action.type != QString(ActionType::RouteToDesktop)) {
+    if (changed) {
+        rule.match = std::move(match);
+    }
+    const qsizetype actionCount = std::as_const(rule.actions).size();
+    for (qsizetype i = 0; i < actionCount; ++i) {
+        const RuleAction& action = std::as_const(rule.actions).at(i);
+        if (action.type != ActionType::RouteToDesktop) {
             continue;
         }
         const QJsonValue target = action.params.value(ActionParam::TargetDesktop);
         if (!target.isDouble() || target.toInt() <= 0) {
             continue;
         }
-        const int moved = desktop(target.toInt());
+        const int oldTarget = target.toInt();
+        const int moved = desktop(oldTarget);
         if (moved <= 0) {
             namedGone = true;
-        } else if (moved != target.toInt()) {
-            action.params.insert(ActionParam::TargetDesktop, moved);
+        } else if (moved != oldTarget) {
+            rule.actions[i].params.insert(ActionParam::TargetDesktop, moved);
             changed = true;
         }
     }
@@ -817,6 +1018,11 @@ inline bool remapRuleDesktops(Rule& rule, const std::function<int(int)>& desktop
 /// context-shaped match ("Desktop is 3" with Float) is not (F1092).
 inline bool isContextSetting(const Rule& rule, const QString& screenId, int virtualDesktop, const QString& activity)
 {
+    if (std::all_of(rule.actions.cbegin(), rule.actions.cend(), [](const RuleAction& action) {
+            return ActionRegistry::instance().domainFor(action) == ActionDomain::Context;
+        })) {
+        return true;
+    }
     if (rule.id == assignmentRuleIdFor(screenId, virtualDesktop, activity)) {
         return true;
     }
@@ -824,9 +1030,7 @@ inline bool isContextSetting(const Rule& rule, const QString& screenId, int virt
         mode && rule.id == disableRuleIdFor(screenId, virtualDesktop, activity, *mode)) {
         return true;
     }
-    return std::all_of(rule.actions.cbegin(), rule.actions.cend(), [](const RuleAction& action) {
-        return ActionRegistry::instance().domainFor(action) == ActionDomain::Context;
-    });
+    return false;
 }
 
 /// The id and the name of the context setting @p rule after its tuple moved
@@ -848,12 +1052,82 @@ inline void remintContextRule(const Rule& rule, Rule& copy, const QString& scree
         copy.id = disableRuleIdFor(newScreenId, newDesktop, activity, *mode);
     }
     const QString oldLabel = contextRuleName(screenId, virtualDesktop, activity);
+    constexpr QStringView kSep = u" \u00B7 ";
     if (rule.name == oldLabel) {
         copy.name = contextRuleName(newScreenId, newDesktop, activity);
-    } else if (mintedDisable && rule.name.endsWith(QStringLiteral(" · ") + oldLabel)) {
-        copy.name = rule.name.chopped(oldLabel.size()) + contextRuleName(newScreenId, newDesktop, activity);
+    } else if (mintedDisable && rule.name.size() >= kSep.size() + oldLabel.size()
+               && QStringView(rule.name).endsWith(oldLabel)
+               && QStringView(rule.name).sliced(rule.name.size() - oldLabel.size() - kSep.size(), kSep.size())
+                   == kSep) {
+        const QString newLabel = contextRuleName(newScreenId, newDesktop, activity);
+        const qsizetype prefixLen = rule.name.size() - oldLabel.size();
+        QString updated;
+        updated.reserve(prefixLen + newLabel.size());
+        updated.append(QStringView(rule.name).first(prefixLen));
+        updated.append(newLabel);
+        copy.name = std::move(updated);
     }
 }
+
+/// Small stack-buffered UUID set that stays allocation-free up to 32 entries
+/// and spills to QSet<QUuid> past 32 entries.
+class FlatUuidSet
+{
+public:
+    bool isEmpty() const noexcept
+    {
+        return m_inlineSize == 0 && m_overflow.isEmpty();
+    }
+
+    qsizetype size() const noexcept
+    {
+        return m_overflow.isEmpty() ? static_cast<qsizetype>(m_inlineSize) : m_overflow.size();
+    }
+
+    bool contains(const QUuid& id) const
+    {
+        if (!m_overflow.isEmpty()) {
+            return m_overflow.contains(id);
+        }
+        for (std::size_t i = 0; i < m_inlineSize; ++i) {
+            if (m_inline[i] == id) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void insert(const QUuid& id)
+    {
+        if (!m_overflow.isEmpty()) {
+            m_overflow.insert(id);
+            return;
+        }
+        for (std::size_t i = 0; i < m_inlineSize; ++i) {
+            if (m_inline[i] == id) {
+                return;
+            }
+        }
+        if (m_inlineSize < m_inline.size()) {
+            m_inline[m_inlineSize++] = id;
+            return;
+        }
+        m_overflow.reserve(static_cast<qsizetype>(m_inline.size() * 2));
+        for (const QUuid& existing : m_inline) {
+            m_overflow.insert(existing);
+        }
+        m_inlineSize = 0;
+        m_overflow.insert(id);
+    }
+
+private:
+    std::array<QUuid, 32> m_inline{};
+    std::size_t m_inlineSize = 0;
+    QSet<QUuid> m_overflow;
+};
+
+template<typename UuidSetT>
+inline std::optional<Rule> movePastTakenIdsImpl(const Rule& rule, const UuidSetT& takenIds);
 
 /// Returns a copy of @p rule, a context setting for a desktop past the desktop
 /// list, moved to the next desktop number past its own whose minted id is not
@@ -878,7 +1152,8 @@ inline bool contextSettingDims(const Rule& rule, QString& screenId, int& virtual
         && detail::isContextSetting(rule, screenId, virtualDesktop, activity);
 }
 
-inline std::optional<Rule> detail::movePastTakenIds(const Rule& rule, const QSet<QUuid>& takenIds)
+template<typename UuidSetT>
+inline std::optional<Rule> detail::movePastTakenIdsImpl(const Rule& rule, const UuidSetT& takenIds)
 {
     QString screenId;
     int desktop = 0;
@@ -906,6 +1181,11 @@ inline std::optional<Rule> detail::movePastTakenIds(const Rule& rule, const QSet
         }
     }
     return std::nullopt;
+}
+
+inline std::optional<Rule> detail::movePastTakenIds(const Rule& rule, const QSet<QUuid>& takenIds)
+{
+    return detail::movePastTakenIdsImpl(rule, takenIds);
 }
 
 /**
@@ -944,17 +1224,51 @@ inline std::optional<QList<Rule>> remapContextRules(const QList<Rule>& rules, co
         return std::nullopt;
     }
     QList<Rule> remapped;
-    remapped.reserve(rules.size());
-    QList<bool> moved;
-    moved.reserve(rules.size());
-    QSet<QUuid> movedIds;
-    QSet<QUuid> heldIds;
+    std::array<uint8_t, 64> inlineMoved{};
+    std::vector<uint8_t> overflowMoved;
+    std::size_t movedSize = 0;
+    detail::FlatUuidSet movedIds;
+    detail::FlatUuidSet heldIds;
     bool changed = false;
-    for (const Rule& rule : rules) {
+
+    auto pushMoved = [&](uint8_t flag) {
+        if (overflowMoved.empty() && movedSize < inlineMoved.size()) {
+            inlineMoved[movedSize++] = flag;
+            return;
+        }
+        if (overflowMoved.empty()) {
+            overflowMoved.reserve(
+                std::max<std::size_t>(inlineMoved.size() * 2, static_cast<std::size_t>(rules.size())));
+            overflowMoved.insert(overflowMoved.end(), inlineMoved.begin(), inlineMoved.begin() + movedSize);
+            movedSize = 0;
+        }
+        overflowMoved.push_back(flag);
+    };
+    auto movedAt = [&](qsizetype idx) -> bool {
+        const auto pos = static_cast<std::size_t>(idx);
+        return (!overflowMoved.empty() ? overflowMoved[pos] : inlineMoved[pos]) != 0;
+    };
+
+    auto materializePrefix = [&](qsizetype upTo) {
+        if (changed) {
+            return;
+        }
+        changed = true;
+        remapped.reserve(rules.size());
+        for (qsizetype j = 0; j < upTo; ++j) {
+            remapped.append(rules.at(j));
+            pushMoved(0);
+        }
+    };
+
+    for (qsizetype i = 0; i < rules.size(); ++i) {
+        const Rule& rule = rules.at(i);
         if (remap.applies && !remap.applies(rule)) {
             heldIds.insert(rule.id);
-            remapped.append(rule);
-            moved.append(false);
+            if (changed) {
+                remapped.append(rule);
+                pushMoved(0);
+            }
             continue;
         }
         QString screenId;
@@ -962,38 +1276,52 @@ inline std::optional<QList<Rule>> remapContextRules(const QList<Rule>& rules, co
         QString activity;
         const bool contextRule = contextSettingDims(rule, screenId, desktop, activity);
         if (!contextRule) {
+            if (!remap.desktop) {
+                if (changed) {
+                    remapped.append(rule);
+                    pushMoved(0);
+                }
+                continue;
+            }
             Rule copy = rule;
-            const bool ruleMoved = remap.desktop && detail::remapRuleDesktops(copy, remap.desktop);
-            changed = changed || ruleMoved;
-            remapped.append(ruleMoved ? copy : rule);
-            moved.append(ruleMoved);
+            const bool ruleMoved = detail::remapRuleDesktops(copy, remap.desktop);
+            if (ruleMoved) {
+                materializePrefix(i);
+                remapped.append(std::move(copy));
+                pushMoved(1);
+            } else if (changed) {
+                remapped.append(rule);
+                pushMoved(0);
+            }
             continue;
         }
         const int newDesktop = desktop > 0 && remap.desktop ? remap.desktop(desktop) : desktop;
         const bool activityGone = !activity.isEmpty() && remap.activityAlive && !remap.activityAlive(activity);
         if ((desktop > 0 && newDesktop <= 0) || activityGone) {
-            changed = true;
+            materializePrefix(i);
             continue;
         }
         if (newDesktop == desktop) {
-            remapped.append(rule);
-            moved.append(false);
+            if (changed) {
+                remapped.append(rule);
+                pushMoved(0);
+            }
             continue;
         }
+        materializePrefix(i);
         Rule copy = rule;
         bool namedGone = false;
         copy.match = detail::remapDesktopLeaves(rule.match, remap.desktop, namedGone);
         detail::remintContextRule(rule, copy, screenId, desktop, activity, screenId, newDesktop);
         movedIds.insert(copy.id);
-        remapped.append(copy);
-        moved.append(true);
-        changed = true;
+        remapped.append(std::move(copy));
+        pushMoved(1);
     }
     if (!changed) {
         return std::nullopt;
     }
     if (!movedIds.isEmpty()) {
-        QSet<QUuid> takenIds;
+        detail::FlatUuidSet takenIds;
         for (const Rule& rule : std::as_const(remapped)) {
             takenIds.insert(rule.id);
         }
@@ -1003,7 +1331,7 @@ inline std::optional<QList<Rule>> remapContextRules(const QList<Rule>& rules, co
             const QUuid& id = remapped.at(i).id;
             // A held rule is newer truth than a moved one, so the moved one
             // gives way to it.
-            if (moved.at(i)) {
+            if (movedAt(i)) {
                 if (!heldIds.contains(id)) {
                     deduped.append(remapped.at(i));
                 }
@@ -1014,9 +1342,9 @@ inline std::optional<QList<Rule>> remapContextRules(const QList<Rule>& rules, co
                 continue;
             }
             // A stale rule on a moved rule's id moves past it.
-            if (auto stale = detail::movePastTakenIds(remapped.at(i), takenIds)) {
+            if (auto stale = detail::movePastTakenIdsImpl(remapped.at(i), takenIds)) {
                 takenIds.insert(stale->id);
-                deduped.append(*stale);
+                deduped.append(std::move(*stale));
             }
         }
         return deduped;

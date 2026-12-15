@@ -23,6 +23,7 @@
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QStringView>
 
 namespace PhosphorEngineRules {
 
@@ -72,7 +73,7 @@ inline bool hasNonBlankStringWithin(const QJsonObject& params, QLatin1StringView
     if (raw.size() > qMax(maxLength, kMaxRawBlankPaddedLength)) {
         return false;
     }
-    const QString trimmed = raw.trimmed();
+    const QStringView trimmed = QStringView(raw).trimmed();
     return !trimmed.isEmpty() && trimmed.size() <= maxLength;
 }
 
@@ -157,28 +158,14 @@ inline bool hasNumberInSignedRange(const QJsonObject& params, QLatin1StringView 
     return d >= minValue && d <= maxValue;
 }
 
-/// Validates that @p params has a `#`-prefixed hex color string at @p key.
-/// Accepts the standard QColor hex shapes the effect-side consumer parses via
-/// `QColor(QString)`: `#RGB` (4), `#RRGGBB` (7) and `#AARRGGBB` (9 — QColor reads
-/// a 9-digit hex as alpha-first). The picker emits `#AARRGGBB`; the wider set
-/// also keeps hand-edited short-form payloads from being silently dropped on
-/// load while still rejecting non-hex/garbage. Named colors ("red") are NOT
-/// accepted here — the boundary stays hex-only even though the consumer's
-/// QColor would resolve them.
-inline bool hasHexColor(const QJsonObject& params, QLatin1StringView key)
+inline bool isHexColorString(QStringView s)
 {
-    const QJsonValue v = params.value(key);
-    if (!v.isString()) {
-        return false;
-    }
-    const QString s = v.toString();
     if ((s.size() != 4 && s.size() != 7 && s.size() != 9) || s.at(0) != QLatin1Char('#')) {
         return false;
     }
-    for (int i = 1; i < s.size(); ++i) {
-        const QChar c = s.at(i);
-        const bool hex = (c >= QLatin1Char('0') && c <= QLatin1Char('9'))
-            || (c >= QLatin1Char('a') && c <= QLatin1Char('f')) || (c >= QLatin1Char('A') && c <= QLatin1Char('F'));
+    for (qsizetype i = 1; i < s.size(); ++i) {
+        const char16_t c = s.at(i).unicode();
+        const bool hex = (c >= u'0' && c <= u'9') || (c >= u'a' && c <= u'f') || (c >= u'A' && c <= u'F');
         if (!hex) {
             return false;
         }
@@ -186,14 +173,28 @@ inline bool hasHexColor(const QJsonObject& params, QLatin1StringView key)
     return true;
 }
 
+/// Validates that @p params has a `#`-prefixed hex color string at @p key.
+/// Accepts `#RGB` (4), `#RRGGBB` (7), and `#AARRGGBB` (9).
+inline bool hasHexColor(const QJsonObject& params, QLatin1StringView key)
+{
+    const QJsonValue v = params.value(key);
+    if (!v.isString()) {
+        return false;
+    }
+    const QString s = v.toString();
+    return isHexColorString(s);
+}
+
 /// A border color param value: a hex shape `hasHexColor` admits, OR the
 /// `BorderColorToken::Accent` sentinel ("track the live system accent").
 inline bool hasHexColorOrAccent(const QJsonObject& params, QLatin1StringView key)
 {
-    if (params.value(key).toString() == BorderColorToken::Accent) {
-        return true;
+    const QJsonValue v = params.value(key);
+    if (!v.isString()) {
+        return false;
     }
-    return hasHexColor(params, key);
+    const QString s = v.toString();
+    return s == BorderColorToken::Accent || isHexColorString(s);
 }
 
 // Upper validation bounds (display units). The effect/daemon clamp to their
@@ -441,16 +442,19 @@ inline bool paramsBlobIsSane(const QJsonValue& params)
         return false;
     }
     for (auto it = top.constBegin(); it != top.constEnd(); ++it) {
-        if (it.value().isObject() && !levelIsSane(it.value().toObject())) {
+        const QJsonValue val = it.value();
+        if (!val.isObject()) {
+            continue;
+        }
+        const QJsonObject inner = val.toObject();
+        if (!levelIsSane(inner)) {
             return false;
         }
         // Deeper than two levels is not a shape any pack produces.
-        if (it.value().isObject()) {
-            const QJsonObject inner = it.value().toObject();
-            for (auto inner_it = inner.constBegin(); inner_it != inner.constEnd(); ++inner_it) {
-                if (inner_it.value().isObject() || inner_it.value().isArray()) {
-                    return false;
-                }
+        for (auto inner_it = inner.constBegin(); inner_it != inner.constEnd(); ++inner_it) {
+            const QJsonValue innerVal = inner_it.value();
+            if (innerVal.isObject() || innerVal.isArray()) {
+                return false;
             }
         }
     }
