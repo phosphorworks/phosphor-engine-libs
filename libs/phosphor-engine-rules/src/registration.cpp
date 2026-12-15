@@ -9,18 +9,32 @@
 
 #include "descriptors_p.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
 namespace PhosphorEngineRules {
 
 using namespace PhosphorRules;
 
 namespace {
 
-enum class Domain {
+enum class Domain : uint8_t {
     Shared, ///< the blanket exclusion, in every domain
     Placement,
     Context,
     Appearance,
 };
+
+bool hasTag(const QStringList& tags, QLatin1StringView needle)
+{
+    for (const QString& tag : tags) {
+        if (tag == needle) {
+            return true;
+        }
+    }
+    return false;
+}
 
 /// The domain of a descriptor, read from its data: the context domain, the
 /// compositor's tags and exclusions, and the rest of the window domain.
@@ -32,20 +46,48 @@ Domain domainOf(const ActionDescriptor& d)
     if (d.domain == ActionDomain::Context) {
         return Domain::Context;
     }
-    if (d.tags.contains(QString(Tag::Effect)) || d.tags.contains(QString(Tag::EffectVerdict))
-        || d.type == ActionType::ExcludeAnimations || d.type == ActionType::ExcludeDecorations) {
+    if (hasTag(d.tags, Tag::Effect) || hasTag(d.tags, Tag::EffectVerdict) || d.type == ActionType::ExcludeAnimations
+        || d.type == ActionType::ExcludeDecorations) {
         return Domain::Appearance;
     }
     return Domain::Placement;
 }
 
-QList<ActionDescriptor> allDescriptors()
+struct DescriptorCatalog
 {
-    QList<ActionDescriptor> out;
-    appendEngineDescriptors(out);
-    appendAppearanceDescriptors(out);
-    appendIndicatorsDescriptors(out);
-    return out;
+    QList<ActionDescriptor> descriptors;
+    std::vector<qsizetype> placementIndices;
+    std::vector<qsizetype> contextIndices;
+    std::vector<qsizetype> appearanceIndices;
+};
+
+const DescriptorCatalog& descriptorCatalog()
+{
+    static const DescriptorCatalog catalog = [] {
+        DescriptorCatalog built;
+        built.descriptors.reserve(96);
+        appendEngineDescriptors(built.descriptors);
+        appendAppearanceDescriptors(built.descriptors);
+        appendIndicatorsDescriptors(built.descriptors);
+        const qsizetype count = built.descriptors.size();
+        built.placementIndices.reserve(static_cast<std::size_t>(count));
+        built.contextIndices.reserve(static_cast<std::size_t>(count));
+        built.appearanceIndices.reserve(static_cast<std::size_t>(count));
+        for (qsizetype i = 0; i < count; ++i) {
+            const Domain of = domainOf(built.descriptors.at(i));
+            if (of == Domain::Shared || of == Domain::Placement) {
+                built.placementIndices.push_back(i);
+            }
+            if (of == Domain::Shared || of == Domain::Context) {
+                built.contextIndices.push_back(i);
+            }
+            if (of == Domain::Shared || of == Domain::Appearance) {
+                built.appearanceIndices.push_back(i);
+            }
+        }
+        return built;
+    }();
+    return catalog;
 }
 
 /// The scopes of the engine and compositor evaluators. The one definition:
@@ -84,18 +126,27 @@ const QList<EvaluatorScope>& scopeTable()
     return table;
 }
 
-void registerDomain(ActionRegistry& registry, Domain domain, std::initializer_list<QLatin1StringView> scopes)
+void registerScopeByName(ActionRegistry& registry, QLatin1StringView name)
 {
-    const QList<ActionDescriptor> descriptors = allDescriptors();
-    for (const ActionDescriptor& d : descriptors) {
-        const Domain of = domainOf(d);
-        if (of == domain || of == Domain::Shared) {
-            registry.registerAction(d);
+    for (const EvaluatorScope& scope : scopeTable()) {
+        if (scope.name == name) {
+            registry.registerEvaluatorScope(scope);
+            return;
         }
     }
-    registry.registerEvaluatorScope(evaluatorScope(Scope::All));
+    registry.registerEvaluatorScope(EvaluatorScope{.name = QString(name)});
+}
+
+void registerBucket(ActionRegistry& registry, const std::vector<qsizetype>& indices,
+                    std::initializer_list<QLatin1StringView> scopes)
+{
+    const QList<ActionDescriptor>& descriptors = descriptorCatalog().descriptors;
+    for (const qsizetype idx : indices) {
+        registry.registerAction(descriptors.at(idx));
+    }
+    registerScopeByName(registry, Scope::All);
     for (const QLatin1StringView name : scopes) {
-        registry.registerEvaluatorScope(evaluatorScope(name));
+        registerScopeByName(registry, name);
     }
 }
 
@@ -113,24 +164,27 @@ PhosphorRules::EvaluatorScope evaluatorScope(QLatin1StringView name)
 
 void registerPlacementActions(ActionRegistry& registry)
 {
-    registerDomain(registry, Domain::Placement, {Scope::Placement});
+    registerBucket(registry, descriptorCatalog().placementIndices, {Scope::Placement});
 }
 
 void registerContextActions(ActionRegistry& registry)
 {
-    registerDomain(registry, Domain::Context, {Scope::Context});
+    registerBucket(registry, descriptorCatalog().contextIndices, {Scope::Context});
 }
 
 void registerAppearanceActions(ActionRegistry& registry)
 {
-    registerDomain(registry, Domain::Appearance, {Scope::Appearance, Scope::Verdict});
+    registerBucket(registry, descriptorCatalog().appearanceIndices, {Scope::Appearance, Scope::Verdict});
 }
 
 void registerAllActions(ActionRegistry& registry)
 {
-    registerPlacementActions(registry);
-    registerContextActions(registry);
-    registerAppearanceActions(registry);
+    for (const ActionDescriptor& d : descriptorCatalog().descriptors) {
+        registry.registerAction(d);
+    }
+    for (const EvaluatorScope& scope : scopeTable()) {
+        registry.registerEvaluatorScope(scope);
+    }
 }
 
 } // namespace PhosphorEngineRules

@@ -199,6 +199,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine-rules`: `ContextRuleBridge` derives ASCII v5 rule UUIDs on a 256-byte stack buffer and falls back to
+  heap storage above 256 bytes or for non-ASCII inputs. It inspects single-leaf matches without allocating lists.
+  `pinsNonDimensionContextField` traverses match trees iteratively with a 32-node inline stack that spills to heap
+  storage past 32 nodes. `remapContextRules` allocates the remapped rule list lazily on the first change. It tracks
+  UUIDs on a 32-entry inline set and moved flags on a 64-rule inline buffer before spilling to heap storage.
+  `Registration.h` caches the action descriptor catalog by domain for `registerAllActions` and domain helpers, and
+  `placementFieldDefinitions` returns a cached implicitly shared list. `ExclusionRules` skips empty-slice allocations
+  and deduplicates up to 32 patterns linearly before spilling to a set.
 - `phosphor-engine-runtime`: `OverlayService::currentVirtualDesktopForScreen` returns 0 when the service has no layout
   registry. `OverlayService` loses a member, and `EngineRuntime` and `LayoutService` gain one each. The classes change
   size, so this breaks the ABI. Rebuild a host against the new headers.

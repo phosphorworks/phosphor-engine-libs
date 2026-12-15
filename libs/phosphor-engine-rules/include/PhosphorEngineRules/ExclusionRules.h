@@ -31,12 +31,12 @@
  * from them. Consumers ask THIS header "give me the slice of the user's
  * unified rule store shaped for my exclusion concern".
  *
- * LIFETIME / REVISION CONTRACT: every slicer returns a derived `RuleSet`
- * BY VALUE whose revision is always 1. Sink it into a caller-owned
- * long-lived set via `setRules(slice.rules())` — which bumps the owner's
- * monotonic revision, invalidating any bound evaluator's caches — and
- * never bind a `RuleEvaluator` to the returned temporary (the evaluator
- * stores a reference; binding the temporary dangles).
+ * LIFETIME / REVISION CONTRACT: each slicer returns a derived `RuleSet` by
+ * value with revision 0 for an empty slice or 1 for a non-empty slice. Copy
+ * its rules into a caller-owned long-lived set via `setRules(slice.rules())`
+ * so the owner bumps its monotonic revision and invalidates bound evaluator
+ * caches. Never bind a `RuleEvaluator` to the returned temporary because the
+ * evaluator stores a reference to the set.
  *
  * Declarations only — bodies live in `src/exclusionrules.cpp` so
  * consumers pay one link edge (not a per-TU inline cost) and the
