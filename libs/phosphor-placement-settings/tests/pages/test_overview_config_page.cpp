@@ -241,6 +241,29 @@ private Q_SLOTS:
         QCOMPARE(f.part.stagedAssignment(screen, 0, QString()).value(QStringLiteral("mode")).toInt(), 2);
     }
 
+    /// The last desktop goes, and no desktop takes its number. Its staged
+    /// edit goes too, and the edit of a desktop that stays is kept. A kept
+    /// edit could later land on a desktop that moves to that number.
+    void stage_ofARemovedLastDesktopGoes()
+    {
+        Fixture f;
+        const QString screen = QStringLiteral("DP-1");
+        f.part.stageEntry(screen, 1, QString(), 0, QStringLiteral("layout-1"), QString());
+        f.part.stageEntry(screen, 3, QString(), 0, QStringLiteral("layout-3"), QString());
+        QVERIFY(QMetaObject::invokeMethod(
+            &f.catalog, "onDaemonDesktopIdsChanged",
+            Q_ARG(QStringList, (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}))));
+        QSignalSpy stagingChanged(&f.part, &ScreenAssignments::stagingChanged);
+
+        QVERIFY(QMetaObject::invokeMethod(&f.catalog, "onDaemonDesktopIdsChanged",
+                                          Q_ARG(QStringList, (QStringList{QStringLiteral("a"), QStringLiteral("b")}))));
+
+        QCOMPARE(stagingChanged.count(), 1);
+        QVERIFY(f.part.stagedAssignment(screen, 3, QString()).isEmpty());
+        QCOMPARE(f.part.stagedAssignment(screen, 1, QString()).value(QStringLiteral("layoutId")).toString(),
+                 QStringLiteral("layout-1"));
+    }
+
     /// While the daemon is down a refresh makes no call and the states stay
     /// as they are. The blocking reads give nothing with no daemon.
     void refresh_withNoDaemonKeepsTheStates()
