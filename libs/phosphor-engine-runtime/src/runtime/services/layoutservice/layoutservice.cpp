@@ -246,7 +246,15 @@ void LayoutService::connectVirtualDesktopSignals()
         // list that names the new desktop, so a reader of the count alone
         // keeps the old names and the names are relayed on their own (F1101).
         m_relayedDesktopNames = displayDesktopNames();
+        m_relayedDesktopIds = m_virtualDesktopManager->desktopIds();
         connect(m_virtualDesktopManager, &PhosphorWorkspaces::VirtualDesktopManager::desktopsChanged, this, [this]() {
+            // The ids first: a client that keeps desktop numbers moves them
+            // through the old and the new list before it reads the names.
+            const QStringList ids = m_virtualDesktopManager->desktopIds();
+            if (ids != m_relayedDesktopIds) {
+                m_relayedDesktopIds = ids;
+                Q_EMIT virtualDesktopIdsChanged(ids);
+            }
             const QStringList names = displayDesktopNames();
             if (names != m_relayedDesktopNames) {
                 m_relayedDesktopNames = names;
@@ -862,6 +870,11 @@ int LayoutService::getVirtualDesktopCount()
 QStringList LayoutService::getVirtualDesktopNames()
 {
     return displayDesktopNames();
+}
+
+QStringList LayoutService::getVirtualDesktopIds()
+{
+    return m_virtualDesktopManager ? m_virtualDesktopManager->desktopIds() : QStringList();
 }
 
 QStringList LayoutService::displayDesktopNames() const

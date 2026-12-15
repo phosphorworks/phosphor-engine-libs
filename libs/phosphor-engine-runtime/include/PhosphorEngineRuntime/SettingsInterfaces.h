@@ -20,8 +20,8 @@ namespace PhosphorEngineRuntime {
  * @brief Per-screen zone selector configuration
  *
  * Holds all zone selector settings that can be overridden per-monitor.
- * Used by OverlayService and ZoneSelectorController to apply resolved
- * (per-screen override > global default) settings for each screen.
+ * Used by OverlayService to apply resolved (per-screen override > global
+ * default) settings for each screen.
  */
 struct ZoneSelectorConfig
 {

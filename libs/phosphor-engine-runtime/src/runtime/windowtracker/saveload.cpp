@@ -248,6 +248,17 @@ void WindowTracker::requestReapplyWindowGeometries()
     Q_EMIT reapplyWindowGeometriesRequested();
 }
 
+void WindowTracker::saveStateNow()
+{
+    if (m_shutdownSaveGuard) {
+        return;
+    }
+    if (m_saveTimer && m_saveTimer->isActive()) {
+        m_saveTimer->stop();
+    }
+    saveState();
+}
+
 void WindowTracker::saveStateOnShutdown()
 {
     if (m_saveTimer && m_saveTimer->isActive()) {
