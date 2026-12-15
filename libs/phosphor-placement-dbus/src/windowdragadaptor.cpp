@@ -8,6 +8,7 @@
 
 #include <QDBusConnection>
 #include <QDBusContext>
+#include <QDBusMessage>
 #include <QDBusServiceWatcher>
 
 namespace PhosphorPlacementDBus {
@@ -68,7 +69,8 @@ void WindowDragAdaptor::registerDropProxy(const QString& screenId, const QString
     }
     // The bus caller owns what it registers. A direct (non-D-Bus) call, as the
     // unit tests make through QMetaObject, has no peer and registers unowned.
-    const QString sender = DbusHelpers::busCaller(this);
+    const QDBusContext* const ctx = DbusHelpers::busContext(this);
+    const QString sender = ctx ? ctx->message().service() : QString();
     switch (m_resolver->registerDropProxy(screenId, proxyJson, sender)) {
     case DropProxyRegistration::RefusedOwner:
         DbusHelpers::sendBusError(this, QDBusError::AccessDenied,
@@ -76,7 +78,6 @@ void WindowDragAdaptor::registerDropProxy(const QString& screenId, const QString
         return;
     case DropProxyRegistration::Registered:
         if (!sender.isEmpty()) {
-            const QDBusContext* const ctx = DbusHelpers::busContext(this);
             watchDropProxyOwner(ctx ? ctx->connection() : QDBusConnection::sessionBus(), sender);
         }
         return;
@@ -124,7 +125,7 @@ void WindowDragAdaptor::clearForCompositorReconnect()
 
 void WindowDragAdaptor::watchDropProxyOwner(const QDBusConnection& bus, const QString& service)
 {
-    if (m_dropProxyWatchers.contains(service)) {
+    if (m_dropProxyWatchers.constFind(service) != m_dropProxyWatchers.constEnd()) {
         return;
     }
     auto* watcher = new QDBusServiceWatcher(service, bus, QDBusServiceWatcher::WatchForUnregistration, this);

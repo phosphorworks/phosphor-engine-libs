@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorPlacementDBus/DBusVariantUtils.h>
+#include "dbusvariantutils_p.h"
 #include <PhosphorEngineRuntime/Logging.h>
 
 #include <QDBusArgument>
 #include <QDBusVariant>
+
+#include <utility>
 
 namespace PhosphorPlacementDBus {
 
@@ -39,9 +42,9 @@ QVariantMap convertMap(const QDBusArgument& arg)
     while (!arg.atEnd()) {
         arg.beginMapEntry();
         const QString key = convertDbusArgument(arg.asVariant()).toString();
-        const QVariant value = convertDbusArgument(arg.asVariant());
+        QVariant value = convertDbusArgument(arg.asVariant());
         arg.endMapEntry();
-        result.insert(key, value);
+        result.insert(key, std::move(value));
     }
     arg.endMap();
     return result;
@@ -59,7 +62,7 @@ QVariant convertArgument(const QDBusArgument& arg)
         if (sig == QLatin1String("as")) {
             QStringList strList;
             arg >> strList;
-            return QVariant::fromValue(strList);
+            return QVariant::fromValue(std::move(strList));
         }
         if (sig == QLatin1String("ay")) {
             QByteArray bytes;
@@ -90,38 +93,121 @@ QVariant convertArgument(const QDBusArgument& arg)
 
 } // namespace
 
-QVariant convertDbusArgument(const QVariant& value)
+namespace detail {
+
+QVariantList unwrapVariantList(const QVariantList& list, bool* changedOut)
 {
-    if (value.metaType() == QMetaType::fromType<QDBusArgument>()) {
-        return convertArgument(value.value<QDBusArgument>());
+    bool changed = false;
+    QVariantList result;
+    const qsizetype count = list.size();
+    for (qsizetype i = 0; i < count; ++i) {
+        bool itemChanged = false;
+        QVariant converted = convertDbusArgumentChecked(list.at(i), itemChanged);
+        if (itemChanged) {
+            if (!changed) {
+                changed = true;
+                result.reserve(count);
+                for (qsizetype j = 0; j < i; ++j) {
+                    result.append(list.at(j));
+                }
+            }
+            result.append(std::move(converted));
+        } else if (changed) {
+            result.append(list.at(i));
+        }
+    }
+    if (changedOut) {
+        *changedOut = changed;
+    }
+    if (changed) {
+        return result;
+    }
+    return list;
+}
+
+QVariantMap unwrapVariantMap(const QVariantMap& map, bool* changedOut)
+{
+    bool changed = false;
+    QVariantMap result;
+    for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
+        bool itemChanged = false;
+        QVariant converted = convertDbusArgumentChecked(it.value(), itemChanged);
+        if (itemChanged) {
+            if (!changed) {
+                changed = true;
+                result = map;
+            }
+            result.insert(it.key(), std::move(converted));
+        }
+    }
+    if (changedOut) {
+        *changedOut = changed;
+    }
+    if (changed) {
+        return result;
+    }
+    return map;
+}
+
+QVariant convertDbusArgumentChecked(const QVariant& value, bool& changed)
+{
+    const int typeId = value.typeId();
+    if (typeId < QMetaType::User) {
+        if (typeId == QMetaType::QVariantList) {
+            const auto* list = static_cast<const QVariantList*>(value.constData());
+            if (!list) {
+                changed = false;
+                return value;
+            }
+            QVariantList unwrapped = unwrapVariantList(*list, &changed);
+            return changed ? QVariant::fromValue(std::move(unwrapped)) : value;
+        }
+        if (typeId == QMetaType::QVariantMap) {
+            const auto* map = static_cast<const QVariantMap*>(value.constData());
+            if (!map) {
+                changed = false;
+                return value;
+            }
+            QVariantMap unwrapped = unwrapVariantMap(*map, &changed);
+            return changed ? QVariant::fromValue(std::move(unwrapped)) : value;
+        }
+        // Built-in scalar and container types (bool, int, QString, QStringList,
+        // QByteArray, etc.) cannot contain QDBusArgument or QDBusVariant.
+        changed = false;
+        return value;
+    }
+
+    static const int dbusArgumentTypeId = qMetaTypeId<QDBusArgument>();
+    static const int dbusVariantTypeId = qMetaTypeId<QDBusVariant>();
+    Q_ASSERT(dbusArgumentTypeId >= QMetaType::User);
+    Q_ASSERT(dbusVariantTypeId >= QMetaType::User);
+
+    if (typeId == dbusArgumentTypeId) {
+        changed = true;
+        const auto* arg = static_cast<const QDBusArgument*>(value.constData());
+        return arg ? convertArgument(*arg) : QVariant{};
     }
     // asVariant hands back each `v` element of a container as a QDBusVariant.
-    if (value.metaType() == QMetaType::fromType<QDBusVariant>()) {
-        return convertDbusArgument(value.value<QDBusVariant>().variant());
-    }
-    // Handle QVariantList that might contain nested QDBusArgument objects
-    if (value.typeId() == QMetaType::QVariantList) {
-        const QVariantList list = value.toList();
-        QVariantList result;
-        result.reserve(list.size());
-        for (const QVariant& item : list) {
-            result.append(convertDbusArgument(item));
+    if (typeId == dbusVariantTypeId) {
+        changed = true;
+        const auto* dbusVar = static_cast<const QDBusVariant*>(value.constData());
+        if (!dbusVar) {
+            return {};
         }
-        return result;
+        bool nestedChanged = false;
+        return convertDbusArgumentChecked(dbusVar->variant(), nestedChanged);
     }
 
-    // Handle QVariantMap that might contain nested QDBusArgument objects
-    if (value.typeId() == QMetaType::QVariantMap) {
-        const QVariantMap map = value.toMap();
-        QVariantMap result;
-        for (auto it = map.constBegin(); it != map.constEnd(); ++it) {
-            result.insert(it.key(), convertDbusArgument(it.value()));
-        }
-        return result;
-    }
-
-    // Plain types pass through unchanged
+    changed = false;
     return value;
+}
+
+} // namespace detail
+
+QVariant convertDbusArgument(const QVariant& value)
+{
+    bool changed = false;
+    return detail::convertDbusArgumentChecked(value, changed);
 }
 
 } // namespace DBusVariantUtils

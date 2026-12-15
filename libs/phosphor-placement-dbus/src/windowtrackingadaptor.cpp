@@ -4,10 +4,12 @@
 #include <PhosphorPlacementDBus/WindowTrackingAdaptor.h>
 
 #include <PhosphorPlacementDBus/DBusHelpers.h>
-#include <PhosphorPlacementDBus/DBusVariantUtils.h>
+#include "dbusvariantutils_p.h"
 #include <PhosphorEngineRuntime/WindowTracker.h>
 
 #include <PhosphorProtocol/ServiceConstants.h>
+
+#include <utility>
 
 namespace PhosphorPlacementDBus {
 
@@ -79,16 +81,32 @@ void WindowTrackingAdaptor::setWindowMetadata(const QString& instanceId, const Q
         return;
     }
     // The span lists arrive over the bus as QDBusArgument, which toList() reads
-    // as empty (F1003, F426), so they are unwrapped here.
-    QVariantMap unwrapped = extended;
+    // as empty (F1003, F426), so they are unwrapped here. Copy extended lazily
+    // only when one of those keys actually holds a D-Bus wire wrapper.
     namespace Key = PhosphorProtocol::Service::WindowMetadataKey;
-    for (const QLatin1String key : {Key::VirtualDesktops, Key::Activities}) {
-        if (const auto it = unwrapped.find(QString(key)); it != unwrapped.end()) {
-            *it = DBusVariantUtils::convertDbusArgument(*it);
+    static const QString virtualDesktopsKey(Key::VirtualDesktops);
+    static const QString activitiesKey(Key::Activities);
+    bool detached = false;
+    QVariantMap unwrapped;
+    const QVariantMap* effective = &extended;
+    for (const QString* key : {&virtualDesktopsKey, &activitiesKey}) {
+        const auto it = extended.constFind(*key);
+        if (it == extended.constEnd()) {
+            continue;
+        }
+        bool itemChanged = false;
+        QVariant converted = DBusVariantUtils::detail::convertDbusArgumentChecked(it.value(), itemChanged);
+        if (itemChanged) {
+            if (!detached) {
+                detached = true;
+                unwrapped = extended;
+                effective = &unwrapped;
+            }
+            unwrapped.insert(*key, std::move(converted));
         }
     }
     m_tracker->setWindowMetadata(instanceId, appId, desktopFile, title, windowRole, pid, virtualDesktop, activity,
-                                 windowType, unwrapped);
+                                 windowType, *effective);
 }
 
 void WindowTrackingAdaptor::notifyDragOutUnsnap(const QString& windowId)

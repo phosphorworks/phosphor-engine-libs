@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorPlacementDBus/OverlayAdaptor.h>
+#include "procpid_p.h"
 #include <PhosphorEngineRuntime/OverlayControlService.h>
 #include <PhosphorPlacementDBus/DBusHelpers.h>
 #include <PhosphorEngineRuntime/Lookups.h>
@@ -27,9 +28,15 @@
 #include <QTimer>
 #include <QUuid>
 
-#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <charconv>
+#include <cstring>
+#include <string_view>
 
+#include <fcntl.h>
 #include <sys/socket.h>
+#include <unistd.h>
 #include <wayland-client-core.h>
 
 namespace PhosphorPlacementDBus {
@@ -66,28 +73,46 @@ uint peerPid(int fd)
 /// anything else in it answers 0.
 uint parentPid(uint pid)
 {
-    QFile status(QStringLiteral("/proc/%1/status").arg(pid));
-    if (!status.open(QIODevice::ReadOnly)) {
+    // Format "/proc/<pid>/status" into a stack buffer (max 10 digits for uint32
+    // -> 23 bytes including NUL) to avoid QString and QByteArray heap churn.
+    std::array<char, 32> path{};
+    static constexpr std::string_view kProcPrefix = "/proc/";
+    static constexpr std::string_view kStatusSuffix = "/status";
+    std::memcpy(path.data(), kProcPrefix.data(), kProcPrefix.size());
+    char* const numStart = path.data() + kProcPrefix.size();
+    char* const numLimit = path.data() + path.size() - kStatusSuffix.size() - 1;
+    const auto [numEnd, ec] = std::to_chars(numStart, numLimit, pid);
+    if (ec != std::errc{}) {
         return 0;
     }
-    // Read up to a bound rather than until atEnd(): a /proc file stats as a
-    // regular file of size 0, so QFile reports it at its end before the first
-    // read. PPid is the seventh line, well inside the bound.
-    constexpr qint64 MaxBytes = 4096;
-    const QByteArray contents = status.read(MaxBytes);
-    for (const QByteArray& line : contents.split('\n')) {
-        if (!line.startsWith("PPid:")) {
+    std::memcpy(numEnd, kStatusSuffix.data(), kStatusSuffix.size());
+    numEnd[kStatusSuffix.size()] = '\0';
+
+    int fd = -1;
+    do {
+        fd = ::open(path.data(), O_RDONLY | O_CLOEXEC);
+    } while (fd < 0 && errno == EINTR);
+    if (fd < 0) {
+        return 0;
+    }
+
+    // Read up to 4 KiB instead of using stat size. Files in /proc report size
+    // 0, and PPid sits near the top.
+    std::array<char, 4096> buffer{};
+    std::size_t total = 0;
+    while (total < buffer.size()) {
+        const ssize_t n = ::read(fd, buffer.data() + total, buffer.size() - total);
+        if (n > 0) {
+            total += static_cast<std::size_t>(n);
             continue;
         }
-        const QByteArray field = line.mid(5).trimmed();
-        const bool digits = !field.isEmpty() && std::all_of(field.cbegin(), field.cend(), [](char c) {
-            return c >= '0' && c <= '9';
-        });
-        bool ok = false;
-        const uint parent = digits ? field.toUInt(&ok) : 0;
-        return ok ? parent : 0;
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        break;
     }
-    return 0;
+    ::close(fd);
+    return detail::parseParentPidFromStatus(std::string_view(buffer.data(), total));
 }
 
 /// The file name of the executable @p pid runs, empty when its

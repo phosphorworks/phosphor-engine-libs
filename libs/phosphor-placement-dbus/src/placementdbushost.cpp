@@ -85,9 +85,10 @@ PlacementDBusHost::PlacementDBusHost(EngineRuntime* runtime, HostOptions options
     m_zoneDetectionAdaptor = new ZoneDetectionAdaptor(runtime->zoneQueryService(), this);
 
     m_windowTrackingAdaptor = new WindowTrackingAdaptor(runtime->windowTracker(), this);
-    m_windowTrackingAdaptor->setBridgeCallerCheck([adaptor = m_windowTrackingAdaptor](const QString& busName) {
-        return DbusHelpers::isBridgeCaller(adaptor, busName);
-    });
+    m_windowTrackingAdaptor->setBridgeCallerCheck(
+        [bridge = QPointer<CompositorBridgeAdaptor>(m_compositorBridge)](const QString& busName) {
+            return bridge && !bridge->isInProcessCompositor() && bridge->isBridgeService(busName);
+        });
 
     m_screenAdaptor =
         new PhosphorScreens::DBusScreenAdaptor(runtime->screenManager(), runtime->virtualScreenStore(), this);

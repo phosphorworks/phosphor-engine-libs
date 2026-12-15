@@ -26,6 +26,10 @@ class DBusScreenAdaptor;
 
 namespace PhosphorPlacementDBus {
 
+namespace DbusHelpers {
+PHOSPHORPLACEMENTDBUS_EXPORT const QDBusContext* busContext(const QObject* adaptor);
+} // namespace DbusHelpers
+
 class AutotileAdaptor;
 class CompositorBridgeAdaptor;
 class LayoutAdaptor;
@@ -77,6 +81,7 @@ struct HostOptions
 class PHOSPHORPLACEMENTDBUS_EXPORT PlacementDBusHost : public QObject, protected QDBusContext
 {
     Q_OBJECT
+    friend const QDBusContext* DbusHelpers::busContext(const QObject* adaptor);
 
 public:
     explicit PlacementDBusHost(PhosphorEngineRuntime::EngineRuntime* runtime, HostOptions options = {},
