@@ -1,0 +1,522 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+// A desktop move that the daemon decides and the compositor applies later
+// must name the desktop by its stable id. Dynamic workspaces remove an empty
+// desktop, and the compositor then renumbers every desktop after it. A move
+// sent by number, or a number latched for later, then names the desktop that
+// took the number. These cases run a headless runtime over a desktop backend
+// that can remove a desktop as the compositor does.
+
+#include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/WindowRegistry.h>
+#include <PhosphorEngineRules/ActionParams.h>
+#include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorEngineRules/MatchFields.h>
+#include <PhosphorEngineRules/Registration.h>
+#include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/RuleService.h>
+#include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorEngineRuntime/WindowTracker.h>
+#include <PhosphorLayer/ILayerShellTransport.h>
+#include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorProtocol/ServiceConstants.h>
+#include <PhosphorProtocol/WindowTypeEnum.h>
+#include <PhosphorRules/FieldRegistry.h>
+#include <PhosphorRules/MatchExpression.h>
+#include <PhosphorRules/Rule.h>
+#include <PhosphorRules/RuleAction.h>
+#include <PhosphorSnapEngine/PlacementDirective.h>
+#include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
+#include <PhosphorWorkspaces/VirtualDesktopManager.h>
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QUuid>
+
+#include <memory>
+
+namespace DesktopIdMovesTest {
+
+using PhosphorEngineRuntime::EngineRuntime;
+using PhosphorEngineRuntime::WindowTracker;
+namespace MetaKey = PhosphorProtocol::Service::WindowMetadataKey;
+
+const QString kScreen = QStringLiteral("Acme:DisplayA:1001");
+const QString kAppId = QStringLiteral("org.example.mover");
+const QString kInstance = QStringLiteral("mover-1");
+const QString kWindowId = kAppId + QLatin1Char('|') + kInstance;
+
+QString desktopId(int n)
+{
+    return QStringLiteral("desktop-%1").arg(n);
+}
+
+class StubLayerShellTransport final : public PhosphorLayer::ILayerShellTransport
+{
+public:
+    bool isSupported() const override
+    {
+        return false;
+    }
+    std::unique_ptr<PhosphorLayer::ITransportHandle> attach(QQuickWindow*,
+                                                            const PhosphorLayer::TransportAttachArgs&) override
+    {
+        return nullptr;
+    }
+    CompositorLostCookie addCompositorLostCallback(CompositorLostCallback) override
+    {
+        return 1;
+    }
+    void removeCompositorLostCallback(CompositorLostCookie) override
+    {
+    }
+};
+
+/// The compositor's desktops, desktop-1 to desktop-N, with a removal that
+/// sends the change signals in the compositor's order.
+class RemovableDesktopBackend final : public PhosphorWorkspaces::IVirtualDesktopBackend
+{
+public:
+    explicit RemovableDesktopBackend(int count)
+    {
+        for (int i = 1; i <= count; ++i) {
+            m_snapshot.desktops.append(PhosphorWorkspaces::DesktopEntry{.position = i - 1,
+                                                                        .id = desktopId(i),
+                                                                        .name = QStringLiteral("Desktop %1").arg(i)});
+        }
+        m_snapshot.currentId = desktopId(1);
+        m_snapshot.rows = 1;
+    }
+
+    /// Remove the desktop with @p id: each desktop after it at its new
+    /// position, the removal, then the count that closes the change. False
+    /// for an id the backend does not have.
+    bool removeDesktopNow(const QString& id)
+    {
+        qsizetype removedAt = -1;
+        for (qsizetype i = 0; i < m_snapshot.desktops.size(); ++i) {
+            if (m_snapshot.desktops.at(i).id == id) {
+                removedAt = i;
+            }
+        }
+        if (removedAt < 0) {
+            return false;
+        }
+        m_snapshot.desktops.removeAt(removedAt);
+        if (m_snapshot.currentId == id) {
+            m_snapshot.currentId = m_snapshot.desktops.value(qMin(removedAt, m_snapshot.desktops.size() - 1)).id;
+        }
+        for (qsizetype i = removedAt; i < m_snapshot.desktops.size(); ++i) {
+            m_snapshot.desktops[i].position = int(i);
+            Q_EMIT desktopDataChanged(m_snapshot.desktops.at(i).id, int(i), m_snapshot.desktops.at(i).name);
+        }
+        Q_EMIT desktopRemoved(id);
+        Q_EMIT countChanged(int(m_snapshot.desktops.size()));
+        return true;
+    }
+
+    bool connectToSource() override
+    {
+        return true;
+    }
+    bool isReachable() const override
+    {
+        return true;
+    }
+    void subscribe() override
+    {
+    }
+    void unsubscribe() override
+    {
+    }
+    std::optional<Snapshot> readSnapshot() override
+    {
+        return m_snapshot;
+    }
+    void readSnapshotAsync(SnapshotCallback done) override
+    {
+        ++reads;
+        if (holdReads) {
+            return; // a read that the compositor has not answered yet
+        }
+        if (done) {
+            done(failReads ? std::nullopt : std::optional<Snapshot>(m_snapshot));
+        }
+    }
+
+    /// Leaves every read unanswered, so a change that a signal began stays
+    /// pending.
+    bool holdReads = false;
+    /// Answers every read with nothing usable, so the manager retries and
+    /// then gives the change up.
+    bool failReads = false;
+    /// The reads asked for so far.
+    int reads = 0;
+    void setCurrentDesktop(const QString& id) override
+    {
+        m_snapshot.currentId = id;
+        Q_EMIT currentChanged(id);
+    }
+    void createDesktop(uint, const QString&, AnswerCallback done) override
+    {
+        if (done) {
+            done(false);
+        }
+    }
+    void removeDesktop(const QString&, AnswerCallback done) override
+    {
+        if (done) {
+            done(false);
+        }
+    }
+    void setDesktopName(const QString&, const QString&) override
+    {
+    }
+
+private:
+    Snapshot m_snapshot;
+};
+
+/// A started headless runtime over three desktops, and the backend it owns.
+struct World
+{
+    RemovableDesktopBackend* desktops = nullptr;
+    std::unique_ptr<EngineRuntime> runtime;
+    bool started = false;
+
+    World()
+    {
+        EngineRuntime::Platform platform;
+        platform.layerShell = std::make_unique<StubLayerShellTransport>();
+        auto backend = std::make_unique<RemovableDesktopBackend>(3);
+        desktops = backend.get();
+        platform.desktops = std::move(backend);
+        runtime = std::make_unique<EngineRuntime>(std::move(platform));
+    }
+
+    ~World()
+    {
+        if (started) {
+            runtime->stop();
+        }
+    }
+
+    bool start()
+    {
+        if (!runtime->init()) {
+            return false;
+        }
+        runtime->start();
+        started = true;
+        runtime->windowTracker()->seedScreenDesktop(kScreen, 1);
+        return runtime->ruleService()->setAllRules(QStringLiteral("{\"rules\":[]}"));
+    }
+
+    WindowTracker* tracker() const
+    {
+        return runtime->windowTracker();
+    }
+
+    /// The window, on desktop 1 of the screen.
+    void pushWindow() const
+    {
+        QVariantMap extended;
+        extended.insert(QString(MetaKey::Width), 800);
+        extended.insert(QString(MetaKey::Height), 600);
+        extended.insert(QString(MetaKey::PositionX), 100);
+        extended.insert(QString(MetaKey::PositionY), 100);
+        tracker()->setWindowMetadata(kInstance, kAppId, kAppId, QStringLiteral("Mover"), QString(), 100, 1, QString(),
+                                     static_cast<int>(PhosphorProtocol::WindowType::Normal), extended);
+        tracker()->setFrameGeometry(kWindowId, 100, 100, 800, 600);
+    }
+
+    /// A rule for the window with one action of @p type and @p params.
+    bool addRule(QLatin1StringView type, const QJsonObject& params) const
+    {
+        PhosphorRules::Rule rule;
+        rule.id = QUuid::createUuid();
+        rule.name = QStringLiteral("Route the mover");
+        rule.enabled = true;
+        rule.priority = 10;
+        rule.match = PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::AppId,
+                                                              PhosphorRules::Operator::Equals, kAppId);
+        PhosphorRules::RuleAction action;
+        action.type = QString(type);
+        action.params = params;
+        rule.actions.append(action);
+        return runtime->ruleService()->addRule(
+            QString::fromUtf8(QJsonDocument(rule.toJson()).toJson(QJsonDocument::Compact)));
+    }
+
+    /// Remove desktop @p n of the three. Removing desktop-1 renumbers
+    /// desktop-2 to 1 and desktop-3 to 2.
+    bool removeDesktop(int n = 1) const
+    {
+        const bool removed = desktops->removeDesktopNow(desktopId(n));
+        QCoreApplication::processEvents();
+        return removed;
+    }
+};
+
+/// A move that the tracker sent: desktop id, number and output.
+struct Move
+{
+    QString desktopId;
+    int desktop = 0;
+    QString screenId;
+};
+
+/// The one move in @p spy. Fails the test when there is not exactly one, or
+/// when it names another window.
+#define TAKE_ONLY_MOVE(spy, move)                                                                                      \
+    QCOMPARE((spy).count(), 1);                                                                                        \
+    QCOMPARE((spy).first().at(0).toString(), kWindowId);                                                               \
+    (move) = Move                                                                                                      \
+    {                                                                                                                  \
+        (spy).first().at(1).toString(), (spy).first().at(2).toInt(), (spy).first().at(3).toString()                    \
+    }
+
+} // namespace DesktopIdMovesTest
+
+using namespace DesktopIdMovesTest;
+
+class TestDesktopIdMoves : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_dataDir;
+    std::unique_ptr<QTemporaryDir> m_xdgDir;
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        QVERIFY(m_dataDir.isValid());
+        qputenv("XDG_DATA_DIRS", m_dataDir.path().toUtf8());
+        PhosphorPaths::setAppDirectoryName(QStringLiteral("test-desktop-id-moves"));
+        PhosphorEngineRules::registerAllActions(PhosphorRules::ActionRegistry::instance());
+        PhosphorEngineRules::registerPlacementFields(PhosphorRules::FieldRegistry::instance());
+    }
+
+    void init()
+    {
+        m_xdgDir = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_xdgDir->isValid());
+        const QString root = m_xdgDir->path();
+        for (const char* sub : {"config", "data", "state", "cache"}) {
+            QVERIFY(QDir().mkpath(root + QLatin1Char('/') + QLatin1String(sub)));
+        }
+        qputenv("XDG_CONFIG_HOME", (root + QStringLiteral("/config")).toUtf8());
+        qputenv("XDG_DATA_HOME", (root + QStringLiteral("/data")).toUtf8());
+        qputenv("XDG_STATE_HOME", (root + QStringLiteral("/state")).toUtf8());
+        qputenv("XDG_CACHE_HOME", (root + QStringLiteral("/cache")).toUtf8());
+    }
+
+    void cleanup()
+    {
+        m_xdgDir.reset();
+    }
+
+    // The shell's move names the desktop by the id it has when the daemon
+    // takes the request, in the numbering of that moment.
+    void shellMove_namesTheDesktopById()
+    {
+        World world;
+        QVERIFY(world.start());
+        world.pushWindow();
+
+        QSignalSpy moves(world.tracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        world.tracker()->moveWindowToDesktop(kWindowId, 3);
+        Move move;
+        TAKE_ONLY_MOVE(moves, move);
+        QCOMPARE(move.desktopId, desktopId(3));
+        QCOMPARE(move.desktop, 3);
+        QVERIFY(move.screenId.isEmpty()); // the desktop leg only
+
+        // After the renumber, number 2 is desktop-3.
+        QVERIFY(world.removeDesktop());
+        QCOMPARE(world.runtime->virtualDesktopManager()->desktopIds(), QStringList({desktopId(2), desktopId(3)}));
+        moves.clear();
+        world.tracker()->moveWindowToDesktop(kWindowId, 2);
+        TAKE_ONLY_MOVE(moves, move);
+        QCOMPARE(move.desktopId, desktopId(3));
+        QCOMPARE(move.desktop, 2);
+    }
+
+    // Between the compositor's first signal of a change and its commit, the
+    // daemon numbers everything by the old list. A screen report in the new
+    // numbering waits for the commit, so a move decided from a screen's
+    // desktop names the desktop that the screen showed.
+    void moveDuringAPendingChange_usesTheOldNumbering()
+    {
+        World world;
+        QVERIFY(world.start());
+        world.pushWindow();
+        PhosphorWorkspaces::VirtualDesktopManager* vdm = world.runtime->virtualDesktopManager();
+        vdm->updateScreenDesktop(kScreen, 3);
+
+        // desktop-1 is going: desktop-2 and desktop-3 are at positions 0 and
+        // 1 now, and the read that commits the change has no answer yet. The
+        // compositor reports the screen on desktop-3 in the new numbering.
+        world.desktops->holdReads = true;
+        Q_EMIT world.desktops->desktopDataChanged(desktopId(2), 0, QString());
+        Q_EMIT world.desktops->desktopDataChanged(desktopId(3), 1, QString());
+        QCoreApplication::processEvents();
+        vdm->updateScreenDesktop(kScreen, 2);
+        QCOMPARE(vdm->currentDesktopForScreen(kScreen), 3);
+
+        QSignalSpy moves(world.tracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        world.tracker()->moveWindowToDesktop(kWindowId, vdm->currentDesktopForScreen(kScreen));
+        Move move;
+        TAKE_ONLY_MOVE(moves, move);
+        QCOMPARE(move.desktopId, desktopId(3));
+    }
+
+    // A change that the manager gives up keeps the screen report it held:
+    // the report is in the compositor's numbering, which the next commit
+    // brings in. If the abandon put it in the mirror, the next commit's map
+    // would move it a second time.
+    void abandonedChange_keepsTheHeldReportForTheNextCommit()
+    {
+        World world;
+        QVERIFY(world.start());
+        PhosphorWorkspaces::VirtualDesktopManager* vdm = world.runtime->virtualDesktopManager();
+        vdm->updateScreenDesktop(kScreen, 1);
+        QSignalSpy settled(vdm, &PhosphorWorkspaces::VirtualDesktopManager::desktopListChangeSettled);
+
+        world.desktops->failReads = true;
+        Q_EMIT world.desktops->desktopDataChanged(desktopId(2), 0, QString());
+        vdm->updateScreenDesktop(kScreen, 2); // desktop-3, in the new numbering
+        QTRY_COMPARE_WITH_TIMEOUT(settled.count(), 1, 10000);
+        QCOMPARE(vdm->currentDesktopForScreen(kScreen), 1);
+        // A report after the change was given up is in the compositor's
+        // numbering too: desktop-3 again. The read it starts fails too, so
+        // the report stays held.
+        const int readsBefore = world.desktops->reads;
+        vdm->updateScreenDesktop(kScreen, 2);
+        QCOMPARE(world.desktops->reads, readsBefore + 1);
+        QCOMPARE(vdm->currentDesktopForScreen(kScreen), 1);
+
+        world.desktops->failReads = false;
+        QVERIFY(world.removeDesktop(1));
+        QCOMPARE(vdm->desktopIds(), QStringList({desktopId(2), desktopId(3)}));
+        QCOMPARE(vdm->currentDesktopForScreen(kScreen), 2); // desktop-3
+    }
+
+    // After a change was given up, a report starts a read, and the commit of
+    // that read applies the report. No desktop signal has to come.
+    void abandonedChange_aReportStartsTheReadThatReleasesIt()
+    {
+        World world;
+        QVERIFY(world.start());
+        PhosphorWorkspaces::VirtualDesktopManager* vdm = world.runtime->virtualDesktopManager();
+        vdm->updateScreenDesktop(kScreen, 1);
+        QSignalSpy settled(vdm, &PhosphorWorkspaces::VirtualDesktopManager::desktopListChangeSettled);
+
+        world.desktops->failReads = true;
+        Q_EMIT world.desktops->desktopDataChanged(desktopId(2), 0, QString());
+        QTRY_COMPARE_WITH_TIMEOUT(settled.count(), 1, 10000);
+
+        world.desktops->failReads = false;
+        const int readsBefore = world.desktops->reads;
+        vdm->updateScreenDesktop(kScreen, 3);
+        QCOMPARE(world.desktops->reads, readsBefore + 1); // held, so it asked for a read
+        QCOMPARE(vdm->currentDesktopForScreen(kScreen), 3);
+    }
+
+    // An engine decides a cross-desktop move by number. The relay names the
+    // desktop by its id in the same call, before a renumber can move it.
+    void engineMove_isRelayedWithTheDesktopId()
+    {
+        World world;
+        QVERIFY(world.start());
+        world.pushWindow();
+        for (PhosphorEngine::PlacementEngineBase* engine :
+             {world.runtime->autotileEngine(), world.runtime->scrollEngine()}) {
+            QVERIFY(engine);
+            QSignalSpy moves(world.tracker(), &WindowTracker::windowWorkspaceMoveRequested);
+            Q_EMIT engine->windowDesktopMoveRequested(kWindowId, 2);
+            Move move;
+            TAKE_ONLY_MOVE(moves, move);
+            QCOMPARE(move.desktopId, desktopId(2));
+            QCOMPARE(move.desktop, 2);
+            QVERIFY(move.screenId.isEmpty());
+        }
+    }
+
+    // A RouteToDesktop rule moves an opening window by the id of the desktop
+    // it names.
+    void routeToDesktop_namesTheDesktopById()
+    {
+        World world;
+        QVERIFY(world.start());
+        QVERIFY(world.addRule(PhosphorEngineRules::ActionType::RouteToDesktop,
+                              {{QString(PhosphorEngineRules::ActionParam::TargetDesktop), 3}}));
+        world.pushWindow();
+
+        QSignalSpy moves(world.tracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        QVERIFY(world.tracker()->applyOpenDesktopRouting(kWindowId, kScreen));
+        Move move;
+        TAKE_ONLY_MOVE(moves, move);
+        QCOMPARE(move.desktopId, desktopId(3));
+        QCOMPARE(move.desktop, 3);
+        QCOMPARE(world.tracker()->placementZonesByRule(kWindowId, kScreen).targetDesktop, 3);
+
+        // desktop-3 is number 2 now. The re-announce moves nothing, and the
+        // snap placement goes to desktop-3 at its new number, not to the
+        // rule's number, which no desktop holds now.
+        QVERIFY(world.removeDesktop(1));
+        moves.clear();
+        QVERIFY(world.tracker()->applyOpenDesktopRouting(kWindowId, kScreen));
+        QCOMPARE(moves.count(), 0);
+        QCOMPARE(world.tracker()->placementZonesByRule(kWindowId, kScreen).targetDesktop, 2);
+
+        // desktop-3 goes too. The window went to the desktop that took its
+        // place, so the latched route names no desktop.
+        QVERIFY(world.removeDesktop(3));
+        QVERIFY(world.tracker()->applyOpenDesktopRouting(kWindowId, kScreen));
+        QCOMPARE(moves.count(), 0);
+        QCOMPARE(world.tracker()->placementZonesByRule(kWindowId, kScreen).targetDesktop, 0);
+    }
+
+    // The routing verdict of an open is latched until the window closes, and
+    // a re-announce publishes it again. After a renumber it must name the same
+    // desktop, at its new number.
+    void latchedOpenRoute_followsItsDesktopThroughARenumber()
+    {
+        World world;
+        QVERIFY(world.start());
+        // A declared workspace realized on desktop 3 of the screen.
+        world.tracker()->setWorkspaceRouteResolver(
+            [](const QString&, const QString&, const QString&, bool, QString* ownerScreen) {
+                if (ownerScreen) {
+                    *ownerScreen = kScreen;
+                }
+                return 3;
+            });
+        QVERIFY(
+            world.addRule(PhosphorEngineRules::ActionType::RouteToWorkspace,
+                          {{QString(PhosphorEngineRules::ActionParam::TargetWorkspaceName), QStringLiteral("Mail")}}));
+        world.pushWindow();
+
+        QVERIFY(world.tracker()->applyOpenDesktopRouting(kWindowId, kScreen));
+        QCOMPARE(world.tracker()->placementZonesByRule(kWindowId, kScreen).targetDesktop, 3);
+
+        // desktop-3 is number 2 now. The re-announce moves nothing and
+        // publishes the latched verdict again.
+        QVERIFY(world.removeDesktop());
+        QSignalSpy moves(world.tracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        QVERIFY(world.tracker()->applyOpenDesktopRouting(kWindowId, kScreen));
+        QCOMPARE(moves.count(), 0);
+        QCOMPARE(world.tracker()->placementZonesByRule(kWindowId, kScreen).targetDesktop, 2);
+    }
+};
+
+QTEST_MAIN(TestDesktopIdMoves)
+#include "test_desktop_id_moves.moc"

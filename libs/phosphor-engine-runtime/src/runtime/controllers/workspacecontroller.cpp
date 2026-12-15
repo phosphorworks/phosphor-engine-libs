@@ -776,9 +776,8 @@ void WorkspaceController::noteScreenDesktopReport(const QString& reportedScreenI
     if (desktop <= 0) {
         return;
     }
-    // Under the id VirtualDesktopManager will record it under: an answer the
-    // effect gives under a renamed output's old spelling is the answer to the
-    // switch the rename re-keyed to the new id.
+    // A caller can pass a renamed output's old spelling, and this resolves
+    // it. VirtualDesktopManager::screenDesktopReported sends the live id.
     const QString screenId = m_vdm->liveScreenIdFor(reportedScreenId);
     // Offered before VirtualDesktopManager records the report, so its row
     // still holds the desktop the output showed until now.

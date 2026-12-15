@@ -33,12 +33,6 @@ Q_SIGNALS:
     /// subscriber that connects after the effect reported hears nothing and
     /// reads WindowTracker::perOutputDesktopsMode() for the answer.
     void perOutputDesktopsModeReported(bool enabled);
-    /// Every admitted WindowTracker::screenDesktopChanged report, changed
-    /// or not, emitted before VirtualDesktopManager::updateScreenDesktop applies
-    /// it. The manager emits only on a real change, so a report that repeats its
-    /// row (the effect's forced answer to an already satisfied switch request)
-    /// reaches a subscriber only through this signal.
-    void screenDesktopReported(const QString& screenId, int desktop);
 };
 
 } // namespace PhosphorEngineRuntime

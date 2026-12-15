@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-workspaces`: `VirtualDesktopManager::screenDesktopReported` goes out for every screen report that the
+  manager applies, changed or not, before the manager records it. A report that arrives during a desktop list change
+  goes out after the next commit.
 - `phosphor-zones`: `LayoutRegistry::renumberDesktops` moves the session layout switches with their desktops after a
   virtual desktop renumber and writes the renumbered rules as the registry's own write. `renumberAllowedDesktops` moves
   the desktops that each layout is allowed on. `LayoutUtils::renumberAllowedDesktopList` moves one such list.
@@ -28,12 +31,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   registry. `OverlayService` loses a member, and `EngineRuntime` and `LayoutService` gain one each. The classes change
   size, so this breaks the ABI. Rebuild a host against the new headers. `SOVERSION` stays 0. The owner chose a patch
   release of the branch `v0.2` for this fix, because the one app that ships these libraries builds them from its pin.
+- `phosphor-engine-runtime`: every desktop move goes out as `windowWorkspaceMoveRequested` with the desktop's stable
+  id, which the daemon resolves when it decides the move. The signal also carries the number, which the compositor uses
+  when the runtime has no id for the desktop. `WindowTracker` and `WindowLifecycleRelay` change, so this breaks the ABI
+  too.
+- `phosphor-workspaces`: `VirtualDesktopManager` gains members and changes size, so this breaks the ABI. Rebuild a host
+  against the new headers.
 
 ### Removed
 
 - `phosphor-engine-runtime`: `OverlayService::setCurrentVirtualDesktop` and the unused `ZoneSelectorController`. The
   overlay service reads each screen's desktop from the layout registry. Its own copy was set once at start-up and was
   stale after the first desktop switch.
+- `phosphor-engine-runtime`: `WindowLifecycleRelay::screenDesktopReported`, which went out before the hold of a screen
+  report during a desktop list change. Connect to `VirtualDesktopManager::screenDesktopReported`.
+- `phosphor-engine-runtime`: `WindowTracker::windowDesktopMoveRequested`. `windowWorkspaceMoveRequested` carries every
+  desktop move.
 
 ### Fixed
 
@@ -58,6 +71,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   on every desktop again. The layout picker builds its cached list again after such a change. The known desktop ids,
   the moved placement records and the moved strips are saved when the renumber is done, not with the debounced save.
   A stop before the debounced save no longer leaves new ids beside records in the old numbering.
+- `phosphor-engine-runtime`: a desktop move that the daemon decides carries the desktop's id. Before, a desktop removed
+  before the compositor applied the move sent the window to the wrong desktop. This applies to the desktop shortcut,
+  a `RouteToDesktop` rule, an engine's cross-desktop crossing and the shell's move once the daemon takes it.
+- `phosphor-engine-runtime`: the routing verdict that an open latches until the window closes follows its desktop by
+  id. A re-announce after a desktop removal publishes the desktop at its new number, and the snap placement of a
+  routed open uses that desktop.
+- `phosphor-engine-runtime`: a snap assist computed after a desktop renumber reads the desktop of the drop at its new
+  number. `DragResolver::remapDesktops` moves the number, and also drops the per-drag suppression memo.
+- `phosphor-workspaces`: `VirtualDesktopManager` no longer moves a per-screen desktop twice when the screen reports or
+  is seeded while a desktop list change is pending. It holds such a report from the start of a change until a change
+  commits, also across a change that it gives up. Every number that it gives out before the commit is in the old
+  numbering.
 
 ## [0.2.3] - 2026-12-14
 

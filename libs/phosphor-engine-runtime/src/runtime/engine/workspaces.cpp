@@ -266,18 +266,17 @@ void EngineRuntime::initializeWorkspaces()
     };
 
     // Every per-output report, changed or not, reaches the controller ahead of
-    // VirtualDesktopManager: the effect answers a switch it did not make with
-    // a report VirtualDesktopManager swallows as unchanged, and the ledger
-    // entry waiting on that answer would otherwise hold the screen until it
-    // expired.
-    if (m_windowTracker && m_windowTracker->lifecycleRelay()) {
-        connect(m_windowTracker->lifecycleRelay(), &WindowLifecycleRelay::screenDesktopReported, wiring,
-                [this](const QString& screenId, int desktop) {
-                    if (m_workspaceController) {
-                        m_workspaceController->noteScreenDesktopReport(screenId, desktop);
-                    }
-                });
-    }
+    // the manager's row: the effect answers a switch it did not make with a
+    // report the manager swallows as unchanged, and the ledger entry waiting
+    // on that answer would otherwise hold the screen until it expired. A
+    // report from the start of a desktop list change until a commit comes
+    // after that commit, compared against the renumbered row.
+    connect(m_virtualDesktopManager.get(), &PhosphorWorkspaces::VirtualDesktopManager::screenDesktopReported, wiring,
+            [this](const QString& screenId, int desktop) {
+                if (m_workspaceController) {
+                    m_workspaceController->noteScreenDesktopReport(screenId, desktop);
+                }
+            });
 
     // ── Verb execution channels ────────────────────────────────────────────
     // Per-screen switch by desktop id: reconciler-ledgered SetCurrent →

@@ -101,6 +101,10 @@ private Q_SLOTS:
 
     // The list built from KWin's desktop signals.
     void removal_commitsAtCountChanged();
+    void reportMidChange_isNotRenumberedAgain();
+    void renameMidChange_keepsTheRowsNumbering();
+    void heldReport_followsARenameAndIsAnnouncedAtTheCommit();
+    void heldReport_keepsTheAliasOfARenamedScreen();
     void insert_commitsAtCountChanged();
     void rename_startsNoChange();
     void secondChange_isAnnouncedAgain();
@@ -520,6 +524,147 @@ void TestVirtualDesktopManager::removal_commitsAtCountChanged()
     QCOMPARE(remaps.first().map(3), 2);
     QCOMPARE(remaps.first().map(4), 3);
     QCOMPARE(settled.count(), 1);
+}
+
+// A report that arrives between KWin's change signals and the commit is in
+// the new numbering already: KWin renumbers before it sends anything, and the
+// effect reads the number when it reports. The commit moves only the screens
+// reported before the change, so the report is not moved a second time.
+void TestVirtualDesktopManager::reportMidChange_isNotRenumberedAgain()
+{
+    ListDriver vdm;
+    QVERIFY(vdm.commit(ids("abcd")));
+    vdm.updateScreenDesktop(QStringLiteral("DP-1"), 4); // on d
+    vdm.updateScreenDesktop(QStringLiteral("DP-2"), 4); // on d
+    vdm.seedScreenDesktop(QStringLiteral("DP-3"), 4); // on d
+
+    // KWin removes a, which renumbers b, c and d.
+    vdm.ingestDesktopDataChanged(QStringLiteral("b"), 0, QString());
+    vdm.ingestDesktopDataChanged(QStringLiteral("c"), 1, QString());
+    vdm.ingestDesktopDataChanged(QStringLiteral("d"), 2, QString());
+    vdm.removed(QStringLiteral("a"));
+    // DP-2 switches to c and DP-3 is seeded on c, both reported in the new
+    // numbering, before the count closes the change. A new screen reports
+    // too.
+    vdm.updateScreenDesktop(QStringLiteral("DP-2"), 2);
+    vdm.seedScreenDesktop(QStringLiteral("DP-3"), 2);
+    vdm.updateScreenDesktop(QStringLiteral("DP-4"), 1);
+    // Until the commit, every number is in the old numbering: the reports
+    // wait for it.
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-2")), 4);
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-3")), 4);
+    QVERIFY(!vdm.hasScreenDesktopReport(QStringLiteral("DP-4")));
+    vdm.count(3);
+
+    QCOMPARE(vdm.desktopIds(), ids("bcd"));
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-1")), 3); // d, moved by the commit
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-2")), 2); // c, as reported
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-3")), 2); // c, as seeded
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-4")), 1); // b, as reported
+
+    // The next change starts over: every screen is reported before it.
+    vdm.ingestDesktopDataChanged(QStringLiteral("c"), 0, QString());
+    vdm.ingestDesktopDataChanged(QStringLiteral("d"), 1, QString());
+    vdm.removed(QStringLiteral("b"));
+    vdm.count(2);
+    QCOMPARE(vdm.desktopIds(), ids("cd"));
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-1")), 2);
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-2")), 1);
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-3")), 1);
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-4")), 1); // b went: its successor c
+}
+
+// A screen renamed while a change is pending keeps its row, and the row
+// keeps the numbering it was recorded in. A rename onto a screen whose
+// report is held carries the row there, and the held report replaces it at
+// the commit. A report held for the change follows its screen to the new
+// name.
+void TestVirtualDesktopManager::renameMidChange_keepsTheRowsNumbering()
+{
+    ListDriver vdm;
+    QVERIFY(vdm.commit(ids("abcd")));
+    vdm.updateScreenDesktop(QStringLiteral("DP-1"), 3); // on c, before the change
+    vdm.updateScreenDesktop(QStringLiteral("DP-2"), 4); // on d, before the change
+
+    vdm.ingestDesktopDataChanged(QStringLiteral("b"), 0, QString());
+    vdm.ingestDesktopDataChanged(QStringLiteral("c"), 1, QString());
+    vdm.ingestDesktopDataChanged(QStringLiteral("d"), 2, QString());
+    vdm.removed(QStringLiteral("a"));
+    vdm.renameScreen(QStringLiteral("DP-1"), QStringLiteral("DP-9"));
+    vdm.updateScreenDesktop(QStringLiteral("DP-8"), 2); // c, in the new numbering
+    vdm.renameScreen(QStringLiteral("DP-2"), QStringLiteral("DP-8"));
+    vdm.updateScreenDesktop(QStringLiteral("DP-7"), 1); // b, in the new numbering
+    vdm.renameScreen(QStringLiteral("DP-7"), QStringLiteral("DP-6"));
+    vdm.count(3);
+
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-9")), 2); // c, moved by the commit
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-8")), 2); // c, as reported
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-6")), 1); // b, as reported
+    QVERIFY(!vdm.hasScreenDesktopReport(QStringLiteral("DP-7")));
+}
+
+// A report held for a pending change goes to the screen's new name when
+// the screen is renamed, and a later report under the new name replaces it.
+// The report signal goes out at the commit, against the renumbered row.
+void TestVirtualDesktopManager::heldReport_followsARenameAndIsAnnouncedAtTheCommit()
+{
+    ListDriver vdm;
+    QVERIFY(vdm.commit(ids("abcd")));
+    vdm.updateScreenDesktop(QStringLiteral("DP-5"), 4); // on d
+    QSignalSpy reported(&vdm, &VirtualDesktopManager::screenDesktopReported);
+
+    vdm.ingestDesktopDataChanged(QStringLiteral("b"), 0, QString());
+    vdm.ingestDesktopDataChanged(QStringLiteral("c"), 1, QString());
+    vdm.ingestDesktopDataChanged(QStringLiteral("d"), 2, QString());
+    vdm.removed(QStringLiteral("a"));
+    vdm.updateScreenDesktop(QStringLiteral("DP-5"), 1); // b, in the new numbering
+    vdm.renameScreen(QStringLiteral("DP-5"), QStringLiteral("DP-9"));
+    vdm.updateScreenDesktop(QStringLiteral("DP-9"), 3); // d, in the new numbering
+    QCOMPARE(reported.count(), 0);
+    vdm.count(3);
+
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-9")), 3);
+    QVERIFY(!vdm.hasScreenDesktopReport(QStringLiteral("DP-5")));
+    QCOMPARE(reported.count(), 1);
+    QCOMPARE(reported.first().at(0).toString(), QStringLiteral("DP-9"));
+    QCOMPARE(reported.first().at(1).toInt(), 3);
+
+    // A rename onto a screen with a held report keeps the later of the two.
+    vdm.ingestDesktopDataChanged(QStringLiteral("c"), 0, QString());
+    vdm.ingestDesktopDataChanged(QStringLiteral("d"), 1, QString());
+    vdm.removed(QStringLiteral("b"));
+    vdm.updateScreenDesktop(QStringLiteral("DP-9"), 2); // d, in the new numbering
+    vdm.updateScreenDesktop(QStringLiteral("DP-3"), 1); // c, in the new numbering
+    vdm.renameScreen(QStringLiteral("DP-3"), QStringLiteral("DP-9"));
+    reported.clear();
+    vdm.count(2);
+    QCOMPARE(reported.count(), 1);
+    QCOMPARE(reported.first().at(0).toString(), QStringLiteral("DP-9"));
+    QCOMPARE(reported.first().at(1).toInt(), 1);
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-9")), 1);
+}
+
+// The replay of a held report does not end the alias of a renamed
+// output's old spelling: a later report under the old spelling still lands
+// on the new id.
+void TestVirtualDesktopManager::heldReport_keepsTheAliasOfARenamedScreen()
+{
+    ListDriver vdm;
+    QVERIFY(vdm.commit(ids("abcd")));
+    vdm.updateScreenDesktop(QStringLiteral("DP-1"), 4); // on d
+
+    vdm.ingestDesktopDataChanged(QStringLiteral("b"), 0, QString());
+    vdm.ingestDesktopDataChanged(QStringLiteral("c"), 1, QString());
+    vdm.ingestDesktopDataChanged(QStringLiteral("d"), 2, QString());
+    vdm.removed(QStringLiteral("a"));
+    vdm.renameScreen(QStringLiteral("DP-1"), QStringLiteral("DP-9"));
+    vdm.updateScreenDesktop(QStringLiteral("DP-1"), 2); // c, under the old spelling
+    vdm.count(3);
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-9")), 2);
+
+    vdm.updateScreenDesktop(QStringLiteral("DP-1"), 1); // b, under the old spelling
+    QCOMPARE(vdm.currentDesktopForScreen(QStringLiteral("DP-9")), 1);
+    QVERIFY(!vdm.hasScreenDesktopReport(QStringLiteral("DP-1")));
 }
 
 void TestVirtualDesktopManager::insert_commitsAtCountChanged()

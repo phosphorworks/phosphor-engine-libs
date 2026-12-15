@@ -187,6 +187,9 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     // of every engine change, the remaps' prunes included.
     if (m_dragResolver) {
         m_dragResolver->cancelDragInsertPreviews();
+        // A snap assist still to be computed for a drop holds that drop's
+        // desktop by number.
+        m_dragResolver->remapDesktops(remap);
     }
     // KWin has already moved a removed desktop's windows to its successor, and
     // the effect may have re-announced them there, but every engine still
