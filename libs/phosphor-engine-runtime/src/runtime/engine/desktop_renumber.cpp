@@ -14,6 +14,7 @@
 // settings (renumberDesktopRules).
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/DesktopLayoutRemap.h>
 #include <PhosphorEngineRuntime/DesktopRuleRemap.h>
 #include <PhosphorEngineRuntime/OverlayService.h>
 #include <PhosphorEngineRuntime/Logging.h>
@@ -29,6 +30,10 @@
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorWorkspaces/ActivityManager.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
+#include <PhosphorZones/Layout.h>
+#include <PhosphorZones/LayoutRegistry.h>
+
+#include <QScopeGuard>
 
 #include <algorithm>
 #include <functional>
@@ -41,27 +46,28 @@ namespace {
 /// The rules (layouts, modes, templates, gaps, the disable switches, which
 /// are rules too, and the window rules that name a desktop) moved by @p remap
 /// in one write: setAllRules persists once and emits rulesChanged once.
-/// @p applies picks the rules that the renumber reaches.
-void applyDesktopRenumber(PhosphorRules::RuleStore* store, const PhosphorEngine::DesktopRemap& remap,
-                          std::function<bool(const PhosphorRules::Rule&)> applies)
+/// @p applies picks the rules that the renumber reaches. The layout
+/// registry's session layout switches move in the same step when
+/// @p moveSessionLayer is set, and the registry writes the rules as its own
+/// write, so the moved rules do not drop the moved switches
+/// (renumberRulesAndSessionLayer).
+void applyDesktopRenumber(PhosphorRules::RuleStore* store, PhosphorZones::LayoutRegistry* registry,
+                          const PhosphorEngine::DesktopRemap& remap,
+                          std::function<bool(const PhosphorRules::Rule&)> applies, bool moveSessionLayer)
 {
-    if (!store) {
-        return;
-    }
-    const QList<PhosphorRules::Rule> rules = store->ruleSet().rules();
+    const QList<PhosphorRules::Rule> rules = store ? store->ruleSet().rules() : QList<PhosphorRules::Rule>();
     // A removed desktop whose number another desktop holds now loses its
     // context settings. The log says so, so that the loss is never silent.
     const auto dropped = std::count_if(rules.cbegin(), rules.cend(), [&](const PhosphorRules::Rule& rule) {
         const int desktop = contextSettingDesktop(rule);
         return desktop >= 1 && remap.settingTarget(desktop) == 0 && (!applies || applies(rule));
     });
-    if (const auto remapped = renumberDesktopRules(rules, remap, std::move(applies))) {
-        if (dropped > 0) {
-            qCWarning(lcDaemon) << "Virtual desktop removed:" << dropped
-                                << "context setting(s) of the removed desktop deleted";
-        }
-        store->setAllRules(*remapped);
+    const auto remapped = renumberDesktopRules(rules, remap, std::move(applies));
+    if (remapped && dropped > 0) {
+        qCWarning(lcDaemon) << "Virtual desktop removed:" << dropped
+                            << "context setting(s) of the removed desktop deleted";
     }
+    renumberRulesAndSessionLayer(store, registry, remap, remapped, moveSessionLayer);
 }
 
 /// Whether a rule is one of @p startupRules as start-up found it, not added or
@@ -105,6 +111,26 @@ holdWindowRulesWhile(bool workspacesLive, std::function<bool(const PhosphorRules
 
 void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& remap)
 {
+    // The rules and the layouts reach disk in the new numbering at once. The
+    // desktop ids, the placement records and the strips go to disk with them
+    // when the renumber is done, not with the debounced save. A stop before
+    // the debounced save would leave new ids beside records in the old
+    // numbering, and the next start would restore windows onto the wrong
+    // desktops. WindowTracker::setKnownDesktopIds marks the records and the
+    // strips dirty when the new ids move a number. The engines move both in
+    // the calls below, and the guard writes them after the last move.
+    //
+    // The desktopsChanged handler has stored the new ids already, for a live
+    // change and for a late first list. The start-up renumber of a first list
+    // that was in time (m_running still false) comes before its ids are
+    // stored, so reconcileDesktopsAtStartup saves for it.
+    const bool lateStartup = m_lateStartupRenumberUpTo.has_value();
+    const auto saveWhenDone = qScopeGuard([this, lateStartup] {
+        if ((m_running || lateStartup) && m_windowTracker) {
+            m_windowTracker->saveStateNow();
+        }
+    });
+
     // The start-up renumber, brought by a first desktop list that came late
     // (reconcileDesktopsAtStartup). The effect's window batch can beat it, and
     // whatever the engines placed from that batch is in the live numbering
@@ -118,9 +144,15 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     // numbers, and the rule change's own deferred reconcile re-resolves each
     // screen against the moved rules.
     if (const std::optional<quint64> restoredUpTo = std::exchange(m_lateStartupRenumberUpTo, std::nullopt)) {
-        applyDesktopRenumber(m_ruleStore.get(), remap,
+        applyDesktopRenumber(m_ruleStore.get(), m_layoutManager.get(), remap,
                              holdWindowRulesWhile(m_workspaceController != nullptr,
-                                                  unchangedStartupRule(std::exchange(m_lateStartupRules, {}))));
+                                                  unchangedStartupRule(std::exchange(m_lateStartupRules, {}))),
+                             /*moveSessionLayer=*/false);
+        if (m_layoutManager) {
+            renumberLayoutAllowedDesktops(
+                *m_layoutManager, remap,
+                unchangedStartupAllowedDesktops(std::exchange(m_lateStartupAllowedDesktops, {})));
+        }
         int recordsMoved = 0;
         if (PhosphorPlacement::WindowTrackingService* service =
                 m_windowTracker ? m_windowTracker->service() : nullptr) {
@@ -133,7 +165,8 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
             scroll->remapRestoredStripStash(remap);
         }
         qCInfo(lcDaemon) << "Virtual desktops renumbered while the daemon was down, list read late:" << remap.oldCount()
-                         << "->" << remap.newCount() << "desktops; moved the rules," << recordsMoved
+                         << "->" << remap.newCount()
+                         << "desktops; moved the rules, the allowed desktops of the layouts," << recordsMoved
                          << "restored placement record(s) and the restored strips";
         return;
     }
@@ -143,8 +176,10 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     // through isContextDisabled, and hideDisabledAndRefresh is named for it.
     // Moving them afterwards would publish one pass built from the old
     // numbering (F786). While dynamic workspaces run only the context settings
-    // move (holdWindowRulesWhile).
-    applyDesktopRenumber(m_ruleStore.get(), remap, holdWindowRulesWhile(m_workspaceController != nullptr, {}));
+    // move (holdWindowRulesWhile). The session layout switches move with
+    // them, because they are layouts of a desktop as its rules are.
+    applyDesktopRenumber(m_ruleStore.get(), m_layoutManager.get(), remap,
+                         holdWindowRulesWhile(m_workspaceController != nullptr, {}), /*moveSessionLayer=*/true);
 
     // Same ordering the count handler documents: a live preview resolves its
     // state through a create-if-missing lookup, so a cancel arriving after the
@@ -232,6 +267,14 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     if (m_windowRegistry) {
         m_windowRegistry->remapDesktops(remap);
     }
+    // The desktops each layout is allowed on, after the engines and the
+    // window records: the change emits layoutsChanged, whose subscribers
+    // resolve the contexts and prune zone assignments, so they must see
+    // every store in the new numbering. It also drops the cached layout list
+    // of the layout picker, which is keyed by desktop number only.
+    if (m_layoutManager) {
+        renumberLayoutAllowedDesktops(*m_layoutManager, remap);
+    }
 
     // At start-up (reconcileDesktopsAtStartup, m_running still false) the
     // first resolution comes after this anyway: start() runs
@@ -268,7 +311,8 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
         m_overlayService->hideDisabledAndRefresh();
     }
     qCInfo(lcDaemon) << "Virtual desktops renumbered:" << remap.oldCount() << "->" << remap.newCount()
-                     << "desktops; moved the rules, every engine's per-desktop state and the window records";
+                     << "desktops; moved the rules, the session layout switches, the allowed desktops of the layouts, "
+                        "every engine's per-desktop state and the window records";
 }
 
 void EngineRuntime::onDesktopCountChanged(int newCount)
@@ -386,15 +430,27 @@ void EngineRuntime::reconcileDesktopsAtStartup()
     // stand are taken here, before any window opens or rule is written. The
     // desktopsChanged handler drops both when the late list renumbers nothing.
     const QStringList liveIds = m_virtualDesktopManager->desktopIds();
+    bool renumbered = false;
     m_lateStartupRenumberUpTo.reset();
     m_lateStartupRules.clear();
+    m_lateStartupAllowedDesktops.clear();
     if (m_windowTracker) {
         const QStringList knownIds = m_windowTracker->knownDesktopIds();
         if (liveIds.isEmpty() && !knownIds.isEmpty()) {
             const PhosphorPlacement::WindowTrackingService* service = m_windowTracker->service();
             m_lateStartupRenumberUpTo = service ? service->placementStore().sequence() : 0;
             m_lateStartupRules = m_ruleStore ? m_ruleStore->ruleSet().rules() : QList<PhosphorRules::Rule>();
+            if (m_layoutManager) {
+                const QVector<PhosphorZones::Layout*> layouts = m_layoutManager->layouts();
+                for (const PhosphorZones::Layout* layout : layouts) {
+                    if (layout && !layout->allowedDesktops().isEmpty()) {
+                        m_lateStartupAllowedDesktops.insert(layout->id(), layout->allowedDesktops());
+                    }
+                }
+            }
         }
+        renumbered = !liveIds.isEmpty() && !knownIds.isEmpty()
+            && !PhosphorEngine::DesktopRemap::fromIds(knownIds, liveIds).isIdentity();
         m_virtualDesktopManager->setBaselineDesktopIds(knownIds);
     }
     // The count sweep only once the snapshot is in: a failed first read
@@ -408,6 +464,12 @@ void EngineRuntime::reconcileDesktopsAtStartup()
         // current from here on.
         if (m_windowTracker) {
             m_windowTracker->setKnownDesktopIds(liveIds);
+            // The renumber above saved the rules and the layouts. The ids, the
+            // moved records and the strips go to disk with them
+            // (onDesktopsRenumbered).
+            if (renumbered) {
+                m_windowTracker->saveStateNow();
+            }
         }
     }
     if (m_activityManager && m_activityManager->isAvailable()) {

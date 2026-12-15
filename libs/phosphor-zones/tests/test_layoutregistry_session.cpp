@@ -8,6 +8,7 @@
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorZones/Zone.h>
 
 #include <PhosphorRules/RuleStore.h>
@@ -19,6 +20,7 @@
 #include <QTest>
 #include <QUuid>
 
+#include <functional>
 #include <memory>
 
 using PhosphorZones::AssignmentEntry;
@@ -89,6 +91,48 @@ private:
         QList<MatchExpression> children;
         for (const MatchExpression& child : match.children()) {
             children.append(renamedLeaves(child, from, to));
+        }
+        switch (match.kind()) {
+        case MatchExpression::Kind::Any:
+            return MatchExpression::makeAny(children);
+        case MatchExpression::Kind::None:
+            return MatchExpression::makeNone(children);
+        default:
+            return MatchExpression::makeAll(children);
+        }
+    }
+
+    /// The new number of each desktop when desktop 2 of 4 is removed, or 0
+    /// for the removed one. A number outside the old list stays.
+    static int removeSecondOfFour(int desktop)
+    {
+        switch (desktop) {
+        case 2:
+            return 0;
+        case 3:
+            return 2;
+        case 4:
+            return 3;
+        default:
+            return desktop;
+        }
+    }
+
+    /// @p match with each VirtualDesktop leaf moved through @p position.
+    static PhosphorRules::MatchExpression renumberedLeaves(const PhosphorRules::MatchExpression& match,
+                                                           const std::function<int(int)>& position)
+    {
+        using PhosphorRules::MatchExpression;
+        if (match.isLeaf()) {
+            const auto& predicate = match.predicate();
+            if (predicate.field == PhosphorRules::Field::VirtualDesktop) {
+                return MatchExpression::makeLeaf(predicate.field, predicate.op, position(predicate.value.toInt()));
+            }
+            return match;
+        }
+        QList<MatchExpression> children;
+        for (const MatchExpression& child : match.children()) {
+            children.append(renumberedLeaves(child, position));
         }
         switch (match.kind()) {
         case MatchExpression::Kind::Any:
@@ -263,6 +307,128 @@ private Q_SLOTS:
         QVERIFY(seen > 0);
         QVERIFY(sawSession);
         QVERIFY(sawAllowed);
+    }
+
+    /// Desktop 2 of 4 is removed, so desktops 3 and 4 are 2 and 3 now. A
+    /// session switch follows its desktop, the switch of the removed desktop
+    /// goes, and a switch for every desktop stays.
+    void renumberDesktops_movesSessionSwitchesWithTheirDesktops()
+    {
+        {
+            const LayoutRegistry::LayoutSwitchScope layoutSwitch(m_registry.get());
+            m_registry->assignLayout(Screen, 2, QString(), m_first);
+            m_registry->assignLayout(Screen, 3, QString(), m_second);
+            m_registry->assignLayout(Screen, 4, Activity, m_first);
+            m_registry->assignLayout(QStringLiteral("screen-b"), 0, QString(), m_second);
+        }
+        QCOMPARE(m_registry->sessionAssignmentCount(), 4);
+
+        m_registry->renumberDesktops(removeSecondOfFour);
+
+        QCOMPARE(m_registry->sessionAssignmentCount(), 3);
+        QVERIFY(!m_registry->hasSessionAssignment(Screen, 3, QString()));
+        QVERIFY(m_registry->hasSessionAssignment(Screen, 2, QString()));
+        QVERIFY(m_registry->hasSessionAssignment(Screen, 3, Activity));
+        QVERIFY(!m_registry->hasSessionAssignment(Screen, 4, Activity));
+        QVERIFY(m_registry->hasSessionAssignment(QStringLiteral("screen-b"), 0, QString()));
+        QCOMPARE(m_registry->layoutForScreen(Screen, 2, QString()), m_second);
+        QCOMPARE(m_registry->layoutForScreen(Screen, 3, Activity), m_first);
+    }
+
+    /// The saved assignment rule of the desktop moves with the session switch
+    /// that covers it. The registry writes the moved rules as its own write,
+    /// so the rule change does not drop the session switch.
+    void renumberDesktops_withTheRules_keepsTheSessionSwitch()
+    {
+        m_registry->assignLayout(Screen, 3, QString(), m_first);
+        {
+            const LayoutRegistry::LayoutSwitchScope layoutSwitch(m_registry.get());
+            m_registry->assignLayout(Screen, 3, QString(), m_second);
+        }
+        QList<PhosphorRules::Rule> rules = m_store->ruleSet().rules();
+        for (PhosphorRules::Rule& rule : rules) {
+            rule.match = renumberedLeaves(rule.match, removeSecondOfFour);
+        }
+
+        m_registry->renumberDesktops(removeSecondOfFour, rules);
+
+        QVERIFY(m_registry->hasSessionAssignment(Screen, 2, QString()));
+        QCOMPARE(m_registry->layoutForScreen(Screen, 2, QString()), m_second);
+        QCOMPARE(m_registry->exactContextEntry(Screen, 2, QString()).snappingLayout, idOf(m_first));
+        QVERIFY(m_registry->exactContextEntry(Screen, 3, QString()).snappingLayout.isEmpty());
+    }
+
+    /// With no map the session layer stays, and the rules are still written
+    /// as the registry's own write.
+    void renumberDesktops_withoutAMap_keepsTheSessionLayer()
+    {
+        m_registry->assignLayout(Screen, 3, QString(), m_first);
+        {
+            const LayoutRegistry::LayoutSwitchScope layoutSwitch(m_registry.get());
+            m_registry->assignLayout(Screen, 3, QString(), m_second);
+        }
+        QList<PhosphorRules::Rule> rules = m_store->ruleSet().rules();
+        for (PhosphorRules::Rule& rule : rules) {
+            rule.match = renumberedLeaves(rule.match, removeSecondOfFour);
+        }
+
+        m_registry->renumberDesktops({}, rules);
+
+        QVERIFY(m_registry->hasSessionAssignment(Screen, 3, QString()));
+        QCOMPARE(m_registry->exactContextEntry(Screen, 2, QString()).snappingLayout, idOf(m_first));
+    }
+
+    /// The desktops that a layout is allowed on follow their desktops. The
+    /// entry of a removed desktop goes, and a layout that loses every entry
+    /// is allowed on every desktop again. The changed layouts are saved, and
+    /// one layoutsChanged announces them.
+    void renumberAllowedDesktops_followsTheDesktops()
+    {
+        m_first->setAllowedDesktops({1, 3, 4});
+        m_second->setAllowedDesktops({2});
+        Layout* untouched = addLayout(QStringLiteral("Third"));
+        untouched->setAllowedDesktops({1});
+        QSignalSpy layoutsChanged(m_registry.get(), &LayoutRegistry::layoutsChanged);
+
+        QCOMPARE(m_registry->renumberAllowedDesktops(removeSecondOfFour), 2);
+
+        QCOMPARE(m_first->allowedDesktops(), (QList<int>{1, 2, 3}));
+        QVERIFY(m_second->allowedDesktops().isEmpty());
+        QCOMPARE(untouched->allowedDesktops(), QList<int>{1});
+        QCOMPARE(layoutsChanged.count(), 1);
+        QVERIFY(!m_first->isDirty());
+        QVERIFY(!m_second->isDirty());
+    }
+
+    /// A layout that the predicate leaves out keeps its list, and a renumber
+    /// that changes no list announces nothing.
+    void renumberAllowedDesktops_appliesOnlyWherePicked()
+    {
+        m_first->setAllowedDesktops({3});
+        QSignalSpy layoutsChanged(m_registry.get(), &LayoutRegistry::layoutsChanged);
+
+        QCOMPARE(m_registry->renumberAllowedDesktops(removeSecondOfFour,
+                                                     [this](const Layout& layout) {
+                                                         return &layout != m_first;
+                                                     }),
+                 0);
+
+        QCOMPARE(m_first->allowedDesktops(), QList<int>{3});
+        QCOMPARE(layoutsChanged.count(), 0);
+    }
+
+    /// The list helper: a list that no entry of moves comes back as it is,
+    /// duplicates included, so the registry saves nothing for it. A moved
+    /// list loses its duplicates, an entry below 1 and the entry of a
+    /// removed desktop. A list with no desktop left allows every desktop.
+    void renumberAllowedDesktopList_changesOnlyWhatMoves()
+    {
+        using PhosphorZones::LayoutUtils::renumberAllowedDesktopList;
+        QCOMPARE(renumberAllowedDesktopList({1, 1}, removeSecondOfFour), (QList<int>{1, 1}));
+        QCOMPARE(renumberAllowedDesktopList({3, 3, 2, 0}, removeSecondOfFour), QList<int>{2});
+        QCOMPARE(renumberAllowedDesktopList({0, 2}, removeSecondOfFour), QList<int>());
+        QCOMPARE(renumberAllowedDesktopList({2}, removeSecondOfFour), QList<int>());
+        QCOMPARE(renumberAllowedDesktopList({3}, {}), QList<int>{3});
     }
 
     void savedWrite_replacesCoveringSessionSwitch()

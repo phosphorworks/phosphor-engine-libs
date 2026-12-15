@@ -704,11 +704,10 @@ void EngineRuntime::connectDesktopActivity()
                 flushPendingSnapZoneRestores();
                 syncModeFromAssignments();
                 // Re-evaluate the context gates for the new (screen, desktop)
-                // pair: this per-output path never goes through
-                // setCurrentVirtualDesktop (whose global change gate is dead
-                // under per-output desktops), so without an explicit call a
-                // switch onto a context-disabled desktop left an
-                // already-visible overlay or zone selector up on that screen.
+                // pair: the overlay service keeps no desktop of its own, so
+                // without an explicit call a switch onto a context-disabled
+                // desktop would leave an already-visible overlay or zone
+                // selector up on that screen.
                 m_overlayService->hideDisabledAndRefresh();
                 if (m_overlayService->isVisible()) {
                     m_overlayService->updateGeometries();
@@ -787,7 +786,10 @@ void EngineRuntime::connectDesktopActivity()
                 && PhosphorEngine::DesktopRemap::fromIds(m_windowTracker->knownDesktopIds(), ids).isIdentity()) {
                 m_lateStartupRenumberUpTo.reset();
                 m_lateStartupRules.clear();
+                m_lateStartupAllowedDesktops.clear();
             }
+            // A renumber, which runs after this handler, saves these ids
+            // with what it moved (onDesktopsRenumbered).
             m_windowTracker->setKnownDesktopIds(ids);
         }
     });
@@ -795,7 +797,6 @@ void EngineRuntime::connectDesktopActivity()
     // Set initial virtual desktop on components that maintain their own copy
     // (DragResolver reads from PhosphorZones::LayoutRegistry directly via resolveLayoutForScreen())
     const int initialDesktop = currentDesktop();
-    m_overlayService->setCurrentVirtualDesktop(initialDesktop);
     m_layoutManager->setCurrentVirtualDesktop(initialDesktop);
     if (m_autotileEngine) {
         m_autotileEngine->setCurrentDesktop(initialDesktop);

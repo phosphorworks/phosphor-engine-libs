@@ -10,6 +10,31 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Added
+
+- `phosphor-zones`: `LayoutRegistry::renumberDesktops` moves the session layout switches with their desktops after a
+  virtual desktop renumber and writes the renumbered rules as the registry's own write. `renumberAllowedDesktops` moves
+  the desktops that each layout is allowed on. `LayoutUtils::renumberAllowedDesktopList` moves one such list.
+- `phosphor-engine-runtime`: the functions of the new header `DesktopLayoutRemap.h` move the session layout switches
+  and the allowed desktops of the layouts through a `DesktopRemap`. `WindowTracker::saveStateNow` saves at once in
+  place of the debounced save, and does nothing after the shutdown save.
+- `phosphor-engine-runtime`: `LayoutService::getVirtualDesktopIds` and `virtualDesktopIdsChanged` give the stable
+  desktop ids, so that a client can map a desktop number that it keeps through a renumber. A host can export them over
+  D-Bus.
+
+### Changed
+
+- `phosphor-engine-runtime`: `OverlayService::currentVirtualDesktopForScreen` returns 0 when the service has no layout
+  registry. `OverlayService` loses a member, and `EngineRuntime` and `LayoutService` gain one each. The classes change
+  size, so this breaks the ABI. Rebuild a host against the new headers. `SOVERSION` stays 0. The owner chose a patch
+  release of the branch `v0.2` for this fix, because the one app that ships these libraries builds them from its pin.
+
+### Removed
+
+- `phosphor-engine-runtime`: `OverlayService::setCurrentVirtualDesktop` and the unused `ZoneSelectorController`. The
+  overlay service reads each screen's desktop from the layout registry. Its own copy was set once at start-up and was
+  stale after the first desktop switch.
+
 ### Fixed
 
 - `phosphor-engine-runtime`: `WorkspaceController` gives the engines the own-workspace holds from
@@ -25,6 +50,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   Before, it took 0, which a record reads as all desktops and a resnap row reads as the current desktop of the screen.
   The zones of the removed desktop still go. When only the removed number is known (`renumberDesktopZones`), a record or a row on
   it keeps that number. That is the successor unless the removed desktop was the last.
+- `phosphor-engine-runtime`: a removed virtual desktop no longer moves layout state to the wrong desktop. A session
+  layout switch follows its desktop when the desktops after a removed one are renumbered. The renumber's own rule write
+  no longer drops it. The switch of the removed desktop goes. The allowed desktops of a layout move with their
+  desktops too, and the changed layouts are saved. When another desktop takes the number of a removed desktop, the
+  allowed-desktop entry of the removed desktop goes, as its context rules do. A layout that loses every entry is allowed
+  on every desktop again. The layout picker builds its cached list again after such a change. The known desktop ids,
+  the moved placement records and the moved strips are saved when the renumber is done, not with the debounced save.
+  A stop before the debounced save no longer leaves new ids beside records in the old numbering.
 
 ## [0.2.3] - 2026-12-14
 

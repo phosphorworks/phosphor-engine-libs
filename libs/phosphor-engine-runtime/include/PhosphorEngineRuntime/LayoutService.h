@@ -242,6 +242,11 @@ public Q_SLOTS:
     // Virtual desktop information
     int getVirtualDesktopCount();
     QStringList getVirtualDesktopNames();
+    /// The stable ids of the virtual desktops in desktop order (desktop 1
+    /// first). A desktop keeps its id when the desktops are renumbered. A
+    /// client that keeps a desktop number across a change maps it through
+    /// the old and the new list.
+    QStringList getVirtualDesktopIds();
 
     /// Stable screen-id enumeration for UI / settings consumers.
     /// Mirrors @c ScreenManager::effectiveScreenIds() — one entry per
@@ -498,6 +503,8 @@ Q_SIGNALS:
     /// The desktop names changed: a rename, or a desktop added, removed or
     /// moved. A growing count can go out before the names it brings (F1101).
     void virtualDesktopNamesChanged(const QStringList& names);
+    /// The desktop ids changed: a desktop added, removed or moved.
+    void virtualDesktopIdsChanged(const QStringList& ids);
 
     /**
      * @brief Emitted when the internal active layout changes
@@ -788,6 +795,7 @@ private:
     PhosphorZones::LayoutRegistry* m_layoutManager; // Concrete type for signal connections
     PhosphorWorkspaces::VirtualDesktopManager* m_virtualDesktopManager = nullptr;
     QStringList m_relayedDesktopNames; ///< the last virtualDesktopNamesChanged payload
+    QStringList m_relayedDesktopIds; ///< the last virtualDesktopIdsChanged payload
     PhosphorWorkspaces::ActivityManager* m_activityManager = nullptr;
     PhosphorScreens::ScreenManager* m_screenManager = nullptr;
     ISettings* m_settings = nullptr;
