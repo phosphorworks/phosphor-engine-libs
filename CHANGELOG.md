@@ -188,6 +188,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-zone-rendering`: `ZoneShaderItem` parses zone payloads in one pass with cached `QString` keys and
+  double-buffers its parse scratch vectors. It caches intrinsic highlight flags for zero-allocation hover moves and
+  reuses its sync vector in `updatePaintNode`. `ZoneLabelTextureBuilder::build` uses cached keys, hoists `QFont` and
+  `QPen` out of the zone loop, and uses stack-backed decoration bounds. `ZoneShaderItem` changes size and member
+  layout, so this breaks the ABI. Rebuild consumers against the new header.
 - `phosphor-snap-engine`: `SnapState` wraps `SnapStateTable` and lazily synchronizes legacy `QHash` views on read.
   Internal resnap, rotation, and reapply paths read `SnapState::table()` directly. Resnap, rotation, and span paths use
   stack-backed scratch arrays. `SnapState` changes size and member layout, so this breaks the ABI. Rebuild consumers
