@@ -239,7 +239,11 @@ ScreenAssignments::ScreenAssignments(const Settings& settings, StagingService& s
     connect(&m_states, &ScreenStatesCache::statesChanged, this, &ScreenAssignments::screenStatesChanged);
     // An edit staged for a desktop stays with that desktop when the desktops
     // are renumbered before Apply, so Apply never writes it to the desktop
-    // that has its old number now.
+    // that has its old number now. The edit of a removed desktop goes, also
+    // when the daemon keeps the saved setting of that number
+    // (DesktopRemap::settingTarget). The staging cannot see the saved
+    // settings, so a kept edit could later land on a desktop that moves to
+    // that number and overwrite its saved assignment on Apply.
     connect(&m_catalog, &SettingsCatalog::desktopsRenumbered, this, [this](const PhosphorEngine::DesktopRemap& remap) {
         if (m_staging.renumberDesktops([&remap](int desktop) {
                 return remap.map(desktop);
