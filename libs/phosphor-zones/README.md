@@ -30,7 +30,10 @@ also easy to mock.
 | Type | Purpose |
 |------|---------|
 | `PhosphorZones::Zone`                       | Value type: rect, id, label, colors, appearance |
-| `PhosphorZones::Layout`                     | Collection of zones with app-rule auto-snap mappings |
+| `PhosphorZones::ZoneGeometryTable`          | QObject-free generational slot map with Structure-of-Arrays (SoA) spatial tables for single-pass hit testing |
+| `PhosphorZones::ZoneHandle`                 | 32-bit index and 32-bit generation handle into `ZoneGeometryTable` |
+| `PhosphorZones::ZoneHit`                    | Spatial query result returned by `ZoneGeometryTable::detectZone` and `detectMultiZone` |
+| `PhosphorZones::Layout`                     | Collection of zones with synchronized `ZoneGeometryTable` and app-rule auto-snap mappings |
 | `PhosphorZones::IZoneDetector`              | Abstract resolver from cursor to zone |
 | `PhosphorZones::ZoneDetector`               | Concrete implementation with adjacency-graph navigation |
 | `PhosphorZones::IZoneLayoutRegistry`        | Catalog contract: list, change, set the active layout |
@@ -72,6 +75,10 @@ if (z) {
   `phosphor-tiles`.
 - **No process-global singleton.** Each composition root constructs one `LayoutRegistry` for each process and
   injects it into every consumer. Tests build their own instance for each fixture.
+- **Data-oriented spatial queries.** `ZoneGeometryTable` keeps zone bounds, precomputed centers, inverse half-extents,
+  areas, and zone numbers in contiguous SoA columns indexed by generational `ZoneHandle` values. `Layout` maintains a
+  synchronized `ZoneGeometryTable` for spatial queries. `Layout` and `ZoneDetector` run single-pass hit testing,
+  multi-zone detection, and intersection expansion over flat arrays without chasing `Zone` QObject pointers.
 - **Quick-layout slots and screen-assignment CRUD are in the consumer.** The Phosphor daemon owns the user-facing
   surface (D-Bus methods, quick-layout 1-9, and more). This library gives the data that the daemon drives that
   surface from.

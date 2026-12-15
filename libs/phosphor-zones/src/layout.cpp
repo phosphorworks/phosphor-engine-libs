@@ -5,7 +5,9 @@
 #include "zoneslogging.h"
 #include <QStandardPaths>
 #include <algorithm>
-#include <limits>
+#include <array>
+#include <cstddef>
+#include <memory_resource>
 #include <mutex>
 #include <utility>
 
@@ -98,6 +100,8 @@ Layout::Layout(const QString& name, QObject* parent)
 // deleted under it.
 Layout::~Layout()
 {
+    m_geometryTable.clear();
+    m_geometryTableDirtyMask = 0;
     const QVector<Zone*> zones = std::exchange(m_zones, {});
     qDeleteAll(zones);
 }
@@ -139,7 +143,7 @@ Layout* Layout::clone(QObject* parent) const
 
     // Deep copy zones using Zone::clone(), parented to the new layout.
     for (const Zone* zone : m_zones) {
-        copy->m_zones.append(zone->clone(copy));
+        copy->appendZoneInternal(zone->clone(copy));
     }
     return copy;
 }
@@ -403,18 +407,15 @@ Zone* Layout::zone(int index) const
 
 Zone* Layout::zoneById(const QUuid& id) const
 {
-    auto it = std::find_if(m_zones.begin(), m_zones.end(), [&id](const Zone* z) {
-        return z->id() == id;
-    });
-    return it != m_zones.end() ? *it : nullptr;
+    return m_geometryTable.zonePtrById(id);
 }
 
 Zone* Layout::zoneByNumber(int number) const
 {
-    auto it = std::find_if(m_zones.begin(), m_zones.end(), [number](const Zone* z) {
-        return z->zoneNumber() == number;
-    });
-    return it != m_zones.end() ? *it : nullptr;
+    if ((m_geometryTableDirtyMask & TableNumberDirty) != 0) {
+        ensureGeometryTableNumbers();
+    }
+    return m_geometryTable.zonePtrByNumber(number);
 }
 
 Zone* Layout::zoneByName(const QString& name) const
@@ -437,13 +438,86 @@ Zone* Layout::zoneByName(const QString& name) const
     return best;
 }
 
+void Layout::connectZoneTableSignals(Zone* zone)
+{
+    if (!zone) {
+        return;
+    }
+    connect(zone, &Zone::geometryChanged, this, &Layout::markGeometryTableGeometryDirty);
+    connect(zone, &Zone::zoneNumberChanged, this, &Layout::markGeometryTableNumberDirty);
+}
+
+void Layout::disconnectZoneTableSignals(Zone* zone)
+{
+    if (!zone) {
+        return;
+    }
+    disconnect(zone, &Zone::geometryChanged, this, &Layout::markGeometryTableGeometryDirty);
+    disconnect(zone, &Zone::zoneNumberChanged, this, &Layout::markGeometryTableNumberDirty);
+}
+
+void Layout::appendZoneInternal(Zone* zone)
+{
+    if (!zone) {
+        return;
+    }
+    m_zones.append(zone);
+    m_geometryTable.addZone(zone->geometry(), zone->zoneNumber(), zone->id(), zone);
+    connectZoneTableSignals(zone);
+}
+
+void Layout::ensureGeometryTableNumbers() const
+{
+    if ((m_geometryTableDirtyMask & TableNumberDirty) == 0) {
+        return;
+    }
+    if (m_geometryTable.count() != m_zones.size()) {
+        m_geometryTable.syncFromZones(m_zones);
+        m_geometryTableDirtyMask = 0;
+        return;
+    }
+    for (int i = 0; i < m_zones.size(); ++i) {
+        if (const Zone* z = m_zones.at(i)) {
+            m_geometryTable.updateZoneNumber(m_geometryTable.handleAt(i), z->zoneNumber());
+        }
+    }
+    m_geometryTableDirtyMask &= static_cast<uint8_t>(~TableNumberDirty);
+}
+
+void Layout::ensureGeometryTable() const
+{
+    if (m_geometryTableDirtyMask == 0) {
+        return;
+    }
+    if (m_geometryTable.count() != m_zones.size()) {
+        m_geometryTable.syncFromZones(m_zones);
+        m_geometryTableDirtyMask = 0;
+        return;
+    }
+    if ((m_geometryTableDirtyMask & TableNumberDirty) != 0) {
+        for (int i = 0; i < m_zones.size(); ++i) {
+            if (const Zone* z = m_zones.at(i)) {
+                m_geometryTable.updateZoneNumber(m_geometryTable.handleAt(i), z->zoneNumber());
+            }
+        }
+    }
+    if ((m_geometryTableDirtyMask & TableGeometryDirty) != 0) {
+        for (int i = 0; i < m_zones.size(); ++i) {
+            if (const Zone* z = m_zones.at(i)) {
+                m_geometryTable.updateGeometry(m_geometryTable.handleAt(i), z->geometry());
+            }
+        }
+    }
+    m_geometryTableDirtyMask = 0;
+}
+
 void Layout::addZone(Zone* zone)
 {
     if (zone && !m_zones.contains(zone)) {
         zone->setParent(this);
         // Append first so slots reacting to zoneNumberChanged see a
         // consistent zones() container that already includes `zone`.
-        m_zones.append(zone);
+        appendZoneInternal(zone);
         // Respect a pre-set zone number (e.g. from deserialization) — only
         // assign the default 1-based position when the zone has no valid
         // number yet. Callers that add freshly-constructed zones (number 0)
@@ -461,6 +535,8 @@ void Layout::addZone(Zone* zone)
 void Layout::removeZone(Zone* zone)
 {
     if (zone && m_zones.removeOne(zone)) {
+        disconnectZoneTableSignals(zone);
+        m_geometryTable.removeZone(m_geometryTable.findByZonePtr(zone));
         markZoneGeometryDirty(); // Absolute geometries owe a recompute
         // Renumber BEFORE emitting zoneRemoved so observers see a coherent
         // post-state: the removed zone is detached and the remaining zones
@@ -477,6 +553,8 @@ void Layout::removeZoneAt(int index)
 {
     if (index >= 0 && index < m_zones.size()) {
         auto zone = m_zones.takeAt(index);
+        disconnectZoneTableSignals(zone);
+        m_geometryTable.removeZone(m_geometryTable.findByZonePtr(zone));
         markZoneGeometryDirty(); // Absolute geometries owe a recompute
         renumberZones();
         Q_EMIT zoneRemoved(zone);
@@ -494,7 +572,12 @@ void Layout::clearZones()
         // post-state (here, the empty list), not the zone still attached.
         const QVector<Zone*> removed = m_zones;
         m_zones.clear();
+        m_geometryTable.clear();
+        m_geometryTableDirtyMask = 0;
         markZoneGeometryDirty(); // Absolute geometries owe a recompute
+        for (auto* zone : removed) {
+            disconnectZoneTableSignals(zone);
+        }
         for (auto* zone : removed) {
             Q_EMIT zoneRemoved(zone);
             zone->deleteLater();
@@ -509,6 +592,7 @@ void Layout::moveZone(int fromIndex, int toIndex)
     if (fromIndex >= 0 && fromIndex < m_zones.size() && toIndex >= 0 && toIndex < m_zones.size()
         && fromIndex != toIndex) {
         m_zones.move(fromIndex, toIndex);
+        m_geometryTable.moveZone(fromIndex, toIndex);
         renumberZones();
         Q_EMIT zonesChanged();
         emitModifiedIfNotBatched();
@@ -549,50 +633,29 @@ void Layout::endBatchModify()
 
 Zone* Layout::zoneAtPoint(const QPointF& point) const
 {
-    // When zones overlap, pick the smallest zone containing the point.
-    // "Area covered" heuristic: the cursor covers
-    // a larger proportion of a smaller zone, so it wins the overlap.
-    Zone* best = nullptr;
-    qreal bestArea = std::numeric_limits<qreal>::max();
-
-    for (auto* zone : m_zones) {
-        if (zone->containsPoint(point)) {
-            qreal area = zone->geometry().width() * zone->geometry().height();
-            if (area < bestArea) {
-                bestArea = area;
-                best = zone;
-            }
-        }
-    }
-    return best;
+    const ZoneGeometryTable& table = geometryTable();
+    return table.zonePtr(table.zoneAtPoint(point));
 }
 
 Zone* Layout::nearestZone(const QPointF& point, qreal maxDistance) const
 {
-    Zone* nearest = nullptr;
-    qreal minDistance = std::numeric_limits<qreal>::max();
-
-    for (auto* zone : m_zones) {
-        qreal distance = zone->distanceToPoint(point);
-        if (distance < minDistance) {
-            minDistance = distance;
-            nearest = zone;
-        }
-    }
-
-    if (maxDistance >= 0 && minDistance > maxDistance) {
-        return nullptr;
-    }
-
-    return nearest;
+    const ZoneGeometryTable& table = geometryTable();
+    return table.zonePtr(table.nearestZone(point, maxDistance));
 }
 
 QVector<Zone*> Layout::zonesInRect(const QRectF& rect) const
 {
+    const ZoneGeometryTable& table = geometryTable();
+    alignas(std::max_align_t) std::array<std::byte, 1024> scratch;
+    std::pmr::monotonic_buffer_resource arena(scratch.data(), scratch.size());
+    std::pmr::vector<ZoneHandle> handles(&arena);
+    table.zonesInRect(rect, handles);
+
     QVector<Zone*> result;
-    for (auto* zone : m_zones) {
-        if (zone->geometry().intersects(rect)) {
-            result.append(zone);
+    result.reserve(static_cast<qsizetype>(handles.size()));
+    for (const ZoneHandle h : handles) {
+        if (Zone* z = table.zonePtr(h)) {
+            result.append(z);
         }
     }
     return result;
@@ -600,10 +663,17 @@ QVector<Zone*> Layout::zonesInRect(const QRectF& rect) const
 
 QVector<Zone*> Layout::adjacentZones(const QPointF& point, qreal threshold) const
 {
+    const ZoneGeometryTable& table = geometryTable();
+    alignas(std::max_align_t) std::array<std::byte, 1024> scratch;
+    std::pmr::monotonic_buffer_resource arena(scratch.data(), scratch.size());
+    std::pmr::vector<ZoneHandle> handles(&arena);
+    table.adjacentZones(point, threshold, handles);
+
     QVector<Zone*> result;
-    for (auto* zone : m_zones) {
-        if (zone->distanceToPoint(point) <= threshold) {
-            result.append(zone);
+    result.reserve(static_cast<qsizetype>(handles.size()));
+    for (const ZoneHandle h : handles) {
+        if (Zone* z = table.zonePtr(h)) {
+            result.append(z);
         }
     }
     return result;
@@ -645,6 +715,7 @@ void Layout::recalculateZoneGeometries(const QRectF& screenGeometry, qreal scree
         zone->setGeometry(Zone::computeAbsoluteGeometry(zone->geometryMode(), zone->relativeGeometry(),
                                                         zone->fixedGeometry(), screenGeometry, divisor));
     }
+    ensureGeometryTable();
 }
 
 void Layout::renumberZones()

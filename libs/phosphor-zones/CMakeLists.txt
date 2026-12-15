@@ -107,6 +107,7 @@ set(phosphorzones_public_HDRS
     include/PhosphorZones/PhosphorZones.h
     include/PhosphorZones/GeometryUtils.h
     include/PhosphorZones/Zone.h
+    include/PhosphorZones/ZoneGeometryTable.h
     include/PhosphorZones/ZoneDefaults.h
     include/PhosphorZones/ZoneJsonKeys.h
     include/PhosphorZones/Layout.h
@@ -132,6 +133,7 @@ set(phosphorzones_public_HDRS
 
 set(phosphorzones_SRCS
     src/zone.cpp
+    src/zonegeometrytable.cpp
     src/layout.cpp
     src/layoutsettingsstore.cpp
     src/layout/factories.cpp

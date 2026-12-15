@@ -16,5 +16,6 @@
 #include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorZones/Zone.h>
 #include <PhosphorZones/ZoneDetector.h>
+#include <PhosphorZones/ZoneGeometryTable.h>
 #include <PhosphorZones/ZoneHighlighter.h>
 #include <PhosphorZones/ZonesLayoutSource.h>
