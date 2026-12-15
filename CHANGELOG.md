@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-scroll-engine`: `ScrollStrip::relayoutInto` writes resolved column and tile geometry into a caller-owned
+  `ResolvedStrip` buffer. `ScrollStrip::viewOffsetFor` is now public for offset-only queries, and `visibleColumnsInto`
+  writes visible column pointers into caller scratch storage.
 - `phosphor-engine-runtime`, `phosphor-placement-dbus`: `WindowTracker::setMinimizeFloatPolicy` moves minimize-to-float
   and unminimize-to-unfloat handling into the engine from `WindowRegistry` minimize transitions, with configurable
   minimize debounce, unminimize grace and immediate cross-mode restore. `WindowContextEdge`
@@ -181,6 +184,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-scroll-engine`: `ScrollStrip::relayout` measures column extents and view offset in one pass using
+  stack-backed arrays. `windowTileCrossExtentPx` resolves only the target column, and `stripModel` walks resolved
+  columns with a monotonic cursor. `ScrollEngine::updateInteractiveResize` reuses a per-slot scratch strip and resolved
+  buffer.
 - `phosphor-engine-runtime`: `WindowTracker` adds private minimize-policy state and `TilingService` adds
   `m_owedFreePlacementFromTiling` and `m_knownTiledWindowsPerScreen`. Both classes are larger, so this breaks the ABI.
   Rebuild a host against the new headers.

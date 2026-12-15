@@ -8,41 +8,40 @@
 
 #include <PhosphorScrollEngine/ScrollStrip.h>
 
-#include <QHash>
-
 namespace PhosphorScrollEngine {
 
 ScrollStripModel ScrollStrip::stripModel(const ScrollLayoutParams& params) const
 {
+    // One relayout provides viewOffset, stripExtent, and each visible column's
+    // resolved main extent and tile cross extents in ascending columnIndex order.
+    const ResolvedStrip resolved = relayout(params);
+
     ScrollStripModel model;
     model.axis = params.axis;
     model.viewportPx = params.axis.mainSize(params.workArea);
-    model.viewOffsetPx = viewOffsetFor(params);
-    model.stripExtentPx = stripExtentPx(params);
+    model.viewOffsetPx = resolved.viewOffset;
+    model.stripExtentPx = resolved.stripExtent;
     model.activeColumn = m_activeColumnIdx;
 
-    // ONE relayout for the cross extents. relayout() omits minimized tiles
-    // and, on a degenerate work area, every tile, so a tile the resolve does
-    // not name reads as 0 rather than as a stale rect.
-    const ResolvedStrip resolved = relayout(params);
-    QHash<int, const ResolvedColumn*> resolvedByIndex;
-    resolvedByIndex.reserve(resolved.columns.size());
-    for (const ResolvedColumn& column : resolved.columns) {
-        resolvedByIndex.insert(column.columnIndex, &column);
-    }
-
-    // The same accumulation columnStripPos runs, done ONCE across the walk
-    // rather than once per column: a zero-extent (fully minimized) column
-    // takes no position and no gap, which is what keeps this walk in step
-    // with relayout's own accumulator and with stripExtentPx.
     int mainPos = 0;
+    int resolvedCursor = 0;
+    const int resolvedCount = static_cast<int>(resolved.columns.size());
     model.columns.reserve(m_columns.size());
     for (int i = 0; i < m_columns.size(); ++i) {
         const Column& column = m_columns.at(i);
+        const ResolvedColumn* resolvedColumn = nullptr;
+        while (resolvedCursor < resolvedCount && resolved.columns.at(resolvedCursor).columnIndex < i) {
+            ++resolvedCursor;
+        }
+        if (resolvedCursor < resolvedCount && resolved.columns.at(resolvedCursor).columnIndex == i) {
+            resolvedColumn = &resolved.columns.at(resolvedCursor);
+            ++resolvedCursor;
+        }
+
         ScrollStripModelColumn out;
         out.index = i;
         out.stripPosPx = mainPos;
-        out.extentPx = columnExtentPx(column, params);
+        out.extentPx = resolvedColumn ? params.axis.mainSize(resolvedColumn->rect) : 0;
         out.display = column.display;
         out.activeTile = column.activeTileIdx;
         out.maximized = column.maximizedToEdges;
@@ -50,7 +49,6 @@ ScrollStripModel ScrollStrip::stripModel(const ScrollLayoutParams& params) const
             mainPos += out.extentPx + params.gap;
         }
 
-        const ResolvedColumn* resolvedColumn = resolvedByIndex.value(i, nullptr);
         out.tiles.reserve(column.tiles.size());
         for (const Tile& tile : column.tiles) {
             ScrollStripModelTile outTile;

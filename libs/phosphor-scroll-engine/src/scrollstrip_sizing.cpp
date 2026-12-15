@@ -921,6 +921,10 @@ bool ScrollStrip::resetToDefaults(const std::optional<ColumnWidth>& defaultWidth
     return reattachViewIf(changed);
 }
 
+// Invariant: ScrollInteractiveResizeTable::resetProbe() restores only the fields
+// this method writes (col.width, col.maximizedToEdges, col.heightOwnerId,
+// col.tiles[ti], and m_preMaximizeColumnIdx). Update resetProbe() if this method
+// mutates any other field.
 bool ScrollStrip::reconcileWindowSize(const QString& windowId, const QSize& ackedSize, bool mainChanged,
                                       bool crossChanged, const ScrollLayoutParams& params)
 {

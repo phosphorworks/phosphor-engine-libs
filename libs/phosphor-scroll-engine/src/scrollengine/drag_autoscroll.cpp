@@ -36,6 +36,8 @@
 
 #include "scrollenginelogging.h"
 
+#include <QVarLengthArray>
+
 #include <algorithm>
 #include <cmath>
 
@@ -336,7 +338,8 @@ bool ScrollEngine::writeDragAutoScrollTarget(const ScrollState& state, const Scr
     const ResolvedStrip resolved = state.strip().relayout(params);
     // Shared with computeDragInsertTargetAtPoint's walk so the owned target
     // and the hit-test can never disagree about which columns are visible.
-    const QVector<const ResolvedColumn*> visible = visibleColumnsOf(resolved, params.workArea);
+    QVarLengthArray<const ResolvedColumn*, 32> visible;
+    visibleColumnsInto(resolved, params.workArea, visible);
     if (visible.isEmpty()) {
         // Nothing on screen to anchor a promise to. Give the target back
         // AND re-aim like every other ownership-ending exit — a bare cancel
@@ -350,8 +353,8 @@ bool ScrollEngine::writeDragAutoScrollTarget(const ScrollState& state, const Scr
         cancelDragAutoScroll();
         return repairDragAutoScrollTarget(cursorPos);
     }
-    const ResolvedColumn* firstVisible = visible.constFirst();
-    const ResolvedColumn* lastVisible = visible.constLast();
+    const ResolvedColumn* firstVisible = visible.first();
+    const ResolvedColumn* lastVisible = visible.last();
 
     // The two slots the view's extremes already have names for, in
     // computeDragInsertTargetAtPoint's own vocabulary: a new column at the

@@ -34,6 +34,19 @@ struct ScrollInteractiveResizeTable
         PhosphorEngine::ResizeEdges edges;
 
         ScrollStrip savedStrip;
+        ScrollStrip scratchProbe;
+        ResolvedStrip scratchResolved;
+        int resizedColumnIndex = -1;
+        int resizedTileIndex = -1;
+        ColumnWidth savedColumnWidth;
+        bool savedMaximizedToEdges = false;
+        QString savedHeightOwnerId;
+        Tile savedTile;
+        int savedViewAnchor = 0;
+        bool savedViewDetached = false;
+        int savedPreMaximizeColumnIdx = -1;
+        int totalTileCount = 0;
+
         ScrollLayoutParams params;
         StripAxis axis = StripAxis::horizontal();
         QRect initialWindowRect;
@@ -54,6 +67,50 @@ struct ScrollInteractiveResizeTable
         QPoint lastDelta;
         QRect lastProposedWindowRect;
     };
+
+    static void initProbe(Slot& slot, const ScrollStrip& strip, int colIdx, const QString& windowId)
+    {
+        slot.savedStrip = strip;
+        slot.scratchProbe = strip;
+        slot.resizedColumnIndex = colIdx;
+        slot.resizedTileIndex = -1;
+        slot.savedViewAnchor = strip.m_viewAnchor;
+        slot.savedViewDetached = strip.m_viewDetached;
+        slot.savedPreMaximizeColumnIdx = strip.m_preMaximizeColumnIdx;
+        slot.totalTileCount = strip.windowCount();
+        if (colIdx >= 0 && colIdx < strip.m_columns.size()) {
+            const Column& col = strip.m_columns.at(colIdx);
+            slot.savedColumnWidth = col.width;
+            slot.savedMaximizedToEdges = col.maximizedToEdges;
+            slot.savedHeightOwnerId = col.heightOwnerId;
+            slot.resizedTileIndex = col.indexOfWindow(windowId);
+            if (slot.resizedTileIndex >= 0 && slot.resizedTileIndex < col.tiles.size()) {
+                slot.savedTile = col.tiles.at(slot.resizedTileIndex);
+            }
+            // Detach m_columns and the resized column's tiles once at session start
+            // so per-frame updates avoid CoW reallocations on both axes.
+            slot.scratchProbe.m_columns.detach();
+            slot.scratchProbe.m_columns[colIdx].tiles.detach();
+        }
+    }
+
+    static void resetProbe(Slot& slot)
+    {
+        if (slot.resizedColumnIndex >= 0 && slot.resizedColumnIndex < slot.scratchProbe.m_columns.size()) {
+            Column& col = slot.scratchProbe.m_columns[slot.resizedColumnIndex];
+            col.width = slot.savedColumnWidth;
+            col.maximizedToEdges = slot.savedMaximizedToEdges;
+            col.heightOwnerId = slot.savedHeightOwnerId;
+            if (slot.resizedTileIndex >= 0 && slot.resizedTileIndex < col.tiles.size()) {
+                col.tiles[slot.resizedTileIndex] = slot.savedTile;
+            }
+        } else {
+            slot.scratchProbe = slot.savedStrip;
+        }
+        slot.scratchProbe.m_viewAnchor = slot.savedViewAnchor;
+        slot.scratchProbe.m_viewDetached = slot.savedViewDetached;
+        slot.scratchProbe.m_preMaximizeColumnIdx = slot.savedPreMaximizeColumnIdx;
+    }
 
     std::vector<Slot> slots;
 

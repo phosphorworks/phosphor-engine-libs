@@ -28,6 +28,8 @@
 
 #include "scrollenginelogging.h"
 
+#include <QVarLengthArray>
+
 #include <algorithm>
 #include <cmath>
 
@@ -83,10 +85,10 @@ void refocusKeepingView(ScrollStrip& strip, const QString& windowId, const Scrol
     if (windowId.isEmpty() || strip.activeWindowId() == windowId || !strip.containsWindow(windowId)) {
         return;
     }
-    const int viewOffsetBefore = strip.relayout(params).viewOffset;
+    const int viewOffsetBefore = strip.viewOffsetFor(params);
     const bool detached = strip.viewDetached();
     strip.focusWindow(windowId, params);
-    const int viewOffsetAfter = strip.relayout(params).viewOffset;
+    const int viewOffsetAfter = strip.viewOffsetFor(params);
     strip.restoreViewAnchor(strip.viewAnchor() + viewOffsetAfter - viewOffsetBefore, params);
     strip.setViewDetached(detached);
 }
@@ -520,7 +522,7 @@ void ScrollEngine::commitDragInsertPreview()
     // move the active column (the anchor is active-relative, so reading it
     // after would answer for the wrong column). reanchorForDropCommit turns
     // this into the on-screen position the indicator promised.
-    const int preDropViewOffset = strip.relayout(params).viewOffset;
+    const int preDropViewOffset = strip.viewOffsetFor(params);
     // A cross-OUTPUT drop is a migration: what the client's commits taught
     // answered the prior output's tiles, and it answers the target's column
     // afresh. Forgotten BEFORE the insert, because params reads the floors
@@ -1020,8 +1022,9 @@ ScrollEngine::computeDragInsertTargetAtPoint(const QString& screenId, const QPoi
     // Visible columns gathered up front: the band mapping below needs to
     // know whether a column is the first or last visible one, which a
     // single streaming pass cannot answer at the column being tested.
-    const QVector<const ResolvedColumn*> visibleColumns = visibleColumnsOf(resolved, params.workArea);
-    const ResolvedColumn* lastVisible = visibleColumns.isEmpty() ? nullptr : visibleColumns.constLast();
+    QVarLengthArray<const ResolvedColumn*, 32> visibleColumns;
+    visibleColumnsInto(resolved, params.workArea, visibleColumns);
+    const ResolvedColumn* lastVisible = visibleColumns.isEmpty() ? nullptr : visibleColumns.last();
     // The cursor in ROLE coordinates: the strip's own direction picks the
     // column, and the within-column stack's direction picks the tile slot.
     // Reading x and y directly would ask a vertical strip's columns to be
@@ -1205,7 +1208,7 @@ QRect ScrollEngine::dragInsertIndicatorRect(const QString& screenId) const
     // shift below must isolate the insert's view side effect, and measuring
     // the two sides under different gap regimes would fold the smart-gaps
     // difference into it as well.
-    const int liveViewOffset = state->strip().relayout(params).viewOffset;
+    const int liveViewOffset = state->strip().viewOffsetFor(params);
 
     // Mirror of commit's insert selection, deliberately kept line-for-line
     // comparable with it: if the two ever diverge, the indicator lies.

@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 Phosphor Works Team
 # SPDX-License-Identifier: LGPL-2.1-or-later
 
-# PhosphorScrollEngine unit tests. Headless throughout: the two
-# pse_add_axis_free_test files drive the axis-free primitives directly
-# (StripAxis and the park decision, which take their axis as an argument and so
-# need no fixture), the test_scrollstrip_* suites exercise the pure strip model
+# PhosphorScrollEngine unit tests. Headless throughout: the
+# pse_add_axis_free_test files drive axis-free primitives and benchmarks
+# directly (StripAxis, the park decision, and the microbenchmark), the
+# test_scrollstrip_* suites exercise the pure strip model
 # against the shared screen fixture, and the test_scrollengine_* ones drive the
 # engine through null (or stubbed) daemon dependencies and the
 # geometry-provider seam. Named by prefix rather than counted, because the
@@ -16,10 +16,10 @@
 # here enforces it.
 #
 # The fixture-driven suites register TWICE, once per axis, via
-# pse_add_test. The two axis-free ones use pse_add_axis_free_test and register
-# once: the shared fixture HEADER still rides their target (the function adds
-# it to every target, and automoc produces nothing for it), but they never
-# call AX_GUARD_SUITE, so they print no axis line, the
+# pse_add_test. Axis-free suites and benchmarks use pse_add_axis_free_test and
+# register once: the shared fixture HEADER still rides their target (the
+# function adds it to every target, and automoc produces nothing for it), but
+# they never call AX_GUARD_SUITE, so they print no axis line, the
 # FAIL_REGULAR_EXPRESSION guard below would be inert for them, and a second
 # identical run would only cost wall time.
 #
@@ -151,6 +151,7 @@ pse_add_test(test_scrollstrip_height test_scrollstrip_height.cpp)
 # the sizing suite once that file passed the size ceiling. Same fixture shape,
 # one concern: what a flagged column resolves to, and what turns it back off.
 pse_add_test(test_scrollstrip_maximize test_scrollstrip_maximize.cpp)
+pse_add_test(test_scrollstrip_relayout_dod test_scrollstrip_relayout_dod.cpp)
 pse_add_test(test_scrollengine_smoke test_scrollengine_smoke.cpp)
 pse_add_test(test_scrollengine_stripcontext test_scrollengine_stripcontext.cpp)
 # The per-desktop membership arm beyond the bookkeeping the stripcontext
@@ -211,3 +212,5 @@ pse_add_test(test_scrollengine_floatannounce test_scrollengine_floatannounce.cpp
 # rather than more of the smoke suite.
 pse_add_test(test_scrollengine_tabfocus test_scrollengine_tabfocus.cpp)
 pse_add_test(test_scrollengine_interactiveresize test_scrollengine_interactiveresize.cpp)
+pse_add_axis_free_test(test_phosphorscrollengine_benchmark test_phosphorscrollengine_benchmark.cpp)
+set_property(TEST test_phosphorscrollengine_benchmark APPEND PROPERTY LABELS "benchmark")
