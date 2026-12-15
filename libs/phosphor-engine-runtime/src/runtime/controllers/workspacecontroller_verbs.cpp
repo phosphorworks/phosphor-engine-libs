@@ -69,6 +69,7 @@ void WorkspaceController::armMoveWatch(const QString& windowId, const QString& t
     const quint64 sequence = ++m_windowMoveSequence;
     m_pendingWindowMoves.insert(watchKey, targetDesktopId);
     m_windowMoveSequences.insert(watchKey, sequence);
+    holdReturnTargets();
     QTimer::singleShot(WindowMoveTimeoutMs, this, [this, watchKey, windowId, targetDesktopId, sequence]() {
         if (m_windowMoveSequences.value(watchKey) != sequence) {
             return; // superseded by a later watch (or already retired)
@@ -76,6 +77,7 @@ void WorkspaceController::armMoveWatch(const QString& windowId, const QString& t
         if (m_pendingWindowMoves.value(watchKey) == targetDesktopId) {
             m_pendingWindowMoves.remove(watchKey);
             m_windowMoveSequences.remove(watchKey);
+            holdReturnTargets();
             qCWarning(lcWorkspaceCtl) << "workspace move for window" << windowId << "to desktop" << targetDesktopId
                                       << "saw no arrival (effect not loaded, window closed, or handoff refused)";
         }

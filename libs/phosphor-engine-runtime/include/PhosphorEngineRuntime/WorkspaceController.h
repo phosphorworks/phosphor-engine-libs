@@ -404,6 +404,17 @@ private:
     /// compositor has had time to announce its windows.
     static constexpr int OwnWorkspacePruneDelayMs = 20000;
     static QString ownWorkspacesFilePath();
+    /// After every change of the records: the reconciler holds the origin of
+    /// each one (holdReturnTargets), and the file is written.
+    void commitOwnWorkspaces();
+    /// The reconciler keeps two kinds of desktop although they are empty. The
+    /// first is the origin of each own-workspace record: its window goes back
+    /// there, and a window that opens on the own workspace goes there.
+    /// Reaped, the origin's number goes to the own workspace, and a new window
+    /// opens beside the window that holds it. The second is the target of each
+    /// window move in flight, so that a return is not reaped before it lands.
+    /// Called after each change of the records or of the moves in flight.
+    void holdReturnTargets();
     void saveOwnWorkspaces() const;
     void loadOwnWorkspaces();
     void pruneAbsentOwnWorkspaces();

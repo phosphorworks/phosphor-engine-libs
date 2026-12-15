@@ -78,6 +78,24 @@ QString WorkspaceController::ownWorkspacesFilePath()
     return PhosphorPaths::appStateDir() + QStringLiteral("/own-workspaces.json");
 }
 
+void WorkspaceController::commitOwnWorkspaces()
+{
+    holdReturnTargets();
+    saveOwnWorkspaces();
+}
+
+void WorkspaceController::holdReturnTargets()
+{
+    QSet<QString> held;
+    for (const OwnWorkspace& record : std::as_const(m_ownWorkspaces)) {
+        held.insert(record.originDesktopId);
+    }
+    for (const QString& target : std::as_const(m_pendingWindowMoves)) {
+        held.insert(target);
+    }
+    m_reconciler.setHeldDesktops(held);
+}
+
 void WorkspaceController::saveOwnWorkspaces() const
 {
     QJsonArray records;
@@ -142,6 +160,7 @@ void WorkspaceController::loadOwnWorkspaces()
             m_ownWorkspaceHoldImport(window, obj.value(QLatin1String("holds")).toObject());
         }
     }
+    holdReturnTargets();
     if (!m_ownWorkspaces.isEmpty()) {
         qCInfo(lcWorkspaceCtl) << "restored" << m_ownWorkspaces.size() << "own workspace(s) from the last run";
         // The compositor re-announces its windows after the daemon is up. A
@@ -166,7 +185,7 @@ void WorkspaceController::pruneAbsentOwnWorkspaces()
         changed = true;
     }
     if (changed) {
-        saveOwnWorkspaces();
+        commitOwnWorkspaces();
     }
 }
 
@@ -302,14 +321,14 @@ void WorkspaceController::enterOwnWorkspace(const QString& instanceId)
         const QString lastActive = m_lastActiveByDesktop.value(origin);
         record.originLastActive = lastActive == instanceId ? QString() : lastActive;
         m_ownWorkspaces.insert(instanceId, record);
-        saveOwnWorkspaces();
+        commitOwnWorkspaces();
         qCInfo(lcWorkspaceCtl) << "opening own workspace" << trailing << "for window" << instanceId << "from" << origin
                                << "on" << screenId;
         // The engine keeps the window's place and its maximize first, since
         // the move's handoff releases both.
         if (m_ownWorkspaceHold) {
             m_ownWorkspaceHold(instanceId, OwnWorkspaceHoldChange::Hold);
-            saveOwnWorkspaces();
+            commitOwnWorkspaces();
         }
         // Not the subject of a verb, so the move leaves the window's
         // fullscreen alone, and the desktop half only: the own workspace is on
@@ -332,7 +351,7 @@ void WorkspaceController::noteOwnWorkspaceCensus(const QString& instanceId)
             return;
         }
         it->arrived = true;
-        saveOwnWorkspaces();
+        commitOwnWorkspaces();
         const QString own = it->ownDesktopId;
         const QString origin = it->originDesktopId;
         // Placed after the origin once the arrival has cut the new trailing
@@ -356,7 +375,7 @@ void WorkspaceController::noteOwnWorkspaceCensus(const QString& instanceId)
         if (m_ownWorkspaceHold) {
             m_ownWorkspaceHold(instanceId, OwnWorkspaceHoldChange::Drop);
         }
-        saveOwnWorkspaces();
+        commitOwnWorkspaces();
     }
 }
 
@@ -453,7 +472,7 @@ void WorkspaceController::leaveOwnWorkspace(const QString& instanceId, bool clos
     for (auto it = m_ownWorkspaceVisitors.begin(); it != m_ownWorkspaceVisitors.end();) {
         it = it->owner == instanceId ? m_ownWorkspaceVisitors.erase(it) : std::next(it);
     }
-    saveOwnWorkspaces();
+    commitOwnWorkspaces();
     const int originDesktop = m_vdm->desktopIndexOf(record.originDesktopId);
     // On its own workspace, or on its way there: a state that ends before the
     // move lands still owes the way back.

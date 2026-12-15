@@ -388,7 +388,7 @@ void WorkspaceController::wireScreens()
             }
         }
         if (ownWorkspacesRenamed) {
-            saveOwnWorkspaces();
+            commitOwnWorkspaces();
         }
         m_reconciler.onScreenRenamed(from, to);
         refreshScreenOrder();
@@ -1033,6 +1033,7 @@ void WorkspaceController::reseedCensus()
             pending != m_pendingWindowMoves.constEnd() && it.value().contains(pending.value())) {
             m_pendingWindowMoves.remove(it.key());
             m_windowMoveSequences.remove(it.key());
+            holdReturnTargets();
         }
     }
 
@@ -1095,7 +1096,9 @@ void WorkspaceController::onWindowDisappeared(const QString& instanceId)
     m_lastReunionMs.remove(instanceId);
     m_pendingReunions.remove(instanceId);
     m_reunionAttempts.remove(instanceId);
-    m_pendingWindowMoves.remove(instanceId);
+    if (m_pendingWindowMoves.remove(instanceId) > 0) {
+        holdReturnTargets();
+    }
     m_windowMoveSequences.remove(instanceId);
     m_parkedNamedRoutes.remove(instanceId);
     // A closed window also leaves the removal-race snapshots. A record whose
@@ -1124,6 +1127,7 @@ void WorkspaceController::onMetadataChanged(const QString& instanceId, const Pho
         && (newMeta.isSticky.value_or(false) || newIds.contains(pending.value()))) {
         m_pendingWindowMoves.remove(instanceId);
         m_windowMoveSequences.remove(instanceId);
+        holdReturnTargets();
     }
     setCensusRow(instanceId, newIds);
     // Re-checked on every push, not only when the desktop moved. KWin usually

@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-workspaces`: `WorkspaceReconciler::setHeldDesktops` names the desktops that the reaper keeps although
+  they are empty, because a window goes back to them.
 - `phosphor-snap-engine`: `SnapStateTable`, `SnapWindowHandle`, `SnapState::table`, `SnapState::reserve`, and
   `SnapState::findHandle` add a QObject-free Structure-of-Arrays (SoA) table with generational handles and O(1)
   open-addressed `QStringView` lookup. Pre-reserved `SnapState` hot paths run without `operator new` allocations when
@@ -268,6 +270,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-workspaces`, `phosphor-engine-runtime`: dynamic workspaces keep the workspace that a maximized,
+  fullscreen or borderless window left for its own workspace, also when it empties. The reaper also keeps the target
+  of a window move or a screen switch in flight. A removed origin gave its number to the own workspace, and a new
+  window opened there beside the window instead of on the origin.
 - `phosphor-snap-engine`: `SnapEngine::calculateSnapAllWindowEntries` and `SnapEngine::calculateRotation` check
   `PhysicalScreen::isValid()` instead of requiring a non-null `QScreen*`, so hosts backed by `IPhysicalScreenSource`
   without `QScreen` objects compute snap-all and rotation assignments.

@@ -93,6 +93,8 @@ private Q_SLOTS:
     void restore_candidateReconciledAgainstReality();
     void restore_displacedEntryGoesHomeWhenItsScreenIsLive();
     void restore_canonicalizesStampsAndIsRefusedAfterAdoption();
+    void held_emptiedDesktopStaysUntilReleased();
+    void held_switchTargetIsNotReaped();
     void named_createdPinnedAndExempt();
     void named_renameInSettingsRenamesTheDesktopInPlace();
     void named_claimByKWinName();
@@ -1085,6 +1087,63 @@ void TestWorkspaceReconciler::restore_canonicalizesStampsAndIsRefusedAfterAdopti
     // After adoption the map is the reconciled truth and is not replaced.
     QVERIFY(!rec.restoreState(candidate.toJson(1, {}, nullptr, true)));
     QCOMPARE(rec.map().entryFor(id(2)).homeScreenId, QStringLiteral("C"));
+}
+
+void TestWorkspaceReconciler::held_emptiedDesktopStaysUntilReleased()
+{
+    // One screen: d1 holds a window, the screen shows d2 with a window on it,
+    // and d3 is the trailing empty. A window that left d1 will come back to
+    // it, so d1 is held. Its last window closes, and d1 stays.
+    WorkspaceReconciler rec;
+    rec.setTimeouts(WorkspaceReconciler::LedgerTimeoutMs, WorkspaceTest::FastDebounceMs);
+    rec.onScreenOrderChanged({QStringLiteral("A")});
+    rec.setFocusedScreen(QStringLiteral("A"));
+    rec.onPopulationChanged(id(1), 1);
+    rec.onPopulationChanged(id(2), 1);
+    QHash<QString, QString> current;
+    current.insert(QStringLiteral("A"), id(2));
+    QVERIFY(rec.adoptAll({id(1), id(2), id(3)}, current));
+    QCOMPARE(sliceIds(rec, QStringLiteral("A")), QStringList({id(1), id(2), id(3)}));
+    rec.setHeldDesktops({id(1)});
+
+    QSignalSpy removeSpy(&rec, &WorkspaceReconciler::requestRemoveDesktop);
+    rec.onPopulationChanged(id(1), 0);
+    QTest::qWait(WorkspaceTest::FastDebounceMs * 5);
+    QCOMPARE(removeSpy.count(), 0);
+
+    // Released: d1 is surplus again, and the reaper removes it.
+    rec.setHeldDesktops({});
+    QTRY_COMPARE_WITH_TIMEOUT(removeSpy.count(), 1, 5000);
+    QCOMPARE(removeSpy.constFirst().at(0).toString(), id(1));
+}
+
+void TestWorkspaceReconciler::held_switchTargetIsNotReaped()
+{
+    // The same screen. The screen is on its way back to d1 (our own switch is
+    // in flight) when d1's last window closes. d1 stays: the screen is about
+    // to show it.
+    WorkspaceReconciler rec;
+    rec.setTimeouts(WorkspaceReconciler::LedgerTimeoutMs, WorkspaceTest::FastDebounceMs);
+    rec.onScreenOrderChanged({QStringLiteral("A")});
+    rec.setFocusedScreen(QStringLiteral("A"));
+    rec.onPopulationChanged(id(1), 1);
+    rec.onPopulationChanged(id(2), 1);
+    QHash<QString, QString> current;
+    current.insert(QStringLiteral("A"), id(2));
+    QVERIFY(rec.adoptAll({id(1), id(2), id(3)}, current));
+    rec.onDesktopListSettled({id(1), id(2), id(3)});
+    QVERIFY(rec.issueSetCurrent(QStringLiteral("A"), id(1)));
+
+    QSignalSpy removeSpy(&rec, &WorkspaceReconciler::requestRemoveDesktop);
+    rec.onPopulationChanged(id(1), 0);
+    QTest::qWait(WorkspaceTest::FastDebounceMs * 5);
+    QCOMPARE(removeSpy.count(), 0);
+
+    // The compositor answers with d2: the switch did not happen. d1 is
+    // surplus again, and the reaper removes it.
+    rec.onScreenDesktopReport(QStringLiteral("A"), 2);
+    QTRY_COMPARE_WITH_TIMEOUT(removeSpy.count(), 1, 5000);
+    QCOMPARE(removeSpy.constFirst().at(0).toString(), id(1));
 }
 
 void TestWorkspaceReconciler::named_createdPinnedAndExempt()

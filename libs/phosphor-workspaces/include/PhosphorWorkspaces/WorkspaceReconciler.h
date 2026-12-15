@@ -171,6 +171,12 @@ public:
     /// one. The predicate usually captures the owner, so the
     /// owner clears it (passes an empty function) before it goes away.
     void setKeepDesktopPredicate(std::function<bool(const QString& desktopId)> predicate);
+    /// The desktops that a window will come back to, by id. The destroy sweep
+    /// keeps each one although it is empty: a removal would leave the window
+    /// no place to return to, and KWin would renumber the desktops after it.
+    /// Replaces the previous set. A desktop that leaves the set is checked for
+    /// removal again.
+    void setHeldDesktops(const QSet<QString>& desktopIds);
 
     // ── Inputs (notifications; plain calls) ─────────────────────────────────
     /// Authoritative ordered KWin id list settled (from desktopListChanged).
@@ -511,9 +517,13 @@ private:
     void scheduleDestroyCheck(const QString& desktopId);
     /// Whether the destroy sweep may reap this desktop right now: owned,
     /// empty, dynamic, not displaced by hotplug, not shown on any screen, not
-    /// kept by the keep predicate, and neither its slice's last entry nor its
-    /// only one.
+    /// kept by the keep predicate, not held (setHeldDesktops), not the target
+    /// of a switch of ours in flight, and neither its slice's last entry nor
+    /// its only one.
     bool isReapable(const QString& desktopId) const;
+    /// A switch left the ledger without landing: its target, which
+    /// isReapable kept while it was in flight, is checked again.
+    void recheckSwitchTarget(const PendingOp& op);
     /// Request a desktop for a screen. Unnamed: the slice's next last entry.
     /// Named: realized at `declaredPosition` (namedSliceIndex).
     void requestCreateAt(const QString& screenId, int declaredPosition, const QString& name,
@@ -596,6 +606,7 @@ private:
     std::function<QString()> m_focusedScreenProvider;
     std::function<QString(int)> m_defaultNameProvider;
     std::function<bool(const QString&)> m_keepDesktopPredicate;
+    QSet<QString> m_heldDesktops;
     int m_configuredCap = DefaultDesktopCap;
     int m_desktopCap = DefaultDesktopCap;
     bool m_capHintShown = false;

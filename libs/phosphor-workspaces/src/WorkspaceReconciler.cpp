@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <optional>
 #include <utility>
 
 Q_LOGGING_CATEGORY(lcWorkspaceRec, "org.phosphor.workspaces.reconciler", QtInfoMsg)
@@ -123,6 +124,21 @@ void WorkspaceReconciler::setDefaultDesktopNameProvider(std::function<QString(in
 void WorkspaceReconciler::setKeepDesktopPredicate(std::function<bool(const QString& desktopId)> predicate)
 {
     m_keepDesktopPredicate = std::move(predicate);
+}
+
+void WorkspaceReconciler::setHeldDesktops(const QSet<QString>& desktopIds)
+{
+    if (desktopIds == m_heldDesktops) {
+        return;
+    }
+    bool released = false;
+    for (const QString& desktopId : std::as_const(m_heldDesktops)) {
+        released = released || !desktopIds.contains(desktopId);
+    }
+    m_heldDesktops = desktopIds;
+    if (released) {
+        onKeptDesktopsChanged();
+    }
 }
 
 void WorkspaceReconciler::onKeptDesktopsChanged()
@@ -285,6 +301,7 @@ void WorkspaceReconciler::expireLedger()
         }
         expired = true;
         m_ledger.removeAt(i);
+        recheckSwitchTarget(op);
         qCWarning(lcWorkspaceRec) << "pending workspace op expired, kind =" << static_cast<int>(op.kind)
                                   << "desktop =" << op.desktopId << "echoed =" << op.echoed;
         if (op.echoed) {
@@ -990,6 +1007,7 @@ bool WorkspaceReconciler::onScreenDesktopReport(const QString& screenId, int des
         }
         qCDebug(lcWorkspaceRec) << "switch of" << screenId << "to" << op.desktopId << "answered with" << desktopId
                                 << "instead";
+        recheckSwitchTarget(op);
     }
 
     if (!m_adopted) {
@@ -1178,9 +1196,10 @@ bool WorkspaceReconciler::issueSetCurrentReplacing(const QString& screenId, cons
     // The effect still answers the request being replaced, so the new entry
     // owes that answer too and must not read it as its own refusal.
     int supersededAnswers = 0;
+    std::optional<PendingOp> replacedOp;
     if (replaced >= 0) {
         supersededAnswers = m_ledger.at(replaced).supersededAnswers + 1;
-        m_ledger.removeAt(replaced);
+        replacedOp = m_ledger.takeAt(replaced);
     }
     PendingOp op;
     op.kind = PendingOp::Kind::SetCurrent;
@@ -1189,6 +1208,9 @@ bool WorkspaceReconciler::issueSetCurrentReplacing(const QString& screenId, cons
     op.replaceable = true;
     op.supersededAnswers = supersededAnswers;
     ledgerAdd(op);
+    if (replacedOp) {
+        recheckSwitchTarget(*replacedOp);
+    }
     Q_EMIT requestSetCurrent(screenId, desktopId);
     return true;
 }
@@ -1582,6 +1604,15 @@ bool WorkspaceReconciler::isShown(const QString& desktopId) const
     return false;
 }
 
+void WorkspaceReconciler::recheckSwitchTarget(const PendingOp& op)
+{
+    // isReapable kept the target while the switch was in flight. A switch
+    // that ends without landing leaves no other edge that checks it again.
+    if (op.kind == PendingOp::Kind::SetCurrent && isReapable(op.desktopId)) {
+        scheduleDestroyCheck(op.desktopId);
+    }
+}
+
 bool WorkspaceReconciler::isReapable(const QString& desktopId) const
 {
     const QString owner = m_map.ownerOf(desktopId);
@@ -1602,6 +1633,16 @@ bool WorkspaceReconciler::isReapable(const QString& desktopId) const
     // lost (setKeepDesktopPredicate).
     if (m_keepDesktopPredicate && m_keepDesktopPredicate(desktopId)) {
         return false;
+    }
+    // A window will come back to it (setHeldDesktops).
+    if (m_heldDesktops.contains(desktopId)) {
+        return false;
+    }
+    // A screen is on its way to it: our own switch is in flight.
+    for (const PendingOp& op : m_ledger) {
+        if (op.kind == PendingOp::Kind::SetCurrent && op.desktopId == desktopId) {
+            return false;
+        }
     }
     const QList<WorkspaceEntry> entries = m_map.slice(owner);
     if (entries.size() <= 1) {
@@ -1891,7 +1932,8 @@ bool WorkspaceReconciler::maintainScreen(const QString& screenId)
     // Surplus empties: destroy from the second-to-last inward. The scan does
     // NOT stop at the first occupied desktop: an explicit named-workspace
     // position can land a create mid-slice and leave an empty dynamic desktop
-    // behind it. isReapable keeps named, displaced, shown and kept ones.
+    // behind it. isReapable keeps named, displaced, shown, kept and held ones,
+    // and the target of a switch in flight.
     scheduleSurplusChecks(screenId);
     return false;
 }
