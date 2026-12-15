@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-tiles`: `TilingStateStore`, `TiledWindowHandle`, `SplitNodeHandle`, `SplitTree::applyGeometryInto`,
+  `SplitTree::rebuildFromOrderSpan`, `SplitTree::reserveNodes`, `TilingState::store`, and `applyFlatGeometryInto` add
+  generational handle accessors and buffer-reusing geometry paths. Pre-reserved `SplitTree` and `TilingStateStore` hot
+  paths run without per-operation `operator new` allocations.
 - `phosphor-engine-runtime`, `phosphor-placement-dbus`: `WindowEligibility` (`PhosphorEngineRuntime/WindowEligibility.h`)
   evaluates structural manageability, tiling eligibility and minimum-size thresholds from reported window facts.
   `WindowTracker::isWindowExcluded`, `WindowTracker::isWindowEligibleForTiling` and
@@ -150,6 +154,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `remapContextRules`, `renameScreenRules` and `contextSettingDesktop` use it.
 
 ### Changed
+
+- `phosphor-tiles`: `SplitTree` and `TilingState` store hot fields in contiguous Structure-of-Arrays (SoA) slot-map
+  tables instead of recursive pointer trees and `QSet` containers, and `TilingState` delegates to `TilingStateStore`.
+  Both classes change size and member layout, so this breaks the ABI. Rebuild consumers against the new headers.
 
 - `phosphor-engine-runtime`: `WorkspaceController::setOwnWorkspaceHoldHandler` takes an `OwnWorkspaceHoldChange`
   (`Hold`, `Return` or `Drop`) instead of a bool, so that the engines also hear of a return.

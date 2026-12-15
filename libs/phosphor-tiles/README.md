@@ -31,8 +31,11 @@ is in [`phosphor-scripting`](https://github.com/phosphorworks/phosphor-libs/blob
 |------|---------|
 | `PhosphorTiles::TilingAlgorithm`             | Abstract base: `calculateZones(const TilingParams&) -> QVector<QRect>` |
 | `PhosphorTiles::LuauTileAlgorithm`           | The concrete `TilingAlgorithm` that delegates to a Luau script |
-| `PhosphorTiles::TilingState`                 | Per-screen window order, master count and split tree. Implements `IPlacementState` |
-| `PhosphorTiles::SplitTree`                   | Binary-split tree node and ratio for tree-style algorithms |
+| `PhosphorTiles::TilingState`                 | Thin `QObject` and `IPlacementState` adapter over `TilingStateStore` |
+| `PhosphorTiles::TilingStateStore`            | QObject-free generational slot-map store with hot and cold Structure-of-Arrays (SoA) tables for per-screen tiling state |
+| `PhosphorTiles::TiledWindowHandle`           | 32-bit index and 32-bit generation handle into `TilingStateStore` |
+| `PhosphorTiles::SplitTree`                   | Contiguous SoA binary split tree indexed by `SplitNodeHandle`, with on-demand `SplitNode` bridge |
+| `PhosphorTiles::SplitNodeHandle`             | 32-bit index and 32-bit generation handle into `SplitTree` |
 | `PhosphorTiles::ITileAlgorithmRegistry`      | Read-side contract. Subclasses `ILayoutSourceRegistry` |
 | `PhosphorTiles::AlgorithmRegistry`           | Concrete catalog of the registered `LuauTileAlgorithm`s |
 | `PhosphorTiles::ScriptedAlgorithmLoader`     | Finds `*.luau` files, validates names, creates and registers `LuauTileAlgorithm`s |
@@ -107,6 +110,10 @@ return pluau.algorithm {
   rects. `TilingParams` carries the window count, usable area, inner gap, per-window metadata, screen info and
   custom params. The consuming layer then maps windows to zones. Thus the same algorithm drives preview rendering
   and owns no window bindings.
+- **Data-oriented core state.** `SplitTree` and `TilingStateStore` keep hot fields in contiguous SoA tables indexed by
+  generational handles (`SplitNodeHandle` and `TiledWindowHandle`). Geometry evaluation, resize math, and tree rebuilds
+  iterate over flat arrays without recursion or per-node heap allocations. `TilingState` wraps `TilingStateStore` as a
+  thin `QObject` and `IPlacementState` boundary.
 - **Preview render is headless.** `AutotilePreviewRender` paints a layout thumbnail that a picker can use in
   `QListView` delegates.
 

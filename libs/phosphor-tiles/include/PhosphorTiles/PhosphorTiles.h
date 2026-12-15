@@ -16,3 +16,4 @@
 #include <PhosphorTiles/TileScriptMetadata.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorTiles/TilingState.h>
+#include <PhosphorTiles/TilingStateStore.h>

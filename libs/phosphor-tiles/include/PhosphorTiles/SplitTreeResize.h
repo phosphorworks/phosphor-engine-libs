@@ -15,6 +15,7 @@
 #include <QVector>
 
 #include <cstdint>
+#include <memory_resource>
 #include <optional>
 
 namespace PhosphorTiles {
@@ -102,6 +103,15 @@ PHOSPHORTILES_EXPORT qreal clampSplitRatioToMinSizes(const FlatSplitTree& tree, 
 /// @p overrides is empty and never mutates @p tree.
 PHOSPHORTILES_EXPORT QVector<QRect> applyFlatGeometry(const FlatSplitTree& tree, const QRect& area, int innerGap,
                                                       const QVector<SplitRatioOverride>& overrides = {});
+
+/// Zero-allocation overload writing evaluated zone rects into caller-owned @p out (cleared first).
+PHOSPHORTILES_EXPORT void applyFlatGeometryInto(const FlatSplitTree& tree, const QRect& area, int innerGap,
+                                                QVector<QRect>& out, const QVector<SplitRatioOverride>& overrides = {});
+
+/// Zero-allocation PMR overload writing evaluated zone rects into @p out (cleared first).
+PHOSPHORTILES_EXPORT void applyFlatGeometryInto(const FlatSplitTree& tree, const QRect& area, int innerGap,
+                                                std::pmr::vector<QRect>& out,
+                                                const QVector<SplitRatioOverride>& overrides = {});
 
 /// Write pre-order @p overrides onto the live @p tree (clamped to
 /// [MinSplitRatio, MaxSplitRatio]). Returns true if at least one internal node

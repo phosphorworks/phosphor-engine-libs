@@ -12,15 +12,52 @@
 #include <QStringList>
 #include <QVector>
 
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <memory>
+#include <memory_resource>
+#include <span>
+#include <vector>
 
 namespace PhosphorTiles {
 
 /**
- * @brief A single node in the binary split tree
+ * @brief Generational handle referencing a node slot in a SplitTree.
  *
- * Internal nodes have two children and define a split direction + ratio.
+ * Combines a 32-bit slot index with a 32-bit generation counter. When a node is
+ * freed, its slot generation increments so lookups with stale handles fail safely
+ * without reading recycled or freed storage.
+ */
+struct PHOSPHORTILES_EXPORT SplitNodeHandle
+{
+    static constexpr uint32_t InvalidIndex = std::numeric_limits<uint32_t>::max();
+
+    uint32_t index = InvalidIndex;
+    uint32_t generation = 0;
+
+    constexpr bool isValid() const noexcept
+    {
+        return index != InvalidIndex;
+    }
+
+    constexpr explicit operator bool() const noexcept
+    {
+        return isValid();
+    }
+
+    constexpr bool operator==(const SplitNodeHandle&) const noexcept = default;
+};
+
+/**
+ * @brief Compatibility node view of a binary split tree node.
+ *
+ * Internal nodes have two children and define a split direction and ratio.
  * Leaf nodes represent individual windows and have no children.
+ *
+ * New code should prefer the generational handle API on @ref SplitTree, which
+ * reads the contiguous Structure-of-Arrays tables directly without allocating
+ * @c SplitNode objects.
  */
 struct PHOSPHORTILES_EXPORT SplitNode
 {
@@ -38,18 +75,18 @@ struct PHOSPHORTILES_EXPORT SplitNode
 };
 
 /**
- * @brief A binary split tree for interactive window tiling
+ * @brief Data-oriented binary split tree for interactive window tiling.
  *
- * SplitTree manages a binary tree of split nodes where each leaf represents
- * a tiled window and each internal node defines how its area is divided
- * between two children. This enables per-split ratio adjustment and
- * interactive insert/remove operations (similar to bspwm).
+ * SplitTree stores all nodes in contiguous Structure-of-Arrays (SoA) tables
+ * indexed by generational @ref SplitNodeHandle values. Geometry evaluation,
+ * edge resolution, and tree rebuilds iterate over flat arrays without
+ * recursion or per-node heap allocations.
  *
- * Unlike BSPAlgorithm (which rebuilds the tree from scratch each frame),
- * SplitTree is a persistent data structure that is mutated incrementally
- * as windows are added, removed, swapped, or resized.
+ * Legacy pointer accessors (@ref root, @ref leafForWindow, @ref splitOwningEdge,
+ * @ref resizeSplitNode) remain supported for backward compatibility and build
+ * a cached @ref SplitNode mirror on demand only when called.
  *
- * This class is NOT a QObject. It is movable via unique_ptr members.
+ * This class is not a QObject. It is movable and non-copyable.
  *
  * @warning This class is not thread-safe. All access must be serialized by the caller.
  */
@@ -59,8 +96,8 @@ public:
     /**
      * @brief A geometric edge of a window's rectangle.
      *
-     * Used by @ref splitOwningEdge to identify which ancestor split owns the
-     * boundary line collinear with a given edge of a leaf window.
+     * Used by @ref splitHandleOwningEdge and @ref splitOwningEdge to identify
+     * which ancestor split owns the boundary line collinear with a leaf edge.
      */
     enum class Edge {
         Left,
@@ -69,64 +106,121 @@ public:
         Bottom
     };
 
-    /// Construct an empty tree (no root)
+    /// Construct an empty tree (no root).
     SplitTree();
 
-    /// Move constructor
+    /// Move constructor.
     SplitTree(SplitTree&& other) noexcept;
 
-    /// Move assignment
+    /// Move assignment.
     SplitTree& operator=(SplitTree&& other) noexcept;
 
     ~SplitTree();
 
-    // Non-copyable (unique_ptr members)
+    // Non-copyable
     SplitTree(const SplitTree&) = delete;
     SplitTree& operator=(const SplitTree&) = delete;
 
     // ═══════════════════════════════════════════════════════════════════════
-    // Queries
+    // Capacity
     // ═══════════════════════════════════════════════════════════════════════
 
     /**
-     * @brief Get the root node of the tree
-     * @return Root node, or nullptr if tree is empty
+     * @brief Pre-reserve node storage for up to @p expectedLeaves leaves.
+     *
+     * A binary tree with N leaves uses at most 2*N - 1 nodes. Calling this once
+     * before steady-state mutations prevents container reallocations during
+     * insert, remove, and rebuild cycles.
      */
-    const SplitNode* root() const noexcept;
-    SplitNode* root() noexcept;
+    void reserveNodes(int expectedLeaves);
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // Generational Handle Queries (Zero-Allocation Fast Path)
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /// Return the handle of the root node, or an invalid handle if empty.
+    SplitNodeHandle rootHandle() const noexcept;
+
+    /// Return true if @p handle refers to a live node in this tree.
+    bool isValidHandle(SplitNodeHandle handle) const noexcept;
+
+    /// Return true if @p handle is live and has no children.
+    bool isLeaf(SplitNodeHandle handle) const noexcept;
+
+    /// Return the split ratio for @p handle, or DefaultSplitRatio if invalid.
+    qreal splitRatio(SplitNodeHandle handle) const noexcept;
+
+    /// Return true if @p handle is live and splits horizontally (top/bottom).
+    bool splitHorizontal(SplitNodeHandle handle) const noexcept;
+
+    /// Return the leaf window ID for @p handle, or an empty string if invalid or internal.
+    QString windowId(SplitNodeHandle handle) const;
+
+    /// Return the first child handle (left or top), or invalid if leaf or invalid.
+    SplitNodeHandle firstChild(SplitNodeHandle handle) const noexcept;
+
+    /// Return the second child handle (right or bottom), or invalid if leaf or invalid.
+    SplitNodeHandle secondChild(SplitNodeHandle handle) const noexcept;
+
+    /// Return the parent handle, or invalid if root or invalid.
+    SplitNodeHandle parent(SplitNodeHandle handle) const noexcept;
+
+    /// Find the live leaf handle for @p windowId, or invalid if absent.
+    SplitNodeHandle leafHandleForWindow(const QString& windowId) const;
+
+    /// Find the ancestor split handle collinear with @p edge of @p windowId, or invalid.
+    SplitNodeHandle splitHandleOwningEdge(const QString& windowId, Edge edge) const;
+
+    /// Set the clamped split ratio on an internal node handle. Returns true if updated.
+    bool resizeSplitHandle(SplitNodeHandle handle, qreal newRatio);
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // Legacy Pointer Queries (On-Demand Compatibility Bridge)
+    // ═══════════════════════════════════════════════════════════════════════
 
     /**
-     * @brief Check if the tree has no nodes
+     * @brief Get the root node of the tree.
+     * @return Root node, or nullptr if tree is empty.
+     *
+     * Any structural mutation (insert, remove, or rebuild) invalidates all
+     * previously returned SplitNode pointers. Direct mutation of child or
+     * parent pointers on returned nodes is unsupported.
+     */
+    const SplitNode* root() const;
+    SplitNode* root();
+
+    /**
+     * @brief Check if the tree has no nodes.
      */
     bool isEmpty() const noexcept;
 
     /**
-     * @brief Count the number of leaf nodes (windows)
+     * @brief Count the number of leaf nodes (windows) in O(1).
      */
     int leafCount() const noexcept;
 
     /**
-     * @brief Get the maximum height of the tree
-     * @return Height (0 for empty tree, 1 for single leaf)
+     * @brief Get the maximum height of the tree.
+     * @return Height (0 for empty tree, 1 for single leaf).
      */
     int treeHeight() const noexcept;
 
     /**
-     * @brief Find the leaf node for a given window ID
-     * @param windowId Window to search for
-     * @return Leaf node, or nullptr if not found
+     * @brief Find the leaf node for a given window ID.
+     * @param windowId Window to search for.
+     * @return Leaf node, or nullptr if not found.
      */
     const SplitNode* leafForWindow(const QString& windowId) const;
     SplitNode* leafForWindow(const QString& windowId);
 
     /**
-     * @brief Get window IDs in depth-first left-to-right order
-     * @return Ordered list of window IDs from all leaf nodes
+     * @brief Get window IDs in depth-first left-to-right order.
+     * @return Ordered list of window IDs from all leaf nodes.
      */
     QStringList leafOrder() const;
 
     /**
-     * @brief Whether a split of the root leaf is top/bottom
+     * @brief Whether a split of the root leaf is top/bottom.
      *
      * Every other new split turns from its parent's direction, so this sets the
      * axis the whole tree alternates from. The owner sets it from the screen's
@@ -142,111 +236,59 @@ public:
     // ═══════════════════════════════════════════════════════════════════════
 
     /**
-     * @brief Insert a window by splitting the focused window's leaf
+     * @brief Insert a window by splitting the focused window's leaf.
      *
      * If the tree is empty, creates a root leaf. If the focused window
      * is not found, falls back to insertAtEnd.
-     *
-     * @param windowId New window to insert
-     * @param focusedWindowId Currently focused window to split
      */
     void insertAtFocused(const QString& windowId, const QString& focusedWindowId, qreal initialRatio = 0.0);
 
     /**
-     * @brief Insert a window by splitting the rightmost leaf
+     * @brief Insert a window by splitting the rightmost leaf.
      *
      * If the tree is empty, creates a root leaf.
-     *
-     * @param windowId New window to insert
-     * @param initialRatio Split ratio for the new split (0 = use DefaultSplitRatio)
      */
     void insertAtEnd(const QString& windowId, qreal initialRatio = 0.0);
 
     /**
-     * @brief Insert a window by splitting the leaf at a given position
+     * @brief Insert a window by splitting the leaf at a given depth-first position.
      *
-     * Position is a depth-first index. If position >= leafCount, falls
-     * back to insertAtEnd.
-     *
-     * @param windowId New window to insert
-     * @param position Depth-first leaf index to split
-     * @param initialRatio Split ratio for the new split (0 = use DefaultSplitRatio)
+     * If position < 0 or position >= leafCount, falls back to insertAtEnd.
      */
     void insertAtPosition(const QString& windowId, int position, qreal initialRatio = 0.0);
 
     /**
-     * @brief Remove a window, collapsing its parent and promoting its sibling
-     * @param windowId Window to remove
+     * @brief Remove a window, collapsing its parent and promoting its sibling.
      */
     void remove(const QString& windowId);
 
     /**
-     * @brief Swap two windows' positions in the tree
+     * @brief Swap two windows' positions in the tree.
      *
      * Only swaps the windowId strings on the leaf nodes; tree structure
      * remains unchanged.
-     *
-     * @param windowId1 First window
-     * @param windowId2 Second window
      */
     void swap(const QString& windowId1, const QString& windowId2);
 
     /**
-     * @brief Swap the stored window ids on two existing leaves
-     *
-     * Fast-path variant of @ref swap that reports whether both leaves were
-     * actually found. Callers can use the return value to decide whether the
-     * swap succeeded or whether a fallback rebuild is required.
-     *
-     * Tree structure, split ratios, split directions, and child ordering are
-     * left untouched; only the @c windowId strings on the two leaf nodes are
-     * exchanged.
-     *
-     * @param a First window id
-     * @param b Second window id
-     * @return @c true if both leaves were located and their ids swapped;
-     *         @c false otherwise (tree is left unchanged in the false case).
-     *         Swapping an id with itself returns @c true as a no-op when the
-     *         leaf exists, and @c false when it doesn't.
+     * @brief Swap the stored window IDs on two existing leaves.
+     * @return true if both leaves exist and their IDs are swapped, or false otherwise.
      */
     bool swapLeaves(const QString& a, const QString& b);
 
     /**
-     * @brief Adjust the split ratio of a window's parent node
-     * @param windowId Window whose parent split to resize
-     * @param newRatio New split ratio (clamped to MinSplitRatio..MaxSplitRatio)
+     * @brief Adjust the split ratio of a window's parent node.
      */
     void resizeSplit(const QString& windowId, qreal newRatio);
 
     /**
-     * @brief Set the split ratio on a specific internal node
-     *
-     * Lower-level companion to @ref resizeSplit: resizes an arbitrary ancestor
-     * split (e.g. the one returned by @ref splitOwningEdge) rather than the
-     * window's immediate parent. The ratio is clamped to
-     * MinSplitRatio..MaxSplitRatio. A null node or a leaf node is a no-op.
-     *
-     * @param node Internal node whose split ratio to set
-     * @param newRatio New split ratio (clamped)
+     * @brief Set the split ratio on a specific internal node.
      */
     void resizeSplitNode(SplitNode* node, qreal newRatio);
 
     /**
      * @brief Find the ancestor split whose division line is collinear with a
      *        given edge of a leaf window.
-     *
-     * Walks from the window's leaf toward the root and returns the nearest
-     * ancestor internal node that (a) splits along the edge's axis and (b) has
-     * the window's subtree on the side that touches the edge:
-     *   - Right/Bottom edge  → vertical/horizontal split with the leaf in @c first
-     *   - Left/Top edge      → vertical/horizontal split with the leaf in @c second
-     *
-     * Returns @c nullptr when the edge coincides with a screen boundary (no
-     * owning split exists) or the window is not in the tree.
-     *
-     * @param windowId Window whose edge to resolve
-     * @param edge Which edge of the window's rectangle
-     * @return Owning split node, or @c nullptr
      */
     const SplitNode* splitOwningEdge(const QString& windowId, Edge edge) const;
     SplitNode* splitOwningEdge(const QString& windowId, Edge edge);
@@ -256,32 +298,37 @@ public:
     // ═══════════════════════════════════════════════════════════════════════
 
     /**
-     * @brief Compute zone rectangles by recursively splitting the area
-     * @param area Available screen area
-     * @param innerGap Gap between adjacent zones in pixels
-     * @return Vector of zone geometries in depth-first left-to-right order
-     *
-     * @note When gap exceeds available space in a split, the `first` subtree receives
-     * the full parent rect and each leaf of the `second` subtree is emitted as a
-     * 1×1 rect anchored at the parent's origin. This preserves the invariant that
-     * the returned rect count equals @ref leafCount, which downstream code relies
-     * on to map tiled windows to zones by position. Windows under the degenerate
-     * second subtree land effectively offscreen; this is intentional.
-     * A warning is logged via lcTilesLib.
+     * @brief Compute zone rectangles by iteratively splitting @p area.
+     * @param area Available screen area.
+     * @param innerGap Gap between adjacent zones in pixels.
+     * @return Vector of zone geometries in depth-first left-to-right order.
      */
     QVector<QRect> applyGeometry(const QRect& area, int innerGap) const;
 
     /**
-     * @brief Rebuild tree from a new window order, preserving split ratios where possible
-     * @param tiledWindows Ordered list of tiled window IDs
-     * @param defaultSplitRatio Default split ratio for new internal nodes
-     * @return @c true if all windows were preserved, @c false if the input had to
-     *         be truncated (size exceeded @c MaxRuntimeTreeDepth). Callers that
-     *         care about lossless round-tripping should observe the return value
-     *         and clamp their own state to match.
+     * @brief Compute zone rectangles into caller-owned @p out buffer (cleared first).
+     *
+     * Reuses @p out's existing capacity to avoid per-layout heap allocations.
+     */
+    void applyGeometryInto(const QRect& area, int innerGap, QVector<QRect>& out) const;
+
+    /**
+     * @brief Compute zone rectangles into a PMR scratch vector (cleared first).
+     */
+    void applyGeometryInto(const QRect& area, int innerGap, std::pmr::vector<QRect>& out) const;
+
+    /**
+     * @brief Rebuild tree from a new window order, preserving leaf-pair split ratios.
+     * @return true if all windows were preserved, false if truncated to MaxRuntimeTreeDepth.
      */
     bool rebuildFromOrder(const QStringList& tiledWindows,
                           qreal defaultSplitRatio = AutotileDefaults::DefaultSplitRatio);
+
+    /**
+     * @brief Zero-copy span variant of @ref rebuildFromOrder for internal callers.
+     */
+    bool rebuildFromOrderSpan(std::span<const QString* const> tiledWindows,
+                              qreal defaultSplitRatio = AutotileDefaults::DefaultSplitRatio);
 
 private:
     enum class InsertReady {
@@ -289,35 +336,65 @@ private:
         Done,
         Rejected
     };
-    /// Maximum runtime tree depth for insert operations and recursion guards.
-    /// Uses the global constant from AutotileDefaults so that C++ SplitTree and
-    /// the pluau applyTreeGeometry agree on the depth limit.
+
     static constexpr int MaxRuntimeTreeDepth = AutotileDefaults::MaxRuntimeTreeDepth;
+    static constexpr uint8_t FlagAlive = 1U << 0;
+    static constexpr uint8_t FlagHorizontal = 1U << 1;
 
-    InsertReady prepareInsert(const QString& windowId);
+    // ── Hot SoA node columns (contiguous, indexed by slot) ──
+    std::vector<qreal> m_splitRatios;
+    std::vector<int32_t> m_firstChild;
+    std::vector<int32_t> m_secondChild;
+    std::vector<int32_t> m_parent;
+    std::vector<uint8_t> m_flags;
+    std::vector<uint32_t> m_generations;
+    std::vector<int32_t> m_slotToLeafIdx;
+    std::vector<uint32_t> m_freeSlots;
 
-    /// Insert at rightmost leaf without duplicate checking (for use by rebuildFromOrder)
-    void insertAtEndRaw(const QString& windowId, qreal initialRatio);
+    // ── Dense leaf hash index (cold-skipping lookup) ──
+    std::vector<uint32_t> m_leafSlots;
+    std::vector<size_t> m_leafHashes;
 
-    /// Insert at rightmost leaf, skipping prepareInsert (caller already called it)
-    void insertAtEndImpl(const QString& windowId, qreal initialRatio);
+    // ── Cold node column ──
+    std::vector<QString> m_windowIds;
 
-    std::unique_ptr<SplitNode> m_root;
+    int32_t m_rootSlot = -1;
     bool m_rootSplitHorizontal = false;
 
-    SplitNode* findLeaf(SplitNode* node, const QString& windowId, int depth = 0) const;
-    const SplitNode* findLeaf(const SplitNode* node, const QString& windowId, int depth = 0) const;
-    SplitNode* leafAtIndex(SplitNode* node, int targetIndex, int& currentIndex, int depth = 0) const;
-    const SplitNode* leafAtIndex(const SplitNode* node, int targetIndex, int& currentIndex, int depth = 0) const;
-    SplitNode* rightmostLeaf(SplitNode* node) const;
-    const SplitNode* rightmostLeaf(const SplitNode* node) const;
-    void collectLeafOrder(const SplitNode* node, QStringList& order, int depth = 0) const;
-    int countLeaves(const SplitNode* node, int depth = 0) const;
-    void applyGeometryRecursive(const SplitNode* node, const QRect& rect, int innerGap, QVector<QRect>& zones,
-                                int depth = 0) const;
+    // ── Lazy legacy SplitNode* mirror (allocated only on pointer-API calls) ──
+    mutable std::unique_ptr<SplitNode> m_legacyRoot;
+    mutable std::vector<SplitNode*> m_legacyNodes;
+    mutable bool m_legacyDirty = false;
 
-    static int subtreeHeight(const SplitNode* node, int depth = 0);
-    void splitLeaf(SplitNode* leaf, const QString& newId, qreal ratio) const;
+    // ── Slot-map internals ──
+    bool isSlotAlive(int32_t slot) const noexcept;
+    bool isSlotLeaf(int32_t slot) const noexcept;
+    SplitNodeHandle handleForSlot(int32_t slot) const noexcept;
+    int32_t resolveHandle(SplitNodeHandle handle) const noexcept;
+    void ensureSlotCapacity(size_t extraSlots, size_t extraLeaves);
+    int32_t allocateSlot(const QString& windowId, size_t idHash, int32_t parentSlot, bool registerAsLeaf) noexcept;
+    void freeSlot(int32_t slot) noexcept;
+    void clearSlotsKeepCapacity() noexcept;
+
+    // ── Lookup & traversal helpers (iterative, no recursion) ──
+    int32_t findLeafSlot(const QString& windowId) const noexcept;
+    int32_t leafSlotAtIndex(int targetIndex) const noexcept;
+    int32_t rightmostLeafSlot(int32_t startSlot) const noexcept;
+    int countSubtreeLeaves(int32_t startSlot) const noexcept;
+    int32_t splitSlotOwningEdge(const QString& windowId, Edge edge) const noexcept;
+    void splitLeafSlot(int32_t leafSlot, const QString& newId, qreal ratio);
+
+    InsertReady prepareInsert(const QString& windowId);
+    void insertAtEndImpl(const QString& windowId, qreal initialRatio);
+
+    template<typename OutVec>
+    void applyGeometryImpl(const QRect& area, int innerGap, OutVec& out) const;
+
+    // ── Legacy compatibility bridge ──
+    void invalidateLegacyView() noexcept;
+    void ensureLegacyView() const;
+    void syncFromLegacyIfDirty() const noexcept;
+    const SplitNode* resolveLegacyNode(int32_t slot) const noexcept;
 };
 
 } // namespace PhosphorTiles

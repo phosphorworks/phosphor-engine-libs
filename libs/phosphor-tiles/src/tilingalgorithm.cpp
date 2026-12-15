@@ -14,26 +14,34 @@ QVector<WindowInfo> buildWindowInfos(const TilingState* state, int windowCount,
                                      const std::function<QString(const QString&)>& appIdResolver, int& focusedIndex)
 {
     focusedIndex = -1;
-    if (!state) {
+    if (!state || windowCount <= 0) {
         return {};
     }
+    const TilingStateStore& store = state->store();
+    const TiledWindowHandle focusedHandle = store.focusedHandle();
+    const int32_t focusedSlot = store.isValidHandle(focusedHandle) ? static_cast<int32_t>(focusedHandle.index) : -1;
+    const int limit = std::min(windowCount, store.tiledWindowCount());
     QVector<WindowInfo> infos;
-    const QStringList windows = state->tiledWindows();
-    const QString focusedWin = state->focusedWindow();
-    infos.reserve(windowCount);
-    for (int i = 0; i < windowCount && i < windows.size(); ++i) {
-        WindowInfo info;
-        // Live class lookup via the caller-supplied resolver so a LuauTileAlgorithm
-        // user script sees the current appId, not a stale first-seen parse. Callers
-        // that don't care about the class (pure geometry algorithms) can pass
-        // a no-op lambda; the resolver is cheap either way.
-        info.appId = appIdResolver ? appIdResolver(windows[i]) : QString();
-        info.focused = (windows[i] == focusedWin);
-        info.windowId = windows[i];
-        if (info.focused) {
-            focusedIndex = i;
+    infos.reserve(limit);
+
+    int tiledIdx = 0;
+    for (uint32_t slot : store.orderSlots()) {
+        if (tiledIdx >= limit) {
+            break;
         }
-        infos.append(info);
+        if (store.isSlotFloating(slot)) {
+            continue;
+        }
+        const QString& wid = store.slotWindowId(slot);
+        WindowInfo info;
+        info.appId = appIdResolver ? appIdResolver(wid) : QString();
+        info.focused = (focusedSlot == static_cast<int32_t>(slot));
+        info.windowId = wid;
+        if (info.focused) {
+            focusedIndex = tiledIdx;
+        }
+        infos.append(std::move(info));
+        ++tiledIdx;
     }
     return infos;
 }
