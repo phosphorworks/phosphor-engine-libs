@@ -407,10 +407,22 @@ private:
     void saveOwnWorkspaces() const;
     void loadOwnWorkspaces();
     void pruneAbsentOwnWorkspaces();
+    /// Hand @p holds of @p instanceId to the engines. The desktop NUMBER in
+    /// each hold is rewritten from the record's origin desktop id, because
+    /// desktops can be removed and renumbered while the daemon is down or
+    /// between two writes of the file. A record whose origin is gone imports
+    /// nothing: its stored number can name another desktop now.
+    void importOwnWorkspaceHolds(const QString& instanceId, const QJsonObject& holds);
+    /// The holds that loadOwnWorkspaces read before the desktop list was
+    /// known, imported once the first list has committed.
+    void importAwaitingOwnWorkspaceHolds();
     bool m_ownFullscreen = false;
     bool m_ownMaximized = false;
     bool m_ownBorderless = false;
     QHash<QString, OwnWorkspace> m_ownWorkspaces; ///< instanceId → record
+    /// instanceId → the holds from the state file, while no desktop list is
+    /// known to map the origin to a number (importOwnWorkspaceHolds).
+    QHash<QString, QJsonObject> m_ownWorkspaceHoldsAwaitingDesktops;
     QSet<QString> m_ownWorkspaceEnterPending; ///< an enter queued behind structural churn
     /// A window that opened on an own workspace while its owner had it (a
     /// launcher, a chat window opened over a game). It is moved to the origin

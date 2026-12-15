@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorPlacement/SnapStateResolver.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
@@ -817,6 +818,59 @@ private Q_SLOTS:
         const QSet<QString> stale = fx.wts->physicalScreensWithStaleVirtualAssignments({QStringLiteral("DP-1")});
         QVERIFY(!stale.contains(QStringLiteral("DP-1")));
         QVERIFY(stale.contains(QStringLiteral("HDMI-1")));
+    }
+
+    /// A buffered resnap row of a removed desktop goes with the window to the
+    /// desktop that KWin moves it to. A 0 would resnap it on whatever desktop
+    /// its screen shows.
+    void resnapRowOfRemovedDesktopTakesItsSuccessor()
+    {
+        TestFixture fx;
+        QStringList zones;
+        fx.addLayoutWithZones(QStringLiteral("Columns"), 2, &zones);
+        const QString screen = QStringLiteral("DP-1");
+        SnapState state(screen);
+        fx.wts->setSnapState(&state);
+        const QString onFirst = QStringLiteral("app|on-first");
+        const QString onLast = QStringLiteral("app|on-last");
+        // The service, not the fixture. In a unity build GCC warns
+        // (-Wsubobject-linkage) when a lambda of this class captures a type of
+        // the anonymous namespace.
+        WindowTrackingService* const wts = fx.wts.get();
+        const auto populate = [&state, &zones, &screen, &onFirst, &onLast, wts]() {
+            state.assignWindowToZone(onFirst, zones[0], screen, 1);
+            state.assignWindowToZone(onLast, zones[1], screen, 3);
+            wts->populateResnapBufferForAllScreens();
+        };
+        const auto desktopsOf = [wts]() {
+            QHash<QString, int> desktops;
+            for (const PhosphorEngine::ResnapEntry& entry : wts->takeResnapBuffer()) {
+                desktops.insert(entry.windowId, entry.virtualDesktop);
+            }
+            return desktops;
+        };
+
+        // Desktop 1 of 3 goes: desktop 2 takes its number.
+        populate();
+        fx.wts->remapDesktopZones(PhosphorEngine::DesktopRemap::removal(1, 3));
+        QHash<QString, int> desktops = desktopsOf();
+        QCOMPARE(desktops.value(onFirst, -1), 1);
+        QCOMPARE(desktops.value(onLast, -1), 2);
+
+        // The single-removal form moves the rows the same way.
+        populate();
+        fx.wts->renumberDesktopZones(1);
+        desktops = desktopsOf();
+        QCOMPARE(desktops.value(onFirst, -1), 1);
+        QCOMPARE(desktops.value(onLast, -1), 2);
+
+        // The last desktop goes: the one before it is the successor.
+        populate();
+        fx.wts->remapDesktopZones(PhosphorEngine::DesktopRemap::removal(3, 3));
+        desktops = desktopsOf();
+        QCOMPARE(desktops.value(onFirst, -1), 1);
+        QCOMPARE(desktops.value(onLast, -1), 2);
+        fx.wts->setSnapState(nullptr);
     }
 
     void steadyStateZeroAllocHotPaths()

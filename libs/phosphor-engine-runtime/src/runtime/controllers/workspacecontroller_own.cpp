@@ -32,6 +32,8 @@
 #include <QSaveFile>
 #include <QTimer>
 
+#include <utility>
+
 Q_DECLARE_LOGGING_CATEGORY(lcWorkspaceCtl)
 
 namespace PhosphorEngineRuntime {
@@ -89,7 +91,12 @@ void WorkspaceController::saveOwnWorkspaces() const
         obj[QLatin1String("own")] = it->ownDesktopId;
         obj[QLatin1String("lastActive")] = it->originLastActive;
         obj[QLatin1String("arrived")] = it->arrived;
-        if (m_ownWorkspaceHoldExport) {
+        // Holds still waiting for the desktop list are not in the engines
+        // yet, so they go back to the file as they came from it.
+        if (const auto awaiting = m_ownWorkspaceHoldsAwaitingDesktops.constFind(it.key());
+            awaiting != m_ownWorkspaceHoldsAwaitingDesktops.constEnd()) {
+            obj[QLatin1String("holds")] = awaiting.value();
+        } else if (m_ownWorkspaceHoldExport) {
             obj[QLatin1String("holds")] = m_ownWorkspaceHoldExport(it.key());
         }
         records.append(obj);
@@ -138,8 +145,11 @@ void WorkspaceController::loadOwnWorkspaces()
             continue;
         }
         m_ownWorkspaces.insert(window, record);
-        if (m_ownWorkspaceHoldImport) {
-            m_ownWorkspaceHoldImport(window, obj.value(QLatin1String("holds")).toObject());
+        const QJsonObject holds = obj.value(QLatin1String("holds")).toObject();
+        if (m_vdm->desktopIds().isEmpty()) {
+            m_ownWorkspaceHoldsAwaitingDesktops.insert(window, holds);
+        } else {
+            importOwnWorkspaceHolds(window, holds);
         }
     }
     if (!m_ownWorkspaces.isEmpty()) {
@@ -148,6 +158,41 @@ void WorkspaceController::loadOwnWorkspaces()
         // record whose window has not come back by then belongs to a window
         // that closed while the daemon was down.
         QTimer::singleShot(OwnWorkspacePruneDelayMs, this, &WorkspaceController::pruneAbsentOwnWorkspaces);
+    }
+}
+
+void WorkspaceController::importOwnWorkspaceHolds(const QString& instanceId, const QJsonObject& holds)
+{
+    const auto record = m_ownWorkspaces.constFind(instanceId);
+    if (!m_ownWorkspaceHoldImport || holds.isEmpty() || record == m_ownWorkspaces.constEnd()) {
+        return;
+    }
+    // The engines key a hold on the origin's number. The file keeps the
+    // number of its last write, and a desktop removed before the origin since
+    // then has moved the origin down. The id does not move.
+    const int desktop = m_vdm->desktopIndexOf(record->originDesktopId);
+    if (desktop <= 0) {
+        qCInfo(lcWorkspaceCtl) << "origin" << record->originDesktopId << "of window" << instanceId
+                               << "is gone, so its engine holds are not restored";
+        return;
+    }
+    QJsonObject renumbered;
+    for (auto it = holds.constBegin(); it != holds.constEnd(); ++it) {
+        QJsonObject hold = it.value().toObject();
+        hold[QLatin1String("desktop")] = desktop;
+        renumbered[it.key()] = hold;
+    }
+    m_ownWorkspaceHoldImport(instanceId, renumbered);
+}
+
+void WorkspaceController::importAwaitingOwnWorkspaceHolds()
+{
+    if (m_ownWorkspaceHoldsAwaitingDesktops.isEmpty() || m_vdm->desktopIds().isEmpty()) {
+        return;
+    }
+    const QHash<QString, QJsonObject> awaiting = std::exchange(m_ownWorkspaceHoldsAwaitingDesktops, {});
+    for (auto it = awaiting.constBegin(); it != awaiting.constEnd(); ++it) {
+        importOwnWorkspaceHolds(it.key(), it.value());
     }
 }
 
@@ -162,6 +207,7 @@ void WorkspaceController::pruneAbsentOwnWorkspaces()
         if (m_ownWorkspaceHold) {
             m_ownWorkspaceHold(it.key(), OwnWorkspaceHoldChange::Drop);
         }
+        m_ownWorkspaceHoldsAwaitingDesktops.remove(it.key());
         it = m_ownWorkspaces.erase(it);
         changed = true;
     }
@@ -353,6 +399,7 @@ void WorkspaceController::noteOwnWorkspaceCensus(const QString& instanceId)
         qCInfo(lcWorkspaceCtl) << "window" << instanceId << "left its own workspace" << it->ownDesktopId
                                << "— forgetting the record";
         m_ownWorkspaces.erase(it);
+        m_ownWorkspaceHoldsAwaitingDesktops.remove(instanceId);
         if (m_ownWorkspaceHold) {
             m_ownWorkspaceHold(instanceId, OwnWorkspaceHoldChange::Drop);
         }
@@ -449,6 +496,7 @@ void WorkspaceController::endOwnWorkspaceVisit(const QString& instanceId)
 void WorkspaceController::leaveOwnWorkspace(const QString& instanceId, bool closed)
 {
     const OwnWorkspace record = m_ownWorkspaces.take(instanceId);
+    m_ownWorkspaceHoldsAwaitingDesktops.remove(instanceId);
     // Its visitors have no own workspace to go back to any more.
     for (auto it = m_ownWorkspaceVisitors.begin(); it != m_ownWorkspaceVisitors.end();) {
         it = it->owner == instanceId ? m_ownWorkspaceVisitors.erase(it) : std::next(it);

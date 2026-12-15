@@ -67,7 +67,10 @@ bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QStr
 }
 
 /// Move @p p's per-desktop zones and its record-level desktop through @p remap.
-/// True when anything moved.
+/// True when anything moved. The zones of a removed desktop go with it. The
+/// record-level desktop of a removed desktop takes its successor, where KWin
+/// moves the windows that were on it (as WindowRegistry does), and never 0,
+/// which a record reads as all desktops.
 bool remapPlacementDesktops(WindowPlacement& p, const DesktopRemap& remap)
 {
     bool touched = false;
@@ -89,7 +92,7 @@ bool remapPlacementDesktops(WindowPlacement& p, const DesktopRemap& remap)
         kept.insert(moved);
         byDesktop = std::move(kept);
     }
-    if (const int to = remap.map(p.virtualDesktop); to != p.virtualDesktop) {
+    if (const int to = remap.successor(p.virtualDesktop); to > 0 && to != p.virtualDesktop) {
         p.virtualDesktop = to;
         touched = true;
     }
@@ -1048,7 +1051,12 @@ int WindowPlacementStore::renumberDesktopZones(int removedDesktop)
             }
         }
     }
-    return remapDesktopZones(DesktopRemap::removal(removedDesktop, highest));
+    // One position past the highest number held: a desktop after the removed
+    // one can exist with no record on it. A record on the removed desktop then
+    // keeps its number, which is the successor unless the removed desktop was
+    // the last. This form knows no desktop count. A caller that knows the list
+    // uses remapDesktopZones.
+    return remapDesktopZones(DesktopRemap::removal(removedDesktop, highest + 1));
 }
 
 int WindowPlacementStore::remapDesktopZones(const DesktopRemap& remap)

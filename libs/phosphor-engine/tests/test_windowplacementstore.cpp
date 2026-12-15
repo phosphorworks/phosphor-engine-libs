@@ -304,6 +304,48 @@ private Q_SLOTS:
         QCOMPARE(reloaded.size(), 1);
     }
 
+    /// A record of a removed desktop follows the desktop that KWin moves its
+    /// windows to. It never becomes a record of all desktops (0), and the
+    /// zones of the removed desktop go with it.
+    void removedDesktopRecordTakesItsSuccessor()
+    {
+        WindowPlacementStore store;
+        const QString app = QStringLiteral("org.example.editor");
+        const WindowPlacement first =
+            makeSnapped(app, QStringLiteral("u1"), QStringLiteral("DP-1"), QStringLiteral("z1"), 1);
+        const WindowPlacement last =
+            makeSnapped(app, QStringLiteral("u3"), QStringLiteral("DP-1"), QStringLiteral("z3"), 3);
+        store.record(first);
+        store.record(last);
+
+        // Desktop 1 of 3 goes: desktop 2 takes its number.
+        QCOMPARE(store.remapDesktopZones(DesktopRemap::removal(1, 3)), 2);
+        auto afterFirst = store.peekExact(first.windowId);
+        QVERIFY(afterFirst.has_value());
+        QCOMPARE(afterFirst->virtualDesktop, 1);
+        QVERIFY(afterFirst->slotFor(QStringLiteral("snap")).zonesByDesktop.isEmpty());
+        auto afterLast = store.peekExact(last.windowId);
+        QVERIFY(afterLast.has_value());
+        QCOMPARE(afterLast->virtualDesktop, 2);
+
+        // The last desktop goes: the one before it is the successor.
+        QCOMPARE(store.remapDesktopZones(DesktopRemap::removal(2, 2)), 1);
+        afterLast = store.peekExact(last.windowId);
+        QVERIFY(afterLast.has_value());
+        QCOMPARE(afterLast->virtualDesktop, 1);
+        QVERIFY(afterLast->slotFor(QStringLiteral("snap")).zonesByDesktop.isEmpty());
+
+        // The single-removal form, for the highest number any record holds: a
+        // desktop with no record can follow it, so the record keeps the number.
+        WindowPlacementStore single;
+        single.record(makeSnapped(app, QStringLiteral("u4"), QStringLiteral("DP-1"), QStringLiteral("z4"), 2));
+        QCOMPARE(single.renumberDesktopZones(2), 1);
+        const auto afterSingle = single.peekExact(app + QStringLiteral("|u4"));
+        QVERIFY(afterSingle.has_value());
+        QCOMPARE(afterSingle->virtualDesktop, 2);
+        QVERIFY(afterSingle->slotFor(QStringLiteral("snap")).zonesByDesktop.isEmpty());
+    }
+
     void copyAndMovePreserveStoreInvariants()
     {
         WindowPlacementStore original;
