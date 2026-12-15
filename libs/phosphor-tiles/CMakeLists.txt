@@ -107,6 +107,7 @@ set(phosphortiles_public_HDRS
     include/PhosphorTiles/TilingAlgorithm.h
     include/PhosphorTiles/TilingParams.h
     include/PhosphorTiles/TilingState.h
+    include/PhosphorTiles/TilingStateStore.h
     include/PhosphorTiles/SplitTree.h
     include/PhosphorTiles/SplitTreeResize.h
     include/PhosphorTiles/AlgorithmPreviewParams.h
@@ -128,6 +129,7 @@ set(phosphortiles_SRCS
     src/tilingalgorithm.cpp
     src/tilingstate.cpp
     src/tilingstatedata.cpp
+    src/tilingstatestore.cpp
     src/splittree.cpp
     src/splittreerebuild.cpp
     src/splittreeresize.cpp
@@ -262,3 +264,8 @@ phosphor_install_devel(DIRECTORY include/PhosphorTiles/
 phosphor_install_devel(FILES ${CMAKE_CURRENT_BINARY_DIR}/phosphortiles_export.h
     DESTINATION ${KDE_INSTALL_INCLUDEDIR}/PhosphorTiles
 )
+
+if(CMAKE_PROJECT_NAME STREQUAL "PhosphorTiles" OR PHOSPHOR_ENGINE_LIBS_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

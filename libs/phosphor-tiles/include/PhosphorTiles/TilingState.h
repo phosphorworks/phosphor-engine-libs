@@ -4,6 +4,7 @@
 #pragma once
 
 #include "AutotileConstants.h"
+#include "TilingStateStore.h"
 #include <PhosphorEngine/IPlacementState.h>
 #include "phosphortiles_export.h"
 #include <QObject>
@@ -14,7 +15,6 @@
 #include <QStringList>
 #include <QVector>
 
-#include <functional>
 #include <memory>
 
 namespace PhosphorTiles {
@@ -58,6 +58,11 @@ public:
     // Prevent copying (QObject rule)
     TilingState(const TilingState&) = delete;
     TilingState& operator=(const TilingState&) = delete;
+
+    /**
+     * @brief Read-only access to the underlying data-oriented TilingStateStore.
+     */
+    const TilingStateStore& store() const noexcept;
 
     /**
      * @brief Get the screen ID this state belongs to
@@ -530,38 +535,11 @@ Q_SIGNALS:
     void stateChanged();
 
 private:
-    QString m_screenId;
-    QStringList m_windowOrder;
-    QSet<QString> m_floatingWindows;
-    QString m_focusedWindow;
-    QString m_lastTiledFocus;
-    QString m_lastFloatingFocus;
-    int m_masterCount = AutotileDefaults::DefaultMasterCount;
-    qreal m_splitRatio = AutotileDefaults::DefaultSplitRatio;
-    QVector<QRect> m_calculatedZones;
-    std::unique_ptr<SplitTree> m_splitTree;
-    bool m_screenPortrait = false;
-    QJsonObject m_scriptState; ///< Opaque persistent bag for scripted algorithms (empty by default)
+    TilingStateStore m_store;
 
     // Helper to emit stateChanged after other signals
     void notifyStateChanged();
-
-    /**
-     * @brief Iterate over tiled (non-floating) windows in order
-     * @param func Called with (windowId, tiledIndex) for each tiled window.
-     *             Return false to stop iteration early.
-     */
-    void forEachTiledWindow(const std::function<bool(const QString& windowId, int tiledIndex)>& func) const;
-
-    // ── Clamping helpers (DRY: shared by the setters and the script-state sanitizer) ──
-    static int clampMasterCount(int value);
-    static qreal clampSplitRatio(qreal value);
-
-    // ── Tree synchronization helpers (SRP/DRY: single place for null-check + op) ──
-    void syncTreeInsert(const QString& windowId, int position = -1);
-    void syncTreeRemove(const QString& windowId);
-    void syncTreeSwap(const QString& idA, const QString& idB);
-    void syncTreeLazyCreate();
+    void emitOrderMutationSignals(const TilingStateStore::OrderMutationResult& result);
 };
 
 } // namespace PhosphorTiles

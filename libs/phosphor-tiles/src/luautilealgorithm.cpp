@@ -222,30 +222,37 @@ QVector<QRect> variantToRects(const QVariant& v, const QString& scriptId)
 }
 
 // Read-only deep copy of the split tree for memory-aware scripts.
-QVariantMap splitNodeToVariant(const SplitNode* node, int depth)
+// Reads SplitTree's SoA tables via generational handles without materializing
+// the legacy SplitNode pointer view.
+QVariantMap splitNodeToVariant(const SplitTree& tree, SplitNodeHandle handle, int depth)
 {
     QVariantMap m;
-    if (!node || depth > MaxRuntimeTreeDepth) {
+    if (!handle || !tree.isValidHandle(handle) || depth > MaxRuntimeTreeDepth) {
         return m;
     }
-    m[QStringLiteral("splitRatio")] = node->splitRatio;
-    m[QStringLiteral("splitHorizontal")] = node->splitHorizontal;
-    m[QStringLiteral("windowId")] = node->windowId;
-    m[QStringLiteral("isLeaf")] = node->isLeaf();
+    const bool leaf = tree.isLeaf(handle);
+    m[QStringLiteral("splitRatio")] = tree.splitRatio(handle);
+    m[QStringLiteral("splitHorizontal")] = tree.splitHorizontal(handle);
+    m[QStringLiteral("windowId")] = tree.windowId(handle);
+    m[QStringLiteral("isLeaf")] = leaf;
     // At the depth cap the recursion yields an empty map. Assigning it anyway
     // would hand the script a non-nil child whose every field is nil, which the
     // `first: SplitNode?` / `second: SplitNode?` contract says cannot happen —
     // so an exhausted child stays absent instead.
-    if (node->first) {
-        const QVariantMap first = splitNodeToVariant(node->first.get(), depth + 1);
-        if (!first.isEmpty()) {
-            m[QStringLiteral("first")] = first;
+    if (!leaf) {
+        const SplitNodeHandle firstHandle = tree.firstChild(handle);
+        if (firstHandle) {
+            const QVariantMap first = splitNodeToVariant(tree, firstHandle, depth + 1);
+            if (!first.isEmpty()) {
+                m[QStringLiteral("first")] = first;
+            }
         }
-    }
-    if (node->second) {
-        const QVariantMap second = splitNodeToVariant(node->second.get(), depth + 1);
-        if (!second.isEmpty()) {
-            m[QStringLiteral("second")] = second;
+        const SplitNodeHandle secondHandle = tree.secondChild(handle);
+        if (secondHandle) {
+            const QVariantMap second = splitNodeToVariant(tree, secondHandle, depth + 1);
+            if (!second.isEmpty()) {
+                m[QStringLiteral("second")] = second;
+            }
         }
     }
     return m;
@@ -711,6 +718,7 @@ QVariantMap LuauTileAlgorithm::buildContext(const TilingParams& params, const QR
 
     QVariantList minSizes;
     const int minCap = std::min<int>(static_cast<int>(params.minSizes.size()), MaxZones);
+    minSizes.reserve(minCap);
     for (int i = 0; i < minCap; ++i) {
         QVariantMap s;
         s[QStringLiteral("w")] = params.minSizes[i].width();
@@ -720,8 +728,9 @@ QVariantMap LuauTileAlgorithm::buildContext(const TilingParams& params, const QR
     ctx[QStringLiteral("minSizes")] = minSizes;
 
     if (params.state && params.state->splitTree() && !params.state->splitTree()->isEmpty()) {
-        QVariantMap tree = splitNodeToVariant(params.state->splitTree()->root(), 0);
-        tree[QStringLiteral("leafCount")] = params.state->splitTree()->leafCount();
+        const SplitTree& splitTree = *params.state->splitTree();
+        QVariantMap tree = splitNodeToVariant(splitTree, splitTree.rootHandle(), 0);
+        tree[QStringLiteral("leafCount")] = splitTree.leafCount();
         ctx[QStringLiteral("tree")] = tree;
     }
 
@@ -737,6 +746,7 @@ QVariantMap LuauTileAlgorithm::buildContext(const TilingParams& params, const QR
     if (!params.currentGeometries.isEmpty()) {
         QVariantList geoms;
         const int gcap = std::min<int>(static_cast<int>(params.currentGeometries.size()), MaxZones);
+        geoms.reserve(gcap);
         for (int i = 0; i < gcap; ++i) {
             const QRect& r = params.currentGeometries[i];
             QVariantMap g;

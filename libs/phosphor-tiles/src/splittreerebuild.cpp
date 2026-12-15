@@ -5,175 +5,195 @@
 #include <PhosphorTiles/AutotileConstants.h>
 #include "tileslogging.h"
 
-#include <QHash>
-#include <QSet>
+#include <QHashFunctions>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <memory_resource>
 
 namespace PhosphorTiles {
 
 using namespace AutotileDefaults;
 
-// =============================================================================
-// Rebuild from order (moved from TilingState)
-// =============================================================================
-
 namespace {
 
-/// Per-leaf record of the split that governed that leaf in the old tree.
-struct LeafRatioRecord
+struct UniqueWindowEntry
 {
-    qreal ratio = AutotileDefaults::DefaultSplitRatio;
-    bool horizontal = false;
-    /// The windowId of the leaf's sibling in the old tree — so we only
-    /// restore the ratio when the new tree's matching split has the same
-    /// two leaves as children.
-    QString siblingId;
-    /// True when the sibling was itself a leaf in the old tree. When false,
-    /// the old split governed a multi-leaf subtree and the ratio has no
-    /// single-leaf meaning in the new tree — we fall back to default.
-    bool siblingIsLeaf = false;
+    const QString* id = nullptr;
+    size_t hash = 0;
 };
-
-/// Walk @p node and record, for every leaf, the ratio/direction of the split
-/// that its parent governed in the old tree.
-void collectLeafRatios(const SplitNode* node, QHash<QString, LeafRatioRecord>& out, int depth = 0)
-{
-    if (!node || depth >= AutotileDefaults::MaxRuntimeTreeDepth) {
-        return;
-    }
-    if (node->isLeaf()) {
-        if (!node->windowId.isEmpty() && node->parent) {
-            const SplitNode* parent = node->parent;
-            const SplitNode* sibling = (parent->first.get() == node) ? parent->second.get() : parent->first.get();
-            LeafRatioRecord rec;
-            rec.ratio = parent->splitRatio;
-            rec.horizontal = parent->splitHorizontal;
-            if (sibling) {
-                rec.siblingIsLeaf = sibling->isLeaf();
-                if (rec.siblingIsLeaf) {
-                    rec.siblingId = sibling->windowId;
-                }
-            }
-            out.insert(node->windowId, rec);
-        }
-        return;
-    }
-    collectLeafRatios(node->first.get(), out, depth + 1);
-    collectLeafRatios(node->second.get(), out, depth + 1);
-}
-
-/// For every internal node in the new tree, if BOTH its children are leaves
-/// AND we recorded a ratio in the old tree keyed by one of them whose sibling
-/// matches the other child's id, restore that ratio and direction. All other
-/// internal nodes keep the defaults set by insertAtEndRaw.
-void restoreLeafRatios(SplitNode* node, const QHash<QString, LeafRatioRecord>& recorded, qreal defaultSplitRatio,
-                       int depth = 0)
-{
-    if (!node || node->isLeaf() || depth >= AutotileDefaults::MaxRuntimeTreeDepth) {
-        return;
-    }
-    const SplitNode* first = node->first.get();
-    const SplitNode* second = node->second.get();
-    if (first && second && first->isLeaf() && second->isLeaf()) {
-        auto it = recorded.constFind(first->windowId);
-        if (it != recorded.constEnd() && it->siblingIsLeaf && it->siblingId == second->windowId) {
-            node->splitRatio = std::clamp(it->ratio, AutotileDefaults::MinSplitRatio, AutotileDefaults::MaxSplitRatio);
-            node->splitHorizontal = it->horizontal;
-        } else {
-            node->splitRatio = defaultSplitRatio;
-        }
-    }
-    // Recurse so we reach every single-leaf-pair split in the new tree.
-    restoreLeafRatios(node->first.get(), recorded, defaultSplitRatio, depth + 1);
-    restoreLeafRatios(node->second.get(), recorded, defaultSplitRatio, depth + 1);
-}
 
 } // anonymous namespace
 
-/**
- * @brief Rebuild the split tree from a new window order, preserving split ratios where possible
- *
- * Builds a fresh tree by inserting windows in the given order, then restores split
- * ratios by matching window identities rather than tree positions.
- *
- * Ratio preservation semantics:
- *  - Before rebuild, walk the OLD tree and record, for each leaf, the ratio +
- *    direction of the split immediately above it and the id of its sibling.
- *  - After rebuild, walk the NEW tree. For every internal node whose BOTH
- *    children are single-leaf nodes, look up one of the leaf ids in the record
- *    map; if the recorded sibling matches the other child, apply the recorded
- *    ratio and direction.
- *  - All other internal nodes (splits that govern multi-leaf subtrees, or
- *    leaves that appeared without a matching sibling) fall back to
- *    @p defaultSplitRatio — the user never tuned a ratio for a pair that
- *    doesn't exist in the new tree.
- *
- * This means a ratio tuned for the pair (A|B) is only restored if (A,B) are
- * again paired as direct siblings in the new tree. Reordering that breaks the
- * pair cleanly resets that ratio to default instead of silently remapping it
- * onto an unrelated pair.
- *
- * @param tiledWindows Ordered list of tiled window IDs (duplicates and empties are filtered)
- * @param defaultSplitRatio Default split ratio for new internal nodes
- */
 bool SplitTree::rebuildFromOrder(const QStringList& tiledWindows, qreal defaultSplitRatio)
 {
     if (tiledWindows.isEmpty()) {
-        m_root.reset();
+        clearSlotsKeepCapacity();
+        invalidateLegacyView();
         return true;
     }
-    // Deduplicate input while preserving order, skipping empty IDs
-    QStringList uniqueWindows;
-    QSet<QString> seen;
-    for (const auto& wid : tiledWindows) {
-        if (!wid.isEmpty() && !seen.contains(wid)) {
-            seen.insert(wid);
-            uniqueWindows.append(wid);
+
+    alignas(std::max_align_t) std::array<std::byte, 4096> ptrScratch;
+    std::pmr::monotonic_buffer_resource ptrArena(ptrScratch.data(), ptrScratch.size());
+    std::pmr::vector<const QString*> ptrs(&ptrArena);
+    ptrs.reserve(static_cast<size_t>(tiledWindows.size()));
+    for (const QString& wid : tiledWindows) {
+        ptrs.push_back(&wid);
+    }
+    return rebuildFromOrderSpan(std::span<const QString* const>(ptrs.data(), ptrs.size()), defaultSplitRatio);
+}
+
+bool SplitTree::rebuildFromOrderSpan(std::span<const QString* const> tiledWindows, qreal defaultSplitRatio)
+{
+    syncFromLegacyIfDirty();
+
+    if (tiledWindows.empty()) {
+        clearSlotsKeepCapacity();
+        invalidateLegacyView();
+        return true;
+    }
+
+    alignas(std::max_align_t) std::array<std::byte, 4096> scratch;
+    std::pmr::monotonic_buffer_resource arena(scratch.data(), scratch.size());
+
+    // Deduplicate input while preserving order and skipping empty IDs.
+    // Cap at MaxRuntimeTreeDepth unique entries while still checking duplicates
+    // against the kept set so trailing duplicates do not falsely trigger truncation.
+    std::pmr::vector<UniqueWindowEntry> unique(&arena);
+    unique.reserve(std::min<size_t>(tiledWindows.size(), static_cast<size_t>(MaxRuntimeTreeDepth)));
+
+    bool truncated = false;
+    for (const QString* widPtr : tiledWindows) {
+        if (!widPtr || widPtr->isEmpty()) {
+            continue;
+        }
+        const size_t h = qHash(*widPtr);
+        bool duplicate = false;
+        for (const UniqueWindowEntry& existing : unique) {
+            if (existing.hash == h && *existing.id == *widPtr) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (duplicate) {
+            continue;
+        }
+        if (unique.size() < static_cast<size_t>(MaxRuntimeTreeDepth)) {
+            unique.push_back(UniqueWindowEntry{widPtr, h});
+        } else {
+            truncated = true;
         }
     }
 
-    if (uniqueWindows.isEmpty()) {
-        m_root.reset();
+    if (unique.empty()) {
+        clearSlotsKeepCapacity();
+        invalidateLegacyView();
         return true;
     }
 
-    // Cap to prevent degenerate trees exceeding MaxRuntimeTreeDepth.
-    // insertAtEndRaw builds a right-leaning chain where N leaves = height N,
-    // so N must not exceed MaxRuntimeTreeDepth (recursive traversals bail at depth > MaxRuntimeTreeDepth).
-    bool truncated = false;
-    if (uniqueWindows.size() > MaxRuntimeTreeDepth) {
+    if (truncated) {
         qCWarning(PhosphorTiles::lcTilesLib)
-            << "rebuildFromOrder: truncating" << uniqueWindows.size() << "windows to" << MaxRuntimeTreeDepth;
-        uniqueWindows.resize(MaxRuntimeTreeDepth);
-        truncated = true;
+            << "rebuildFromOrder: truncating" << tiledWindows.size() << "windows to" << MaxRuntimeTreeDepth;
     }
 
-    if (uniqueWindows.size() == 1) {
-        auto singleTree = std::make_unique<SplitNode>();
-        singleTree->windowId = uniqueWindows.first();
-        m_root = std::move(singleTree);
+    const size_t leafCount = unique.size();
+
+    // Reserve all required node and leaf storage BEFORE mutating existing slots
+    // so an allocation failure leaves the current tree intact.
+    reserveNodes(static_cast<int>(leafCount));
+
+    if (leafCount == 1) {
+        clearSlotsKeepCapacity();
+        invalidateLegacyView();
+        m_rootSlot = allocateSlot(*unique[0].id, unique[0].hash, -1, true);
         return !truncated;
     }
 
-    // Capture per-leaf split records from the old tree (keyed by windowId).
-    QHash<QString, LeafRatioRecord> recorded;
-    collectLeafRatios(m_root.get(), recorded);
+    // The rebuilt right-leaning chain has exactly one internal node whose both
+    // children are leaves: the pair (unique[leafCount - 2], unique[leafCount - 1]).
+    // Check whether the old tree had those exact two windows as direct leaf siblings
+    // before clearing existing slots.
+    const UniqueWindowEntry& leftLeaf = unique[leafCount - 2];
+    const UniqueWindowEntry& rightLeaf = unique[leafCount - 1];
+    bool matchedPair = false;
+    qreal matchedRatio = DefaultSplitRatio;
+    bool matchedHorizontal = false;
 
-    // Build a fresh tree from deduplicated input (skip duplicate checks — already deduplicated)
-    m_root.reset();
-    for (const QString& windowId : uniqueWindows) {
-        insertAtEndRaw(windowId, defaultSplitRatio);
+    for (size_t i = 0; i < m_flags.size(); ++i) {
+        if ((m_flags[i] & FlagAlive) == 0) {
+            continue;
+        }
+        const int32_t first = m_firstChild[i];
+        const int32_t second = m_secondChild[i];
+        if (!isSlotLeaf(first) || !isSlotLeaf(second)) {
+            continue;
+        }
+        const auto firstIdx = static_cast<size_t>(first);
+        const auto secondIdx = static_cast<size_t>(second);
+        const int32_t firstLeafIdx = m_slotToLeafIdx[firstIdx];
+        const int32_t secondLeafIdx = m_slotToLeafIdx[secondIdx];
+        const size_t firstHash =
+            (firstLeafIdx >= 0) ? m_leafHashes[static_cast<size_t>(firstLeafIdx)] : qHash(m_windowIds[firstIdx]);
+        const size_t secondHash =
+            (secondLeafIdx >= 0) ? m_leafHashes[static_cast<size_t>(secondLeafIdx)] : qHash(m_windowIds[secondIdx]);
+        const bool forward = (firstHash == leftLeaf.hash && secondHash == rightLeaf.hash
+                              && m_windowIds[firstIdx] == *leftLeaf.id && m_windowIds[secondIdx] == *rightLeaf.id);
+        const bool reverse = (firstHash == rightLeaf.hash && secondHash == leftLeaf.hash
+                              && m_windowIds[firstIdx] == *rightLeaf.id && m_windowIds[secondIdx] == *leftLeaf.id);
+        if (forward || reverse) {
+            matchedPair = true;
+            matchedRatio = std::clamp(m_splitRatios[i], MinSplitRatio, MaxSplitRatio);
+            matchedHorizontal = (m_flags[i] & FlagHorizontal) != 0;
+            break;
+        }
     }
 
-    // Apply recorded ratios only where both leaves of a new split are the
-    // same pair the user actually tuned.
-    restoreLeafRatios(m_root.get(), recorded, defaultSplitRatio);
+    // Rebuild a fresh right-leaning tree directly in O(N), reusing pre-reserved slot storage.
+    clearSlotsKeepCapacity();
+    invalidateLegacyView();
+
+    const qreal initialRatio =
+        (defaultSplitRatio > 0.0) ? std::clamp(defaultSplitRatio, MinSplitRatio, MaxSplitRatio) : DefaultSplitRatio;
+
+    int32_t parentInternal = -1;
+    bool nextHorizontal = m_rootSplitHorizontal;
+    int32_t lastInternal = -1;
+
+    for (size_t i = 0; i + 1 < leafCount; ++i) {
+        const int32_t internalSlot = allocateSlot(QString{}, 0, parentInternal, false);
+        const auto internalIdx = static_cast<size_t>(internalSlot);
+        m_flags[internalIdx] = FlagAlive | (nextHorizontal ? FlagHorizontal : uint8_t{0});
+        m_splitRatios[internalIdx] = initialRatio;
+
+        if (parentInternal < 0) {
+            m_rootSlot = internalSlot;
+        } else {
+            m_secondChild[static_cast<size_t>(parentInternal)] = internalSlot;
+        }
+
+        const int32_t firstLeaf = allocateSlot(*unique[i].id, unique[i].hash, internalSlot, true);
+        m_firstChild[internalIdx] = firstLeaf;
+
+        parentInternal = internalSlot;
+        lastInternal = internalSlot;
+        nextHorizontal = !nextHorizontal;
+    }
+
+    const int32_t finalLeaf = allocateSlot(*unique[leafCount - 1].id, unique[leafCount - 1].hash, lastInternal, true);
+    m_secondChild[static_cast<size_t>(lastInternal)] = finalLeaf;
+
+    if (matchedPair) {
+        const auto lastIdx = static_cast<size_t>(lastInternal);
+        m_splitRatios[lastIdx] = matchedRatio;
+        if (matchedHorizontal) {
+            m_flags[lastIdx] |= FlagHorizontal;
+        } else {
+            m_flags[lastIdx] &= static_cast<uint8_t>(~FlagHorizontal);
+        }
+    }
 
     return !truncated;
 }
-
-// collectInternalNodeParams / applyInternalNodeParams removed — the
-// positional-restoration path silently remapped user-tuned ratios onto
-// unrelated window pairs after reorder. Ratios are now restored by identity
-// via collectLeafRatios / restoreLeafRatios above.
 
 } // namespace PhosphorTiles
