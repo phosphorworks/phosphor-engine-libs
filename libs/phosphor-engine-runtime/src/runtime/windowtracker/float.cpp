@@ -422,17 +422,15 @@ void WindowTracker::syncWindowFloating(const QString& windowId, bool floating)
 
 QStringList WindowTracker::getFloatingWindows()
 {
-    // USER floats only — suspension floats (minimize-as-float) are filtered
-    // out, and consumers re-seeding float state from this list therefore
-    // never adopt a suspension float (the same contract the D-Bus XML
-    // annotation states). Known consumers: the effect's daemon-bringup
-    // re-seed of its FloatingCache, and PhosphorCompositor::DaemonClient's
-    // queryFloatingWindows relay. Seeding a minimize-float into the effect's
-    // cache makes its restart claim sweep read it as a user float and skip
-    // adopting it into minimize-float ownership, leaving an unowned float
-    // that never re-tiles on unminimize. The effect's own claim paths (batch
-    // claim at daemon ready, claimAlreadyMinimizedAsFloated) are the owners
-    // of suspension floats and re-establish their state without this reply.
+    // Return user floats only. Suspension floats (minimize-as-float) are filtered
+    // out, so consumers re-seeding float state from this list never adopt a
+    // suspension float (matching the D-Bus XML annotation). Known consumers
+    // include compositor bring-up re-seeding over IPlacementTransport. Seeding a
+    // minimize-float into the compositor cache makes its restart claim sweep read
+    // it as a user float and skip adopting it into minimize-float ownership,
+    // leaving an unowned float that never re-tiles on unminimize. The compositor's
+    // own claim paths (batch claim at daemon ready, claimAlreadyMinimizedAsFloated)
+    // own suspension floats and re-establish their state without this reply.
     // A REFUSED suspension unfloat keeps its classification (see
     // setWindowFloatingForScreen), so a still-floating window on the
     // unminimize path stays filtered here too.
