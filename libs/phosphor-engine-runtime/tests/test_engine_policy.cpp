@@ -18,6 +18,7 @@
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorProtocol/ServiceConstants.h>
+#include <PhosphorProtocol/WindowMarshalling.h>
 #include <PhosphorProtocol/WindowTypeEnum.h>
 #include <PhosphorProtocol/WindowTypes.h>
 #include <PhosphorProtocol/ZoneMarshalling.h>
@@ -36,7 +37,9 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QRect>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -84,6 +87,12 @@ public:
         return m_screens.isEmpty() ? PhysicalScreen{} : m_screens.first();
     }
 
+    void addScreen(const PhysicalScreen& screen)
+    {
+        m_screens.append(screen);
+        Q_EMIT screenAdded(screen);
+    }
+
 private:
     QVector<PhysicalScreen> m_screens;
 };
@@ -112,7 +121,7 @@ public:
     }
 };
 
-std::unique_ptr<EngineRuntime> createHeadlessRuntime()
+std::unique_ptr<EngineRuntime> createHeadlessRuntime(FakePhysicalScreenSource** outScreenSource = nullptr)
 {
     const PhysicalScreen screenA{
         .name = QStringLiteral("DP-1"),
@@ -129,7 +138,11 @@ std::unique_ptr<EngineRuntime> createHeadlessRuntime()
 
     EngineRuntime::Platform platform;
     platform.layerShell = std::make_unique<StubLayerShellTransport>();
-    platform.physicalScreens = std::make_unique<FakePhysicalScreenSource>(QVector<PhysicalScreen>{screenA, screenB});
+    auto source = std::make_unique<FakePhysicalScreenSource>(QVector<PhysicalScreen>{screenA, screenB});
+    if (outScreenSource) {
+        *outScreenSource = source.get();
+    }
+    platform.physicalScreens = std::move(source);
     platform.useGeometrySensors = false;
     return std::make_unique<EngineRuntime>(std::move(platform));
 }
@@ -199,6 +212,11 @@ PhosphorRules::Rule makeExcludeRule(const QString& appId, QLatin1StringView acti
 
 bool resetRules(EngineRuntime& runtime)
 {
+    if (!runtime.settings()->virtualScreenConfigs().isEmpty()) {
+        runtime.settings()->setVirtualScreenConfigs({});
+        runtime.settings()->save();
+        QCoreApplication::processEvents();
+    }
     return runtime.ruleService()->setAllRules(QStringLiteral("{\"rules\":[]}"));
 }
 
@@ -214,6 +232,26 @@ bool installRules(EngineRuntime& runtime, const QList<PhosphorRules::Rule>& rule
 }
 
 } // namespace EnginePolicyTest
+
+class PolicySignalReceiver : public QObject
+{
+    Q_OBJECT
+
+public:
+    QList<PhosphorProtocol::WindowGeometryList> updatedGeometries;
+    QList<QPair<QString, QStringList>> untiledEvents;
+
+public Q_SLOTS:
+    void onUpdatedWindowGeometries(const PhosphorProtocol::WindowGeometryList& list)
+    {
+        updatedGeometries.append(list);
+    }
+
+    void onWindowsUntiled(const QString& screenId, const QStringList& windowIds)
+    {
+        untiledEvents.append({screenId, windowIds});
+    }
+};
 
 using namespace EnginePolicyTest;
 
@@ -715,6 +753,524 @@ private Q_SLOTS:
         QVERIFY(eligibleResult);
         QCOMPARE(candidatesResult.size(), 1);
         QCOMPARE(candidatesResult.first().windowId, QStringLiteral("org.example.ok|ok1"));
+    }
+
+    void screenCrossingRouting()
+    {
+        FakePhysicalScreenSource* screenSource = nullptr;
+        auto runtime = createHeadlessRuntime(&screenSource);
+        QVERIFY(screenSource != nullptr);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        runtime->windowTracker()->seedScreenDesktop(kScreenB, 1);
+        PhosphorZones::Layout* layoutA = installTwoZoneLayout(*runtime, kScreenA);
+        installTwoZoneLayout(*runtime, kScreenB);
+        QVERIFY(layoutA && layoutA->zoneCount() >= 1);
+
+        const QString winA = QStringLiteral("org.example.app|cross1");
+        pushWindow(*runtime, QStringLiteral("cross1"), QStringLiteral("org.example.app"), QStringLiteral("Cross 1"),
+                   QRect(100, 100, 800, 600));
+        runtime->snapService()->windowSnapped(winA, layoutA->zones().first()->id().toString(), kScreenA);
+        QVERIFY(!runtime->windowTracker()->getZoneForWindow(winA).isEmpty());
+
+        QSignalSpy stateSpy(runtime->windowTracker(), &PhosphorEngineRuntime::WindowTracker::windowStateChanged);
+
+        // Same-screen crossing is a no-op (also verifying connector-name normalization).
+        runtime->windowTracker()->reportWindowScreenCrossing(winA, QStringLiteral("DP-1"), kScreenA);
+        QCOMPARE(stateSpy.count(), 0);
+        QVERIFY(!runtime->windowTracker()->getZoneForWindow(winA).isEmpty());
+
+        // Snap-to-snap crossing routes to windowScreenChanged and unsnaps the old monitor's zone.
+        runtime->windowTracker()->setFrameGeometry(winA, 2700, 100, 800, 600);
+        runtime->windowTracker()->reportWindowScreenCrossing(winA, QStringLiteral("DP-1"), QStringLiteral("DP-2"));
+        QVERIFY(runtime->windowTracker()->getZoneForWindow(winA).isEmpty());
+        QVERIFY(stateSpy.count() >= 1);
+        const auto lastState = stateSpy.last().at(1).value<PhosphorProtocol::WindowStateEntry>();
+        QCOMPARE(lastState.screenId, kScreenB);
+        QCOMPARE(lastState.changeType, QStringLiteral("screen_changed"));
+
+        // Snap-to-autotile crossing routes via windowCrossedScreens and drops old snap hold
+        // while keeping autotile's arrival hold on screen B.
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 0, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+        QVERIFY(runtime->tilingService()->managedScreens().contains(kScreenB));
+
+        const QString winB = QStringLiteral("org.example.app|cross2");
+        pushWindow(*runtime, QStringLiteral("cross2"), QStringLiteral("org.example.app"), QStringLiteral("Cross 2"),
+                   QRect(100, 100, 800, 600));
+        runtime->snapService()->windowSnapped(winB, layoutA->zones().first()->id().toString(), kScreenA);
+        QVERIFY(!runtime->windowTracker()->getZoneForWindow(winB).isEmpty());
+        runtime->windowTracker()->setFrameGeometry(winB, 2700, 100, 800, 600);
+        runtime->tilingService()->windowOpened(winB, kScreenB, 0, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(runtime->tilingService()->currentTilesJson(kScreenB).contains(winB));
+
+        EnginePlacementTransport transport(runtime.get());
+        bool crossingOk = false;
+        int replies = 0;
+        transport.callAsync(this, Interface::WindowTracking, QStringLiteral("reportWindowScreenCrossing"),
+                            {winB, kScreenA, kScreenB}, [&](const TransportReply& reply) {
+                                crossingOk = reply.ok;
+                                ++replies;
+                            });
+        QTRY_COMPARE(replies, 1);
+        QVERIFY(crossingOk);
+        QVERIFY(runtime->windowTracker()->getZoneForWindow(winB).isEmpty());
+        QVERIFY(runtime->tilingService()->currentTilesJson(kScreenB).contains(winB));
+
+        // Distinguish windowCrossedScreens from windowScreenChanged: a floating window crossing
+        // onto a tiling-managed screen must not undergo windowScreenChanged's floating handoff.
+        const QString winFloat = QStringLiteral("org.example.app|crossFloat");
+        pushWindow(*runtime, QStringLiteral("crossFloat"), QStringLiteral("org.example.app"),
+                   QStringLiteral("Cross Float"), QRect(100, 100, 800, 600));
+        runtime->windowTracker()->setWindowFloatingForScreen(winFloat, kScreenA, true);
+        QVERIFY(runtime->windowTracker()->isWindowFloating(winFloat));
+        stateSpy.clear();
+        runtime->windowTracker()->setFrameGeometry(winFloat, 2700, 100, 800, 600);
+        runtime->windowTracker()->reportWindowScreenCrossing(winFloat, kScreenA, kScreenB);
+        QVERIFY(!runtime->windowTracker()->isWindowFloating(winFloat));
+        QVERIFY(stateSpy.count() >= 1);
+        const auto floatCrossState = stateSpy.last().at(1).value<PhosphorProtocol::WindowStateEntry>();
+        QCOMPARE(floatCrossState.isFloating, false);
+        QCOMPARE(floatCrossState.changeType, QStringLiteral("screen_changed"));
+
+        // Autotile-to-snap direction (isTilingManaged(effectiveFrom)) also routes via windowCrossedScreens.
+        const QString winFromTile = QStringLiteral("org.example.app|crossFromTile");
+        pushWindow(*runtime, QStringLiteral("crossFromTile"), QStringLiteral("org.example.app"),
+                   QStringLiteral("Cross From Tile"), QRect(2700, 100, 800, 600));
+        runtime->windowTracker()->setWindowFloatingForScreen(winFromTile, kScreenB, true);
+        QVERIFY(runtime->windowTracker()->isWindowFloating(winFromTile));
+        runtime->windowTracker()->setFrameGeometry(winFromTile, 100, 100, 800, 600);
+        runtime->windowTracker()->reportWindowScreenCrossing(winFromTile, kScreenB, kScreenA);
+        QVERIFY(!runtime->windowTracker()->isWindowFloating(winFromTile));
+
+        // Closing a window drops any held unknown-screen crossing report.
+        const QString pendingScreenId = QStringLiteral("Acme:Pending:9999");
+        const QString winHeld = QStringLiteral("org.example.app|crossHeld");
+        pushWindow(*runtime, QStringLiteral("crossHeld"), QStringLiteral("org.example.app"),
+                   QStringLiteral("Cross Held"), QRect(100, 100, 800, 600));
+        runtime->snapService()->windowSnapped(winHeld, layoutA->zones().first()->id().toString(), kScreenA);
+        runtime->windowTracker()->reportWindowScreenCrossing(winHeld, kScreenA, pendingScreenId);
+        runtime->windowTracker()->windowClosed(winHeld, kScreenA);
+        // Re-snap the same ID on kScreenA before the pending screen connects.
+        // A surviving held crossing would replay and unsnap it.
+        pushWindow(*runtime, QStringLiteral("crossHeld"), QStringLiteral("org.example.app"),
+                   QStringLiteral("Cross Held"), QRect(100, 100, 800, 600));
+        runtime->snapService()->windowSnapped(winHeld, layoutA->zones().first()->id().toString(), kScreenA);
+        QVERIFY(!runtime->windowTracker()->getZoneForWindow(winHeld).isEmpty());
+        stateSpy.clear();
+        screenSource->addScreen(PhysicalScreen{
+            .name = QStringLiteral("DP-3"),
+            .identifier = pendingScreenId,
+            .geometry = QRect(4480, 0, 1920, 1080),
+            .qscreen = nullptr,
+        });
+        QCoreApplication::processEvents();
+        QVERIFY(!runtime->windowTracker()->getZoneForWindow(winHeld).isEmpty());
+        QCOMPARE(stateSpy.count(), 0);
+
+        // Subdivided physical monitor: connector-to-connector same-monitor report is a no-op
+        // even when a sibling virtual screen is tiling-managed.
+        PhosphorScreens::VirtualScreenConfig splitCfg;
+        splitCfg.physicalScreenId = kScreenA;
+        splitCfg.screens = {
+            PhosphorScreens::VirtualScreenDef{
+                .id = QStringLiteral("%1/vs:0").arg(kScreenA),
+                .physicalScreenId = kScreenA,
+                .displayName = QStringLiteral("Left"),
+                .region = QRectF(0.0, 0.0, 0.5, 1.0),
+                .index = 0,
+            },
+            PhosphorScreens::VirtualScreenDef{
+                .id = QStringLiteral("%1/vs:1").arg(kScreenA),
+                .physicalScreenId = kScreenA,
+                .displayName = QStringLiteral("Right"),
+                .region = QRectF(0.5, 0.0, 0.5, 1.0),
+                .index = 1,
+            },
+        };
+        runtime->settings()->setVirtualScreenConfig(kScreenA, splitCfg);
+        const auto clearSplitGuard = qScopeGuard([&runtime]() {
+            runtime->settings()->setVirtualScreenConfigs({});
+            runtime->settings()->save();
+        });
+        QCoreApplication::processEvents();
+        QVERIFY(runtime->screenManager()->hasVirtualScreens(kScreenA));
+        const QString vs0 = QStringLiteral("%1/vs:0").arg(kScreenA);
+        const QString vs1 = QStringLiteral("%1/vs:1").arg(kScreenA);
+        runtime->layoutManager()->setAssignmentEntryDirect(vs1, 0, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+        QVERIFY(runtime->tilingService()->managedScreens().contains(vs1));
+        const QString winSplit = QStringLiteral("org.example.app|crossSplit");
+        pushWindow(*runtime, QStringLiteral("crossSplit"), QStringLiteral("org.example.app"),
+                   QStringLiteral("Cross Split"), QRect(100, 100, 800, 600));
+        runtime->windowTracker()->setWindowFloatingForScreen(winSplit, vs0, true);
+        QVERIFY(runtime->windowTracker()->isWindowFloating(winSplit));
+        stateSpy.clear();
+        runtime->windowTracker()->reportWindowScreenCrossing(winSplit, QStringLiteral("DP-1"), QStringLiteral("DP-1"));
+        QVERIFY(runtime->windowTracker()->isWindowFloating(winSplit));
+        QCOMPARE(stateSpy.count(), 0);
+    }
+
+    void updatedWindowGeometriesPushedOnReapply()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        runtime->settings()->setSnappingEnabled(true);
+        runtime->settings()->setKeepWindowsInZonesOnResolutionChange(true);
+        QVERIFY(resetRules(*runtime));
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::Layout* layout = installTwoZoneLayout(*runtime, kScreenA);
+        QVERIFY(layout && layout->zoneCount() >= 1);
+
+        const QString winId = QStringLiteral("org.example.app|reapply1");
+        pushWindow(*runtime, QStringLiteral("reapply1"), QStringLiteral("org.example.app"), QStringLiteral("Reapply"),
+                   QRect(100, 100, 800, 600));
+        runtime->snapService()->windowSnapped(winId, layout->zones().first()->id().toString(), kScreenA);
+
+        QSignalSpy pushedSpy(runtime->windowTracker(),
+                             &PhosphorEngineRuntime::WindowTracker::updatedWindowGeometriesReady);
+        QSignalSpy legacySpy(runtime->windowTracker(),
+                             &PhosphorEngineRuntime::WindowTracker::reapplyWindowGeometriesRequested);
+
+        EnginePlacementTransport transport(runtime.get());
+        PolicySignalReceiver sink;
+        QVERIFY(transport.connectSignal(QString(Interface::WindowTracking),
+                                        QStringLiteral("updatedWindowGeometriesReady"), &sink,
+                                        SLOT(onUpdatedWindowGeometries(PhosphorProtocol::WindowGeometryList))));
+
+        runtime->windowTracker()->requestReapplyWindowGeometries();
+        QCOMPARE(pushedSpy.count(), 1);
+        QCOMPARE(legacySpy.count(), 1);
+        const auto pushed = pushedSpy.at(0).at(0).value<PhosphorProtocol::WindowGeometryList>();
+        QCOMPARE(pushed.size(), 1);
+        QCOMPARE(pushed.first().windowId, winId);
+        QCOMPARE(pushed.first().screenId, kScreenA);
+        QVERIFY(pushed.first().width > 0 && pushed.first().height > 0);
+        QTRY_COMPARE(sink.updatedGeometries.size(), 1);
+        QCOMPARE(sink.updatedGeometries.first().size(), 1);
+        QCOMPARE(sink.updatedGeometries.first().first().windowId, winId);
+
+        // When keepWindowsInZonesOnResolutionChange is off, requestReapplyWindowGeometries emits no geometry push.
+        pushedSpy.clear();
+        legacySpy.clear();
+        sink.updatedGeometries.clear();
+        runtime->settings()->setKeepWindowsInZonesOnResolutionChange(false);
+        runtime->windowTracker()->requestReapplyWindowGeometries();
+        QCoreApplication::processEvents();
+        QCOMPARE(pushedSpy.count(), 0);
+        QCOMPARE(legacySpy.count(), 1);
+        QVERIFY(sink.updatedGeometries.isEmpty());
+    }
+
+    void untileDiffEmittedByEngine()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        QVERIFY(resetRules(*runtime));
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        runtime->windowTracker()->seedScreenDesktop(kScreenB, 1);
+
+        const QString win1 = QStringLiteral("org.example.app|u1");
+        const QString win2 = QStringLiteral("org.example.app|u2");
+        const QString win3 = QStringLiteral("org.example.app|u3");
+        const QString winDesk2 = QStringLiteral("org.example.app|u4");
+        pushWindow(*runtime, QStringLiteral("u1"), QStringLiteral("org.example.app"), QStringLiteral("U1"),
+                   QRect(100, 100, 800, 600), 1);
+        pushWindow(*runtime, QStringLiteral("u2"), QStringLiteral("org.example.app"), QStringLiteral("U2"),
+                   QRect(200, 100, 800, 600), 1);
+        pushWindow(*runtime, QStringLiteral("u3"), QStringLiteral("org.example.app"), QStringLiteral("U3"),
+                   QRect(300, 100, 800, 600), 1);
+        pushWindow(*runtime, QStringLiteral("u4"), QStringLiteral("org.example.app"), QStringLiteral("U4"),
+                   QRect(400, 100, 800, 600), 1);
+
+        auto* tiling = runtime->tilingService();
+        QStringList eventOrder;
+        QList<QPair<QString, QStringList>> untiledEvents;
+        QObject signalContext;
+        connect(tiling, &PhosphorEngineRuntime::TilingService::windowsTileRequested, &signalContext,
+                [&](const PhosphorProtocol::TileRequestList&) {
+                    eventOrder.append(QStringLiteral("tile"));
+                });
+        connect(tiling, &PhosphorEngineRuntime::TilingService::windowsUntiledOnScreen, &signalContext,
+                [&](const QString& screenId, const QStringList& windowIds) {
+                    eventOrder.append(QStringLiteral("untile"));
+                    untiledEvents.append({screenId, windowIds});
+                });
+
+        EnginePlacementTransport transport(runtime.get());
+        PolicySignalReceiver sink;
+        QVERIFY(transport.connectSignal(QString(Interface::Tiling), QStringLiteral("windowsUntiledOnScreen"), &sink,
+                                        SLOT(onWindowsUntiled(QString, QStringList))));
+
+        const auto makeBatchJson = [](const QJsonArray& arr) {
+            return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+        };
+        const auto tileObj = [](const QString& wid, const QString& screen, bool floating = false,
+                                bool immediate = false) {
+            QJsonObject o;
+            o[QLatin1String("windowId")] = wid;
+            o[QLatin1String("screenId")] = screen;
+            o[QLatin1String("floating")] = floating;
+            if (!floating) {
+                o[QLatin1String("x")] = 0;
+                o[QLatin1String("y")] = 0;
+                o[QLatin1String("width")] = 960;
+                o[QLatin1String("height")] = 1080;
+            }
+            if (immediate) {
+                o[QLatin1String("viewImmediate")] = true;
+            }
+            return o;
+        };
+
+        // Initial batch: u1, u2, u3, u4 tiled on screen A -> no untile diff.
+        tiling->relayTileRequestsJson(makeBatchJson(
+            {tileObj(win1, kScreenA), tileObj(win2, kScreenA), tileObj(win3, kScreenA), tileObj(winDesk2, kScreenA)}));
+        QVERIFY(untiledEvents.isEmpty());
+
+        // Floats-only batch emits no untile diff.
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win2, kScreenA, /*floating=*/true)}));
+        QVERIFY(untiledEvents.isEmpty());
+
+        // Re-seed u2 into tiled set, then verify viewImmediate heartbeat emits no untile diff.
+        tiling->relayTileRequestsJson(makeBatchJson(
+            {tileObj(win1, kScreenA), tileObj(win2, kScreenA), tileObj(win3, kScreenA), tileObj(winDesk2, kScreenA)}));
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win1, kScreenA, /*floating=*/false, /*immediate=*/true)}));
+        QVERIFY(untiledEvents.isEmpty());
+
+        // Move u4 onto desktop 2 and mark u3 as actively dragged. Move u1 to screen B and drop u2 on screen A.
+        WindowMetadata desk2Meta;
+        desk2Meta.appId = QStringLiteral("org.example.app");
+        desk2Meta.title = QStringLiteral("U4");
+        desk2Meta.windowType = WindowType::Normal;
+        desk2Meta.virtualDesktop = 2;
+        desk2Meta.positionX = 400;
+        desk2Meta.positionY = 100;
+        desk2Meta.width = 800;
+        desk2Meta.height = 600;
+        runtime->windowRegistry()->upsert(QStringLiteral("u4"), desk2Meta);
+        runtime->windowTracker()->setInteractiveDragWindow(win3);
+
+        eventOrder.clear();
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win1, kScreenB), tileObj(win3, kScreenA)}));
+        // Only u2 should be emitted as untiled on screen A:
+        // u1 moved to screen B in this batch, u3 stays tiled, u4 is on desktop 2.
+        QCOMPARE(untiledEvents.size(), 1);
+        QCOMPARE(untiledEvents.first().first, kScreenA);
+        QCOMPARE(untiledEvents.first().second, QStringList{win2});
+        QCOMPARE(eventOrder, QStringList({QStringLiteral("tile"), QStringLiteral("untile")}));
+        QTRY_COMPARE(sink.untiledEvents.size(), 1);
+        QCOMPARE(sink.untiledEvents.first().first, kScreenA);
+        QCOMPARE(sink.untiledEvents.first().second, QStringList{win2});
+
+        // Now drop u3 while it is still actively dragged: dragged window must not emit untile.
+        untiledEvents.clear();
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win1, kScreenA)}));
+        QVERIFY(untiledEvents.isEmpty());
+        runtime->windowTracker()->setInteractiveDragWindow(QString());
+
+        // Closing a window before the next batch must not emit untile for it.
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win1, kScreenA), tileObj(win2, kScreenA)}));
+        tiling->windowClosed(win2);
+        untiledEvents.clear();
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win1, kScreenA)}));
+        QVERIFY(untiledEvents.isEmpty());
+
+        // Floating a window via relayWindowFloatingChanged before the next batch must not emit untile for it.
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win1, kScreenA), tileObj(win2, kScreenA)}));
+        tiling->relayWindowFloatingChanged(win2, true, kScreenA);
+        untiledEvents.clear();
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win1, kScreenA)}));
+        QVERIFY(untiledEvents.isEmpty());
+
+        // Pruning a stale window must drop it from the tracked tiled set so the next batch does not untile it.
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win1, kScreenA), tileObj(win2, kScreenA)}));
+        tiling->pruneStaleFloatBroadcasts({QStringLiteral("u1")});
+        untiledEvents.clear();
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win1, kScreenA)}));
+        QVERIFY(untiledEvents.isEmpty());
+
+        // A window adopted by SnapEngine on screen B must not emit untile when screen A drops it.
+        PhosphorZones::Layout* layoutB = installTwoZoneLayout(*runtime, kScreenB);
+        QVERIFY(layoutB && layoutB->zoneCount() >= 1);
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win1, kScreenA), tileObj(win2, kScreenA)}));
+        runtime->snapService()->windowSnapped(win2, layoutB->zones().first()->id().toString(), kScreenB);
+        untiledEvents.clear();
+        tiling->relayTileRequestsJson(makeBatchJson({tileObj(win1, kScreenA)}));
+        QVERIFY(untiledEvents.isEmpty());
+    }
+
+    void preTileGeometrySingleStore()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        QVERIFY(resetRules(*runtime));
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        runtime->windowTracker()->seedScreenDesktop(kScreenB, 1);
+
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+
+        const QString winId = QStringLiteral("org.example.pretile|pt1");
+        pushWindow(*runtime, QStringLiteral("pt1"), QStringLiteral("org.example.pretile"), QStringLiteral("PreTile"),
+                   QRect(120, 140, 820, 620));
+
+        auto* tracker = runtime->windowTracker();
+        // Store via connector name DP-1. The engine normalizes it to kScreenA in the single store.
+        tracker->storePreTileGeometry(winId, 120, 140, 820, 620, QStringLiteral("DP-1"), true);
+
+        const auto allPreTile = tracker->getPreTileGeometries();
+        bool foundNormalized = false;
+        for (const auto& entry : allPreTile) {
+            if (entry.windowId == winId) {
+                QCOMPARE(entry.screenId, kScreenA);
+                QCOMPARE(QRect(entry.x, entry.y, entry.width, entry.height), QRect(120, 140, 820, 620));
+                foundNormalized = true;
+            }
+        }
+        QVERIFY(foundNormalized);
+
+        // Tile in autotile mode (not snap-tracked): mode-neutral lookup still resolves pre-tile geometry.
+        runtime->tilingService()->windowOpened(winId, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(tracker->hasPreTileGeometry(winId));
+
+        int x = 0;
+        int y = 0;
+        int w = 0;
+        int h = 0;
+        QVERIFY(tracker->getValidatedPreTileGeometry(winId, x, y, w, h));
+        QCOMPARE(QRect(x, y, w, h), QRect(120, 140, 820, 620));
+
+        // Explicit same-screen query (also via connector name).
+        QVERIFY(tracker->getValidatedPreTileGeometryForScreen(winId, QStringLiteral("DP-1"), x, y, w, h));
+        QCOMPARE(QRect(x, y, w, h), QRect(120, 140, 820, 620));
+
+        // Cross-output query on screen B keeps stored size at the window's live frame origin,
+        // clamped inside screen B.
+        tracker->setFrameGeometry(winId, 4200, 900, 600, 500);
+        QVERIFY(tracker->getValidatedPreTileGeometryForScreen(winId, kScreenB, x, y, w, h));
+        QCOMPARE(QSize(w, h), QSize(820, 620));
+        const QRect screenBGeom(2560, 0, 1920, 1080);
+        QVERIFY(screenBGeom.contains(QRect(x, y, w, h)));
+
+        // Transport exposure for getValidatedPreTileGeometryForScreen.
+        EnginePlacementTransport transport(runtime.get());
+        bool callOk = false;
+        bool found = false;
+        int tx = 0;
+        int ty = 0;
+        int tw = 0;
+        int th = 0;
+        int replies = 0;
+        transport.callAsync(this, Interface::WindowTracking, QStringLiteral("getValidatedPreTileGeometryForScreen"),
+                            {winId, kScreenA}, [&](const TransportReply& reply) {
+                                callOk = reply.ok;
+                                if (reply.ok && reply.count() >= 5) {
+                                    found = reply.argAt<bool>(0);
+                                    tx = reply.argAt<int>(1);
+                                    ty = reply.argAt<int>(2);
+                                    tw = reply.argAt<int>(3);
+                                    th = reply.argAt<int>(4);
+                                }
+                                ++replies;
+                            });
+        QTRY_COMPARE(replies, 1);
+        QVERIFY(callOk);
+        QVERIFY(found);
+        QCOMPARE(QRect(tx, ty, tw, th), QRect(120, 140, 820, 620));
+
+        // A window on non-primary screen B with an off-output frame resolves its owning engine screen instead of
+        // primary screen A.
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 0, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+        const QString parkedWin = QStringLiteral("org.example.pretile|ptParked");
+        pushWindow(*runtime, QStringLiteral("ptParked"), QStringLiteral("org.example.pretile"),
+                   QStringLiteral("Parked"), QRect(2700, 120, 700, 500));
+        tracker->storePreTileGeometry(parkedWin, 2700, 120, 700, 500, kScreenB, true);
+        runtime->tilingService()->windowOpened(parkedWin, kScreenB, 0, 0);
+        QCoreApplication::processEvents();
+        tracker->setFrameGeometry(parkedWin, 100, 5000, 700, 500);
+        QVERIFY(tracker->hasPreTileGeometry(parkedWin));
+        QVERIFY(tracker->getValidatedPreTileGeometry(parkedWin, x, y, w, h));
+        QCOMPARE(QRect(x, y, w, h), QRect(2700, 120, 700, 500));
+
+        // Subdivided monitor: connector-name lookup picks the on-output sibling virtual screen
+        // even when an earlier virtual screen holds an off-output rectangle.
+        PhosphorScreens::VirtualScreenConfig splitCfg;
+        splitCfg.physicalScreenId = kScreenA;
+        splitCfg.screens = {
+            PhosphorScreens::VirtualScreenDef{
+                .id = QStringLiteral("%1/vs:0").arg(kScreenA),
+                .physicalScreenId = kScreenA,
+                .displayName = QStringLiteral("Left"),
+                .region = QRectF(0.0, 0.0, 0.5, 1.0),
+                .index = 0,
+            },
+            PhosphorScreens::VirtualScreenDef{
+                .id = QStringLiteral("%1/vs:1").arg(kScreenA),
+                .physicalScreenId = kScreenA,
+                .displayName = QStringLiteral("Right"),
+                .region = QRectF(0.5, 0.0, 0.5, 1.0),
+                .index = 1,
+            },
+        };
+        runtime->settings()->setVirtualScreenConfig(kScreenA, splitCfg);
+        const auto clearSplitGuard = qScopeGuard([&runtime]() {
+            runtime->settings()->setVirtualScreenConfigs({});
+            runtime->settings()->save();
+        });
+        QCoreApplication::processEvents();
+        QVERIFY(runtime->screenManager()->hasVirtualScreens(kScreenA));
+
+        const QString vsWin = QStringLiteral("org.example.pretile|ptSplit");
+        // Place the live frame on screen B so resolveBusScreen("DP-1", vsWin, &guessed) guesses
+        // and getValidatedPreTileGeometryForScreen enters the same-physical sibling loop.
+        pushWindow(*runtime, QStringLiteral("ptSplit"), QStringLiteral("org.example.pretile"), QStringLiteral("Split"),
+                   QRect(2700, 150, 600, 450));
+        PhosphorEngine::WindowPlacement splitPlacement;
+        splitPlacement.windowId = vsWin;
+        splitPlacement.appId = QStringLiteral("org.example.pretile");
+        splitPlacement.screenId = QStringLiteral("%1/vs:0").arg(kScreenA);
+        splitPlacement.freeGeometryByScreen.insert(QStringLiteral("%1/vs:0").arg(kScreenA),
+                                                   QRect(9000, 9000, 500, 400));
+        splitPlacement.freeGeometryByScreen.insert(QStringLiteral("%1/vs:1").arg(kScreenA), QRect(1400, 150, 600, 450));
+        tracker->service()->placementStore().record(splitPlacement);
+
+        QVERIFY(tracker->getValidatedPreTileGeometryForScreen(vsWin, QStringLiteral("DP-1"), x, y, w, h));
+        QCOMPARE(QRect(x, y, w, h), QRect(1400, 150, 600, 450));
+        QVERIFY(
+            tracker->getValidatedPreTileGeometryForScreen(vsWin, QStringLiteral("%1/vs:0").arg(kScreenA), x, y, w, h));
+        QCOMPARE(QRect(x, y, w, h), QRect(1400, 150, 600, 450));
     }
 };
 

@@ -244,6 +244,10 @@ void WindowTracker::saveState()
 
 void WindowTracker::requestReapplyWindowGeometries()
 {
+    const PhosphorProtocol::WindowGeometryList updated = getUpdatedWindowGeometries();
+    if (!updated.isEmpty()) {
+        Q_EMIT updatedWindowGeometriesReady(updated);
+    }
     Q_EMIT reapplyWindowGeometriesRequested();
 }
 

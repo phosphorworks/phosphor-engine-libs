@@ -28,6 +28,8 @@ WindowTrackingAdaptor::WindowTrackingAdaptor(WindowTracker* tracker, QObject* pa
     connect(tracker, &WindowTracker::pendingRestoresAvailable, this, &WindowTrackingAdaptor::pendingRestoresAvailable);
     connect(tracker, &WindowTracker::reapplyWindowGeometriesRequested, this,
             &WindowTrackingAdaptor::reapplyWindowGeometriesRequested);
+    connect(tracker, &WindowTracker::updatedWindowGeometriesReady, this,
+            &WindowTrackingAdaptor::updatedWindowGeometriesReady);
     connect(tracker, &WindowTracker::navigationFeedback, this, &WindowTrackingAdaptor::navigationFeedback);
     connect(tracker, &WindowTracker::snapAllWindowsRequested, this, &WindowTrackingAdaptor::snapAllWindowsRequested);
     connect(tracker, &WindowTracker::moveSpecificWindowToZoneRequested, this,
@@ -126,6 +128,18 @@ void WindowTrackingAdaptor::windowCrossedScreens(const QString& windowId, const 
         return;
     }
     m_tracker->windowCrossedScreens(windowId, fromScreenId, toScreenId);
+}
+
+void WindowTrackingAdaptor::reportWindowScreenCrossing(const QString& windowId, const QString& fromScreenId,
+                                                       const QString& toScreenId)
+{
+    if (!DbusHelpers::admitCompositorReport(this, QLatin1StringView(__func__))) {
+        return;
+    }
+    if (!m_tracker) {
+        return;
+    }
+    m_tracker->reportWindowScreenCrossing(windowId, fromScreenId, toScreenId);
 }
 
 PhosphorProtocol::OutputSettleVerdictList
@@ -337,6 +351,15 @@ bool WindowTrackingAdaptor::getValidatedPreTileGeometry(const QString& windowId,
         return {};
     }
     return m_tracker->getValidatedPreTileGeometry(windowId, x, y, width, height);
+}
+
+bool WindowTrackingAdaptor::getValidatedPreTileGeometryForScreen(const QString& windowId, const QString& screenId,
+                                                                 int& x, int& y, int& width, int& height)
+{
+    if (!m_tracker) {
+        return {};
+    }
+    return m_tracker->getValidatedPreTileGeometryForScreen(windowId, screenId, x, y, width, height);
 }
 
 QString WindowTrackingAdaptor::getZoneForWindow(const QString& windowId)

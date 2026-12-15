@@ -8,9 +8,11 @@
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorProtocol/AutotileTypes.h>
 #include <PhosphorProtocol/WindowTypes.h>
-#include <QPointer>
 #include <QHash>
+#include <QList>
 #include <QObject>
+#include <QPair>
+#include <QPointer>
 #include <QSet>
 #include <QSize>
 #include <QString>
@@ -634,6 +636,18 @@ Q_SIGNALS:
     void windowsReleasedFromTiling(const QStringList& windowIds);
 
     /**
+     * @brief Emitted when a tile batch stops tiling one or more windows on a screen
+     *
+     * Emits after windowsTileRequested when a non-floating, non-immediate tile
+     * batch drops tiled windows on a screen's shown desktop and activity.
+     * Excludes floating, closed, moved, or actively dragged windows.
+     *
+     * @param screenId Screen where the windows leave the tiled set
+     * @param windowIds Sorted window IDs that are no longer tiled on @p screenId
+     */
+    void windowsUntiledOnScreen(const QString& screenId, const QStringList& windowIds);
+
+    /**
      * @brief Emitted when a screen's tab-indicator model changes
      *
      * The KWin effect listens to this to paint tab pills on tabbed scrolling
@@ -878,14 +892,16 @@ private:
     void removePendingOpen(const QString& windowId);
 
     // ── Placement map state (mapmodel.cpp) ───────────────────────────────
-    /// Keep @p requests as the last batch of every screen it names, one
-    /// entry list per screen. Called at both windowsTileRequested emit sites
-    /// so the replay and the wire can never disagree about what went out.
-    void recordTileBatch(const PhosphorProtocol::TileRequestList& requests);
+    /// Keep @p requests as the last batch of every screen it names, one entry list per screen.
+    /// Return per-screen untiled window lists to emit after windowsTileRequested.
+    /// Called at both windowsTileRequested emit sites so the replay and the wire match.
+    QList<QPair<QString, QStringList>> recordTileBatch(const PhosphorProtocol::TileRequestList& requests);
     /// Drop @p windowId from every screen's retained batch: the window is
     /// gone, and a replay must not resurrect it. Every close path calls it
     /// beside the dedup-cache evictions.
     void forgetTileEntriesForWindow(const QString& windowId);
+    /// Drop @p windowId from every screen's tracked tiled-window set.
+    void forgetTiledWindow(const QString& windowId);
     /// The strict-ownership focus read behind managedFocusedWindow: the
     /// engine whose live set claims @p screenId, or nobody (empty answer).
     /// Deliberately NOT engineOwningScreen's primary fallback, whose whole
@@ -922,6 +938,8 @@ private:
     /// change gate. Absent and empty read the same, so a screen never
     /// broadcast for stays silent when its answer is empty.
     QHash<QString, QString> m_lastFocusedBroadcast;
+    /// Last non-floating tiled window IDs per screen, used to compute windowsUntiledOnScreen diffs.
+    QHash<QString, QSet<QString>> m_lastTiledWindowsPerScreen;
 
 public:
     /**

@@ -11,9 +11,15 @@
 #include <PhosphorEngineRuntime/TilingService.h>
 
 #include <PhosphorEngineRuntime/Logging.h>
+#include <PhosphorEngineRuntime/WindowTracker.h>
+#include <PhosphorEngineRuntime/WindowTrackerInternal.h>
 
 #include <PhosphorEngine/IPlacementEngine.h>
+#include <PhosphorEngine/WindowRegistry.h>
+#include <PhosphorIdentity/WindowId.h>
 #include <PhosphorProtocol/WindowTypes.h>
+#include <PhosphorScreens/ScreenIdentity.h>
+#include <PhosphorZones/LayoutRegistry.h>
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -71,7 +77,7 @@ inline QLatin1String zoneIdKey()
 // currentTilesJson
 // ═══════════════════════════════════════════════════════════════════════════
 
-void TilingService::recordTileBatch(const PhosphorProtocol::TileRequestList& requests)
+QList<QPair<QString, QStringList>> TilingService::recordTileBatch(const PhosphorProtocol::TileRequestList& requests)
 {
     // One list per screen the batch names, REPLACED rather than merged: the
     // engines emit a screen's whole placement per batch (the emit-on-change
@@ -80,16 +86,161 @@ void TilingService::recordTileBatch(const PhosphorProtocol::TileRequestList& req
     // that screen and an older entry it does not repeat would be a stale
     // rect. Grouped in one pass so a batch naming two screens costs one walk.
     QHash<QString, PhosphorProtocol::TileRequestList> grouped;
+    QHash<QString, QSet<QString>> nextTiled;
+    QHash<QString, QSet<QString>> floatingInBatch;
+    QHash<QString, QString> tiledScreenInBatch;
+    QSet<QString> immediateScreens;
+
     for (const PhosphorProtocol::TileRequestEntry& entry : requests) {
         grouped[entry.screenId].append(entry);
+        if (entry.floating) {
+            floatingInBatch[entry.screenId].insert(entry.windowId);
+        } else {
+            nextTiled[entry.screenId].insert(entry.windowId);
+            tiledScreenInBatch.insert(entry.windowId, entry.screenId);
+            if (entry.viewImmediate) {
+                immediateScreens.insert(entry.screenId);
+            }
+        }
     }
     for (auto it = grouped.cbegin(); it != grouped.cend(); ++it) {
         m_lastTileBatchPerScreen.insert(it.key(), it.value());
+    }
+
+    QList<QPair<QString, QStringList>> untiledPerScreen;
+    QStringList screens = grouped.keys();
+    screens.sort();
+
+    const QString currentActivity = (m_windowTracker && m_windowTracker->layoutRegistry())
+        ? m_windowTracker->layoutRegistry()->currentActivity()
+        : QString();
+
+    for (const QString& screenId : std::as_const(screens)) {
+        const QSet<QString> floatedHere = floatingInBatch.value(screenId);
+        if (!floatedHere.isEmpty()) {
+            auto prevIt = m_lastTiledWindowsPerScreen.find(screenId);
+            if (prevIt != m_lastTiledWindowsPerScreen.end()) {
+                for (const QString& wid : floatedHere) {
+                    prevIt.value().remove(wid);
+                }
+                if (prevIt.value().isEmpty()) {
+                    m_lastTiledWindowsPerScreen.erase(prevIt);
+                }
+            }
+        }
+
+        const QSet<QString> current = nextTiled.value(screenId);
+        // Floats-only batches and immediate auto-scroll heartbeat ticks do not change tiled membership.
+        if (current.isEmpty() || immediateScreens.contains(screenId)) {
+            continue;
+        }
+
+        const QSet<QString> previous = m_lastTiledWindowsPerScreen.value(screenId);
+        m_lastTiledWindowsPerScreen.insert(screenId, current);
+
+        // Single-owner sweep: a window tiled on this screen no longer belongs to another screen's tiled set.
+        for (auto otherIt = m_lastTiledWindowsPerScreen.begin(); otherIt != m_lastTiledWindowsPerScreen.end();) {
+            if (otherIt.key() == screenId) {
+                ++otherIt;
+                continue;
+            }
+            for (const QString& wid : current) {
+                otherIt.value().remove(wid);
+            }
+            if (otherIt.value().isEmpty()) {
+                otherIt = m_lastTiledWindowsPerScreen.erase(otherIt);
+            } else {
+                ++otherIt;
+            }
+        }
+
+        QStringList released;
+        const int shownDesktop = m_windowTracker ? WindowTrackingInternal::shownDesktop(*m_windowTracker, screenId) : 0;
+        for (const QString& wid : previous) {
+            if (current.contains(wid) || floatedHere.contains(wid)) {
+                continue;
+            }
+            if (const auto movedIt = tiledScreenInBatch.constFind(wid);
+                movedIt != tiledScreenInBatch.constEnd() && movedIt.value() != screenId) {
+                continue;
+            }
+            if (m_windowTracker
+                && (m_windowTracker->isInteractiveDragWindow(wid) || m_windowTracker->isWindowFloating(wid))) {
+                continue;
+            }
+            bool heldElsewhere = false;
+            const auto checkEngines = [&](const QVector<PhosphorEngine::IPlacementEngine*>& engines) {
+                for (const PhosphorEngine::IPlacementEngine* engine : engines) {
+                    const QString held = engine->heldScreenForWindow(wid);
+                    if (!held.isEmpty() && !PhosphorScreens::ScreenIdentity::screensMatch(held, screenId)) {
+                        heldElsewhere = true;
+                        break;
+                    }
+                }
+            };
+            checkEngines(m_lifecycleEngines);
+            if (!heldElsewhere) {
+                checkEngines(m_membershipEngines);
+            }
+            if (!heldElsewhere && m_windowTracker) {
+                QString resolvedScreen = m_windowTracker->resolveScreenForWindow(wid);
+                if (resolvedScreen.isEmpty() && m_screenManager) {
+                    const QRect frame = m_windowTracker->frameGeometry(wid);
+                    if (frame.isValid()) {
+                        resolvedScreen = WindowTrackingInternal::screenContaining(m_screenManager, frame.center());
+                    }
+                }
+                if (!resolvedScreen.isEmpty()
+                    && !PhosphorScreens::ScreenIdentity::screensMatch(resolvedScreen, screenId)) {
+                    heldElsewhere = true;
+                }
+            }
+            if (heldElsewhere) {
+                continue;
+            }
+            if (m_windowTracker && m_windowRegistry) {
+                const QString instanceId = PhosphorIdentity::WindowId::extractInstanceId(wid);
+                if (m_windowRegistry->contains(instanceId)
+                    && WindowTrackingInternal::ownDesktopOn(m_windowTracker->windowDesktopContext(wid), shownDesktop,
+                                                            currentActivity)
+                        != 0) {
+                    continue;
+                }
+            }
+            released.append(wid);
+        }
+
+        if (!released.isEmpty()) {
+            released.sort();
+            untiledPerScreen.append({screenId, released});
+        }
+    }
+
+    return untiledPerScreen;
+}
+
+void TilingService::forgetTiledWindow(const QString& windowId)
+{
+    if (windowId.isEmpty()) {
+        return;
+    }
+    const QString canonical = m_windowTracker ? m_windowTracker->shadowWindowId(windowId) : windowId;
+    for (auto it = m_lastTiledWindowsPerScreen.begin(); it != m_lastTiledWindowsPerScreen.end();) {
+        it.value().remove(windowId);
+        if (canonical != windowId) {
+            it.value().remove(canonical);
+        }
+        if (it.value().isEmpty()) {
+            it = m_lastTiledWindowsPerScreen.erase(it);
+        } else {
+            ++it;
+        }
     }
 }
 
 void TilingService::forgetTileEntriesForWindow(const QString& windowId)
 {
+    forgetTiledWindow(windowId);
     // Every screen's list, not just the one the window was last tiled on: a
     // window that moved across outputs can sit in an older screen's retained
     // batch as well as its current one, and the older entry would replay a
@@ -214,6 +365,12 @@ void TilingService::reconcileMapStateWithAnnounce(const QStringList& announced)
     for (const QString& screenId : held) {
         if (!announced.contains(screenId)) {
             m_lastTileBatchPerScreen.remove(screenId);
+        }
+    }
+    const QStringList trackedScreens = m_lastTiledWindowsPerScreen.keys();
+    for (const QString& screenId : trackedScreens) {
+        if (!announced.contains(screenId)) {
+            m_lastTiledWindowsPerScreen.remove(screenId);
         }
     }
     const QStringList broadcast = m_lastFocusedBroadcast.keys();

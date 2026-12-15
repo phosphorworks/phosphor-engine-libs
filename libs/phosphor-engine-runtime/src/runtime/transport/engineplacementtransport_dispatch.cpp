@@ -162,6 +162,17 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchWindowTrack
         tracker->windowCrossedScreens(windowId, fromScreenId, toScreenId);
         return makeOk();
     }
+    if (method == QLatin1String("reportWindowScreenCrossing")) {
+        QString windowId;
+        QString fromScreenId;
+        QString toScreenId;
+        if (!checkArity(args, 3) || !readArg(args, 0, windowId) || !readArg(args, 1, fromScreenId)
+            || !readArg(args, 2, toScreenId)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        tracker->reportWindowScreenCrossing(windowId, fromScreenId, toScreenId);
+        return makeOk();
+    }
     if (method == QLatin1String("reportOutputSettle")) {
         PhosphorProtocol::OutputSettleRowList rows;
         if (!checkArity(args, 1) || !readArg(args, 0, rows)) {
@@ -348,6 +359,19 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchWindowTrack
         int width = 0;
         int height = 0;
         const bool ok = tracker->getValidatedPreTileGeometry(windowId, x, y, width, height);
+        return makeOk({ok, x, y, width, height});
+    }
+    if (method == QLatin1String("getValidatedPreTileGeometryForScreen")) {
+        QString windowId;
+        QString screenId;
+        if (!checkArity(args, 2) || !readArg(args, 0, windowId) || !readArg(args, 1, screenId)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        int x = 0;
+        int y = 0;
+        int width = 0;
+        int height = 0;
+        const bool ok = tracker->getValidatedPreTileGeometryForScreen(windowId, screenId, x, y, width, height);
         return makeOk({ok, x, y, width, height});
     }
     if (method == QLatin1String("getZoneForWindow")) {

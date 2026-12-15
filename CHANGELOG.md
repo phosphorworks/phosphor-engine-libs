@@ -12,6 +12,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`, `phosphor-placement-dbus`: `WindowTracker::reportWindowScreenCrossing` routes screen
+  crossings to `windowCrossedScreens` or `windowScreenChanged` based on active tiling management.
+  `WindowTracker::requestReapplyWindowGeometries` emits `updatedWindowGeometriesReady` with updated snap geometries
+  alongside `reapplyWindowGeometriesRequested`. `TilingService` emits `windowsUntiledOnScreen` when a tile batch drops
+  previously tiled windows on a screen. `WindowTracker::hasPreTileGeometry` and
+  `WindowTracker::getValidatedPreTileGeometry` resolve screens across all placement modes, and
+  `WindowTracker::getValidatedPreTileGeometryForScreen` adds screen-scoped lookup with cross-output size fallback.
+  `EnginePlacementTransport`, `WindowTrackingAdaptor` and `TilingAdaptor` expose these APIs.
+
 - `phosphor-tiles`: `TilingStateStore`, `TiledWindowHandle`, `SplitNodeHandle`, `SplitTree::applyGeometryInto`,
   `SplitTree::rebuildFromOrderSpan`, `SplitTree::reserveNodes`, `TilingState::store`, and `applyFlatGeometryInto` add
   generational handle accessors and buffer-reusing geometry paths. Pre-reserved `SplitTree` and `TilingStateStore` hot
@@ -155,10 +164,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+<<<<<<< HEAD
 - `phosphor-tiles`: `SplitTree` and `TilingState` store hot fields in contiguous Structure-of-Arrays (SoA) slot-map
   tables instead of recursive pointer trees and `QSet` containers, and `TilingState` delegates to `TilingStateStore`.
   Both classes change size and member layout, so this breaks the ABI. Rebuild consumers against the new headers.
 
+||||||| parent of 7fb0a17d (feat(runtime): move crossing routing, geometry push, untile diff and pre-tile store into engine)
+=======
+- `phosphor-engine-runtime`: `TilingService` has a new member, `m_lastTiledWindowsPerScreen`. The class is larger, so
+  this breaks the ABI. Rebuild a host against the new header.
+>>>>>>> 7fb0a17d (feat(runtime): move crossing routing, geometry push, untile diff and pre-tile store into engine)
 - `phosphor-engine-runtime`: `WorkspaceController::setOwnWorkspaceHoldHandler` takes an `OwnWorkspaceHoldChange`
   (`Hold`, `Return` or `Drop`) instead of a bool, so that the engines also hear of a return.
 - `phosphor-engine`: `PlacementEngineBase` has 2 new virtual functions (`returnFromOwnWorkspace`, `prepareReveal`), so

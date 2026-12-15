@@ -198,6 +198,8 @@ void WindowTracker::windowCrossedScreens(const QString& windowId, const QString&
     PhosphorScreens::ScreenManager* mgr = m_service->screenManager();
     const QString crossedKey = QLatin1String("crossed:") + canonical;
     m_heldScreenReports.remove(crossedKey);
+    m_heldScreenReports.remove(QLatin1String("crossing:") + canonical);
+    m_heldScreenReports.remove(QLatin1String("screen:") + canonical);
     const QString resolved =
         resolveReportedScreen(mgr, toScreenId, m_service->screenForWindow(windowId), m_frameGeometry.value(canonical));
     // A crossing onto a screen the daemon does not know yet releases nothing
@@ -233,6 +235,108 @@ void WindowTracker::windowCrossedScreens(const QString& windowId, const QString&
                                   PhosphorProtocol::WindowStateEntry{windowId, QString(), resolved, false,
                                                                      QStringLiteral("screen_changed"), QStringList{},
                                                                      false});
+    }
+}
+
+void WindowTracker::reportWindowScreenCrossing(const QString& windowId, const QString& fromScreenId,
+                                               const QString& toScreenId)
+{
+    if (!m_service || !validateWindowId(windowId, QStringLiteral("report screen crossing"))) {
+        return;
+    }
+    if (fromScreenId.isEmpty() || toScreenId.isEmpty()) {
+        qCWarning(lcDbusWindow) << "reportWindowScreenCrossing: empty screen for" << windowId << fromScreenId
+                                << toScreenId;
+        return;
+    }
+
+    const QString canonical = shadowWindowId(windowId);
+    const QString crossingKey = QLatin1String("crossing:") + canonical;
+    m_heldScreenReports.remove(crossingKey);
+    m_heldScreenReports.remove(QLatin1String("crossed:") + canonical);
+    m_heldScreenReports.remove(QLatin1String("screen:") + canonical);
+
+    PhosphorScreens::ScreenManager* mgr = m_service->screenManager();
+    QString effectiveFrom = fromScreenId;
+    QString effectiveTo = toScreenId;
+    bool fromStillPhysicalOnSplit = false;
+    if (mgr) {
+        const QString resolvedTo = resolveReportedScreen(mgr, toScreenId, m_service->screenForWindow(windowId),
+                                                         m_frameGeometry.value(canonical));
+        const QString busTo = resolveBusScreen(resolvedTo, windowId);
+        if (busTo.isEmpty()) {
+            holdScreenReport(crossingKey, resolvedTo, [this, windowId, fromScreenId, toScreenId] {
+                reportWindowScreenCrossing(windowId, fromScreenId, toScreenId);
+            });
+            return;
+        }
+        effectiveTo = busTo;
+
+        bool fromGuessed = false;
+        const QString busFrom = resolveBusScreen(fromScreenId, QString(), &fromGuessed);
+        if (!busFrom.isEmpty()) {
+            if (!fromGuessed) {
+                effectiveFrom = busFrom;
+            } else {
+                const QString fromPhys = PhosphorIdentity::VirtualScreenId::extractPhysicalId(busFrom);
+                QString matchedVirtual;
+                const auto pickIfOnPhysical = [&fromPhys, &matchedVirtual](const QString& candidate) {
+                    if (matchedVirtual.isEmpty() && !candidate.isEmpty()
+                        && PhosphorScreens::ScreenIdentity::belongsToPhysicalScreen(candidate, fromPhys)) {
+                        matchedVirtual = candidate;
+                    }
+                };
+                if (m_autotileEngine) {
+                    pickIfOnPhysical(m_autotileEngine->heldScreenForWindow(windowId));
+                    pickIfOnPhysical(m_autotileEngine->screenForTrackedWindow(windowId));
+                }
+                if (m_scrollEngine) {
+                    pickIfOnPhysical(m_scrollEngine->heldScreenForWindow(windowId));
+                    pickIfOnPhysical(m_scrollEngine->screenForTrackedWindow(windowId));
+                }
+                pickIfOnPhysical(m_service->screenForWindow(windowId));
+                if (!matchedVirtual.isEmpty()) {
+                    effectiveFrom = matchedVirtual;
+                } else {
+                    effectiveFrom = fromPhys;
+                    fromStillPhysicalOnSplit = true;
+                }
+            }
+        }
+    }
+
+    if (PhosphorScreens::ScreenIdentity::screensMatch(effectiveFrom, effectiveTo)
+        || (fromStillPhysicalOnSplit
+            && PhosphorScreens::ScreenIdentity::belongsToPhysicalScreen(effectiveTo, effectiveFrom))) {
+        return;
+    }
+
+    const auto isEngineActiveOn = [this](const QString& screenId) {
+        return (m_autotileEngine && m_autotileEngine->isActiveOnScreen(screenId))
+            || (m_scrollEngine && m_scrollEngine->isActiveOnScreen(screenId));
+    };
+    const auto isTilingManaged = [mgr, &isEngineActiveOn](const QString& screenId) {
+        if (screenId.isEmpty()) {
+            return false;
+        }
+        if (isEngineActiveOn(screenId)) {
+            return true;
+        }
+        if (mgr && !PhosphorIdentity::VirtualScreenId::isVirtual(screenId) && mgr->hasVirtualScreens(screenId)) {
+            const QStringList children = mgr->virtualScreenIdsFor(screenId);
+            for (const QString& child : children) {
+                if (isEngineActiveOn(child)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+
+    if (isTilingManaged(effectiveFrom) || isTilingManaged(effectiveTo)) {
+        windowCrossedScreens(windowId, effectiveFrom, effectiveTo);
+    } else {
+        windowScreenChanged(windowId, effectiveTo);
     }
 }
 
@@ -401,8 +505,11 @@ void WindowTracker::windowScreenChanged(const QString& windowId, const QString& 
     // The effect reports this only when neither end is managed by a tiling
     // engine, so snap memory decides what happens here and any tiling hold is
     // a background context's.
-    const QString screenKey = QLatin1String("screen:") + shadowWindowId(windowId);
+    const QString canonical = shadowWindowId(windowId);
+    const QString screenKey = QLatin1String("screen:") + canonical;
     m_heldScreenReports.remove(screenKey);
+    m_heldScreenReports.remove(QLatin1String("crossing:") + canonical);
+    m_heldScreenReports.remove(QLatin1String("crossed:") + canonical);
     const QString resolved =
         resolveReportedScreen(m_service->screenManager(), newScreenId, m_service->screenForWindow(windowId),
                               m_frameGeometry.value(shadowWindowId(windowId)));

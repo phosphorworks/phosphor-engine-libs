@@ -328,6 +328,9 @@ public Q_SLOTS:
     void windowScreenChanged(const QString& windowId, const QString& newScreenId);
     /// KWin moved a window across screens a tiling engine runs: drop every hold off the new one.
     void windowCrossedScreens(const QString& windowId, const QString& fromScreenId, const QString& toScreenId);
+    /// Report a window moving from @p fromScreenId to @p toScreenId.
+    /// Routes to windowCrossedScreens when a tiling engine manages either screen, and to windowScreenChanged otherwise.
+    void reportWindowScreenCrossing(const QString& windowId, const QString& fromScreenId, const QString& toScreenId);
     /// The effect's screen-change settle report: one verdict per window (see WindowTracking.xml).
     PhosphorProtocol::OutputSettleVerdictList reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& rows);
     /**
@@ -565,6 +568,16 @@ public Q_SLOTS:
      *       only when no screen manager can measure the output
      */
     bool getValidatedPreTileGeometry(const QString& windowId, int& x, int& y, int& width, int& height);
+
+    /**
+     * @brief Return the validated pre-tile geometry for @p windowId on @p screenId
+     *
+     * Checks @p screenId first, then sibling virtual screens on the same physical
+     * monitor. When only another monitor has a stored rectangle, keeps the stored
+     * size at the window's live frame origin and clamps it inside @p screenId.
+     */
+    bool getValidatedPreTileGeometryForScreen(const QString& windowId, const QString& screenId, int& x, int& y,
+                                              int& width, int& height);
 
     // Window tracking queries
     QString getZoneForWindow(const QString& windowId);
@@ -1540,6 +1553,14 @@ Q_SIGNALS:
      * an earlier wrong geometry update.
      */
     void reapplyWindowGeometriesRequested();
+    /**
+     * @brief Push updated zone geometries for snapped windows after a layout or geometry change
+     *
+     * Emitted alongside reapplyWindowGeometriesRequested when getUpdatedWindowGeometries()
+     * returns a non-empty list. Compositors that subscribe to this signal apply the pushed
+     * geometries directly without pulling getUpdatedWindowGeometries().
+     */
+    void updatedWindowGeometriesReady(const PhosphorProtocol::WindowGeometryList& geometries);
 
     /**
      * @brief Navigation feedback signal for UI/audio feedback
