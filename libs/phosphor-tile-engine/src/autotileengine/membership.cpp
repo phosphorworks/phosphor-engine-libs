@@ -280,7 +280,7 @@ void AutotileEngine::releaseMembership(const QString& windowId, const TilingStat
             // its own bookkeeping straight — the same pairing every other
             // removal path makes.
             PhosphorTiles::TilingAlgorithm* algo = effectiveAlgorithm(key.screenId);
-            const int index = state->tiledWindows().indexOf(windowId);
+            const int index = state->tiledWindowIndex(windowId);
             if (algo && algo->supportsLifecycleHooks() && index >= 0) {
                 algo->onWindowRemoved(state, index);
             }

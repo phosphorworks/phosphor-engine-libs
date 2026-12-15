@@ -174,6 +174,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-tile-engine`: `AutotileEngine` uses `SplitTree` generational handles for tree resize reflow and reuses
+  pre-reserved scratch buffers and a persistent scratch `TilingState` during interactive resize frames.
+  `recalculateLayout`, `applyTiling`, `computeDragInsertIndexAtPoint`, and `NavigationController` read
+  `TilingState::store()` directly to avoid per-tick list and vector allocations.
 - `phosphor-engine`: `WindowRegistry` wraps `WindowRegistryTable`, and `WindowPlacementStore` stores placements in
   contiguous slot-indexed arrays with open-addressed instance and app-ID indices. Both classes change size and member
   layout, so this breaks the ABI. Rebuild consumers against the new headers.

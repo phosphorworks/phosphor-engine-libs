@@ -6,6 +6,7 @@
 #include <PhosphorTileEngine/AutotileConfig.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorTiles/TilingState.h>
+#include <PhosphorTiles/TilingStateStore.h>
 #include <PhosphorEngine/PerScreenKeys.h>
 #include <PhosphorTiles/AutotileConstants.h>
 #include "tileenginelogging.h"
@@ -236,12 +237,12 @@ QRect NavigationController::rectForWindowInState(PhosphorTiles::TilingState* sta
     if (!state) {
         return QRect();
     }
-    const QStringList windows = state->tiledWindows();
-    const QVector<QRect> zones = state->calculatedZones();
-    if (zones.size() != windows.size()) {
+    const PhosphorTiles::TilingStateStore& store = state->store();
+    const QVector<QRect>& zones = store.calculatedZones();
+    if (zones.size() != store.tiledWindowCount()) {
         return QRect();
     }
-    const int idx = windows.indexOf(windowId);
+    const int idx = store.tiledWindowIndex(windowId);
     if (idx < 0) {
         return QRect();
     }
@@ -851,7 +852,7 @@ QStringList NavigationController::tiledWindowsForFocusedScreen(QString& outScree
         if (!state) {
             continue;
         }
-        const bool hasTiled = !state->tiledWindows().isEmpty();
+        const bool hasTiled = state->tiledWindowCount() > 0;
         if (!hasTiled && (requireTiledWindows || state->focusedWindow().isEmpty())) {
             continue;
         }

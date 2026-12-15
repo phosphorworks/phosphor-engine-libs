@@ -510,7 +510,7 @@ void AutotileEngine::handoffRelease(const QString& windowId)
         // removal path runs before removeWindow.
         PhosphorTiles::TilingAlgorithm* algo = effectiveAlgorithm(key.screenId);
         if (algo && algo->supportsLifecycleHooks()) {
-            const int idx = state->tiledWindows().indexOf(canonical);
+            const int idx = state->tiledWindowIndex(canonical);
             if (idx >= 0) {
                 algo->onWindowRemoved(state, idx);
             }

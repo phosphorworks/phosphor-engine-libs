@@ -229,3 +229,12 @@ phosphor_install_devel(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/PhosphorTileEngineConfigVersion.cmake"
     DESTINATION ${KDE_INSTALL_LIBDIR}/cmake/PhosphorTileEngine
 )
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Tests
+# ═══════════════════════════════════════════════════════════════════════════════
+
+if(CMAKE_PROJECT_NAME STREQUAL "PhosphorTileEngine" OR PHOSPHOR_ENGINE_LIBS_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

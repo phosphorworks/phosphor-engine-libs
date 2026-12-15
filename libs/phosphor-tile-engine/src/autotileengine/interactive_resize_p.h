@@ -8,6 +8,7 @@
 #include <PhosphorLayoutApi/EdgeGaps.h>
 #include <PhosphorTiles/SplitTreeResize.h>
 #include <PhosphorTiles/TilingParams.h>
+#include <PhosphorTiles/TilingState.h>
 
 #include <QJsonObject>
 #include <QPoint>
@@ -20,16 +21,18 @@
 #include <QVector>
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <vector>
 
 namespace PhosphorTileEngine {
 
 /// Flat generational slot table holding active interactive resize sessions for
-/// AutotileEngine. Snapshots all read-only geometry and constraint data at
+/// AutotileEngine. Snapshots read-only geometry and constraint data at
 /// beginInteractiveResize() so per-frame updateInteractiveResize() runs without
-/// mutating live engine state (pure value-array math for Tier A; a stack-local
-/// scratch TilingState for Tier B resize hooks).
+/// mutating live engine state. Tier A reuses pre-reserved scratch buffers for
+/// pure array math. Tier B reuses a persistent signal-blocked scratch
+/// TilingState owned by the slot.
 struct TileInteractiveResizeTable
 {
     struct EdgeBinding
@@ -62,15 +65,18 @@ struct TileInteractiveResizeTable
         QStringList tiledWindows;
         QVector<QRect> initialZones;
         QVector<QSize> leafMinSizes;
+        QVector<QSize> minSizesForClamp;
         QRect initialWindowRect;
         int windowIndex = -1;
 
-        // Tier A (SplitTree) snapshot
+        // Tier A (SplitTree) snapshot and reusable per-frame scratch buffers
         PhosphorTiles::FlatSplitTree flatTree;
         QVector<PhosphorTiles::SplitRatioOverride> savedRatios;
         QVarLengthArray<EdgeBinding, 2> edgeBindings;
+        QVector<PhosphorTiles::SplitRatioOverride> scratchOverrides;
+        QVector<QRect> scratchZones;
 
-        // Tier B (non-tree resize hook) snapshot
+        // Tier B (non-tree resize hook) snapshot and reusable scratch state
         QString algorithmId;
         ::PhosphorLayout::EdgeGaps outerGaps;
         qreal savedSplitRatio = PhosphorTiles::AutotileDefaults::DefaultSplitRatio;
@@ -82,6 +88,8 @@ struct TileInteractiveResizeTable
         PhosphorTiles::TilingScreenInfo screenInfo;
         QVariantMap customParams;
         QJsonObject savedScriptState;
+        std::unique_ptr<PhosphorTiles::TilingState> scratchPreviewState;
+        PhosphorTiles::TilingParams cachedTilingParams;
 
         // Last proposal delta/overrides for commitInteractiveResize() when
         // finalFrames is omitted (e.g. keyboard resize step). Never read by

@@ -15,6 +15,7 @@
 #include <PhosphorTiles/TilingAlgorithm.h>
 // DwindleMemoryAlgorithm.h no longer needed — prepareTilingState() is virtual on PhosphorTiles::TilingAlgorithm
 #include <PhosphorTiles/TilingState.h>
+#include <PhosphorTiles/TilingStateStore.h>
 #include <PhosphorTiles/SplitTree.h>
 #include <PhosphorEngine/PerScreenKeys.h>
 #include <PhosphorTiles/AutotileConstants.h>
@@ -40,6 +41,8 @@
 #include <QVarLengthArray>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 
 namespace PhosphorTileEngine {
 
@@ -89,7 +92,7 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
         preview.priorSameScreen = (preview.priorKey == targetKey);
         priorState = m_states.stateForKey(preview.priorKey);
         if (priorState) {
-            preview.priorRawIndex = priorState->windowOrder().indexOf(windowId);
+            preview.priorRawIndex = priorState->windowIndex(windowId);
             preview.priorFloating = priorState->isFloating(windowId);
         }
     }
@@ -153,23 +156,33 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
     // needed.
     const int maxWindows = effectiveMaxWindows(screenId);
     if (maxWindows > 0 && targetState->tiledWindowCount() > maxWindows) {
-        const QStringList tiled = targetState->tiledWindows();
-        for (int i = tiled.size() - 1; i >= 0; --i) {
-            if (tiled[i] != windowId) {
-                preview.evictedWindowId = tiled[i];
-                targetState->setFloating(tiled[i], true);
-                // An eviction float is an OVERFLOW float, not a user float,
-                // and the distinction is load-bearing in two places:
-                // capturePlacement records an unmarked float as stateFloating
-                // (so it comes back floating after a restart, where an
-                // overflow float must record as stateTiled and re-tile), and
-                // recoverIfRoom only walks m_overflow, so an unmarked victim
-                // is never auto-recovered when a slot frees. The usual
-                // backstop does not cover it either: applyOverflow is fed
-                // tiledWindows(), which this window has just left.
-                m_overflow.markOverflow(tiled[i], screenId);
+        const PhosphorTiles::TilingStateStore& targetStore = targetState->store();
+        const auto order = targetStore.orderSlots();
+        QString victim;
+        for (size_t i = order.size(); i > 0; --i) {
+            const uint32_t s = order[i - 1];
+            if (targetStore.isSlotFloating(s)) {
+                continue;
+            }
+            const QString& candidate = targetStore.slotWindowId(s);
+            if (candidate != windowId) {
+                victim = candidate;
                 break;
             }
+        }
+        if (!victim.isEmpty()) {
+            preview.evictedWindowId = victim;
+            targetState->setFloating(victim, true);
+            // An eviction float is an OVERFLOW float, not a user float,
+            // and the distinction is load-bearing in two places:
+            // capturePlacement records an unmarked float as stateFloating
+            // (so it comes back floating after a restart, where an
+            // overflow float must record as stateTiled and re-tile), and
+            // recoverIfRoom only walks m_overflow, so an unmarked victim
+            // is never auto-recovered when a slot frees. The usual
+            // backstop does not cover it either: applyOverflow is fed
+            // tiledWindows(), which this window has just left.
+            m_overflow.markOverflow(victim, screenId);
         }
     }
 
@@ -445,24 +458,25 @@ int AutotileEngine::computeDragInsertIndexAtPoint(const QString& screenId, const
         return -1;
     }
     const PhosphorTiles::TilingState* state = it.value();
-    const QVector<QRect> zones = state->calculatedZones();
+    const PhosphorTiles::TilingStateStore& store = state->store();
+    const QVector<QRect>& zones = store.calculatedZones();
     if (zones.isEmpty()) {
         return 0;
     }
-    const QStringList tiled = state->tiledWindows();
+    const int tiledCount = store.tiledWindowCount();
     // Walk zones in order; return the first zone whose rect contains the cursor.
     // Do NOT skip the dragged window's own zone — cursor-over-own-zone must be a
     // stable identity (return its current index), otherwise we force a shuffle
     // to some neighbor slot which immediately re-matches under the cursor and
     // oscillates every dragMoved tick.
     //
-    // maxWindows may cap the layout so zones.size() < tiled.size(). In that
+    // maxWindows may cap the layout so zones.size() < tiledCount. In that
     // case, windows past `limit` have no zone and can't be hit-tested. If the
     // dragged window fell past the cap (e.g. evicted-to-floating in a tight
     // monocle-style layout), the stable-identity contract can't hold — hold
     // the preview at its last index instead.
-    const int limit = std::min(zones.size(), tiled.size());
-    const int draggedIdx = previewOwnsScreen ? tiled.indexOf(m_dragInsertPreview->windowId) : -1;
+    const int limit = std::min(static_cast<int>(zones.size()), tiledCount);
+    const int draggedIdx = previewOwnsScreen ? store.tiledWindowIndex(m_dragInsertPreview->windowId) : -1;
     const bool draggedBeyondCap = draggedIdx >= 0 && draggedIdx >= limit;
     if (!draggedBeyondCap) {
         for (int i = 0; i < limit; ++i) {
@@ -476,7 +490,7 @@ int AutotileEngine::computeDragInsertIndexAtPoint(const QString& screenId, const
     if (previewOwnsScreen && m_dragInsertPreview->lastInsertIndex >= 0) {
         return m_dragInsertPreview->lastInsertIndex;
     }
-    return tiled.isEmpty() ? 0 : tiled.size() - 1;
+    return tiledCount == 0 ? 0 : tiledCount - 1;
 }
 
 } // namespace PhosphorTileEngine

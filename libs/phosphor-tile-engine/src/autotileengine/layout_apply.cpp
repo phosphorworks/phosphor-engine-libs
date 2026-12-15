@@ -15,6 +15,7 @@
 #include <PhosphorTiles/TilingAlgorithm.h>
 // DwindleMemoryAlgorithm.h no longer needed — prepareTilingState() is virtual on PhosphorTiles::TilingAlgorithm
 #include <PhosphorTiles/TilingState.h>
+#include <PhosphorTiles/TilingStateStore.h>
 #include <PhosphorTiles/SplitTree.h>
 #include <PhosphorEngine/PerScreenKeys.h>
 #include <PhosphorTiles/AutotileConstants.h>
@@ -40,6 +41,7 @@
 #include <QVarLengthArray>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace PhosphorTileEngine {
 
@@ -107,19 +109,40 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
     // min sizes whether the user opted in or not, so the bounds clamp below
     // must run unconditionally. The flag only gates whether the *algorithm*
     // sees them (and therefore whether enforceMinSizes runs).
-    const QStringList tiled = state->tiledWindows();
+    const PhosphorTiles::TilingStateStore& store = state->store();
     QVector<QSize> windowMinSizes(windowCount, QSize(0, 0));
-    for (int i = 0; i < windowCount && i < tiled.size(); ++i) {
-        windowMinSizes[i] = m_windowMinSizes.value(tiled[i], QSize(0, 0));
+    if (!m_windowMinSizes.isEmpty()) {
+        int tiledIdx = 0;
+        for (const uint32_t slot : store.orderSlots()) {
+            if (store.isSlotFloating(slot)) {
+                continue;
+            }
+            if (tiledIdx >= windowCount) {
+                break;
+            }
+            const auto it = m_windowMinSizes.constFind(store.slotWindowId(slot));
+            if (it != m_windowMinSizes.constEnd()) {
+                windowMinSizes[tiledIdx] = *it;
+            }
+            ++tiledIdx;
+        }
     }
     const bool respectMin = effectiveRespectMinimumSize(screenId);
     const QVector<QSize> minSizes = respectMin ? windowMinSizes : QVector<QSize>{};
     if (respectMin && Q_UNLIKELY(PhosphorTileEngine::lcTileEngine().isDebugEnabled())) {
-        for (int i = 0; i < windowCount && i < tiled.size(); ++i) {
-            if (windowMinSizes[i].width() > 0 || windowMinSizes[i].height() > 0) {
-                qCDebug(PhosphorTileEngine::lcTileEngine)
-                    << "  minSize[" << i << "]:" << tiled[i] << "=" << windowMinSizes[i];
+        int tiledIdx = 0;
+        for (const uint32_t slot : store.orderSlots()) {
+            if (store.isSlotFloating(slot)) {
+                continue;
             }
+            if (tiledIdx >= windowCount) {
+                break;
+            }
+            if (windowMinSizes[tiledIdx].width() > 0 || windowMinSizes[tiledIdx].height() > 0) {
+                qCDebug(PhosphorTileEngine::lcTileEngine)
+                    << "  minSize[" << tiledIdx << "]:" << store.slotWindowId(slot) << "=" << windowMinSizes[tiledIdx];
+            }
+            ++tiledIdx;
         }
     }
 
@@ -231,11 +254,16 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
     // reachable here. It is a pure backstop anyway:
     // a zero windowCount yields empty zones, which pass the equality check
     // above and leave this block a no-op.
+    const bool debugEnabled = Q_UNLIKELY(PhosphorTileEngine::lcTileEngine().isDebugEnabled());
     if (respectMin && algo->supportsMinSizes() && !algo->producesOverlappingZones()) {
-        const int threshold = effectiveInnerGap(screenId) + PhosphorTiles::AutotileDefaults::GapEdgeThresholdPx;
-        const QVector<QRect> preEnforceZones = zones;
+        const int threshold =
+            (skipGaps ? effectiveInnerGap(screenId) : innerGap) + PhosphorTiles::AutotileDefaults::GapEdgeThresholdPx;
+        QVector<QRect> preEnforceZones;
+        if (debugEnabled) {
+            preEnforceZones = zones;
+        }
         PhosphorGeometry::enforceMinSizes(zones, minSizes, threshold, innerGap);
-        if (Q_UNLIKELY(PhosphorTileEngine::lcTileEngine().isDebugEnabled()) && zones != preEnforceZones) {
+        if (debugEnabled && zones != preEnforceZones) {
             qCDebug(PhosphorTileEngine::lcTileEngine) << "enforceMinSizes: zones adjusted"
                                                       << "before=" << preEnforceZones << "after=" << zones;
         }
@@ -293,9 +321,12 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
     // min-size deficit (typically a few hundred pixels at most), (b) the
     // alternative is window ejection to an adjacent monitor, and (c) the
     // cascade/stair algorithms already exercised first-match-wins for years.
-    const QVector<QRect> preClampZones = zones;
+    QVector<QRect> preClampZones;
+    if (debugEnabled) {
+        preClampZones = zones;
+    }
     PhosphorGeometry::clampZonesToScreen(zones, windowMinSizes, screen);
-    if (Q_UNLIKELY(PhosphorTileEngine::lcTileEngine().isDebugEnabled()) && zones != preClampZones) {
+    if (debugEnabled && zones != preClampZones) {
         qCDebug(PhosphorTileEngine::lcTileEngine) << "clampZonesToScreen: zones adjusted"
                                                   << "before=" << preClampZones << "after=" << zones;
     }
@@ -344,8 +375,9 @@ void AutotileEngine::applyTiling(const QString& screenId)
     const QString filteredWindowId = previewOnScreen ? m_dragInsertPreview->windowId : m_dragCancelFilterWindowId;
     const bool filterForPreview = !filteredWindowId.isEmpty();
 
-    const QStringList windows = state->tiledWindows();
-    const QVector<QRect> zones = state->calculatedZones();
+    const PhosphorTiles::TilingStateStore& store = state->store();
+    const int initialTiledCount = store.tiledWindowCount();
+    const QVector<QRect> zones = store.calculatedZones();
 
     // zones.size() may be less than windows.size() when maxWindows caps the layout.
     // Only the first zones.size() windows receive tiled geometries; the rest are untouched.
@@ -370,9 +402,12 @@ void AutotileEngine::applyTiling(const QString& screenId)
     // Auto-float overflow windows that exceed maxWindows cap.
     // Daemon's windowFloatingChanged handler restores their pre-autotile geometry.
     // Batch: mutate state first, then collect signals for deferred emission.
-    QStringList newlyOverflowed = m_overflow.applyOverflow(screenId, windows, tileCount);
-    for (const QString& wid : std::as_const(newlyOverflowed)) {
-        state->setFloating(wid, true);
+    QStringList newlyOverflowed;
+    if (initialTiledCount > tileCount) {
+        newlyOverflowed = m_overflow.applyOverflow(screenId, state->tiledWindows(), tileCount);
+        for (const QString& wid : std::as_const(newlyOverflowed)) {
+            state->setFloating(wid, true);
+        }
     }
 
     // Anything the pass just floated still has to reach subscribers, or the
@@ -408,9 +443,9 @@ void AutotileEngine::applyTiling(const QString& screenId)
         // for a window that is still on this screen.
         return;
     }
-    if (zones.size() > windows.size()) {
-        qCWarning(PhosphorTileEngine::lcTileEngine)
-            << "AutotileEngine::applyTiling: zone count exceeds window count" << windows.size() << "vs" << zones.size();
+    if (zones.size() > initialTiledCount) {
+        qCWarning(PhosphorTileEngine::lcTileEngine) << "AutotileEngine::applyTiling: zone count exceeds window count"
+                                                    << initialTiledCount << "vs" << zones.size();
         // Same obligation as the arm above, and reachable for the same reason:
         // retileScreen calls applyTiling unconditionally after a FAILED
         // recalculateLayout ("applying previous zone layout"), so a stale zone
@@ -420,6 +455,22 @@ void AutotileEngine::applyTiling(const QString& screenId)
         // Pending focus left in place for the same reason as the arm above.
         announceFloatOnlyBatch();
         return;
+    }
+
+    // Collect the first tileCount tiled window IDs into a stack-backed array.
+    // This avoids a heap QStringList allocation and stays safe if a signal handler mutates state.
+    QVarLengthArray<QString, 32> windows;
+    if (tileCount > 0) {
+        windows.reserve(tileCount);
+        for (const uint32_t slot : store.orderSlots()) {
+            if (static_cast<int>(windows.size()) >= tileCount) {
+                break;
+            }
+            if (store.isSlotFloating(slot)) {
+                continue;
+            }
+            windows.append(store.slotWindowId(slot));
+        }
     }
 
     // Build batch JSON and emit once to avoid race when effect applies many geometries.
@@ -433,7 +484,8 @@ void AutotileEngine::applyTiling(const QString& screenId)
     // the zone vector (a stale layout outliving a lowered cap), and only the
     // first tileCount zones are actually applied below — judging monocle on
     // zones nothing tiles would answer for a layout that is not on screen.
-    const bool useMonocleMode = isMonocleLayout(zones, tileCount);
+    const int applyCount = static_cast<int>(windows.size());
+    const bool useMonocleMode = isMonocleLayout(zones, applyCount);
 
     // Maximize-to-edges (toggleMaximizeToEdges). Pruned here, the one pass
     // that sees every float and the layout's final shape: a floated window
@@ -443,13 +495,19 @@ void AutotileEngine::applyTiling(const QString& screenId)
     // A float sets the maximize aside rather than ending it, and the window's
     // return to the tiles takes it back, as a scrolling column's float
     // record carries its flag both ways.
-    for (const QString& wid : state->floatingWindows()) {
-        if (m_maximizedToEdgesWindows.remove(wid)) {
-            m_maximizedBeforeFloat.insert(wid);
+    if (!m_maximizedToEdgesWindows.isEmpty() && store.floatingWindowCount() > 0) {
+        for (const uint32_t slot : store.orderSlots()) {
+            if (!store.isSlotFloating(slot)) {
+                continue;
+            }
+            const QString& wid = store.slotWindowId(slot);
+            if (m_maximizedToEdgesWindows.remove(wid)) {
+                m_maximizedBeforeFloat.insert(wid);
+            }
         }
     }
     if (!m_maximizedBeforeFloat.isEmpty()) {
-        for (int i = 0; i < tileCount; ++i) {
+        for (int i = 0; i < applyCount; ++i) {
             if (m_maximizedBeforeFloat.remove(windows[i]) && !useMonocleMode) {
                 m_maximizedToEdgesWindows.insert(windows[i]);
             }
@@ -457,7 +515,7 @@ void AutotileEngine::applyTiling(const QString& screenId)
     }
     if (!m_maximizedToEdgesWindows.isEmpty()) {
         if (useMonocleMode) {
-            for (int i = 0; i < tileCount; ++i) {
+            for (int i = 0; i < applyCount; ++i) {
                 m_maximizedToEdgesWindows.remove(windows[i]);
             }
         }
@@ -479,7 +537,7 @@ void AutotileEngine::applyTiling(const QString& screenId)
         (stackAlgo && stackAlgo->producesOverlappingZones()) ? stackAlgo->overlapStacking() : QString();
 
     QJsonArray arr;
-    for (int i = 0; i < tileCount; ++i) {
+    for (int i = 0; i < applyCount; ++i) {
         if (filterForPreview && windows[i] == filteredWindowId) {
             continue;
         }
@@ -548,7 +606,7 @@ void AutotileEngine::applyTiling(const QString& screenId)
     }
 
     if (Q_UNLIKELY(PhosphorTileEngine::lcTileEngine().isDebugEnabled())) {
-        for (int i = 0; i < tileCount; ++i) {
+        for (int i = 0; i < applyCount; ++i) {
             qCDebug(PhosphorTileEngine::lcTileEngine) << "  applyTiling:" << windows[i] << "zone=" << zones[i];
         }
     }

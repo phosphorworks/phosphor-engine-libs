@@ -293,7 +293,7 @@ void AutotileEngine::windowOpened(const QString& rawWindowId, const QString& scr
                 wasFloating = oldState->isFloating(windowId);
                 PhosphorTiles::TilingAlgorithm* oldAlgo = effectiveAlgorithm(oldKey.screenId);
                 if (oldAlgo && oldAlgo->supportsLifecycleHooks()) {
-                    const int idx = oldState->tiledWindows().indexOf(windowId);
+                    const int idx = oldState->tiledWindowIndex(windowId);
                     if (idx >= 0) {
                         oldAlgo->onWindowRemoved(oldState, idx);
                     }
@@ -707,7 +707,7 @@ void AutotileEngine::migrateWindowBetweenKeys(const QString& windowId, const Til
     // migration path.
     PhosphorTiles::TilingAlgorithm* oldAlgo = effectiveAlgorithm(oldKey.screenId);
     if (oldAlgo && oldAlgo->supportsLifecycleHooks()) {
-        const int idx = oldState->tiledWindows().indexOf(windowId);
+        const int idx = oldState->tiledWindowIndex(windowId);
         if (idx >= 0) {
             oldAlgo->onWindowRemoved(oldState, idx);
         }
@@ -1012,7 +1012,7 @@ void AutotileEngine::onWindowFocused(const QString& windowId)
     // Theater) opt in via retilesOnFocusChange(): reflow when focus actually
     // moves to a different tiled window so the layout can follow it. The checks
     // are ordered cheap-first: the capability bool short-circuits before the
-    // allocating tiledWindows() scan, which would otherwise run on every focus
+    // tiled membership lookup, which would otherwise run on every focus
     // change for every layout. Reflow only when the focused window is on this
     // screen's current context (retileAfterOperation keys on m_activeScreen's
     // current state, so an off-context focus event must not reflow a different
@@ -1021,7 +1021,7 @@ void AutotileEngine::onWindowFocused(const QString& windowId)
     if (previousFocus != windowId) {
         PhosphorTiles::TilingAlgorithm* algo = effectiveAlgorithm(m_activeScreen);
         if (algo && algo->retilesOnFocusChange() && windowKey == currentKeyForScreen(m_activeScreen)
-            && state->tiledWindows().contains(windowId)) {
+            && state->tiledWindowIndex(windowId) >= 0) {
             retileAfterOperation(m_activeScreen, true);
         }
     }
