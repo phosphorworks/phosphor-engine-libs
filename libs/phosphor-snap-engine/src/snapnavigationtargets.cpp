@@ -15,6 +15,7 @@
 
 #include <QRect>
 #include <QStringList>
+#include <QVarLengthArray>
 
 namespace PhosphorSnapEngine {
 
@@ -479,7 +480,7 @@ SpanTargetResult SnapNavigationTargetResolver::getSpanTargetForWindow(const QStr
     // Member rects. A stale member whose zone no longer resolves (layout
     // switched under the span) is dropped from the working set rather than
     // carried forward as a dead id.
-    QVector<QPair<QString, QRect>> members;
+    QVarLengthArray<QPair<QString, QRect>, 16> members;
     for (const QString& zoneId : std::as_const(currentZones)) {
         const QRect geo = m_service->zoneGeometry(zoneId, effectiveScreenId);
         if (geo.isValid()) {
@@ -541,7 +542,7 @@ SpanTargetResult SnapNavigationTargetResolver::getSpanTargetForWindow(const QStr
         result.reason = QStringLiteral("no_active_layout");
         return result;
     }
-    QVector<QPair<QString, QRect>> candidates;
+    QVarLengthArray<QPair<QString, QRect>, 32> candidates;
     const auto layoutZones = layout->zones();
     for (PhosphorZones::Zone* zone : layoutZones) {
         const QString zoneId = zone->id().toString();

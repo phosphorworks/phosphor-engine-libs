@@ -82,6 +82,7 @@ add_library(PhosphorSnapEngine SHARED
     include/PhosphorSnapEngine/SnapEngine.h
     include/PhosphorSnapEngine/PlacementDirective.h
     include/PhosphorSnapEngine/SnapState.h
+    include/PhosphorSnapEngine/SnapStateTable.h
     include/PhosphorSnapEngine/ISnapSettings.h
     include/PhosphorSnapEngine/INavigationStateProvider.h
     include/PhosphorSnapEngine/IZoneAdjacencyResolver.h
@@ -91,6 +92,7 @@ add_library(PhosphorSnapEngine SHARED
     src/SnapEngine.cpp
     src/membership.cpp
     src/SnapState.cpp
+    src/SnapStateTable.cpp
     src/calculate.cpp
     src/commit.cpp
     src/desktopremap.cpp
@@ -208,3 +210,12 @@ phosphor_install_devel(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/PhosphorSnapEngineConfigVersion.cmake"
     DESTINATION ${KDE_INSTALL_LIBDIR}/cmake/PhosphorSnapEngine
 )
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Tests
+# ═══════════════════════════════════════════════════════════════════════════════
+
+if(CMAKE_PROJECT_NAME STREQUAL "PhosphorSnapEngine" OR PHOSPHOR_ENGINE_LIBS_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

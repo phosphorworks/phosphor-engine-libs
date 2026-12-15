@@ -6,6 +6,7 @@
 #include "phosphorsnapengine_export.h"
 #include <PhosphorEngine/IPlacementState.h>
 #include <PhosphorEngine/IWindowRegistry.h>
+#include <PhosphorSnapEngine/SnapStateTable.h>
 
 #include <QHash>
 #include <QObject>
@@ -13,6 +14,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <cstdint>
 #include <optional>
 
 namespace PhosphorEngine {
@@ -55,6 +57,21 @@ public:
     {
         m_windowRegistry = registry;
     }
+
+    /// Pre-reserve backing table capacity for steady-state zero-allocation churn.
+    void reserve(int expectedWindows)
+    {
+        m_table.reserve(expectedWindows);
+    }
+
+    /// Direct read-only view of the QObject-free SoA backing table.
+    const SnapStateTable& table() const noexcept
+    {
+        return m_table;
+    }
+
+    /// Resolve @p windowId (canonicalized through the registry when set) to its generational handle.
+    SnapWindowHandle findHandle(const QString& windowId) const;
 
     // ═══════════════════════════════════════════════════════════════════════════
     // IPlacementState
@@ -119,14 +136,8 @@ public:
     /// layer change (its transient floats round-trip), which needs a focus
     /// slot to condition on — snap holds none, so it clears unconditionally.
     void noteFocused(const QString& windowId);
-    QString lastSnappedFocus() const
-    {
-        return m_lastSnappedFocus;
-    }
-    QString lastFloatingFocus() const
-    {
-        return m_lastFloatingFocus;
-    }
+    QString lastSnappedFocus() const;
+    QString lastFloatingFocus() const;
 
     QString screenForWindow(const QString& windowId) const;
 
@@ -163,22 +174,9 @@ public:
     /// cross-desktop directional focus to find a window to land on.
     QStringList windowsOnScreenAndDesktop(const QString& screenId, int virtualDesktop) const;
 
-    const QHash<QString, QString>& screenAssignments() const
-    {
-        return m_windowScreenAssignments;
-    }
-    const QHash<QString, int>& desktopAssignments() const
-    {
-        return m_windowDesktopAssignments;
-    }
-    void setScreenAssignments(const QHash<QString, QString>& s)
-    {
-        if (m_windowScreenAssignments == s) {
-            return;
-        }
-        m_windowScreenAssignments = s;
-        Q_EMIT stateChanged();
-    }
+    const QHash<QString, QString>& screenAssignments() const;
+    const QHash<QString, int>& desktopAssignments() const;
+    void setScreenAssignments(const QHash<QString, QString>& s);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Floating State
@@ -205,22 +203,9 @@ public:
     void addPreFloatZone(const QString& windowId, const QStringList& zoneIds);
     void addPreFloatScreen(const QString& windowId, const QString& screenId);
 
-    const QHash<QString, QStringList>& preFloatZoneAssignments() const
-    {
-        return m_preFloatZoneAssignments;
-    }
-    const QHash<QString, QString>& preFloatScreenAssignments() const
-    {
-        return m_preFloatScreenAssignments;
-    }
-    void setPreFloatScreenAssignments(const QHash<QString, QString>& a)
-    {
-        if (m_preFloatScreenAssignments == a) {
-            return;
-        }
-        m_preFloatScreenAssignments = a;
-        Q_EMIT stateChanged();
-    }
+    const QHash<QString, QStringList>& preFloatZoneAssignments() const;
+    const QHash<QString, QString>& preFloatScreenAssignments() const;
+    void setPreFloatScreenAssignments(const QHash<QString, QString>& a);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Window Lifecycle
@@ -349,10 +334,7 @@ public:
     // State Access (for persistence layer)
     // ═══════════════════════════════════════════════════════════════════════════
 
-    const QHash<QString, QStringList>& zoneAssignments() const
-    {
-        return m_windowZoneAssignments;
-    }
+    const QHash<QString, QStringList>& zoneAssignments() const;
 
 Q_SIGNALS:
     void windowAssigned(const QString& windowId, const QString& zoneId);
@@ -361,6 +343,21 @@ Q_SIGNALS:
     void stateChanged();
 
 private:
+    enum CompatDirtyBit : uint8_t {
+        CompatZones = 1u << 0,
+        CompatScreens = 1u << 1,
+        CompatDesktops = 1u << 2,
+        CompatPreFloatZones = 1u << 3,
+        CompatPreFloatScreens = 1u << 4,
+        CompatAll = CompatZones | CompatScreens | CompatDesktops | CompatPreFloatZones | CompatPreFloatScreens,
+    };
+
+    static uint8_t compatBitsForFlags(uint8_t flags) noexcept;
+    void markCompatDirty(uint8_t bits) noexcept
+    {
+        m_compatDirtyMask = static_cast<uint8_t>(m_compatDirtyMask | bits);
+    }
+
     /// Resolve a raw windowId to its canonical (first-seen) composite for the
     /// stable instance id, WITHOUT seeding — the daemon seeds once per window in
     /// WindowTrackingAdaptor::setWindowMetadata, so every snap accessor here only
@@ -377,33 +374,15 @@ private:
     /// intact — used by unsnapForFloat so the snap engine still knows which
     /// screen the now-floating window lives on.
     UnassignResult clearZoneAssignment(const QString& windowId, bool preserveScreenAndDesktop);
-
-    QSet<QString> allManagedWindowIds() const
-    {
-        QSet<QString> all;
-        all.reserve(m_windowZoneAssignments.size() + m_floatingWindows.size() + m_autoSnappedWindows.size());
-        for (auto it = m_windowZoneAssignments.constBegin(); it != m_windowZoneAssignments.constEnd(); ++it) {
-            all.insert(it.key());
-        }
-        all.unite(m_floatingWindows);
-        all.unite(m_autoSnappedWindows);
-        return all;
-    }
+    UnassignResult finishZoneClear(const QString& canonicalWindowId, const SnapStateTable::ClearZoneResult& clearRes,
+                                   uint8_t dirtyBits);
 
     QString m_screenId;
 
     /// Borrowed; not owned. See setWindowRegistry. Null in unit tests.
     PhosphorEngine::IWindowRegistry* m_windowRegistry = nullptr;
 
-    QHash<QString, QStringList> m_windowZoneAssignments;
-    QHash<QString, QString> m_windowScreenAssignments;
-    QHash<QString, int> m_windowDesktopAssignments;
-    QSet<QString> m_floatingWindows;
-    QHash<QString, QStringList> m_preFloatZoneAssignments;
-    QHash<QString, QString> m_preFloatScreenAssignments;
-
-    QString m_lastSnappedFocus;
-    QString m_lastFloatingFocus;
+    SnapStateTable m_table;
 
     QString m_lastUsedZoneId;
     QString m_lastUsedScreenId;
@@ -413,7 +392,14 @@ private:
     quint64 m_lastUsedSeq = 0;
 
     QSet<QString> m_userSnappedClasses;
-    QSet<QString> m_autoSnappedWindows;
+
+    // Lazy-synced compatibility views for legacy QHash accessors.
+    mutable QHash<QString, QStringList> m_compatZoneAssignments;
+    mutable QHash<QString, QString> m_compatScreenAssignments;
+    mutable QHash<QString, int> m_compatDesktopAssignments;
+    mutable QHash<QString, QStringList> m_compatPreFloatZoneAssignments;
+    mutable QHash<QString, QString> m_compatPreFloatScreenAssignments;
+    mutable uint8_t m_compatDirtyMask = 0;
 };
 
 } // namespace PhosphorSnapEngine

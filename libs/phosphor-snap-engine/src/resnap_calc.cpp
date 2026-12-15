@@ -17,6 +17,7 @@
 #include <QGuiApplication>
 #include <QScreen>
 #include <QUuid>
+#include <QVarLengthArray>
 
 namespace PhosphorSnapEngine {
 
@@ -116,7 +117,8 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateResnapFromPreviousLayout()
             QStringList heldZones;
             if (!entry->fromRemovedLayout) {
                 for (const QString& zoneId : entry->zoneIds) {
-                    if (PhosphorZones::LayoutUtils::layoutHoldsZones(newLayout, QStringList{zoneId})) {
+                    const QUuid id(zoneId);
+                    if (!id.isNull() && newLayout->zoneById(id) != nullptr) {
                         heldZones.append(zoneId);
                     }
                 }
@@ -204,16 +206,13 @@ void SnapEngine::forEachSnapAssignment(
             continue;
         }
         const bool keyed = !st.key().screenId.isEmpty();
-        const QHash<QString, QStringList>& stZones = state->zoneAssignments();
-        const QHash<QString, QString>& stScreens = state->screenAssignments();
-        const QHash<QString, int>& stDesktops = state->desktopAssignments();
-        for (auto it = stZones.constBegin(); it != stZones.constEnd(); ++it) {
-            if (keyed && !m_states.hasMembership(it.key(), st.key())) {
-                continue;
-            }
-            fn(it.key(), it.value(), stScreens.value(it.key()), stDesktops.value(it.key(), 0), st.key().desktop,
-               st.key().activity);
-        }
+        state->table().forEachSnapped(
+            [&](const QString& windowId, const QStringList& zoneIds, const QString& screenId, int desktop) {
+                if (keyed && !m_states.hasMembership(windowId, st.key())) {
+                    return;
+                }
+                fn(windowId, zoneIds, screenId, desktop, st.key().desktop, st.key().activity);
+            });
     }
 }
 
@@ -408,19 +407,24 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateResnapFromAutotileOrder(const 
     // zone, so two windows that each RECORDED the same zone both restore to it
     // (stacked). The set only gates the positional fallback, which has no recorded
     // intent and must not pile an arbitrary window onto an occupied zone.
-    QSet<int> claimedZoneIndices;
+    QVarLengthArray<uint8_t, 32> claimedZones(zoneCount, 0);
+    int claimedZoneCount = 0;
+    const auto markZoneClaimed = [&](int idx) {
+        if (idx >= 0 && idx < zoneCount && claimedZones[idx] == 0) {
+            claimedZones[idx] = 1;
+            ++claimedZoneCount;
+        }
+    };
     // Seed with zones already reserved by OTHER restore producers in this same batch
     // (the daemon's windowsReleased snap-zone restores for windows floated-in-autotile,
     // which are absent from this window order). This keeps pass-2 from handing a
     // reserved zone to a never-snapped window. Pass-1 still stacks a window onto a
     // reserved zone when that window ALSO recorded it (legitimate multi-window-per-zone).
     for (const QString& zid : preClaimedZoneIds) {
-        const int idx = zoneIndexFor(zid);
-        if (idx >= 0)
-            claimedZoneIndices.insert(idx);
+        markZoneClaimed(zoneIndexFor(zid));
     }
-    // Track windows placed in the first pass for O(1) lookup in the second pass
-    QSet<QString> placedWindowIds;
+    // Track windows placed in the first pass by index for O(1) lookup in pass 2.
+    QVarLengthArray<uint8_t, 64> placedWindows(windowCount, 0);
 
     // First pass: restore windows to their ORIGINAL zone assignment (pre-autotile).
     // Each window's recorded zone comes from recordedSnapZones() — the LIVE snap
@@ -446,7 +450,7 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateResnapFromAutotileOrder(const 
         // intentional (multi-window-per-zone); only the positional fallback below
         // avoids occupied zones.
         QStringList validZoneIds;
-        QList<int> validZoneIndices;
+        QVarLengthArray<int, 16> validZoneIndices;
         for (const QString& zid : savedZones) {
             const int idx = zoneIndexFor(zid);
             if (idx < 0)
@@ -474,9 +478,9 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateResnapFromAutotileOrder(const 
             // with the other batch producers.
             entry.targetScreenId = screenId;
             result.append(entry);
-            placedWindowIds.insert(windowId);
+            placedWindows[i] = 1;
             for (int idx : validZoneIndices)
-                claimedZoneIndices.insert(idx);
+                markZoneClaimed(idx);
         }
     }
 
@@ -484,27 +488,25 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateResnapFromAutotileOrder(const 
     // (autotile order → next unclaimed zone). Iterate all windows and break when
     // zones are exhausted — capping at zoneCount would skip windows past that
     // position even if pass 1 left some zones unclaimed for them to use.
+    int nextZoneScan = 0;
     for (int i = 0; i < windowCount; ++i) {
-        if (claimedZoneIndices.size() >= zoneCount)
+        if (claimedZoneCount >= zoneCount)
             break;
+
+        // Skip if already placed by original-zone restoration
+        if (placedWindows[i] != 0)
+            continue;
 
         const QString& windowId = autotileWindowOrder.at(i);
 
-        // Skip if already placed by original-zone restoration
-        if (placedWindowIds.contains(windowId))
-            continue;
-
-        // Find next unclaimed zone
-        int zoneIdx = -1;
-        for (int z = 0; z < zoneCount; ++z) {
-            if (!claimedZoneIndices.contains(z)) {
-                zoneIdx = z;
-                break;
-            }
+        // Find next unclaimed zone using a monotonic scan cursor.
+        while (nextZoneScan < zoneCount && claimedZones[nextZoneScan] != 0) {
+            ++nextZoneScan;
         }
-        if (zoneIdx < 0)
+        if (nextZoneScan >= zoneCount)
             break; // No more zones available
 
+        const int zoneIdx = nextZoneScan;
         PhosphorZones::Zone* targetZone = zones.at(zoneIdx);
         QRect geo = m_windowTracker->zoneGeometry(targetZone->id().toString(), screenId);
 
@@ -517,7 +519,7 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateResnapFromAutotileOrder(const 
             // Same authoritative-screen stamp as the first pass above.
             entry.targetScreenId = screenId;
             result.append(entry);
-            claimedZoneIndices.insert(zoneIdx);
+            markZoneClaimed(zoneIdx);
         }
     }
 
@@ -561,23 +563,27 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateSnapAllWindowEntries(const QSt
         return result;
     }
 
-    // Track zones we're assigning in this batch (to avoid double-assigning)
-    QSet<QUuid> batchOccupied = occupiedZoneIds;
-
-    for (const QString& windowId : windowIds) {
-        // Find the first unoccupied zone
-        PhosphorZones::Zone* targetZone = nullptr;
-        for (PhosphorZones::Zone* zone : zones) {
-            if (!batchOccupied.contains(zone->id())) {
-                targetZone = zone;
-                break;
-            }
+    // Track occupied zones in a flat stack-backed array so the assignment loop
+    // advances monotonically without hashing QUuid per candidate.
+    const int zoneCount = zones.size();
+    QVarLengthArray<uint8_t, 32> zoneOccupied(zoneCount, 0);
+    for (int z = 0; z < zoneCount; ++z) {
+        if (occupiedZoneIds.contains(zones[z]->id())) {
+            zoneOccupied[z] = 1;
         }
+    }
 
-        if (!targetZone) {
+    result.reserve(std::min(static_cast<int>(windowIds.size()), zoneCount));
+    int nextFreeZone = 0;
+    for (const QString& windowId : windowIds) {
+        while (nextFreeZone < zoneCount && zoneOccupied[nextFreeZone] != 0) {
+            ++nextFreeZone;
+        }
+        if (nextFreeZone >= zoneCount) {
             // No more empty zones available
             break;
         }
+        PhosphorZones::Zone* targetZone = zones[nextFreeZone];
 
         // Route through the WTS wrapper (not the raw geometry util) so the
         // committed frame passes through the reserved snap-border inset seam
@@ -585,13 +591,14 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateSnapAllWindowEntries(const QSt
         // applied) — matching the sibling resnap/restore paths. The wrapper also
         // resolves gaps through the full per-screen/per-layout/context cascade,
         // so this stays consistent with every other committed snap geometry.
-        QRect geo = m_windowTracker->zoneGeometry(targetZone->id().toString(), screenId);
+        const QString targetZoneId = targetZone->id().toString();
+        QRect geo = m_windowTracker->zoneGeometry(targetZoneId, screenId);
 
         if (geo.isValid()) {
             ZoneAssignmentEntry entry;
             entry.windowId = windowId;
             entry.sourceZoneId = QString(); // Not previously snapped
-            entry.targetZoneId = targetZone->id().toString();
+            entry.targetZoneId = targetZoneId;
             entry.targetGeometry = geo;
             // Both fields stamped, even though this one's only caller copies
             // into a struct that carries neither. Every producer in this file
@@ -610,7 +617,8 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateSnapAllWindowEntries(const QSt
             result.append(entry);
 
             // Mark zone as occupied for subsequent iterations
-            batchOccupied.insert(targetZone->id());
+            zoneOccupied[nextFreeZone] = 1;
+            ++nextFreeZone;
         }
     }
 
@@ -728,7 +736,7 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateRotation(bool clockwise, const
         }
 
         // Find zone indices for windows on this screen
-        QVector<QPair<RotationCandidate, int>> windowZoneIndices;
+        QVarLengthArray<QPair<RotationCandidate, int>, 32> windowZoneIndices;
         for (const RotationCandidate& windowEntry : screenIt.value()) {
             const QString& windowId = windowEntry.windowId;
             const QString& storedZoneId = windowEntry.primaryZoneId;

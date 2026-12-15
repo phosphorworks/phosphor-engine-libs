@@ -15,6 +15,8 @@
 #include "pendingcarries_p.h"
 #include "snapenginelogging.h"
 
+#include <QVarLengthArray>
+
 #include <algorithm>
 
 namespace PhosphorSnapEngine {
@@ -57,9 +59,7 @@ void SnapEngine::renumberDesktopsAfterRemoval(int removedDesktop)
         highest = std::max(highest, it.key().desktop);
         if (const SnapState* state = it.value()) {
             highest = std::max(highest, state->lastUsedDesktop());
-            for (const int desktop : state->desktopAssignments()) {
-                highest = std::max(highest, desktop);
-            }
+            highest = std::max(highest, state->table().highestDesktop());
         }
     }
     if (m_evacueePark) {
@@ -135,15 +135,14 @@ void SnapEngine::applyDesktopRemap(const DesktopRemap& remap)
         if (SnapState* existing = m_states.takeState(newKey)) {
             qCWarning(PhosphorSnapEngine::lcSnapEngine)
                 << "applyDesktopRemap: merging a store found at" << newKey.screenId << newKey.desktop;
-            QSet<QString> windows;
-            for (auto it = existing->screenAssignments().cbegin(); it != existing->screenAssignments().cend(); ++it) {
-                windows.insert(it.key());
-            }
-            for (auto it = existing->zoneAssignments().cbegin(); it != existing->zoneAssignments().cend(); ++it) {
-                windows.insert(it.key());
-            }
-            for (const QString& windowId : existing->floatingWindows()) {
-                windows.insert(windowId);
+            QVarLengthArray<QString, 32> windows;
+            const SnapStateTable& existingTable = existing->table();
+            constexpr uint8_t kMigrateMask =
+                SnapStateTable::FlagHasScreen | SnapStateTable::FlagHasZones | SnapStateTable::FlagFloating;
+            for (const uint32_t slot : existingTable.activeSlots()) {
+                if ((existingTable.slotFlags(slot) & kMigrateMask) != 0) {
+                    windows.append(existingTable.slotWindowId(slot));
+                }
             }
             for (const QString& windowId : std::as_const(windows)) {
                 existing->migrateWindowTo(state, windowId, newKey.screenId);
