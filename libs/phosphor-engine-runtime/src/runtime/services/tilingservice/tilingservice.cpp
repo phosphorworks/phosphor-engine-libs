@@ -377,17 +377,32 @@ void TilingService::dispatchWindowOpened(const PhosphorProtocol::WindowOpenedEnt
     // A fresh adoption: whatever float this channel last broadcast for the id
     // predates it, and an exit that bypassed this adaptor left it standing
     // (F593, F604). Before the evacuee arms, which float through the engines.
-    forgetFloatBroadcast(entry.windowId);
     // An evacuee announced on the output it is parked for re-enters its parked
     // place, ahead of the float it could not take where KWin had put it
     // (F1046). One that could not float in place when its output went away
-    // (minimized, or out of view) floats now instead of tiling (F643).
+    // (minimized, or out of view) floats now instead of tiling (F643). Clear
+    // the float broadcast cache before those evacuee arms float through the
+    // engines (F593/F604), while leaving the cache untouched when a normal
+    // open is rejected by isWindowEligibleForTiling.
     if (m_windowTracker) {
-        if (m_windowTracker->readoptOnArrival(entry.windowId, entry.screenId)
-            || m_windowTracker->adoptPendingEvacueeFloat(entry.windowId, entry.screenId)) {
+        if (m_windowTracker->hasPendingEvacuee(entry.windowId)) {
+            forgetFloatBroadcast(entry.windowId);
+            if (m_windowTracker->readoptOnArrival(entry.windowId, entry.screenId)
+                || m_windowTracker->adoptPendingEvacueeFloat(entry.windowId, entry.screenId)) {
+                return;
+            }
+        }
+        // Reject windows that fail engine-side tiling eligibility (structural type,
+        // keep-above, minimize, off-context, minimum size, or user exclusion rule).
+        // Callers that have not pushed WindowMetadata still pass through so legacy
+        // call sites and minimal tests stay compatible.
+        if (!m_windowTracker->isWindowEligibleForTiling(entry.windowId, entry.screenId)) {
+            qCDebug(lcDbusTiling) << "dispatchWindowOpened: rejected ineligible window" << entry.windowId << "on"
+                                  << entry.screenId;
             return;
         }
     }
+    forgetFloatBroadcast(entry.windowId);
     // Whether this announce is the window's first placement, the only kind its
     // open routing runs for. Read before the claim below, which writes this
     // window's placement record.

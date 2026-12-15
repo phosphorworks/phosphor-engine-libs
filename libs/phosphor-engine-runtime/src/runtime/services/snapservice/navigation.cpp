@@ -2,13 +2,23 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngineRuntime/SnapService.h>
+#include <PhosphorEngineRuntime/ISettings.h>
+#include <PhosphorEngineRuntime/WindowEligibility.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
+#include <PhosphorEngineRuntime/WindowTrackerInternal.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/GeometryUtils.h>
+#include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
+#include <PhosphorScreens/ScreenIdentity.h>
+#include <PhosphorZones/LayoutRegistry.h>
+
+#include <QSet>
+
+#include <algorithm>
 
 namespace PhosphorEngineRuntime {
 
@@ -311,18 +321,101 @@ PhosphorProtocol::SnapAllResultList SnapService::calculateSnapAllWindows(const Q
 void SnapService::snapAllWindows(const QString& screenId)
 {
     qCDebug(lcDbusWindow) << "snapAllWindows: screen=" << screenId;
-    if (!m_engine || !m_adaptor) {
+    if (!m_engine || !m_adaptor || !m_adaptor->service()) {
         return;
     }
-    // The effect zone-snaps every window on the screen it is asked for, so
-    // only a known screen snapping runs, switched on and not disabled in the
-    // context in view, as its sibling bus verbs gate it.
+    // Only a known screen that snapping runs, switched on and not disabled in
+    // the context in view, as its sibling bus verbs gate it.
     const QString screen = m_adaptor->resolveBusScreen(screenId);
     if (screen.isEmpty() || !m_engine->isActiveOnScreen(screen) || !snapPermittedForContext(QString(), screen, 0)) {
         qCInfo(lcDbusWindow) << "Bus snap-all refused on" << screenId;
         return;
     }
-    m_engine->snapAllWindows(screen);
+
+    PhosphorEngine::WindowRegistry* const registry = m_adaptor->windowRegistry();
+    if (!registry) {
+        Q_EMIT m_adaptor->navigationFeedback(false, QStringLiteral("snap_all"), QStringLiteral("no_unsnapped_windows"),
+                                             QString(), QString(), screen);
+        return;
+    }
+
+    QSet<QString> snappedCanonicalIds;
+    const QStringList snappedList = m_adaptor->service()->snappedWindows();
+    for (const QString& id : snappedList) {
+        if (!id.isEmpty()) {
+            snappedCanonicalIds.insert(m_adaptor->shadowWindowId(id));
+        }
+    }
+
+    const int shownDesktop = WindowTrackingInternal::shownDesktop(*m_adaptor, screen);
+    const QString currentActivity =
+        m_adaptor->layoutRegistry() ? m_adaptor->layoutRegistry()->currentActivity() : QString();
+
+    QStringList candidates;
+    const QStringList instances = registry->instanceIds();
+    const int minW = m_settings ? m_settings->minimumWindowWidth() : 0;
+    const int minH = m_settings ? m_settings->minimumWindowHeight() : 0;
+    for (const QString& instanceId : instances) {
+        const QString canonicalId = m_adaptor->canonicalWindowIdForInstance(instanceId);
+        if (canonicalId.isEmpty() || registry->isMinimized(canonicalId)
+            || m_adaptor->isInteractiveDragWindow(canonicalId)) {
+            continue;
+        }
+        const QString winScreen = m_adaptor->liveScreenOrMetadataScreenForWindow(canonicalId);
+        if (winScreen.isEmpty() || !PhosphorScreens::ScreenIdentity::screensMatch(winScreen, screen)) {
+            continue;
+        }
+        if (WindowTrackingInternal::ownDesktopOn(m_adaptor->windowDesktopContext(canonicalId), shownDesktop,
+                                                 currentActivity)
+            != 0) {
+            continue;
+        }
+        if (snappedCanonicalIds.contains(m_adaptor->shadowWindowId(canonicalId))) {
+            continue;
+        }
+        QSize frameSize = m_adaptor->frameGeometry(canonicalId).size();
+        if (!frameSize.isValid()) {
+            if (const std::optional<PhosphorEngine::WindowMetadata> meta = registry->metadata(instanceId);
+                meta && meta->width && meta->height && *meta->width > 0 && *meta->height > 0) {
+                frameSize = QSize(*meta->width, *meta->height);
+            }
+        }
+        if (!WindowEligibility::meetsMinimumWindowSize(frameSize, minW, minH)) {
+            continue;
+        }
+        if (!m_adaptor->isWindowEligibleForPlacement(canonicalId, screen)) {
+            continue;
+        }
+        candidates.append(canonicalId);
+    }
+
+    std::sort(candidates.begin(), candidates.end());
+    if (candidates.isEmpty()) {
+        qCDebug(lcDbusWindow) << "snapAllWindows: no unsnapped eligible windows on" << screen;
+        Q_EMIT m_adaptor->navigationFeedback(false, QStringLiteral("snap_all"), QStringLiteral("no_unsnapped_windows"),
+                                             QString(), QString(), screen);
+        return;
+    }
+
+    const QVector<ZoneAssignmentEntry> entries = m_engine->calculateSnapAllWindowEntries(candidates, screen);
+    if (entries.isEmpty()) {
+        qCDebug(lcDbusWindow) << "snapAllWindows: no empty zones available on" << screen;
+        Q_EMIT m_adaptor->navigationFeedback(false, QStringLiteral("snap_all"), QStringLiteral("no_empty_zones"),
+                                             QString(), QString(), screen);
+        return;
+    }
+
+    for (const ZoneAssignmentEntry& entry : entries) {
+        m_engine->recordFreeFrameBeforeUserSnap(entry.windowId, screen);
+    }
+    if (commitBatch(entries, QStringLiteral("snap_all"))) {
+        for (const ZoneAssignmentEntry& entry : entries) {
+            recordSnapIntent(entry.windowId, true);
+        }
+    } else {
+        Q_EMIT m_adaptor->navigationFeedback(false, QStringLiteral("snap_all"), QStringLiteral("no_empty_zones"),
+                                             QString(), QString(), screen);
+    }
 }
 
 void SnapService::applyEngineResnap(const QString& resnapData)

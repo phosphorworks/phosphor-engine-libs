@@ -235,9 +235,10 @@ public Q_SLOTS:
     PhosphorProtocol::SnapAllResultList calculateSnapAllWindows(const QStringList& windowIds, const QString& screenId);
 
     /**
-     * @brief Ask the effect to snap every window on a screen: a screen the
-     *        daemon knows, which snapping runs, switched on and not disabled
-     *        in the context in view
+     * @brief Snap every eligible unsnapped window on a screen into empty zones
+     *        in one operation, committing the assignments and emitting
+     *        applyGeometriesBatch("snap_all"). Refused for an unknown screen,
+     *        one that snapping does not run, or a disabled context.
      */
     void snapAllWindows(const QString& screenId);
 

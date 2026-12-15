@@ -473,6 +473,15 @@ QString WindowTracker::reassertEvacuee(const OutputSettleRow& row, QSet<QString>
     return QString();
 }
 
+bool WindowTracker::hasPendingEvacuee(const QString& windowId) const
+{
+    if (windowId.isEmpty() || !m_evacuees) {
+        return false;
+    }
+    const QString canonical = shadowWindowId(windowId);
+    return m_evacuees->entries.contains(canonical) || m_evacuees->evacueeFloatPending.contains(canonical);
+}
+
 bool WindowTracker::adoptPendingEvacueeFloat(const QString& windowId, const QString& screenId)
 {
     const auto it = m_evacuees->evacueeFloatPending.constFind(shadowWindowId(windowId));
