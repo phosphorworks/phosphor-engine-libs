@@ -10,3 +10,5 @@
 #include <PhosphorEngine/IVirtualDesktopManager.h>
 #include <PhosphorEngine/IWindowTrackingService.h>
 #include <PhosphorEngine/NavigationContext.h>
+#include <PhosphorEngine/WindowMetadata.h>
+#include <PhosphorEngine/WindowRegistryTable.h>

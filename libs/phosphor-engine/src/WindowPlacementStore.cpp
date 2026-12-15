@@ -4,8 +4,8 @@
 #include <PhosphorEngine/WindowPlacementStore.h>
 #include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorIdentity/WindowId.h>
+#include "FlatStringIndex.h"
 
-#include <QJsonArray>
 #include <QLatin1Char>
 #include <QLoggingCategory>
 
@@ -18,221 +18,28 @@ namespace PhosphorEngine {
 namespace {
 Q_LOGGING_CATEGORY(lcPlacementStore, "org.phosphor.engine.placementstore")
 
-// Instance-identity match for STORE keys. The predicate, including its refusal
-// to fuzzy-match a separator-less id, lives in PhosphorIdentity so every library
-// that matches records against a window id shares one contract rather than
-// hand-copying it.
 using PhosphorIdentity::WindowId::sameWindowInstance;
-} // namespace
 
-bool WindowPlacementStore::record(WindowPlacement incoming)
+struct WindowKeyView
 {
-    if (incoming.windowId.isEmpty() || incoming.appId.isEmpty() || !incoming.isValid()) {
-        // Logged: an appId-less capture is dropped here and the window then
-        // has nothing to restore on reopen, which reads downstream as "the
-        // placement was never saved" with no evidence of where it went. The
-        // common source is a window KWin had not classed when the capture ran.
-        qCDebug(lcPlacementStore) << "record: refusing" << incoming.windowId << "appId" << incoming.appId << "valid"
-                                  << incoming.isValid();
-        return false;
+    QStringView key;
+    bool isComposite = false;
+};
+
+WindowKeyView classifyWindowKey(QStringView windowId) noexcept
+{
+    const qsizetype sep = windowId.indexOf(QLatin1Char('|'));
+    if (sep >= 0 && sep + 1 < windowId.size()) {
+        return {windowId.sliced(sep + 1), true};
     }
-
-    // ONE record per window (NOT one per engine). A capture provides only the
-    // CALLING engine's slot (in `engines`) plus any free-geometry update; record()
-    // MERGES that into the window's existing record, leaving the OTHER engine's
-    // slot and the other screens' free geometry untouched. This is what gives
-    // per-mode state independence with a single shared free/float geometry: the
-    // snap engine recording a "snapped" slot never wipes the autotile "floating"
-    // slot, and updating the float position on one screen never drops another
-    // screen's remembered free spot.
-    //
-    // Locate the existing record for the same live instance, wherever it lives.
-    // Instance uniqueness holds for ids sameWindowInstance can relate (composite
-    // `app|uuid` forms) — two BARE-id entries under different buckets fall
-    // outside that guarantee (see clearFreeGeometry's all-bucket sweep) — so
-    // once found we stop, WITHOUT running the loop's `++it` after a possible
-    // erase(it) (would increment an invalidated iterator).
-    for (auto it = m_byApp.begin(); it != m_byApp.end();) {
-        QList<WindowPlacement>& bucket = it.value();
-        for (int i = 0; i < bucket.size(); ++i) {
-            const WindowPlacement& stored = bucket.at(i);
-            if (!sameWindowInstance(stored.windowId, incoming.windowId)) {
-                continue;
-            }
-            // Merge incoming into a copy of the existing record. Context (screen /
-            // desktop / activity) is the OWNING engine's business, so only a
-            // real engine capture updates it — a geometry-only write (no engine slot,
-            // e.g. recordFreeGeometry) must NOT clobber the managed-context fields.
-            WindowPlacement merged = bucket.at(i);
-            merged.windowId = incoming.windowId;
-            if (!incoming.engines.isEmpty()) {
-                // Never blank a known managed screen: an engine capture with
-                // an EMPTY screenId (a floating window whose engine lost its
-                // screen assignment) must not make the record screen-agnostic
-                // forever — the reopen accept and the cross-screen downgrade
-                // both key off a real screen value.
-                if (!incoming.screenId.isEmpty()) {
-                    merged.screenId = incoming.screenId;
-                }
-                merged.virtualDesktop = incoming.virtualDesktop;
-                merged.activity = incoming.activity;
-            }
-            for (auto e = incoming.engines.constBegin(); e != incoming.engines.constEnd(); ++e) {
-                EngineSlot slot = e.value();
-                // zonesByDesktop ACCUMULATES; every other field in the slot is
-                // a snapshot the incoming capture owns outright.
-                //
-                // A capture describes the context it ran in, so it can only
-                // ever name the desktops the window is a member of AT THAT
-                // MOMENT. Letting it replace the map made the field erase
-                // itself: a window snapped on desktops 1 and 2 wrote both, and
-                // the very next save — taken while it held one membership, as
-                // happens constantly — wrote a slot with an empty map and took
-                // the other desktop's zone with it. The restore then found
-                // nothing to seed.
-                //
-                // Merging per DESKTOP rather than wholesale keeps a genuine
-                // update authoritative: re-snapping on desktop 2 overwrites
-                // key 2 and leaves key 1 alone. Forgetting a desktop is a
-                // deliberate act (the span shrank, the window closed), and
-                // those paths clear the entry explicitly rather than relying
-                // on a capture's silence.
-                if (const auto stored = merged.engines.constFind(e.key()); stored != merged.engines.constEnd()) {
-                    for (auto d = stored->zonesByDesktop.constBegin(); d != stored->zonesByDesktop.constEnd(); ++d) {
-                        if (!slot.zonesByDesktop.contains(d.key())) {
-                            slot.zonesByDesktop.insert(d.key(), d.value());
-                        }
-                    }
-                }
-                merged.engines.insert(e.key(), slot);
-            }
-            for (auto g = incoming.freeGeometryByScreen.constBegin(); g != incoming.freeGeometryByScreen.constEnd();
-                 ++g) {
-                merged.freeGeometryByScreen.insert(g.key(), g.value());
-            }
-
-            const bool appIdChanged = (it.key() != incoming.appId);
-            if (!appIdChanged && merged.sameContentAs(bucket.at(i))) {
-                // Content-identical re-capture (sequence aside): leave the existing
-                // record untouched and report "no change" so the save loop settles.
-                // It is unstamped, so the mark is what says a live window saw it in
-                // the live numbering (remapRestoredDesktopZones, F1103).
-                m_touchedThisSession.insert(stored.windowId);
-                return false;
-            }
-            merged.appId = incoming.appId;
-            merged.sequence = ++m_sequence;
-
-            // RE-KEY the open claim rather than dropping it whenever the stored
-            // id STRING changes: the record is not going away, it is being
-            // rewritten, and windowId is the composite `prefix|uuid`, so a
-            // mid-session rename (the bucket moves) or a caller passing a
-            // different prefix for the same instance (the bucket stays, since
-            // it keys on the registry's class) both change the string while
-            // the record survives. Dropping would lose a live claim; leaving it
-            // would be worse still — m_claimedBy would keep the old id, so
-            // pairingAllows still finds the key, does NOT take its fail-open
-            // branch, and locks the instance out of every record for the rest
-            // of the open. Both branches below therefore share this, before
-            // either commits `merged`.
-            if (stored.windowId != merged.windowId) {
-                if (const auto owner = m_claimedBy.constFind(stored.windowId); owner != m_claimedBy.constEnd()) {
-                    const QString instance = *owner;
-                    m_claimedBy.remove(stored.windowId);
-                    m_claimedBy.insert(merged.windowId, instance);
-                    m_openPairing.insert(instance, merged.windowId);
-                }
-            }
-
-            if (!appIdChanged) {
-                bucket[i] = merged; // same bucket — update in place
-                return true;
-            }
-            // appId changed (mid-session rename): drop the stale entry here and
-            // re-insert under the new appId bucket below.
-            bucket.removeAt(i);
-            if (bucket.isEmpty()) {
-                m_byApp.erase(it); // iterator consumed — do not ++it
-            }
-            QList<WindowPlacement>& dst = m_byApp[merged.appId];
-            evictForCapacity(dst);
-            dst.append(merged);
-            return true;
-        }
-        // No match in this bucket — advance. (A match always returns above; the
-        // appId-rename branch consumes the iterator via erase and returns, so we
-        // only reach here when the inner loop fell through without a hit.)
-        ++it;
-    }
-
-    // No existing record for this window — append a fresh one.
-    incoming.sequence = ++m_sequence;
-    QList<WindowPlacement>& bucket = m_byApp[incoming.appId];
-    evictForCapacity(bucket);
-    bucket.append(incoming);
-    return true;
+    return {windowId, false};
 }
 
-void WindowPlacementStore::evictForCapacity(QList<WindowPlacement>& bucket)
-{
-    // Evict contentless residue FIRST (oldest such entry), then the oldest
-    // record NOT bound to a still-open window, and only as the last resort
-    // the positionally-oldest record outright. The first tier exists because
-    // a bare floating slot with no geometry must never push a real snapped or
-    // tiled placement out of the FIFO (WindowPlacement::hasRestorableContent
-    // documents this exact starvation hazard); the second because deleting a
-    // LIVE window's record leaves that window recordless — the same harm the
-    // live-instance probe guards takeForReopen's fallback against, reached by
-    // the eviction door instead.
-    while (bucket.size() >= MaxPerApp) {
-        int victim = -1;
-        for (int i = 0; i < bucket.size(); ++i) {
-            if (!bucket.at(i).hasRestorableContent()) {
-                victim = i;
-                break;
-            }
-        }
-        // In production the probe is installed in the WindowTrackingService
-        // constructor, so this tier always runs. It is guarded because a store
-        // used without one (a unit test, or a future embedder) would otherwise
-        // fall straight to the positional last resort below and could delete a
-        // live window's record — the very harm this tier exists to prevent.
-        if (victim < 0 && m_liveInstanceProbe) {
-            for (int i = 0; i < bucket.size(); ++i) {
-                if (!m_liveInstanceProbe(bucket.at(i).windowId)) {
-                    victim = i;
-                    break;
-                }
-            }
-        }
-        const int idx = victim >= 0 ? victim : 0;
-        if (victim < 0) {
-            // Every record in the bucket is restorable and live: the head
-            // goes, and its window keeps no float-back. Loud, because the
-            // window is still open and nothing else will explain the loss.
-            qCWarning(lcPlacementStore) << "evictForCapacity: bucket full of live records, evicting"
-                                        << bucket.at(idx).windowId << "which is still open";
-        }
-        // Drop any open claim naming the record about to go, or the instance
-        // that claimed it becomes unpairable and restores nothing.
-        forgetRemovedRecord(bucket.at(idx).windowId);
-        bucket.removeAt(idx);
-    }
-}
-
-namespace {
 /// True when @p p carries float-back geometry but NO managed (snapped/tiled)
-/// engine slot — i.e. a pure floating placement whose only value is its
-/// remembered free position. A record with a snapped/tiled slot is a managed
-/// placement and is never a collapse candidate, and neither is one floating
-/// on its current desktop but snapped on another (zonesByDesktop non-empty):
-/// those zones are managed placement too.
+/// engine slot. A record with a snapped/tiled slot or non-empty zonesByDesktop
+/// is a managed placement and is never a collapse candidate.
 bool isPureFloatRecord(const WindowPlacement& p)
 {
-    // A slot-LESS record with remembered free geometry (the shape
-    // recordFreeGeometry produces) is the purest float duplicate there is —
-    // exactly what the collapse exists to converge. Only an empty record with
-    // neither slots nor geometry is excluded (nothing to keep or prune).
     if (p.engines.isEmpty()) {
         return !p.freeGeometryByScreen.isEmpty();
     }
@@ -244,111 +51,694 @@ bool isPureFloatRecord(const WindowPlacement& p)
     }
     return true;
 }
+
+/// Reopen accept predicate shared by the tiling engines.
+bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QString& windowId, const QString& screenId)
+{
+    const EngineSlot s = p.slotFor(engineId);
+    if (s.state == WindowPlacement::stateFloating()) {
+        const bool sameInstance = sameWindowInstance(p.windowId, windowId);
+        if (!sameInstance && !p.anyFreeGeometry().isValid()) {
+            return false;
+        }
+        return p.screenId.isEmpty() || p.screenId == screenId;
+    }
+    return false;
+}
+
+/// Move @p p's per-desktop zones and its record-level desktop through @p remap.
+/// True when anything moved.
+bool remapPlacementDesktops(WindowPlacement& p, const DesktopRemap& remap)
+{
+    bool touched = false;
+    for (auto slot = p.engines.begin(); slot != p.engines.end(); ++slot) {
+        QHash<int, QStringList>& byDesktop = slot->zonesByDesktop;
+        if (byDesktop.isEmpty()) {
+            continue;
+        }
+        QHash<int, QStringList> moved;
+        QHash<int, QStringList> kept;
+        for (auto d = byDesktop.constBegin(); d != byDesktop.constEnd(); ++d) {
+            const int to = remap.map(d.key());
+            touched = touched || to != d.key();
+            if (to < 1) {
+                continue;
+            }
+            (to != d.key() ? moved : kept).insert(to, d.value());
+        }
+        kept.insert(moved);
+        byDesktop = std::move(kept);
+    }
+    if (const int to = remap.map(p.virtualDesktop); to != p.virtualDesktop) {
+        p.virtualDesktop = to;
+        touched = true;
+    }
+    return touched;
+}
+
 } // namespace
+
+WindowPlacementStore::WindowPlacementStore(const WindowPlacementStore& other)
+    : m_records(other.m_records)
+    , m_windowIds(other.m_windowIds)
+    , m_keyStrings(other.m_keyStrings)
+    , m_appIds(other.m_appIds)
+    , m_sequences(other.m_sequences)
+    , m_flags(other.m_flags)
+    , m_denseToSlot(other.m_denseToSlot)
+    , m_slotToDense(other.m_slotToDense)
+    , m_nextSameKeySlot(other.m_nextSameKeySlot)
+    , m_slotClaimDense(other.m_slotClaimDense)
+    , m_freeSlots(other.m_freeSlots)
+    , m_compositeBuckets(other.m_compositeBuckets)
+    , m_compositeCount(other.m_compositeCount)
+    , m_exactBuckets(other.m_exactBuckets)
+    , m_exactCount(other.m_exactCount)
+    , m_appBucketKeys(other.m_appBucketKeys)
+    , m_appBucketSlots(other.m_appBucketSlots)
+    , m_appBucketBuckets(other.m_appBucketBuckets)
+    , m_appBucketCount(other.m_appBucketCount)
+    , m_claimInstances(other.m_claimInstances)
+    , m_claimSlots(other.m_claimSlots)
+    , m_openPairingBuckets(other.m_openPairingBuckets)
+    , m_openPairingCount(other.m_openPairingCount)
+    , m_sequence(other.m_sequence)
+    , m_liveInstanceProbe(other.m_liveInstanceProbe)
+{
+    // Preserve noexcept removeSlot() capacity guarantee on copied stores.
+    Detail::reserveIfSmaller(m_freeSlots, m_slotToDense.size());
+}
+
+WindowPlacementStore& WindowPlacementStore::operator=(const WindowPlacementStore& other)
+{
+    if (this == &other) {
+        return *this;
+    }
+    WindowPlacementStore copy(other);
+    *this = std::move(copy);
+    return *this;
+}
+
+WindowPlacementStore::WindowPlacementStore(WindowPlacementStore&& other) noexcept
+    : m_records(std::move(other.m_records))
+    , m_windowIds(std::move(other.m_windowIds))
+    , m_keyStrings(std::move(other.m_keyStrings))
+    , m_appIds(std::move(other.m_appIds))
+    , m_sequences(std::move(other.m_sequences))
+    , m_flags(std::move(other.m_flags))
+    , m_denseToSlot(std::move(other.m_denseToSlot))
+    , m_slotToDense(std::move(other.m_slotToDense))
+    , m_nextSameKeySlot(std::move(other.m_nextSameKeySlot))
+    , m_slotClaimDense(std::move(other.m_slotClaimDense))
+    , m_freeSlots(std::move(other.m_freeSlots))
+    , m_compositeBuckets(std::move(other.m_compositeBuckets))
+    , m_compositeCount(std::exchange(other.m_compositeCount, 0))
+    , m_exactBuckets(std::move(other.m_exactBuckets))
+    , m_exactCount(std::exchange(other.m_exactCount, 0))
+    , m_appBucketKeys(std::move(other.m_appBucketKeys))
+    , m_appBucketSlots(std::move(other.m_appBucketSlots))
+    , m_appBucketBuckets(std::move(other.m_appBucketBuckets))
+    , m_appBucketCount(std::exchange(other.m_appBucketCount, 0))
+    , m_claimInstances(std::move(other.m_claimInstances))
+    , m_claimSlots(std::move(other.m_claimSlots))
+    , m_openPairingBuckets(std::move(other.m_openPairingBuckets))
+    , m_openPairingCount(std::exchange(other.m_openPairingCount, 0))
+    , m_sequence(std::exchange(other.m_sequence, 0))
+    , m_liveInstanceProbe(std::move(other.m_liveInstanceProbe))
+{
+}
+
+WindowPlacementStore& WindowPlacementStore::operator=(WindowPlacementStore&& other) noexcept
+{
+    if (this == &other) {
+        return *this;
+    }
+    m_records = std::move(other.m_records);
+    m_windowIds = std::move(other.m_windowIds);
+    m_keyStrings = std::move(other.m_keyStrings);
+    m_appIds = std::move(other.m_appIds);
+    m_sequences = std::move(other.m_sequences);
+    m_flags = std::move(other.m_flags);
+    m_denseToSlot = std::move(other.m_denseToSlot);
+    m_slotToDense = std::move(other.m_slotToDense);
+    m_nextSameKeySlot = std::move(other.m_nextSameKeySlot);
+    m_slotClaimDense = std::move(other.m_slotClaimDense);
+    m_freeSlots = std::move(other.m_freeSlots);
+    m_compositeBuckets = std::move(other.m_compositeBuckets);
+    m_compositeCount = std::exchange(other.m_compositeCount, 0);
+    m_exactBuckets = std::move(other.m_exactBuckets);
+    m_exactCount = std::exchange(other.m_exactCount, 0);
+    m_appBucketKeys = std::move(other.m_appBucketKeys);
+    m_appBucketSlots = std::move(other.m_appBucketSlots);
+    m_appBucketBuckets = std::move(other.m_appBucketBuckets);
+    m_appBucketCount = std::exchange(other.m_appBucketCount, 0);
+    m_claimInstances = std::move(other.m_claimInstances);
+    m_claimSlots = std::move(other.m_claimSlots);
+    m_openPairingBuckets = std::move(other.m_openPairingBuckets);
+    m_openPairingCount = std::exchange(other.m_openPairingCount, 0);
+    m_sequence = std::exchange(other.m_sequence, 0);
+    m_liveInstanceProbe = std::move(other.m_liveInstanceProbe);
+    return *this;
+}
+
+void WindowPlacementStore::reserve(int expectedRecords)
+{
+    if (expectedRecords <= 0) {
+        return;
+    }
+    const std::size_t target = static_cast<std::size_t>(expectedRecords);
+    Detail::reserveIfSmaller(m_records, target);
+    Detail::reserveIfSmaller(m_windowIds, target);
+    Detail::reserveIfSmaller(m_keyStrings, target);
+    Detail::reserveIfSmaller(m_appIds, target);
+    Detail::reserveIfSmaller(m_sequences, target);
+    Detail::reserveIfSmaller(m_flags, target);
+    Detail::reserveIfSmaller(m_denseToSlot, target);
+    Detail::reserveIfSmaller(m_slotToDense, target);
+    Detail::reserveIfSmaller(m_nextSameKeySlot, target);
+    Detail::reserveIfSmaller(m_slotClaimDense, target);
+    Detail::reserveIfSmaller(m_freeSlots, target);
+    Detail::flatIndexReserve(m_compositeBuckets, target);
+    Detail::flatIndexReserve(m_exactBuckets, std::max<std::size_t>(8, target / 4));
+    Detail::flatIndexReserve(m_appBucketBuckets, std::max<std::size_t>(8, target / 2));
+}
+
+void WindowPlacementStore::clearAllStorage() noexcept
+{
+    m_records.clear();
+    m_windowIds.clear();
+    m_keyStrings.clear();
+    m_appIds.clear();
+    m_sequences.clear();
+    m_flags.clear();
+    m_denseToSlot.clear();
+
+    m_slotToDense.clear();
+    m_nextSameKeySlot.clear();
+    m_slotClaimDense.clear();
+    m_freeSlots.clear();
+
+    Detail::flatIndexClear(m_compositeBuckets, m_compositeCount);
+    Detail::flatIndexClear(m_exactBuckets, m_exactCount);
+
+    m_appBucketKeys.clear();
+    m_appBucketSlots.clear();
+    Detail::flatIndexClear(m_appBucketBuckets, m_appBucketCount);
+
+    m_claimInstances.clear();
+    m_claimSlots.clear();
+    Detail::flatIndexClear(m_openPairingBuckets, m_openPairingCount);
+
+    m_sequence = 0;
+}
+
+void WindowPlacementStore::ensureRecordCapacityForAdd()
+{
+    const std::size_t needed = m_records.size() + 1;
+    const std::size_t cap = m_records.capacity();
+    const std::size_t target = (needed > cap) ? std::max(needed, std::max<std::size_t>(8, cap * 2)) : cap;
+
+    Detail::reserveIfSmaller(m_records, target);
+    Detail::reserveIfSmaller(m_windowIds, target);
+    Detail::reserveIfSmaller(m_keyStrings, target);
+    Detail::reserveIfSmaller(m_appIds, target);
+    Detail::reserveIfSmaller(m_sequences, target);
+    Detail::reserveIfSmaller(m_flags, target);
+    Detail::reserveIfSmaller(m_denseToSlot, target);
+
+    if (m_freeSlots.empty()) {
+        const std::size_t slotNeeded = m_slotToDense.size() + 1;
+        const std::size_t slotCap = m_slotToDense.capacity();
+        const std::size_t slotTarget =
+            (slotNeeded > slotCap) ? std::max(slotNeeded, std::max<std::size_t>(8, slotCap * 2)) : slotCap;
+        Detail::reserveIfSmaller(m_slotToDense, slotTarget);
+        Detail::reserveIfSmaller(m_nextSameKeySlot, slotTarget);
+        Detail::reserveIfSmaller(m_slotClaimDense, slotTarget);
+        Detail::reserveIfSmaller(m_freeSlots, slotTarget);
+    }
+}
+
+uint32_t WindowPlacementStore::allocateSlot()
+{
+    if (!m_freeSlots.empty()) {
+        const uint32_t slot = m_freeSlots.back();
+        m_freeSlots.pop_back();
+        m_nextSameKeySlot[slot] = InvalidSlot;
+        m_slotClaimDense[slot] = -1;
+        return slot;
+    }
+    const uint32_t slot = static_cast<uint32_t>(m_slotToDense.size());
+    m_slotToDense.push_back(-1);
+    m_nextSameKeySlot.push_back(InvalidSlot);
+    m_slotClaimDense.push_back(-1);
+    return slot;
+}
+
+void WindowPlacementStore::refreshDerivedFlags(std::size_t denseIdx) noexcept
+{
+    const WindowPlacement& p = m_records[denseIdx];
+    uint8_t fl = static_cast<uint8_t>(m_flags[denseIdx] & (FlagCompositeKey | FlagTouchedThisSession));
+    if (!p.engines.isEmpty()) {
+        fl |= FlagHasEngines;
+    }
+    if (p.hasRestorableContent()) {
+        fl |= FlagHasRestorable;
+    }
+    if (isPureFloatRecord(p)) {
+        fl |= FlagIsPureFloat;
+    }
+    m_flags[denseIdx] = fl;
+}
+
+uint32_t WindowPlacementStore::findFirstMatchingSlot(QStringView windowId) const noexcept
+{
+    if (windowId.isEmpty()) {
+        return InvalidSlot;
+    }
+    const WindowKeyView kv = classifyWindowKey(windowId);
+    const auto keyOfSlot = [this](uint32_t slot) noexcept -> QStringView {
+        return QStringView(m_keyStrings[static_cast<std::size_t>(m_slotToDense[slot])]);
+    };
+    if (kv.isComposite) {
+        return Detail::flatIndexFind(m_compositeBuckets, m_compositeCount, kv.key, keyOfSlot);
+    }
+    return Detail::flatIndexFind(m_exactBuckets, m_exactCount, kv.key, keyOfSlot);
+}
+
+void WindowPlacementStore::indexKeyInsert(uint32_t slot, QStringView key, bool isComposite)
+{
+    auto& buckets = isComposite ? m_compositeBuckets : m_exactBuckets;
+    auto& count = isComposite ? m_compositeCount : m_exactCount;
+    const auto keyOfSlot = [this](uint32_t s) noexcept -> QStringView {
+        return QStringView(m_keyStrings[static_cast<std::size_t>(m_slotToDense[s])]);
+    };
+    const uint32_t prevHead = Detail::flatIndexFind(buckets, count, key, keyOfSlot);
+    m_nextSameKeySlot[slot] = prevHead;
+    Detail::flatIndexUpsert(buckets, count, key, slot, keyOfSlot);
+}
+
+void WindowPlacementStore::indexKeyRemove(uint32_t slot, QStringView key, bool isComposite) noexcept
+{
+    auto& buckets = isComposite ? m_compositeBuckets : m_exactBuckets;
+    auto& count = isComposite ? m_compositeCount : m_exactCount;
+    const auto keyOfSlot = [this](uint32_t s) noexcept -> QStringView {
+        return QStringView(m_keyStrings[static_cast<std::size_t>(m_slotToDense[s])]);
+    };
+    const uint32_t head = Detail::flatIndexFind(buckets, count, key, keyOfSlot);
+    if (head == InvalidSlot) {
+        m_nextSameKeySlot[slot] = InvalidSlot;
+        return;
+    }
+    if (head == slot) {
+        const uint32_t next = m_nextSameKeySlot[slot];
+        if (next == InvalidSlot) {
+            Detail::flatIndexEraseByKeyAndValue(buckets, count, key, slot);
+        } else {
+            Detail::flatIndexReplaceValue(buckets, count, key, slot, next);
+        }
+        m_nextSameKeySlot[slot] = InvalidSlot;
+        return;
+    }
+    uint32_t prev = head;
+    while (prev != InvalidSlot && m_nextSameKeySlot[prev] != slot) {
+        prev = m_nextSameKeySlot[prev];
+    }
+    if (prev != InvalidSlot) {
+        m_nextSameKeySlot[prev] = m_nextSameKeySlot[slot];
+    }
+    m_nextSameKeySlot[slot] = InvalidSlot;
+}
+
+uint32_t WindowPlacementStore::findAppBucket(QStringView appId) const noexcept
+{
+    if (appId.isEmpty()) {
+        return InvalidSlot;
+    }
+    return Detail::flatIndexFind(m_appBucketBuckets, m_appBucketCount, appId,
+                                 [this](uint32_t idx) noexcept -> QStringView {
+                                     return QStringView(m_appBucketKeys[idx]);
+                                 });
+}
+
+uint32_t WindowPlacementStore::getOrCreateAppBucket(const QString& appId)
+{
+    const uint32_t existing = findAppBucket(QStringView(appId));
+    if (existing != InvalidSlot) {
+        return existing;
+    }
+    const std::size_t needed = m_appBucketKeys.size() + 1;
+    const std::size_t cap = m_appBucketKeys.capacity();
+    if (needed > cap) {
+        const std::size_t target = std::max(needed, std::max<std::size_t>(8, cap * 2));
+        Detail::reserveIfSmaller(m_appBucketKeys, target);
+        Detail::reserveIfSmaller(m_appBucketSlots, target);
+    }
+    const uint32_t bucketIdx = static_cast<uint32_t>(m_appBucketKeys.size());
+    m_appBucketKeys.push_back(appId);
+    m_appBucketSlots.emplace_back();
+    m_appBucketSlots.back().reserve(MaxPerApp);
+    Detail::flatIndexUpsert(m_appBucketBuckets, m_appBucketCount, QStringView(m_appBucketKeys[bucketIdx]), bucketIdx,
+                            [this](uint32_t idx) noexcept -> QStringView {
+                                return QStringView(m_appBucketKeys[idx]);
+                            });
+    return bucketIdx;
+}
+
+void WindowPlacementStore::removeEmptyAppBucket(uint32_t bucketIdx) noexcept
+{
+    Detail::flatIndexEraseByKeyAndValue(m_appBucketBuckets, m_appBucketCount, QStringView(m_appBucketKeys[bucketIdx]),
+                                        bucketIdx);
+    const std::size_t idx = static_cast<std::size_t>(bucketIdx);
+    const std::size_t last = m_appBucketKeys.size() - 1;
+    if (idx != last) {
+        m_appBucketKeys[idx] = std::move(m_appBucketKeys[last]);
+        m_appBucketSlots[idx] = std::move(m_appBucketSlots[last]);
+        Detail::flatIndexReplaceValue(m_appBucketBuckets, m_appBucketCount, QStringView(m_appBucketKeys[idx]),
+                                      static_cast<uint32_t>(last), bucketIdx);
+    }
+    m_appBucketKeys.pop_back();
+    m_appBucketSlots.pop_back();
+}
+
+void WindowPlacementStore::eraseSlotFromAppBucket(QStringView appId, uint32_t slot) noexcept
+{
+    const uint32_t bucketIdx = findAppBucket(appId);
+    if (bucketIdx == InvalidSlot) {
+        return;
+    }
+    auto& slots = m_appBucketSlots[bucketIdx];
+    const auto it = std::find(slots.begin(), slots.end(), slot);
+    if (it != slots.end()) {
+        slots.erase(it);
+    }
+    if (slots.empty()) {
+        removeEmptyAppBucket(bucketIdx);
+    }
+}
+
+uint32_t WindowPlacementStore::insertRecord(WindowPlacement&& placement)
+{
+    ensureRecordCapacityForAdd();
+    const uint32_t slot = allocateSlot();
+    const std::size_t dense = m_records.size();
+
+    const WindowKeyView kv = classifyWindowKey(QStringView(placement.windowId));
+    QString keyStr = kv.isComposite ? kv.key.toString() : placement.windowId;
+
+    m_slotToDense[slot] = static_cast<int32_t>(dense);
+    m_denseToSlot.push_back(slot);
+    m_windowIds.push_back(placement.windowId);
+    m_keyStrings.push_back(std::move(keyStr));
+    m_appIds.push_back(placement.appId);
+    m_sequences.push_back(placement.sequence);
+    m_flags.push_back(kv.isComposite ? FlagCompositeKey : 0U);
+    m_records.push_back(std::move(placement));
+
+    refreshDerivedFlags(dense);
+    indexKeyInsert(slot, QStringView(m_keyStrings[dense]), kv.isComposite);
+    return slot;
+}
+
+void WindowPlacementStore::removeSlot(uint32_t slot, bool removeFromAppBucket) noexcept
+{
+    if (slot >= m_slotToDense.size() || m_slotToDense[slot] < 0) {
+        return;
+    }
+    const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+
+    dropClaimsNaming(slot);
+    indexKeyRemove(slot, QStringView(m_keyStrings[dense]), (m_flags[dense] & FlagCompositeKey) != 0);
+    if (removeFromAppBucket) {
+        eraseSlotFromAppBucket(QStringView(m_appIds[dense]), slot);
+    }
+
+    const std::size_t last = m_records.size() - 1;
+    if (dense != last) {
+        m_records[dense] = std::move(m_records[last]);
+        m_windowIds[dense] = std::move(m_windowIds[last]);
+        m_keyStrings[dense] = std::move(m_keyStrings[last]);
+        m_appIds[dense] = std::move(m_appIds[last]);
+        m_sequences[dense] = m_sequences[last];
+        m_flags[dense] = m_flags[last];
+        m_denseToSlot[dense] = m_denseToSlot[last];
+        m_slotToDense[m_denseToSlot[dense]] = static_cast<int32_t>(dense);
+    }
+
+    m_records.pop_back();
+    m_windowIds.pop_back();
+    m_keyStrings.pop_back();
+    m_appIds.pop_back();
+    m_sequences.pop_back();
+    m_flags.pop_back();
+    m_denseToSlot.pop_back();
+
+    m_slotToDense[slot] = -1;
+    m_nextSameKeySlot[slot] = InvalidSlot;
+    m_slotClaimDense[slot] = -1;
+    m_freeSlots.push_back(slot);
+}
+
+bool WindowPlacementStore::record(WindowPlacement incoming)
+{
+    if (incoming.windowId.isEmpty() || incoming.appId.isEmpty() || !incoming.isValid()) {
+        qCDebug(lcPlacementStore) << "record: refusing" << incoming.windowId << "appId" << incoming.appId << "valid"
+                                  << incoming.isValid();
+        return false;
+    }
+
+    const uint32_t existingSlot = findFirstMatchingSlot(QStringView(incoming.windowId));
+    if (existingSlot != InvalidSlot) {
+        const std::size_t dense = static_cast<std::size_t>(m_slotToDense[existingSlot]);
+        const WindowPlacement& stored = m_records[dense];
+        const bool appIdChanged = (m_appIds[dense] != incoming.appId);
+
+        // Zero-copy fast path for content-identical re-captures (avoids copying and detaching QHashes).
+        if (!appIdChanged && stored.windowId == incoming.windowId) {
+            bool identical = true;
+            if (!incoming.engines.isEmpty()) {
+                if ((!incoming.screenId.isEmpty() && stored.screenId != incoming.screenId)
+                    || stored.virtualDesktop != incoming.virtualDesktop || stored.activity != incoming.activity) {
+                    identical = false;
+                }
+            }
+            if (identical) {
+                for (auto e = incoming.engines.constBegin(); e != incoming.engines.constEnd(); ++e) {
+                    const auto storedSlot = stored.engines.constFind(e.key());
+                    if (storedSlot == stored.engines.constEnd() || storedSlot->state != e->state
+                        || storedSlot->zoneIds != e->zoneIds || storedSlot->order != e->order
+                        || storedSlot->maximizedToEdges != e->maximizedToEdges) {
+                        identical = false;
+                        break;
+                    }
+                    for (auto d = e->zonesByDesktop.constBegin(); d != e->zonesByDesktop.constEnd(); ++d) {
+                        const auto sd = storedSlot->zonesByDesktop.constFind(d.key());
+                        if (sd == storedSlot->zonesByDesktop.constEnd() || sd.value() != d.value()) {
+                            identical = false;
+                            break;
+                        }
+                    }
+                    if (!identical) {
+                        break;
+                    }
+                }
+            }
+            if (identical) {
+                for (auto g = incoming.freeGeometryByScreen.constBegin(); g != incoming.freeGeometryByScreen.constEnd();
+                     ++g) {
+                    const auto sg = stored.freeGeometryByScreen.constFind(g.key());
+                    if (sg == stored.freeGeometryByScreen.constEnd() || sg.value() != g.value()) {
+                        identical = false;
+                        break;
+                    }
+                }
+            }
+            if (identical) {
+                m_flags[dense] |= FlagTouchedThisSession;
+                return false;
+            }
+        }
+
+        WindowPlacement merged = stored;
+        merged.windowId = incoming.windowId;
+        if (!incoming.engines.isEmpty()) {
+            if (!incoming.screenId.isEmpty()) {
+                merged.screenId = incoming.screenId;
+            }
+            merged.virtualDesktop = incoming.virtualDesktop;
+            merged.activity = incoming.activity;
+        }
+        for (auto e = incoming.engines.constBegin(); e != incoming.engines.constEnd(); ++e) {
+            EngineSlot slot = e.value();
+            if (const auto storedSlot = merged.engines.constFind(e.key()); storedSlot != merged.engines.constEnd()) {
+                for (auto d = storedSlot->zonesByDesktop.constBegin(); d != storedSlot->zonesByDesktop.constEnd();
+                     ++d) {
+                    if (!slot.zonesByDesktop.contains(d.key())) {
+                        slot.zonesByDesktop.insert(d.key(), d.value());
+                    }
+                }
+            }
+            merged.engines.insert(e.key(), slot);
+        }
+        for (auto g = incoming.freeGeometryByScreen.constBegin(); g != incoming.freeGeometryByScreen.constEnd(); ++g) {
+            merged.freeGeometryByScreen.insert(g.key(), g.value());
+        }
+
+        if (!appIdChanged && merged.sameContentAs(stored)) {
+            m_flags[dense] |= FlagTouchedThisSession;
+            return false;
+        }
+        merged.appId = incoming.appId;
+        merged.sequence = ++m_sequence;
+
+        const QString oldAppId = m_appIds[dense];
+        m_windowIds[dense] = merged.windowId;
+        m_appIds[dense] = merged.appId;
+        m_sequences[dense] = merged.sequence;
+        m_records[dense] = std::move(merged);
+        refreshDerivedFlags(dense);
+
+        if (!appIdChanged) {
+            return true;
+        }
+
+        // Mid-session rename: move the existing slot from old app bucket to new app bucket.
+        // Open claims reference the slot directly, so they remain intact across renames.
+        eraseSlotFromAppBucket(QStringView(oldAppId), existingSlot);
+        const uint32_t dstBucket = getOrCreateAppBucket(m_appIds[dense]);
+        evictForCapacity(dstBucket);
+        m_appBucketSlots[dstBucket].push_back(existingSlot);
+        return true;
+    }
+
+    // No existing record for this window: append a fresh one.
+    incoming.sequence = ++m_sequence;
+    const uint32_t bucketIdx = getOrCreateAppBucket(incoming.appId);
+    evictForCapacity(bucketIdx);
+    const uint32_t slot = insertRecord(std::move(incoming));
+    m_appBucketSlots[bucketIdx].push_back(slot);
+    return true;
+}
+
+void WindowPlacementStore::evictForCapacity(uint32_t bucketIdx)
+{
+    auto& slots = m_appBucketSlots[bucketIdx];
+    while (static_cast<int>(slots.size()) >= MaxPerApp) {
+        int victim = -1;
+        for (int i = 0; i < static_cast<int>(slots.size()); ++i) {
+            const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slots[static_cast<std::size_t>(i)]]);
+            if ((m_flags[dense] & FlagHasRestorable) == 0) {
+                victim = i;
+                break;
+            }
+        }
+        if (victim < 0 && m_liveInstanceProbe) {
+            for (int i = 0; i < static_cast<int>(slots.size()); ++i) {
+                const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slots[static_cast<std::size_t>(i)]]);
+                if (!m_liveInstanceProbe(m_windowIds[dense])) {
+                    victim = i;
+                    break;
+                }
+            }
+        }
+        const int idx = victim >= 0 ? victim : 0;
+        const uint32_t victimSlot = slots[static_cast<std::size_t>(idx)];
+        if (victim < 0) {
+            const std::size_t dense = static_cast<std::size_t>(m_slotToDense[victimSlot]);
+            qCWarning(lcPlacementStore) << "evictForCapacity: bucket full of live records, evicting"
+                                        << m_windowIds[dense] << "which is still open";
+        }
+        slots.erase(slots.begin() + idx);
+        removeSlot(victimSlot, /*removeFromAppBucket=*/false);
+    }
+}
 
 bool WindowPlacementStore::collapsePureFloatSiblings(const QString& appId, const QString& keepWindowId)
 {
     if (appId.isEmpty() || keepWindowId.isEmpty()) {
         return false;
     }
-    auto bit = m_byApp.find(appId);
-    if (bit == m_byApp.end()) {
+    const uint32_t bucketIdx = findAppBucket(QStringView(appId));
+    if (bucketIdx == InvalidSlot) {
         return false;
     }
-    QList<WindowPlacement>& bucket = bit.value();
 
-    const auto findKeep = [&]() -> int {
-        for (int i = 0; i < bucket.size(); ++i) {
-            // Instance match, not exact-id: every other lookup in this file
-            // matches through sameWindowInstance so a live window whose appId
-            // prefix drifted still resolves — an exact compare here silently
-            // no-ops the collapse for exactly the renamed-window case.
-            if (sameWindowInstance(bucket.at(i).windowId, keepWindowId)) {
+    auto& slots = m_appBucketSlots[bucketIdx];
+    const auto findKeepPos = [&]() -> int {
+        for (int i = 0; i < static_cast<int>(slots.size()); ++i) {
+            const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slots[static_cast<std::size_t>(i)]]);
+            if (sameWindowInstance(m_windowIds[dense], keepWindowId)) {
                 return i;
             }
         }
         return -1;
     };
-    int keepIdx = findKeep();
-    // Only collapse when the kept record is itself a pure float — a managed
-    // (snapped/tiled) close has no business pruning float siblings — and only when
-    // it actually remembers a float position.
-    if (keepIdx < 0 || !isPureFloatRecord(bucket.at(keepIdx)) || bucket.at(keepIdx).freeGeometryByScreen.isEmpty()) {
+
+    int keepPos = findKeepPos();
+    if (keepPos < 0) {
+        return false;
+    }
+    const uint32_t keepSlot = slots[static_cast<std::size_t>(keepPos)];
+    const std::size_t initialKeepDense = static_cast<std::size_t>(m_slotToDense[keepSlot]);
+    if ((m_flags[initialKeepDense] & FlagIsPureFloat) == 0
+        || m_records[initialKeepDense].freeGeometryByScreen.isEmpty()) {
         return false;
     }
 
-    // Fixpoint prune: remove every pure-float sibling that shares a screen the kept
-    // record currently covers, absorbing the sibling's OTHER-screen geometry first
-    // (so a different-monitor position the sibling alone held is never dropped). The
-    // kept record's coverage grows as it absorbs, so re-scanning until stable
-    // collapses the WHOLE set of float records transitively connected by a shared
-    // screen — regardless of FIFO order — into the single kept record, leaving no
-    // residual same-screen duplicate to rotate to. bucket <= MaxPerApp, so the
-    // repeat is cheap. Wholly different-monitor records (no shared screen) are never
-    // pruned: distinct-monitor float memory is preserved as its own record.
     bool removedAny = false;
     bool changed = true;
     while (changed) {
         changed = false;
-        keepIdx = findKeep();
-        if (keepIdx < 0) {
-            break; // defensive — the kept record itself is never removed
+        keepPos = findKeepPos();
+        if (keepPos < 0) {
+            break;
         }
-        for (int i = bucket.size() - 1; i >= 0; --i) {
-            if (i == keepIdx) {
+        for (int i = static_cast<int>(slots.size()) - 1; i >= 0; --i) {
+            if (i == keepPos) {
                 continue;
             }
-            const WindowPlacement& other = bucket.at(i);
-            if (!isPureFloatRecord(other)) {
-                continue; // never prune a managed placement
-            }
-            if (m_liveInstanceProbe && m_liveInstanceProbe(other.windowId)) {
-                // A still-OPEN sibling's record is not a stale duplicate: it
-                // is that window's live float-back, and pruning it leaves the
-                // sibling recordless — the same harm the live-instance probe
-                // guards the reopen fallback against, reached via the close
-                // collapse instead.
+            const uint32_t otherSlot = slots[static_cast<std::size_t>(i)];
+            const std::size_t otherDense = static_cast<std::size_t>(m_slotToDense[otherSlot]);
+            if ((m_flags[otherDense] & FlagIsPureFloat) == 0) {
                 continue;
             }
+            if (m_liveInstanceProbe && m_liveInstanceProbe(m_windowIds[otherDense])) {
+                continue;
+            }
+
+            const std::size_t keepDense = static_cast<std::size_t>(m_slotToDense[keepSlot]);
+            const WindowPlacement& other = m_records[otherDense];
+            WindowPlacement& keep = m_records[keepDense];
+
             bool sharesScreen = false;
             for (auto git = other.freeGeometryByScreen.constBegin(); git != other.freeGeometryByScreen.constEnd();
                  ++git) {
-                if (bucket.at(keepIdx).freeGeometryByScreen.contains(git.key())) {
+                if (keep.freeGeometryByScreen.contains(git.key())) {
                     sharesScreen = true;
                     break;
                 }
             }
             if (!sharesScreen) {
-                continue; // wholly different-monitor record — distinct memory, kept
+                continue;
             }
-            // Copy the sibling's data out before mutating bucket[keepIdx]:
-            // operator[] may detach/reallocate the list and dangle `other`.
-            const QHash<QString, QRect> otherFree = other.freeGeometryByScreen;
-            const QHash<QString, EngineSlot> otherEngines = other.engines;
-            WindowPlacement& keep = bucket[keepIdx];
-            for (auto git = otherFree.constBegin(); git != otherFree.constEnd(); ++git) {
+
+            for (auto git = other.freeGeometryByScreen.constBegin(); git != other.freeGeometryByScreen.constEnd();
+                 ++git) {
                 if (!keep.freeGeometryByScreen.contains(git.key())) {
-                    keep.freeGeometryByScreen.insert(git.key(), git.value()); // kept (newest) wins; fill gaps only
+                    keep.freeGeometryByScreen.insert(git.key(), git.value());
                 }
             }
-            // Absorb the sibling's engine slots the same fill-gaps-only way.
-            // Since the synthesized close slot is keyed per OWNING engine, two
-            // pure-float siblings can carry float verdicts for DIFFERENT
-            // engines (a scrolling-mode close and an autotile-mode close of
-            // the same app); dropping the sibling without absorbing its slot
-            // silently lost the other mode's float verdict. Safe by
-            // construction: isPureFloatRecord guarantees the sibling carries
-            // no snapped/tiled slot, so this can only add floating slots.
-            for (auto eit = otherEngines.constBegin(); eit != otherEngines.constEnd(); ++eit) {
+            for (auto eit = other.engines.constBegin(); eit != other.engines.constEnd(); ++eit) {
                 if (!keep.engines.contains(eit.key())) {
                     keep.engines.insert(eit.key(), eit.value());
                 }
             }
-            forgetRemovedRecord(bucket.at(i).windowId); // same reason as in evictForCapacity
-            bucket.removeAt(i);
+            refreshDerivedFlags(keepDense);
+
+            slots.erase(slots.begin() + i);
+            removeSlot(otherSlot, /*removeFromAppBucket=*/false);
             removedAny = true;
             changed = true;
-            break; // indices + keepIdx shifted; restart the scan
+            break;
         }
     }
     return removedAny;
@@ -362,74 +752,53 @@ std::optional<WindowPlacement> WindowPlacementStore::take(const QString& windowI
         return !accept || accept(p);
     };
 
-    // 1. Same-instance match first (daemon restart, uuid stable). A record
-    //    whose windowId matches but whose `accept` predicate rejects it is NOT
-    //    consumed here; the loop falls through to the appId FIFO below (the
-    //    semantics are "consume the oldest restorable record", not "fail if the
-    //    same-instance record is unrestorable").
+    // 1. Same-instance match first (daemon restart, uuid stable).
     if (!windowId.isEmpty()) {
-        for (auto it = m_byApp.begin(); it != m_byApp.end(); ++it) {
-            QList<WindowPlacement>& bucket = it.value();
-            for (int i = 0; i < bucket.size(); ++i) {
-                if (sameWindowInstance(bucket.at(i).windowId, windowId) && matches(bucket.at(i))) {
-                    WindowPlacement p = bucket.takeAt(i);
-                    if (bucket.isEmpty()) {
-                        m_byApp.erase(it);
-                    }
-                    // Same release as the appId branch below. Missing it here
-                    // left a permanent claim on a record that no longer exists
-                    // after the commonest shape of all (a daemon restart, where
-                    // the uuid is stable and this branch always wins), and — if
-                    // the claim named a DIFFERENT record than the one consumed —
-                    // held that other record away from every sibling.
-                    forgetRemovedRecord(p.windowId);
-                    releaseOpenClaim(windowId);
-                    return p;
-                }
+        for (uint32_t slot = findFirstMatchingSlot(QStringView(windowId)); slot != InvalidSlot;
+             slot = m_nextSameKeySlot[slot]) {
+            const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+            if (matches(m_records[dense])) {
+                WindowPlacement p = std::move(m_records[dense]);
+                removeSlot(slot, /*removeFromAppBucket=*/true);
+                releaseOpenClaim(windowId);
+                return p;
             }
         }
     }
 
-    // 2. appId FIFO (close/reopen, new uuid) — oldest accepted entry, but a
-    //    `preferred` entry (also accepted) outranks a merely-accepted older one.
+    // 2. appId FIFO (close/reopen, new uuid).
     if (!appId.isEmpty()) {
-        auto it = m_byApp.find(appId);
-        if (it != m_byApp.end()) {
-            QList<WindowPlacement>& bucket = it.value();
-            const auto consumeAt = [&](int i) {
-                WindowPlacement p = bucket.takeAt(i);
-                if (bucket.isEmpty()) {
-                    m_byApp.erase(it);
+        const uint32_t bucketIdx = findAppBucket(QStringView(appId));
+        if (bucketIdx != InvalidSlot) {
+            auto& slots = m_appBucketSlots[bucketIdx];
+            const auto consumeAt = [&](std::size_t pos) {
+                const uint32_t slot = slots[pos];
+                const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+                WindowPlacement p = std::move(m_records[dense]);
+                slots.erase(slots.begin() + static_cast<std::ptrdiff_t>(pos));
+                removeSlot(slot, /*removeFromAppBucket=*/false);
+                if (m_appBucketSlots[bucketIdx].empty()) {
+                    removeEmptyAppBucket(bucketIdx);
                 }
-                // The record is about to be re-bound to the live window, so the
-                // claim has served its purpose and would otherwise name an id
-                // that no longer exists.
-                forgetRemovedRecord(p.windowId);
                 releaseOpenClaim(windowId);
                 return p;
             };
-            // Both passes additionally honor an open claim: this window may
-            // consume the record it claimed at open, and may not consume one a
-            // SIBLING claimed. Without it an already-home window consumed its
-            // sibling's record here and the sibling never restored.
-            // Neither pass consumes a record bound to a still-open sibling
-            // (see the header): a claim is released on the re-bind, so the
-            // record of a window restored moments ago is unclaimed and,
-            // without the probe, the next same-app open took it.
-            const auto consumable = [&](const WindowPlacement& p) {
-                return matches(p) && pairingAllows(windowId, p) && !boundToLiveOther(windowId, p);
+            const auto consumable = [&](uint32_t slot, const WindowPlacement& p) {
+                return matches(p) && pairingAllows(QStringView(windowId), slot) && !boundToLiveOther(windowId, p);
             };
-            // First pass: oldest entry satisfying accept AND preferred.
             if (preferred) {
-                for (int i = 0; i < bucket.size(); ++i) {
-                    if (consumable(bucket.at(i)) && preferred(bucket.at(i))) {
+                for (std::size_t i = 0; i < slots.size(); ++i) {
+                    const uint32_t slot = slots[i];
+                    const WindowPlacement& p = m_records[static_cast<std::size_t>(m_slotToDense[slot])];
+                    if (consumable(slot, p) && preferred(p)) {
                         return consumeAt(i);
                     }
                 }
             }
-            // Second pass: oldest merely-accepted entry.
-            for (int i = 0; i < bucket.size(); ++i) {
-                if (consumable(bucket.at(i))) {
+            for (std::size_t i = 0; i < slots.size(); ++i) {
+                const uint32_t slot = slots[i];
+                const WindowPlacement& p = m_records[static_cast<std::size_t>(m_slotToDense[slot])];
+                if (consumable(slot, p)) {
                     return consumeAt(i);
                 }
             }
@@ -445,16 +814,12 @@ WindowPlacementStore::peekLiveSibling(const QString& windowId, const QString& ap
     if (windowId.isEmpty() || appId.isEmpty() || !m_liveInstanceProbe) {
         return std::nullopt;
     }
-    const auto bucket = m_byApp.constFind(appId);
-    if (bucket == m_byApp.constEnd()) {
+    const uint32_t bucketIdx = findAppBucket(QStringView(appId));
+    if (bucketIdx == InvalidSlot) {
         return std::nullopt;
     }
-    // Bucket order is the tie-break the header describes: first-recorded
-    // mid-session (record() updates in place), the persisted order after a
-    // restart, and the tail for anything re-bound or re-bucketed since. The
-    // first hit is the positionally earliest live sibling; the accept
-    // predicate carries the real discrimination.
-    for (const WindowPlacement& p : bucket.value()) {
+    for (const uint32_t slot : m_appBucketSlots[bucketIdx]) {
+        const WindowPlacement& p = m_records[static_cast<std::size_t>(m_slotToDense[slot])];
         if (!boundToLiveOther(windowId, p)) {
             continue;
         }
@@ -465,84 +830,53 @@ WindowPlacementStore::peekLiveSibling(const QString& windowId, const QString& ap
     return std::nullopt;
 }
 
-namespace {
-/// The shared reopen accept — see the takeForReopen header doc. Hoisted into
-/// the store (rather than per-engine lambdas) so autotile and scroll cannot
-/// drift apart, and so the exact-final gate can reason about the SAME
-/// predicate it applies.
-bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QString& windowId, const QString& screenId)
-{
-    const EngineSlot s = p.slotFor(engineId);
-    if (s.state == WindowPlacement::stateFloating()) {
-        // A geometry-less floating record is meaningful for the SAME instance
-        // (restore floating in place), but consumed by a FIFO sibling it
-        // floats a fresh window at its spawn rect for no user-visible reason
-        // while burning a slot a real placement may need. sameWindowInstance,
-        // not a raw extractInstanceId compare: a bare id (no '|') must not
-        // fuzzy-match a composite's uuid component — the file's contract note
-        // on sameWindowInstance documents exactly that trap.
-        const bool sameInstance = sameWindowInstance(p.windowId, windowId);
-        if (!sameInstance && !p.anyFreeGeometry().isValid()) {
-            return false;
-        }
-        return p.screenId.isEmpty() || p.screenId == screenId;
-    }
-    // FLOATING slots only: a TILED record is never consumed — it stands as
-    // the exact-final verdict that the window closed tiled (see the header).
-    return false;
-}
-} // namespace
-
 std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString& engineId, const QString& windowId,
                                                                    const QString& appId, const QString& screenId)
 {
     const auto accept = [&](const WindowPlacement& p) {
         return acceptsReopen(p, engineId, windowId, screenId);
     };
-    // Exact-record rejection is FINAL — see the header contract — but only a
-    // record carrying a slot FOR THE ASKING ENGINE is a verdict. Every fresh
-    // open writes a geometry-only, slot-less record under the live uuid (the
-    // pre-tile free-geometry capture) before any engine's restore runs, so an
-    // exact hit alone proves nothing; gating on that stub vetoed the FIFO
-    // fallback and lost every close/reopen float and column restore.
     if (const auto own = peekExact(windowId); own && own->engines.contains(engineId) && !accept(*own)) {
         qCDebug(lcPlacementStore) << "takeForReopen:" << engineId << "exact record for" << windowId
                                   << "rejected (slot state" << own->slotFor(engineId).state << "screen" << own->screenId
                                   << ") — final, no FIFO fallback";
         return std::nullopt;
     }
-    // Same-instance match first (daemon restart, uuid stable) — take()'s
-    // branch 1, scoped by the empty appId.
+
     std::optional<WindowPlacement> rec = take(windowId, QString(), accept);
     if (!rec && !appId.isEmpty()) {
-        // appId fallback: the NEWEST accepted record not bound to a live
-        // window — see the header doc. (take()'s oldest-first FIFO stays as
-        // is for the snap paths that consume through it directly.)
-        const auto it = m_byApp.find(appId);
-        if (it != m_byApp.end()) {
-            QList<WindowPlacement>& bucket = it.value();
-            int best = -1;
-            for (int i = 0; i < bucket.size(); ++i) {
-                const WindowPlacement& p = bucket.at(i);
+        const uint32_t bucketIdx = findAppBucket(QStringView(appId));
+        if (bucketIdx != InvalidSlot) {
+            auto& slots = m_appBucketSlots[bucketIdx];
+            int bestPos = -1;
+            quint64 bestSeq = 0;
+            for (int i = 0; i < static_cast<int>(slots.size()); ++i) {
+                const uint32_t slot = slots[static_cast<std::size_t>(i)];
+                const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+                const WindowPlacement& p = m_records[dense];
                 if (!accept(p)) {
                     continue;
                 }
-                if (m_liveInstanceProbe && m_liveInstanceProbe(p.windowId)) {
-                    continue; // an open sibling's record is not up for grabs
+                if (m_liveInstanceProbe && m_liveInstanceProbe(m_windowIds[dense])) {
+                    continue;
                 }
-                if (!pairingAllows(windowId, p)) {
-                    continue; // claimed at open by a sibling
+                if (!pairingAllows(QStringView(windowId), slot)) {
+                    continue;
                 }
-                if (best < 0 || p.sequence > bucket.at(best).sequence) {
-                    best = i;
+                if (bestPos < 0 || m_sequences[dense] > bestSeq) {
+                    bestPos = i;
+                    bestSeq = m_sequences[dense];
                 }
             }
-            if (best >= 0) {
-                rec = bucket.takeAt(best);
-                if (bucket.isEmpty()) {
-                    m_byApp.erase(it);
+            if (bestPos >= 0) {
+                const uint32_t bestSlot = slots[static_cast<std::size_t>(bestPos)];
+                const std::size_t dense = static_cast<std::size_t>(m_slotToDense[bestSlot]);
+                rec = std::move(m_records[dense]);
+                slots.erase(slots.begin() + bestPos);
+                removeSlot(bestSlot, /*removeFromAppBucket=*/false);
+                if (m_appBucketSlots[bucketIdx].empty()) {
+                    removeEmptyAppBucket(bucketIdx);
                 }
-                forgetRemovedRecord(rec->windowId);
                 releaseOpenClaim(windowId);
             }
         }
@@ -551,7 +885,6 @@ std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString
         qCDebug(lcPlacementStore) << "takeForReopen:" << engineId << "consumed" << rec->windowId << "for" << windowId
                                   << "slot state" << rec->slotFor(engineId).state << "order"
                                   << rec->slotFor(engineId).order << "screen" << rec->screenId;
-        // Re-bind to the live windowId and re-record — header contract rule 2.
         rec->windowId = windowId;
         record(*rec);
     } else {
@@ -563,11 +896,6 @@ std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString
 
 bool WindowPlacementStore::markInstanceClosed(const QString& windowId)
 {
-    // What survives of the close mark is the open claim, which dies with the
-    // instance: the alive-set prune reaches a window that died without a close
-    // signal, and a claim left standing would hold the record it took at open
-    // away from every later same-app open until eviction. There is no credit
-    // left to revoke and no close time to stamp, so the answer is always false.
     releaseOpenClaim(windowId);
     return false;
 }
@@ -580,33 +908,33 @@ std::optional<WindowPlacement> WindowPlacementStore::peek(const QString& windowI
         return !accept || accept(p);
     };
 
-    // 1. Same-instance match first (same window, daemon restart).
+    // 1. Same-instance match first (O(1) key lookup).
     if (!windowId.isEmpty()) {
-        for (auto it = m_byApp.constBegin(); it != m_byApp.constEnd(); ++it) {
-            for (const WindowPlacement& p : it.value()) {
-                if (sameWindowInstance(p.windowId, windowId) && matches(p)) {
-                    return p;
-                }
+        for (uint32_t slot = findFirstMatchingSlot(QStringView(windowId)); slot != InvalidSlot;
+             slot = m_nextSameKeySlot[slot]) {
+            const WindowPlacement& p = m_records[static_cast<std::size_t>(m_slotToDense[slot])];
+            if (matches(p)) {
+                return p;
             }
         }
     }
 
-    // 2. appId fallback (uuid changed across login): the NEWEST accepted record,
-    //    since the most recent placement is the right one to read live.
+    // 2. appId fallback: newest accepted record.
     if (!appId.isEmpty()) {
-        const auto it = m_byApp.constFind(appId);
-        if (it != m_byApp.constEnd()) {
-            // Honors the same open claim take() does, so the desktop this
-            // read decides and the zone the engine restores come from ONE
-            // record. These two disagreeing is what paired a window's desktop
-            // with a sibling's zone.
+        const uint32_t bucketIdx = findAppBucket(QStringView(appId));
+        if (bucketIdx != InvalidSlot) {
             const WindowPlacement* best = nullptr;
-            for (const WindowPlacement& p : it.value()) {
+            quint64 bestSeq = 0;
+            for (const uint32_t slot : m_appBucketSlots[bucketIdx]) {
+                const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+                const WindowPlacement& p = m_records[dense];
                 if (excludeLiveSiblings && boundToLiveOther(windowId, p)) {
                     continue;
                 }
-                if (matches(p) && pairingAllows(windowId, p) && (!best || p.sequence > best->sequence)) {
+                if (matches(p) && pairingAllows(QStringView(windowId), slot)
+                    && (!best || m_sequences[dense] > bestSeq)) {
                     best = &p;
+                    bestSeq = m_sequences[dense];
                 }
             }
             if (best) {
@@ -624,34 +952,33 @@ WindowPlacementStore::peekForReclaim(const QString& windowId, const QString& app
     if (appId.isEmpty()) {
         return std::nullopt;
     }
-    const auto it = m_byApp.constFind(appId);
-    if (it == m_byApp.constEnd()) {
+    const uint32_t bucketIdx = findAppBucket(QStringView(appId));
+    if (bucketIdx == InvalidSlot) {
         return std::nullopt;
     }
     const auto matches = [&](const WindowPlacement& p) {
         return !accept || accept(p);
     };
     const WindowPlacement* best = nullptr;
-    for (const WindowPlacement& p : it.value()) {
+    quint64 bestSeq = 0;
+    for (const uint32_t slot : m_appBucketSlots[bucketIdx]) {
+        const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+        const WindowPlacement& p = m_records[dense];
         if (!matches(p)) {
             continue;
         }
-        // The window's OWN record is its history and wins outright — the
-        // probe answering "live" for the asking window itself is not an
-        // exclusion (daemon-restart case: same uuid, window open).
-        if (sameWindowInstance(p.windowId, windowId)) {
+        if (sameWindowInstance(m_windowIds[dense], windowId)) {
             return p;
         }
         if (boundToLiveOther(windowId, p)) {
-            continue; // an open sibling's record is not evidence about THIS window
-        }
-        if (!pairingAllows(windowId, p)) {
-            // Another opening window reserved this record. Read past it so the
-            // claim answers with the same record the claimer's take consumes.
             continue;
         }
-        if (!best || p.sequence > best->sequence) {
+        if (!pairingAllows(QStringView(windowId), slot)) {
+            continue;
+        }
+        if (!best || m_sequences[dense] > bestSeq) {
             best = &p;
+            bestSeq = m_sequences[dense];
         }
     }
     if (best) {
@@ -662,66 +989,47 @@ WindowPlacementStore::peekForReclaim(const QString& windowId, const QString& app
 
 bool WindowPlacementStore::releaseEngineSlot(const QString& windowId, const QString& engineId)
 {
+    if (windowId.isEmpty()) {
+        return false;
+    }
     bool changed = false;
-    // EVERY matching record, not the first: appId drift can file one
-    // instance's records in two buckets, and QHash order does not promise the
-    // one carrying the stale slot comes first — an early return there
-    // silently no-ops and leaves the false home standing.
-    for (auto it = m_byApp.begin(); it != m_byApp.end(); ++it) {
-        for (WindowPlacement& p : it.value()) {
-            if (!sameWindowInstance(p.windowId, windowId)) {
-                continue;
-            }
-            const auto slotIt = p.engines.find(engineId);
-            if (slotIt == p.engines.end() || slotIt->state == WindowPlacement::stateReleased()) {
-                continue;
-            }
-            // Downgrade in place: the slot stays present (so takeForReopen's
-            // exact-final gate still recognizes this instance as one the
-            // engine has seen) while ceasing to be managed (so the reopen
-            // claim no longer reads it as a restorable home).
-            slotIt->state = QString(WindowPlacement::stateReleased());
-            slotIt->zoneIds.clear();
-            // The per-desktop map goes with the zones it elaborates. Left
-            // standing it would outlive the release, and since record()
-            // MERGES that map rather than replacing it, nothing later would
-            // clear it — a handed-off window would come back snapped on
-            // desktops the engine no longer manages it on.
-            slotIt->zonesByDesktop.clear();
-            slotIt->order = -1;
-            // No fresh stamp (a loss is not newer truth), so the mark is what
-            // says a live window touched it (remapRestoredDesktopZones).
-            m_touchedThisSession.insert(p.windowId);
-            changed = true;
+    for (uint32_t slot = findFirstMatchingSlot(QStringView(windowId)); slot != InvalidSlot;
+         slot = m_nextSameKeySlot[slot]) {
+        const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+        WindowPlacement& p = m_records[dense];
+        const auto slotIt = p.engines.find(engineId);
+        if (slotIt == p.engines.end() || slotIt->state == WindowPlacement::stateReleased()) {
+            continue;
         }
+        slotIt->state = QString(WindowPlacement::stateReleased());
+        slotIt->zoneIds.clear();
+        slotIt->zonesByDesktop.clear();
+        slotIt->order = -1;
+        m_flags[dense] |= FlagTouchedThisSession;
+        refreshDerivedFlags(dense);
+        changed = true;
     }
     return changed;
 }
 
 bool WindowPlacementStore::forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop)
 {
-    if (desktop < 1) {
+    if (desktop < 1 || windowId.isEmpty()) {
         return false;
     }
     bool changed = false;
-    // Every matching record, for the appId-drift reason releaseEngineSlot
-    // gives above.
-    for (auto it = m_byApp.begin(); it != m_byApp.end(); ++it) {
-        for (WindowPlacement& p : it.value()) {
-            if (!sameWindowInstance(p.windowId, windowId)) {
-                continue;
-            }
-            const auto slotIt = p.engines.find(engineId);
-            if (slotIt == p.engines.end() || slotIt->zonesByDesktop.remove(desktop) == 0) {
-                continue;
-            }
-            // A forget is a real content change, so the record earns a fresh
-            // sequence like record() and renumberDesktopZones do. (The
-            // downgrades, releaseEngineSlot and clearFreeGeometry, deliberately
-            // do not: a loss is not newer truth for the newest-first readers.)
-            p.sequence = ++m_sequence;
-            changed = true;
+    for (uint32_t slot = findFirstMatchingSlot(QStringView(windowId)); slot != InvalidSlot;
+         slot = m_nextSameKeySlot[slot]) {
+        const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+        WindowPlacement& p = m_records[dense];
+        const auto slotIt = p.engines.find(engineId);
+        if (slotIt == p.engines.end() || slotIt->zonesByDesktop.remove(desktop) == 0) {
+            continue;
         }
+        p.sequence = ++m_sequence;
+        m_sequences[dense] = p.sequence;
+        refreshDerivedFlags(dense);
+        changed = true;
     }
     return changed;
 }
@@ -731,60 +1039,17 @@ int WindowPlacementStore::renumberDesktopZones(int removedDesktop)
     if (removedDesktop < 1) {
         return 0;
     }
-    // The removal map must reach every number stored, or an entry above its
-    // old count would read as outside the list and stay put.
     int highest = removedDesktop;
-    for (auto it = m_byApp.cbegin(); it != m_byApp.cend(); ++it) {
-        for (const WindowPlacement& p : it.value()) {
-            highest = std::max(highest, p.virtualDesktop);
-            for (const EngineSlot& slot : p.engines) {
-                for (auto d = slot.zonesByDesktop.constBegin(); d != slot.zonesByDesktop.constEnd(); ++d) {
-                    highest = std::max(highest, d.key());
-                }
+    for (const WindowPlacement& p : m_records) {
+        highest = std::max(highest, p.virtualDesktop);
+        for (const EngineSlot& slot : p.engines) {
+            for (auto d = slot.zonesByDesktop.constBegin(); d != slot.zonesByDesktop.constEnd(); ++d) {
+                highest = std::max(highest, d.key());
             }
         }
     }
     return remapDesktopZones(DesktopRemap::removal(removedDesktop, highest));
 }
-
-namespace {
-/// Move @p p's per-desktop zones and its record-level desktop through @p remap.
-/// True when anything moved.
-bool remapPlacementDesktops(WindowPlacement& p, const DesktopRemap& remap)
-{
-    bool touched = false;
-    for (auto slot = p.engines.begin(); slot != p.engines.end(); ++slot) {
-        QHash<int, QStringList>& byDesktop = slot->zonesByDesktop;
-        if (byDesktop.isEmpty()) {
-            continue;
-        }
-        // A removed desktop's entry goes and the rest move with their
-        // desktop, mirroring what the engines do to their live
-        // per-desktop stores. Rebuilt into a fresh map so a moving
-        // entry cannot land on one not yet visited; a moved entry
-        // outranks a stale number it lands on.
-        QHash<int, QStringList> moved;
-        QHash<int, QStringList> kept;
-        for (auto d = byDesktop.constBegin(); d != byDesktop.constEnd(); ++d) {
-            const int to = remap.map(d.key());
-            touched = touched || to != d.key();
-            if (to < 1) {
-                continue;
-            }
-            (to != d.key() ? moved : kept).insert(to, d.value());
-        }
-        kept.insert(moved);
-        byDesktop = std::move(kept);
-    }
-    // The record-level desktop indexes the same numbering. A record
-    // ON a removed desktop reads as unknown (0).
-    if (const int to = remap.map(p.virtualDesktop); to != p.virtualDesktop) {
-        p.virtualDesktop = to;
-        touched = true;
-    }
-    return touched;
-}
-} // namespace
 
 int WindowPlacementStore::remapDesktopZones(const DesktopRemap& remap)
 {
@@ -792,12 +1057,12 @@ int WindowPlacementStore::remapDesktopZones(const DesktopRemap& remap)
         return 0;
     }
     int changed = 0;
-    for (auto it = m_byApp.begin(); it != m_byApp.end(); ++it) {
-        for (WindowPlacement& p : it.value()) {
-            if (remapPlacementDesktops(p, remap)) {
-                p.sequence = ++m_sequence;
-                ++changed;
-            }
+    for (std::size_t d = 0; d < m_records.size(); ++d) {
+        if (remapPlacementDesktops(m_records[d], remap)) {
+            m_records[d].sequence = ++m_sequence;
+            m_sequences[d] = m_records[d].sequence;
+            refreshDerivedFlags(d);
+            ++changed;
         }
     }
     return changed;
@@ -809,22 +1074,15 @@ int WindowPlacementStore::remapRestoredDesktopZones(const DesktopRemap& remap, q
         return 0;
     }
     int changed = 0;
-    for (auto it = m_byApp.begin(); it != m_byApp.end(); ++it) {
-        for (WindowPlacement& p : it.value()) {
-            // Seen live, so already in the live numbering: a capture, a forget
-            // or a renumber since the load stamped it above the mark, a
-            // downgrade changed it without a stamp, an opening window claimed
-            // it, or it is an open window's own record (a daemon restart inside
-            // one KWin session keeps the ids).
-            if (p.sequence > restoredUpTo || m_touchedThisSession.contains(p.windowId)
-                || m_claimedBy.contains(p.windowId) || isLiveInstance(p.windowId)) {
-                continue;
-            }
-            // No fresh stamp: a renumber is not newer truth, and a stamp above
-            // the session's captures would let a newest-first reader prefer it.
-            if (remapPlacementDesktops(p, remap)) {
-                ++changed;
-            }
+    for (std::size_t d = 0; d < m_records.size(); ++d) {
+        const uint32_t slot = m_denseToSlot[d];
+        if (m_sequences[d] > restoredUpTo || (m_flags[d] & FlagTouchedThisSession) != 0 || m_slotClaimDense[slot] >= 0
+            || isLiveInstance(m_windowIds[d])) {
+            continue;
+        }
+        if (remapPlacementDesktops(m_records[d], remap)) {
+            refreshDerivedFlags(d);
+            ++changed;
         }
     }
     return changed;
@@ -833,22 +1091,15 @@ int WindowPlacementStore::remapRestoredDesktopZones(const DesktopRemap& remap, q
 bool WindowPlacementStore::contains(const QString& windowId, const QString& appId) const
 {
     if (!appId.isEmpty()) {
-        const auto it = m_byApp.constFind(appId);
-        if (it != m_byApp.constEnd() && !it->isEmpty()) {
+        const uint32_t bucketIdx = findAppBucket(QStringView(appId));
+        if (bucketIdx != InvalidSlot && !m_appBucketSlots[bucketIdx].empty()) {
             return true;
         }
     }
     if (windowId.isEmpty()) {
         return false;
     }
-    for (auto it = m_byApp.constBegin(); it != m_byApp.constEnd(); ++it) {
-        for (const WindowPlacement& p : it.value()) {
-            if (sameWindowInstance(p.windowId, windowId)) {
-                return true;
-            }
-        }
-    }
-    return false;
+    return findFirstMatchingSlot(QStringView(windowId)) != InvalidSlot;
 }
 
 bool WindowPlacementStore::clear(const QString& windowId)
@@ -856,25 +1107,14 @@ bool WindowPlacementStore::clear(const QString& windowId)
     if (windowId.isEmpty()) {
         return false;
     }
-    // The instance's own claim goes with it: forgetRemovedRecord below drops only
-    // claims naming the REMOVED records, and this instance may hold a claim on
-    // a sibling's record that stays.
     releaseOpenClaim(windowId);
     bool removed = false;
-    for (auto it = m_byApp.begin(); it != m_byApp.end();) {
-        QList<WindowPlacement>& bucket = it.value();
-        for (int i = bucket.size() - 1; i >= 0; --i) {
-            if (sameWindowInstance(bucket.at(i).windowId, windowId)) {
-                forgetRemovedRecord(bucket.at(i).windowId);
-                bucket.removeAt(i);
-                removed = true;
-            }
-        }
-        if (bucket.isEmpty()) {
-            it = m_byApp.erase(it);
-        } else {
-            ++it;
-        }
+    uint32_t slot = findFirstMatchingSlot(QStringView(windowId));
+    while (slot != InvalidSlot) {
+        const uint32_t nextSlot = m_nextSameKeySlot[slot];
+        removeSlot(slot, /*removeFromAppBucket=*/true);
+        removed = true;
+        slot = nextSlot;
     }
     return removed;
 }
@@ -884,19 +1124,16 @@ bool WindowPlacementStore::clearFreeGeometry(const QString& windowId)
     if (windowId.isEmpty()) {
         return false;
     }
-    // Sweep ALL buckets rather than returning on the first hit: record()
-    // enforces instance uniqueness only for ids sameWindowInstance can relate,
-    // and two bare-id entries under different buckets fall outside that
-    // guarantee — an early return would leave the second one holding stale
-    // geometry.
     bool cleared = false;
-    for (auto it = m_byApp.begin(); it != m_byApp.end(); ++it) {
-        for (WindowPlacement& p : it.value()) {
-            if (sameWindowInstance(p.windowId, windowId) && !p.freeGeometryByScreen.isEmpty()) {
-                p.freeGeometryByScreen.clear();
-                m_touchedThisSession.insert(p.windowId);
-                cleared = true;
-            }
+    for (uint32_t slot = findFirstMatchingSlot(QStringView(windowId)); slot != InvalidSlot;
+         slot = m_nextSameKeySlot[slot]) {
+        const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+        WindowPlacement& p = m_records[dense];
+        if (!p.freeGeometryByScreen.isEmpty()) {
+            p.freeGeometryByScreen.clear();
+            m_flags[dense] |= FlagTouchedThisSession;
+            refreshDerivedFlags(dense);
+            cleared = true;
         }
     }
     return cleared;
@@ -907,18 +1144,15 @@ bool WindowPlacementStore::clearFreeGeometry(const QString& windowId, const QStr
     if (windowId.isEmpty() || screenId.isEmpty()) {
         return false;
     }
-    // Screen-scoped consume: the drag-out/drop paths consume exactly one
-    // screen's float-back, and wiping the whole map would destroy the
-    // window's remembered free position on every OTHER monitor — the
-    // distinct-monitor float memory collapsePureFloatSiblings deliberately
-    // preserves.
     bool cleared = false;
-    for (auto it = m_byApp.begin(); it != m_byApp.end(); ++it) {
-        for (WindowPlacement& p : it.value()) {
-            if (sameWindowInstance(p.windowId, windowId) && p.freeGeometryByScreen.remove(screenId) > 0) {
-                m_touchedThisSession.insert(p.windowId);
-                cleared = true;
-            }
+    for (uint32_t slot = findFirstMatchingSlot(QStringView(windowId)); slot != InvalidSlot;
+         slot = m_nextSameKeySlot[slot]) {
+        const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+        WindowPlacement& p = m_records[dense];
+        if (p.freeGeometryByScreen.remove(screenId) > 0) {
+            m_flags[dense] |= FlagTouchedThisSession;
+            refreshDerivedFlags(dense);
+            cleared = true;
         }
     }
     return cleared;
@@ -930,11 +1164,25 @@ int WindowPlacementStore::transform(const std::function<bool(WindowPlacement&)>&
         return 0;
     }
     int changed = 0;
-    for (auto it = m_byApp.begin(); it != m_byApp.end(); ++it) {
-        for (WindowPlacement& p : it.value()) {
-            if (fn(p)) {
-                ++changed;
+    for (std::size_t d = 0; d < m_records.size(); ++d) {
+        if (fn(m_records[d])) {
+            ++changed;
+            if (m_records[d].windowId != m_windowIds[d]) {
+                const uint32_t slot = m_denseToSlot[d];
+                const bool oldComposite = (m_flags[d] & FlagCompositeKey) != 0;
+                indexKeyRemove(slot, QStringView(m_keyStrings[d]), oldComposite);
+                const WindowKeyView kv = classifyWindowKey(QStringView(m_records[d].windowId));
+                m_windowIds[d] = m_records[d].windowId;
+                m_keyStrings[d] = kv.isComposite ? kv.key.toString() : m_records[d].windowId;
+                if (kv.isComposite) {
+                    m_flags[d] |= FlagCompositeKey;
+                } else {
+                    m_flags[d] &= static_cast<uint8_t>(~FlagCompositeKey);
+                }
+                indexKeyInsert(slot, QStringView(m_keyStrings[d]), kv.isComposite);
             }
+            m_sequences[d] = m_records[d].sequence;
+            refreshDerivedFlags(d);
         }
     }
     return changed;
@@ -946,19 +1194,11 @@ int WindowPlacementStore::removeIf(const std::function<bool(const WindowPlacemen
         return 0;
     }
     int removed = 0;
-    for (auto it = m_byApp.begin(); it != m_byApp.end();) {
-        QList<WindowPlacement>& bucket = it.value();
-        for (int i = bucket.size() - 1; i >= 0; --i) {
-            if (pred(bucket.at(i))) {
-                forgetRemovedRecord(bucket.at(i).windowId);
-                bucket.removeAt(i);
-                ++removed;
-            }
-        }
-        if (bucket.isEmpty()) {
-            it = m_byApp.erase(it);
-        } else {
-            ++it;
+    for (std::size_t i = m_records.size(); i > 0; --i) {
+        const std::size_t d = i - 1;
+        if (pred(m_records[d])) {
+            removeSlot(m_denseToSlot[d], /*removeFromAppBucket=*/true);
+            ++removed;
         }
     }
     return removed;
