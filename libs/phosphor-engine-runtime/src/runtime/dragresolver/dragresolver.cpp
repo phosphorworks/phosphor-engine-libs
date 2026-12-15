@@ -32,6 +32,7 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorContext/ContextHandle.h>
 #include <PhosphorContext/IContextResolver.h>
+#include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorScreens/ScreenIdentity.h>
@@ -381,6 +382,20 @@ void DragResolver::cancelDragInsertIfActive()
 void DragResolver::cancelDragInsertPreviews()
 {
     cancelDragInsertIfActive();
+}
+
+void DragResolver::remapDesktops(const PhosphorEngine::DesktopRemap& remap)
+{
+    // computeAndEmitSnapAssist runs one event-loop turn after the drop, and a
+    // renumber can commit in between. The number snapshotted at the drop
+    // then names the desktop that took it.
+    if (m_snapAssistPendingDesktop > 0) {
+        m_snapAssistPendingDesktop = remap.map(m_snapAssistPendingDesktop);
+    }
+    m_suppressMemoScreenId.clear();
+    m_suppressMemoDesktop = 0;
+    m_suppressMemoActivity.clear();
+    m_suppressMemoValue = false;
 }
 
 void DragResolver::cancelStaleDragInsertPreviews()

@@ -383,17 +383,19 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     }
 
     // Cross-desktop directional move: every pipeline engine emits
-    // windowDesktopMoveRequested
-    // when they re-key a window onto another virtual desktop; relay it to the
-    // KWin effect (which performs the real windowToDesktops) over the
-    // mode-agnostic WindowTracking interface.
+    // windowDesktopMoveRequested when it re-keys a window onto another
+    // virtual desktop; relay it to the KWin effect (which performs the real
+    // windowToDesktops) over the mode-agnostic WindowTracking interface. The
+    // engine emits it as it decides, and this direct connection resolves the
+    // desktop's id in that same call, before any renumber can move the
+    // number (requestDesktopMove).
     if (m_autotileEngine) {
         connect(m_autotileEngine, &PhosphorEngine::PlacementEngineBase::windowDesktopMoveRequested, this,
-                &WindowTracker::windowDesktopMoveRequested);
+                &WindowTracker::requestDesktopMove);
     }
     if (m_snapEngine) {
         connect(m_snapEngine, &PhosphorEngine::PlacementEngineBase::windowDesktopMoveRequested, this,
-                &WindowTracker::windowDesktopMoveRequested);
+                &WindowTracker::requestDesktopMove);
     }
 
     // Daemon-initiated cross-output directional move: a tiling-family
@@ -521,7 +523,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         connect(m_scrollEngine, &PhosphorEngine::PlacementEngineBase::navigationFeedback, this,
                 &WindowTracker::navigationFeedback);
         connect(m_scrollEngine, &PhosphorEngine::PlacementEngineBase::windowDesktopMoveRequested, this,
-                &WindowTracker::windowDesktopMoveRequested);
+                &WindowTracker::requestDesktopMove);
         // Empty source screen, same reasoning as the autotile relay above.
         connect(m_scrollEngine, &PhosphorEngine::PlacementEngineBase::windowOutputMoveExpected, this,
                 [this](const QString& windowId, const QString& targetScreenId) {

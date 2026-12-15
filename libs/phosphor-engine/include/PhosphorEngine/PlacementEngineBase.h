@@ -270,8 +270,11 @@ Q_SIGNALS:
 
     /// Emitted when directional navigation moves a window across virtual
     /// desktops: the engine has already re-keyed its own tiling state, and the
-    /// compositor must move the real window to @p desktop (1-based). Relayed
-    /// over D-Bus to the KWin effect, which calls windowToDesktops.
+    /// compositor must move the real window to @p desktop (1-based). The
+    /// number is the one the engine decided in. The relay resolves the
+    /// desktop's stable id in the same call (connect it directly), so a
+    /// renumber before the compositor applies the move cannot send the window
+    /// to the desktop that took the number.
     void windowDesktopMoveRequested(const QString& windowId, int desktop);
 
     /// Emitted when daemon-initiated directional navigation moves a window

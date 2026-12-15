@@ -12,6 +12,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-workspaces`: `VirtualDesktopManager::screenDesktopReported` goes out for every screen report that the
+  manager applies, changed or not, before the manager records it.
 - `phosphor-snap-engine`: `SnapStateTable`, `SnapWindowHandle`, `SnapState::table`, `SnapState::reserve`, and
   `SnapState::findHandle` add a QObject-free Structure-of-Arrays (SoA) table with generational handles and O(1)
   open-addressed `QStringView` lookup. Pre-reserved `SnapState` hot paths run without `operator new` allocations when
@@ -200,6 +202,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: `OverlayService::currentVirtualDesktopForScreen` returns 0 when the service has no layout
   registry. `OverlayService` loses a member, and `EngineRuntime` and `LayoutService` gain one each. The classes change
   size, so this breaks the ABI. Rebuild a host against the new headers.
+- `phosphor-engine-runtime`, `phosphor-placement-dbus`: every desktop move goes out as
+  `windowWorkspaceMoveRequested` with the desktop's stable id, which the daemon resolves when it decides the move. The
+  signal also carries the number, for a client that has no such id.
 - `phosphor-workspaces`: `WorkspaceMap` unifies screen order and slices in a contiguous vector with a direct
   `(screenIndex, sliceIndex)` desktop index. `VirtualDesktopManager` stores per-screen desktops in parallel vectors for
   zero-allocation `QStringView` lookups on physical and virtual screens. Both classes change size and member layout, so
@@ -283,6 +288,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: `OverlayService::setCurrentVirtualDesktop` and the unused `ZoneSelectorController`. The
   overlay service reads each screen's desktop from the layout registry. Its own copy was set once at start-up and was
   stale after the first desktop switch.
+- `phosphor-engine-runtime`: `WindowLifecycleRelay::screenDesktopReported`. Connect to
+  `VirtualDesktopManager::screenDesktopReported`.
+- `phosphor-engine-runtime`, `phosphor-placement-dbus`: `WindowTracker::windowDesktopMoveRequested` and the
+  `windowDesktopMoveRequested` signal of `WindowTrackingAdaptor`. `windowWorkspaceMoveRequested` carries every desktop
+  move.
 
 ### Fixed
 
@@ -310,6 +320,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-placement-settings`: an assignment that the Overview page stages for a desktop stays with that desktop when
   the desktops are renumbered before Apply. Before, Apply wrote it to the desktop that had the old number. The staged
   edit of a removed desktop goes.
+- `phosphor-engine-runtime`: a desktop move that the daemon decides carries the desktop's id. Before, a desktop removed
+  before the compositor applied the move sent the window to the wrong desktop. This applies to the desktop shortcut,
+  a RouteToDesktop rule, an engine's cross-desktop crossing and the shell's move once the daemon takes it.
+- `phosphor-engine-runtime`: the routing verdict that an open latches until the window closes follows its desktop by
+  id. A re-announce after a desktop removal publishes the desktop at its new number, and the snap placement of a
+  routed open uses that desktop.
+- `phosphor-engine-runtime`: a snap assist computed after a desktop renumber reads the desktop of the drop at its new
+  number. `DragResolver::remapDesktops` moves the number, and also drops the per-drag suppression memo.
+- `phosphor-workspaces`: `VirtualDesktopManager` no longer moves a per-screen desktop twice when the screen reports or
+  is seeded while a desktop list change is pending. It holds such a report from the start of a change until a change
+  commits, also across a change that it gives up. Every number that it gives out before the commit is in the old
+  numbering. `VirtualDesktopManager::screenDesktopReported` replaces
+  `WindowLifecycleRelay::screenDesktopReported`, which went out before the hold.
 - `phosphor-snap-engine`: `SnapEngine::calculateSnapAllWindowEntries` and `SnapEngine::calculateRotation` check
   `PhysicalScreen::isValid()` instead of requiring a non-null `QScreen*`, so hosts backed by `IPhysicalScreenSource`
   without `QScreen` objects compute snap-all and rotation assignments.

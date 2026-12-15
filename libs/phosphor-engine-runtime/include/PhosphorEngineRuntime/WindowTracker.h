@@ -729,9 +729,9 @@ public Q_SLOTS:
      * @brief Ask the compositor to move a tracked window to virtual desktop
      *        @p desktop (1-based).
      *
-     * Emits windowDesktopMoveRequested, which the effect already consumes
-     * for the cross-desktop directional move (windowToDesktops). Silent for
-     * an unknown window or a desktop outside 1..desktopCount.
+     * Emits windowWorkspaceMoveRequested with the desktop's id. The effect
+     * consumes it for every daemon desktop move (windowToDesktops). Silent for an unknown window or a desktop outside
+     * 1..desktopCount.
      */
     void moveWindowToDesktop(const QString& windowId, int desktop);
 
@@ -1417,7 +1417,8 @@ public:
     /// over a RouteToDesktop or RouteToScreen in the same cascade
     /// (route_precedence), and its move carries the output leg. An undeclared
     /// one, or none while workspaces are off (no resolver), falls through to
-    /// RouteToDesktop, which emits windowDesktopMoveRequested.
+    /// RouteToDesktop, which emits windowWorkspaceMoveRequested with the
+    /// desktop's id.
     ///
     /// Returns whether a route action that applies to this open MATCHED: a
     /// declared workspace (realized, parked, or refused for a sticky window)
@@ -1651,26 +1652,27 @@ Q_SIGNALS:
     /// workspace can focus the window last active on the origin.
     void activeWindowChanged(const QString& windowId);
 
-    /// KWin should move @p windowId to desktop @p desktop (1-based) on the
-    /// output it is on; a target not in view parks it for its placement on
-    /// arrival. Every non-workspace desktop move: the desktop shortcut, a
+    /// Every compositor move of @p windowId to another desktop or output, as
+    /// ONE step: the desktop leg (named by @p desktopId, VirtualDesktop::id(),
+    /// when it is non-empty, else by the 1-based number @p desktop) and the
+    /// output leg (@p targetScreenId; empty keeps the window's output). The
+    /// effect judges the arrival's visibility and the focus hand-off on the
+    /// destination output, and a target desktop not in view parks the window
+    /// for its placement on arrival. It is sent for the desktop shortcut, a
     /// RouteToDesktop rule, an engine's cross-desktop crossing, the shell's
-    /// moveWindowToDesktop. The dynamic-workspaces verbs use
-    /// windowWorkspaceMoveRequested.
-    void windowDesktopMoveRequested(const QString& windowId, int desktop);
-    /// A dynamic-workspaces move of @p windowId as ONE compositor step: the
-    /// desktop leg (named by @p desktopId, VirtualDesktop::id(), when it is
-    /// non-empty, else by the 1-based number @p desktop) and the output leg
-    /// (@p targetScreenId; empty keeps the window's output). The effect
-    /// judges the arrival's visibility and the focus hand-off on the
-    /// destination output.
+    /// moveWindowToDesktop and the dynamic-workspaces verbs.
     ///
-    /// The id is preferred because the workspace feature renumbers alongside
-    /// its own moves: the move fills the destination workspace, a filled
-    /// workspace makes the reconciler cut a new trailing empty, and that
-    /// renumber can land before the effect applies a number. Observed live: a
-    /// route to a workspace at position 2 landed the window on the desktop
-    /// that had just taken position 2.
+    /// The daemon resolves the id when it decides the move, and the effect
+    /// moves by the id. A desktop can go, and the desktops after it
+    /// renumber, before the effect applies the move. The number then names
+    /// another desktop. Dynamic workspaces remove an empty desktop on their
+    /// own, and they also renumber alongside their own moves: the move fills
+    /// the destination workspace, a filled workspace makes the reconciler cut
+    /// a new trailing empty, and that renumber can land before the effect
+    /// applies a number. Observed live: a route to a workspace at position 2
+    /// landed the window on the desktop that had just taken position 2. The
+    /// number is only the fallback for a desktop with no id (no desktop
+    /// manager, or a number past the list).
     void windowWorkspaceMoveRequested(const QString& windowId, const QString& desktopId, int desktop,
                                       const QString& targetScreenId);
     /// The placement engines started (@p held true) or stopped holding the
@@ -1810,13 +1812,13 @@ private Q_SLOTS:
 
 private:
     /// How a move reaches the compositor from crossModeMoveImpl.
-    /// Default-constructed for an engine's own crossing, which keeps the plain
-    /// windowDesktopMoveRequested; the workspace verb fills it in.
+    /// Default-constructed for an engine's own crossing, which sends a plain
+    /// desktop move; the workspace verb fills it in.
     struct WorkspaceMoveWire
     {
-        /// The move is a dynamic-workspaces verb: its compositor legs ride
-        /// windowWorkspaceMoveRequested, carrying the destination output so
-        /// the effect judges the arrival there.
+        /// The move is a dynamic-workspaces verb, which carries the
+        /// destination desktop's id and output so the effect judges the
+        /// arrival there.
         bool workspaceVerb = false;
         /// The destination desktop's stable id; empty names it by number.
         QString desktopId;
@@ -1856,7 +1858,13 @@ private:
         bool workspaceDeclared = false;
         /// The desktop the pass sent the window to (> 0): the realized
         /// workspace's, or the RouteToDesktop number it emitted. 0 when none.
+        /// In the numbering of the pass. A latched verdict is read through
+        /// liveOpenRoute, which renumbers it from desktopId.
         int desktop = 0;
+        /// The stable id of @p desktop when the pass ran, empty when none or
+        /// without a desktop manager. A desktop removed later renumbers the
+        /// ones after it, and the verdict follows its desktop by this id.
+        QString desktopId;
         /// The realized workspace's owner monitor (physical id); empty when
         /// no workspace route moved the window or its ownership was unsettled.
         QString screen;
@@ -1866,6 +1874,12 @@ private:
     /// the moves @p resolved names for @p windowId and answer what was
     /// decided.
     OpenRouteVerdict routeOpenByRules(const PhosphorRules::ResolvedActions& resolved, const QString& windowId);
+    /// Returns @p verdict with its desktop in the current numbering. A
+    /// desktop with a lower number can be removed after the verdict latched.
+    /// The desktop is found again by its id. A desktop removed since answers
+    /// 0 (no route), because KWin moved the window to the desktop that took
+    /// its place.
+    OpenRouteVerdict liveOpenRoute(OpenRouteVerdict verdict) const;
 
     /// The mode a (screen, desktop, activity) context RUNS (the injected
     /// context-mode resolver, the feature switches and the disabled gate
@@ -1909,13 +1923,17 @@ private:
                                    const QString& targetDesktopId, const QString& direction, bool moveOutput,
                                    bool subjectOfVerb, bool ownWorkspaceTrip);
 
-    /// Send the compositor legs of a move: @p desktop (> 0) or @p desktopId
-    /// for the desktop leg, @p outputScreenId (non-empty) for the output leg.
-    /// A workspace verb, or any move with an output leg, rides
-    /// windowWorkspaceMoveRequested; a plain desktop move rides
-    /// windowDesktopMoveRequested.
-    void emitMoveLegs(const QString& windowId, int desktop, const QString& desktopId, const QString& outputScreenId,
-                      bool workspaceVerb);
+    /// Send the compositor legs of a move as one windowWorkspaceMoveRequested:
+    /// @p desktop (> 0) or @p desktopId for the desktop leg, @p outputScreenId
+    /// (non-empty) for the output leg. An empty @p desktopId is resolved from
+    /// @p desktop here, in the numbering of the caller.
+    void emitMoveLegs(const QString& windowId, int desktop, const QString& desktopId, const QString& outputScreenId);
+    /// Ask the compositor to move @p windowId to desktop @p desktop (1-based)
+    /// on the output it is on. The desktop goes out by the id it has NOW, in
+    /// the numbering the caller decided in, so a renumber before the effect
+    /// applies the move cannot send the window to the desktop that took the
+    /// number (windowWorkspaceMoveRequested).
+    void requestDesktopMove(const QString& windowId, int desktop);
 
 public:
     /**
