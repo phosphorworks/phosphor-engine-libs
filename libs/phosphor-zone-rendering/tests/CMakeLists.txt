@@ -55,3 +55,10 @@ target_link_libraries(test_zone_rendering_qml_module
 
 # The trusted overlay roots follow the app's overlay pack directory.
 phosphorzonerendering_add_test(test_overlay_pack_location)
+
+phosphorzonerendering_add_test(test_zoneshaderitem_dod)
+target_link_libraries(test_zoneshaderitem_dod PRIVATE Qt6::Quick PhosphorZones::PhosphorZones)
+
+phosphorzonerendering_add_test(test_phosphorzonerendering_benchmark)
+target_link_libraries(test_phosphorzonerendering_benchmark PRIVATE Qt6::Quick)
+set_property(TEST test_phosphorzonerendering_benchmark APPEND PROPERTY LABELS "benchmark")

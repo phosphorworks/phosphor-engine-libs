@@ -60,6 +60,9 @@ ZoneShaderRenderer {
   startup. For the engine runtime, it is `ConfigDefaults::overlaysSubdir()`. Until the app names it, no installed
   overlay root is trusted. The library is below the engine runtime and does not link it.
 - **Logging** is under `phosphor.zonerendering`.
+- **Reusable frame buffers.** `ZoneShaderItem` parses each `QVariantMap` in one pass with cached `QString` keys and
+  swaps double-buffered scratch vectors into the snapshot. It caches intrinsic highlight flags for zero-allocation hover
+  updates and reuses its sync vector in `updatePaintNode`.
 
 ## Dependencies
 

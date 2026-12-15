@@ -59,6 +59,56 @@ inline constexpr QLatin1String ShaderBorderRadius{"shaderBorderRadius"};
 inline constexpr QLatin1String ShaderBorderWidth{"shaderBorderWidth"};
 } // namespace ZoneSnapshotKeys
 
+namespace {
+
+// Pre-materialized UTF-16 QString keys for single-pass equality checks in
+// parseZoneData(). Comparing UTF-16 keys directly avoids per-character Latin-1
+// widening inside the per-zone iterator loop.
+struct CachedZoneKeys
+{
+    QString x{QLatin1String(::PhosphorZones::ZoneJsonKeys::X)};
+    QString y{QLatin1String(::PhosphorZones::ZoneJsonKeys::Y)};
+    QString width{QLatin1String(::PhosphorZones::ZoneJsonKeys::Width)};
+    QString height{QLatin1String(::PhosphorZones::ZoneJsonKeys::Height)};
+    QString zoneNumber{QLatin1String(::PhosphorZones::ZoneJsonKeys::ZoneNumber)};
+    QString isHighlighted{QLatin1String(::PhosphorZones::ZoneJsonKeys::IsHighlighted)};
+    QString shaderBorderRadius{ZoneSnapshotKeys::ShaderBorderRadius};
+    QString shaderBorderWidth{ZoneSnapshotKeys::ShaderBorderWidth};
+    QString fillR{ZoneSnapshotKeys::FillR};
+    QString fillG{ZoneSnapshotKeys::FillG};
+    QString fillB{ZoneSnapshotKeys::FillB};
+    QString fillA{ZoneSnapshotKeys::FillA};
+    QString borderR{ZoneSnapshotKeys::BorderR};
+    QString borderG{ZoneSnapshotKeys::BorderG};
+    QString borderB{ZoneSnapshotKeys::BorderB};
+    QString borderA{ZoneSnapshotKeys::BorderA};
+};
+
+const CachedZoneKeys& zoneKeys()
+{
+    static const CachedZoneKeys kKeys;
+    return kKeys;
+}
+
+static_assert(QLatin1String(::PhosphorZones::ZoneJsonKeys::X).size() == 1);
+static_assert(QLatin1String(::PhosphorZones::ZoneJsonKeys::Y).size() == 1);
+static_assert(QLatin1String(::PhosphorZones::ZoneJsonKeys::Width).size() == 5);
+static_assert(QLatin1String(::PhosphorZones::ZoneJsonKeys::Height).size() == 6);
+static_assert(QLatin1String(::PhosphorZones::ZoneJsonKeys::ZoneNumber).size() == 10);
+static_assert(QLatin1String(::PhosphorZones::ZoneJsonKeys::IsHighlighted).size() == 13);
+static_assert(ZoneSnapshotKeys::FillR.size() == 5);
+static_assert(ZoneSnapshotKeys::FillG.size() == 5);
+static_assert(ZoneSnapshotKeys::FillB.size() == 5);
+static_assert(ZoneSnapshotKeys::FillA.size() == 5);
+static_assert(ZoneSnapshotKeys::BorderR.size() == 7);
+static_assert(ZoneSnapshotKeys::BorderG.size() == 7);
+static_assert(ZoneSnapshotKeys::BorderB.size() == 7);
+static_assert(ZoneSnapshotKeys::BorderA.size() == 7);
+static_assert(ZoneSnapshotKeys::ShaderBorderWidth.size() == 17);
+static_assert(ZoneSnapshotKeys::ShaderBorderRadius.size() == 18);
+
+} // namespace
+
 // ============================================================================
 // Construction / Destruction
 // ============================================================================
@@ -150,73 +200,128 @@ void ZoneShaderItem::parseZoneData()
     // Get current resolution for normalization
     const float resW = iResolution().width() > 0 ? static_cast<float>(iResolution().width()) : 1.0f;
     const float resH = iResolution().height() > 0 ? static_cast<float>(iResolution().height()) : 1.0f;
+    const float invResW = 1.0f / resW;
+    const float invResH = 1.0f / resH;
 
-    // Prepare new zone data structures
-    QVector<PhosphorRendering::ZoneRect> newRects;
-    QVector<PhosphorRendering::ZoneColor> newFillColors;
-    QVector<PhosphorRendering::ZoneColor> newBorderColors;
-    newRects.reserve(m_zones.size());
-    newFillColors.reserve(m_zones.size());
-    newBorderColors.reserve(m_zones.size());
+    const CachedZoneKeys& keys = zoneKeys();
+    const qsizetype zoneCount = m_zones.size();
+    const float defaultBorderRadius = static_cast<float>(::PhosphorZones::ZoneDefaults::BorderRadius);
+    const float defaultBorderWidth = static_cast<float>(::PhosphorZones::ZoneDefaults::BorderWidth);
+
+    // Reuse scratch buffers (capacity stays warm across frames when unshared).
+    m_parseRects.resize(zoneCount);
+    m_parseFillColors.resize(zoneCount);
+    m_parseBorderColors.resize(zoneCount);
+    m_baseHighlights.resize(static_cast<size_t>(zoneCount));
 
     int highlightedCount = 0;
-    int index = 0;
 
-    for (const QVariant& zoneVar : std::as_const(m_zones)) {
-        const QVariantMap z = zoneVar.toMap();
+    for (qsizetype index = 0; index < zoneCount; ++index) {
+        const QVariant& zoneVar = m_zones.at(index);
+        QVariantMap fallbackMap;
+        const QVariantMap* zPtr = nullptr;
+        if (zoneVar.metaType().id() == QMetaType::QVariantMap) {
+            zPtr = static_cast<const QVariantMap*>(zoneVar.constData());
+        } else {
+            fallbackMap = zoneVar.toMap();
+            zPtr = &fallbackMap;
+        }
+        const QVariantMap& z = *zPtr;
 
-        // Extract zone rectangle
-        PhosphorRendering::ZoneRect rect;
+        float px = 0.0f;
+        float py = 0.0f;
+        float pw = 0.0f;
+        float ph = 0.0f;
+        int zoneNumber = 0;
+        bool baseHighlighted = false;
+        float borderRadius = defaultBorderRadius;
+        float borderWidth = defaultBorderWidth;
+        PhosphorRendering::ZoneColor fillColor{0.0f, 0.0f, 0.0f, 0.0f};
+        PhosphorRendering::ZoneColor borderColor{1.0f, 1.0f, 1.0f, 1.0f};
 
-        // Extract pixel coordinates and normalize to 0-1 using iResolution
-        const float px = z.value(QLatin1String(::PhosphorZones::ZoneJsonKeys::X), 0).toFloat();
-        const float py = z.value(QLatin1String(::PhosphorZones::ZoneJsonKeys::Y), 0).toFloat();
-        const float pw = z.value(QLatin1String(::PhosphorZones::ZoneJsonKeys::Width), 0).toFloat();
-        const float ph = z.value(QLatin1String(::PhosphorZones::ZoneJsonKeys::Height), 0).toFloat();
+        // Single pass over the QVariantMap avoids 16 separate red-black tree
+        // searches per zone while validating exact key equality.
+        for (auto it = z.constBegin(); it != z.constEnd(); ++it) {
+            const QString& key = it.key();
+            switch (key.size()) {
+            case 1:
+                if (key == keys.x) {
+                    px = it.value().toFloat();
+                } else if (key == keys.y) {
+                    py = it.value().toFloat();
+                }
+                break;
+            case 5:
+                if (key == keys.width) {
+                    pw = it.value().toFloat();
+                } else if (key == keys.fillR) {
+                    fillColor.r = it.value().toFloat();
+                } else if (key == keys.fillG) {
+                    fillColor.g = it.value().toFloat();
+                } else if (key == keys.fillB) {
+                    fillColor.b = it.value().toFloat();
+                } else if (key == keys.fillA) {
+                    fillColor.a = it.value().toFloat();
+                }
+                break;
+            case 6:
+                if (key == keys.height) {
+                    ph = it.value().toFloat();
+                }
+                break;
+            case 7:
+                if (key == keys.borderR) {
+                    borderColor.r = it.value().toFloat();
+                } else if (key == keys.borderG) {
+                    borderColor.g = it.value().toFloat();
+                } else if (key == keys.borderB) {
+                    borderColor.b = it.value().toFloat();
+                } else if (key == keys.borderA) {
+                    borderColor.a = it.value().toFloat();
+                }
+                break;
+            case 10:
+                if (key == keys.zoneNumber) {
+                    zoneNumber = it.value().toInt();
+                }
+                break;
+            case 13:
+                if (key == keys.isHighlighted) {
+                    baseHighlighted = it.value().toBool();
+                }
+                break;
+            case 17:
+                if (key == keys.shaderBorderWidth) {
+                    borderWidth = it.value().toFloat();
+                }
+                break;
+            case 18:
+                if (key == keys.shaderBorderRadius) {
+                    borderRadius = it.value().toFloat();
+                }
+                break;
+            default:
+                break;
+            }
+        }
 
-        rect.x = px / resW;
-        rect.y = py / resH;
-        rect.width = pw / resW;
-        rect.height = ph / resH;
-
-        // Extract zone number and highlighted state (zone selector or hover override)
-        rect.zoneNumber = z.value(QLatin1String(::PhosphorZones::ZoneJsonKeys::ZoneNumber), 0).toInt();
-        rect.highlighted = z.value(QLatin1String(::PhosphorZones::ZoneJsonKeys::IsHighlighted), false).toBool()
-            || (m_hoveredZoneIndex >= 0 && index == m_hoveredZoneIndex);
-
-        // Extract shader border properties (stored in snapshot for thread-safe access).
-        // PhosphorZones' defaults, which the engine's settings fall back to
-        // too, so the shader path picks up the same values as the non-shader
-        // path when a zone doesn't override them.
-        rect.borderRadius = z.value(ZoneSnapshotKeys::ShaderBorderRadius,
-                                    static_cast<float>(::PhosphorZones::ZoneDefaults::BorderRadius))
-                                .toFloat();
-        rect.borderWidth =
-            z.value(ZoneSnapshotKeys::ShaderBorderWidth, static_cast<float>(::PhosphorZones::ZoneDefaults::BorderWidth))
-                .toFloat();
+        PhosphorRendering::ZoneRect& rect = m_parseRects[index];
+        rect.x = px * invResW;
+        rect.y = py * invResH;
+        rect.width = pw * invResW;
+        rect.height = ph * invResH;
+        rect.zoneNumber = zoneNumber;
+        m_baseHighlights[static_cast<size_t>(index)] = baseHighlighted ? 1u : 0u;
+        rect.highlighted = baseHighlighted || (m_hoveredZoneIndex >= 0 && index == m_hoveredZoneIndex);
+        rect.borderRadius = borderRadius;
+        rect.borderWidth = borderWidth;
 
         if (rect.highlighted) {
             ++highlightedCount;
         }
 
-        newRects.append(rect);
-
-        // Extract fill color (premultiplied RGBA, 0-1 range)
-        PhosphorRendering::ZoneColor fillColor;
-        fillColor.r = z.value(ZoneSnapshotKeys::FillR, 0.0f).toFloat();
-        fillColor.g = z.value(ZoneSnapshotKeys::FillG, 0.0f).toFloat();
-        fillColor.b = z.value(ZoneSnapshotKeys::FillB, 0.0f).toFloat();
-        fillColor.a = z.value(ZoneSnapshotKeys::FillA, 0.0f).toFloat();
-        newFillColors.append(fillColor);
-
-        // Extract border color (RGBA, 0-1 range)
-        PhosphorRendering::ZoneColor borderColor;
-        borderColor.r = z.value(ZoneSnapshotKeys::BorderR, 1.0f).toFloat();
-        borderColor.g = z.value(ZoneSnapshotKeys::BorderG, 1.0f).toFloat();
-        borderColor.b = z.value(ZoneSnapshotKeys::BorderB, 1.0f).toFloat();
-        borderColor.a = z.value(ZoneSnapshotKeys::BorderA, 1.0f).toFloat();
-        newBorderColors.append(borderColor);
-        ++index;
+        m_parseFillColors[index] = fillColor;
+        m_parseBorderColors[index] = borderColor;
     }
 
     // Update zone counts. parseZoneData is a pure recompute helper; emitting
@@ -225,15 +330,16 @@ void ZoneShaderItem::parseZoneData()
     // the geometryChange and componentComplete callers deliberately do not,
     // because a resolution re-parse leaves the count invariant and the initial
     // parse predates any binding observer. Emitting here would double-fire.
-    m_zoneCount = newRects.size();
+    m_zoneCount = static_cast<int>(zoneCount);
     m_highlightedCount = highlightedCount;
 
-    // Thread-safe update of zone data snapshot
+    // Swap the snapshot buffers under the lock. The previous snapshot's buffers
+    // return to m_parse* for reuse on the next parse.
     {
         QMutexLocker lock(&m_zoneDataMutex);
-        m_zoneData.rects = std::move(newRects);
-        m_zoneData.fillColors = std::move(newFillColors);
-        m_zoneData.borderColors = std::move(newBorderColors);
+        m_zoneData.rects.swap(m_parseRects);
+        m_zoneData.fillColors.swap(m_parseFillColors);
+        m_zoneData.borderColors.swap(m_parseBorderColors);
         m_zoneData.zoneCount = m_zoneCount;
         m_zoneData.highlightedCount = m_highlightedCount;
         m_zoneData.version = ++m_dataVersion;
@@ -244,34 +350,25 @@ void ZoneShaderItem::parseZoneData()
 
 void ZoneShaderItem::updateHoveredHighlightOnly()
 {
-    // Precondition: m_zoneData must be populated by a prior setZones/parseZoneData call.
-    if (m_zoneData.rects.size() != static_cast<qsizetype>(m_zones.size())) {
-        qCWarning(lcZoneRendering) << "updateHoveredHighlightOnly: zone data out of sync (rects="
-                                   << m_zoneData.rects.size() << "zones=" << m_zones.size()
-                                   << ") - setZones must be called first";
-        return;
-    }
-    // Pre-compute highlight flags outside the mutex to avoid blocking the render
-    // thread with QVariant::toMap() conversions.
-    const int count = static_cast<int>(m_zoneData.rects.size());
-    QVector<bool> highlights(count, false);
     int highlightedCount = 0;
-    for (int i = 0; i < count; ++i) {
-        // .at(), not operator[]: m_zones is a non-const member, so the mutable
-        // overload would detach the whole list on the first iteration of every
-        // mouse-move. The early return above already pins i in range.
-        const bool fromZone =
-            m_zones.at(i).toMap().value(QLatin1String(::PhosphorZones::ZoneJsonKeys::IsHighlighted), false).toBool();
-        const bool hovered = (m_hoveredZoneIndex >= 0 && i == m_hoveredZoneIndex);
-        highlights[i] = fromZone || hovered;
-        if (highlights[i]) {
-            ++highlightedCount;
-        }
-    }
     {
         QMutexLocker lock(&m_zoneDataMutex);
+        const qsizetype expectedCount = m_zones.size();
+        // Precondition: parseZoneData() populates m_zoneData and m_baseHighlights.
+        if (m_zoneData.rects.size() != expectedCount || m_baseHighlights.size() != static_cast<size_t>(expectedCount)) {
+            qCWarning(lcZoneRendering) << "updateHoveredHighlightOnly: zone data out of sync (rects="
+                                       << m_zoneData.rects.size() << "baseHighlights=" << m_baseHighlights.size()
+                                       << "zones=" << expectedCount << "). Call setZones first.";
+            return;
+        }
+        const int count = static_cast<int>(expectedCount);
         for (int i = 0; i < count; ++i) {
-            m_zoneData.rects[i].highlighted = highlights[i];
+            const bool highlighted = (m_baseHighlights[static_cast<size_t>(i)] != 0u)
+                || (m_hoveredZoneIndex >= 0 && i == m_hoveredZoneIndex);
+            m_zoneData.rects[i].highlighted = highlighted;
+            if (highlighted) {
+                ++highlightedCount;
+            }
         }
         m_zoneData.highlightedCount = highlightedCount;
         m_zoneData.version = ++m_dataVersion;
@@ -597,12 +694,11 @@ QSGNode* ZoneShaderItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* 
             // goes to setZoneCounts and to the warning above, both of which
             // want the true number.
             const int syncCount = qMin(snapshot.zoneCount, PhosphorRendering::MaxZones);
-            QVector<PhosphorRendering::ZoneData> zoneDataVec;
-            zoneDataVec.reserve(syncCount);
+            m_syncZoneDataScratch.resize(syncCount);
 
             int uploadedHighlighted = 0;
             for (int i = 0; i < syncCount; ++i) {
-                PhosphorRendering::ZoneData zd;
+                PhosphorRendering::ZoneData& zd = m_syncZoneDataScratch[i];
 
                 // Rectangle (already normalized 0-1)
                 const PhosphorRendering::ZoneRect& rect = snapshot.rects[i];
@@ -626,10 +722,9 @@ QSGNode* ZoneShaderItem::updatePaintNode(QSGNode* oldNode, UpdatePaintNodeData* 
                 if (rect.highlighted) {
                     ++uploadedHighlighted;
                 }
-                zoneDataVec.append(zd);
             }
 
-            m_zoneExtension->updateFromZones(zoneDataVec);
+            m_zoneExtension->updateFromZones(m_syncZoneDataScratch);
             // Highlight count is the count AMONG THE UPLOADED zones, not among
             // all of them: on an oversized layout the shader can only see the
             // first MaxZones, so a snapshot-wide count would make appField1

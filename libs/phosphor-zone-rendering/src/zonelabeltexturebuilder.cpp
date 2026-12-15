@@ -8,6 +8,9 @@
 #include <QFont>
 #include <QFontMetricsF>
 #include <QImage>
+#include <QPen>
+#include <QVarLengthArray>
+#include <QVariantMap>
 
 #include <utility>
 
@@ -21,6 +24,33 @@ namespace PhosphorZoneRendering {
 namespace {
 
 constexpr int kGridUnit = 8; // Match Kirigami.Units.gridUnit
+
+struct CachedLabelKeys
+{
+    QString x{QLatin1String(::PhosphorZones::ZoneJsonKeys::X)};
+    QString y{QLatin1String(::PhosphorZones::ZoneJsonKeys::Y)};
+    QString width{QLatin1String(::PhosphorZones::ZoneJsonKeys::Width)};
+    QString height{QLatin1String(::PhosphorZones::ZoneJsonKeys::Height)};
+    QString zoneNumber{QLatin1String(::PhosphorZones::ZoneJsonKeys::ZoneNumber)};
+};
+
+const CachedLabelKeys& labelKeys()
+{
+    static const CachedLabelKeys kKeys;
+    return kKeys;
+}
+
+qreal labelMapDoubleOr(const QVariantMap& map, const QString& key, qreal fallback)
+{
+    const auto it = map.constFind(key);
+    return it != map.constEnd() ? it.value().toDouble() : fallback;
+}
+
+int labelMapIntOr(const QVariantMap& map, const QString& key, int fallback)
+{
+    const auto it = map.constFind(key);
+    return it != map.constEnd() ? it.value().toInt() : fallback;
+}
 
 QColor outlineColorFor(const QColor& textColor, const QColor& backgroundColor)
 {
@@ -60,19 +90,40 @@ ZoneLabelTexture ZoneLabelTextureBuilder::build(const QVariantList& zones, const
 
     const QColor outlineColor = outlineColorFor(labelFontColor, backgroundColor);
     const QColor fillColor = labelFontColor;
+    const QPen outlinePen(outlineColor, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
     const QRect deviceRect(QPoint(0, 0), result.size);
+    const CachedLabelKeys& keys = labelKeys();
+
+    QFont baseFont;
+    if (!fontFamily.isEmpty()) {
+        baseFont.setFamily(fontFamily);
+    }
+    baseFont.setWeight(static_cast<QFont::Weight>(qBound(100, fontWeight, 900)));
+    baseFont.setItalic(fontItalic);
+    QFont font = baseFont;
+    bool fontSizeDirty = false;
+
+    result.tiles.reserve(zones.size());
 
     // Slack around glyph content so the 2px outline stroke + antialiasing aren't
     // clipped at a tile's edges.
     constexpr int kTileMargin = 3;
 
     for (const QVariant& zoneVar : zones) {
-        const QVariantMap z = zoneVar.toMap();
-        const qreal x = z.value(QLatin1String(::PhosphorZones::ZoneJsonKeys::X), 0).toDouble();
-        const qreal y = z.value(QLatin1String(::PhosphorZones::ZoneJsonKeys::Y), 0).toDouble();
-        const qreal w = z.value(QLatin1String(::PhosphorZones::ZoneJsonKeys::Width), 0).toDouble();
-        const qreal h = z.value(QLatin1String(::PhosphorZones::ZoneJsonKeys::Height), 0).toDouble();
-        const int zoneNumber = z.value(QLatin1String(::PhosphorZones::ZoneJsonKeys::ZoneNumber), 0).toInt();
+        QVariantMap fallbackMap;
+        const QVariantMap* zPtr = nullptr;
+        if (zoneVar.metaType().id() == QMetaType::QVariantMap) {
+            zPtr = static_cast<const QVariantMap*>(zoneVar.constData());
+        } else {
+            fallbackMap = zoneVar.toMap();
+            zPtr = &fallbackMap;
+        }
+        const QVariantMap& z = *zPtr;
+        const qreal x = labelMapDoubleOr(z, keys.x, 0.0);
+        const qreal y = labelMapDoubleOr(z, keys.y, 0.0);
+        const qreal w = labelMapDoubleOr(z, keys.width, 0.0);
+        const qreal h = labelMapDoubleOr(z, keys.height, 0.0);
+        const int zoneNumber = labelMapIntOr(z, keys.zoneNumber, 0);
 
         if (w <= 0 || h <= 0) {
             continue;
@@ -80,14 +131,14 @@ ZoneLabelTexture ZoneLabelTextureBuilder::build(const QVariantList& zones, const
 
         const QString text = QString::number(zoneNumber);
         const qreal fontPixelSize = qMax(static_cast<qreal>(kGridUnit), qMin(w, h) * 0.25) * fontSizeScale;
-
-        QFont font;
-        if (!fontFamily.isEmpty()) {
-            font.setFamily(fontFamily);
+        const int pixelSize = static_cast<int>(fontPixelSize);
+        if (pixelSize > 0) {
+            font.setPixelSize(pixelSize);
+            fontSizeDirty = true;
+        } else if (fontSizeDirty) {
+            font = baseFont;
+            fontSizeDirty = false;
         }
-        font.setPixelSize(static_cast<int>(fontPixelSize));
-        font.setWeight(static_cast<QFont::Weight>(qBound(100, fontWeight, 900)));
-        font.setItalic(fontItalic);
 
         const QRectF rect(x, y, w, h);
         const QPointF center = rect.center();
@@ -105,7 +156,7 @@ ZoneLabelTexture ZoneLabelTextureBuilder::build(const QVariantList& zones, const
         // QPainterPath::addText only includes glyph outlines, not text
         // decorations. Compute underline/strikeout rects (screen coords) once,
         // so they contribute to the tile bounds AND get painted below.
-        QList<QRectF> decoRects;
+        QVarLengthArray<QRectF, 2> decoRects;
         if (fontUnderline || fontStrikeout) {
             const QFontMetricsF fm(font);
             const qreal lineThickness = qMax(1.0, fm.lineWidth());
@@ -130,7 +181,7 @@ ZoneLabelTexture ZoneLabelTextureBuilder::build(const QVariantList& zones, const
         // scaling rather than scaling an already-aligned logical rect: at a
         // fractional ratio the latter can crop a device column of the stroke
         // the margin was there to protect.
-        QRectF contentF = path.boundingRect();
+        QRectF contentF = textBounds.translated(translateX, translateY);
         for (const QRectF& d : decoRects) {
             contentF = contentF.united(d);
         }
@@ -167,7 +218,6 @@ ZoneLabelTexture ZoneLabelTextureBuilder::build(const QVariantList& zones, const
         painter.translate(-tileRect.topLeft());
         painter.scale(dpr, dpr);
 
-        const QPen outlinePen(outlineColor, 2.0, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
         // Draw outline (stroke) then fill — identical order to the prior
         // single-image builder, so glyph appearance is byte-for-byte the same.
         painter.setPen(outlinePen);

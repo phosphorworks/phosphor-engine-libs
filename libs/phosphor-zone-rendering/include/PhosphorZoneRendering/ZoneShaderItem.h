@@ -12,8 +12,11 @@
 #include "phosphorzonerendering_export.h"
 #include <QMutex>
 #include <QVariantList>
+#include <QVector>
 #include <atomic>
+#include <cstdint>
 #include <memory>
+#include <vector>
 
 QT_BEGIN_NAMESPACE
 class QSGNode;
@@ -248,6 +251,18 @@ private:
     // Protected by m_zoneDataMutex for render thread access
     mutable QMutex m_zoneDataMutex;
     PhosphorRendering::ZoneDataSnapshot m_zoneData;
+
+    // Reusable main-thread parse scratch buffers (swapped into m_zoneData under
+    // m_zoneDataMutex) and cached per-zone intrinsic highlight flags so hover
+    // moves skip QVariantMap parsing and heap allocations.
+    QVector<PhosphorRendering::ZoneRect> m_parseRects;
+    QVector<PhosphorRendering::ZoneColor> m_parseFillColors;
+    QVector<PhosphorRendering::ZoneColor> m_parseBorderColors;
+    std::vector<std::uint8_t> m_baseHighlights;
+
+    // Reusable sync-phase scratch buffer for updatePaintNode (touched only on
+    // the scene-graph sync phase with the GUI thread blocked).
+    QVector<PhosphorRendering::ZoneData> m_syncZoneDataScratch;
 
     // ZoneUniformExtension owned HERE (not on the node) so its lifetime
     // matches the QML-visible item rather than the transient QSGRenderNode.
