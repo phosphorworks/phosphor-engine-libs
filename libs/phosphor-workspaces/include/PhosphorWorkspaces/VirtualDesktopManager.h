@@ -13,8 +13,10 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QStringView>
 
 #include <memory>
+#include <vector>
 
 namespace PhosphorWorkspaces {
 
@@ -325,6 +327,8 @@ private:
     bool liveListMatches(int count) const;
     /// Commit the list built from KWin's signals since the last commit.
     void commitLiveList();
+    qsizetype findScreenDesktopIndex(QStringView screenId) const noexcept;
+    qsizetype findEffectiveScreenDesktopIndex(QStringView screenId) const noexcept;
 
     std::unique_ptr<IVirtualDesktopBackend> m_backend;
     /// The backend's change-signal connections while subscribed.
@@ -336,10 +340,12 @@ private:
     /// init() reached the backend's desktops (isAvailable).
     bool m_available = false;
     int m_currentDesktop = 1;
-    /// Per-screen current virtual desktop (screenId → 1-based), populated only
-    /// in per-output mode via updateScreenDesktop. Empty otherwise, so every
+    /// Per-screen current virtual desktop stored as flat parallel arrays
+    /// (screenId -> 1-based), supporting zero-allocation QStringView lookups
+    /// for virtual screen ids. Empty outside per-output mode, so every
     /// currentDesktopForScreen() falls back to the global m_currentDesktop.
-    QHash<QString, int> m_screenDesktops;
+    std::vector<QString> m_screenDesktopKeys;
+    std::vector<int> m_screenDesktopValues;
     /// Old spelling → new id of a renamed output, until the effect reports
     /// under the new id (renameScreen).
     QHash<QString, QString> m_renamedScreenIds;

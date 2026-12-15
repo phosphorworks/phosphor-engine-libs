@@ -5,12 +5,15 @@
 
 #include "phosphorworkspaces_export.h"
 
+#include <cstdint>
 #include <functional>
+#include <vector>
 
 #include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
+#include <QStringView>
 
 namespace PhosphorWorkspaces {
 
@@ -161,13 +164,32 @@ public:
 
     bool operator==(const WorkspaceMap& other) const
     {
-        return m_screenOrder == other.m_screenOrder && m_slices == other.m_slices;
+        return m_screens == other.m_screens;
     }
 
 private:
-    QStringList m_screenOrder;
-    QHash<QString, QList<WorkspaceEntry>> m_slices;
-    QHash<QString, QString> m_ownerOf; ///< desktopId → screenId (inverse index)
+    struct ScreenSlice
+    {
+        QString screenId;
+        QList<WorkspaceEntry> entries;
+
+        bool operator==(const ScreenSlice& other) const = default;
+    };
+
+    struct DesktopLocation
+    {
+        int32_t screenIndex = -1;
+        int32_t sliceIndex = -1;
+    };
+
+    int32_t findScreenIndex(QStringView screenId) const noexcept;
+    void reindexSlice(int32_t screenIndex, int32_t fromSliceIndex = 0);
+    void reindexAllScreens();
+
+    /// Ordered screens with their workspace slices (unifies screen order and slice map).
+    std::vector<ScreenSlice> m_screens;
+    /// Direct desktopId -> (screenIndex, sliceIndex) index for O(1) lookups and edits.
+    QHash<QString, DesktopLocation> m_index;
 };
 
 } // namespace PhosphorWorkspaces
