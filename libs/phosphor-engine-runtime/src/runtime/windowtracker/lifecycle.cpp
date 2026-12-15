@@ -472,8 +472,10 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
         m_lastActiveScreenId.clear();
     }
     // A screen report held for this window has nothing left to replay into.
-    m_heldScreenReports.remove(QLatin1String("screen:") + shadowWindowId(windowId));
-    m_heldScreenReports.remove(QLatin1String("crossed:") + shadowWindowId(windowId));
+    const QString closedCanonical = shadowWindowId(windowId);
+    m_heldScreenReports.remove(QLatin1String("screen:") + closedCanonical);
+    m_heldScreenReports.remove(QLatin1String("crossed:") + closedCanonical);
+    m_heldScreenReports.remove(QLatin1String("crossing:") + closedCanonical);
 
     // The closed window's open claim goes with it.
     m_service->placementStore().releaseOpenClaim(windowId);

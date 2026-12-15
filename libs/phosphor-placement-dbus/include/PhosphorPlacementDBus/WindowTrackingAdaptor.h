@@ -58,6 +58,7 @@ public Q_SLOTS:
     void notifyDragOutUnsnap(const QString& windowId);
     void windowScreenChanged(const QString& windowId, const QString& newScreenId);
     void windowCrossedScreens(const QString& windowId, const QString& fromScreenId, const QString& toScreenId);
+    void reportWindowScreenCrossing(const QString& windowId, const QString& fromScreenId, const QString& toScreenId);
     PhosphorProtocol::OutputSettleVerdictList reportOutputSettle(const PhosphorProtocol::OutputSettleRowList& rows);
     void setWindowSticky(const QString& windowId, bool sticky);
     bool getPreFloatZone(const QString& windowId, QString& zoneId);
@@ -80,6 +81,8 @@ public Q_SLOTS:
     void reportNavigationFeedback(bool success, const QString& action, const QString& reason,
                                   const QString& sourceZoneId, const QString& targetZoneId, const QString& screenId);
     bool getValidatedPreTileGeometry(const QString& windowId, int& x, int& y, int& width, int& height);
+    bool getValidatedPreTileGeometryForScreen(const QString& windowId, const QString& screenId, int& x, int& y,
+                                              int& width, int& height);
     QString getZoneForWindow(const QString& windowId);
     QStringList getMultiZoneForWindow(const QString& windowId);
     QStringList getWindowsInZone(const QString& zoneId);
@@ -120,6 +123,7 @@ Q_SIGNALS:
     void windowStateChanged(const QString& windowId, const PhosphorProtocol::WindowStateEntry& state);
     void pendingRestoresAvailable();
     void reapplyWindowGeometriesRequested();
+    void updatedWindowGeometriesReady(const PhosphorProtocol::WindowGeometryList& geometries);
     void navigationFeedback(bool success, const QString& action, const QString& reason, const QString& sourceZoneId,
                             const QString& targetZoneId, const QString& screenId);
     void snapAllWindowsRequested(const QString& screenId);

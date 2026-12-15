@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngineRuntime/WindowTracker.h>
+#include <PhosphorEngineRuntime/WindowTrackerInternal.h>
+#include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
+#include <PhosphorIdentity/WindowId.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/RuleSet.h>
@@ -24,6 +27,46 @@
 
 namespace PhosphorEngineRuntime {
 
+namespace {
+
+QString resolvePreTileScreen(const WindowTracker& tracker, PhosphorPlacement::WindowTrackingService* service,
+                             const PhosphorEngine::WindowRegistry* registry, const QString& windowId)
+{
+    const QString engineScreen = tracker.resolveScreenForWindow(windowId);
+    if (!engineScreen.isEmpty()) {
+        return engineScreen;
+    }
+    PhosphorScreens::ScreenManager* const mgr = service ? service->screenManager() : nullptr;
+    if (!mgr) {
+        return {};
+    }
+    QRect frame = tracker.frameGeometry(windowId);
+    if (!frame.isValid() && registry) {
+        const QString instanceId = PhosphorIdentity::WindowId::extractInstanceId(windowId);
+        if (const std::optional<PhosphorEngine::WindowMetadata> meta = registry->metadata(instanceId); meta
+            && meta->positionX && meta->positionY && meta->width && meta->height && *meta->width > 0
+            && *meta->height > 0) {
+            frame = QRect(*meta->positionX, *meta->positionY, *meta->width, *meta->height);
+        }
+    }
+    return frame.isValid() ? WindowTrackingInternal::screenContaining(mgr, frame.center()) : QString();
+}
+
+QRect clampRectToBounds(QRect rect, const QRect& bounds)
+{
+    if (!bounds.isValid() || bounds.isEmpty()) {
+        return rect;
+    }
+    rect.setSize(rect.size().boundedTo(bounds.size()));
+    const int maxLeft = bounds.right() + 1 - rect.width();
+    const int maxTop = bounds.bottom() + 1 - rect.height();
+    rect.moveLeft(qBound(bounds.left(), rect.left(), maxLeft));
+    rect.moveTop(qBound(bounds.top(), rect.top(), maxTop));
+    return rect;
+}
+
+} // namespace
+
 void WindowTracker::storePreTileGeometry(const QString& windowId, int x, int y, int width, int height,
                                          const QString& screenId, bool overwrite)
 {
@@ -37,13 +80,34 @@ void WindowTracker::storePreTileGeometry(const QString& windowId, int x, int y, 
         return;
     }
 
+    const QRect geometry(x, y, width, height);
+    QString targetScreen = screenId;
+    if (!targetScreen.isEmpty()) {
+        bool guessed = false;
+        const QString resolved = resolveBusScreen(targetScreen, windowId, &guessed);
+        if (!resolved.isEmpty()) {
+            if (!guessed) {
+                targetScreen = resolved;
+            } else {
+                const QString byCenter = m_service && m_service->screenManager()
+                    ? Utils::effectiveScreenIdAt(m_service->screenManager(), geometry.center())
+                    : QString();
+                if (!byCenter.isEmpty() && PhosphorIdentity::VirtualScreenId::samePhysical(byCenter, resolved)) {
+                    targetScreen = byCenter;
+                } else {
+                    targetScreen = PhosphorIdentity::VirtualScreenId::extractPhysicalId(resolved);
+                }
+            }
+        }
+    }
+
     // SINGLE float-back store: the placement record's SHARED per-screen free
     // geometry (NOT a per-engine store). The effect's guarded pre-tile/pre-snap
     // capture is the source; snap and autotile read the SAME value, so a window's
     // free position never differs between modes and a managed rect can't leak from
     // one engine's store into the other's float restore.
-    m_service->recordFreeGeometry(windowId, screenId, QRect(x, y, width, height), overwrite);
-    qCDebug(lcDbusWindow) << "Stored pre-tile geometry to record for" << windowId << "screen=" << screenId
+    m_service->recordFreeGeometry(windowId, targetScreen, geometry, overwrite);
+    qCDebug(lcDbusWindow) << "Stored pre-tile geometry to record for" << windowId << "screen=" << targetScreen
                           << "overwrite=" << overwrite;
 }
 
@@ -56,7 +120,7 @@ bool WindowTracker::hasPreTileGeometry(const QString& windowId)
     if (windowId.isEmpty()) {
         return false;
     }
-    const QString screenId = m_service->screenForWindow(windowId);
+    const QString screenId = resolvePreTileScreen(*this, m_service, m_windowRegistry.data(), windowId);
     // Same resolver as getValidatedPreTileGeometry, which is what keeps the two
     // honest: they are a documented pair — "is there a pre-tile geometry" and
     // "give me the pre-tile geometry" — and answering them from different
@@ -114,9 +178,16 @@ PhosphorProtocol::PreTileGeometryList WindowTracker::getPreTileGeometries()
             entry.height = geo.height();
             const QString& screen = it.key();
             if (!screen.isEmpty()) {
-                entry.screenId = PhosphorIdentity::VirtualScreenId::isVirtual(screen)
-                    ? screen
-                    : PhosphorScreens::ScreenIdentity::idForName(screen);
+                bool guessed = false;
+                const QString resolved = resolveBusScreen(screen, QString(), &guessed);
+                if (!resolved.isEmpty()) {
+                    entry.screenId =
+                        guessed ? PhosphorIdentity::VirtualScreenId::extractPhysicalId(resolved) : resolved;
+                } else {
+                    entry.screenId = PhosphorIdentity::VirtualScreenId::isVirtual(screen)
+                        ? screen
+                        : PhosphorScreens::ScreenIdentity::idForName(screen);
+                }
             }
             result.append(entry);
         }
@@ -135,7 +206,7 @@ bool WindowTracker::getValidatedPreTileGeometry(const QString& windowId, int& x,
     // m_service is non-null by constructor invariant (the ctor qFatals on
     // null), so no guard is needed; the half-guard this replaced checked
     // one deref and missed the next.
-    const QString screenId = m_service->screenForWindow(windowId);
+    const QString screenId = resolvePreTileScreen(*this, m_service, m_windowRegistry.data(), windowId);
 
     // A PER-WINDOW restore ("put THIS window back where it was before we tiled
     // it"), and the resolver is per-window by construction — there is no
@@ -157,6 +228,108 @@ bool WindowTracker::getValidatedPreTileGeometry(const QString& windowId, int& x,
     y = geo->y();
     width = geo->width();
     height = geo->height();
+    return true;
+}
+
+bool WindowTracker::getValidatedPreTileGeometryForScreen(const QString& windowId, const QString& screenId, int& x,
+                                                         int& y, int& width, int& height)
+{
+    x = y = width = height = 0;
+
+    if (windowId.isEmpty()) {
+        return false;
+    }
+
+    QString targetScreen = screenId;
+    if (!targetScreen.isEmpty()) {
+        bool guessed = false;
+        const QString resolved = resolveBusScreen(targetScreen, windowId, &guessed);
+        if (!resolved.isEmpty()) {
+            targetScreen = guessed ? PhosphorIdentity::VirtualScreenId::extractPhysicalId(resolved) : resolved;
+        }
+    } else {
+        targetScreen = resolvePreTileScreen(*this, m_service, m_windowRegistry.data(), windowId);
+    }
+
+    if (const auto exact = m_service->validatedUnmanagedGeometry(windowId, targetScreen)) {
+        x = exact->x();
+        y = exact->y();
+        width = exact->width();
+        height = exact->height();
+        return true;
+    }
+
+    if (targetScreen.isEmpty()) {
+        return false;
+    }
+
+    const auto rec = m_service->placementStore().peekExact(shadowWindowId(windowId));
+    if (!rec) {
+        return false;
+    }
+
+    PhosphorScreens::ScreenManager* const mgr = m_service->screenManager();
+    const QString targetPhysical = PhosphorIdentity::VirtualScreenId::extractPhysicalId(targetScreen);
+    const QRect outputGeo = mgr ? mgr->screenGeometry(targetPhysical) : QRect();
+
+    // Prefer a sibling virtual screen on the same physical output whose stored center still lies on that output.
+    QRect onOutputSaved;
+    QString bestOnOutputKey;
+    QRect fallbackSamePhysical;
+    QString bestFallbackKey;
+    for (auto it = rec->freeGeometryByScreen.constBegin(); it != rec->freeGeometryByScreen.constEnd(); ++it) {
+        if (!it.value().isValid() || it.key().isEmpty()) {
+            continue;
+        }
+        if (!PhosphorIdentity::VirtualScreenId::samePhysical(it.key(), targetScreen)) {
+            continue;
+        }
+        if (!outputGeo.isValid() || outputGeo.contains(it.value().center())) {
+            if (bestOnOutputKey.isEmpty() || it.key() < bestOnOutputKey) {
+                bestOnOutputKey = it.key();
+                onOutputSaved = it.value();
+            }
+        } else if (bestFallbackKey.isEmpty() || it.key() < bestFallbackKey) {
+            bestFallbackKey = it.key();
+            fallbackSamePhysical = it.value();
+        }
+    }
+    if (onOutputSaved.isValid()) {
+        x = onOutputSaved.x();
+        y = onOutputSaved.y();
+        width = onOutputSaved.width();
+        height = onOutputSaved.height();
+        return true;
+    }
+
+    // Fall back to keeping the stored size at the window's live frame origin when moving across outputs
+    // or after an output repositioned.
+    const QRect saved = fallbackSamePhysical.isValid() ? fallbackSamePhysical : rec->anyFreeGeometry();
+    if (!saved.isValid()) {
+        return false;
+    }
+    QRect liveFrame = frameGeometry(windowId);
+    if (!liveFrame.isValid() && m_windowRegistry) {
+        const QString instanceId = PhosphorIdentity::WindowId::extractInstanceId(windowId);
+        if (const std::optional<PhosphorEngine::WindowMetadata> meta = m_windowRegistry->metadata(instanceId); meta
+            && meta->positionX && meta->positionY && meta->width && meta->height && *meta->width > 0
+            && *meta->height > 0) {
+            liveFrame = QRect(*meta->positionX, *meta->positionY, *meta->width, *meta->height);
+        }
+    }
+    if (!liveFrame.isValid()) {
+        return false;
+    }
+
+    QRect bounds = m_service->screenAvailableGeometry(targetScreen);
+    if (!bounds.isValid() || bounds.isEmpty()) {
+        bounds = outputGeo;
+    }
+    const QRect sized = clampRectToBounds(QRect(liveFrame.topLeft(), saved.size()), bounds);
+    x = sized.x();
+    y = sized.y();
+    width = sized.width();
+    height = sized.height();
     return true;
 }
 

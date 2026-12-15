@@ -236,8 +236,11 @@ void TilingService::relayTileRequestsJson(const QString& tileRequestsJson)
     // Recorded at the emit site, not at parse time: a batch held behind the
     // announce is not on the wire yet, and the replay must describe what a
     // client could have SEEN.
-    recordTileBatch(requests);
+    const auto untiledPerScreen = recordTileBatch(requests);
     Q_EMIT windowsTileRequested(requests);
+    for (const auto& [screenId, untiledIds] : untiledPerScreen) {
+        Q_EMIT windowsUntiledOnScreen(screenId, untiledIds);
+    }
 }
 
 void TilingService::relayHiddenTileRequestsJson(const QString& tileRequestsJson)
@@ -266,8 +269,11 @@ void TilingService::flushTileBatchesHeldForAnnounce()
     for (const PhosphorProtocol::TileRequestList& requests : held) {
         qCDebug(lcDbusTiling) << "Emitting windowsTileRequested:" << requests.size()
                               << "windows (held behind the screens announce)";
-        recordTileBatch(requests);
+        const auto untiledPerScreen = recordTileBatch(requests);
         Q_EMIT windowsTileRequested(requests);
+        for (const auto& [screenId, untiledIds] : untiledPerScreen) {
+            Q_EMIT windowsUntiledOnScreen(screenId, untiledIds);
+        }
     }
 }
 

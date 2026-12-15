@@ -317,6 +317,9 @@ QStringList TilingService::combinedManagedScreens() const
 
 void TilingService::relayWindowFloatingChanged(const QString& windowId, bool isFloating, const QString& screenId)
 {
+    if (isFloating) {
+        forgetTiledWindow(windowId);
+    }
     const auto it = m_lastFloatBroadcast.constFind(windowId);
     if (it != m_lastFloatBroadcast.constEnd() && it.value() == isFloating) {
         return;
@@ -972,6 +975,16 @@ void TilingService::pruneStaleFloatBroadcasts(const QStringList& aliveInstances)
     m_pendingOpens.removeIf([&alive](const PhosphorProtocol::WindowOpenedEntry& entry) {
         return !alive.contains(PhosphorIdentity::WindowId::extractInstanceId(entry.windowId));
     });
+    for (auto it = m_lastTiledWindowsPerScreen.begin(); it != m_lastTiledWindowsPerScreen.end();) {
+        it.value().removeIf([&alive](const QString& windowId) {
+            return !alive.contains(PhosphorIdentity::WindowId::extractInstanceId(windowId));
+        });
+        if (it.value().isEmpty()) {
+            it = m_lastTiledWindowsPerScreen.erase(it);
+        } else {
+            ++it;
+        }
+    }
 }
 
 void TilingService::forgetFloatBroadcast(const QString& windowId)
@@ -1146,6 +1159,7 @@ void TilingService::clearEngine()
     // same way the announce path refuses to broadcast an empty union, and a
     // restart's first re-read starts the gate from a blank memory.
     m_lastTileBatchPerScreen.clear();
+    m_lastTiledWindowsPerScreen.clear();
     m_lastFocusedBroadcast.clear();
     // The WTA borrow is NOT cleared here — EngineRuntime::stop's teardown block is
     // its canonical clear (setWindowTrackingAdaptor(nullptr)), and every

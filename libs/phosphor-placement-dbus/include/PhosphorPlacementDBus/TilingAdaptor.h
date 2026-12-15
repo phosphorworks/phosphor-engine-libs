@@ -75,6 +75,7 @@ Q_SIGNALS:
     void hiddenWindowsTileRequested(const PhosphorProtocol::TileRequestList& tileRequests);
     void focusWindowRequested(const QString& windowId);
     void windowsReleasedFromTiling(const QStringList& windowIds);
+    void windowsUntiledOnScreen(const QString& screenId, const QStringList& windowIds);
     void scrollTabStripsChanged(const QString& screenId, const QString& stripsJson);
     void scrollTabPaintOverridesChanged(const QString& screenId, const QVariantMap& overrides);
     void scrollTabColorsChanged(const QString& windowId, const QVariantMap& colors);
