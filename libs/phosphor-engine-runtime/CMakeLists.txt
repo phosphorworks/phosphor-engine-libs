@@ -176,6 +176,7 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/DaemonGeometryResolver.h
     include/PhosphorEngineRuntime/DaemonScreenScale.h
     include/PhosphorEngineRuntime/DecorationSurfaces.h
+    include/PhosphorEngineRuntime/DesktopLayoutRemap.h
     include/PhosphorEngineRuntime/DesktopRuleRemap.h
     include/PhosphorEngineRuntime/DisableRuleNames.h
     include/PhosphorEngineRuntime/DmabufThumbnail.h
@@ -320,8 +321,6 @@ set(phosphorengineruntime_SRCS
     src/runtime/controllers/workspacecontroller.cpp
     src/runtime/controllers/workspacecontroller_verbs.cpp
     src/runtime/controllers/workspacecontroller_own.cpp
-    src/runtime/controllers/zoneselectorcontroller.cpp
-    src/runtime/controllers/zoneselectorcontroller.h
     src/runtime/dragresolver/drag.cpp
     src/runtime/dragresolver/drag_protocol.cpp
     src/runtime/dragresolver/dragactivation.cpp

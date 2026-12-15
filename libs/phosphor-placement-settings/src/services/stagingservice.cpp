@@ -57,6 +57,36 @@ const StagingService::StagedAssignment* StagingService::assignmentEntryConst(con
     return it != m_assignments.constEnd() ? &(*it) : nullptr;
 }
 
+bool StagingService::renumberDesktops(const std::function<int(int)>& position)
+{
+    if (!position || m_assignments.isEmpty()) {
+        return false;
+    }
+    bool changed = false;
+    // Built fresh, so that a moving entry cannot land on a key that the walk
+    // has not reached yet.
+    QHash<QString, StagedAssignment> renumbered;
+    renumbered.reserve(m_assignments.size());
+    for (StagedAssignment entry : std::as_const(m_assignments)) {
+        if (entry.virtualDesktop > 0) {
+            const int to = position(entry.virtualDesktop);
+            if (to <= 0) {
+                qCInfo(lcCore) << "Virtual desktop" << entry.virtualDesktop << "removed: its staged assignment on"
+                               << entry.screenId << "is dropped";
+                changed = true;
+                continue;
+            }
+            if (to != entry.virtualDesktop) {
+                entry.virtualDesktop = to;
+                changed = true;
+            }
+        }
+        renumbered.insert(assignmentCacheKey(entry.screenId, entry.virtualDesktop, entry.activityId), entry);
+    }
+    m_assignments = std::move(renumbered);
+    return changed;
+}
+
 void StagingService::clearAll()
 {
     m_assignments.clear();

@@ -82,6 +82,7 @@ public Q_SLOTS:
     void applyAssignmentChanges();
     int getVirtualDesktopCount();
     QStringList getVirtualDesktopNames();
+    QStringList getVirtualDesktopIds();
     QStringList getAvailableScreenIds();
     QString getAllScreenAssignments();
     QVariantMap getActiveLayoutsForScreens();
@@ -131,6 +132,7 @@ Q_SIGNALS:
     void activeLayoutForScreenChanged(const QString& screenId, const QString& layoutId);
     void virtualDesktopCountChanged(int count);
     void virtualDesktopNamesChanged(const QStringList& names);
+    void virtualDesktopIdsChanged(const QStringList& ids);
     void activeLayoutIdChanged(const QString& layoutId);
     void quickLayoutSlotsChanged();
     void currentActivityChanged(const QString& activityId);

@@ -29,6 +29,7 @@ LayoutAdaptor::LayoutAdaptor(LayoutService* service, QObject* parent)
     connect(service, &LayoutService::activeLayoutForScreenChanged, this, &LayoutAdaptor::activeLayoutForScreenChanged);
     connect(service, &LayoutService::virtualDesktopCountChanged, this, &LayoutAdaptor::virtualDesktopCountChanged);
     connect(service, &LayoutService::virtualDesktopNamesChanged, this, &LayoutAdaptor::virtualDesktopNamesChanged);
+    connect(service, &LayoutService::virtualDesktopIdsChanged, this, &LayoutAdaptor::virtualDesktopIdsChanged);
     connect(service, &LayoutService::activeLayoutIdChanged, this, &LayoutAdaptor::activeLayoutIdChanged);
     connect(service, &LayoutService::quickLayoutSlotsChanged, this, &LayoutAdaptor::quickLayoutSlotsChanged);
     connect(service, &LayoutService::currentActivityChanged, this, &LayoutAdaptor::currentActivityChanged);
@@ -263,6 +264,11 @@ int LayoutAdaptor::getVirtualDesktopCount()
 QStringList LayoutAdaptor::getVirtualDesktopNames()
 {
     return m_service ? m_service->getVirtualDesktopNames() : QStringList{};
+}
+
+QStringList LayoutAdaptor::getVirtualDesktopIds()
+{
+    return m_service ? m_service->getVirtualDesktopIds() : QStringList{};
 }
 
 QStringList LayoutAdaptor::getAvailableScreenIds()

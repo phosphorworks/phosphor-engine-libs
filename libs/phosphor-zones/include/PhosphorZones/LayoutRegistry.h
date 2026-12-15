@@ -511,6 +511,39 @@ public:
     void renameScreen(const QString& oldId, const QString& newId,
                       const std::optional<QList<PhosphorRules::Rule>>& renamedRules = std::nullopt);
 
+    /// Move the session layer with its desktops after the host's virtual
+    /// desktops were renumbered: a desktop removed, inserted or moved, so
+    /// that the desktops after it have other numbers now.
+    ///
+    /// @p position answers the new number of the desktop that had an old
+    /// number, or 0 when that desktop was removed. Each session entry moves
+    /// with its desktop, and the entries of a removed desktop go. An entry
+    /// for every desktop (desktop 0) stays. An empty @p position leaves the
+    /// session layer as it is. @p renumberedRules, when given, is the rule
+    /// set with the rules moved by the host. The registry writes it after
+    /// the session move, as its own write, so the moved assignment rules do
+    /// not drop the moved session entries. Emits nothing else: the host
+    /// resolves the contexts again after the renumber.
+    void renumberDesktops(const std::function<int(int)>& position,
+                          const std::optional<QList<PhosphorRules::Rule>>& renumberedRules = std::nullopt);
+
+    /// Move the desktops that each layout is allowed on
+    /// (Layout::allowedDesktops) after the host's virtual desktops were
+    /// renumbered.
+    ///
+    /// @p settingTarget answers the number that a saved setting of the
+    /// desktop that had an old number takes, or 0 when that setting is
+    /// lost. Each list changes as LayoutUtils::renumberAllowedDesktopList
+    /// changes it, so a lost entry goes. A layout that loses every entry is
+    /// allowed on every desktop again (an empty list), as a context whose
+    /// settings were lost goes back to the defaults. @p applies, when set,
+    /// picks the layouts that the renumber reaches. Each changed layout is
+    /// saved, and layoutsChanged is emitted once when one changed, so that a
+    /// cached layout list is built again. Returns the number of changed
+    /// layouts.
+    int renumberAllowedDesktops(const std::function<int(int)>& settingTarget,
+                                const std::function<bool(const Layout&)>& applies = {});
+
     /// True when the session layer holds an entry for exactly this tuple.
     bool hasSessionAssignment(const QString& screenId, int virtualDesktop, const QString& activity) const;
 

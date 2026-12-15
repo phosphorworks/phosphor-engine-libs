@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <PhosphorEngine/DesktopRemap.h>
+
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -83,12 +85,16 @@ public:
     /// Whether virtualDesktopCount came from the daemon. See DesktopState.
     bool virtualDesktopCountFromDaemon() const;
     QStringList virtualDesktopNames() const;
+    /// The stable ids of the desktops as the daemon last reported them, in
+    /// desktop order. Empty before the first answer.
+    QStringList virtualDesktopIds() const;
     bool activitiesAvailable() const;
     QVariantList activities() const;
     QString currentActivity() const;
 
-    /// Reads the desktops from the daemon (blocking calls), with no signal.
-    /// True when both halves came from the daemon.
+    /// Reads the desktops from the daemon (blocking calls). True when both
+    /// halves came from the daemon. Emits no virtualDesktopsChanged, but
+    /// desktopsRenumbered when the ids show that desktops were renumbered.
     bool refreshDesktops();
     /// Reads the activities from the daemon (blocking calls), with no signal.
     void refreshActivities();
@@ -102,15 +108,31 @@ public:
 Q_SIGNALS:
     void layoutsChanged();
     void virtualDesktopsChanged();
+    /// The daemon's desktops were renumbered since the last read: a desktop
+    /// removed, inserted or moved. @p remap maps each old desktop number to
+    /// its new one, by the stable desktop ids. A part that keeps desktop
+    /// numbers moves them through it.
+    void desktopsRenumbered(const PhosphorEngine::DesktopRemap& remap);
     void activitiesChanged();
 
 private Q_SLOTS:
     void onDaemonDesktopsChanged();
+    /// The daemon's ids of the desktops, after a desktop was added, removed
+    /// or moved.
+    void onDaemonDesktopIdsChanged(const QStringList& ids);
     void onDaemonActivitiesChanged();
 
 private:
+    /// Reads the count and the names from the daemon (blocking calls). True
+    /// when both came from the daemon.
+    bool readDesktopState();
+    /// Takes @p ids as the desktop ids, and emits desktopsRenumbered when
+    /// they renumber the last ids. An empty list (no answer) changes nothing.
+    void adoptDesktopIds(const QStringList& ids);
+
     LayoutStore& m_layouts;
     DesktopState m_desktops;
+    QStringList m_desktopIds;
     ActivityState m_activities;
 };
 

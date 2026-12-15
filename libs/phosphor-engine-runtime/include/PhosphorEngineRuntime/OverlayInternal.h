@@ -324,8 +324,6 @@ inline void applyShaderInfoToWindow(QObject* window, const ShaderRegistry::Shade
 ///
 /// When currentMode is -1 (default), ALL lockable modes are checked. This is intentional (PR #247):
 /// a lock on any mode blocks the zone selector for consistency with the OverlayService lock checks.
-/// Previously, ZoneSelectorController only checked the current mode, causing inconsistencies when the
-/// overlay reported a lock but the selector did not.
 ///
 /// A rule-driven `LockContext` lock is checked FIRST, ahead of the persisted per-mode store: it is
 /// mode-agnostic (locks regardless of @p currentMode) and live-resolved, exactly mirroring the

@@ -212,6 +212,35 @@ private Q_SLOTS:
         QVERIFY(f.part.stagedAssignment(QStringLiteral("DP-1"), 1, QString()).isEmpty());
     }
 
+    /// Desktop 1 of 4 is removed before Apply, so desktop 3 is desktop 2 now.
+    /// The edit staged for desktop 3 moves to desktop 2, the edit of the
+    /// removed desktop goes, and an edit for every desktop stays.
+    void stage_followsItsDesktopThroughARenumber()
+    {
+        Fixture f;
+        const QString screen = QStringLiteral("DP-1");
+        f.part.stageEntry(screen, 1, QString(), 1, QString(), QStringLiteral("autotile:bsp"));
+        f.part.stageEntry(screen, 3, QString(), 0, QStringLiteral("layout-3"), QString());
+        f.part.stageEntry(screen, 0, QString(), 2, QString(), QString());
+        QVERIFY(QMetaObject::invokeMethod(
+            &f.catalog, "onDaemonDesktopIdsChanged",
+            Q_ARG(QStringList,
+                  (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}))));
+        QSignalSpy stagingChanged(&f.part, &ScreenAssignments::stagingChanged);
+
+        QVERIFY(QMetaObject::invokeMethod(
+            &f.catalog, "onDaemonDesktopIdsChanged",
+            Q_ARG(QStringList, (QStringList{QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")}))));
+
+        QCOMPARE(stagingChanged.count(), 1);
+        QVariantMap staged = f.part.stagedAssignment(screen, 2, QString());
+        QCOMPARE(staged.value(QStringLiteral("mode")).toInt(), 0);
+        QCOMPARE(staged.value(QStringLiteral("layoutId")).toString(), QStringLiteral("layout-3"));
+        QVERIFY(f.part.stagedAssignment(screen, 3, QString()).isEmpty());
+        QVERIFY(f.part.stagedAssignment(screen, 1, QString()).isEmpty());
+        QCOMPARE(f.part.stagedAssignment(screen, 0, QString()).value(QStringLiteral("mode")).toInt(), 2);
+    }
+
     /// While the daemon is down a refresh makes no call and the states stay
     /// as they are. The blocking reads give nothing with no daemon.
     void refresh_withNoDaemonKeepsTheStates()

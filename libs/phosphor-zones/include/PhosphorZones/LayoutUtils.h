@@ -15,6 +15,8 @@
 #include <QVariantMap>
 #include <QVector>
 
+#include <functional>
+
 namespace PhosphorZones {
 
 class IZoneLayoutRegistry;
@@ -66,6 +68,19 @@ PHOSPHORZONES_EXPORT void serializeAllowLists(QJsonObject& json, const QStringLi
  */
 PHOSPHORZONES_EXPORT void deserializeAllowLists(const QJsonObject& json, QStringList& screens, QList<int>& desktops,
                                                 QStringList& activities);
+
+/**
+ * @brief An allowed-desktops list after the virtual desktops were renumbered
+ *
+ * @p settingTarget answers the number that a saved setting of the desktop
+ * that had an old number takes, or 0 when the setting is lost. When no entry
+ * moves or goes, the list comes back unchanged. Otherwise a lost entry goes,
+ * an entry below 1 (which names no desktop) goes, and so does a duplicate.
+ * An empty result means every desktop: a list whose every entry was lost
+ * allows every desktop again.
+ */
+PHOSPHORZONES_EXPORT QList<int> renumberAllowedDesktopList(const QList<int>& desktops,
+                                                           const std::function<int(int)>& settingTarget);
 
 // ═══════════════════════════════════════════════════════════════════════════
 // Zone conversion utilities

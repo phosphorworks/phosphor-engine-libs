@@ -9,6 +9,7 @@
 // the setting.
 
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/LayoutUtils.h>
 
 #include "layoutregistry_rulehelpers_p.h"
 
@@ -103,6 +104,77 @@ void LayoutRegistry::renameScreen(const QString& oldId, const QString& newId,
         qCInfo(lcZonesLib) << "renameScreen:" << moved.size() << "session assignment(s) moved from" << oldId << "to"
                            << newId;
     }
+}
+
+void LayoutRegistry::renumberDesktops(const std::function<int(int)>& position,
+                                      const std::optional<QList<PhosphorRules::Rule>>& renumberedRules)
+{
+    int moved = 0;
+    int dropped = 0;
+    if (position && !m_sessionAssignments.isEmpty()) {
+        // Built fresh, so that a moving entry cannot land on a key that the
+        // walk has not reached yet.
+        QHash<CombinedAssignmentKey, AssignmentEntry> renumbered;
+        renumbered.reserve(m_sessionAssignments.size());
+        for (auto it = m_sessionAssignments.cbegin(); it != m_sessionAssignments.cend(); ++it) {
+            CombinedAssignmentKey key = it.key();
+            if (key.virtualDesktop > 0) {
+                const int to = position(key.virtualDesktop);
+                if (to <= 0) {
+                    ++dropped;
+                    continue;
+                }
+                if (to != key.virtualDesktop) {
+                    key.virtualDesktop = to;
+                    ++moved;
+                }
+            }
+            renumbered.insert(key, it.value());
+        }
+        m_sessionAssignments = std::move(renumbered);
+    }
+    // The rules last, as the registry's own write, for the reason
+    // renameScreen gives.
+    if (renumberedRules && m_ruleStore) {
+        const OwnRuleWrite ownWrite(this);
+        if (!m_ruleStore->setAllRules(*renumberedRules)) {
+            qCWarning(lcZonesLib) << "renumberDesktops: could not save the renumbered rules";
+        }
+    }
+    if (moved > 0 || dropped > 0) {
+        qCInfo(lcZonesLib) << "renumberDesktops:" << moved << "session assignment(s) moved," << dropped
+                           << "of a removed desktop dropped";
+    }
+}
+
+int LayoutRegistry::renumberAllowedDesktops(const std::function<int(int)>& settingTarget,
+                                            const std::function<bool(const Layout&)>& applies)
+{
+    if (!settingTarget) {
+        return 0;
+    }
+    int changed = 0;
+    for (Layout* layout : std::as_const(m_layouts)) {
+        if (!layout || layout->allowedDesktops().isEmpty() || (applies && !applies(*layout))) {
+            continue;
+        }
+        const QList<int> before = layout->allowedDesktops();
+        const QList<int> after = LayoutUtils::renumberAllowedDesktopList(before, settingTarget);
+        if (after == before) {
+            continue;
+        }
+        if (after.isEmpty()) {
+            qCInfo(lcZonesLib) << "renumberAllowedDesktops: every desktop that" << layout->name()
+                               << "was allowed on was removed, it is allowed on every desktop again";
+        }
+        // layoutModified saves the layout.
+        layout->setAllowedDesktops(after);
+        ++changed;
+    }
+    if (changed > 0) {
+        Q_EMIT layoutsChanged();
+    }
+    return changed;
 }
 
 bool LayoutRegistry::hasSessionAssignment(const QString& screenId, int virtualDesktop, const QString& activity) const

@@ -306,6 +306,8 @@ target_link_libraries(PhosphorPlacementSettings
         PhosphorAudio::PhosphorAudio
         PhosphorConfig::PhosphorConfig
         PhosphorControl::PhosphorControl
+        # DesktopRemap: the settings catalog maps desktop numbers through a renumber.
+        PhosphorEngine::PhosphorEngine
         PhosphorEngineRules::PhosphorEngineRules
         PhosphorEngineRuntime::PhosphorEngineRuntime
         PhosphorIdentity::PhosphorIdentity

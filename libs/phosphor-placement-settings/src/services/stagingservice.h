@@ -101,6 +101,15 @@ public:
         return !m_assignments.isEmpty();
     }
 
+    /// Move the staged assignments with their desktops after the virtual
+    /// desktops were renumbered (a desktop removed, inserted or moved), so
+    /// that an unsaved edit still lands on the desktop it was made for.
+    /// @p position answers the new number of the desktop that had an old
+    /// number, or 0 when the desktop was removed. The staged edits of a
+    /// removed desktop go. An edit for every desktop (desktop 0) stays.
+    /// Returns true when an entry moved or went.
+    bool renumberDesktops(const std::function<int(int)>& position);
+
     /// Flush all staged assignments to the daemon via D-Bus. SettingsSession
     /// wraps this with `setSaveBatchMode(true)` + `applyAssignmentChanges` +
     /// `setSaveBatchMode(false)` to amortize the broadcast cost.

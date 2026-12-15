@@ -14,6 +14,8 @@
 #include <QJsonArray>
 #include <QJsonObject>
 
+#include <utility>
+
 namespace PhosphorPlacementSettings {
 
 namespace {
@@ -169,11 +171,45 @@ QString SettingsCatalog::currentActivity() const
 
 bool SettingsCatalog::refreshDesktops()
 {
+    const bool ok = readDesktopState();
+    // A daemon without the method, or a failed call, keeps the last ids.
+    // Only here, at the first read and after a daemon start: while the
+    // daemon runs, the ids come with virtualDesktopIdsChanged.
+    const QDBusMessage ids = callLayoutRegistry("getVirtualDesktopIds");
+    if (answered(ids)) {
+        adoptDesktopIds(ids.arguments().first().toStringList());
+    }
+    return ok;
+}
+
+bool SettingsCatalog::readDesktopState()
+{
     const QDBusMessage count = callLayoutRegistry("getVirtualDesktopCount");
     const QDBusMessage names = callLayoutRegistry("getVirtualDesktopNames");
     bool ok = false;
     m_desktops = desktopStateFromReplies(count, names, &ok);
     return ok;
+}
+
+QStringList SettingsCatalog::virtualDesktopIds() const
+{
+    return m_desktopIds;
+}
+
+void SettingsCatalog::adoptDesktopIds(const QStringList& ids)
+{
+    if (ids.isEmpty() || ids == m_desktopIds) {
+        return;
+    }
+    const QStringList previous = std::exchange(m_desktopIds, ids);
+    // The first ids are no change: nothing was kept in another numbering.
+    if (previous.isEmpty()) {
+        return;
+    }
+    const PhosphorEngine::DesktopRemap remap = PhosphorEngine::DesktopRemap::fromIds(previous, ids);
+    if (!remap.isIdentity()) {
+        Q_EMIT desktopsRenumbered(remap);
+    }
 }
 
 void SettingsCatalog::refreshActivities()
@@ -211,6 +247,8 @@ void SettingsCatalog::subscribeToDaemon(QStringList& failed)
                           failed);
     DaemonDBus::subscribe(iface, QStringLiteral("virtualDesktopNamesChanged"), this, SLOT(onDaemonDesktopsChanged()),
                           failed);
+    DaemonDBus::subscribe(iface, QStringLiteral("virtualDesktopIdsChanged"), this,
+                          SLOT(onDaemonDesktopIdsChanged(QStringList)), failed);
     DaemonDBus::subscribe(iface, QStringLiteral("activitiesChanged"), this, SLOT(onDaemonActivitiesChanged()), failed);
     DaemonDBus::subscribe(iface, QStringLiteral("currentActivityChanged"), this, SLOT(onDaemonActivitiesChanged()),
                           failed);
@@ -218,12 +256,19 @@ void SettingsCatalog::subscribeToDaemon(QStringList& failed)
 
 void SettingsCatalog::onDaemonDesktopsChanged()
 {
-    refreshDesktops();
+    readDesktopState();
     // Unconditional on purpose, against the usual emit-on-change discipline.
     // This is an externally driven session event: the compositor is the
     // change authority, so it only tells us when something actually moved,
     // and a spurious re-emit costs a model refresh and nothing else.
     Q_EMIT virtualDesktopsChanged();
+}
+
+void SettingsCatalog::onDaemonDesktopIdsChanged(const QStringList& ids)
+{
+    // The ids come with the signal, so no call is needed. The count and the
+    // names come with their own signals.
+    adoptDesktopIds(ids);
 }
 
 void SettingsCatalog::onDaemonActivitiesChanged()

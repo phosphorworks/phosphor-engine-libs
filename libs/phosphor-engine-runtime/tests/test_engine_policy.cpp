@@ -31,8 +31,10 @@
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/VirtualScreen.h>
+#include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
+#include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/Zone.h>
@@ -198,12 +200,31 @@ public:
     {
     }
 
+    /// Remove a desktop as a compositor does: the desktops after it move up
+    /// one position, then desktopRemoved and countChanged go out.
+    void removeDesktopNow(const QString& desktopId)
+    {
+        auto& desktops = m_snapshot.desktops;
+        desktops.removeIf([&desktopId](const PhosphorWorkspaces::DesktopEntry& entry) {
+            return entry.id == desktopId;
+        });
+        for (int i = 0; i < desktops.size(); ++i) {
+            desktops[i].position = i;
+        }
+        if (m_snapshot.currentId == desktopId && !desktops.isEmpty()) {
+            m_snapshot.currentId = desktops.first().id;
+        }
+        Q_EMIT desktopRemoved(desktopId);
+        Q_EMIT countChanged(static_cast<int>(desktops.size()));
+    }
+
 private:
     Snapshot m_snapshot;
 };
 
 std::unique_ptr<EngineRuntime> createHeadlessRuntime(FakePhysicalScreenSource** outScreenSource = nullptr,
-                                                     int desktopCount = 1)
+                                                     int desktopCount = 1,
+                                                     FakeVirtualDesktopBackend** outDesktops = nullptr)
 {
     const PhysicalScreen screenA{
         .name = QStringLiteral("DP-1"),
@@ -226,7 +247,11 @@ std::unique_ptr<EngineRuntime> createHeadlessRuntime(FakePhysicalScreenSource** 
     }
     platform.physicalScreens = std::move(source);
     if (desktopCount > 1) {
-        platform.desktops = std::make_unique<FakeVirtualDesktopBackend>(desktopCount);
+        auto desktops = std::make_unique<FakeVirtualDesktopBackend>(desktopCount);
+        if (outDesktops) {
+            *outDesktops = desktops.get();
+        }
+        platform.desktops = std::move(desktops);
     }
     platform.useGeometrySensors = false;
     return std::make_unique<EngineRuntime>(std::move(platform));
@@ -2052,6 +2077,56 @@ private Q_SLOTS:
         QCOMPARE(QRect(geomSpy.first().at(1).toInt(), geomSpy.first().at(2).toInt(), geomSpy.first().at(3).toInt(),
                        geomSpy.first().at(4).toInt()),
                  QRect(120, 130, 820, 610));
+    }
+
+    /// Desktop 1 of 4 goes, so desktop 3 is desktop 2 now. The layout state of
+    /// desktop 3 follows it: the session layout switch and the allowed
+    /// desktops of the layout. The known desktop ids are saved at once with
+    /// the moved state, not with the debounced save.
+    void desktopRemovalMovesLayoutStateAndSavesAtOnce()
+    {
+        FakeVirtualDesktopBackend* desktops = nullptr;
+        auto runtime = createHeadlessRuntime(nullptr, 4, &desktops);
+        QVERIFY(desktops != nullptr);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        PhosphorWorkspaces::VirtualDesktopManager* manager = runtime->virtualDesktopManager();
+        QVERIFY(manager != nullptr);
+        QTRY_COMPARE(manager->desktopCount(), 4);
+
+        PhosphorZones::Layout* layout = installTwoZoneLayout(*runtime, kScreenA);
+        QVERIFY(layout != nullptr);
+        auto* other = new PhosphorZones::Layout(QStringLiteral("Other"), runtime->layoutManager());
+        runtime->layoutManager()->addLayout(other);
+        PhosphorZones::LayoutRegistry* registry = runtime->layoutManager();
+        runtime->settings()->setSessionOnlyLayoutSwitches(true);
+        layout->setAllowedDesktops({3});
+        {
+            const PhosphorZones::LayoutRegistry::LayoutSwitchScope layoutSwitch(registry);
+            registry->assignLayout(kScreenA, 3, QString(), other);
+        }
+        QVERIFY(registry->hasSessionAssignment(kScreenA, 3, QString()));
+
+        QSignalSpy renumbered(manager, &PhosphorWorkspaces::VirtualDesktopManager::desktopsRenumbered);
+        desktops->removeDesktopNow(QStringLiteral("desktop-1"));
+        QTRY_COMPARE(renumbered.count(), 1);
+
+        QVERIFY(registry->hasSessionAssignment(kScreenA, 2, QString()));
+        QCOMPARE(registry->layoutForScreen(kScreenA, 2, QString()), other);
+        // Desktop 3 is the old desktop 4 now, which had no switch.
+        QVERIFY(!registry->hasSessionAssignment(kScreenA, 3, QString()));
+        QCOMPARE(layout->allowedDesktops(), QList<int>{2});
+        PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+        QCOMPARE(tracker->knownDesktopIds(),
+                 (QStringList{QStringLiteral("desktop-2"), QStringLiteral("desktop-3"), QStringLiteral("desktop-4")}));
+        QVERIFY(tracker->service() != nullptr);
+        using Service = PhosphorPlacement::WindowTrackingService;
+        QCOMPARE(tracker->service()->peekDirty()
+                     & (Service::DirtyKnownDesktops | Service::DirtyWindowPlacements | Service::DirtyScrollStrips),
+                 0u);
     }
 };
 
