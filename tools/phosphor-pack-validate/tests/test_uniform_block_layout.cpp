@@ -14,6 +14,7 @@
 // start at sizeof(BaseUniforms). The headers come from the phosphor-shader-packs
 // commit that cmake/PhosphorEngineLibsDependencies.cmake pins.
 
+#include <PhosphorAnimation/AnimationUniformExtension.h>
 #include <PhosphorPointer/PointerShaderUniforms.h>
 #include <PhosphorRendering/ShaderCompiler.h>
 #include <PhosphorShaders/BaseUniforms.h>
@@ -101,7 +102,7 @@ private Q_SLOTS:
         QVERIFY(bakeBlock(QStringLiteral(PHOSPHOR_ANIMATION_PACKS_DIR "/shared"),
                           QStringLiteral("animation_uniforms.glsl"),
                           QStringLiteral("iLegSeed, float(iIsReversed), iTime, 1.0"), offsets, blockSize));
-        QCOMPARE(blockSize, 1344);
+        QCOMPARE(blockSize, int(sizeof(BaseUniforms) + PhosphorAnimation::AnimationUniformExtension().extensionSize()));
         for (const auto& [name, offset] : baseMembers()) {
             QVERIFY2(offsets.contains(name), name.constData());
             QCOMPARE(offsets.value(name), offset);
@@ -112,6 +113,11 @@ private Q_SLOTS:
         // Golden bytes of the two fields in the pad after iTimeHi.
         QCOMPARE(offsets.value("iIsReversed"), 660);
         QCOMPARE(offsets.value("iLegSeed"), 664);
+        // Compositor tail fields after iMoveMesh[16].
+        QCOMPARE(offsets.value("iLayerRectInTexture"), 1344);
+        QCOMPARE(offsets.value("iWindowOpacity"), 1360);
+        QCOMPARE(offsets.value("iHasSurfaceLayer"), 1364);
+        QCOMPARE(offsets.value("iOutputLinearColor"), 1368);
     }
 
     void pointerBlockMatchesBaseUniforms()
