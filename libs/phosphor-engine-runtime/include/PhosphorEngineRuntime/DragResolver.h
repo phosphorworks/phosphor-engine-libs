@@ -416,10 +416,10 @@ public:
 Q_SIGNALS:
     /**
      * Emitted when the zone geometry under the cursor changes during drag.
-     * NO in-tree subscriber exists today: the effect and DaemonClient
-     * subscribe only to restoreSizeDuringDragChanged. The signal stays on
-     * the published D-Bus surface (org.phosphor_works.Placement.WindowDrag.xml) for a
-     * snap-on-hover consumer; removing it from the wire contract is a
+     * No in-tree subscriber exists today. Compositor hosts subscribe only
+     * to restoreSizeDuringDragChanged. The signal stays on the published
+     * D-Bus surface (org.phosphor_works.Placement.WindowDrag.xml) for a
+     * snap-on-hover consumer. Removing it from the wire contract is a
      * maintainer decision, not a doc fix.
      */
     void zoneGeometryDuringDragChanged(const QString& windowId, int x, int y, int width, int height);

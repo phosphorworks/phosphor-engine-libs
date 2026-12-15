@@ -190,8 +190,8 @@ public:
     virtual void windowClosed(const QString& windowId) = 0;
 
     /// A window gained focus (called when the compositor reports activation).
-    /// Named "focused" here because it's the engine's perspective; the D-Bus
-    /// protocol and DaemonClient use "windowActivated" — same event.
+    /// Named "focused" from the engine perspective. The D-Bus protocol and
+    /// IPlacementTransport call this event "windowActivated".
     virtual void windowFocused(const QString& windowId, const QString& screenId) = 0;
 
     // ═══════════════════════════════════════════════════════════════════════════

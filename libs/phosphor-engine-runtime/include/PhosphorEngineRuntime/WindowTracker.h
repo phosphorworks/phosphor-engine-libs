@@ -1711,8 +1711,8 @@ Q_SIGNALS:
      */
     void applyGeometriesBatch(const PhosphorProtocol::WindowGeometryList& geometries, const QString& action);
 
-    /// Reserved: the daemon does not emit it. Kept because shipped bridges subscribe
-    /// (the KWin effect, PhosphorCompositor::DaemonClient for IGeometryHandler::onRaiseWindows).
+    /// Reserved signal that the daemon does not emit. Kept because shipped
+    /// compositor bridges subscribe to it through IPlacementTransport.
     void raiseWindowsRequested(const QStringList& windowIds);
     /// A user verb on @p windowId the daemon places no geometry for: KWin ends its own fullscreen in place.
     void fullscreenHandBackRequested(const QString& windowId);
