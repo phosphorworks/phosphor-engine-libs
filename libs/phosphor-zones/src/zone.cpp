@@ -78,9 +78,7 @@ void Zone::copyPropertiesFrom(const Zone& other)
 {
     // Note: ID is NOT copied - the clone gets a new unique ID
     m_name = other.m_name;
-    m_geometry = other.m_geometry;
     m_relativeGeometry = other.m_relativeGeometry;
-    m_zoneNumber = other.m_zoneNumber;
     m_highlightColor = other.m_highlightColor;
     m_inactiveColor = other.m_inactiveColor;
     m_borderColor = other.m_borderColor;
@@ -93,6 +91,8 @@ void Zone::copyPropertiesFrom(const Zone& other)
     m_overlayDisplayMode = other.m_overlayDisplayMode;
     m_geometryMode = other.m_geometryMode;
     m_fixedGeometry = other.m_fixedGeometry;
+    setGeometry(other.m_geometry);
+    setZoneNumber(other.m_zoneNumber);
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════

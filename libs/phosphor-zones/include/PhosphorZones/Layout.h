@@ -6,6 +6,7 @@
 #include <PhosphorLayoutApi/AspectRatioClass.h>
 #include <PhosphorLayoutApi/EdgeGaps.h>
 #include <PhosphorZones/Zone.h>
+#include <PhosphorZones/ZoneGeometryTable.h>
 #include "phosphorzones_export.h"
 #include <QObject>
 #include <QVariantMap>
@@ -14,6 +15,7 @@
 #include <QString>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <cstdint>
 #include <functional>
 #include <memory>
 
@@ -401,6 +403,15 @@ public:
     Q_INVOKABLE QVector<Zone*> zonesInRect(const QRectF& rect) const;
     Q_INVOKABLE QVector<Zone*> adjacentZones(const QPointF& point, qreal threshold = 20) const;
 
+    /// Read-only access to the synchronized data-oriented zone geometry table.
+    const ZoneGeometryTable& geometryTable() const
+    {
+        if (m_geometryTableDirtyMask != 0) {
+            ensureGeometryTable();
+        }
+        return m_geometryTable;
+    }
+
     // Geometry calculations
     Q_INVOKABLE void renumberZones();
     QRectF lastRecalcGeometry() const
@@ -567,6 +578,19 @@ public:
 
 private:
     void emitModifiedIfNotBatched();
+    void appendZoneInternal(Zone* zone);
+    void connectZoneTableSignals(Zone* zone);
+    void disconnectZoneTableSignals(Zone* zone);
+    void ensureGeometryTable() const;
+    void ensureGeometryTableNumbers() const;
+    void markGeometryTableGeometryDirty() noexcept
+    {
+        m_geometryTableDirtyMask |= TableGeometryDirty;
+    }
+    void markGeometryTableNumberDirty() noexcept
+    {
+        m_geometryTableDirtyMask |= TableNumberDirty;
+    }
     /// The zone geometry inputs changed under an unchanged screen frame: set
     /// the dirty bit and bump zoneGeometryEpoch() together, so neither is
     /// written without the other.
@@ -658,6 +682,14 @@ private:
     // modified, so endBatchModify emits layoutModified for an edit made in
     // that batch and not for a dirty bit left by an earlier, unsaved one.
     bool m_batchModified = false;
+
+    static constexpr uint8_t TableGeometryDirty = 1U << 0;
+    static constexpr uint8_t TableNumberDirty = 1U << 1;
+
+    // Lazily synchronized contiguous SoA spatial geometry table for hot-path
+    // detection and lookup queries without QObject pointer chasing.
+    mutable ZoneGeometryTable m_geometryTable;
+    mutable uint8_t m_geometryTableDirtyMask = 0;
 };
 
 } // namespace PhosphorZones

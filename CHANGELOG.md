@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-zones`: `ZoneGeometryTable`, `ZoneHandle`, `ZoneHit`, and `Layout::geometryTable` add a QObject-free
+  Structure-of-Arrays (SoA) spatial table with generational handles and single-pass hit testing. Pre-reserved
+  `ZoneGeometryTable` queries and updates run without `operator new` allocations up to 256 zones when caller scratch
+  buffers hold the results.
 - `phosphor-engine-runtime`, `phosphor-placement-dbus`: `WindowTracker::reportWindowScreenCrossing` routes screen
   crossings to `windowCrossedScreens` or `windowScreenChanged` based on active tiling management.
   `WindowTracker::requestReapplyWindowGeometries` emits `updatedWindowGeometriesReady` with updated snap geometries
@@ -164,16 +168,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
-<<<<<<< HEAD
+- `phosphor-zones`: `Layout` holds a lazily synchronized `ZoneGeometryTable` and delegates spatial and ID/number
+  queries to it, and `ZoneDetector` runs single-pass detection and intersection expansion on `Layout::geometryTable()`.
+  `Layout` changes size and member layout, so this breaks the ABI. Rebuild consumers against the new header.
 - `phosphor-tiles`: `SplitTree` and `TilingState` store hot fields in contiguous Structure-of-Arrays (SoA) slot-map
   tables instead of recursive pointer trees and `QSet` containers, and `TilingState` delegates to `TilingStateStore`.
   Both classes change size and member layout, so this breaks the ABI. Rebuild consumers against the new headers.
-
-||||||| parent of 7fb0a17d (feat(runtime): move crossing routing, geometry push, untile diff and pre-tile store into engine)
-=======
 - `phosphor-engine-runtime`: `TilingService` has a new member, `m_lastTiledWindowsPerScreen`. The class is larger, so
   this breaks the ABI. Rebuild a host against the new header.
->>>>>>> 7fb0a17d (feat(runtime): move crossing routing, geometry push, untile diff and pre-tile store into engine)
 - `phosphor-engine-runtime`: `WorkspaceController::setOwnWorkspaceHoldHandler` takes an `OwnWorkspaceHoldChange`
   (`Hold`, `Return` or `Drop`) instead of a bool, so that the engines also hear of a return.
 - `phosphor-engine`: `PlacementEngineBase` has 2 new virtual functions (`returnFromOwnWorkspace`, `prepareReveal`), so
