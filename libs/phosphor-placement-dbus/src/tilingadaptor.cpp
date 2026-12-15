@@ -4,6 +4,7 @@
 #include <PhosphorPlacementDBus/TilingAdaptor.h>
 
 #include <PhosphorPlacementDBus/DBusHelpers.h>
+#include <PhosphorPlacementDBus/DBusVariantUtils.h>
 
 #include <PhosphorEngineRuntime/TilingService.h>
 
@@ -157,6 +158,32 @@ QString TilingAdaptor::currentTilesJson(const QString& screenId) const
 QString TilingAdaptor::managedFocusedWindow(const QString& screenId) const
 {
     return m_service ? m_service->managedFocusedWindow(screenId) : QString{};
+}
+
+QVariantMap TilingAdaptor::applyWindowContextEdit(const QString& windowId, const QString& screenId,
+                                                  const QVariantList& previousDesktops,
+                                                  const QVariantList& currentDesktops,
+                                                  const QStringList& previousActivities,
+                                                  const QStringList& currentActivities, bool isActivityAxis)
+{
+    if (!DbusHelpers::admitCompositorReport(this, QLatin1StringView(__func__))) {
+        return {};
+    }
+    if (!m_service) {
+        return {};
+    }
+    const QVariantList prevConverted = DBusVariantUtils::convertDbusArgument(previousDesktops).toList();
+    const QVariantList currConverted = DBusVariantUtils::convertDbusArgument(currentDesktops).toList();
+    return m_service->applyWindowContextEdit(windowId, screenId, prevConverted, currConverted, previousActivities,
+                                             currentActivities, isActivityAxis);
+}
+
+QVariantMap TilingAdaptor::applyDesktopSwitch(const QStringList& removedScreens)
+{
+    if (!DbusHelpers::admitCompositorReport(this, QLatin1StringView(__func__))) {
+        return {};
+    }
+    return m_service ? m_service->applyDesktopSwitch(removedScreens) : QVariantMap{};
 }
 
 } // namespace PhosphorPlacementDBus

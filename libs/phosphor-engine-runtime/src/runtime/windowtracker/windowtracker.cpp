@@ -394,6 +394,7 @@ void WindowTracker::setWindowRegistry(PhosphorEngine::WindowRegistry* registry)
     m_registryConnections.clear();
     m_shellWindowFacts.clear();
     m_urgentWindowIds.clear();
+    clearAllMinimizeFloatState();
 
     m_windowRegistry = registry;
     if (m_service) {
@@ -406,23 +407,45 @@ void WindowTracker::setWindowRegistry(PhosphorEngine::WindowRegistry* registry)
     // announcements, fed by the same registry edges. Subscribed before the
     // retag relay below so the urgent set is current by the time any later
     // subscriber reads getUrgentWindows from a metadataChanged handler.
-    m_registryConnections << QObject::connect(registry, &PhosphorEngine::WindowRegistry::windowAppeared, this,
-                                              [this](const QString& instanceId) {
-                                                  if (!m_windowRegistry) {
-                                                      return;
-                                                  }
-                                                  if (const auto meta = m_windowRegistry->metadata(instanceId)) {
-                                                      onShellRegistryMetadata(instanceId, nullptr, *meta);
-                                                  }
-                                              });
-    m_registryConnections << QObject::connect(registry, &PhosphorEngine::WindowRegistry::metadataChanged, this,
-                                              [this](const QString& instanceId,
-                                                     const PhosphorEngine::WindowMetadata& oldMeta,
-                                                     const PhosphorEngine::WindowMetadata& newMeta) {
-                                                  onShellRegistryMetadata(instanceId, &oldMeta, newMeta);
-                                              });
-    m_registryConnections << QObject::connect(registry, &PhosphorEngine::WindowRegistry::windowDisappeared, this,
-                                              &WindowTracker::onShellRegistryWindowGone);
+    m_registryConnections << QObject::connect(
+        registry, &PhosphorEngine::WindowRegistry::windowAppeared, this, [this](const QString& instanceId) {
+            if (!m_windowRegistry) {
+                return;
+            }
+            if (const auto meta = m_windowRegistry->metadata(instanceId)) {
+                onShellRegistryMetadata(instanceId, nullptr, *meta);
+                if (m_minimizeFloatPolicyEnabled && meta->isMinimized.value_or(false)) {
+                    handleMinimizeStateChanged(m_windowRegistry->canonicalizeForLookup(instanceId), true,
+                                               /*atAppear=*/true);
+                }
+            }
+        });
+    m_registryConnections << QObject::connect(
+        registry, &PhosphorEngine::WindowRegistry::metadataChanged, this,
+        [this](const QString& instanceId, const PhosphorEngine::WindowMetadata& oldMeta,
+               const PhosphorEngine::WindowMetadata& newMeta) {
+            onShellRegistryMetadata(instanceId, &oldMeta, newMeta);
+            if (!m_minimizeFloatPolicyEnabled || !m_windowRegistry || !newMeta.isMinimized.has_value()) {
+                return;
+            }
+            const bool wasMinimized = oldMeta.isMinimized.value_or(false);
+            const bool nowMinimized = *newMeta.isMinimized;
+            if (!oldMeta.isMinimized.has_value() && !nowMinimized) {
+                return;
+            }
+            if (oldMeta.isMinimized.has_value() && wasMinimized == nowMinimized) {
+                return;
+            }
+            handleMinimizeStateChanged(m_windowRegistry->canonicalizeForLookup(instanceId), nowMinimized,
+                                       /*atAppear=*/false);
+        });
+    m_registryConnections << QObject::connect(
+        registry, &PhosphorEngine::WindowRegistry::windowDisappeared, this, [this](const QString& instanceId) {
+            if (m_windowRegistry) {
+                clearMinimizeFloatState(m_windowRegistry->canonicalizeForLookup(instanceId));
+            }
+            onShellRegistryWindowGone(instanceId);
+        });
     // Reactive metadata updates. We do NOT retroactively enforce rules — a
     // committed snap/autotile/float state stays put even if the new class
     // would have behaved differently at open.

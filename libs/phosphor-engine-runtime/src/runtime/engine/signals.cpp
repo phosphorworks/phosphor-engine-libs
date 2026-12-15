@@ -705,6 +705,9 @@ void EngineRuntime::syncAutotileFloatStatePassive(const QString& windowId, bool 
     // next active float edge there goes out (F593).
     if (m_tilingService) {
         m_tilingService->forgetFloatBroadcast(windowId);
+        if (floating) {
+            m_tilingService->forgetTiledWindow(windowId);
+        }
     }
     if (floating) {
         m_windowTracker->syncWindowFloating(windowId, true);
@@ -747,6 +750,9 @@ void EngineRuntime::syncScrollFloatStatePassive(const QString& windowId, bool fl
     // As in syncAutotileFloatStatePassive (F593).
     if (m_tilingService) {
         m_tilingService->forgetFloatBroadcast(windowId);
+        if (floating) {
+            m_tilingService->forgetTiledWindow(windowId);
+        }
     }
     if (floating) {
         m_windowTracker->syncWindowFloating(windowId, true);

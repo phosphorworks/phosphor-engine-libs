@@ -1486,6 +1486,29 @@ public:
         return m_perOutputDesktopsMode;
     }
 
+    /// Enable or disable engine-managed minimize-to-float and unminimize-to-unfloat policy.
+    /// Negative timing values clamp to 0 ms. Disabling cancels all pending minimize and unminimize timers.
+    void setMinimizeFloatPolicy(bool enabled, int minimizeDebounceMs = 50, int unminimizeGraceMs = 0);
+
+    /// Return true when the engine manages minimize-to-float and unminimize-to-unfloat transitions.
+    bool minimizeFloatPolicyEnabled() const;
+
+    /// Return the configured minimize debounce duration in milliseconds.
+    int minimizeFloatDebounceMs() const;
+
+    /// Return the configured unminimize grace duration in milliseconds.
+    int unminimizeUnfloatGraceMs() const;
+
+    /// Look up the validated pre-tile geometry for @p windowId on @p screenId and emit applyGeometryRequested.
+    /// Return true when the engine emits a restore request.
+    bool restoreValidatedPreTileGeometry(const QString& windowId, const QString& screenId);
+
+    /// Resolve a compositor-reported screen ID (connector name, EDID ID or virtual screen ID) for @p windowId.
+    QString resolveScreenIdForContext(const QString& screenId, const QString& windowId = QString()) const;
+
+    /// Check tiling eligibility without comparing the window's registry desktop/activity against the screen's context.
+    bool isWindowEligibleForTilingIgnoringContext(const QString& windowId, const QString& screenId);
+
 Q_SIGNALS:
     /**
      * @brief Ask the KWin effect to switch ONE screen's current virtual
@@ -2379,6 +2402,39 @@ private:
     /// releaseLeftScreens, then the windowOutputMoveExpected marker (screenleave.cpp).
     void announceOutputMove(const QString& windowId, const QString& targetScreenId, const QString& sourceScreenId,
                             const PhosphorEngine::IPlacementEngine* arrival);
+
+    // Engine-managed minimize-to-float and unminimize-to-unfloat policy (minimize.cpp).
+    enum class MinimizeScreenMode {
+        Snapping,
+        Autotile,
+        Scrolling,
+    };
+    struct MinimizeSuspensionRecord
+    {
+        QString screenId;
+        MinimizeScreenMode mode = MinimizeScreenMode::Snapping;
+    };
+    MinimizeScreenMode minimizeModeForScreen(const QString& screenId) const;
+    QString resolveScreenForMinimize(const QString& windowId) const;
+    bool isWindowFloatingInMode(const QString& shadowId, const QString& screenId, MinimizeScreenMode mode) const;
+    bool isWindowEligibleForTilingInternal(const QString& windowId, const QString& screenId, bool ignoreMinimized,
+                                           bool ignoreContext = false);
+    bool isWindowManagedForMinimize(const QString& windowId, const QString& screenId, MinimizeScreenMode mode);
+    void cancelPendingMinimizeTimer(const QString& shadowId);
+    void cancelPendingUnminimizeTimer(const QString& shadowId);
+    void clearMinimizeFloatState(const QString& windowId);
+    void clearAllMinimizeFloatState();
+    void pruneMinimizeFloatState(const QSet<QString>& aliveInstances);
+    void commitMinimizeFloat(const QString& windowId, const QString& expectedScreenId);
+    void commitUnminimizeUnfloat(const QString& windowId);
+    void handleMinimizeStateChanged(const QString& windowId, bool minimized, bool atAppear);
+
+    bool m_minimizeFloatPolicyEnabled = false;
+    int m_minimizeFloatDebounceMs = 50;
+    int m_unminimizeUnfloatGraceMs = 0;
+    QHash<QString, QPointer<QTimer>> m_pendingMinimizeFloats;
+    QHash<QString, QPointer<QTimer>> m_pendingUnminimizeUnfloats;
+    QHash<QString, MinimizeSuspensionRecord> m_minimizeSuspensionRecords;
 };
 
 } // namespace PhosphorEngineRuntime

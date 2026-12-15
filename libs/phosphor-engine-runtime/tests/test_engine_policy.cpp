@@ -13,6 +13,7 @@
 #include <PhosphorEngineRuntime/ShortcutManager.h>
 #include <PhosphorEngineRuntime/SnapService.h>
 #include <PhosphorEngineRuntime/TilingService.h>
+#include <PhosphorEngineRuntime/WindowContextEdge.h>
 #include <PhosphorEngineRuntime/WindowEligibility.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
@@ -30,6 +31,8 @@
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/VirtualScreen.h>
+#include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/Zone.h>
@@ -48,6 +51,7 @@
 #include <QtTest/QtTest>
 
 #include <memory>
+#include <utility>
 
 namespace EnginePolicyTest {
 
@@ -121,7 +125,85 @@ public:
     }
 };
 
-std::unique_ptr<EngineRuntime> createHeadlessRuntime(FakePhysicalScreenSource** outScreenSource = nullptr)
+class FakeVirtualDesktopBackend final : public PhosphorWorkspaces::IVirtualDesktopBackend
+{
+public:
+    explicit FakeVirtualDesktopBackend(int count, QObject* parent = nullptr)
+        : PhosphorWorkspaces::IVirtualDesktopBackend(parent)
+    {
+        for (int i = 0; i < count; ++i) {
+            m_snapshot.desktops.append(PhosphorWorkspaces::DesktopEntry{
+                .position = i,
+                .id = QStringLiteral("desktop-%1").arg(i + 1),
+                .name = QStringLiteral("Desktop %1").arg(i + 1),
+            });
+        }
+        if (!m_snapshot.desktops.isEmpty()) {
+            m_snapshot.currentId = m_snapshot.desktops.first().id;
+        }
+        m_snapshot.rows = 1;
+    }
+
+    bool connectToSource() override
+    {
+        return true;
+    }
+
+    bool isReachable() const override
+    {
+        return true;
+    }
+
+    void subscribe() override
+    {
+    }
+
+    void unsubscribe() override
+    {
+    }
+
+    std::optional<Snapshot> readSnapshot() override
+    {
+        return m_snapshot;
+    }
+
+    void readSnapshotAsync(SnapshotCallback done) override
+    {
+        if (done) {
+            done(m_snapshot);
+        }
+    }
+
+    void setCurrentDesktop(const QString& desktopId) override
+    {
+        m_snapshot.currentId = desktopId;
+        Q_EMIT currentChanged(desktopId);
+    }
+
+    void createDesktop(uint, const QString&, AnswerCallback done) override
+    {
+        if (done) {
+            done(false);
+        }
+    }
+
+    void removeDesktop(const QString&, AnswerCallback done) override
+    {
+        if (done) {
+            done(false);
+        }
+    }
+
+    void setDesktopName(const QString&, const QString&) override
+    {
+    }
+
+private:
+    Snapshot m_snapshot;
+};
+
+std::unique_ptr<EngineRuntime> createHeadlessRuntime(FakePhysicalScreenSource** outScreenSource = nullptr,
+                                                     int desktopCount = 1)
 {
     const PhysicalScreen screenA{
         .name = QStringLiteral("DP-1"),
@@ -143,6 +225,9 @@ std::unique_ptr<EngineRuntime> createHeadlessRuntime(FakePhysicalScreenSource** 
         *outScreenSource = source.get();
     }
     platform.physicalScreens = std::move(source);
+    if (desktopCount > 1) {
+        platform.desktops = std::make_unique<FakeVirtualDesktopBackend>(desktopCount);
+    }
     platform.useGeometrySensors = false;
     return std::make_unique<EngineRuntime>(std::move(platform));
 }
@@ -261,6 +346,7 @@ class TestEnginePolicy final : public QObject
 
 private:
     QTemporaryDir m_dataDir;
+    std::unique_ptr<QTemporaryDir> m_slotXdgDir;
 
 private Q_SLOTS:
     void initTestCase()
@@ -276,6 +362,26 @@ private Q_SLOTS:
         PhosphorPaths::setAppDirectoryName(QStringLiteral("test-engine-policy"));
         PhosphorEngineRules::registerAllActions(PhosphorRules::ActionRegistry::instance());
         PhosphorEngineRules::registerPlacementFields(PhosphorRules::FieldRegistry::instance());
+    }
+
+    void init()
+    {
+        m_slotXdgDir = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_slotXdgDir->isValid());
+        const QString root = m_slotXdgDir->path();
+        for (const QLatin1StringView sub : {QLatin1StringView("config"), QLatin1StringView("data"),
+                                            QLatin1StringView("state"), QLatin1StringView("cache")}) {
+            QVERIFY(QDir().mkpath(root + QLatin1Char('/') + sub));
+        }
+        qputenv("XDG_CONFIG_HOME", (root + QStringLiteral("/config")).toUtf8());
+        qputenv("XDG_DATA_HOME", (root + QStringLiteral("/data")).toUtf8());
+        qputenv("XDG_STATE_HOME", (root + QStringLiteral("/state")).toUtf8());
+        qputenv("XDG_CACHE_HOME", (root + QStringLiteral("/cache")).toUtf8());
+    }
+
+    void cleanup()
+    {
+        m_slotXdgDir.reset();
     }
 
     void structuralEligibilityHelpers()
@@ -1304,6 +1410,648 @@ private Q_SLOTS:
         QVERIFY(
             tracker->getValidatedPreTileGeometryForScreen(vsWin, QStringLiteral("%1/vs:0").arg(kScreenA), x, y, w, h));
         QCOMPARE(QRect(x, y, w, h), QRect(1400, 150, 600, 450));
+    }
+
+    void windowContextEdgeClassification()
+    {
+        using namespace PhosphorEngineRuntime::WindowContextEdge;
+
+        // Unseeded or missing in-view context returns Unclassifiable.
+        QCOMPARE(classifyDesktops({}, false, {1}, 1, true).kind, Kind::Unclassifiable);
+        QCOMPARE(classifyDesktops({1}, true, {2}, 0, true).kind, Kind::Unclassifiable);
+        QCOMPARE(classifyActivities({QStringLiteral("act-1")}, true, {QStringLiteral("act-2")}, QString(), true).kind,
+                 Kind::Unclassifiable);
+
+        // Genuine move out of view marks Departed and genuineMove.
+        const Edge departed = classifyDesktops({1}, true, {2}, 1, true);
+        QCOMPARE(departed.kind, Kind::Departed);
+        QVERIFY(departed.genuineMove);
+        QVERIFY(departed.leftAnId);
+        QVERIFY(!departed.becameEverywhere);
+        QVERIFY(!departed.leftEverywhere);
+
+        // Genuine move into view marks Arrived, genuineMove and onlyInView.
+        const Edge arrived = classifyDesktops({1}, true, {2}, 2, true);
+        QCOMPARE(arrived.kind, Kind::Arrived);
+        QVERIFY(arrived.genuineMove);
+        QVERIFY(arrived.onlyInView);
+
+        // Sticking from a hidden desktop enters view with becameEverywhere.
+        const Edge stuckFromHidden = classifyDesktops({1}, true, {}, 2, true);
+        QCOMPARE(stuckFromHidden.kind, Kind::Arrived);
+        QVERIFY(!stuckFromHidden.genuineMove);
+        QVERIFY(stuckFromHidden.becameEverywhere);
+
+        // Un-sticking onto the current desktop stays in view with leftEverywhere and onlyInView.
+        const Edge unstuckInView = classifyDesktops({}, true, {2}, 2, true);
+        QCOMPARE(unstuckInView.kind, Kind::StayedInView);
+        QVERIFY(unstuckInView.leftEverywhere);
+        QVERIFY(unstuckInView.onlyInView);
+
+        // Hidden-to-hidden move marks StayedHidden with leftAnId.
+        const Edge hiddenMove = classifyDesktops({2}, true, {3}, 1, true);
+        QCOMPARE(hiddenMove.kind, Kind::StayedHidden);
+        QVERIFY(hiddenMove.genuineMove);
+        QVERIFY(hiddenMove.leftAnId);
+
+        // Cross-axis hidden keeps an otherwise matching desktop edit StayedHidden.
+        const Edge hiddenActivity = classifyDesktops({1}, true, {2}, 2, false);
+        QCOMPARE(hiddenActivity.kind, Kind::StayedHidden);
+
+        // Activity-axis move into view matches the desktop axis.
+        const Edge actArrived = classifyActivities({QStringLiteral("act-1")}, true, {QStringLiteral("act-2")},
+                                                   QStringLiteral("act-2"), true);
+        QCOMPARE(actArrived.kind, Kind::Arrived);
+        QVERIFY(actArrived.genuineMove);
+        QVERIFY(actArrived.onlyInView);
+    }
+
+    void minimizeFloatPolicy()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        runtime->settings()->setSnappingEnabled(true);
+        runtime->settings()->setAutotileEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        runtime->windowTracker()->seedScreenDesktop(kScreenB, 1);
+
+        PhosphorZones::Layout* layoutA = installTwoZoneLayout(*runtime, kScreenA);
+        QVERIFY(layoutA != nullptr);
+
+        PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+        QVERIFY(!tracker->minimizeFloatPolicyEnabled());
+
+        // Enable the engine-managed policy through EnginePlacementTransport.
+        EnginePlacementTransport transport(runtime.get());
+        bool setOk = false;
+        bool enabledReply = false;
+        int replies = 0;
+        transport.callAsync(this, Interface::WindowTracking, QStringLiteral("setMinimizeFloatPolicy"), {true, 30, 40},
+                            [&](const TransportReply& reply) {
+                                setOk = reply.ok;
+                                ++replies;
+                            });
+        QTRY_COMPARE(replies, 1);
+        QVERIFY(setOk);
+
+        transport.callAsync(this, Interface::WindowTracking, QStringLiteral("minimizeFloatPolicyEnabled"), {},
+                            [&](const TransportReply& reply) {
+                                if (reply.ok && reply.count() >= 1) {
+                                    enabledReply = reply.argAt<bool>(0);
+                                }
+                                ++replies;
+                            });
+        QTRY_COMPARE(replies, 2);
+        QVERIFY(enabledReply);
+        QCOMPARE(tracker->minimizeFloatDebounceMs(), 30);
+        QCOMPARE(tracker->unminimizeUnfloatGraceMs(), 40);
+
+        auto pushMinState = [&](const QString& instanceId, const QString& appId, const QRect& rect, bool minimized) {
+            QVariantMap ext;
+            ext.insert(QStringLiteral("width"), rect.width());
+            ext.insert(QStringLiteral("height"), rect.height());
+            ext.insert(QStringLiteral("positionX"), rect.x());
+            ext.insert(QStringLiteral("positionY"), rect.y());
+            ext.insert(QStringLiteral("isMinimized"), minimized);
+            ext.insert(QStringLiteral("isResizable"), true);
+            ext.insert(QStringLiteral("isMovable"), true);
+            tracker->setWindowMetadata(instanceId, appId, QString(), appId, QString(), 200, 1, QString(),
+                                       static_cast<int>(PhosphorProtocol::WindowType::Normal), ext);
+            tracker->setFrameGeometry(QStringLiteral("%1|%2").arg(appId, instanceId), rect.x(), rect.y(), rect.width(),
+                                      rect.height());
+        };
+
+        // 1. Spurious minimize/unminimize pair inside the debounce window is coalesced with no float.
+        const QString snapSpurious = QStringLiteral("org.example.min|minSpurious");
+        pushMinState(QStringLiteral("minSpurious"), QStringLiteral("org.example.min"), QRect(100, 100, 800, 600),
+                     false);
+        runtime->snapService()->windowSnapped(snapSpurious, layoutA->zones().first()->id().toString(), kScreenA);
+        QVERIFY(!tracker->isWindowFloating(snapSpurious));
+
+        pushMinState(QStringLiteral("minSpurious"), QStringLiteral("org.example.min"), QRect(100, 100, 800, 600), true);
+        QVERIFY(!tracker->isWindowFloating(snapSpurious));
+        pushMinState(QStringLiteral("minSpurious"), QStringLiteral("org.example.min"), QRect(100, 100, 800, 600),
+                     false);
+        QTest::qWait(60);
+        QVERIFY(!tracker->isWindowFloating(snapSpurious));
+        QVERIFY(!tracker->service()->isSuspensionFloat(snapSpurious));
+        QCOMPARE(tracker->getZoneForWindow(snapSpurious), layoutA->zones().first()->id().toString());
+
+        // 2. Real minimize on a snapped window floats after debounce. Unminimize restores after grace.
+        pushMinState(QStringLiteral("minSpurious"), QStringLiteral("org.example.min"), QRect(100, 100, 800, 600), true);
+        QTRY_VERIFY_WITH_TIMEOUT(tracker->isWindowFloating(snapSpurious), 500);
+        QVERIFY(tracker->service()->isSuspensionFloat(snapSpurious));
+
+        // Re-minimizing inside the unminimize grace cancels the deferred restore.
+        pushMinState(QStringLiteral("minSpurious"), QStringLiteral("org.example.min"), QRect(100, 100, 800, 600),
+                     false);
+        QVERIFY(tracker->isWindowFloating(snapSpurious));
+        pushMinState(QStringLiteral("minSpurious"), QStringLiteral("org.example.min"), QRect(100, 100, 800, 600), true);
+        QTest::qWait(80);
+        QVERIFY(tracker->isWindowFloating(snapSpurious));
+        QVERIFY(tracker->service()->isSuspensionFloat(snapSpurious));
+
+        // Final unminimize waits for grace and then restores the snapped zone.
+        pushMinState(QStringLiteral("minSpurious"), QStringLiteral("org.example.min"), QRect(100, 100, 800, 600),
+                     false);
+        QTRY_VERIFY_WITH_TIMEOUT(!tracker->isWindowFloating(snapSpurious), 500);
+        QVERIFY(!tracker->service()->isSuspensionFloat(snapSpurious));
+        QCOMPARE(tracker->getZoneForWindow(snapSpurious), layoutA->zones().first()->id().toString());
+
+        // 3. Unmanaged free window on a snap screen stays unmanaged on minimize/unminimize
+        // and does not lazily allocate a phantom SnapState on an unseen screen.
+        const QString freeWin = QStringLiteral("org.example.min|minFree");
+        pushMinState(QStringLiteral("minFree"), QStringLiteral("org.example.min"), QRect(200, 200, 640, 480), false);
+        pushMinState(QStringLiteral("minFree"), QStringLiteral("org.example.min"), QRect(200, 200, 640, 480), true);
+        QTest::qWait(60);
+        QVERIFY(!tracker->isWindowFloating(freeWin));
+        QVERIFY(!tracker->service()->isSuspensionFloat(freeWin));
+
+        QVERIFY(tracker->snapEngine() != nullptr);
+        QVERIFY(std::as_const(*tracker->snapEngine()).stateForScreen(kScreenB) == nullptr);
+        const QString unseenFreeWin = QStringLiteral("org.example.min|minFreeB");
+        pushMinState(QStringLiteral("minFreeB"), QStringLiteral("org.example.min"), QRect(2700, 150, 640, 480), false);
+        pushMinState(QStringLiteral("minFreeB"), QStringLiteral("org.example.min"), QRect(2700, 150, 640, 480), true);
+        QTest::qWait(60);
+        QVERIFY(!tracker->isWindowFloating(unseenFreeWin));
+        QVERIFY(!tracker->service()->isSuspensionFloat(unseenFreeWin));
+        QVERIFY(std::as_const(*tracker->snapEngine()).stateForScreen(kScreenB) == nullptr);
+
+        // 4. User-floated window keeps its user float across minimize and unminimize.
+        const QString userFloat = QStringLiteral("org.example.min|minUserFloat");
+        pushMinState(QStringLiteral("minUserFloat"), QStringLiteral("org.example.min"), QRect(300, 150, 700, 500),
+                     false);
+        tracker->setWindowFloatingForScreen(userFloat, kScreenA, true);
+        QVERIFY(tracker->isWindowFloating(userFloat));
+        QVERIFY(!tracker->service()->isSuspensionFloat(userFloat));
+
+        pushMinState(QStringLiteral("minUserFloat"), QStringLiteral("org.example.min"), QRect(300, 150, 700, 500),
+                     true);
+        QTest::qWait(60);
+        QVERIFY(tracker->isWindowFloating(userFloat));
+        QVERIFY(!tracker->service()->isSuspensionFloat(userFloat));
+        pushMinState(QStringLiteral("minUserFloat"), QStringLiteral("org.example.min"), QRect(300, 150, 700, 500),
+                     false);
+        QTest::qWait(80);
+        QVERIFY(tracker->isWindowFloating(userFloat));
+
+        // 5. Cross-mode swap while minimized (snap -> autotile) unfloats immediately without waiting for grace.
+        tracker->setMinimizeFloatPolicy(true, 0, 5000);
+        const QString crossModeWin = QStringLiteral("org.example.min|minCrossMode");
+        pushMinState(QStringLiteral("minCrossMode"), QStringLiteral("org.example.min"), QRect(120, 120, 800, 600),
+                     false);
+        runtime->snapService()->windowSnapped(crossModeWin, layoutA->zones().at(1)->id().toString(), kScreenA);
+        pushMinState(QStringLiteral("minCrossMode"), QStringLiteral("org.example.min"), QRect(120, 120, 800, 600),
+                     true);
+        QVERIFY(tracker->isWindowFloating(crossModeWin));
+        QVERIFY(tracker->service()->isSuspensionFloat(crossModeWin));
+
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+
+        // Unminimize commits immediately despite the 5000 ms grace because the screen changed mode.
+        pushMinState(QStringLiteral("minCrossMode"), QStringLiteral("org.example.min"), QRect(120, 120, 800, 600),
+                     false);
+        QVERIFY(!tracker->isWindowFloating(crossModeWin));
+        QVERIFY(!tracker->service()->isSuspensionFloat(crossModeWin));
+
+        // 6. Window appearing already minimized on an autotile screen is claimed via metadata geometry alone.
+        const QString preMinWin = QStringLiteral("org.example.min|minAtAppear");
+        QVariantMap preMinExt;
+        preMinExt.insert(QStringLiteral("width"), 800);
+        preMinExt.insert(QStringLiteral("height"), 600);
+        preMinExt.insert(QStringLiteral("positionX"), 100);
+        preMinExt.insert(QStringLiteral("positionY"), 100);
+        preMinExt.insert(QStringLiteral("isMinimized"), true);
+        preMinExt.insert(QStringLiteral("isResizable"), true);
+        preMinExt.insert(QStringLiteral("isMovable"), true);
+        tracker->setWindowMetadata(QStringLiteral("minAtAppear"), QStringLiteral("org.example.min"), QString(),
+                                   QStringLiteral("org.example.min"), QString(), 200, 1, QString(),
+                                   static_cast<int>(PhosphorProtocol::WindowType::Normal), preMinExt);
+        QVERIFY(tracker->isWindowFloating(preMinWin));
+        QVERIFY(tracker->service()->isSuspensionFloat(preMinWin));
+
+        // 7. Enabling the policy claims an already-minimized window present in WindowRegistry.
+        tracker->setMinimizeFloatPolicy(false, 0, 0);
+        const QString preexistingMin = QStringLiteral("org.example.min|minPreexisting");
+        pushMinState(QStringLiteral("minPreexisting"), QStringLiteral("org.example.min"), QRect(120, 120, 800, 600),
+                     true);
+        QVERIFY(!tracker->isWindowFloating(preexistingMin));
+        tracker->setMinimizeFloatPolicy(true, 0, 0);
+        QVERIFY(tracker->isWindowFloating(preexistingMin));
+        QVERIFY(tracker->service()->isSuspensionFloat(preexistingMin));
+
+        // 8. Unminimize refusal on an excluded window clears suspension classification instead of stranding it.
+        const QString refusedWin = QStringLiteral("org.example.minrefuse|minRefuse");
+        pushMinState(QStringLiteral("minRefuse"), QStringLiteral("org.example.minrefuse"), QRect(140, 140, 800, 600),
+                     false);
+        runtime->tilingService()->windowOpened(refusedWin, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        pushMinState(QStringLiteral("minRefuse"), QStringLiteral("org.example.minrefuse"), QRect(140, 140, 800, 600),
+                     true);
+        QVERIFY(tracker->isWindowFloating(refusedWin));
+        QVERIFY(tracker->service()->isSuspensionFloat(refusedWin));
+        QVERIFY(installRules(*runtime,
+                             {makeExcludeRule(QStringLiteral("org.example.minrefuse"),
+                                              PhosphorEngineRules::ActionType::ExcludePlacement)}));
+        pushMinState(QStringLiteral("minRefuse"), QStringLiteral("org.example.minrefuse"), QRect(140, 140, 800, 600),
+                     false);
+        QVERIFY(!tracker->service()->isSuspensionFloat(refusedWin));
+        QVERIFY(resetRules(*runtime));
+
+        // 9. Closing a window with a pending timer cancels the timer without floating the closed window.
+        tracker->setMinimizeFloatPolicy(true, 25, 25);
+        const QString closingWin = QStringLiteral("org.example.min|minClosing");
+        pushMinState(QStringLiteral("minClosing"), QStringLiteral("org.example.min"), QRect(100, 100, 800, 600), false);
+        runtime->tilingService()->windowOpened(closingWin, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        pushMinState(QStringLiteral("minClosing"), QStringLiteral("org.example.min"), QRect(100, 100, 800, 600), true);
+        QVERIFY(!tracker->isWindowFloating(closingWin));
+        tracker->windowClosed(closingWin, kScreenA);
+        QTest::qWait(50);
+        QVERIFY(!tracker->isWindowFloating(closingWin));
+        QVERIFY(!tracker->service()->isSuspensionFloat(closingWin));
+    }
+
+    void windowContextEditSingleOperation()
+    {
+        auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/3);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        runtime->settings()->setSnappingEnabled(true);
+        runtime->settings()->setAutotileEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+        PhosphorEngineRuntime::TilingService* tiling = runtime->tilingService();
+        tracker->seedScreenDesktop(kScreenA, 1);
+
+        // Desktop 1 on screen A uses Autotile. Desktop 2 on screen A uses Snapping.
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), autotileEntry);
+
+        PhosphorZones::Layout* snapLayout = installTwoZoneLayout(*runtime, kScreenA);
+        QVERIFY(snapLayout != nullptr);
+        PhosphorZones::AssignmentEntry snapEntry;
+        snapEntry.mode = PhosphorZones::AssignmentEntry::Snapping;
+        snapEntry.snappingLayout = snapLayout->id().toString();
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), snapEntry);
+        QCoreApplication::processEvents();
+
+        auto upsertDesktopMeta = [&](const QString& instanceId, const QString& appId, const QRect& rect, int desktop,
+                                     bool sticky = false) {
+            PhosphorEngine::WindowMetadata meta;
+            meta.appId = appId;
+            meta.title = appId;
+            meta.pid = 300;
+            meta.virtualDesktop = sticky ? 0 : desktop;
+            meta.isSticky = sticky;
+            meta.windowType = PhosphorProtocol::WindowType::Normal;
+            meta.width = rect.width();
+            meta.height = rect.height();
+            meta.positionX = rect.x();
+            meta.positionY = rect.y();
+            meta.isResizable = true;
+            meta.isMovable = true;
+            runtime->windowRegistry()->upsert(instanceId, meta);
+            tracker->setFrameGeometry(QStringLiteral("%1|%2").arg(appId, instanceId), rect.x(), rect.y(), rect.width(),
+                                      rect.height());
+        };
+
+        // 1. Tiled window moving from desktop 1 (autotile) to desktop 2 (snapping) restores pre-tile geometry.
+        const QString winMoved = QStringLiteral("org.example.ctx|ctxMoved");
+        upsertDesktopMeta(QStringLiteral("ctxMoved"), QStringLiteral("org.example.ctx"), QRect(150, 160, 840, 620), 1);
+        tracker->storePreTileGeometry(winMoved, 150, 160, 840, 620, kScreenA, true);
+        tiling->windowOpened(winMoved, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+
+        // Switch screen A to desktop 2, then move winMoved from desktop 1 to desktop 2.
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        QSignalSpy geomSpy(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested);
+
+        upsertDesktopMeta(QStringLiteral("ctxMoved"), QStringLiteral("org.example.ctx"), QRect(0, 0, 2560, 1440), 2);
+        const QVariantMap movedVerdict =
+            tiling->applyWindowContextEdit(winMoved, kScreenA, {1}, {2}, {}, {}, /*isActivityAxis=*/false);
+        QCOMPARE(movedVerdict.value(QStringLiteral("kind")).toString(), QStringLiteral("arrived"));
+        QCOMPARE(movedVerdict.value(QStringLiteral("action")).toString(), QStringLiteral("arrived_unmanaged"));
+        QVERIFY(movedVerdict.value(QStringLiteral("genuineMove")).toBool());
+        QVERIFY(movedVerdict.value(QStringLiteral("releaseLocalClaims")).toBool());
+        QVERIFY(movedVerdict.value(QStringLiteral("restoredFreeGeometry")).toBool());
+        QVERIFY(geomSpy.count() >= 1);
+        QCOMPARE(geomSpy.last().at(0).toString(), winMoved);
+        QCOMPARE(QRect(geomSpy.last().at(1).toInt(), geomSpy.last().at(2).toInt(), geomSpy.last().at(3).toInt(),
+                       geomSpy.last().at(4).toInt()),
+                 QRect(150, 160, 840, 620));
+
+        // 2. Never-tiled free window moving onto desktop 2 does not restore stale pre-tile geometry.
+        geomSpy.clear();
+        const QString neverTiled = QStringLiteral("org.example.ctx|ctxNeverTiled");
+        upsertDesktopMeta(QStringLiteral("ctxNeverTiled"), QStringLiteral("org.example.ctx"), QRect(200, 200, 600, 400),
+                          1);
+        tracker->storePreTileGeometry(neverTiled, 50, 50, 500, 400, kScreenA, true);
+        upsertDesktopMeta(QStringLiteral("ctxNeverTiled"), QStringLiteral("org.example.ctx"), QRect(200, 200, 600, 400),
+                          2);
+        const QVariantMap freeVerdict =
+            tiling->applyWindowContextEdit(neverTiled, kScreenA, {1}, {2}, {}, {}, /*isActivityAxis=*/false);
+        QCOMPARE(freeVerdict.value(QStringLiteral("action")).toString(), QStringLiteral("arrived_unmanaged"));
+        QVERIFY(!freeVerdict.value(QStringLiteral("restoredFreeGeometry")).toBool());
+        QCOMPARE(geomSpy.count(), 0);
+
+        // 3. Arrival on autotile desktop 1 adopts eligible window with focusArrival=true via transport.
+        tracker->screenDesktopChanged(kScreenA, 1);
+        QCoreApplication::processEvents();
+        const QString arrivingWin = QStringLiteral("org.example.ctx|ctxArriving");
+        upsertDesktopMeta(QStringLiteral("ctxArriving"), QStringLiteral("org.example.ctx"), QRect(100, 100, 800, 600),
+                          2);
+        upsertDesktopMeta(QStringLiteral("ctxArriving"), QStringLiteral("org.example.ctx"), QRect(100, 100, 800, 600),
+                          1);
+
+        EnginePlacementTransport transport(runtime.get());
+        QVariantMap transportVerdict;
+        int replies = 0;
+        transport.callAsync(
+            this, Interface::Tiling, QStringLiteral("applyWindowContextEdit"),
+            {arrivingWin, kScreenA, QVariantList{2}, QVariantList{1}, QStringList{}, QStringList{}, false},
+            [&](const TransportReply& reply) {
+                if (reply.ok && reply.count() >= 1) {
+                    transportVerdict = reply.argAt<QVariantMap>(0);
+                }
+                ++replies;
+            });
+        QTRY_COMPARE(replies, 1);
+        QCOMPARE(transportVerdict.value(QStringLiteral("kind")).toString(), QStringLiteral("arrived"));
+        QCOMPARE(transportVerdict.value(QStringLiteral("action")).toString(), QStringLiteral("arrived_tiled"));
+        QVERIFY(transportVerdict.value(QStringLiteral("focusArrival")).toBool());
+
+        // 4. Arrival excluded by a placement rule on desktop 1 returns arrived_excluded and releases claims.
+        QVERIFY(installRules(*runtime,
+                             {makeExcludeRule(QStringLiteral("org.example.blocked"),
+                                              PhosphorEngineRules::ActionType::ExcludePlacement)}));
+
+        const QString excludedWin = QStringLiteral("org.example.blocked|ctxExcluded");
+        upsertDesktopMeta(QStringLiteral("ctxExcluded"), QStringLiteral("org.example.blocked"),
+                          QRect(100, 100, 800, 600), 1);
+        const QVariantMap exclVerdict =
+            tiling->applyWindowContextEdit(excludedWin, kScreenA, {2}, {1}, {}, {}, /*isActivityAxis=*/false);
+        QCOMPARE(exclVerdict.value(QStringLiteral("action")).toString(), QStringLiteral("arrived_excluded"));
+        QVERIFY(exclVerdict.value(QStringLiteral("releaseLocalClaims")).toBool());
+
+        // 5. Calling applyWindowContextEdit before setWindowMetadata still adopts an arrival on desktop 1.
+        const QString preMetaWin = QStringLiteral("org.example.ctx|ctxPreMeta");
+        upsertDesktopMeta(QStringLiteral("ctxPreMeta"), QStringLiteral("org.example.ctx"), QRect(100, 100, 800, 600),
+                          2);
+        const QVariantMap preMetaVerdict =
+            tiling->applyWindowContextEdit(preMetaWin, kScreenA, {2}, {1}, {}, {}, /*isActivityAxis=*/false);
+        QCOMPARE(preMetaVerdict.value(QStringLiteral("action")).toString(), QStringLiteral("arrived_tiled"));
+        QVERIFY(preMetaVerdict.value(QStringLiteral("focusArrival")).toBool());
+
+        // 6. Floating autotile window moved from desktop 1 to snapping desktop 2 does not restore pre-tile geometry.
+        const QString floatedMove = QStringLiteral("org.example.ctx|ctxFloatedMove");
+        upsertDesktopMeta(QStringLiteral("ctxFloatedMove"), QStringLiteral("org.example.ctx"),
+                          QRect(180, 180, 760, 540), 1);
+        tracker->storePreTileGeometry(floatedMove, 180, 180, 760, 540, kScreenA, true);
+        tiling->windowOpened(floatedMove, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        tracker->setWindowFloatingForScreen(floatedMove, kScreenA, true);
+        QTRY_VERIFY(tracker->isWindowFloating(floatedMove));
+
+        // 7. Multi-desktop span {1} -> {1, 2} onto unmanaged desktop 2 preserves background tiling on desktop 1.
+        const QString spanWin = QStringLiteral("org.example.ctx|ctxSpan");
+        upsertDesktopMeta(QStringLiteral("ctxSpan"), QStringLiteral("org.example.ctx"), QRect(200, 200, 760, 540), 1);
+        tracker->storePreTileGeometry(spanWin, 200, 200, 760, 540, kScreenA, true);
+        tiling->windowOpened(spanWin, kScreenA, 0, 0);
+        QTRY_VERIFY(tiling->currentTilesJson(kScreenA).contains(spanWin));
+
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        geomSpy.clear();
+
+        upsertDesktopMeta(QStringLiteral("ctxFloatedMove"), QStringLiteral("org.example.ctx"),
+                          QRect(350, 250, 760, 540), 2);
+        const QVariantMap floatedVerdict =
+            tiling->applyWindowContextEdit(floatedMove, kScreenA, {1}, {2}, {}, {}, /*isActivityAxis=*/false);
+        QCOMPARE(floatedVerdict.value(QStringLiteral("action")).toString(), QStringLiteral("arrived_unmanaged"));
+        QVERIFY(!floatedVerdict.value(QStringLiteral("restoredFreeGeometry")).toBool());
+        QCOMPARE(geomSpy.count(), 0);
+
+        PhosphorEngine::WindowMetadata spanMeta;
+        spanMeta.appId = QStringLiteral("org.example.ctx");
+        spanMeta.title = QStringLiteral("org.example.ctx");
+        spanMeta.pid = 300;
+        spanMeta.virtualDesktop = 1;
+        spanMeta.virtualDesktops = {1, 2};
+        spanMeta.isSticky = false;
+        spanMeta.windowType = PhosphorProtocol::WindowType::Normal;
+        spanMeta.width = 760;
+        spanMeta.height = 540;
+        spanMeta.positionX = 200;
+        spanMeta.positionY = 200;
+        spanMeta.isResizable = true;
+        spanMeta.isMovable = true;
+        runtime->windowRegistry()->upsert(QStringLiteral("ctxSpan"), spanMeta);
+        const QVariantMap spanVerdict =
+            tiling->applyWindowContextEdit(spanWin, kScreenA, {1}, {1, 2}, {}, {}, /*isActivityAxis=*/false);
+        QCOMPARE(spanVerdict.value(QStringLiteral("kind")).toString(), QStringLiteral("arrived"));
+        QCOMPARE(spanVerdict.value(QStringLiteral("action")).toString(), QStringLiteral("none"));
+        QVERIFY(!spanVerdict.value(QStringLiteral("releaseLocalClaims")).toBool());
+        QVERIFY(!spanVerdict.value(QStringLiteral("restoredFreeGeometry")).toBool());
+        QCOMPARE(geomSpy.count(), 0);
+
+        // Switching back to desktop 1 confirms spanWin kept its background tiling session.
+        tracker->screenDesktopChanged(kScreenA, 1);
+        QTRY_VERIFY(tiling->currentTilesJson(kScreenA).contains(spanWin));
+
+        // 8. Subdivided monitor resolves connector name DP-1 to the window's active virtual screen.
+        PhosphorScreens::VirtualScreenConfig splitCfg;
+        splitCfg.physicalScreenId = kScreenA;
+        splitCfg.screens = {
+            PhosphorScreens::VirtualScreenDef{
+                .id = QStringLiteral("%1/vs:0").arg(kScreenA),
+                .physicalScreenId = kScreenA,
+                .displayName = QStringLiteral("Left"),
+                .region = QRectF(0.0, 0.0, 0.5, 1.0),
+                .index = 0,
+            },
+            PhosphorScreens::VirtualScreenDef{
+                .id = QStringLiteral("%1/vs:1").arg(kScreenA),
+                .physicalScreenId = kScreenA,
+                .displayName = QStringLiteral("Right"),
+                .region = QRectF(0.5, 0.0, 0.5, 1.0),
+                .index = 1,
+            },
+        };
+        runtime->settings()->setVirtualScreenConfig(kScreenA, splitCfg);
+        const auto clearSplitGuard = qScopeGuard([&runtime]() {
+            runtime->settings()->setVirtualScreenConfigs({});
+            runtime->settings()->save();
+        });
+        QCoreApplication::processEvents();
+        runtime->layoutManager()->setAssignmentEntryDirect(QStringLiteral("%1/vs:0").arg(kScreenA), 1, QString(),
+                                                           autotileEntry);
+        QCoreApplication::processEvents();
+
+        const QString splitArriving = QStringLiteral("org.example.ctx|ctxSplitArrive");
+        upsertDesktopMeta(QStringLiteral("ctxSplitArrive"), QStringLiteral("org.example.ctx"),
+                          QRect(100, 100, 600, 500), 1);
+        const QVariantMap splitVerdict = tiling->applyWindowContextEdit(splitArriving, QStringLiteral("DP-1"), {2}, {1},
+                                                                        {}, {}, /*isActivityAxis=*/false);
+        QCOMPARE(splitVerdict.value(QStringLiteral("action")).toString(), QStringLiteral("arrived_tiled"));
+        QVERIFY(splitVerdict.value(QStringLiteral("focusArrival")).toBool());
+    }
+
+    void desktopSwitchDemoteAndRestore()
+    {
+        auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/3);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        runtime->settings()->setSnappingEnabled(true);
+        runtime->settings()->setAutotileEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+        PhosphorEngineRuntime::TilingService* tiling = runtime->tilingService();
+        tracker->seedScreenDesktop(kScreenA, 1);
+
+        // Desktop 1 and desktop 2 start as Autotile so windows on both desktops become tiled.
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+
+        auto upsertWindow = [&](const QString& instanceId, const QString& appId, const QRect& rect, int desktop,
+                                bool sticky = false, bool fullscreen = false) {
+            PhosphorEngine::WindowMetadata meta;
+            meta.appId = appId;
+            meta.title = appId;
+            meta.pid = 400;
+            meta.virtualDesktop = sticky ? 0 : desktop;
+            meta.isSticky = sticky;
+            meta.isFullscreen = fullscreen;
+            meta.windowType = PhosphorProtocol::WindowType::Normal;
+            meta.width = rect.width();
+            meta.height = rect.height();
+            meta.positionX = rect.x();
+            meta.positionY = rect.y();
+            meta.isResizable = true;
+            meta.isMovable = true;
+            runtime->windowRegistry()->upsert(instanceId, meta);
+            tracker->setFrameGeometry(QStringLiteral("%1|%2").arg(appId, instanceId), rect.x(), rect.y(), rect.width(),
+                                      rect.height());
+        };
+
+        // Tile a window on desktop 1 (departing desktop).
+        const QString winDesktop1 = QStringLiteral("org.example.sw|swD1");
+        upsertWindow(QStringLiteral("swD1"), QStringLiteral("org.example.sw"), QRect(100, 100, 800, 600), 1);
+        tracker->storePreTileGeometry(winDesktop1, 100, 100, 800, 600, kScreenA, true);
+        tiling->windowOpened(winDesktop1, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+
+        // Prepare windows on desktop 2: one regular tiled window, one sticky window, one fullscreen window,
+        // one floating window, and one never-tiled free window.
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+
+        const QString winRestore = QStringLiteral("org.example.sw|swRestore");
+        const QString winSticky = QStringLiteral("org.example.sw|swSticky");
+        const QString winFullscreen = QStringLiteral("org.example.sw|swFullscreen");
+        const QString winFloating = QStringLiteral("org.example.sw|swFloating");
+        const QString winFree = QStringLiteral("org.example.sw|swFree");
+
+        upsertWindow(QStringLiteral("swRestore"), QStringLiteral("org.example.sw"), QRect(120, 130, 820, 610), 2);
+        upsertWindow(QStringLiteral("swSticky"), QStringLiteral("org.example.sw"), QRect(140, 140, 800, 600), 0, true);
+        upsertWindow(QStringLiteral("swFullscreen"), QStringLiteral("org.example.sw"), QRect(160, 160, 800, 600), 2,
+                     false, false);
+        upsertWindow(QStringLiteral("swFloating"), QStringLiteral("org.example.sw"), QRect(400, 300, 700, 500), 2);
+        upsertWindow(QStringLiteral("swFree"), QStringLiteral("org.example.sw"), QRect(500, 350, 640, 480), 2);
+
+        tracker->storePreTileGeometry(winRestore, 120, 130, 820, 610, kScreenA, true);
+        tracker->storePreTileGeometry(winSticky, 140, 140, 800, 600, kScreenA, true);
+        tracker->storePreTileGeometry(winFullscreen, 160, 160, 800, 600, kScreenA, true);
+        tracker->storePreTileGeometry(winFloating, 400, 300, 700, 500, kScreenA, true);
+        tracker->storePreTileGeometry(winFree, 500, 350, 640, 480, kScreenA, true);
+
+        tiling->windowOpened(winRestore, kScreenA, 0, 0);
+        tiling->windowOpened(winSticky, kScreenA, 0, 0);
+        tiling->windowOpened(winFullscreen, kScreenA, 0, 0);
+        tiling->windowOpened(winFloating, kScreenA, 0, 0);
+        QTRY_VERIFY(tiling->currentTilesJson(kScreenA).contains(winRestore));
+
+        // Transition winFullscreen to fullscreen after tiling, and float winFloating so Pass 2 handles each properly.
+        upsertWindow(QStringLiteral("swFullscreen"), QStringLiteral("org.example.sw"), QRect(0, 0, 2560, 1440), 2,
+                     false, true);
+        tracker->setWindowFloatingForScreen(winFloating, kScreenA, true);
+        QTRY_VERIFY(tracker->isWindowFloating(winFloating));
+
+        // Switch to desktop 1, reassign desktop 2 to Snapping while out of view, then switch to desktop 2.
+        tracker->screenDesktopChanged(kScreenA, 1);
+        QCoreApplication::processEvents();
+
+        PhosphorZones::Layout* snapLayout = installTwoZoneLayout(*runtime, kScreenA);
+        QVERIFY(snapLayout != nullptr);
+        PhosphorZones::AssignmentEntry snapEntry;
+        snapEntry.mode = PhosphorZones::AssignmentEntry::Snapping;
+        snapEntry.snappingLayout = snapLayout->id().toString();
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), snapEntry);
+        QCoreApplication::processEvents();
+
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+
+        QSignalSpy geomSpy(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested);
+        EnginePlacementTransport transport(runtime.get());
+        QVariantMap switchResult;
+        int replies = 0;
+        transport.callAsync(this, Interface::Tiling, QStringLiteral("applyDesktopSwitch"), {QStringList{kScreenA}},
+                            [&](const TransportReply& reply) {
+                                if (reply.ok && reply.count() >= 1) {
+                                    switchResult = reply.argAt<QVariantMap>(0);
+                                }
+                                ++replies;
+                            });
+        QTRY_COMPARE(replies, 1);
+
+        const QStringList demoted = switchResult.value(QStringLiteral("demotedWindowIds")).toStringList();
+        const QStringList restored = switchResult.value(QStringLiteral("restoredWindowIds")).toStringList();
+        const QStringList fsDemoted = switchResult.value(QStringLiteral("fullscreenDemotedWindowIds")).toStringList();
+        const QStringList geoRestored = switchResult.value(QStringLiteral("geometryRestoredWindowIds")).toStringList();
+
+        QVERIFY(demoted.contains(winDesktop1));
+        QCOMPARE(restored, QStringList{winRestore});
+        QCOMPARE(fsDemoted, QStringList{winFullscreen});
+        QCOMPARE(geoRestored, QStringList{winRestore});
+
+        // Sticky, floating and never-tiled free windows are excluded from restore and demote lists.
+        QVERIFY(!restored.contains(winSticky));
+        QVERIFY(!restored.contains(winFloating));
+        QVERIFY(!restored.contains(winFree));
+        QVERIFY(!demoted.contains(winSticky));
+
+        // Exactly one pre-tile geometry restore is emitted for winRestore.
+        QCOMPARE(geomSpy.count(), 1);
+        QCOMPARE(geomSpy.first().at(0).toString(), winRestore);
+        QCOMPARE(QRect(geomSpy.first().at(1).toInt(), geomSpy.first().at(2).toInt(), geomSpy.first().at(3).toInt(),
+                       geomSpy.first().at(4).toInt()),
+                 QRect(120, 130, 820, 610));
     }
 };
 

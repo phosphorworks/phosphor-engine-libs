@@ -141,7 +141,27 @@ bool WindowTracker::isWindowEligibleForPlacement(const QString& windowId, const 
     return !isWindowExcluded(windowId, screenId);
 }
 
+QString WindowTracker::resolveScreenIdForContext(const QString& screenId, const QString& windowId) const
+{
+    if (screenId.isEmpty()) {
+        return {};
+    }
+    const QString resolved = resolveBusScreen(screenId, windowId);
+    return resolved.isEmpty() ? screenId : resolved;
+}
+
 bool WindowTracker::isWindowEligibleForTiling(const QString& windowId, const QString& screenId)
+{
+    return isWindowEligibleForTilingInternal(windowId, screenId, /*ignoreMinimized=*/false, /*ignoreContext=*/false);
+}
+
+bool WindowTracker::isWindowEligibleForTilingIgnoringContext(const QString& windowId, const QString& screenId)
+{
+    return isWindowEligibleForTilingInternal(windowId, screenId, /*ignoreMinimized=*/false, /*ignoreContext=*/true);
+}
+
+bool WindowTracker::isWindowEligibleForTilingInternal(const QString& windowId, const QString& screenId,
+                                                      bool ignoreMinimized, bool ignoreContext)
 {
     if (windowId.isEmpty()) {
         return false;
@@ -167,13 +187,15 @@ bool WindowTracker::isWindowEligibleForTiling(const QString& windowId, const QSt
         if (!WindowEligibility::isStructurallyTileableWindow(*meta, exemptFullscreen)) {
             return false;
         }
-        if (meta->isMinimized.value_or(false)) {
+        if (!ignoreMinimized && meta->isMinimized.value_or(false)) {
             return false;
         }
-        const QString currentActivity = m_layoutManager ? m_layoutManager->currentActivity() : QString();
-        const int shown = WindowTrackingInternal::shownDesktop(*this, targetScreen);
-        if (WindowTrackingInternal::ownDesktopOn(windowDesktopContext(windowId), shown, currentActivity) != 0) {
-            return false;
+        if (!ignoreContext) {
+            const QString currentActivity = m_layoutManager ? m_layoutManager->currentActivity() : QString();
+            const int shown = WindowTrackingInternal::shownDesktop(*this, targetScreen);
+            if (WindowTrackingInternal::ownDesktopOn(windowDesktopContext(windowId), shown, currentActivity) != 0) {
+                return false;
+            }
         }
     }
 

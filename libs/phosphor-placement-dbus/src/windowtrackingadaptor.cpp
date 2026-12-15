@@ -596,4 +596,23 @@ void WindowTrackingAdaptor::setWindowFloatingForScreen(const QString& windowId, 
     m_tracker->setWindowFloatingForScreen(windowId, screenId, floating, externalCaller());
 }
 
+void WindowTrackingAdaptor::setMinimizeFloatPolicy(bool enabled, int minimizeDebounceMs, int unminimizeGraceMs)
+{
+    if (!DbusHelpers::admitCompositorReport(this, QLatin1StringView(__func__))) {
+        return;
+    }
+    if (!m_tracker) {
+        return;
+    }
+    m_tracker->setMinimizeFloatPolicy(enabled, minimizeDebounceMs, unminimizeGraceMs);
+}
+
+bool WindowTrackingAdaptor::minimizeFloatPolicyEnabled() const
+{
+    if (!m_tracker) {
+        return false;
+    }
+    return m_tracker->minimizeFloatPolicyEnabled();
+}
+
 } // namespace PhosphorPlacementDBus

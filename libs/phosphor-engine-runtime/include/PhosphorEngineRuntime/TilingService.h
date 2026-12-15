@@ -532,6 +532,40 @@ public Q_SLOTS:
      */
     QString managedFocusedWindow(const QString& screenId) const;
 
+    /**
+     * @brief Apply one desktop or activity edit for a window and return the engine verdict.
+     *
+     * Reconciles engine membership, releases excluded arrivals, adopts eligible arrivals on tiling screens,
+     * and emits pre-tile geometry restoration when a tiled window moves onto a non-tiling screen.
+     *
+     * @param windowId Window ID that changed desktop or activity membership
+     * @param screenId Screen where the window currently resides (empty falls back to tracked or frame screen)
+     * @param previousDesktops Previous 1-based desktop numbers (empty means all desktops)
+     * @param currentDesktops Current 1-based desktop numbers (empty means all desktops)
+     * @param previousActivities Previous activity UUIDs (empty means all activities)
+     * @param currentActivities Current activity UUIDs (empty means all activities)
+     * @param isActivityAxis True when the edit occurs on the activity axis, false for the desktop axis
+     * @return Verdict map with keys kind, action, genuineMove, becameEverywhere, leftEverywhere,
+     *         releaseLocalClaims, restoredFreeGeometry and focusArrival
+     */
+    QVariantMap applyWindowContextEdit(const QString& windowId, const QString& screenId,
+                                       const QVariantList& previousDesktops, const QVariantList& currentDesktops,
+                                       const QStringList& previousActivities, const QStringList& currentActivities,
+                                       bool isActivityAxis = false);
+
+    /**
+     * @brief Compute desktop-switch demote and restore actions for screens leaving tiling management.
+     *
+     * Demotes off-context tiled windows without releasing their background desktop session.
+     * Restores validated pre-tile geometry for eligible single-context tiled windows arriving on
+     * a non-tiling desktop, skipping floating, fullscreen and multi-context windows.
+     *
+     * @param removedScreens Screen IDs removed from tiling management by the desktop or activity switch
+     * @return Result map with QStringList keys demotedWindowIds, restoredWindowIds,
+     *         fullscreenDemotedWindowIds and geometryRestoredWindowIds
+     */
+    QVariantMap applyDesktopSwitch(const QStringList& removedScreens);
+
     // floatWindow, unfloatWindow, toggleFocusedWindowFloat, toggleWindowFloat removed:
     // all float operations are now routed through the unified methods —
     // org.phosphor_works.Placement.Snap.toggleFloatForWindow (SnapService) for toggle,
@@ -798,7 +832,8 @@ private:
     /// Drive the bookkeeping a membership pass leaves to the adaptor; see
     /// reconcileWindowMembership.
     void applyMembershipResult(PhosphorEngine::IPlacementEngine* engine, bool lifecycleEngine,
-                               const PhosphorEngine::MembershipReconcileResult& result);
+                               const PhosphorEngine::MembershipReconcileResult& result,
+                               const QSet<QString>& preTiledWindows = {});
     /// A window noteRenumberEvictees found on a removed desktop.
     struct RenumberEvictee
     {
@@ -900,8 +935,6 @@ private:
     /// gone, and a replay must not resurrect it. Every close path calls it
     /// beside the dedup-cache evictions.
     void forgetTileEntriesForWindow(const QString& windowId);
-    /// Drop @p windowId from every screen's tracked tiled-window set.
-    void forgetTiledWindow(const QString& windowId);
     /// The strict-ownership focus read behind managedFocusedWindow: the
     /// engine whose live set claims @p screenId, or nobody (empty answer).
     /// Deliberately NOT engineOwningScreen's primary fallback, whose whole
@@ -940,6 +973,10 @@ private:
     QHash<QString, QString> m_lastFocusedBroadcast;
     /// Last non-floating tiled window IDs per screen, used to compute windowsUntiledOnScreen diffs.
     QHash<QString, QSet<QString>> m_lastTiledWindowsPerScreen;
+    /// Canonical window IDs recently released from a non-floating tiling state during context reconciliation.
+    QHash<QString, QString> m_owedFreePlacementFromTiling;
+    /// Canonical window IDs tiled on each screen across desktops until untiled, floated, closed or restored.
+    QHash<QString, QSet<QString>> m_knownTiledWindowsPerScreen;
 
 public:
     /**
@@ -1003,6 +1040,9 @@ public:
     /// channel (the daemon's passive float syncs) and for a fresh adoption
     /// (F593, F604). Plain method, not a slot.
     void forgetFloatBroadcast(const QString& windowId);
+
+    /// Drop @p windowId from every screen's tracked tiled-window set when it floats or closes.
+    void forgetTiledWindow(const QString& windowId);
 };
 
 } // namespace PhosphorEngineRuntime

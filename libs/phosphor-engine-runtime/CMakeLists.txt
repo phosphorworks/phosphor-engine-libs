@@ -247,6 +247,7 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/UnifiedLayoutController.h
     include/PhosphorEngineRuntime/UnifiedLayoutList.h
     include/PhosphorEngineRuntime/Utils.h
+    include/PhosphorEngineRuntime/WindowContextEdge.h
     include/PhosphorEngineRuntime/WindowEligibility.h
     include/PhosphorEngineRuntime/WindowLifecycleRelay.h
     include/PhosphorEngineRuntime/WindowTracker.h
@@ -425,6 +426,7 @@ set(phosphorengineruntime_SRCS
     src/runtime/windowtracker/evacuees.cpp
     src/runtime/windowtracker/float.cpp
     src/runtime/windowtracker/lifecycle.cpp
+    src/runtime/windowtracker/minimize.cpp
     src/runtime/windowtracker/navigation.cpp
     src/runtime/windowtracker/persistence.cpp
     src/runtime/windowtracker/persistenceworker.cpp

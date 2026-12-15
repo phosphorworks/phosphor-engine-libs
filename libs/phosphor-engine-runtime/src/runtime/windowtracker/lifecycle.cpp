@@ -519,6 +519,7 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
     forgetClosedFullscreenHold(windowId);
 
     // Session-transient suspension-float classification dies with the window.
+    clearMinimizeFloatState(windowId);
     m_service->clearSuspensionFloat(windowId);
 
     m_service->windowClosed(windowId);
