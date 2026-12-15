@@ -409,9 +409,11 @@ public:
     /// Dirty-marking wrapper for WindowPlacementStore::forgetDesktopZones.
     void forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop) override;
     /// Dirty-marking wrapper for WindowPlacementStore::renumberDesktopZones
-    /// that also shifts the buffered resnap rows the same way: a row on the
-    /// removed desktop maps to 0, the all-desktops sentinel, and a row past it
-    /// moves down one. remapDesktopZones is the same for any desktop list change (F763).
+    /// that also shifts the buffered resnap rows. A row on the removed desktop
+    /// keeps its number, and a row past it moves down one. The kept number is
+    /// the successor unless the removed desktop was the last, because this form
+    /// knows no desktop count. remapDesktopZones handles any desktop list
+    /// change (F763). It moves a row on a removed desktop to its successor.
     void renumberDesktopZones(int removedDesktop) override;
     void remapDesktopZones(const PhosphorEngine::DesktopRemap& remap) override;
 

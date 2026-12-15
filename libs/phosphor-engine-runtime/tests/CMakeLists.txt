@@ -54,6 +54,9 @@ phosphorengineruntime_add_test(test_desktop_rule_remap)
 phosphorengineruntime_add_test(test_workspace_reap_rules)
 phosphorengineruntime_add_test(test_screen_rename)
 phosphorengineruntime_add_test(test_screen_rename_release)
+phosphorengineruntime_add_test(test_known_desktops_save)
+target_link_libraries(test_known_desktops_save PRIVATE PhosphorPlacement::PhosphorPlacement PhosphorRules::PhosphorRules
+                                                       PhosphorZones::PhosphorZones)
 
 # The bundled data in data/ at this tree's root: every layout and scrolling
 # template against its schema and parser, every algorithm through the loader.

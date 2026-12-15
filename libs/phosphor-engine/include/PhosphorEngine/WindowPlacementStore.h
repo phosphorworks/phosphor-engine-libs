@@ -370,17 +370,20 @@ public:
 
     /// Drop @p removedDesktop from every slot's zonesByDesktop map and shift
     /// the entries above it down by one, and shift the record-level desktop
-    /// the same way (a record ON the removed desktop reads as unknown),
-    /// because Plasma renumbers x11 desktops when one in the middle is
+    /// the same way, because Plasma renumbers x11 desktops when one in the middle is
     /// deleted. The persisted fields have to follow the same renumbering the
     /// engines apply to their live stores, or a restart seeds a zone under a
     /// number that now belongs to another desktop. Returns the number of
-    /// records changed. The single-removal form of remapDesktopZones.
+    /// records changed. The single-removal form of remapDesktopZones. A
+    /// record-level desktop on the removed one keeps its number, which is the
+    /// successor unless the removed desktop was the last. A caller that knows
+    /// the desktop list uses remapDesktopZones.
     int renumberDesktopZones(int removedDesktop);
     /// Move every slot's zonesByDesktop entries and the record-level desktop
     /// through @p remap, for any change of KWin's desktop list: a removed
-    /// desktop's entry goes and a record on it reads as unknown (0). Returns
-    /// the number of records changed (F763).
+    /// desktop's entry goes. A record-level desktop that was removed takes
+    /// DesktopRemap::successor, never 0. Returns the number of records
+    /// changed (F763).
     int remapDesktopZones(const DesktopRemap& remap);
     /// remapDesktopZones for the start-up renumber that KWin's first desktop
     /// list brings when it lands after windows did (F1045): only the records
