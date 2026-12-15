@@ -399,6 +399,53 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchWindowTrack
         }
         return makeOk({QVariant::fromValue(tracker->getEmptyZones(screenId))});
     }
+    if (method == QLatin1String("getSnapAssistCandidates")) {
+        if (!checkArityRange(args, 1, 3)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        QString screenId;
+        QString excludeWindowId;
+        QString requireSnappedWindowId;
+        if (!readArg(args, 0, screenId)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        if (args.size() >= 2 && !readArg(args, 1, excludeWindowId)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        if (args.size() >= 3 && !readArg(args, 2, requireSnappedWindowId)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        return makeOk(
+            {QVariant::fromValue(tracker->getSnapAssistCandidates(screenId, excludeWindowId, requireSnappedWindowId))});
+    }
+    if (method == QLatin1String("isWindowExcluded")) {
+        if (!checkArityRange(args, 1, 2)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        QString windowId;
+        QString screenId;
+        if (!readArg(args, 0, windowId)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        if (args.size() >= 2 && !readArg(args, 1, screenId)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        return makeOk({tracker->isWindowExcluded(windowId, screenId)});
+    }
+    if (method == QLatin1String("isWindowEligibleForTiling")) {
+        if (!checkArityRange(args, 1, 2)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        QString windowId;
+        QString screenId;
+        if (!readArg(args, 0, windowId)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        if (args.size() >= 2 && !readArg(args, 1, screenId)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        return makeOk({tracker->isWindowEligibleForTiling(windowId, screenId)});
+    }
     if (method == QLatin1String("getLastUsedZoneId")) {
         if (!checkArity(args, 0)) {
             return makeInvalidArgs(QString(Interface::WindowTracking), method);

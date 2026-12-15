@@ -603,6 +603,35 @@ public Q_SLOTS:
     PhosphorProtocol::EmptyZoneList getEmptyZones(const QString& screenId);
 
     /**
+     * @brief Return Snap Assist candidate windows for @p screenId
+     *
+     * Selects live, visible, non-minimized, placement-eligible, unsnapped windows
+     * on the same physical monitor as @p screenId (matching sibling virtual screens).
+     * When @p requireSnappedWindowId is non-empty, returns an empty list unless that
+     * window is currently snapped.
+     */
+    PhosphorProtocol::SnapAssistCandidateList
+    getSnapAssistCandidates(const QString& screenId, const QString& excludeWindowId = QString(),
+                            const QString& requireSnappedWindowId = QString());
+
+    /**
+     * @brief Return true when a user placement exclusion rule excludes @p windowId
+     *
+     * Evaluates the placement exclusion slice (Exclude and ExcludePlacement)
+     * against the window's reported metadata and live screen context.
+     */
+    bool isWindowExcluded(const QString& windowId, const QString& screenId = QString());
+
+    /**
+     * @brief Return true when @p windowId is eligible to enter a tiling layout on @p screenId
+     *
+     * Evaluates structural window type and state flags, minimize state, desktop
+     * and activity visibility, configured minimum window dimensions, and user
+     * placement exclusion rules.
+     */
+    bool isWindowEligibleForTiling(const QString& windowId, const QString& screenId = QString());
+
+    /**
      * Get the last zone a window was snapped to
      * @return PhosphorZones::Zone ID of last used zone, or empty string if none
      *
@@ -1282,6 +1311,25 @@ public:
     /// independent entries. Returns @p windowId unchanged when no registry is
     /// wired.
     QString shadowWindowId(const QString& windowId) const;
+
+    /// Borrowed window registry populated by setWindowMetadata. It can be null in minimal tests.
+    PhosphorEngine::WindowRegistry* windowRegistry() const
+    {
+        return m_windowRegistry.data();
+    }
+
+    /// True when @p windowId has a parked evacuee entry or pending evacuee float waiting for arrival.
+    bool hasPendingEvacuee(const QString& windowId) const;
+
+    /// Canonical composite window id for a registered @p instanceId.
+    QString canonicalWindowIdForInstance(const QString& instanceId) const;
+
+    /// Live screen from frame geometry or engine tracking, falling back to reported metadata geometry.
+    QString liveScreenOrMetadataScreenForWindow(const QString& windowId) const;
+
+    /// True when @p windowId passes structural manageability, keep-above and user placement exclusion checks.
+    bool isWindowEligibleForPlacement(const QString& windowId, const QString& screenId = QString(),
+                                      bool exemptFullscreen = false, bool exemptKeepAbove = false);
 
     /// RouteToScreen on the snap open path, reached when nothing snapped the
     /// window: move it to the rule's monitor at the same relative spot, free.

@@ -12,6 +12,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`, `phosphor-placement-dbus`: `WindowEligibility` (`PhosphorEngineRuntime/WindowEligibility.h`)
+  evaluates structural manageability, tiling eligibility and minimum-size thresholds from reported window facts.
+  `WindowTracker::isWindowExcluded`, `WindowTracker::isWindowEligibleForTiling` and
+  `WindowTracker::getSnapAssistCandidates` expose user placement exclusion verdicts, tiling eligibility verdicts and
+  Snap Assist candidate generation in process, through `EnginePlacementTransport` and through `WindowTrackingAdaptor`.
+  `TilingService` rejects windows that fail `isWindowEligibleForTiling`.
+  `SnapService::snapAllWindows` collects eligible unsnapped windows, commits assignments and emits
+  `applyGeometriesBatch` with action `"snap_all"` in one engine call. `SnapEngine::snapAllWindowsRequested`
+  routes into `SnapService::snapAllWindows` so shortcuts and bus calls use one path.
+
 - `phosphor-tiles`, `phosphor-tile-engine`, `data/algorithms`: `AutotileEngine::updateInteractiveResize` now reflows
   neighbor windows live during drags for non-tree algorithms that define `onWindowResized`. It runs the hook on a
   scratch `TilingState` without mutating live state. `HookState` exposes the last applied `zones` array. The bundled
@@ -181,6 +191,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   with a prefix or with an -able or -er ending, more -ise stems, and words such as "centring" and "licence".
 
 ### Fixed
+
+- `phosphor-snap-engine`: `SnapEngine::calculateSnapAllWindowEntries` and `SnapEngine::calculateRotation` check
+  `PhysicalScreen::isValid()` instead of requiring a non-null `QScreen*`, so hosts backed by `IPhysicalScreenSource`
+  without `QScreen` objects compute snap-all and rotation assignments.
+- `phosphor-engine-runtime`: `WindowTracker::resolveBusScreen` resolves connector names through
+  `ScreenManager::physicalScreenFor` as well as `ScreenIdentity::idForName`, so connector-named screen queries work on
+  hosts backed by `IPhysicalScreenSource`.
 
 - `phosphor-scroll-engine`, `phosphor-tile-engine`: a window that comes back from its own workspace takes its slot and
   the focus when the screen switches to its origin. It does this before the switch is laid out. Before, it took them

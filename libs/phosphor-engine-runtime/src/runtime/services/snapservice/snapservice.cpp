@@ -82,9 +82,10 @@ SnapService::SnapService(PhosphorSnapEngine::SnapEngine* engine, WindowTracker* 
                                      emitRestatement(windowId, QRect(x, y, width, height), zoneId, screenId);
                                  }));
 
-    // Snap-all-windows (effect collects candidates, daemon calculates)
-    m_connections.append(connect(m_engine, &PhosphorSnapEngine::SnapEngine::snapAllWindowsRequested, adaptor,
-                                 &WindowTracker::snapAllWindowsRequested));
+    // Snap-all-windows: execute in the engine so shortcuts and bus/transport
+    // calls share one candidate collector and emit applyGeometriesBatch("snap_all").
+    m_connections.append(connect(m_engine, &PhosphorSnapEngine::SnapEngine::snapAllWindowsRequested, this,
+                                 &SnapService::snapAllWindows));
 
     // Batched resnap: the engine's own batches (emitBatchedResnap, the
     // autotile→snap transition, the desktop carry) are committed by the relay

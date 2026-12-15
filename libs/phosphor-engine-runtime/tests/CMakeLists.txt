@@ -59,6 +59,11 @@ phosphorengineruntime_add_test(test_compositor_screens)
 target_link_libraries(test_compositor_screens PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)
 phosphorengineruntime_add_test(test_engine_placement_transport)
 target_link_libraries(test_engine_placement_transport PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)
+phosphorengineruntime_add_test(test_engine_policy)
+target_link_libraries(test_engine_policy PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
+                                                 PhosphorZones::PhosphorZones)
+target_compile_definitions(test_engine_policy
+    PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
 phosphorengineruntime_add_test(test_interactive_resize)
 target_link_libraries(test_interactive_resize PRIVATE PhosphorTiles::PhosphorTiles PhosphorTileEngine::PhosphorTileEngine
                                                       PhosphorScrollEngine::PhosphorScrollEngine)

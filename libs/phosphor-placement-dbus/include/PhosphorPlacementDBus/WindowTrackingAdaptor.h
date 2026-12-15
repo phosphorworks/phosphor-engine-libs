@@ -87,6 +87,11 @@ public Q_SLOTS:
     void pruneStaleWindows(const QStringList& aliveWindowIds);
     void reapplyWindowAppearance();
     PhosphorProtocol::EmptyZoneList getEmptyZones(const QString& screenId);
+    PhosphorProtocol::SnapAssistCandidateList getSnapAssistCandidates(const QString& screenId,
+                                                                      const QString& excludeWindowId,
+                                                                      const QString& requireSnappedWindowId);
+    bool isWindowExcluded(const QString& windowId, const QString& screenId);
+    bool isWindowEligibleForTiling(const QString& windowId, const QString& screenId);
     QString getLastUsedZoneId();
     PhosphorProtocol::WindowGeometryList getUpdatedWindowGeometries();
     QString getPendingRestoreGeometries();

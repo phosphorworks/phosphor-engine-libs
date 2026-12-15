@@ -555,9 +555,9 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateSnapAllWindowEntries(const QSt
     // resolves the screen itself inside m_windowTracker->zoneGeometry), so skip
     // the whole group up front. Matches the sibling guard in calculateRotation.
     auto* screenManager = m_windowTracker->screenManager();
-    QScreen* screen =
-        screenManager ? screenManager->physicalScreenFor(screenId).qscreen : QGuiApplication::primaryScreen();
-    if (!screen) {
+    const bool hasScreen = screenManager ? screenManager->physicalScreenFor(screenId).isValid()
+                                         : (QGuiApplication::primaryScreen() != nullptr);
+    if (!hasScreen) {
         return result;
     }
 
@@ -763,9 +763,9 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateRotation(bool clockwise, const
         // window on it would resolve to an invalid geometry below, so skip the
         // whole group up front (matches the pre-wrapper behavior).
         auto* screenManager = m_windowTracker->screenManager();
-        QScreen* screen =
-            screenManager ? screenManager->physicalScreenFor(screenId).qscreen : QGuiApplication::primaryScreen();
-        if (!screen) {
+        const bool hasScreen = screenManager ? screenManager->physicalScreenFor(screenId).isValid()
+                                             : (QGuiApplication::primaryScreen() != nullptr);
+        if (!hasScreen) {
             continue;
         }
 

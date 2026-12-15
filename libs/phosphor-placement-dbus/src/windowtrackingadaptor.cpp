@@ -401,6 +401,32 @@ PhosphorProtocol::EmptyZoneList WindowTrackingAdaptor::getEmptyZones(const QStri
     return m_tracker->getEmptyZones(screenId);
 }
 
+PhosphorProtocol::SnapAssistCandidateList
+WindowTrackingAdaptor::getSnapAssistCandidates(const QString& screenId, const QString& excludeWindowId,
+                                               const QString& requireSnappedWindowId)
+{
+    if (!m_tracker) {
+        return {};
+    }
+    return m_tracker->getSnapAssistCandidates(screenId, excludeWindowId, requireSnappedWindowId);
+}
+
+bool WindowTrackingAdaptor::isWindowExcluded(const QString& windowId, const QString& screenId)
+{
+    if (!m_tracker) {
+        return false;
+    }
+    return m_tracker->isWindowExcluded(windowId, screenId);
+}
+
+bool WindowTrackingAdaptor::isWindowEligibleForTiling(const QString& windowId, const QString& screenId)
+{
+    if (!m_tracker) {
+        return false;
+    }
+    return m_tracker->isWindowEligibleForTiling(windowId, screenId);
+}
+
 QString WindowTrackingAdaptor::getLastUsedZoneId()
 {
     if (!m_tracker) {

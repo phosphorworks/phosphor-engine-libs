@@ -81,7 +81,13 @@ QString WindowTracker::resolveBusScreen(const QString& reported, const QString& 
     if (!mgr) {
         return reported;
     }
-    const QString id = PhosphorScreens::ScreenIdentity::idForName(reported);
+    QString id = PhosphorScreens::ScreenIdentity::idForName(reported);
+    if (!PhosphorIdentity::VirtualScreenId::isVirtual(reported)) {
+        if (const PhosphorScreens::PhysicalScreen phys = mgr->physicalScreenFor(reported);
+            phys.isValid() && !phys.identifier.isEmpty()) {
+            id = phys.identifier;
+        }
+    }
     const QStringList known = mgr->effectiveScreenIds();
     if (known.contains(id)) {
         return id;
