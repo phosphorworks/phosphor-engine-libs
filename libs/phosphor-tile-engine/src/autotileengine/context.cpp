@@ -259,7 +259,7 @@ bool hasStateOnOtherDesktop(const QHash<PhosphorEngine::PlacementStateKey, Phosp
 {
     for (auto it = states.cbegin(); it != states.cend(); ++it) {
         if (it.key().screenId == screenId && it.key().desktop != desktop && it.value()
-            && !(it.value()->tiledWindows().isEmpty() && it.value()->floatingWindows().isEmpty())) {
+            && it.value()->windowCount() > 0) {
             return true;
         }
     }

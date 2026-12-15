@@ -86,7 +86,7 @@ void AutotileEngine::notifyAlgorithmWindowAdded(PhosphorTiles::TilingState* stat
 {
     PhosphorTiles::TilingAlgorithm* algo = effectiveAlgorithm(screenId);
     if (algo && algo->supportsLifecycleHooks() && state) {
-        const int idx = state->tiledWindows().indexOf(windowId);
+        const int idx = state->tiledWindowIndex(windowId);
         if (idx >= 0) {
             algo->onWindowAdded(state, idx);
         }
@@ -579,7 +579,7 @@ void AutotileEngine::removeWindow(const QString& windowId)
         }
         PhosphorTiles::TilingAlgorithm* algo = effectiveAlgorithm(key.screenId);
         if (algo && algo->supportsLifecycleHooks()) {
-            const int idx = state->tiledWindows().indexOf(windowId);
+            const int idx = state->tiledWindowIndex(windowId);
             if (idx >= 0) {
                 algo->onWindowRemoved(state, idx);
             } else {

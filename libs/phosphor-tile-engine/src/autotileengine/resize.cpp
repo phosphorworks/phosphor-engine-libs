@@ -15,6 +15,7 @@
 #include <PhosphorTiles/TilingAlgorithm.h>
 // DwindleMemoryAlgorithm.h no longer needed — prepareTilingState() is virtual on PhosphorTiles::TilingAlgorithm
 #include <PhosphorTiles/TilingState.h>
+#include <PhosphorTiles/TilingStateStore.h>
 #include <PhosphorTiles/SplitTree.h>
 #include <PhosphorTiles/SplitTreeResize.h>
 #include <PhosphorEngine/PerScreenKeys.h>
@@ -40,40 +41,60 @@
 #include <QTimer>
 #include <QVarLengthArray>
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <utility>
 
 namespace PhosphorTileEngine {
 
 namespace {
-// Union the rendered zones of every leaf under @p node into @p bbox. Leaves are
-// matched to zones by looking their window id up in @p tiled (parallel to
-// @p zones), so this makes no assumption about leaf/zone ordering. Depth-guarded
-// like the rest of the SplitTree recursion.
-void unionSubtreeZones(const PhosphorTiles::SplitNode* node, const QStringList& tiled, const QVector<QRect>& zones,
-                       QRect& bbox, int depth = 0)
+// Compute the rendered extent of a split as the bounding box of its subtree's
+// zones. Iterates over SplitTree handles directly using a fixed stack so this
+// path avoids the legacy SplitNode* mirror and QStringList allocations. Depth
+// is bounded by MaxRuntimeTreeDepth to match SplitTree's own traversal limit.
+QRect subtreeBoundingRectHandle(const PhosphorTiles::SplitTree& tree, PhosphorTiles::SplitNodeHandle split,
+                                const PhosphorTiles::TilingStateStore& store, const QVector<QRect>& zones)
 {
-    if (!node || depth > PhosphorTiles::AutotileDefaults::MaxRuntimeTreeDepth) {
-        return;
+    if (!split.isValid()) {
+        return {};
     }
-    if (node->isLeaf()) {
-        const int idx = tiled.indexOf(node->windowId);
-        if (idx >= 0 && idx < zones.size()) {
-            bbox = bbox.united(zones[idx]);
-        }
-        return;
-    }
-    unionSubtreeZones(node->first.get(), tiled, zones, bbox, depth + 1);
-    unionSubtreeZones(node->second.get(), tiled, zones, bbox, depth + 1);
-}
+    struct Frame
+    {
+        PhosphorTiles::SplitNodeHandle handle;
+        int depth = 0;
+    };
+    constexpr int kMaxStack = PhosphorTiles::AutotileDefaults::MaxRuntimeTreeDepth + 4;
+    std::array<Frame, kMaxStack> stack;
+    int top = 0;
+    stack[top++] = Frame{split, 0};
 
-// The rendered extent of a split = bounding box of its subtree's zones. Read
-// from the currently rendered zones (not recomputed from the tree) so the
-// interactive-resize edge→ratio math stays in the same coordinate space as the
-// compositor-reported window frame.
-QRect subtreeBoundingRect(const PhosphorTiles::SplitNode* split, const QStringList& tiled, const QVector<QRect>& zones)
-{
     QRect bbox;
-    unionSubtreeZones(split, tiled, zones, bbox);
+    while (top > 0) {
+        const Frame current = stack[--top];
+        if (!current.handle.isValid() || current.depth > PhosphorTiles::AutotileDefaults::MaxRuntimeTreeDepth) {
+            continue;
+        }
+        if (tree.isLeaf(current.handle)) {
+            const int idx = store.tiledWindowIndex(tree.windowId(current.handle));
+            if (idx >= 0 && idx < zones.size()) {
+                bbox = bbox.united(zones[idx]);
+            }
+            continue;
+        }
+        if (current.depth < PhosphorTiles::AutotileDefaults::MaxRuntimeTreeDepth) {
+            const PhosphorTiles::SplitNodeHandle second = tree.secondChild(current.handle);
+            const PhosphorTiles::SplitNodeHandle first = tree.firstChild(current.handle);
+            if (second.isValid() && top < kMaxStack) {
+                stack[top++] = Frame{second, current.depth + 1};
+            }
+            if (first.isValid() && top < kMaxStack) {
+                stack[top++] = Frame{first, current.depth + 1};
+            }
+        }
+    }
     return bbox;
 }
 } // namespace
@@ -178,7 +199,7 @@ void AutotileEngine::onWindowResized(const QString& rawWindowId, const QRect& ol
         const bool bottomMoved =
             std::abs((newFrame.y() + newFrame.height()) - (oldFrame.y() + oldFrame.height())) > threshold;
         PhosphorTiles::ResizeEvent ev;
-        ev.index = state->tiledWindows().indexOf(windowId);
+        ev.index = state->tiledWindowIndex(windowId);
         // Defensive backstop: the window cleared the floating and tracked guards
         // above, so under both current overflow modes it is present in
         // tiledWindows() (Float floats over-cap windows — they return at the
@@ -220,12 +241,12 @@ bool AutotileEngine::applyTreeResizeReflow(PhosphorTiles::TilingState* state, co
     using Edge = PhosphorTiles::SplitTree::Edge;
 
     PhosphorTiles::SplitTree* tree = state->splitTree();
-    if (!tree || tree->leafCount() < 2 || !tree->leafForWindow(windowId)) {
+    if (!tree || tree->leafCount() < 2 || !tree->leafHandleForWindow(windowId).isValid()) {
         return false;
     }
 
-    const QStringList tiled = state->tiledWindows();
-    const QVector<QRect> zones = state->calculatedZones();
+    const PhosphorTiles::TilingStateStore& store = state->store();
+    const QVector<QRect>& zones = store.calculatedZones();
     // The reflow reads split extents from the rendered zones, so they must be in
     // lockstep with the tiled-window list. The divergence is usually transient:
     // while a capped layout (recalculateLayout sizes calculatedZones to
@@ -237,7 +258,7 @@ bool AutotileEngine::applyTreeResizeReflow(PhosphorTiles::TilingState* state, co
     // recurs on every retile until applyTiling floats the excess. Bail rather
     // than read a stale/short vector — resizing during the divergence is a
     // no-op, which is fine.
-    if (zones.isEmpty() || zones.size() != tiled.size()) {
+    if (zones.isEmpty() || zones.size() != store.tiledWindowCount()) {
         return false;
     }
 
@@ -276,12 +297,12 @@ bool AutotileEngine::applyTreeResizeReflow(PhosphorTiles::TilingState* state, co
     }
 
     for (const EdgeMove& move : moves) {
-        PhosphorTiles::SplitNode* split = tree->splitOwningEdge(windowId, move.edge);
-        if (!split) {
+        const PhosphorTiles::SplitNodeHandle split = tree->splitHandleOwningEdge(windowId, move.edge);
+        if (!split.isValid()) {
             continue; // edge coincides with a screen boundary — nothing to resize
         }
 
-        const QRect splitRect = subtreeBoundingRect(split, tiled, zones);
+        const QRect splitRect = subtreeBoundingRectHandle(*tree, split, store, zones);
         if (!splitRect.isValid()) {
             continue;
         }
@@ -292,7 +313,7 @@ bool AutotileEngine::applyTreeResizeReflow(PhosphorTiles::TilingState* state, co
             continue;
         }
 
-        tree->resizeSplitNode(split, *ratio); // clamps to [MinSplitRatio, MaxSplitRatio]
+        tree->resizeSplitHandle(split, *ratio); // clamps to [MinSplitRatio, MaxSplitRatio]
     }
 
     // At least one edge moved past the threshold (moves is non-empty, checked
@@ -428,9 +449,9 @@ AutotileEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngin
         contentArea = screen;
     }
 
-    const QStringList tiled = state->tiledWindows();
-    const QVector<QRect> zones = state->calculatedZones();
-    const int winIdx = tiled.indexOf(windowId);
+    const PhosphorTiles::TilingStateStore& store = state->store();
+    const QVector<QRect>& zones = store.calculatedZones();
+    const int winIdx = store.tiledWindowIndex(windowId);
     if (winIdx < 0) {
         return std::nullopt;
     }
@@ -447,13 +468,12 @@ AutotileEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngin
     slot.supportsMinSizes = algo->supportsMinSizes();
     slot.producesOverlappingZones = algo->producesOverlappingZones();
     slot.supportsResizeHook = algo->supportsResizeHook();
-    slot.tiledWindows = tiled;
     slot.initialZones = zones;
     slot.windowIndex = winIdx;
 
     if (algo->supportsMemory()) {
         PhosphorTiles::SplitTree* tree = state->splitTree();
-        if (!tree || tree->leafCount() < 2 || !tree->leafForWindow(windowId)) {
+        if (!tree || tree->leafCount() < 2 || !tree->leafHandleForWindow(windowId).isValid()) {
             return std::nullopt;
         }
         slot.isTreeMode = true;
@@ -463,11 +483,11 @@ AutotileEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngin
         // Build per-leaf zones and min sizes in flatTree.leafWindowIds order.
         QVector<QRect> leafZones;
         leafZones.reserve(slot.flatTree.leafCount());
-        const bool zonesAligned = (!zones.isEmpty() && zones.size() == tiled.size());
+        const bool zonesAligned = (!zones.isEmpty() && zones.size() == tiledCount);
         if (zonesAligned) {
             bool allFound = true;
             for (const QString& wid : std::as_const(slot.flatTree.leafWindowIds)) {
-                const int idx = tiled.indexOf(wid);
+                const int idx = store.tiledWindowIndex(wid);
                 if (idx < 0 || idx >= zones.size()) {
                     allFound = false;
                     break;
@@ -490,6 +510,9 @@ AutotileEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngin
         slot.leafMinSizes.reserve(slot.flatTree.leafCount());
         for (const QString& wid : std::as_const(slot.flatTree.leafWindowIds)) {
             slot.leafMinSizes.append(m_windowMinSizes.value(wid, QSize(0, 0)));
+        }
+        if (slot.respectMinSizes) {
+            slot.minSizesForClamp = slot.leafMinSizes;
         }
 
         auto tryBindEdge = [&](TreeEdge edge) {
@@ -518,12 +541,18 @@ AutotileEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngin
         if (slot.edgeBindings.isEmpty()) {
             return std::nullopt;
         }
+
+        slot.scratchOverrides.reserve(slot.edgeBindings.size());
+        slot.lastOverrides.reserve(slot.edgeBindings.size());
+        slot.scratchZones.reserve(slot.flatTree.leafCount());
     } else if (algo->supportsResizeHook()) {
+        const QStringList tiled = state->tiledWindows();
         if (zones.isEmpty() || zones.size() > tiled.size() || winIdx >= zones.size() || !zones[winIdx].isValid()) {
             return std::nullopt;
         }
         const int activeCount = static_cast<int>(zones.size());
         slot.isTreeMode = false;
+        slot.tiledWindows = tiled;
         slot.initialWindowRect = zones[winIdx];
         slot.algorithmId = effectiveAlgorithmId(resolvedScreen);
         slot.outerGaps = outerGaps;
@@ -578,6 +607,34 @@ AutotileEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngin
         for (int i = 0; i < activeCount && i < tiled.size(); ++i) {
             slot.leafMinSizes.append(m_windowMinSizes.value(tiled[i], QSize(0, 0)));
         }
+        if (slot.respectMinSizes) {
+            slot.minSizesForClamp = slot.leafMinSizes;
+        }
+
+        // Build one persistent signal-blocked scratch TilingState and cache
+        // invariant TilingParams fields so per-frame updates avoid constructing
+        // and destroying a QObject on every pointer tick.
+        slot.scratchPreviewState = std::make_unique<PhosphorTiles::TilingState>(resolvedScreen);
+        slot.scratchPreviewState->blockSignals(true);
+        for (int i = 0; i < activeCount; ++i) {
+            slot.scratchPreviewState->addWindow(tiled[i]);
+        }
+        slot.scratchPreviewState->clearSplitTree();
+        if (!slot.focusedWindow.isEmpty()) {
+            slot.scratchPreviewState->setFocusedWindow(slot.focusedWindow);
+        }
+
+        slot.cachedTilingParams.windowCount = activeCount;
+        slot.cachedTilingParams.screenGeometry = slot.screenRect;
+        slot.cachedTilingParams.state = slot.scratchPreviewState.get();
+        slot.cachedTilingParams.innerGap = slot.innerGap;
+        slot.cachedTilingParams.outerGaps = slot.outerGaps;
+        slot.cachedTilingParams.minSizes = slot.minSizesForClamp;
+        slot.cachedTilingParams.windowInfos = slot.windowInfos;
+        slot.cachedTilingParams.focusedIndex = slot.focusedIndex;
+        slot.cachedTilingParams.screenInfo = slot.screenInfo;
+        slot.cachedTilingParams.customParams = slot.customParams;
+        slot.cachedTilingParams.currentGeometries = slot.initialZones;
     } else {
         return std::nullopt;
     }
@@ -602,9 +659,8 @@ PhosphorEngine::LayoutProposal AutotileEngine::updateInteractiveResize(PhosphorE
     PhosphorEngine::LayoutProposal proposal;
 
     if (slot->isTreeMode) {
-        QVector<PhosphorTiles::SplitRatioOverride> overrides;
-        overrides.reserve(slot->edgeBindings.size());
-        const QVector<QSize> minSizesForClamp = slot->respectMinSizes ? slot->leafMinSizes : QVector<QSize>{};
+        auto& overrides = slot->scratchOverrides;
+        overrides.clear();
 
         for (const TileInteractiveResizeTable::EdgeBinding& binding : slot->edgeBindings) {
             const bool alongY = (binding.edge == PhosphorTiles::SplitTree::Edge::Top
@@ -615,13 +671,14 @@ PhosphorEngine::LayoutProposal AutotileEngine::updateInteractiveResize(PhosphorE
             if (!rawRatio.has_value()) {
                 continue;
             }
-            const qreal clampedRatio = PhosphorTiles::clampSplitRatioToMinSizes(
-                slot->flatTree, binding.splitNodeIndex, binding.splitRect, slot->innerGap, *rawRatio, minSizesForClamp);
+            const qreal clampedRatio =
+                PhosphorTiles::clampSplitRatioToMinSizes(slot->flatTree, binding.splitNodeIndex, binding.splitRect,
+                                                         slot->innerGap, *rawRatio, slot->minSizesForClamp);
             overrides.append(PhosphorTiles::SplitRatioOverride{binding.splitNodeIndex, clampedRatio});
         }
 
-        QVector<QRect> zones =
-            PhosphorTiles::applyFlatGeometry(slot->flatTree, slot->contentArea, slot->innerGap, overrides);
+        auto& zones = slot->scratchZones;
+        PhosphorTiles::applyFlatGeometryInto(slot->flatTree, slot->contentArea, slot->innerGap, zones, overrides);
         if (zones.size() != slot->flatTree.leafCount()) {
             return {};
         }
@@ -640,13 +697,19 @@ PhosphorEngine::LayoutProposal AutotileEngine::updateInteractiveResize(PhosphorE
 
         slot->hasUpdate = true;
         slot->lastDelta = totalDelta;
-        slot->lastOverrides = std::move(overrides);
+        // Copy overrides element-by-element into pre-reserved lastOverrides.
+        // Avoid QVector assignment so neither buffer shares CoW state or detaches on the next frame.
+        slot->lastOverrides.clear();
+        for (const PhosphorTiles::SplitRatioOverride& ov : std::as_const(overrides)) {
+            slot->lastOverrides.append(ov);
+        }
         return proposal;
     }
 
-    // Tier B (non-tree algorithms with resize hook): evaluate onWindowResized and
-    // calculateZones against a stack-local scratch TilingState so every neighbor
-    // window reflows live in the same frame with zero mutation of live state.
+    // Tier B (non-tree algorithms with resize hook): evaluate onWindowResized
+    // and calculateZones against the slot's persistent signal-blocked scratch
+    // TilingState. Every neighbor reflows live with zero live-state mutation
+    // and zero per-frame QObject churn.
     if (effectiveAlgorithmId(slot->screenId) != slot->algorithmId) {
         return {};
     }
@@ -663,19 +726,57 @@ PhosphorEngine::LayoutProposal AutotileEngine::updateInteractiveResize(PhosphorE
         applyDeltaToEdges(slot->initialWindowRect, slot->edges, totalDelta, minSize, slot->contentArea);
 
     const int activeCount = static_cast<int>(std::min(slot->initialZones.size(), slot->tiledWindows.size()));
-    PhosphorTiles::TilingState previewState(slot->screenId);
-    previewState.setMasterCount(slot->savedMasterCount);
-    previewState.setSplitRatio(slot->savedSplitRatio);
-    previewState.setScreenPortrait(slot->screenPortrait);
-    previewState.setScriptState(slot->savedScriptState);
-    for (int i = 0; i < activeCount; ++i) {
-        previewState.addWindow(slot->tiledWindows[i]);
+    if (!slot->scratchPreviewState) {
+        slot->scratchPreviewState = std::make_unique<PhosphorTiles::TilingState>(slot->screenId);
+        slot->scratchPreviewState->blockSignals(true);
     }
-    previewState.clearSplitTree();
-    if (!slot->focusedWindow.isEmpty()) {
-        previewState.setFocusedWindow(slot->focusedWindow);
+    PhosphorTiles::TilingState* previewState = slot->scratchPreviewState.get();
+    const PhosphorTiles::TilingStateStore& previewStore = previewState->store();
+
+    // Verify that the prior frame's hook did not mutate window membership, order,
+    // or focus history.
+    const PhosphorTiles::TiledWindowHandle targetFocus = slot->focusedWindow.isEmpty()
+        ? PhosphorTiles::TiledWindowHandle{}
+        : previewStore.findHandle(slot->focusedWindow);
+    bool structureIntact =
+        (previewStore.windowCount() == activeCount && previewStore.tiledWindowCount() == activeCount
+         && previewStore.lastTiledFocusHandle() == targetFocus && !previewStore.lastFloatingFocusHandle().isValid());
+    if (structureIntact) {
+        const auto order = previewStore.orderSlots();
+        for (int i = 0; i < activeCount; ++i) {
+            const uint32_t s = order[static_cast<size_t>(i)];
+            if (previewStore.isSlotFloating(s) || previewStore.slotWindowId(s) != slot->tiledWindows[i]) {
+                structureIntact = false;
+                break;
+            }
+        }
     }
-    previewState.setCalculatedZones(slot->initialZones);
+    if (!structureIntact) {
+        previewState->clear();
+        for (int i = 0; i < activeCount; ++i) {
+            previewState->addWindow(slot->tiledWindows[i]);
+        }
+        if (!slot->focusedWindow.isEmpty()) {
+            previewState->setFocusedWindow(slot->focusedWindow);
+        }
+    }
+    if (previewState->screenId() != slot->screenId) {
+        previewState->setScreenId(slot->screenId);
+    }
+    if (previewState->splitTree()) {
+        previewState->clearSplitTree();
+    }
+    previewState->setMasterCount(slot->savedMasterCount);
+    previewState->setSplitRatio(slot->savedSplitRatio);
+    previewState->setScreenPortrait(slot->screenPortrait);
+    previewState->setScriptState(slot->savedScriptState);
+    const PhosphorTiles::TiledWindowHandle refreshedFocus = slot->focusedWindow.isEmpty()
+        ? PhosphorTiles::TiledWindowHandle{}
+        : previewStore.findHandle(slot->focusedWindow);
+    if (previewStore.focusedHandle() != refreshedFocus) {
+        previewState->setFocusedWindow(refreshedFocus.isValid() ? slot->focusedWindow : QString());
+    }
+    previewState->setCalculatedZones(slot->initialZones);
 
     PhosphorTiles::ResizeEvent ev;
     ev.index = slot->windowIndex;
@@ -691,23 +792,11 @@ PhosphorEngine::LayoutProposal AutotileEngine::updateInteractiveResize(PhosphorE
     ev.bottom = wantBottom && !wantTop;
 
     if (ev.left || ev.right || ev.top || ev.bottom) {
-        algo->onWindowResized(&previewState, ev);
+        algo->onWindowResized(previewState, ev);
     }
 
-    PhosphorTiles::TilingParams tilingParams;
-    tilingParams.windowCount = activeCount;
-    tilingParams.screenGeometry = slot->screenRect;
-    tilingParams.state = &previewState;
-    tilingParams.innerGap = slot->innerGap;
-    tilingParams.outerGaps = slot->outerGaps;
-    tilingParams.minSizes = slot->respectMinSizes ? slot->leafMinSizes : QVector<QSize>{};
-    tilingParams.windowInfos = slot->windowInfos;
-    tilingParams.focusedIndex = slot->focusedIndex;
-    tilingParams.screenInfo = slot->screenInfo;
-    tilingParams.customParams = slot->customParams;
-    tilingParams.currentGeometries = slot->initialZones;
-
-    QVector<QRect> zones = algo->calculateZones(tilingParams);
+    slot->cachedTilingParams.state = previewState;
+    QVector<QRect> zones = algo->calculateZones(slot->cachedTilingParams);
     if (zones.size() != activeCount) {
         return {};
     }
@@ -784,7 +873,6 @@ bool AutotileEngine::commitInteractiveResize(PhosphorEngine::ResizeSessionHandle
         QVector<PhosphorTiles::SplitRatioOverride> overrides;
         const auto finalIt = finalFrames.constFind(slot.windowId);
         if (finalIt != finalFrames.constEnd() && finalIt->isValid()) {
-            const QVector<QSize> minSizesForClamp = slot.respectMinSizes ? slot.leafMinSizes : QVector<QSize>{};
             overrides.reserve(slot.edgeBindings.size());
             for (const TileInteractiveResizeTable::EdgeBinding& binding : slot.edgeBindings) {
                 const int newPos = edgePositionOfRect(*finalIt, binding.edge);
@@ -795,7 +883,7 @@ bool AutotileEngine::commitInteractiveResize(PhosphorEngine::ResizeSessionHandle
                 }
                 const qreal clampedRatio =
                     PhosphorTiles::clampSplitRatioToMinSizes(slot.flatTree, binding.splitNodeIndex, binding.splitRect,
-                                                             slot.innerGap, *rawRatio, minSizesForClamp);
+                                                             slot.innerGap, *rawRatio, slot.minSizesForClamp);
                 overrides.append(PhosphorTiles::SplitRatioOverride{binding.splitNodeIndex, clampedRatio});
             }
         } else if (slot.hasUpdate) {
@@ -846,7 +934,7 @@ bool AutotileEngine::commitInteractiveResize(PhosphorEngine::ResizeSessionHandle
     }
 
     PhosphorTiles::ResizeEvent ev;
-    ev.index = state->tiledWindows().indexOf(slot.windowId);
+    ev.index = state->tiledWindowIndex(slot.windowId);
     if (ev.index < 0) {
         return false;
     }
