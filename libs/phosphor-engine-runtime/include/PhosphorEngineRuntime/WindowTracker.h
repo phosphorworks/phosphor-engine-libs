@@ -225,7 +225,9 @@ public:
     {
         return m_knownDesktopIds;
     }
-    /// Marks DirtyKnownDesktops; the list already held marks nothing.
+    /// Marks DirtyKnownDesktops. A list that moves a desktop number also marks DirtyScrollStrips and
+    /// DirtyWindowPlacements, so the saved strips and records use the same numbering as the saved ids. The list
+    /// already held marks nothing.
     void setKnownDesktopIds(const QStringList& ids);
 
     /// Each monitor's size in device pixels as the compositor last reported it, keyed by the monitor's stable

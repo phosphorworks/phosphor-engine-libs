@@ -233,6 +233,13 @@ void WorkspaceController::wireVirtualDesktops()
     });
     connect(m_vdm, &VDM::desktopListChanged, this, [this](const QStringList& ids) {
         scheduleSettledListPass();
+        // The first list: the holds read without one can map their origins
+        // now. Queued, after the rest of this commit's signals, so the
+        // renumber that the same commit can send does not move them a second
+        // time.
+        if (!m_ownWorkspaceHoldsAwaitingDesktops.isEmpty()) {
+            QTimer::singleShot(0, this, &WorkspaceController::importAwaitingOwnWorkspaceHolds);
+        }
         if (!m_adopted) {
             tryFirstAdoption();
             return;
@@ -382,7 +389,21 @@ void WorkspaceController::wireScreens()
                     }
                 }
                 if (!renamed.isEmpty()) {
-                    m_ownWorkspaceHoldImport(instanceId, renamed);
+                    importOwnWorkspaceHolds(instanceId, renamed);
+                    ownWorkspacesRenamed = true;
+                }
+            }
+        }
+        // Holds read from the file that wait for the desktop list name the
+        // screen too.
+        for (QJsonObject& holds : m_ownWorkspaceHoldsAwaitingDesktops) {
+            for (auto it = holds.begin(); it != holds.end(); ++it) {
+                QJsonObject hold = it.value().toObject();
+                const QString screen =
+                    PhosphorEngine::screenIdAfterRename(hold.value(QLatin1String("screen")).toString(), oldId, newId);
+                if (!screen.isEmpty()) {
+                    hold[QLatin1String("screen")] = screen;
+                    it.value() = hold;
                     ownWorkspacesRenamed = true;
                 }
             }

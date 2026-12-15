@@ -121,11 +121,13 @@ void WindowTrackingService::renumberDesktopZones(int removedDesktop)
     // Every structure keyed by a bare desktop number moves with the store
     // (IPlacementEngine::renumberDesktopsAfterRemoval's contract): a buffered
     // resnap queued across a mid-list removal would otherwise land one desktop
-    // off. A row on the removed desktop maps to 0, the all-desktops sentinel.
+    // off. A row on the removed desktop keeps its number, as the store's
+    // records do. That is the successor, where KWin moves the windows, unless
+    // the removed desktop was the last. This form knows no desktop count. A
+    // caller that knows the list uses remapDesktopZones. A 0 would read as the
+    // screen's current desktop.
     for (PhosphorEngine::ResnapEntry& entry : m_resnapBuffer) {
-        if (entry.virtualDesktop == removedDesktop) {
-            entry.virtualDesktop = 0;
-        } else if (entry.virtualDesktop > removedDesktop) {
+        if (entry.virtualDesktop > removedDesktop) {
             --entry.virtualDesktop;
         }
     }
@@ -140,9 +142,13 @@ void WindowTrackingService::remapDesktopZones(const PhosphorEngine::DesktopRemap
         markDirty(DirtyWindowPlacements);
     }
     // The buffered resnap rows move the same way renumberDesktopZones moves
-    // them; a row on a removed desktop maps to 0, the all-desktops sentinel.
+    // them. A row on a removed desktop takes its successor, where KWin moves
+    // the window, as the store's records do. A 0 would read as the screen's
+    // current desktop.
     for (PhosphorEngine::ResnapEntry& entry : m_resnapBuffer) {
-        entry.virtualDesktop = remap.map(entry.virtualDesktop);
+        if (const int to = remap.successor(entry.virtualDesktop); to > 0) {
+            entry.virtualDesktop = to;
+        }
     }
 }
 

@@ -10,6 +10,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Fixed
+
+- `phosphor-engine-runtime`: `WorkspaceController` gives the engines the own-workspace holds from
+  `own-workspaces.json` under the number that the origin desktop's id has now. After a restart, a desktop removed
+  before the origin no longer puts the window's place (its zones, tiling order or strip slot) on another desktop.
+  `WorkspaceController` does not restore the holds of an origin that is gone. When it has no desktop list at start, it
+  keeps the holds until the first list arrives.
+- `phosphor-engine-runtime`: `WindowTracker::setKnownDesktopIds` also writes the scroll strips and the placement
+  records again when the new list moves a desktop number. The saved strips and the saved desktop ids then use the
+  same numbering, so the next start does not restore the strips under old numbers.
+- `phosphor-engine`, `phosphor-placement`: a placement record or a buffered resnap row of a removed desktop takes
+  the desktop that KWin moves the windows to (`DesktopRemap::successor`). `WindowRegistry` already does this.
+  Before, it took 0, which a record reads as all desktops and a resnap row reads as the current desktop of the screen.
+  The zones of the removed desktop still go. When only the removed number is known (`renumberDesktopZones`), a record or a row on
+  it keeps that number. That is the successor unless the removed desktop was the last.
+
 ## [0.2.3] - 2026-12-14
 
 ### Added
