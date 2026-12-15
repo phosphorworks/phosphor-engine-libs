@@ -61,6 +61,7 @@ void ScrollEvacueePark::forgetUnowed(const QString& windowId)
 {
     if (!owes(windowId)) {
         floating.remove(windowId);
+        engineFloats.remove(windowId);
         minSizes.remove(windowId);
     }
     forgetCommittedIfUnheld(windowId);
@@ -194,6 +195,12 @@ QStringList ScrollEngine::parkOutput(const QString& physicalScreenId)
             if (state->isFloating(windowId)) {
                 m_evacueePark->floating.insert(windowId);
             }
+            // Written on every park, so a later park of the window replaces the mark of an earlier one.
+            if (state->isFloating(windowId) && m_floatRestore.value(windowId).engineDecided) {
+                m_evacueePark->engineFloats.insert(windowId);
+            } else {
+                m_evacueePark->engineFloats.remove(windowId);
+            }
             m_evacueePark->minSizes.insert(windowId, windowMinimumSize(windowId));
             // The release below forgets the window's committed extents with
             // the rest of its engine state; the park carries them back.
@@ -279,6 +286,7 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
                     m_parkedScrollEdge.remove(canonical);
                     state->addFloating(canonical);
                     seedFloatRestoreForOpen(canonical, minSize.width(), minSize.height());
+                    m_floatRestore[canonical].engineDecided = m_evacueePark->engineFloats.contains(canonical);
                     m_scrollFloatedWindows.insert(canonical);
                     m_states.setKeyForWindow(canonical, key);
                     consumePendingInitialOrder(screen, canonical);
@@ -349,6 +357,7 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
     // and no focus, the desktop switch lays the strip out.
     const QSize minSize = m_evacueePark->minSizes.value(canonical);
     const bool parkedFloating = m_evacueePark->floating.contains(canonical);
+    const bool parkedEngineFloat = m_evacueePark->engineFloats.contains(canonical);
     for (const PhosphorEngine::PlacementStateKey& key : std::as_const(outOfView)) {
         ScrollState* state = stateForKey(key, true);
         if (!state) {
@@ -370,6 +379,7 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
         if (parkedFloating) {
             state->addFloating(canonical);
             seedFloatRestoreForOpen(canonical, minSize.width(), minSize.height());
+            m_floatRestore[canonical].engineDecided = parkedEngineFloat;
             m_scrollFloatedWindows.insert(canonical);
             announceFloat(FloatAnnounce::Passive, canonical, true, key.screenId);
         } else {

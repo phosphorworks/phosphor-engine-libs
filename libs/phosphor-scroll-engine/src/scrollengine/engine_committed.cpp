@@ -261,7 +261,8 @@ bool ScrollEngine::floatIfOutgrowsWorkArea(ScrollState* state, const PhosphorEng
     // user, so the daemon mirrors the state with no float OSD and no restore
     // to the window's free geometry, which for a window too large for any
     // column is a size its client already refused.
-    return floatWindowInternal(state, key, windowId, key.screenId, FloatAnnounce::Passive, applyAfter);
+    return floatWindowInternal(state, key, windowId, key.screenId, FloatAnnounce::Passive, applyAfter,
+                               /*engineDecided=*/true);
 }
 
 bool ScrollEngine::everyOtherColumnOffers(const QString& windowId, const PhosphorEngine::PlacementStateKey& key,
@@ -840,7 +841,8 @@ void ScrollEngine::reportCommittedSize(const QString& rawWindowId, const QSize& 
                                << "cannot fit the work area" << params.workArea.size() << "on" << key.screenId
                                << "— floating (open-time oversized policy)";
         // Passive, floatIfOutgrowsWorkArea's reason: the engine decided it.
-        floatWindowInternal(state, key, windowId, key.screenId, FloatAnnounce::Passive);
+        floatWindowInternal(state, key, windowId, key.screenId, FloatAnnounce::Passive, /*applyAfter=*/true,
+                            /*engineDecided=*/true);
         return;
     }
     // A cross floor moves the stack's split, which the column's extent along

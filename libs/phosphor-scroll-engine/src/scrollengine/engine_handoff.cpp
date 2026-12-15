@@ -252,6 +252,13 @@ void ScrollEngine::handoffReceive(const HandoffContext& ctx)
         // this engine answers "unknown" for a window it manages, and a later
         // unfloat re-inserts it unclamped.
         seedFloatRestoreForOpen(windowId, ctx.minSize.width(), ctx.minSize.height());
+        // The context says that the window floats, not why. When this engine's
+        // own open verdict floats it here too, the float is the engine's, and
+        // its record floats no other window of the app (FloatRestore::engineDecided).
+        m_floatRestore[windowId].engineDecided =
+            openFloatVerdict(state, windowId, key.screenId, ctx.minSize.width(), ctx.minSize.height(),
+                             overridesForScreen(key.screenId))
+                .floats();
         // The float is scroll-managed from here (autotile's receive marks the
         // same way, through the daemon's passive float sync): without the
         // marker a later mode transition treats it as a snap float and
@@ -411,6 +418,11 @@ ScrollEngine::capturePlacementIn(const QString& windowId, const ScrollState* sta
     PhosphorEngine::EngineSlot slot;
     if (state->isFloating(windowId)) {
         slot.state = PhosphorEngine::WindowPlacement::stateFloating();
+        // A float of the engine's own verdict says so (FloatRestore::engineDecided).
+        // The record keeps its free geometry for the verdict's next float, and
+        // the reopen floats no window on it.
+        const auto restore = m_floatRestore.constFind(windowId);
+        slot.engineDecided = restore != m_floatRestore.cend() && restore->engineDecided;
     } else {
         slot.state = PhosphorEngine::WindowPlacement::stateTiled();
         // The COLUMN index at capture time, recorded as context only. Nothing
