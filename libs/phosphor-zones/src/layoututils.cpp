@@ -173,6 +173,29 @@ void serializeAllowLists(QJsonObject& json, const QStringList& screens, const QL
     }
 }
 
+QList<int> renumberAllowedDesktopList(const QList<int>& desktops, const std::function<int(int)>& settingTarget)
+{
+    if (!settingTarget) {
+        return desktops;
+    }
+    const auto moves = [&settingTarget](int desktop) {
+        return desktop > 0 && settingTarget(desktop) != desktop;
+    };
+    if (std::none_of(desktops.cbegin(), desktops.cend(), moves)) {
+        return desktops;
+    }
+    QList<int> after;
+    after.reserve(desktops.size());
+    for (const int desktop : desktops) {
+        // A number below 1 names no desktop, so it goes with the move.
+        const int to = desktop > 0 ? settingTarget(desktop) : 0;
+        if (to > 0 && !after.contains(to)) {
+            after.append(to);
+        }
+    }
+    return after;
+}
+
 void deserializeAllowLists(const QJsonObject& json, QStringList& screens, QList<int>& desktops, QStringList& activities)
 {
     using namespace ::PhosphorZones::ZoneJsonKeys;

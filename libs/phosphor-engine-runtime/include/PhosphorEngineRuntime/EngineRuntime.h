@@ -1939,9 +1939,11 @@ private:
     QHash<TilingStateKey, QStringList> m_lastEngineOrders;
 
     // While KWin's first desktop list is late, what the restored-only renumber it brings may move: placement
-    // records stamped up to this, and these rules as they stood (reconcileDesktopsAtStartup, F1045).
+    // records stamped up to this, these rules as they stood, and the desktops each layout was allowed on, by
+    // layout id (reconcileDesktopsAtStartup, F1045).
     std::optional<quint64> m_lateStartupRenumberUpTo;
     QList<PhosphorRules::Rule> m_lateStartupRules;
+    QHash<QUuid, QList<int>> m_lateStartupAllowedDesktops;
 
     /// Focus for a screen entering an engine, captured in the SAME
     /// updateEngineScreens pass. Three write arms: the two engines a screen can

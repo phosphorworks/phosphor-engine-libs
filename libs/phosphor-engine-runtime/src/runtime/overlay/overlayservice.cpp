@@ -928,22 +928,14 @@ void OverlayService::hideDisabledAndRefresh()
     }
 }
 
-void OverlayService::setCurrentVirtualDesktop(int desktop)
-{
-    if (m_currentVirtualDesktop != desktop) {
-        m_currentVirtualDesktop = desktop;
-        qCInfo(lcOverlay) << "Virtual desktop changed to" << desktop;
-        hideDisabledAndRefresh();
-    }
-}
-
 int OverlayService::currentVirtualDesktopForScreen(const QString& screenId) const
 {
     // Single source of truth: the layout registry owns the per-output desktop
-    // map (#648); OverlayService delegates rather than mirroring it, so overlay
-    // resolution can never drift from layout resolution. Falls back to the
-    // global desktop when no registry is wired.
-    return m_layoutManager ? m_layoutManager->currentVirtualDesktopForScreen(screenId) : m_currentVirtualDesktop;
+    // map (#648). OverlayService delegates rather than mirroring it, so overlay
+    // resolution can never drift from layout resolution, and a renumber that
+    // moves the registry's map moves this answer with it. Without a registry
+    // no desktop is known.
+    return m_layoutManager ? m_layoutManager->currentVirtualDesktopForScreen(screenId) : 0;
 }
 
 void OverlayService::setCurrentActivity(const QString& activityId)

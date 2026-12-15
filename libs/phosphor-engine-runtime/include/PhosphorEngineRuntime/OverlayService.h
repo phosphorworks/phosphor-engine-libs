@@ -306,20 +306,17 @@ public:
     {
         return m_screenManager;
     }
-    void setCurrentVirtualDesktop(int desktop);
     /// Hide overlay/selector windows on screens where the current context is
     /// disabled (or engine-inactive), then update the remaining visible
-    /// windows. Public because per-output desktop switches (Plasma 6.7)
-    /// bypass setCurrentVirtualDesktop's global change gate entirely — the
-    /// daemon's screenDesktopChanged handler must re-evaluate the context
-    /// gates itself, or a switch onto a context-disabled desktop leaves an
-    /// already-visible overlay/selector up.
+    /// windows. The host calls it after each desktop switch and renumber:
+    /// the service keeps no desktop of its own, so nothing else re-evaluates
+    /// the context gates, and a switch onto a context-disabled desktop would
+    /// leave an already-visible overlay/selector up.
     void hideDisabledAndRefresh();
     /// This screen's current virtual desktop under Plasma 6.7 per-output virtual
-    /// desktops (#648). Delegates to the layout registry — the single source of
-    /// truth for the per-output desktop map — so overlay resolution matches
-    /// layout resolution; falls back to the global desktop when no registry is
-    /// wired.
+    /// desktops (#648). Delegates to the layout registry, the single source of
+    /// truth for the per-output desktop map, so overlay resolution matches
+    /// layout resolution. 0 (no desktop known) when no registry is wired.
     int currentVirtualDesktopForScreen(const QString& screenId) const;
     void setCurrentActivity(const QString& activityId);
 
@@ -1135,9 +1132,6 @@ private:
     // fire starts a timer; subsequent fires before the timer elapses do
     // nothing; the timer callback runs refreshVisibleWindows once.
     bool m_refreshCoalescePending = false;
-    int m_currentVirtualDesktop = 1; // Current virtual desktop (1-based); global
-                                     // fallback for currentVirtualDesktopForScreen
-                                     // when no layout registry is wired (#648).
     QString m_currentActivity; // Current KDE activity (empty = all activities)
     bool m_visible = false;
     bool m_zoneSelectorVisible = false;

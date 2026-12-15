@@ -890,6 +890,15 @@ public:
     void saveState();
 
     /**
+     * @brief Save now, in place of the debounced save
+     *
+     * Stops the debounce timer and calls saveState(). Does nothing after
+     * saveStateOnShutdown(), as scheduleSaveState() does, so that the
+     * shutdown save stays the last write.
+     */
+    void saveStateNow();
+
+    /**
      * @brief Flush window tracking state to disk on daemon shutdown
      *
      * Stops the debounced save timer and immediately persists state.

@@ -190,6 +190,44 @@ private Q_SLOTS:
         QCOMPARE(catalog.virtualDesktopCount(), 1);
     }
 
+    /// The first ids renumber nothing. Ids that show a desktop removed
+    /// announce the map from the old numbers to the new ones, by id. The same
+    /// ids again, a desktop appended at the end and an empty list announce nothing.
+    void catalog_desktopIdsAnnounceARenumber()
+    {
+        IsolatedConfigGuard guard;
+        Store s;
+        SettingsCatalog catalog(s.store);
+        QSignalSpy renumbered(&catalog, &SettingsCatalog::desktopsRenumbered);
+        const auto ids = [](std::initializer_list<const char*> letters) {
+            QStringList out;
+            for (const char* letter : letters) {
+                out.append(QString::fromLatin1(letter));
+            }
+            return out;
+        };
+        const auto adopt = [&catalog](const QStringList& list) {
+            return QMetaObject::invokeMethod(&catalog, "onDaemonDesktopIdsChanged", Q_ARG(QStringList, list));
+        };
+
+        QVERIFY(adopt(ids({"a", "b", "c"})));
+        QCOMPARE(renumbered.count(), 0);
+        QCOMPARE(catalog.virtualDesktopIds(), ids({"a", "b", "c"}));
+
+        QVERIFY(adopt(ids({"a", "c"})));
+        QCOMPARE(renumbered.count(), 1);
+        const auto remap = renumbered.takeFirst().first().value<PhosphorEngine::DesktopRemap>();
+        QCOMPARE(remap.map(1), 1);
+        QCOMPARE(remap.map(2), 0);
+        QCOMPARE(remap.map(3), 2);
+
+        QVERIFY(adopt(ids({"a", "c"})));
+        QVERIFY(adopt(ids({"a", "c", "d"})));
+        QVERIFY(adopt(QStringList()));
+        QCOMPARE(renumbered.count(), 0);
+        QCOMPARE(catalog.virtualDesktopIds(), ids({"a", "c", "d"}));
+    }
+
     void catalog_activitySignalAnnouncesTheChange()
     {
         IsolatedConfigGuard guard;
