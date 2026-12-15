@@ -69,6 +69,9 @@ target_link_libraries(test_interactive_resize PRIVATE PhosphorTiles::PhosphorTil
                                                       PhosphorScrollEngine::PhosphorScrollEngine)
 target_compile_definitions(test_interactive_resize
     PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
+phosphorengineruntime_add_test(test_known_desktops_save)
+target_link_libraries(test_known_desktops_save PRIVATE PhosphorPlacement::PhosphorPlacement PhosphorRules::PhosphorRules
+                                                       PhosphorZones::PhosphorZones)
 phosphorengineruntime_add_test(test_offscreen_overlay)
 target_link_libraries(test_offscreen_overlay PRIVATE Qt6::Quick Qt6::Qml)
 if(TARGET PhosphorAnimationQmlplugin)

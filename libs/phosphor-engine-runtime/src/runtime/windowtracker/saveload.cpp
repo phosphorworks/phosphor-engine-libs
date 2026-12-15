@@ -22,6 +22,7 @@
 #include <QTimer>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorIdentity/WindowId.h>
+#include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngine/EngineTypes.h>
 
 namespace PhosphorEngineRuntime {
@@ -469,9 +470,18 @@ void WindowTracker::setKnownDesktopIds(const QStringList& ids)
     if (ids == m_knownDesktopIds) {
         return;
     }
+    // The next start compares these ids with its live list and renumbers
+    // only what differs. So every saved blob keyed by a desktop number goes
+    // to disk in the same numbering as the ids. A list that moves a number
+    // has the strips and the placement records written again. The engines
+    // have already moved them, or move them in the same commit, before the
+    // save runs.
+    const bool renumbers = !PhosphorEngine::DesktopRemap::fromIds(m_knownDesktopIds, ids).isIdentity();
     m_knownDesktopIds = ids;
     if (m_service) {
-        m_service->markDirty(PhosphorPlacement::WindowTrackingService::DirtyKnownDesktops);
+        using D = PhosphorPlacement::WindowTrackingService;
+        m_service->markDirty(D::DirtyKnownDesktops
+                             | (renumbers ? D::DirtyScrollStrips | D::DirtyWindowPlacements : D::DirtyNone));
     }
 }
 

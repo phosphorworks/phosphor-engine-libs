@@ -174,10 +174,13 @@ public:
     /// Returns true when an entry was actually removed.
     bool forgetDesktopZones(const QString& windowId, const QString& engineId, int desktop);
 
-    /// Drop @p removedDesktop from every slot's zonesByDesktop map and shift higher desktops down.
+    /// Drop @p removedDesktop from every slot's zonesByDesktop map and shift higher desktops down. A record-level
+    /// desktop on the removed one keeps its number, which is the successor unless the removed desktop was the last.
+    /// A caller that knows the desktop list uses remapDesktopZones.
     int renumberDesktopZones(int removedDesktop);
 
-    /// Move every slot's zonesByDesktop entries and the record-level desktop through @p remap.
+    /// Move every slot's zonesByDesktop entries and the record-level desktop through @p remap. A removed
+    /// desktop's zones go. A record-level desktop that was removed takes DesktopRemap::successor, never 0.
     int remapDesktopZones(const DesktopRemap& remap);
 
     /// Remap desktop zones for restored records stamped at or below @p restoredUpTo.
