@@ -78,7 +78,7 @@ void WindowTracker::moveWindowToDesktop(const QString& windowId, int desktop)
         qCDebug(lcDbusWindow) << "moveWindowToDesktop: ignoring" << windowId << "desktop" << desktop;
         return;
     }
-    Q_EMIT windowDesktopMoveRequested(windowId, desktop);
+    requestDesktopMove(windowId, desktop);
 }
 
 QStringList WindowTracker::getUrgentWindows()

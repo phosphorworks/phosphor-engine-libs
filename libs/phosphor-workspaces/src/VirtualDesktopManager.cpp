@@ -266,6 +266,10 @@ bool VirtualDesktopManager::commitDesktopList(QList<DesktopEntry> desktops, cons
     // A first snapshot moves no screen: the map then compares against the
     // previous session, and every screen this manager knows of was reported
     // in the live numbering.
+    //
+    // A report or a seed that arrived while the change was pending is not
+    // in the mirror yet (holdScreenReport). It goes in after the commit's
+    // signals, in the new numbering it carries.
     if (liveChange && !remap.isIdentity()) {
         for (auto it = m_screenDesktops.begin(); it != m_screenDesktops.end(); ++it) {
             it.value() = qBound(1, remap.successor(it.value()), m_desktopCount);
@@ -315,6 +319,7 @@ bool VirtualDesktopManager::commitDesktopList(QList<DesktopEntry> desktops, cons
     if (changeWasPending) {
         Q_EMIT desktopListChangeSettled();
     }
+    releaseHeldScreenReports();
     return true;
 }
 
@@ -401,9 +406,61 @@ void VirtualDesktopManager::retryOrAbandonRefresh()
         clampScreenDesktopsToCount();
         Q_EMIT desktopCountChanged(m_desktopCount);
     }
+    // Reports stay held, and the ones that come later are held too. They are
+    // in the compositor's numbering, which the next commit brings in. The
+    // next report starts the read for it (holdScreenReport). A report held
+    // before this point waits for that read, or for a change signal. If the
+    // abandon put them in the old-numbered mirror, that commit's map would
+    // move them a second time.
+    m_heldAfterAbandon = m_holdScreenReports;
     if (m_desktopListChangePending) {
         m_desktopListChangePending = false;
         Q_EMIT desktopListChangeSettled();
+    }
+}
+
+bool VirtualDesktopManager::holdScreenReport(const QString& screenId, int desktop, bool seed)
+{
+    if (!m_holdScreenReports) {
+        return false;
+    }
+    // The latest report of a screen stands, as it would in the mirror.
+    dropHeldScreenReport(screenId);
+    m_heldScreenReports.append(HeldScreenReport{screenId, desktop, seed});
+    // A hold left by a change that was given up ends only at a commit, and
+    // no change may come to bring one. A read commits the compositor's list
+    // even when it did not change.
+    if (m_heldAfterAbandon && m_running) {
+        refreshFromSource();
+    }
+    return true;
+}
+
+void VirtualDesktopManager::dropHeldScreenReport(const QString& screenId)
+{
+    m_heldScreenReports.removeIf([&screenId](const HeldScreenReport& held) {
+        return held.screenId == screenId;
+    });
+}
+
+void VirtualDesktopManager::releaseHeldScreenReports()
+{
+    // One at a time from the list itself: a subscriber that reports a
+    // screen during the replay drops that screen's held entry, and the older
+    // held value cannot then overwrite the newer one. Nothing is held during
+    // the replay (m_holdScreenReports is clear), so the loop ends. A change
+    // that a subscriber starts keeps the rest held. The ids are resolved
+    // already, so the replay does not resolve them again: that would end the
+    // alias of a renamed output's old spelling.
+    m_holdScreenReports = false;
+    m_heldAfterAbandon = false;
+    while (!m_holdScreenReports && !m_heldScreenReports.isEmpty()) {
+        const HeldScreenReport report = m_heldScreenReports.takeFirst();
+        if (report.seed) {
+            applyScreenSeed(report.screenId, report.desktop);
+        } else {
+            applyScreenDesktop(report.screenId, report.desktop);
+        }
     }
 }
 
@@ -600,6 +657,16 @@ void VirtualDesktopManager::updateScreenDesktop(const QString& reportedScreenId,
         return;
     }
     const QString screenId = takeReportedScreenId(reportedScreenId);
+    if (holdScreenReport(screenId, desktop, false)) {
+        return;
+    }
+    applyScreenDesktop(screenId, desktop);
+}
+
+void VirtualDesktopManager::applyScreenDesktop(const QString& screenId, int desktop)
+{
+    dropHeldScreenReport(screenId);
+    Q_EMIT screenDesktopReported(screenId, desktop);
     if (m_screenDesktops.value(screenId, -1) == desktop) {
         return;
     }
@@ -609,6 +676,7 @@ void VirtualDesktopManager::updateScreenDesktop(const QString& reportedScreenId,
 
 void VirtualDesktopManager::removeScreenDesktop(const QString& screenId)
 {
+    dropHeldScreenReport(screenId);
     m_screenDesktops.remove(screenId);
     // The output is gone, and with it any report its old spelling could
     // still carry.
@@ -634,6 +702,20 @@ void VirtualDesktopManager::renameScreen(const QString& oldId, const QString& ne
     // seedScreenDesktop refuse one), so an empty oldId finds nothing below.
     if (newId.isEmpty() || oldId == newId) {
         return;
+    }
+    // A report held for the pending change follows the output to its new
+    // name, as the row does below. Of two held reports under the new name,
+    // the later one stands: both describe the same output, and the later
+    // report is its newer state.
+    for (HeldScreenReport& held : m_heldScreenReports) {
+        if (held.screenId == oldId) {
+            held.screenId = newId;
+        }
+    }
+    for (qsizetype k = m_heldScreenReports.size() - 1, seen = 0; k >= 0; --k) {
+        if (m_heldScreenReports.at(k).screenId == newId && seen++ > 0) {
+            m_heldScreenReports.removeAt(k);
+        }
     }
     // The effect may still report under the old spelling (see the header), so
     // it stays an alias of the new id. Whatever was aliased to the old id
@@ -672,6 +754,15 @@ void VirtualDesktopManager::seedScreenDesktop(const QString& reportedScreenId, i
         return;
     }
     const QString screenId = takeReportedScreenId(reportedScreenId);
+    if (holdScreenReport(screenId, desktop, true)) {
+        return;
+    }
+    applyScreenSeed(screenId, desktop);
+}
+
+void VirtualDesktopManager::applyScreenSeed(const QString& screenId, int desktop)
+{
+    dropHeldScreenReport(screenId);
     m_screenDesktops.insert(screenId, desktop);
     Q_EMIT screenDesktopSeeded(screenId, desktop);
 }
@@ -736,6 +827,7 @@ void VirtualDesktopManager::noteDesktopListChanging()
     // nothing live to renumber: that map compares against the previous session.
     if (!m_desktopListChangePending && !m_desktopIds.isEmpty()) {
         m_desktopListChangePending = true;
+        m_holdScreenReports = true;
         Q_EMIT desktopListChanging();
     }
 }

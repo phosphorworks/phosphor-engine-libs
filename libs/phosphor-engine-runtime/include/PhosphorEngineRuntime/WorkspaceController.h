@@ -112,8 +112,10 @@ public:
     /// controller has seen the same report.
     bool takeDesktopSwitchOsdSuppression(const QString& screenId, int desktop);
 
-    /// Every per-output report the compositor sent, changed or not, offered
-    /// BEFORE VirtualDesktopManager records it. VirtualDesktopManager only
+    /// Every per-output report that VirtualDesktopManager applies, changed or
+    /// not, offered before VirtualDesktopManager records it
+    /// (screenDesktopReported). A report that arrives between the start of a desktop list change and the next
+    /// commit is offered after that commit. VirtualDesktopManager only
     /// announces a change, and the effect answers a switch it did not make
     /// (already there, refused, no such desktop) with a report of the live
     /// desktop, which is usually the value already recorded. Fed to the

@@ -21,8 +21,8 @@
  * Signals emitted by these methods are SnapEngine signals. The feedback/state
  * signals are relayed by SnapAdaptor to WindowTrackingAdaptor for D-Bus;
  * crossModeMoveRequested and crossModeSwapRequested go to
- * WindowTrackingAdaptor's handlers, and windowDesktopMoveRequested is relayed
- * unchanged to the effect over WindowTracking.
+ * WindowTrackingAdaptor's handlers, and windowDesktopMoveRequested reaches
+ * the effect over WindowTracking with the desktop's id resolved by the relay.
  */
 
 #include <PhosphorSnapEngine/SnapEngine.h>

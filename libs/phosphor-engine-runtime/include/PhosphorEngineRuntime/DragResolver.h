@@ -42,6 +42,7 @@ class LayoutRegistry;
 }
 
 namespace PhosphorEngine {
+class DesktopRemap;
 class IPlacementEngine;
 }
 
@@ -413,6 +414,17 @@ public:
     void cancelDragInsertPreviews();
     void cancelDragInsertPreviewsForScreen(const QString& screenId);
 
+    /**
+     * The desktops were renumbered (a desktop removed, inserted or moved).
+     * Moves the desktop number that a deferred snap-assist compute holds
+     * from the drop to the new numbering, so the compute still describes
+     * the desktop the user dropped on. A removed desktop gives no number,
+     * and the compute then reads the live desktop of the release screen,
+     * where the compositor moved that screen. Also drops the per-drag
+     * suppression memo, which is keyed on a desktop number.
+     */
+    void remapDesktops(const PhosphorEngine::DesktopRemap& remap);
+
 Q_SIGNALS:
     /**
      * Emitted when the zone geometry under the cursor changes during drag.
@@ -746,7 +758,7 @@ private:
     // user changed virtual desktop between endDrag and the timer firing,
     // the live read would otherwise filter against the new desktop.
     // Cleared alongside the windowId/screenId pair in cancelSnap and the
-    // pending-clear sites.
+    // pending-clear sites, and moved to the new numbering by remapDesktops.
     int m_snapAssistPendingDesktop = 0;
     // Activity snapshot, same rationale as the desktop one: the suppression
     // gate and the layout resolve in the deferred compute would otherwise
