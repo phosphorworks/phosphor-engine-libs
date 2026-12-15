@@ -277,6 +277,8 @@ bool WindowTrackingService::isManagedFrame(const QString& windowId, const QRect&
     if (windowId.isEmpty() || !frame.isValid()) {
         return false;
     }
+    using Table = PhosphorSnapEngine::SnapStateTable;
+    constexpr uint8_t ZoneMask = Table::FlagHasZones | Table::FlagHasPreFloatZones;
     // Every store the window is a member of: a window on several desktops sits
     // on the zone it holds on another as much as on the one in view, and a
     // floated window is still on the zone it floated from until it moves.
@@ -284,9 +286,25 @@ bool WindowTrackingService::isManagedFrame(const QString& windowId, const QRect&
         if (!state || !snapHoldsWindow(windowId, state)) {
             continue;
         }
-        const QString screen = state->screenId().isEmpty() ? state->screenForWindow(windowId) : state->screenId();
-        for (const QStringList& zones : {state->zonesForWindow(windowId), state->preFloatZones(windowId)}) {
+        const auto handle = state->findHandle(windowId);
+        const auto& tbl = state->table();
+        const uint8_t flags = tbl.flags(handle);
+        if ((flags & ZoneMask) == 0) {
+            continue;
+        }
+        const QString storeScreen = state->screenId();
+        const QString& screen = !storeScreen.isEmpty()
+            ? storeScreen
+            : ((flags & Table::FlagHasScreen) ? tbl.slotScreen(handle.index) : storeScreen);
+        if ((flags & Table::FlagHasZones) != 0) {
+            const QStringList& zones = tbl.zones(handle);
             if (!zones.isEmpty() && resolveZoneGeometry(zones, screen) == frame) {
+                return true;
+            }
+        }
+        if ((flags & Table::FlagHasPreFloatZones) != 0) {
+            const QStringList& preFloat = tbl.preFloatZones(handle);
+            if (!preFloat.isEmpty() && resolveZoneGeometry(preFloat, screen) == frame) {
                 return true;
             }
         }
@@ -300,10 +318,18 @@ bool WindowTrackingService::occupiesZoneInView(const QString& windowId) const
     // tiles, or for a desktop not shown, is memory, and the window's frame there
     // can be a genuine free one.
     const PhosphorSnapEngine::SnapState* owner = snapForWindow(windowId);
-    if (!owner || !owner->isWindowSnapped(windowId) || owner->isFloating(windowId)) {
+    if (!owner) {
         return false;
     }
-    const QString screen = owner->screenForWindow(windowId);
+    using Table = PhosphorSnapEngine::SnapStateTable;
+    const auto handle = owner->findHandle(windowId);
+    const auto& tbl = owner->table();
+    const uint8_t flags = tbl.flags(handle);
+    if ((flags & (Table::FlagHasZones | Table::FlagFloating | Table::FlagHasScreen))
+        != (Table::FlagHasZones | Table::FlagHasScreen)) {
+        return false;
+    }
+    const QString& screen = tbl.slotScreen(handle.index);
     if (screen.isEmpty() || snapForScreen(screen) != owner) {
         return false;
     }

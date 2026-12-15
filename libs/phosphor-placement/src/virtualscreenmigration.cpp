@@ -718,14 +718,17 @@ WindowTrackingService::physicalScreensWithStaleVirtualAssignments(const QSet<QSt
     };
 
     if (hasSnapState()) {
+        using Table = PhosphorSnapEngine::SnapStateTable;
         for (const PhosphorSnapEngine::SnapState* state : snapAllStates()) {
-            const QHash<QString, QString>& assigns = state->screenAssignments();
-            for (auto it = assigns.constBegin(); it != assigns.constEnd(); ++it) {
-                check(it.value());
-            }
-            const QHash<QString, QString>& preFloat = state->preFloatScreenAssignments();
-            for (auto it = preFloat.constBegin(); it != preFloat.constEnd(); ++it) {
-                check(it.value());
+            const auto& tbl = state->table();
+            for (const uint32_t slot : tbl.activeSlots()) {
+                const uint8_t flags = tbl.slotFlags(slot);
+                if ((flags & Table::FlagHasScreen) != 0) {
+                    check(tbl.slotScreen(slot));
+                }
+                if ((flags & Table::FlagHasPreFloatScreen) != 0) {
+                    check(tbl.slotPreFloatScreen(slot));
+                }
             }
         }
     }

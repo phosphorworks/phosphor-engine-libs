@@ -16,6 +16,7 @@
 #include <PhosphorScreens/ScreenIdentity.h>
 #include "placementlogging.h"
 #include <QSet>
+#include <QVarLengthArray>
 #include <algorithm>
 #include <utility>
 
@@ -29,6 +30,16 @@ void WindowTrackingService::populateResnapBufferForAllScreens(const QSet<QString
 
     QVector<ResnapEntry> newBuffer;
     QSet<QString> addedIds;
+    {
+        qsizetype estimatedSnapped = 0;
+        for (const PhosphorSnapEngine::SnapState* state : snapAllStates()) {
+            estimatedSnapped += state->table().snappedWindowCount();
+        }
+        if (estimatedSnapped > 0) {
+            newBuffer.reserve(estimatedSnapped);
+            addedIds.reserve(estimatedSnapped);
+        }
+    }
 
     // One zoneId → position map over every loaded layout. Every switch caller
     // (the quick-layout keys and picker, the KCM apply, a return to snapping)
@@ -48,6 +59,14 @@ void WindowTrackingService::populateResnapBufferForAllScreens(const QSet<QString
     // Per-window candidate processing, shared by the live and durable passes below.
     const auto addCandidate = [&](const QString& windowId, const QStringList& zoneIds, const QString& screenId,
                                   int virtualDesktop) {
+        if (zoneIds.isEmpty() || screenId.isEmpty())
+            return;
+        // Skip windows on excluded screens (the screens a tiling engine runs)
+        if (!excludeScreens.isEmpty() && excludeScreens.contains(screenId))
+            return;
+        // When include-filter is set, only process windows on the specified screens
+        if (!includeScreens.isEmpty() && !includeScreens.contains(screenId))
+            return;
         // SNAP's own float bit, not the mode-routed read. This candidate set is
         // snap-owned by construction (live snap-store assignments plus durable
         // records whose snap slot is stateSnapped), and the routed read
@@ -56,15 +75,7 @@ void WindowTrackingService::populateResnapBufferForAllScreens(const QSet<QString
         // destination-engine float bit must not decide whether a snap-owned
         // candidate participates. Same fix as resnap_calc.cpp's.
         const PhosphorSnapEngine::SnapState* snap = snapForWindow(windowId);
-        if (zoneIds.isEmpty() || (snap && snap->isFloating(windowId)))
-            return;
-        if (screenId.isEmpty())
-            return;
-        // Skip windows on excluded screens (the screens a tiling engine runs)
-        if (excludeScreens.contains(screenId))
-            return;
-        // When include-filter is set, only process windows on the specified screens
-        if (!includeScreens.isEmpty() && !includeScreens.contains(screenId))
+        if (snap && snap->isFloating(windowId))
             return;
         // Desktop filter: a per-desktop layout change resnaps only the windows on
         // that desktop. virtualDesktop==0 means sticky / unknown (visible on every
@@ -109,7 +120,7 @@ void WindowTrackingService::populateResnapBufferForAllScreens(const QSet<QString
         entry.screenId = screenId;
         entry.virtualDesktop = virtualDesktop;
         entry.zoneIds = zoneIds;
-        newBuffer.append(entry);
+        newBuffer.append(std::move(entry));
     };
 
     // 1. Live snap assignments: this session's snaps, kept while the window's screen
@@ -199,14 +210,28 @@ void WindowTrackingService::populateResnapBufferForAllScreens(const QSet<QString
 
 void WindowTrackingService::reslotSuspendedPreFloats(const QHash<QString, int>& positions)
 {
+    if (m_suspensionFloats.isEmpty()) {
+        return;
+    }
+    using Table = PhosphorSnapEngine::SnapStateTable;
+    constexpr uint8_t RequiredMask = Table::FlagHasPreFloatZones | Table::FlagFloating;
     int reslotted = 0;
+    QVarLengthArray<std::pair<QString, QStringList>, 8> updates;
     for (PhosphorSnapEngine::SnapState* store : snapAllStates()) {
-        const QHash<QString, QStringList> preFloats = store->preFloatZoneAssignments();
+        const auto& tbl = store->table();
+        if (tbl.floatingWindowCount() == 0) {
+            continue;
+        }
         const std::optional<PhosphorEngine::PlacementStateKey> key =
             m_snapResolver.keyFor ? m_snapResolver.keyFor(store) : std::nullopt;
-        for (auto it = preFloats.constBegin(); it != preFloats.constEnd(); ++it) {
-            const QString& windowId = it.key();
-            if (!store->isFloating(windowId) || !isSuspensionFloat(windowId)) {
+        updates.clear();
+        for (const uint32_t slot : tbl.activeSlots()) {
+            const uint8_t flags = tbl.slotFlags(slot);
+            if ((flags & RequiredMask) != RequiredMask) {
+                continue;
+            }
+            const QString& windowId = tbl.slotWindowId(slot);
+            if (!isSuspensionFloat(windowId)) {
                 continue;
             }
             // A member store only, as forEachZoneAssignedWindow walks them.
@@ -214,19 +239,27 @@ void WindowTrackingService::reslotSuspendedPreFloats(const QHash<QString, int>& 
             if (owner && owner != store && !snapHoldsWindow(windowId, store)) {
                 continue;
             }
-            QString screenId = key ? key->screenId : store->preFloatScreen(windowId);
-            if (screenId.isEmpty()) {
-                screenId = store->screenForWindow(windowId);
+            QString screenId;
+            if (key && !key->screenId.isEmpty()) {
+                screenId = key->screenId;
+            } else if (!key && (flags & Table::FlagHasPreFloatScreen) != 0 && !tbl.slotPreFloatScreen(slot).isEmpty()) {
+                screenId = tbl.slotPreFloatScreen(slot);
+            } else if ((flags & Table::FlagHasScreen) != 0) {
+                screenId = tbl.slotScreen(slot);
             }
             if (screenId.isEmpty()) {
                 continue;
             }
-            const QStringList slot = PhosphorZones::LayoutUtils::sameNumberedZones(
-                it.value(), lastUsedLayoutFor(store, screenId), positions);
-            if (!slot.isEmpty() && slot != it.value()) {
-                store->addPreFloatZone(windowId, slot);
-                ++reslotted;
+            const QStringList& currentPreFloats = tbl.slotPreFloatZones(slot);
+            const QStringList nextSlot = PhosphorZones::LayoutUtils::sameNumberedZones(
+                currentPreFloats, lastUsedLayoutFor(store, screenId), positions);
+            if (!nextSlot.isEmpty() && nextSlot != currentPreFloats) {
+                updates.emplace_back(windowId, nextSlot);
             }
+        }
+        for (const auto& [windowId, nextSlot] : updates) {
+            store->addPreFloatZone(windowId, nextSlot);
+            ++reslotted;
         }
     }
     if (reslotted > 0) {

@@ -210,7 +210,7 @@ bool WindowTrackingService::holdsAnyZone(const QString& windowId) const
 {
     const PhosphorSnapEngine::SnapState* owner = snapForWindow(windowId);
     for (const PhosphorSnapEngine::SnapState* state : snapAllStates()) {
-        if ((state == owner || snapHoldsWindow(windowId, state)) && !state->zonesForWindow(windowId).isEmpty()) {
+        if ((state == owner || snapHoldsWindow(windowId, state)) && state->isWindowSnapped(windowId)) {
             return true;
         }
     }

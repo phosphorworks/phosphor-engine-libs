@@ -203,3 +203,12 @@ phosphor_install_devel(FILES
     "${CMAKE_CURRENT_BINARY_DIR}/PhosphorPlacementConfigVersion.cmake"
     DESTINATION ${KDE_INSTALL_LIBDIR}/cmake/PhosphorPlacement
 )
+
+# ═══════════════════════════════════════════════════════════════════════════════
+# Tests
+# ═══════════════════════════════════════════════════════════════════════════════
+
+if(CMAKE_PROJECT_NAME STREQUAL "PhosphorPlacement" OR PHOSPHOR_ENGINE_LIBS_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()

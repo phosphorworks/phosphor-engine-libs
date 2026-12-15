@@ -21,7 +21,10 @@
 #include <QScreen>
 #include <QSet>
 #include <QUuid>
+#include <QVarLengthArray>
 #include <algorithm>
+#include <cstdint>
+#include <limits>
 #include <PhosphorScreens/ScreenIdentity.h>
 
 namespace PhosphorPlacement {
@@ -44,33 +47,43 @@ QSet<QUuid> WindowTrackingService::buildOccupiedZoneSet(const QString& screenFil
 {
     QSet<QUuid> occupiedZoneIds;
     const QString currentActivity = m_layoutManager ? m_layoutManager->currentActivity() : QString();
-    forEachZoneAssignedWindow([&](const QString& windowId, const QStringList& zoneIds, const QString& windowScreen,
-                                  int windowDesktop, const QString& activity, PhosphorSnapEngine::SnapState*) {
+    struct OccupiedCtx
+    {
+        const WindowTrackingService* self;
+        const QString& currentActivity;
+        const QString& screenFilter;
+        int desktopFilter;
+        QSet<QUuid>& occupiedZoneIds;
+    };
+    OccupiedCtx ctx{this, currentActivity, screenFilter, desktopFilter, occupiedZoneIds};
+    forEachZoneAssignedWindow([&ctx](const QString& windowId, const QStringList& zoneIds, const QString& windowScreen,
+                                     int windowDesktop, const QString& activity, PhosphorSnapEngine::SnapState*) {
         // Another activity's store is not in view (F311).
-        if (!activityInView(activity, currentActivity)) {
+        if (!activityInView(activity, ctx.currentActivity)) {
             return;
         }
-        // A window the engine of its tracked screen floats does not occupy the
-        // zone. A snap float holds no zone here (assignWindowToZones clears the
-        // store's bit), so this skips only a window another engine floats.
-        if (isWindowFloating(windowId)) {
+        // When desktop filter is set, only count zones from windows on that desktop.
+        // Desktop 0 means "all desktops" (pinned window) — always include those.
+        if (!desktopMatchesFilter(windowDesktop, ctx.desktopFilter)) {
             return;
         }
         // When screen filter is set, only count zones from windows on that screen.
         // This prevents windows on other screens (or desktops sharing the same layout)
         // from making zones appear occupied on the target screen.
-        if (!screenFilter.isEmpty() && !PhosphorScreens::ScreenIdentity::screensMatch(windowScreen, screenFilter)) {
+        if (!ctx.screenFilter.isEmpty()
+            && !PhosphorScreens::ScreenIdentity::screensMatch(windowScreen, ctx.screenFilter)) {
             return;
         }
-        // When desktop filter is set, only count zones from windows on that desktop.
-        // Desktop 0 means "all desktops" (pinned window) — always include those.
-        if (!desktopMatchesFilter(windowDesktop, desktopFilter)) {
+        // A window the engine of its tracked screen floats does not occupy the
+        // zone. A snap float holds no zone here (assignWindowToZones clears the
+        // store's bit), so this skips only a window another engine floats.
+        if (ctx.self->isWindowFloating(windowId)) {
             return;
         }
         for (const QString& zoneId : zoneIds) {
             auto uuid = parseUuid(zoneId);
             if (uuid) {
-                occupiedZoneIds.insert(*uuid);
+                ctx.occupiedZoneIds.insert(*uuid);
             }
         }
     });
@@ -117,18 +130,97 @@ QString WindowTrackingService::findEmptyZoneInLayout(PhosphorZones::Layout* layo
         return QString();
     }
 
-    QSet<QUuid> occupiedZoneIds = buildOccupiedZoneSet(screenId, desktopFilter);
+    const auto& table = layout->geometryTable();
+    const int zoneCount = table.count();
+    if (zoneCount == 0) {
+        return QString();
+    }
 
-    // Sort by zone number so "first empty" is the lowest-numbered empty zone
-    QVector<PhosphorZones::Zone*> sortedZones = layout->zones();
-    PhosphorZones::LayoutUtils::sortZonesByNumber(sortedZones);
+    // Track occupancy in a stack flag array for layouts up to 64 zones so the
+    // query avoids QSet<QUuid> allocation, QVector<Zone*> copy, and sorting.
+    constexpr int StackZoneLimit = 64;
+    if (zoneCount <= StackZoneLimit) {
+        QVarLengthArray<uint8_t, StackZoneLimit> occupied(zoneCount, 0);
+        const QString currentActivity = m_layoutManager ? m_layoutManager->currentActivity() : QString();
+        struct FindEmptyCtx
+        {
+            const WindowTrackingService* self;
+            const QString& currentActivity;
+            const QString& screenId;
+            int desktopFilter;
+            const PhosphorZones::ZoneGeometryTable& table;
+            int zoneCount;
+            QVarLengthArray<uint8_t, StackZoneLimit>& occupied;
+        };
+        FindEmptyCtx ctx{this, currentActivity, screenId, desktopFilter, table, zoneCount, occupied};
+        forEachZoneAssignedWindow([&ctx](const QString& windowId, const QStringList& zoneIds,
+                                         const QString& windowScreen, int windowDesktop, const QString& activity,
+                                         PhosphorSnapEngine::SnapState*) {
+            if (!activityInView(activity, ctx.currentActivity)) {
+                return;
+            }
+            if (!desktopMatchesFilter(windowDesktop, ctx.desktopFilter)) {
+                return;
+            }
+            if (!ctx.screenId.isEmpty() && !PhosphorScreens::ScreenIdentity::screensMatch(windowScreen, ctx.screenId)) {
+                return;
+            }
+            if (ctx.self->isWindowFloating(windowId)) {
+                return;
+            }
+            for (const QString& zoneId : zoneIds) {
+                const auto uuid = parseUuid(zoneId);
+                if (!uuid) {
+                    continue;
+                }
+                const auto handle = ctx.table.findById(*uuid);
+                if (handle) {
+                    const int idx = ctx.table.denseIndex(handle);
+                    if (idx >= 0 && idx < ctx.zoneCount) {
+                        ctx.occupied[idx] = 1;
+                    }
+                }
+            }
+        });
 
-    for (PhosphorZones::Zone* zone : sortedZones) {
-        if (!occupiedZoneIds.contains(zone->id())) {
-            return zone->id().toString();
+        // Pick the lowest-numbered empty zone (tie-broken by UUID, matching LayoutUtils::sortZonesByNumber).
+        QUuid bestId;
+        int bestNumber = std::numeric_limits<int>::max();
+        bool found = false;
+        for (int i = 0; i < zoneCount; ++i) {
+            if (occupied[i] != 0) {
+                continue;
+            }
+            const auto handle = table.handleAt(i);
+            const int num = table.zoneNumber(handle);
+            const QUuid zid = table.id(handle);
+            if (!found || num < bestNumber || (num == bestNumber && zid < bestId)) {
+                bestNumber = num;
+                bestId = zid;
+                found = true;
+            }
+        }
+        return found ? bestId.toString() : QString();
+    }
+
+    const QSet<QUuid> occupiedZoneIds = buildOccupiedZoneSet(screenId, desktopFilter);
+    QUuid bestId;
+    int bestNumber = std::numeric_limits<int>::max();
+    bool found = false;
+    for (int i = 0; i < zoneCount; ++i) {
+        const auto handle = table.handleAt(i);
+        const QUuid zid = table.id(handle);
+        if (occupiedZoneIds.contains(zid)) {
+            continue;
+        }
+        const int num = table.zoneNumber(handle);
+        if (!found || num < bestNumber || (num == bestNumber && zid < bestId)) {
+            bestNumber = num;
+            bestId = zid;
+            found = true;
         }
     }
-    return QString();
+    return found ? bestId.toString() : QString();
 }
 
 QString WindowTrackingService::findEmptyZone(const QString& screenId) const
@@ -218,6 +310,7 @@ PhosphorProtocol::EmptyZoneList WindowTrackingService::getEmptyZones(const QStri
     int defaultBr = m_geometryResolver ? m_geometryResolver->defaultBorderRadius() : kFallbackBorderRadius;
 
     PhosphorProtocol::EmptyZoneList result;
+    result.reserve(layout->zoneCount());
     for (PhosphorZones::Zone* zone : layout->zones()) {
         if (occupied.contains(zone->id())) {
             continue;
