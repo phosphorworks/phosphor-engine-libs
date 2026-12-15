@@ -276,6 +276,14 @@ bool WindowPlacementStore::collapsePureFloatSiblings(const QString& appId, const
     if (keepIdx < 0 || !isPureFloatRecord(bucket.at(keepIdx)) || bucket.at(keepIdx).freeGeometryByScreen.isEmpty()) {
         return false;
     }
+    // A float that the engine decided does not replace the user's floats. The
+    // gated reopen gives it to no other window (EngineSlot::engineDecided), so
+    // the app's next window takes the user's older float.
+    for (const EngineSlot& slot : std::as_const(bucket.at(keepIdx).engines)) {
+        if (slot.engineDecided) {
+            return false;
+        }
+    }
 
     // Fixpoint prune: remove every pure-float sibling that shares a screen the kept
     // record currently covers, absorbing the sibling's OTHER-screen geometry first
@@ -469,8 +477,10 @@ namespace {
 /// The shared reopen accept — see the takeForReopen header doc. Hoisted into
 /// the store (rather than per-engine lambdas) so autotile and scroll cannot
 /// drift apart, and so the exact-final gate can reason about the SAME
-/// predicate it applies.
-bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QString& windowId, const QString& screenId)
+/// predicate it applies. With @p fallbackUserFloatsOnly, another window's
+/// record must hold a float that the user made (EngineSlot::engineDecided false).
+bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QString& windowId, const QString& screenId,
+                   bool fallbackUserFloatsOnly)
 {
     const EngineSlot s = p.slotFor(engineId);
     if (s.state == WindowPlacement::stateFloating()) {
@@ -482,6 +492,9 @@ bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QStr
         // fuzzy-match a composite's uuid component — the file's contract note
         // on sameWindowInstance documents exactly that trap.
         const bool sameInstance = sameWindowInstance(p.windowId, windowId);
+        if (!sameInstance && fallbackUserFloatsOnly && s.engineDecided) {
+            return false;
+        }
         if (!sameInstance && !p.anyFreeGeometry().isValid()) {
             return false;
         }
@@ -496,8 +509,15 @@ bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QStr
 std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString& engineId, const QString& windowId,
                                                                    const QString& appId, const QString& screenId)
 {
+    return takeForReopen(engineId, windowId, appId, screenId, /*fallbackUserFloatsOnly=*/false);
+}
+
+std::optional<WindowPlacement> WindowPlacementStore::takeForReopen(const QString& engineId, const QString& windowId,
+                                                                   const QString& appId, const QString& screenId,
+                                                                   bool fallbackUserFloatsOnly)
+{
     const auto accept = [&](const WindowPlacement& p) {
-        return acceptsReopen(p, engineId, windowId, screenId);
+        return acceptsReopen(p, engineId, windowId, screenId, fallbackUserFloatsOnly);
     };
     // Exact-record rejection is FINAL — see the header contract — but only a
     // record carrying a slot FOR THE ASKING ENGINE is a verdict. Every fresh

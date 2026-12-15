@@ -21,6 +21,41 @@
 
 namespace PhosphorScrollEngine {
 
+ScrollEngine::OpenFloatVerdict ScrollEngine::openFloatVerdict(const ScrollState* state, const QString& windowId,
+                                                              const QString& screenId, int minWidth, int minHeight,
+                                                              const QVariantMap& screenOverrides) const
+{
+    OpenFloatVerdict verdict;
+    // Fixed-size / oversized windows cannot honor a column slot: float them
+    // at their native size instead of forcing a tile (the min size is the
+    // only constraint the compositor reports; a rule `float` action covers
+    // the rest).
+    //
+    // Judged against the work area the arrival will OCCUPY, resolved for the
+    // post-insert column count like commitDragInsertPreview's predicted
+    // params: with smart gaps a one-column strip has no outer gaps, so the
+    // live params on such a strip measure an area that is gone the moment
+    // this window opens a second column, and a minimum that fits only the
+    // ungapped area passed the verdict and then tiled at a size no column
+    // could honor. Every column-creating arm adds one, which is the common
+    // case; a join keeps the count and is judged one column early, on the
+    // smaller of the two areas.
+    const ScrollLayoutParams verdictParams = layoutParamsForScreen(screenId, state->strip().columnCount() + 1);
+    verdict.oversized = verdictParams.workArea.isValid()
+        && (minWidth > verdictParams.workArea.width() || minHeight > verdictParams.workArea.height());
+    verdict.ruleFloated = m_floatPredicate && m_floatPredicate(windowId, screenId);
+    // Sticky handling gates insertion only: RestoreOnly and IgnoreAll both
+    // keep sticky windows out of the strip, because insertion is active
+    // management (autotile's shouldTileWindow makes the same collapse). The
+    // desktop-pin logic in updateStickyScreenPins stays unconditional — with
+    // sticky windows floated, the all-sticky managed set never forms and the
+    // pin degrades correctly on its own.
+    verdict.stickyExcluded =
+        effectiveStickyWindowHandling(screenOverrides) != PhosphorEngine::StickyWindowHandling::TreatAsNormal
+        && m_windowTracker && m_windowTracker->isWindowSticky(windowId);
+    return verdict;
+}
+
 void ScrollEngine::seedFloatRestoreForOpen(const QString& windowId, int minWidth, int minHeight)
 {
     // windowMinimumSize reads the clamp out of this entry for every window
@@ -47,10 +82,16 @@ void ScrollEngine::seedFloatRestoreForOpen(const QString& windowId, int minWidth
 
 void ScrollEngine::finishFloatedOpen(ScrollState* state, const QString& windowId, const QString& screenId, int minWidth,
                                      int minHeight, bool migration, bool oversized, bool placedBefore,
-                                     const PhosphorEngine::WindowPlacement* record)
+                                     const PhosphorEngine::WindowPlacement* record, bool engineDecided)
 {
     state->addFloating(windowId);
     seedFloatRestoreForOpen(windowId, minWidth, minHeight);
+    // Set before the announce below, because the daemon can answer it with a
+    // capture. A float from a record takes the record's mark. A re-entry with
+    // neither keeps the mark of its entry.
+    if (engineDecided || record) {
+        m_floatRestore[windowId].engineDecided = engineDecided;
+    }
     // Engine-decided or record-decided, the float carries the mode marker
     // like every other float this engine makes: isModeSpecificFloated has to
     // answer true or the daemon captures the scroll-mode float into the snap

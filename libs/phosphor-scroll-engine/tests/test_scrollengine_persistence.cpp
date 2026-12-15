@@ -11,6 +11,7 @@
 #include <PhosphorScrollEngine/ScrollTypes.h>
 
 #include "scrollstriptestutils.h"
+#include "scrollstubsettings.h"
 #include "scrollstubtracking.h"
 
 #include <QJsonArray>
@@ -22,6 +23,7 @@
 using namespace PhosphorScrollEngine;
 
 using ScrollTestUtils::makeProviderEngine;
+using ScrollTestUtils::StubScrollSettings;
 using ScrollTestUtils::StubWindowTracking;
 
 namespace {
@@ -60,6 +62,8 @@ private Q_SLOTS:
     void serializeKeepsAnUnclaimedStashTileBesideALiveStrip();
     void loginRestorePredicateGatesTheFloatPositionRestore();
     void savedStripOutranksAnotherWindowsFloatRecord();
+    void engineFloatDoesNotFloatTheNextWindowOfTheApp_data();
+    void engineFloatDoesNotFloatTheNextWindowOfTheApp();
     void windowedFullscreenSurvivesSerializeRestore();
     void windowedFullscreenTogglesEmitAndFloatClears();
     void windowedFullscreenHiddenTabStillEmitsFlag();
@@ -901,6 +905,121 @@ void TestScrollEnginePersistence::savedStripOutranksAnotherWindowsFloatRecord()
         engine2->windowOpened(QStringLiteral("app|n1"), kS1, 0, 0);
         QVERIFY2(engine2->isWindowFloatingInScroll(QStringLiteral("app|n1")),
                  "the window's own floating record still floats it");
+    }
+}
+
+void TestScrollEnginePersistence::engineFloatDoesNotFloatTheNextWindowOfTheApp_data()
+{
+    QTest::addColumn<QString>("cause");
+    QTest::addColumn<bool>("reopensFloating");
+    // The engine floats a window that no column can hold: its minimum is past
+    // the work area at the open, or it grows past it later. The minimum of
+    // the next window of the app fits a column again.
+    QTest::newRow("minimum past the work area at the open") << QStringLiteral("open") << false;
+    QTest::newRow("minimum grown past the work area") << QStringLiteral("minimum") << false;
+    // The handoff context says that the window floats, not why. The engine's
+    // own verdict says whose float it is.
+    QTest::newRow("handoff of a window that no column can hold") << QStringLiteral("handoff") << false;
+    QTest::newRow("handoff of a user float") << QStringLiteral("handoff-user") << true;
+    // An output that goes and comes back keeps the mark of a parked float.
+    QTest::newRow("parked and readopted") << QStringLiteral("park") << false;
+    // The window's own record floats it with its mark, as after a daemon
+    // restart that announces the window again under its id.
+    QTest::newRow("own record") << QStringLiteral("own") << true;
+    // A float rule floats the app's next window too, and that float still
+    // takes the free geometry the closed window recorded.
+    QTest::newRow("float rule keeps its free geometry") << QStringLiteral("rule") << true;
+    // The control row. A float the user made is the window's float, and a
+    // reopen of the app keeps it.
+    QTest::newRow("user float (control)") << QStringLiteral("user") << true;
+}
+
+void TestScrollEnginePersistence::engineFloatDoesNotFloatTheNextWindowOfTheApp()
+{
+    // A float the engine decided is not a float the user chose. The close
+    // capture recorded it as one, so the app's next window took the record
+    // through the reopen's same-app fallback and opened floating at the
+    // closed window's frame, on top of the strip. A System Settings window
+    // that the user never floated opened that way.
+    QFETCH(QString, cause);
+    QFETCH(bool, reopensFloating);
+
+    QObject owner;
+    StubWindowTracking tracker;
+    auto* settings = new StubScrollSettings(&owner);
+    settings->respectMinimumSize = true;
+    ScrollEngine* engine = makeProviderEngine(&owner, {kS1}, {}, {}, &tracker);
+    engine->setEngineSettings(settings);
+    engine->refreshConfigFromSettings();
+    engine->setCurrentDesktopForScreen(kS1, 1);
+
+    const QString first = QStringLiteral("app|first");
+    const QString next = QStringLiteral("app|next");
+    const QSize tooLarge = ScrollTestUtils::Ax::t(QSize(ScrollTestUtils::defaultScreenRect().width() * 2, 0));
+    engine->windowOpened(QStringLiteral("other|x"), kS1, 0, 0);
+    if (cause == QLatin1String("rule")) {
+        engine->setFloatPredicate([](const QString& windowId, const QString&) {
+            return windowId.startsWith(QLatin1String("app|"));
+        });
+        engine->windowOpened(first, kS1, 0, 0);
+    } else if (cause == QLatin1String("open") || cause == QLatin1String("own")) {
+        engine->windowOpened(first, kS1, tooLarge.width(), tooLarge.height());
+    } else if (cause.startsWith(QLatin1String("handoff"))) {
+        PhosphorEngine::IPlacementEngine::HandoffContext ctx;
+        ctx.windowId = first;
+        ctx.fromEngineId = QStringLiteral("autotile");
+        ctx.toScreenId = kS1;
+        ctx.wasFloating = true;
+        if (cause == QLatin1String("handoff")) {
+            ctx.minSize = tooLarge;
+        }
+        engine->handoffReceive(ctx);
+    } else if (cause == QLatin1String("park")) {
+        engine->windowOpened(first, kS1, tooLarge.width(), tooLarge.height());
+        QVERIFY(engine->parkOutput(kS1).contains(first));
+        engine->pruneStatesForRemovedScreen(kS1);
+        QVERIFY(!engine->isWindowTracked(first));
+        engine->setActiveScreens({kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        QCoreApplication::processEvents();
+        QVERIFY(engine->readoptParked(first, kS1, kS1));
+        QCoreApplication::processEvents();
+    } else {
+        engine->windowOpened(first, kS1, 0, 0);
+        QVERIFY(!engine->isWindowFloatingInScroll(first));
+        if (cause == QLatin1String("minimum")) {
+            engine->windowMinSizeUpdated(first, tooLarge.width(), tooLarge.height());
+        } else {
+            engine->toggleWindowFloat(first, kS1);
+        }
+    }
+    QVERIFY(engine->isWindowFloatingInScroll(first));
+
+    // The close capture, as the daemon makes it: the engine's slot, and the
+    // live frame as the free geometry when that slot says floating.
+    std::optional<PhosphorEngine::WindowPlacement> captured = engine->capturePlacement(first);
+    QVERIFY(captured.has_value());
+    const PhosphorEngine::EngineSlot slot = captured->slotFor(engine->engineId());
+    if (slot.state == PhosphorEngine::WindowPlacement::stateFloating()) {
+        captured->freeGeometryByScreen.insert(kS1, QRect(489, 169, 792, 570));
+    }
+    QVERIFY(tracker.placementStore().record(*captured));
+    engine->windowClosed(first);
+
+    QSignalSpy restoreSpy(engine, &PhosphorEngine::PlacementEngineBase::geometryRestoreRequested);
+    const QString reopened = cause == QLatin1String("own") ? first : next;
+    engine->windowOpened(reopened, kS1, 0, 0);
+    QCOMPARE(engine->isWindowFloatingInScroll(reopened), reopensFloating);
+    QCOMPARE(restoreSpy.isEmpty(), !reopensFloating);
+    if (cause == QLatin1String("own")) {
+        const auto again = engine->capturePlacement(first);
+        QVERIFY(again.has_value());
+        QVERIFY2(again->slotFor(engine->engineId()).engineDecided, "the own record's float keeps its mark");
+    }
+    if (reopensFloating) {
+        QCOMPARE(restoreSpy.first().at(1).toRect(), QRect(489, 169, 792, 570));
+    } else {
+        QVERIFY2(engine->columnIndexForWindow(kS1, reopened) >= 0, "the next window of the app takes a column");
     }
 }
 

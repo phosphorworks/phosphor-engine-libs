@@ -32,7 +32,7 @@ namespace PhosphorScrollEngine {
 
 bool ScrollEngine::floatWindowInternal(ScrollState* state, const PhosphorEngine::PlacementStateKey& key,
                                        const QString& windowId, const QString& screenId, FloatAnnounce announce,
-                                       bool applyAfter)
+                                       bool applyAfter, bool engineDecided)
 {
     if (state->isFloating(windowId)) {
         return false;
@@ -58,6 +58,8 @@ bool ScrollEngine::floatWindowInternal(ScrollState* state, const PhosphorEngine:
         if (!m_floatRestore.contains(windowId)) {
             m_floatRestore.insert(windowId, FloatRestore{});
         }
+        // This float sets the mark. A stale entry does not keep the mark of an older float.
+        m_floatRestore[windowId].engineDecided = engineDecided;
         m_scrollFloatedWindows.insert(windowId);
         // Drop the per-window memories, the rect included (the main path keeps
         // it as the float-back guard, but a residue has no column rect worth
@@ -78,6 +80,7 @@ bool ScrollEngine::floatWindowInternal(ScrollState* state, const PhosphorEngine:
     }
     FloatRestore restore;
     restore.column = columnIdx;
+    restore.engineDecided = engineDecided;
     const Column& sourceColumn = state->strip().columns().at(columnIdx);
     // Captured VERBATIM, a full width included, and that is the intended
     // trade rather than an oversight.

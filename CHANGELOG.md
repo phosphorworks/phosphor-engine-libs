@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine`: `EngineSlot::engineDecided` marks a scrolling float that the engine set by its own verdict, and
+  `session.json` keeps it as `engineDecided`. `WindowPlacementStore::takeForReopen` has an overload with
+  `fallbackUserFloatsOnly`, which gives such a float to no other window.
+- `phosphor-scroll-engine`: `FloatRestore::engineDecided` holds the same mark for a live float.
 - `phosphor-workspaces`: `VirtualDesktopManager::screenDesktopReported` goes out for every screen report that the
   manager applies, changed or not, before the manager records it. A report that arrives during a desktop list change
   goes out after the next commit.
@@ -27,6 +31,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine`, `phosphor-scroll-engine`: `EngineSlot` and `FloatRestore` gain a member, so this breaks the ABI of
+  `PhosphorEngine` and `PhosphorScrollEngine`. Rebuild a host against the new headers.
 - `phosphor-engine-runtime`: `OverlayService::currentVirtualDesktopForScreen` returns 0 when the service has no layout
   registry. `OverlayService` loses a member, and `EngineRuntime` and `LayoutService` gain one each. The classes change
   size, so this breaks the ABI. Rebuild a host against the new headers. `SOVERSION` stays 0. The owner chose a patch
@@ -50,6 +56,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-scroll-engine`, `phosphor-engine`: a window that the scrolling engine floated by its own verdict no longer
+  makes the next window of its app open floating. The engine floats a window that no column can hold. It also floats a
+  window for a float rule, for the sticky handling, or when the strip refuses it. The close capture recorded such a
+  float as the window's float. The reopen gave that record to the app's next window. That window opened floating at the
+  closed window's frame, on top of the strip. The record now carries a mark. The reopen gives another window's record
+  only when the user made its float. The close of an engine float keeps the app's older float records. The window's own
+  record still floats it, after a move to another output or a daemon restart.
 - `phosphor-engine-runtime`: `WorkspaceController` gives the engines the own-workspace holds from
   `own-workspaces.json` under the number that the origin desktop's id has now. After a restart, a desktop removed
   before the origin no longer puts the window's place (its zones, tiling order or strip slot) on another desktop.
