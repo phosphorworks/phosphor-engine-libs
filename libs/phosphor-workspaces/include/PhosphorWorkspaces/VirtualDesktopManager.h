@@ -212,6 +212,13 @@ Q_SIGNALS:
     /// subscribes to; in single-desktop mode it is driven the same for every
     /// screen so downstream has one code path.
     void screenDesktopChanged(const QString& screenId, int desktop);
+    /// Every screen report that the manager applies (applyScreenDesktop),
+    /// changed or not, emitted before the manager records it.
+    /// screenDesktopChanged goes out only on a real change, so a report that repeats the row (the compositor's
+    /// forced answer to a switch request that is already satisfied) reaches a
+    /// subscriber only through this signal. A report held from the start
+    /// of a desktop list change goes out when a later commit replays it.
+    void screenDesktopReported(const QString& screenId, int desktop);
     /// A screen's desktop was recorded as the output (re)connected
     /// (seedScreenDesktop). Not a switch.
     void screenDesktopSeeded(const QString& screenId, int desktop);
@@ -346,6 +353,45 @@ private:
     /// currentDesktopForScreen() falls back to the global m_currentDesktop.
     std::vector<QString> m_screenDesktopKeys;
     std::vector<int> m_screenDesktopValues;
+    /// A screen report or seed that arrived from the start of a desktop list
+    /// change until a commit. After a change is given up, the manager keeps
+    /// holding reports. The next report then starts a read, and the hold
+    /// ends when a read commits (holdScreenReport). The report is in the
+    /// compositor's new numbering, and every number this manager gives out
+    /// until the commit is in the old one (desktopIdAt, the per-screen
+    /// mirror, the engines' stores). Holding it keeps the two from mixing,
+    /// and the commit's map does not move it a second time. This assumes, as
+    /// the window registry does (desktopListChanging), that the compositor
+    /// sends a screen report only after the change signals that precede it.
+    struct HeldScreenReport
+    {
+        QString screenId;
+        int desktop = 0;
+        bool seed = false;
+    };
+    QList<HeldScreenReport> m_heldScreenReports;
+    /// Holds the report from the start of a change until a commit. True when
+    /// it was held.
+    bool holdScreenReport(const QString& screenId, int desktop, bool seed);
+    /// Applies the held reports in their order, after a commit. A change that
+    /// is given up keeps them for the next commit.
+    void releaseHeldScreenReports();
+    /// Screen reports are held (holdScreenReport). Set when a change begins,
+    /// cleared when a change commits. A change given up leaves it set: the
+    /// compositor's numbering still differs from this manager's until a read
+    /// commits it (m_heldAfterAbandon).
+    bool m_holdScreenReports = false;
+    /// The hold outlived a change that was given up. Each report that
+    /// arrives after that is held and starts a read while the manager runs
+    /// (start() reads by itself).
+    bool m_heldAfterAbandon = false;
+    /// Forgets the held report of @p screenId: a later word on the screen.
+    void dropHeldScreenReport(const QString& screenId);
+    /// updateScreenDesktop and seedScreenDesktop after the id is resolved
+    /// and holdScreenReport did not hold the report. The replay of held
+    /// reports calls them directly.
+    void applyScreenDesktop(const QString& screenId, int desktop);
+    void applyScreenSeed(const QString& screenId, int desktop);
     /// Old spelling → new id of a renamed output, until the effect reports
     /// under the new id (renameScreen).
     QHash<QString, QString> m_renamedScreenIds;

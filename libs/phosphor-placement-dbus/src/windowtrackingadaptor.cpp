@@ -36,8 +36,6 @@ WindowTrackingAdaptor::WindowTrackingAdaptor(WindowTracker* tracker, QObject* pa
             &WindowTrackingAdaptor::moveSpecificWindowToZoneRequested);
     connect(tracker, &WindowTracker::applyGeometryRequested, this, &WindowTrackingAdaptor::applyGeometryRequested);
     connect(tracker, &WindowTracker::activateWindowRequested, this, &WindowTrackingAdaptor::activateWindowRequested);
-    connect(tracker, &WindowTracker::windowDesktopMoveRequested, this,
-            &WindowTrackingAdaptor::windowDesktopMoveRequested);
     connect(tracker, &WindowTracker::windowWorkspaceMoveRequested, this,
             &WindowTrackingAdaptor::windowWorkspaceMoveRequested);
     connect(tracker, &WindowTracker::ownWorkspaceHoldChanged, this, &WindowTrackingAdaptor::ownWorkspaceHoldChanged);

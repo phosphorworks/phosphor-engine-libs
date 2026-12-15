@@ -28,6 +28,7 @@
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorSnapEngine/PlacementDirective.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorRules/Rule.h>
@@ -232,8 +233,15 @@ PhosphorSnapEngine::PlacementDirective WindowTracker::placementZonesByRule(const
         // window in the right zone of the destination desktop. The desktop
         // MOVE itself is emitted separately by the routing pass
         // (emitOpenRoutingIfMatched); this only steers the snap placement.
+        //
+        // An open that this pass routed takes the desktop the routing sent it
+        // to, at its number now (liveOpenRoute): the rule's own number stays
+        // as written while dynamic workspaces run, and after a desktop removal
+        // it names the desktop that took the number.
         if (const auto route = resolved.slot(QString(PhosphorEngineRules::ActionSlot::RouteDesktop))) {
-            const int desktop = route->params.value(QString(PhosphorEngineRules::ActionParam::TargetDesktop)).toInt(0);
+            const int desktop = routed.matched
+                ? routed.desktop
+                : route->params.value(QString(PhosphorEngineRules::ActionParam::TargetDesktop)).toInt(0);
             if (desktop >= 1) {
                 directive.targetDesktop = desktop;
             }
@@ -271,7 +279,7 @@ bool WindowTracker::emitOpenRoutingIfMatched(const PhosphorRules::ResolvedAction
     // verdict until the window closes, and every later pass only re-publishes
     // it to the placement builders of that pass.
     if (const auto latched = m_openRoutes.constFind(key); latched != m_openRoutes.constEnd()) {
-        m_openRoutePass.insert(key, *latched);
+        m_openRoutePass.insert(key, liveOpenRoute(*latched));
         return latched->matched;
     }
     const OpenRouteVerdict verdict = routeOpenByRules(resolved, windowId);
@@ -280,9 +288,24 @@ bool WindowTracker::emitOpenRoutingIfMatched(const PhosphorRules::ResolvedAction
     return verdict.matched;
 }
 
+WindowTracker::OpenRouteVerdict WindowTracker::liveOpenRoute(OpenRouteVerdict verdict) const
+{
+    if (!verdict.desktopId.isEmpty() && m_virtualDesktopManager) {
+        verdict.desktop = m_virtualDesktopManager->desktopIndexOf(verdict.desktopId);
+    }
+    return verdict;
+}
+
 WindowTracker::OpenRouteVerdict WindowTracker::routeOpenByRules(const PhosphorRules::ResolvedActions& resolved,
                                                                 const QString& windowId)
 {
+    // The desktop the verdict names, by its id too: the verdict is latched
+    // for the life of the window, and a desktop removed meanwhile renumbers
+    // the ones after it (liveOpenRoute).
+    const auto withDesktop = [this](OpenRouteVerdict& verdict, int desktop) {
+        verdict.desktop = desktop;
+        verdict.desktopId = m_virtualDesktopManager ? m_virtualDesktopManager->desktopIdAt(desktop) : QString();
+    };
     OpenRouteVerdict verdict;
     // Named-workspace routing outranks the positional desktop number and the
     // monitor pin when a cascade carries them too (route_precedence): the
@@ -326,7 +349,7 @@ WindowTracker::OpenRouteVerdict WindowTracker::routeOpenByRules(const PhosphorRu
                                          << "workspace" << name << "moves nothing";
                     return verdict;
                 }
-                verdict.desktop = routedDesktop;
+                withDesktop(verdict, routedDesktop);
                 verdict.screen = ownerScreen;
                 qCInfo(lcDbusWindow) << "open-routing: routed" << windowId << "to named workspace" << name << "(desktop"
                                      << routedDesktop << "on" << ownerScreen << ")";
@@ -377,8 +400,8 @@ WindowTracker::OpenRouteVerdict WindowTracker::routeOpenByRules(const PhosphorRu
     const int desktop = route->params.value(QString(PhosphorEngineRules::ActionParam::TargetDesktop)).toInt(0);
     if (desktop >= 1) {
         qCInfo(lcDbusWindow) << "open-routing: routing" << windowId << "to virtual desktop" << desktop;
-        Q_EMIT windowDesktopMoveRequested(windowId, desktop);
-        verdict.desktop = desktop;
+        requestDesktopMove(windowId, desktop);
+        withDesktop(verdict, desktop);
     } else {
         // Logged rather than passed over: the validators above make this
         // unreachable from a stored rule, so seeing it means one of them has
@@ -424,7 +447,7 @@ void WindowTracker::republishOpenRoute(const QString& windowId)
 {
     const QString key = shadowWindowId(windowId);
     if (const auto latched = m_openRoutes.constFind(key); latched != m_openRoutes.constEnd()) {
-        m_openRoutePass.insert(key, *latched);
+        m_openRoutePass.insert(key, liveOpenRoute(*latched));
     }
 }
 
@@ -572,7 +595,7 @@ bool WindowTracker::applyOpenScreenRouting(const QString& windowId, const QStrin
     // takes it away from. The rule system still owns the window's target.
     // Read from the open's latched verdict: the per-pass record was already
     // taken by the placement builder that ran inside the engine's resolve.
-    const OpenRouteVerdict openRoute = m_openRoutes.value(shadowWindowId(windowId));
+    const OpenRouteVerdict openRoute = liveOpenRoute(m_openRoutes.value(shadowWindowId(windowId)));
     if (openRoute.workspaceDeclared) {
         return true;
     }

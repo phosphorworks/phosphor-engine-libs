@@ -134,7 +134,6 @@ Q_SIGNALS:
     void applyGeometryRequested(const QString& windowId, int x, int y, int width, int height, const QString& zoneId,
                                 const QString& screenId, bool sizeOnly, int purpose);
     void activateWindowRequested(const QString& windowId);
-    void windowDesktopMoveRequested(const QString& windowId, int desktop);
     void windowWorkspaceMoveRequested(const QString& windowId, const QString& desktopId, int desktop,
                                       const QString& targetScreenId);
     void ownWorkspaceHoldChanged(const QString& windowId, bool held);

@@ -25,6 +25,7 @@
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
+#include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -259,8 +260,7 @@ void WindowTracker::moveWindowToWorkspaceImpl(const QString& rawWindowId, const 
         // keeps its desktop, so the desktop leg alone would leave the floating
         // rider on the source output. The effect skips a leg that is already
         // satisfied.
-        emitMoveLegs(windowId, targetDesktop, targetDesktopId, moveOutput ? landingScreen : QString(),
-                     /*workspaceVerb=*/true);
+        emitMoveLegs(windowId, targetDesktop, targetDesktopId, moveOutput ? landingScreen : QString());
         return;
     }
     if (landingScreen.isEmpty()) {
@@ -384,25 +384,31 @@ void WindowTracker::stashScrollStripsForWorkspaceMove(const QStringList& rawWind
 }
 
 void WindowTracker::emitMoveLegs(const QString& windowId, int desktop, const QString& desktopId,
-                                 const QString& outputScreenId, bool workspaceVerb)
+                                 const QString& outputScreenId)
 {
     const bool desktopLeg = desktop > 0 || !desktopId.isEmpty();
     if (!desktopLeg && outputScreenId.isEmpty()) {
         return;
     }
-    if (workspaceVerb || !outputScreenId.isEmpty()) {
-        // One step carrying both legs, so the effect judges the arrival on
-        // the destination output rather than the one the window is leaving.
-        // The id is preferred over the number: the workspace feature
-        // renumbers concurrently with its own moves (the move fills the
-        // destination, a filled workspace makes the reconciler cut a new
-        // trailing empty), and that shift can land before the effect applies
-        // a number. Observed live: a route to the workspace at position 2
-        // arrived on the desktop that had just taken position 2.
-        Q_EMIT windowWorkspaceMoveRequested(windowId, desktopId, desktopLeg ? desktop : 0, outputScreenId);
-        return;
-    }
-    Q_EMIT windowDesktopMoveRequested(windowId, desktop);
+    // One step carrying both legs, so the effect judges the arrival on the
+    // destination output rather than the one the window is leaving. The id is
+    // preferred over the number, and resolved HERE when the caller had none:
+    // a desktop removed before the effect applies the move renumbers the
+    // desktops after it, and the dynamic-workspaces reconciler renumbers
+    // concurrently with its own moves (the move fills the destination, a
+    // filled workspace makes it cut a new trailing empty). Either shift can
+    // land before the effect applies a number. Observed live: a route to the
+    // workspace at position 2 arrived on the desktop that had just taken
+    // position 2.
+    const QString resolvedId = desktopId.isEmpty() && desktop > 0 && m_virtualDesktopManager
+        ? m_virtualDesktopManager->desktopIdAt(desktop)
+        : desktopId;
+    Q_EMIT windowWorkspaceMoveRequested(windowId, resolvedId, desktopLeg ? desktop : 0, outputScreenId);
+}
+
+void WindowTracker::requestDesktopMove(const QString& windowId, int desktop)
+{
+    emitMoveLegs(windowId, desktop, QString(), QString());
 }
 
 void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourceEngine, const QString& windowId,
@@ -633,7 +639,7 @@ void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourc
     if (placedOnTarget) {
         const QString outputScreen = (needsOutputMove || wire.moveOutput) ? targetScreenId : QString();
         emitMoveLegs(windowId, targetDesktop > 0 ? targetDesktop : 0, targetDesktop > 0 ? wire.desktopId : QString(),
-                     outputScreen, wire.workspaceVerb);
+                     outputScreen);
     }
 }
 
