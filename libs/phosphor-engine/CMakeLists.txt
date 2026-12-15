@@ -93,8 +93,11 @@ add_library(PhosphorEngine SHARED
     include/PhosphorEngine/SnapAssistSizing.h
     include/PhosphorEngine/ScreenContextTracker.h
     include/PhosphorEngine/ScreenRename.h
+    include/PhosphorEngine/WindowMetadata.h
     include/PhosphorEngine/WindowPlacement.h
     include/PhosphorEngine/WindowPlacementStore.h
+    include/PhosphorEngine/WindowRegistry.h
+    include/PhosphorEngine/WindowRegistryTable.h
     src/DesktopRemap.cpp
     src/LayerFocusSwitch.cpp
     src/PlacementEngineBase.cpp
@@ -104,7 +107,7 @@ add_library(PhosphorEngine SHARED
     src/WindowPlacementStore_claims.cpp
     src/GeometryUtils.cpp
     src/WindowRegistry.cpp
-    include/PhosphorEngine/WindowRegistry.h
+    src/WindowRegistryTable.cpp
 )
 add_library(PhosphorEngine::PhosphorEngine ALIAS PhosphorEngine)
 

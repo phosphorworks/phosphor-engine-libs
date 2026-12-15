@@ -9,54 +9,96 @@
 
 #include <PhosphorEngine/WindowPlacementStore.h>
 #include <PhosphorIdentity/WindowId.h>
+#include "FlatStringIndex.h"
+
+#include <utility>
 
 namespace PhosphorEngine {
 
 namespace {
-// Same contract as WindowPlacementStore.cpp's: the instance-identity match
-// lives in PhosphorIdentity so every library shares one predicate.
 using PhosphorIdentity::WindowId::sameWindowInstance;
 } // namespace
 
-bool WindowPlacementStore::pairingAllows(const QString& windowId, const WindowPlacement& candidate) const
+bool WindowPlacementStore::pairingAllows(QStringView windowId, uint32_t candidateSlot) const noexcept
 {
-    if (m_openPairing.isEmpty()) {
+    if (m_claimInstances.empty()) {
         return true;
     }
-    const QString instance = PhosphorIdentity::WindowId::extractInstanceId(windowId);
-    const auto mine = m_openPairing.constFind(instance);
-    if (mine != m_openPairing.constEnd()) {
-        // Fail open on an inconsistent pair. Every record removal drops the
-        // claim naming it, so this should be unreachable; if it ever is not,
-        // locking the instance out of every record would restore NOTHING, which
-        // is strictly worse than the disagreement the claim exists to fix.
-        if (!m_claimedBy.contains(*mine)) {
+    const QStringView instance = Detail::extractInstanceView(windowId);
+    const uint32_t claimDense = Detail::flatIndexFind(m_openPairingBuckets, m_openPairingCount, instance,
+                                                      [this](uint32_t idx) noexcept -> QStringView {
+                                                          return QStringView(m_claimInstances[idx]);
+                                                      });
+    if (claimDense != Detail::kFlatIndexEmpty) {
+        const uint32_t claimedSlot = m_claimSlots[claimDense];
+        if (claimedSlot >= m_slotToDense.size() || m_slotToDense[claimedSlot] < 0
+            || m_slotClaimDense[claimedSlot] != static_cast<int32_t>(claimDense)) {
             return true;
         }
-        return candidate.windowId == *mine;
+        return candidateSlot == claimedSlot;
     }
-    // No claim of its own: it may read anything no OTHER instance has claimed.
-    const auto owner = m_claimedBy.constFind(candidate.windowId);
-    return owner == m_claimedBy.constEnd() || *owner == instance;
+    const int32_t ownerDense = m_slotClaimDense[candidateSlot];
+    return ownerDense < 0 || QStringView(m_claimInstances[static_cast<std::size_t>(ownerDense)]) == instance;
 }
 
-void WindowPlacementStore::dropClaimsNaming(const QString& recordWindowId)
+void WindowPlacementStore::removeClaimDense(std::size_t claimDense) noexcept
 {
-    if (m_claimedBy.isEmpty() || recordWindowId.isEmpty()) {
-        return;
+    const uint32_t slot = m_claimSlots[claimDense];
+    if (slot < m_slotClaimDense.size()) {
+        m_slotClaimDense[slot] = -1;
     }
-    const auto owner = m_claimedBy.constFind(recordWindowId);
-    if (owner == m_claimedBy.constEnd()) {
-        return;
+    Detail::flatIndexEraseByKeyAndValue(m_openPairingBuckets, m_openPairingCount,
+                                        QStringView(m_claimInstances[claimDense]), static_cast<uint32_t>(claimDense));
+
+    const std::size_t last = m_claimInstances.size() - 1;
+    if (claimDense != last) {
+        m_claimInstances[claimDense] = std::move(m_claimInstances[last]);
+        m_claimSlots[claimDense] = m_claimSlots[last];
+        const uint32_t movedSlot = m_claimSlots[claimDense];
+        if (movedSlot < m_slotClaimDense.size()) {
+            m_slotClaimDense[movedSlot] = static_cast<int32_t>(claimDense);
+        }
+        Detail::flatIndexReplaceValue(m_openPairingBuckets, m_openPairingCount,
+                                      QStringView(m_claimInstances[claimDense]), static_cast<uint32_t>(last),
+                                      static_cast<uint32_t>(claimDense));
     }
-    m_openPairing.remove(*owner);
-    m_claimedBy.remove(recordWindowId);
+    m_claimInstances.pop_back();
+    m_claimSlots.pop_back();
 }
 
-void WindowPlacementStore::forgetRemovedRecord(const QString& recordWindowId)
+void WindowPlacementStore::dropClaimsNaming(uint32_t slot) noexcept
 {
-    dropClaimsNaming(recordWindowId);
-    m_touchedThisSession.remove(recordWindowId);
+    if (slot >= m_slotClaimDense.size()) {
+        return;
+    }
+    const int32_t claimDense = m_slotClaimDense[slot];
+    if (claimDense < 0) {
+        return;
+    }
+    removeClaimDense(static_cast<std::size_t>(claimDense));
+}
+
+void WindowPlacementStore::setOpenClaim(const QString& instanceId, uint32_t targetSlot)
+{
+    if (m_slotClaimDense[targetSlot] >= 0) {
+        removeClaimDense(static_cast<std::size_t>(m_slotClaimDense[targetSlot]));
+    }
+    const uint32_t existing = Detail::flatIndexFind(m_openPairingBuckets, m_openPairingCount, QStringView(instanceId),
+                                                    [this](uint32_t idx) noexcept -> QStringView {
+                                                        return QStringView(m_claimInstances[idx]);
+                                                    });
+    if (existing != Detail::kFlatIndexEmpty) {
+        removeClaimDense(static_cast<std::size_t>(existing));
+    }
+
+    const std::size_t claimDense = m_claimInstances.size();
+    m_claimInstances.push_back(instanceId);
+    m_claimSlots.push_back(targetSlot);
+    m_slotClaimDense[targetSlot] = static_cast<int32_t>(claimDense);
+    Detail::flatIndexUpsert(m_openPairingBuckets, m_openPairingCount, QStringView(m_claimInstances[claimDense]),
+                            static_cast<uint32_t>(claimDense), [this](uint32_t idx) noexcept -> QStringView {
+                                return QStringView(m_claimInstances[idx]);
+                            });
 }
 
 bool WindowPlacementStore::boundToLiveOther(const QString& askingWindowId, const WindowPlacement& p) const
@@ -66,29 +108,29 @@ bool WindowPlacementStore::boundToLiveOther(const QString& askingWindowId, const
 
 void WindowPlacementStore::releaseOpenClaim(const QString& windowId)
 {
-    if (windowId.isEmpty() || m_openPairing.isEmpty()) {
+    if (windowId.isEmpty() || m_claimInstances.empty()) {
         return;
     }
-    const QString instance = PhosphorIdentity::WindowId::extractInstanceId(windowId);
-    const auto claimed = m_openPairing.constFind(instance);
-    if (claimed == m_openPairing.constEnd()) {
+    const QStringView instance = Detail::extractInstanceView(QStringView(windowId));
+    const uint32_t claimDense = Detail::flatIndexFind(m_openPairingBuckets, m_openPairingCount, instance,
+                                                      [this](uint32_t idx) noexcept -> QStringView {
+                                                          return QStringView(m_claimInstances[idx]);
+                                                      });
+    if (claimDense == Detail::kFlatIndexEmpty) {
         return;
     }
-    m_claimedBy.remove(*claimed);
-    m_openPairing.remove(instance);
+    removeClaimDense(static_cast<std::size_t>(claimDense));
 }
 
 int WindowPlacementStore::releaseOpenClaimsExcept(const QSet<QString>& aliveInstanceIds)
 {
     int released = 0;
-    for (auto it = m_openPairing.begin(); it != m_openPairing.end();) {
-        if (aliveInstanceIds.contains(it.key())) {
-            ++it;
-            continue;
+    for (std::size_t i = m_claimInstances.size(); i > 0; --i) {
+        const std::size_t idx = i - 1;
+        if (!aliveInstanceIds.contains(m_claimInstances[idx])) {
+            removeClaimDense(idx);
+            ++released;
         }
-        m_claimedBy.remove(it.value());
-        it = m_openPairing.erase(it);
-        ++released;
     }
     return released;
 }
@@ -113,52 +155,35 @@ WindowPlacementStore::claimForOpenImpl(const QString& windowId, const QString& a
     if (windowId.isEmpty()) {
         return std::nullopt;
     }
-    const QString instance = PhosphorIdentity::WindowId::extractInstanceId(windowId);
+    const QStringView instanceView = Detail::extractInstanceView(QStringView(windowId));
 
-    // Idempotent: an instance that already claimed keeps the same record, so the
-    // open channel and every re-drive that follows it cannot disagree.
-    const auto existing = m_openPairing.constFind(instance);
-    if (existing != m_openPairing.constEnd()) {
-        for (auto b = m_byApp.constBegin(); b != m_byApp.constEnd(); ++b) {
-            for (const WindowPlacement& p : b.value()) {
-                if (p.windowId == *existing) {
-                    return p;
-                }
-            }
+    // Idempotent: an instance that already claimed keeps the same record in O(1).
+    const uint32_t existingClaim = Detail::flatIndexFind(m_openPairingBuckets, m_openPairingCount, instanceView,
+                                                         [this](uint32_t idx) noexcept -> QStringView {
+                                                             return QStringView(m_claimInstances[idx]);
+                                                         });
+    if (existingClaim != Detail::kFlatIndexEmpty) {
+        const uint32_t claimedSlot = m_claimSlots[existingClaim];
+        if (claimedSlot < m_slotToDense.size() && m_slotToDense[claimedSlot] >= 0) {
+            return m_records[static_cast<std::size_t>(m_slotToDense[claimedSlot])];
         }
-        // Unreachable while the removal hooks hold; re-claim rather than trust it.
-        m_claimedBy.remove(*existing);
-        m_openPairing.remove(instance);
+        removeClaimDense(static_cast<std::size_t>(existingClaim));
     }
 
-    // 1. The window's own record, when an engine has ever captured it. The
-    //    engine-slot test is what keeps the slot-less geometry stub every
-    //    open writes under the live uuid from being mistaken for it:
-    //    hasRestorableContent alone answers true on geometry, and the stub
-    //    carries the spawn frame. Claiming it locked the instance out of
-    //    every sibling record through pairingAllows, so a reopen on a
-    //    tiling screen, where the stub always precedes the announce,
-    //    restored nothing from a closed sibling.
-    //    Under the reopen contract (ownRecordFinal) a captured own record is
-    //    the answer even when it holds nothing restorable: its slots are the
-    //    window's own verdict, and a sibling's record must not stand in.
-    for (auto b = m_byApp.constBegin(); b != m_byApp.constEnd(); ++b) {
-        for (const WindowPlacement& p : b.value()) {
-            if (!sameWindowInstance(p.windowId, windowId) || p.engines.isEmpty()) {
-                continue;
-            }
-            if (p.hasRestorableContent()) {
-                // Keep the two maps in lockstep: a claim another instance
-                // holds on this record dies here, or its pairing would go on
-                // naming a record m_claimedBy now attributes to this one.
-                dropClaimsNaming(p.windowId);
-                m_openPairing.insert(instance, p.windowId);
-                m_claimedBy.insert(p.windowId, instance);
-                return p;
-            }
-            if (ownRecordFinal) {
-                return std::nullopt;
-            }
+    // 1. The window's own record, when an engine has ever captured it (O(1) key lookup).
+    for (uint32_t slot = findFirstMatchingSlot(QStringView(windowId)); slot != InvalidSlot;
+         slot = m_nextSameKeySlot[slot]) {
+        const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+        if ((m_flags[dense] & FlagHasEngines) == 0) {
+            continue;
+        }
+        if ((m_flags[dense] & FlagHasRestorable) != 0) {
+            const QString instance = instanceView.size() == windowId.size() ? windowId : instanceView.toString();
+            setOpenClaim(instance, slot);
+            return m_records[dense];
+        }
+        if (ownRecordFinal) {
+            return std::nullopt;
         }
     }
 
@@ -166,30 +191,29 @@ WindowPlacementStore::claimForOpenImpl(const QString& windowId, const QString& a
     if (appId.isEmpty()) {
         return std::nullopt;
     }
-    const auto bucket = m_byApp.constFind(appId);
-    if (bucket == m_byApp.constEnd()) {
+    const uint32_t bucketIdx = findAppBucket(QStringView(appId));
+    if (bucketIdx == InvalidSlot) {
         return std::nullopt;
     }
-    const WindowPlacement* best = nullptr;
-    for (const WindowPlacement& p : bucket.value()) {
-        if (!p.hasRestorableContent()) {
+
+    uint32_t bestSlot = InvalidSlot;
+    quint64 bestSeq = 0;
+    for (const uint32_t slot : m_appBucketSlots[bucketIdx]) {
+        const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slot]);
+        if ((m_flags[dense] & FlagHasRestorable) == 0) {
             continue;
         }
-        // Step 1 owns the same-instance case; the asker's own slot-less stub
-        // is the newest record in its bucket and would otherwise win here.
-        if (sameWindowInstance(p.windowId, windowId)) {
+        if (sameWindowInstance(m_windowIds[dense], windowId)) {
             continue;
         }
+        const WindowPlacement& p = m_records[dense];
         if (boundToLiveOther(windowId, p)) {
-            continue; // belongs to a sibling that is still open
+            continue;
         }
-        const auto owner = m_claimedBy.constFind(p.windowId);
-        if (owner != m_claimedBy.constEnd() && *owner != instance) {
-            continue; // already claimed by a sibling
+        const int32_t ownerDense = m_slotClaimDense[slot];
+        if (ownerDense >= 0 && QStringView(m_claimInstances[static_cast<std::size_t>(ownerDense)]) != instanceView) {
+            continue;
         }
-        // The reopen contract: only a record on the opening output (or with no
-        // screen) that the opening engine can restore there. A record on
-        // another output stays untouched for an instance that opens there.
         if (!openingScreenId.isEmpty() && !p.screenId.isEmpty()
             && !PhosphorIdentity::VirtualScreenId::samePhysical(p.screenId, openingScreenId)) {
             continue;
@@ -197,16 +221,17 @@ WindowPlacementStore::claimForOpenImpl(const QString& windowId, const QString& a
         if (restorableHere && !restorableHere(p)) {
             continue;
         }
-        if (!best || p.sequence > best->sequence) {
-            best = &p;
+        if (bestSlot == InvalidSlot || m_sequences[dense] > bestSeq) {
+            bestSlot = slot;
+            bestSeq = m_sequences[dense];
         }
     }
-    if (!best) {
+    if (bestSlot == InvalidSlot) {
         return std::nullopt;
     }
-    m_openPairing.insert(instance, best->windowId);
-    m_claimedBy.insert(best->windowId, instance);
-    return *best;
+    const QString instance = instanceView.size() == windowId.size() ? windowId : instanceView.toString();
+    setOpenClaim(instance, bestSlot);
+    return m_records[static_cast<std::size_t>(m_slotToDense[bestSlot])];
 }
 
 } // namespace PhosphorEngine

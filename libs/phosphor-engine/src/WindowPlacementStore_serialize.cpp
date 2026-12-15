@@ -11,6 +11,7 @@
 #include <PhosphorEngine/WindowPlacementStore.h>
 #include <PhosphorIdentity/WindowId.h>
 
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QLatin1Char>
@@ -31,9 +32,6 @@ QLatin1String versionKey()
     return QLatin1String("_version");
 }
 
-/// Shift every free-geometry rect of every record in @p root by @p sign times its output's origin. With
-/// @p dropUnknown, a rect whose output @p originFor does not know is removed instead; otherwise it counts as (0,0).
-/// Returns the number of rects dropped.
 int shiftFreeGeometry(QJsonObject& root, const WindowPlacementStore::OutputOrigin& originFor, int sign,
                       bool dropUnknown)
 {
@@ -75,9 +73,6 @@ int shiftFreeGeometry(QJsonObject& root, const WindowPlacementStore::OutputOrigi
     return dropped;
 }
 
-/// Version 1 to 2: the absolute float-back rects become relative to their output, measured against the outputs
-/// known now, which are the arrangement the last session saved them in unless the monitors moved while the daemon
-/// was down. A rect on an output not known now cannot be placed in any frame and is dropped, once.
 void migrateV1ToV2(QJsonObject& root, const WindowPlacementStore::OutputOrigin& originFor)
 {
     const int dropped = shiftFreeGeometry(root, originFor, -1, /*dropUnknown=*/true);
@@ -88,8 +83,6 @@ void migrateV1ToV2(QJsonObject& root, const WindowPlacementStore::OutputOrigin& 
     root[versionKey()] = 2;
 }
 
-/// The format migrations, one step per version bump, each transforming the whole root in place and stamping the
-/// version it produces (the shape of a config migration chain, for the placements blob).
 struct FormatMigration
 {
     int from;
@@ -97,7 +90,6 @@ struct FormatMigration
 };
 constexpr FormatMigration kFormatMigrations[] = {{1, &migrateV1ToV2}};
 
-/// The origin the plain serialize / deserialize measure every output from.
 std::optional<QPoint> originAtZero(const QString&)
 {
     return QPoint();
@@ -107,8 +99,9 @@ std::optional<QPoint> originAtZero(const QString&)
 QList<WindowPlacement> WindowPlacementStore::records() const
 {
     QList<WindowPlacement> out;
-    for (auto it = m_byApp.constBegin(); it != m_byApp.constEnd(); ++it) {
-        out.append(it.value());
+    out.reserve(static_cast<qsizetype>(m_records.size()));
+    for (const WindowPlacement& p : m_records) {
+        out.append(p);
     }
     return out;
 }
@@ -127,21 +120,21 @@ QJsonObject WindowPlacementStore::serialize(const std::function<bool(const Windo
                                             const OutputOrigin& originFor) const
 {
     QJsonObject root;
-    for (auto it = m_byApp.constBegin(); it != m_byApp.constEnd(); ++it) {
-        // appIds never contain '|' (that delimits appId|uuid) — a key that does is
-        // a corrupt identity; skip rather than persist poison.
-        if (it.key().isEmpty() || it.key().contains(QLatin1Char('|'))) {
+    for (std::size_t b = 0; b < m_appBucketKeys.size(); ++b) {
+        const QString& appKey = m_appBucketKeys[b];
+        if (appKey.isEmpty() || appKey.contains(QLatin1Char('|'))) {
             continue;
         }
         QJsonArray arr;
-        for (const WindowPlacement& p : it.value()) {
+        for (const uint32_t slot : m_appBucketSlots[b]) {
+            const WindowPlacement& p = m_records[static_cast<std::size_t>(m_slotToDense[slot])];
             if (keep && !keep(p)) {
                 continue;
             }
             arr.append(p.toJson());
         }
         if (!arr.isEmpty()) {
-            root[it.key()] = arr;
+            root[appKey] = arr;
         }
     }
     if (!root.isEmpty()) {
@@ -158,9 +151,6 @@ int WindowPlacementStore::formatVersionOf(const QJsonObject& stored)
 
 void WindowPlacementStore::deserialize(const QJsonObject& stored, const OutputOrigin& originFor)
 {
-    // Up to FormatVersion first (an unstamped root is version 1), then into
-    // this session's absolute frame. A root from a newer build is read as the
-    // current format, the best that can be done with it.
     QJsonObject obj = stored;
     const int version = formatVersionOf(stored);
     for (const FormatMigration& step : kFormatMigrations) {
@@ -175,27 +165,8 @@ void WindowPlacementStore::deserialize(const QJsonObject& stored, const OutputOr
     obj.remove(versionKey());
     shiftFreeGeometry(obj, originFor, 1, /*dropUnknown=*/false);
 
-    // WHOLE-STORE REPLACE. The daemon loads once per start, through
-    // WindowTrackingAdaptor's constructor, which runs before any window opens,
-    // so discarding what is here costs nothing. (The engines' load delegates
-    // would load again, but nothing in the daemon calls them.) Calling this
-    // mid-session would not be safe. It would drop every live capture and void
-    // every open claim, so windows already placed this session would lose the
-    // record their engines restore from.
-    m_byApp.clear();
-    m_sequence = 0;
-    // Every claim named a record in the store being replaced.
-    m_openPairing.clear();
-    m_claimedBy.clear();
+    clearAllStorage();
     QList<WindowPlacement> loaded;
-    // Persisted ARRAY positions, keyed per (bucket, instance) — NOT a global
-    // index into the flattened list: a renamed duplicate persisted under an
-    // old bucket would carry that bucket's low global index into its NEW
-    // bucket and sort ahead of the new bucket's genuinely older entries,
-    // inverting the FIFO head take() consumes. Per-bucket positions keep each
-    // bucket's order self-referential; a record merged in from ANOTHER bucket
-    // (rename with no entry in the destination) has no key here and sorts
-    // last, i.e. newest — matching the runtime rename-append behavior.
     QHash<QPair<QString, QString>, int> firstPersistedPos;
     for (auto it = obj.constBegin(); it != obj.constEnd(); ++it) {
         if (it.key().isEmpty() || it.key().contains(QLatin1Char('|'))) {
@@ -208,13 +179,6 @@ void WindowPlacementStore::deserialize(const QJsonObject& stored, const OutputOr
             if (!p.isValid()) {
                 continue;
             }
-            // Drop a structureless windowId (no `appId|uuid` separator) — a forged
-            // or truncated identity that no live window can exact-match. Do NOT
-            // require the windowId prefix to equal the bucket appId: the stored
-            // appId comes from the identity registry, which legitimately drifts
-            // from the windowId's embedded class (e.g. Electron/CEF apps re-broadcast
-            // their WM_CLASS mid-session). The appId-FIFO lookup keys on the bucket,
-            // not the prefix, so such a record is still restorable.
             if (!p.windowId.contains(QLatin1Char('|'))) {
                 continue;
             }
@@ -226,52 +190,37 @@ void WindowPlacementStore::deserialize(const QJsonObject& stored, const OutputOr
             loaded.append(p);
         }
     }
-    // Positions exist because record()'s in-place merge keeps a record's
-    // bucket POSITION while restamping its sequence, so position order and
-    // sequence order legitimately diverge — replaying by sequence alone would
-    // reorder buckets across a reload, flipping take()'s oldest-first head and
-    // the eviction order the header documents as FIFO.
 
-    // Replay oldest to newest through record() so persisted duplicates from an
-    // appId-prefix mutation are merged into one live-instance record (sequence
-    // decides MERGE precedence only). This also applies the normal per-app cap
-    // in the same direction as runtime inserts.
     std::stable_sort(loaded.begin(), loaded.end(), [](const WindowPlacement& lhs, const WindowPlacement& rhs) {
         return lhs.sequence < rhs.sequence;
     });
     for (WindowPlacement& placement : loaded) {
         record(std::move(placement));
     }
-    // Every touch mark named a record in the store replaced, and the replay
-    // marks a persisted duplicate it merges unchanged, which no live window
-    // touched (F1103).
-    m_touchedThisSession.clear();
+    for (uint8_t& fl : m_flags) {
+        fl &= static_cast<uint8_t>(~FlagTouchedThisSession);
+    }
 
-    // Restore each bucket to its persisted array order (merged duplicates sit
-    // at their earliest persisted position within THIS bucket — FIFO
-    // semantics; cross-bucket merge arrivals sort last, i.e. newest).
-    for (auto it = m_byApp.begin(); it != m_byApp.end(); ++it) {
-        const QString bucketKey = it.key();
-        std::stable_sort(it->begin(), it->end(),
-                         [&firstPersistedPos, &bucketKey](const WindowPlacement& a, const WindowPlacement& b) {
-                             const int pa = firstPersistedPos.value(
-                                 {bucketKey, PhosphorIdentity::WindowId::extractInstanceId(a.windowId)},
-                                 std::numeric_limits<int>::max());
-                             const int pb = firstPersistedPos.value(
-                                 {bucketKey, PhosphorIdentity::WindowId::extractInstanceId(b.windowId)},
-                                 std::numeric_limits<int>::max());
-                             return pa < pb;
-                         });
+    for (std::size_t b = 0; b < m_appBucketKeys.size(); ++b) {
+        const QString& bucketKey = m_appBucketKeys[b];
+        auto& slots = m_appBucketSlots[b];
+        std::stable_sort(slots.begin(), slots.end(), [this, &firstPersistedPos, &bucketKey](uint32_t sa, uint32_t sb) {
+            const std::size_t da = static_cast<std::size_t>(m_slotToDense[sa]);
+            const std::size_t db = static_cast<std::size_t>(m_slotToDense[sb]);
+            const int pa =
+                firstPersistedPos.value({bucketKey, PhosphorIdentity::WindowId::extractInstanceId(m_windowIds[da])},
+                                        std::numeric_limits<int>::max());
+            const int pb =
+                firstPersistedPos.value({bucketKey, PhosphorIdentity::WindowId::extractInstanceId(m_windowIds[db])},
+                                        std::numeric_limits<int>::max());
+            return pa < pb;
+        });
     }
 }
 
 int WindowPlacementStore::size() const
 {
-    int n = 0;
-    for (auto it = m_byApp.constBegin(); it != m_byApp.constEnd(); ++it) {
-        n += it->size();
-    }
-    return n;
+    return static_cast<int>(m_records.size());
 }
 
 } // namespace PhosphorEngine

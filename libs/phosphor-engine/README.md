@@ -34,6 +34,7 @@ The engines do not keep their own copies, and the daemon connects them one time.
 | `PhosphorEngine::TilingStateKey`         | `(screenId, desktop, activity)` composite key for per-context state. |
 | `PhosphorEngine::PerScreenKeys`          | JSON key constants for the per-screen overrides on disk. |
 | `PhosphorEngine::JsonKeys`               | JSON key constants for the state serialization round trip. |
+| `PhosphorEngine::WindowRegistryTable`    | QObject-free Structure-of-Arrays (SoA) window metadata and canonical-ID table with generational `WindowHandle` values. |
 | `PhosphorEngine::CenteredResize`         | The symmetric resize of a window that an engine centers after a resize. A drag of one edge moves the other edge by the same distance, inside a span that the engine gives. |
 
 ## Use
@@ -67,6 +68,9 @@ void focusLeft(IPlacementEngine* engine, const QString& windowId, const QString&
 - **`PlacementEngineBase` is a thin shared base.** It gives engine-settings injection and a default prune hook that
   does nothing. Per-window placement state is in the state objects of the engines and in the unified
   `WindowPlacementStore`. The concrete engines implement the mode-specific intents.
+- **Data-oriented window and placement storage.** `WindowRegistry` wraps `WindowRegistryTable`, which packs boolean
+  window flags and canonical mappings into contiguous Structure-of-Arrays (SoA) columns. `WindowPlacementStore` stores
+  placements in dense arrays indexed by O(1) open-addressed instance and app-ID tables.
 - **The settings interfaces are here, not in the engine libraries.** `ISnapSettings` and `IAutotileSettings` are
   declared in the `PhosphorEngine` namespace, but the engine libraries ship them. Thus the daemon can give the same
   settings adaptor to the active engine with no engine-specific casts.

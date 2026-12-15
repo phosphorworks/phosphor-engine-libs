@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine`: `WindowRegistryTable`, `WindowHandle`, `WindowMetadata.h`, and `WindowRegistry::table` add a
+  QObject-free Structure-of-Arrays (SoA) window metadata table with generational handles and O(1) open-addressed
+  `QStringView` lookup. `WindowPlacementStore::reserve` pre-allocates flat placement tables and lookup indices.
+  Pre-reserved `WindowRegistryTable` queries run without `operator new` allocations up to 64 live windows per app when
+  caller scratch buffers hold the results. Above 64 live windows per app, `collectHandlesWithAppId` falls back to heap
+  sorting.
 - `phosphor-zones`: `ZoneGeometryTable`, `ZoneHandle`, `ZoneHit`, and `Layout::geometryTable` add a QObject-free
   Structure-of-Arrays (SoA) spatial table with generational handles and single-pass hit testing. Pre-reserved
   `ZoneGeometryTable` queries and updates run without `operator new` allocations up to 256 zones when caller scratch
@@ -168,6 +174,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine`: `WindowRegistry` wraps `WindowRegistryTable`, and `WindowPlacementStore` stores placements in
+  contiguous slot-indexed arrays with open-addressed instance and app-ID indices. Both classes change size and member
+  layout, so this breaks the ABI. Rebuild consumers against the new headers.
 - `phosphor-zones`: `Layout` holds a lazily synchronized `ZoneGeometryTable` and delegates spatial and ID/number
   queries to it, and `ZoneDetector` runs single-pass detection and intersection expansion on `Layout::geometryTable()`.
   `Layout` changes size and member layout, so this breaks the ABI. Rebuild consumers against the new header.
