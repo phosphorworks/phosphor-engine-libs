@@ -127,6 +127,17 @@ QList<QPair<QString, QStringList>> TilingService::recordTileBatch(const Phosphor
                     m_lastTiledWindowsPerScreen.erase(prevIt);
                 }
             }
+            auto knownIt = m_knownTiledWindowsPerScreen.find(screenId);
+            if (knownIt != m_knownTiledWindowsPerScreen.end()) {
+                for (const QString& wid : floatedHere) {
+                    const QString canonical = m_windowTracker ? m_windowTracker->shadowWindowId(wid) : wid;
+                    knownIt.value().remove(wid);
+                    knownIt.value().remove(canonical);
+                }
+                if (knownIt.value().isEmpty()) {
+                    m_knownTiledWindowsPerScreen.erase(knownIt);
+                }
+            }
         }
 
         const QSet<QString> current = nextTiled.value(screenId);
@@ -137,6 +148,13 @@ QList<QPair<QString, QStringList>> TilingService::recordTileBatch(const Phosphor
 
         const QSet<QString> previous = m_lastTiledWindowsPerScreen.value(screenId);
         m_lastTiledWindowsPerScreen.insert(screenId, current);
+        QSet<QString>& knownOnScreen = m_knownTiledWindowsPerScreen[screenId];
+        for (const QString& wid : current) {
+            const QString canonical = m_windowTracker ? m_windowTracker->shadowWindowId(wid) : wid;
+            knownOnScreen.insert(canonical);
+            m_owedFreePlacementFromTiling.remove(wid);
+            m_owedFreePlacementFromTiling.remove(canonical);
+        }
 
         // Single-owner sweep: a window tiled on this screen no longer belongs to another screen's tiled set.
         for (auto otherIt = m_lastTiledWindowsPerScreen.begin(); otherIt != m_lastTiledWindowsPerScreen.end();) {
@@ -149,6 +167,22 @@ QList<QPair<QString, QStringList>> TilingService::recordTileBatch(const Phosphor
             }
             if (otherIt.value().isEmpty()) {
                 otherIt = m_lastTiledWindowsPerScreen.erase(otherIt);
+            } else {
+                ++otherIt;
+            }
+        }
+        for (auto otherIt = m_knownTiledWindowsPerScreen.begin(); otherIt != m_knownTiledWindowsPerScreen.end();) {
+            if (otherIt.key() == screenId) {
+                ++otherIt;
+                continue;
+            }
+            for (const QString& wid : current) {
+                const QString canonical = m_windowTracker ? m_windowTracker->shadowWindowId(wid) : wid;
+                otherIt.value().remove(wid);
+                otherIt.value().remove(canonical);
+            }
+            if (otherIt.value().isEmpty()) {
+                otherIt = m_knownTiledWindowsPerScreen.erase(otherIt);
             } else {
                 ++otherIt;
             }
@@ -211,6 +245,17 @@ QList<QPair<QString, QStringList>> TilingService::recordTileBatch(const Phosphor
         }
 
         if (!released.isEmpty()) {
+            if (auto knownIt = m_knownTiledWindowsPerScreen.find(screenId);
+                knownIt != m_knownTiledWindowsPerScreen.end()) {
+                for (const QString& wid : released) {
+                    const QString canonical = m_windowTracker ? m_windowTracker->shadowWindowId(wid) : wid;
+                    knownIt.value().remove(wid);
+                    knownIt.value().remove(canonical);
+                }
+                if (knownIt.value().isEmpty()) {
+                    m_knownTiledWindowsPerScreen.erase(knownIt);
+                }
+            }
             released.sort();
             untiledPerScreen.append({screenId, released});
         }
@@ -232,6 +277,17 @@ void TilingService::forgetTiledWindow(const QString& windowId)
         }
         if (it.value().isEmpty()) {
             it = m_lastTiledWindowsPerScreen.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_knownTiledWindowsPerScreen.begin(); it != m_knownTiledWindowsPerScreen.end();) {
+        it.value().remove(windowId);
+        if (canonical != windowId) {
+            it.value().remove(canonical);
+        }
+        if (it.value().isEmpty()) {
+            it = m_knownTiledWindowsPerScreen.erase(it);
         } else {
             ++it;
         }

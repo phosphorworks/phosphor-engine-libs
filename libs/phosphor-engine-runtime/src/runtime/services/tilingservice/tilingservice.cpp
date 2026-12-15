@@ -869,6 +869,10 @@ void TilingService::windowClosed(const QString& windowId)
     // currentTilesJson read after this close must not hand back a rect for
     // a window that no longer exists.
     forgetTileEntriesForWindow(windowId);
+    m_owedFreePlacementFromTiling.remove(windowId);
+    if (m_windowTracker) {
+        m_owedFreePlacementFromTiling.remove(m_windowTracker->shadowWindowId(windowId));
+    }
     if (!ensurePipeline("windowClosed")) {
         return;
     }
@@ -913,6 +917,10 @@ void TilingService::onTrackedWindowDestroyed(const QString& windowId)
     m_lastFloatBroadcast.remove(windowId);
     m_lastScrollTabColorsRelay.remove(windowId);
     forgetTileEntriesForWindow(windowId);
+    m_owedFreePlacementFromTiling.remove(windowId);
+    if (m_windowTracker) {
+        m_owedFreePlacementFromTiling.remove(m_windowTracker->shadowWindowId(windowId));
+    }
     removeUnclaimedOpen(windowId);
     removePendingOpen(windowId);
     // A window whose tiling desktop was out of view when it closed got no
@@ -981,6 +989,23 @@ void TilingService::pruneStaleFloatBroadcasts(const QStringList& aliveInstances)
         });
         if (it.value().isEmpty()) {
             it = m_lastTiledWindowsPerScreen.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_knownTiledWindowsPerScreen.begin(); it != m_knownTiledWindowsPerScreen.end();) {
+        it.value().removeIf([&alive](const QString& windowId) {
+            return !alive.contains(PhosphorIdentity::WindowId::extractInstanceId(windowId));
+        });
+        if (it.value().isEmpty()) {
+            it = m_knownTiledWindowsPerScreen.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (auto it = m_owedFreePlacementFromTiling.begin(); it != m_owedFreePlacementFromTiling.end();) {
+        if (!alive.contains(PhosphorIdentity::WindowId::extractInstanceId(it.key()))) {
+            it = m_owedFreePlacementFromTiling.erase(it);
         } else {
             ++it;
         }
@@ -1160,6 +1185,8 @@ void TilingService::clearEngine()
     // restart's first re-read starts the gate from a blank memory.
     m_lastTileBatchPerScreen.clear();
     m_lastTiledWindowsPerScreen.clear();
+    m_owedFreePlacementFromTiling.clear();
+    m_knownTiledWindowsPerScreen.clear();
     m_lastFocusedBroadcast.clear();
     // The WTA borrow is NOT cleared here — EngineRuntime::stop's teardown block is
     // its canonical clear (setWindowTrackingAdaptor(nullptr)), and every

@@ -12,6 +12,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`, `phosphor-placement-dbus`: `WindowTracker::setMinimizeFloatPolicy` moves minimize-to-float
+  and unminimize-to-unfloat handling into the engine from `WindowRegistry` minimize transitions, with configurable
+  minimize debounce, unminimize grace and immediate cross-mode restore. `WindowContextEdge`
+  (`PhosphorEngineRuntime/WindowContextEdge.h`) classifies desktop and activity edits.
+  `TilingService::applyWindowContextEdit` reconciles single-window desktop or activity edits in one engine call, and
+  `TilingService::applyDesktopSwitch` computes desktop-switch demote and pre-tile restore lists in one call.
+  `EnginePlacementTransport`, `WindowTrackingAdaptor` and `TilingAdaptor` expose these APIs.
 - `phosphor-engine`: `WindowRegistryTable`, `WindowHandle`, `WindowMetadata.h`, and `WindowRegistry::table` add a
   QObject-free Structure-of-Arrays (SoA) window metadata table with generational handles and O(1) open-addressed
   `QStringView` lookup. `WindowPlacementStore::reserve` pre-allocates flat placement tables and lookup indices.
@@ -174,6 +181,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine-runtime`: `WindowTracker` adds private minimize-policy state and `TilingService` adds
+  `m_owedFreePlacementFromTiling` and `m_knownTiledWindowsPerScreen`. Both classes are larger, so this breaks the ABI.
+  Rebuild a host against the new headers.
 - `phosphor-tile-engine`: `AutotileEngine` uses `SplitTree` generational handles for tree resize reflow and reuses
   pre-reserved scratch buffers and a persistent scratch `TilingState` during interactive resize frames.
   `recalculateLayout`, `applyTiling`, `computeDragInsertIndexAtPoint`, and `NavigationController` read

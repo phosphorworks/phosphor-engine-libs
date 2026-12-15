@@ -65,6 +65,11 @@ public Q_SLOTS:
     QVariantMap scrollTabColors(const QString& windowId);
     QString currentTilesJson(const QString& screenId) const;
     QString managedFocusedWindow(const QString& screenId) const;
+    QVariantMap applyWindowContextEdit(const QString& windowId, const QString& screenId,
+                                       const QVariantList& previousDesktops, const QVariantList& currentDesktops,
+                                       const QStringList& previousActivities, const QStringList& currentActivities,
+                                       bool isActivityAxis);
+    QVariantMap applyDesktopSwitch(const QStringList& removedScreens);
 
 Q_SIGNALS:
     void enabledChanged(bool enabled);

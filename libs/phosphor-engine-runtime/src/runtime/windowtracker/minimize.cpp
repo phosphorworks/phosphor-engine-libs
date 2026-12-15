@@ -1,0 +1,397 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include <PhosphorEngineRuntime/WindowTracker.h>
+#include <PhosphorEngineRuntime/WindowTrackerInternal.h>
+#include <PhosphorEngineRuntime/Logging.h>
+
+#include <PhosphorContext/IContextResolver.h>
+#include <PhosphorEngine/WindowRegistry.h>
+#include <PhosphorIdentity/WindowId.h>
+#include <PhosphorScreens/ScreenIdentity.h>
+#include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorSnapEngine/SnapState.h>
+#include <PhosphorZones/LayoutRegistry.h>
+
+#include <QTimer>
+#include <utility>
+
+namespace PhosphorEngineRuntime {
+
+void WindowTracker::setMinimizeFloatPolicy(bool enabled, int minimizeDebounceMs, int unminimizeGraceMs)
+{
+    const int clampedDebounce = qMax(0, minimizeDebounceMs);
+    const int clampedGrace = qMax(0, unminimizeGraceMs);
+    m_minimizeFloatDebounceMs = clampedDebounce;
+    m_unminimizeUnfloatGraceMs = clampedGrace;
+    if (m_minimizeFloatPolicyEnabled == enabled) {
+        return;
+    }
+    m_minimizeFloatPolicyEnabled = enabled;
+    if (!enabled) {
+        clearAllMinimizeFloatState();
+        return;
+    }
+    // Claim already-minimized windows present in WindowRegistry when the policy turns on.
+    if (m_windowRegistry) {
+        const QStringList instances = m_windowRegistry->instanceIds();
+        for (const QString& instanceId : instances) {
+            const auto meta = m_windowRegistry->metadata(instanceId);
+            if (meta && meta->isMinimized.value_or(false)) {
+                handleMinimizeStateChanged(m_windowRegistry->canonicalizeForLookup(instanceId), true,
+                                           /*atAppear=*/true);
+            }
+        }
+    }
+}
+
+bool WindowTracker::minimizeFloatPolicyEnabled() const
+{
+    return m_minimizeFloatPolicyEnabled;
+}
+
+int WindowTracker::minimizeFloatDebounceMs() const
+{
+    return m_minimizeFloatDebounceMs;
+}
+
+int WindowTracker::unminimizeUnfloatGraceMs() const
+{
+    return m_unminimizeUnfloatGraceMs;
+}
+
+WindowTracker::MinimizeScreenMode WindowTracker::minimizeModeForScreen(const QString& screenId) const
+{
+    if (screenId.isEmpty()) {
+        return MinimizeScreenMode::Snapping;
+    }
+    if (m_autotileEngine && m_autotileEngine->isActiveOnScreen(screenId)) {
+        return MinimizeScreenMode::Autotile;
+    }
+    if (m_scrollEngine && m_scrollEngine->isActiveOnScreen(screenId)) {
+        return MinimizeScreenMode::Scrolling;
+    }
+    return MinimizeScreenMode::Snapping;
+}
+
+QString WindowTracker::resolveScreenForMinimize(const QString& windowId) const
+{
+    QString screenId = liveScreenOrMetadataScreenForWindow(windowId);
+    if (screenId.isEmpty() && m_service) {
+        screenId = m_service->screenForWindow(windowId);
+    }
+    return screenId;
+}
+
+bool WindowTracker::isWindowFloatingInMode(const QString& shadowId, const QString& screenId,
+                                           MinimizeScreenMode mode) const
+{
+    if (shadowId.isEmpty()) {
+        return false;
+    }
+    if (mode == MinimizeScreenMode::Autotile) {
+        if (!m_autotileEngine) {
+            return false;
+        }
+        return m_autotileEngine->isWindowTracked(shadowId) && !m_autotileEngine->isWindowTiled(shadowId)
+            && (screenId.isEmpty()
+                || PhosphorScreens::ScreenIdentity::screensMatch(m_autotileEngine->screenForTrackedWindow(shadowId),
+                                                                 screenId));
+    }
+    if (mode == MinimizeScreenMode::Scrolling) {
+        if (!m_scrollEngine) {
+            return false;
+        }
+        return m_scrollEngine->isWindowTracked(shadowId) && !m_scrollEngine->isWindowTiled(shadowId)
+            && (screenId.isEmpty()
+                || PhosphorScreens::ScreenIdentity::screensMatch(m_scrollEngine->screenForTrackedWindow(shadowId),
+                                                                 screenId));
+    }
+    if (m_cachedSnapEngine) {
+        return m_cachedSnapEngine->isFloating(shadowId);
+    }
+    return m_service && m_service->isWindowFloating(shadowId);
+}
+
+bool WindowTracker::isWindowManagedForMinimize(const QString& windowId, const QString& screenId,
+                                               MinimizeScreenMode mode)
+{
+    if (windowId.isEmpty() || screenId.isEmpty() || !m_service) {
+        return false;
+    }
+    if (WindowTrackingInternal::onOptOutContext(*this, windowId, screenId)) {
+        return false;
+    }
+    if (m_contextResolver && m_contextResolver->isDisabled(m_contextResolver->handleFor(screenId))) {
+        return false;
+    }
+    if (mode == MinimizeScreenMode::Autotile) {
+        if (m_autotileEngine
+            && PhosphorScreens::ScreenIdentity::screensMatch(m_autotileEngine->heldScreenForWindow(windowId),
+                                                             screenId)) {
+            return true;
+        }
+        return isWindowEligibleForTilingInternal(windowId, screenId, /*ignoreMinimized=*/true);
+    }
+    if (mode == MinimizeScreenMode::Scrolling) {
+        if (m_scrollEngine
+            && PhosphorScreens::ScreenIdentity::screensMatch(m_scrollEngine->heldScreenForWindow(windowId), screenId)) {
+            return true;
+        }
+        return isWindowEligibleForTilingInternal(windowId, screenId, /*ignoreMinimized=*/true);
+    }
+    if (m_cachedSnapEngine) {
+        const auto* const state = static_cast<const PhosphorSnapEngine::SnapState*>(
+            std::as_const(*m_cachedSnapEngine).stateForScreen(screenId));
+        return state && m_cachedSnapEngine->holdsWindowInState(windowId, state) && state->isWindowSnapped(windowId);
+    }
+    const QString currentActivity = m_layoutManager ? m_layoutManager->currentActivity() : QString();
+    const int shown = WindowTrackingInternal::shownDesktop(*this, screenId);
+    return !m_service->zoneForWindow(windowId).isEmpty()
+        && PhosphorScreens::ScreenIdentity::screensMatch(m_service->screenForWindow(windowId), screenId)
+        && WindowTrackingInternal::ownDesktopOn(windowDesktopContext(windowId), shown, currentActivity) == 0;
+}
+
+void WindowTracker::cancelPendingMinimizeTimer(const QString& shadowId)
+{
+    if (const QPointer<QTimer> timer = m_pendingMinimizeFloats.take(shadowId)) {
+        timer->stop();
+        timer->deleteLater();
+    }
+}
+
+void WindowTracker::cancelPendingUnminimizeTimer(const QString& shadowId)
+{
+    if (const QPointer<QTimer> timer = m_pendingUnminimizeUnfloats.take(shadowId)) {
+        timer->stop();
+        timer->deleteLater();
+    }
+}
+
+void WindowTracker::clearMinimizeFloatState(const QString& windowId)
+{
+    if (windowId.isEmpty()) {
+        return;
+    }
+    const QString shadowId = shadowWindowId(windowId);
+    cancelPendingMinimizeTimer(shadowId);
+    cancelPendingUnminimizeTimer(shadowId);
+    m_minimizeSuspensionRecords.remove(shadowId);
+    if (shadowId != windowId) {
+        cancelPendingMinimizeTimer(windowId);
+        cancelPendingUnminimizeTimer(windowId);
+        m_minimizeSuspensionRecords.remove(windowId);
+    }
+}
+
+void WindowTracker::clearAllMinimizeFloatState()
+{
+    const auto pendingMin = std::exchange(m_pendingMinimizeFloats, {});
+    for (const QPointer<QTimer>& timer : pendingMin) {
+        if (timer) {
+            timer->stop();
+            timer->deleteLater();
+        }
+    }
+    const auto pendingUnmin = std::exchange(m_pendingUnminimizeUnfloats, {});
+    for (const QPointer<QTimer>& timer : pendingUnmin) {
+        if (timer) {
+            timer->stop();
+            timer->deleteLater();
+        }
+    }
+    m_minimizeSuspensionRecords.clear();
+}
+
+void WindowTracker::pruneMinimizeFloatState(const QSet<QString>& aliveInstances)
+{
+    const auto pruneTimers = [&aliveInstances](QHash<QString, QPointer<QTimer>>& map) {
+        for (auto it = map.begin(); it != map.end();) {
+            if (!aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(it.key()))) {
+                if (it.value()) {
+                    it.value()->stop();
+                    it.value()->deleteLater();
+                }
+                it = map.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    };
+    pruneTimers(m_pendingMinimizeFloats);
+    pruneTimers(m_pendingUnminimizeUnfloats);
+    m_minimizeSuspensionRecords.removeIf([&aliveInstances](const auto& entry) {
+        return !aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(entry.key()));
+    });
+}
+
+void WindowTracker::commitMinimizeFloat(const QString& windowId, const QString& expectedScreenId)
+{
+    if (!m_minimizeFloatPolicyEnabled || !m_service || !m_windowRegistry || windowId.isEmpty()) {
+        return;
+    }
+    const QString shadowId = shadowWindowId(windowId);
+    const QString instanceId = PhosphorIdentity::WindowId::extractInstanceId(shadowId);
+    if (!m_windowRegistry->contains(instanceId) || !m_windowRegistry->minimizedState(shadowId).value_or(false)) {
+        return;
+    }
+    const QString currentScreenId = resolveScreenForMinimize(shadowId);
+    if (currentScreenId.isEmpty()
+        || (!expectedScreenId.isEmpty()
+            && !PhosphorScreens::ScreenIdentity::screensMatch(currentScreenId, expectedScreenId))) {
+        return;
+    }
+    const MinimizeScreenMode mode = minimizeModeForScreen(currentScreenId);
+    if (isWindowFloatingInMode(shadowId, currentScreenId, mode)) {
+        return;
+    }
+    if (!isWindowManagedForMinimize(shadowId, currentScreenId, mode)) {
+        return;
+    }
+    m_minimizeSuspensionRecords.insert(shadowId, MinimizeSuspensionRecord{currentScreenId, mode});
+    m_service->markSuspensionFloat(shadowId);
+    qCInfo(lcDbusWindow) << "Minimize policy: floating minimized window" << shadowId << "on" << currentScreenId;
+    setWindowFloatingForScreen(shadowId, currentScreenId, true);
+    if (!isWindowFloatingInMode(shadowId, currentScreenId, mode)) {
+        m_minimizeSuspensionRecords.remove(shadowId);
+        m_service->clearSuspensionFloat(shadowId);
+    }
+}
+
+void WindowTracker::commitUnminimizeUnfloat(const QString& windowId)
+{
+    if (!m_minimizeFloatPolicyEnabled || !m_service || !m_windowRegistry || windowId.isEmpty()) {
+        return;
+    }
+    const QString shadowId = shadowWindowId(windowId);
+    const QString instanceId = PhosphorIdentity::WindowId::extractInstanceId(shadowId);
+    if (!m_windowRegistry->contains(instanceId)) {
+        m_minimizeSuspensionRecords.remove(shadowId);
+        return;
+    }
+    // Require an explicit non-minimized state before restoring.
+    if (m_windowRegistry->minimizedState(shadowId).value_or(true)) {
+        return;
+    }
+    if (!m_service->isSuspensionFloat(shadowId)) {
+        m_minimizeSuspensionRecords.remove(shadowId);
+        return;
+    }
+    const QString currentScreenId = resolveScreenForMinimize(shadowId);
+    if (currentScreenId.isEmpty()) {
+        m_service->clearSuspensionFloat(shadowId);
+        m_minimizeSuspensionRecords.remove(shadowId);
+        return;
+    }
+    if (isWindowExcluded(shadowId, currentScreenId)) {
+        m_service->clearSuspensionFloat(shadowId);
+        m_minimizeSuspensionRecords.remove(shadowId);
+        return;
+    }
+    const MinimizeScreenMode mode = minimizeModeForScreen(currentScreenId);
+    if ((mode == MinimizeScreenMode::Autotile || mode == MinimizeScreenMode::Scrolling)
+        && !isWindowEligibleForTiling(shadowId, currentScreenId)) {
+        m_service->clearSuspensionFloat(shadowId);
+        m_minimizeSuspensionRecords.remove(shadowId);
+        return;
+    }
+    qCInfo(lcDbusWindow) << "Minimize policy: unfloating unminimized window" << shadowId << "on" << currentScreenId;
+    setWindowFloatingForScreen(shadowId, currentScreenId, false);
+    if (!m_service->isSuspensionFloat(shadowId)) {
+        m_minimizeSuspensionRecords.remove(shadowId);
+    }
+}
+
+void WindowTracker::handleMinimizeStateChanged(const QString& windowId, bool minimized, bool atAppear)
+{
+    if (!m_minimizeFloatPolicyEnabled || !m_service || windowId.isEmpty()) {
+        return;
+    }
+    const QString shadowId = shadowWindowId(windowId);
+
+    if (minimized) {
+        // Re-minimizing during the unminimize grace cancels the deferred restore.
+        cancelPendingUnminimizeTimer(shadowId);
+        if (m_pendingMinimizeFloats.contains(shadowId)) {
+            return;
+        }
+        const QString screenId = resolveScreenForMinimize(shadowId);
+        const MinimizeScreenMode mode = minimizeModeForScreen(screenId);
+        if (isWindowFloatingInMode(shadowId, screenId, mode)) {
+            return;
+        }
+        if (!isWindowManagedForMinimize(shadowId, screenId, mode)) {
+            return;
+        }
+        if (atAppear || m_minimizeFloatDebounceMs <= 0) {
+            commitMinimizeFloat(shadowId, screenId);
+            return;
+        }
+        auto* timer = new QTimer(this);
+        timer->setSingleShot(true);
+        timer->setInterval(m_minimizeFloatDebounceMs);
+        m_pendingMinimizeFloats.insert(shadowId, timer);
+        connect(timer, &QTimer::timeout, this, [this, shadowId, screenId, timer]() {
+            if (m_pendingMinimizeFloats.value(shadowId) == timer) {
+                m_pendingMinimizeFloats.remove(shadowId);
+            }
+            timer->deleteLater();
+            commitMinimizeFloat(shadowId, screenId);
+        });
+        timer->start();
+        return;
+    }
+
+    // Cancel a pending debounced minimize to absorb spurious flicker pairs.
+    if (m_pendingMinimizeFloats.contains(shadowId)) {
+        cancelPendingMinimizeTimer(shadowId);
+        qCDebug(lcDbusWindow) << "Minimize policy: coalesced transient minimize cycle for" << shadowId;
+        return;
+    }
+    if (!m_service->isSuspensionFloat(shadowId)) {
+        m_minimizeSuspensionRecords.remove(shadowId);
+        return;
+    }
+    // A fresh unminimize edge replaces any existing deferred restore timer.
+    cancelPendingUnminimizeTimer(shadowId);
+
+    const QString currentScreenId = resolveScreenForMinimize(shadowId);
+    const MinimizeScreenMode currentMode = minimizeModeForScreen(currentScreenId);
+    const auto recIt = m_minimizeSuspensionRecords.constFind(shadowId);
+    const bool contextChanged = (recIt == m_minimizeSuspensionRecords.constEnd())
+        || !PhosphorScreens::ScreenIdentity::screensMatch(recIt->screenId, currentScreenId)
+        || recIt->mode != currentMode;
+    if (contextChanged || m_unminimizeUnfloatGraceMs <= 0) {
+        commitUnminimizeUnfloat(shadowId);
+        return;
+    }
+
+    auto* timer = new QTimer(this);
+    timer->setSingleShot(true);
+    timer->setInterval(m_unminimizeUnfloatGraceMs);
+    m_pendingUnminimizeUnfloats.insert(shadowId, timer);
+    connect(timer, &QTimer::timeout, this, [this, shadowId, timer]() {
+        if (m_pendingUnminimizeUnfloats.value(shadowId) == timer) {
+            m_pendingUnminimizeUnfloats.remove(shadowId);
+        }
+        timer->deleteLater();
+        commitUnminimizeUnfloat(shadowId);
+    });
+    timer->start();
+}
+
+bool WindowTracker::restoreValidatedPreTileGeometry(const QString& windowId, const QString& screenId)
+{
+    int x = 0;
+    int y = 0;
+    int width = 0;
+    int height = 0;
+    if (!getValidatedPreTileGeometryForScreen(windowId, screenId, x, y, width, height)) {
+        return false;
+    }
+    Q_EMIT applyGeometryRequested(windowId, x, y, width, height, QString(), screenId, false,
+                                  static_cast<int>(PhosphorProtocol::PlacementPurpose::Restatement));
+    return true;
+}
+
+} // namespace PhosphorEngineRuntime

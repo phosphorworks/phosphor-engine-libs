@@ -604,6 +604,24 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchWindowTrack
         tracker->setWindowFloatingForScreen(windowId, screenId, floating);
         return makeOk();
     }
+    if (method == QLatin1String("setMinimizeFloatPolicy")) {
+        bool enabled = false;
+        int minimizeDebounceMs = 50;
+        int unminimizeGraceMs = 0;
+        if (!checkArityRange(args, 1, 3) || !readArg(args, 0, enabled)
+            || (args.size() > 1 && !readArg(args, 1, minimizeDebounceMs))
+            || (args.size() > 2 && !readArg(args, 2, unminimizeGraceMs))) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        tracker->setMinimizeFloatPolicy(enabled, minimizeDebounceMs, unminimizeGraceMs);
+        return makeOk();
+    }
+    if (method == QLatin1String("minimizeFloatPolicyEnabled")) {
+        if (!checkArity(args, 0)) {
+            return makeInvalidArgs(QString(Interface::WindowTracking), method);
+        }
+        return makeOk({tracker->minimizeFloatPolicyEnabled()});
+    }
 
     return makeUnknownMethod(QString(Interface::WindowTracking), method);
 }
@@ -1076,6 +1094,30 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchTiling(cons
             return makeInvalidArgs(QString(Interface::Tiling), method);
         }
         return makeOk({svc->managedFocusedWindow(screenId)});
+    }
+    if (method == QLatin1String("applyWindowContextEdit")) {
+        QString windowId;
+        QString screenId;
+        QVariantList previousDesktops;
+        QVariantList currentDesktops;
+        QStringList previousActivities;
+        QStringList currentActivities;
+        bool isActivityAxis = false;
+        if (!checkArityRange(args, 6, 7) || !readArg(args, 0, windowId) || !readArg(args, 1, screenId)
+            || !readArg(args, 2, previousDesktops) || !readArg(args, 3, currentDesktops)
+            || !readArg(args, 4, previousActivities) || !readArg(args, 5, currentActivities)
+            || (args.size() > 6 && !readArg(args, 6, isActivityAxis))) {
+            return makeInvalidArgs(QString(Interface::Tiling), method);
+        }
+        return makeOk({svc->applyWindowContextEdit(windowId, screenId, previousDesktops, currentDesktops,
+                                                   previousActivities, currentActivities, isActivityAxis)});
+    }
+    if (method == QLatin1String("applyDesktopSwitch")) {
+        QStringList removedScreens;
+        if (!checkArity(args, 1) || !readArg(args, 0, removedScreens)) {
+            return makeInvalidArgs(QString(Interface::Tiling), method);
+        }
+        return makeOk({svc->applyDesktopSwitch(removedScreens)});
     }
 
     return makeUnknownMethod(QString(Interface::Tiling), method);

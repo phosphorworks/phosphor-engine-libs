@@ -113,6 +113,8 @@ public Q_SLOTS:
     PhosphorProtocol::ZoneGeometryRect getZoneGeometry(const QString& zoneId);
     PhosphorProtocol::ZoneGeometryRect getZoneGeometryForScreen(const QString& zoneId, const QString& screenId);
     void setWindowFloatingForScreen(const QString& windowId, const QString& screenId, bool floating);
+    void setMinimizeFloatPolicy(bool enabled, int minimizeDebounceMs, int unminimizeGraceMs);
+    bool minimizeFloatPolicyEnabled() const;
 
 Q_SIGNALS:
     void setScreenDesktopRequested(const QString& screenId, const QString& desktopId, int purpose);
