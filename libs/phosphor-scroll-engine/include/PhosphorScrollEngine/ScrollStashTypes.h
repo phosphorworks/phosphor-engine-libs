@@ -355,6 +355,15 @@ struct FloatRestore
     /// back unconditionally.
     QString tabbedHeightHeirId;
     WindowHeight tabbedHeightHeirIntent;
+    /// The engine floated the window by its own verdict, not by the user's
+    /// word. The engine floats a window that no column can hold, at the open
+    /// or later. It also floats a window for a float rule, for the sticky
+    /// handling, and when the strip refuses the window. The placement capture
+    /// writes the mark into the record's slot (EngineSlot::engineDecided).
+    /// The reopen gives that record to no other window of the app. The
+    /// window's own record still floats it, on a move or a daemon restart. A
+    /// float that the user makes sets this false.
+    bool engineDecided = false;
 };
 
 /// Live drag-insert preview state (drag_preview.cpp). See the engine's

@@ -98,6 +98,11 @@ public:
     /// or nullopt when no record passed. It has no other side effect.
     std::optional<WindowPlacement> takeForReopen(const QString& engineId, const QString& windowId, const QString& appId,
                                                  const QString& screenId);
+    /// The same. With @p fallbackUserFloatsOnly, the same-app fallback refuses
+    /// another window's float that the engine decided (EngineSlot::engineDecided).
+    /// The window's own record is accepted with either mark.
+    std::optional<WindowPlacement> takeForReopen(const QString& engineId, const QString& windowId, const QString& appId,
+                                                 const QString& screenId, bool fallbackUserFloatsOnly);
 
     /// Non-consuming lookup (unlike take): the record for the same live instance, else
     /// the NEWEST record in the appId bucket whose `accept` passes. Leaves the

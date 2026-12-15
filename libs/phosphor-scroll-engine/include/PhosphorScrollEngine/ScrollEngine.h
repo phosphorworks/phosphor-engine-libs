@@ -1673,12 +1673,27 @@ private:
     /// it empties.
     void forgetContextMemo(const PhosphorEngine::PlacementStateKey& key, const QString& windowId);
     // engine_float_open.cpp
+    /// The engine's own reasons to float a window that arrives on @p screenId.
+    struct OpenFloatVerdict
+    {
+        bool oversized = false; ///< Its minimum does not fit the work area.
+        bool ruleFloated = false; ///< A float rule matches it.
+        bool stickyExcluded = false; ///< The sticky handling keeps it out of the strip.
+        bool floats() const
+        {
+            return oversized || ruleFloated || stickyExcluded;
+        }
+    };
+    /// The open's float verdicts for @p windowId, for an open or a handoff arrival.
+    OpenFloatVerdict openFloatVerdict(const ScrollState* state, const QString& windowId, const QString& screenId,
+                                      int minWidth, int minHeight, const QVariantMap& screenOverrides) const;
     /// The FloatRestore entry (clamp only, column -1) for a never-tiled float.
     void seedFloatRestoreForOpen(const QString& windowId, int minWidth, int minHeight);
     /// The shared tail of the two float exits: no move or size on a @p migration, no size when @p oversized.
+    /// @p engineDecided marks a float of the open's own verdicts (FloatRestore::engineDecided).
     void finishFloatedOpen(ScrollState* state, const QString& windowId, const QString& screenId, int minWidth,
                            int minHeight, bool migration, bool oversized, bool placedBefore,
-                           const PhosphorEngine::WindowPlacement* record);
+                           const PhosphorEngine::WindowPlacement* record, bool engineDecided);
     /// Consume an engine-decided float's FLOATING record, apply the gated position. True: moved.
     bool restoreFloatRecordForOpen(const QString& windowId, const QString& screenId, const QList<QSize>& managedSizes);
     bool emitGatedFloatGeometryRestore(const QString& windowId, const PhosphorEngine::WindowPlacement& record,
@@ -1709,9 +1724,10 @@ private:
     /// false, owes once the oversized verdict kept the window tiled (context-guarded like
     /// unfloatWindowInternal's own).
     void applyReturnedTile(const PhosphorEngine::PlacementStateKey& key);
+    /// @p engineDecided marks a float of the engine's own verdict (FloatRestore::engineDecided).
     bool floatWindowInternal(ScrollState* state, const PhosphorEngine::PlacementStateKey& key, const QString& windowId,
                              const QString& screenId, FloatAnnounce announce = FloatAnnounce::Active,
-                             bool applyAfter = true);
+                             bool applyAfter = true, bool engineDecided = false);
     /// Whether column @p columnIdx of @p strip holds a tile under the compositor's own-fullscreen hold, so an
     /// opening window must not join it.
     bool columnHoldsFullscreenHold(const ScrollStrip& strip, int columnIdx) const;

@@ -41,33 +41,8 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // would each rebuild it.
     const QVariantMap screenOverrides = overridesForScreen(screenId);
 
-    // Fixed-size / oversized windows cannot honor a column slot: float them
-    // at their native size instead of forcing a tile (the min size is the
-    // only constraint the compositor reports; a rule `float` action covers
-    // the rest).
-    //
-    // Judged against the work area the arrival will OCCUPY, resolved for the
-    // post-insert column count like commitDragInsertPreview's predicted
-    // params: with smart gaps a one-column strip has no outer gaps, so the
-    // live params on such a strip measure an area that is gone the moment
-    // this window opens a second column, and a minimum that fits only the
-    // ungapped area passed the verdict and then tiled at a size no column
-    // could honor. Every column-creating arm adds one, which is the common
-    // case; a join keeps the count and is judged one column early, on the
-    // smaller of the two areas.
-    const ScrollLayoutParams verdictParams = layoutParamsForScreen(screenId, state->strip().columnCount() + 1);
-    const bool oversized = verdictParams.workArea.isValid()
-        && (minWidth > verdictParams.workArea.width() || minHeight > verdictParams.workArea.height());
-    const bool ruleFloated = m_floatPredicate && m_floatPredicate(windowId, screenId);
-    // Sticky handling gates insertion only: RestoreOnly and IgnoreAll both
-    // keep sticky windows out of the strip, because insertion is active
-    // management (autotile's shouldTileWindow makes the same collapse). The
-    // desktop-pin logic in updateStickyScreenPins stays unconditional — with
-    // sticky windows floated, the all-sticky managed set never forms and the
-    // pin degrades correctly on its own.
-    const bool stickyExcluded =
-        effectiveStickyWindowHandling(screenOverrides) != PhosphorEngine::StickyWindowHandling::TreatAsNormal
-        && m_windowTracker && m_windowTracker->isWindowSticky(windowId);
+    const OpenFloatVerdict verdict = openFloatVerdict(state, windowId, screenId, minWidth, minHeight, screenOverrides);
+    const bool oversized = verdict.oversized;
     // The lineage snapshot the free-size restore gates on, taken BEFORE any
     // takeForReopen below can re-bind a FIFO-matched sibling record under
     // this uuid (see PlacementEngineBase::placedByPreviousLineage).
@@ -82,6 +57,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // once no other grant or parked context waits for the window).
     const CommittedExtent parkedCommitted =
         m_evacueePark ? m_evacueePark->committed.value(windowId) : CommittedExtent{};
+    const bool parkedEngineFloat = m_evacueePark && m_evacueePark->engineFloats.contains(windowId);
     const std::optional<bool> grant =
         m_evacueePark ? m_evacueePark->takeGrant(currentKeyForScreen(screenId), windowId) : std::nullopt;
     if (grant && !parkedCommitted.isEmpty() && !m_committedExtents.contains(windowId)) {
@@ -89,7 +65,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     }
     if (grant && *grant) {
         finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, /*migration=*/true, /*oversized=*/false,
-                          placedBefore, nullptr);
+                          placedBefore, nullptr, parkedEngineFloat);
         return true;
     }
     // Never on an ADOPTION: the same float verdicts (oversized, rule float,
@@ -101,8 +77,9 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // outcome through its record branch (record first, rule float layered on
     // top); this engine floats before ever consulting the store, so the
     // consumption happens in finishFloatedOpen or never.
-    if (!adoption && (oversized || ruleFloated || stickyExcluded)) {
-        finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, migration, oversized, placedBefore, nullptr);
+    if (!adoption && verdict.floats()) {
+        finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, migration, oversized, placedBefore, nullptr,
+                          /*engineDecided=*/true);
         return true;
     }
 
@@ -145,8 +122,13 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     }();
     if (!adoption && m_windowTracker && PhosphorEngine::hasStableAppIdFor(appId, windowId)
         && (!ownFloatOnly || ownRecordFloats)) {
-        if (const auto record =
-                m_windowTracker->placementStore().takeForReopen(engineId(), windowId, appId, currentKey.screenId)) {
+        // Another window's float floats this one only when the user made it.
+        // A float that the engine decided (EngineSlot::engineDecided) belongs
+        // to the window that the verdict floated. The window's own record
+        // floats it with its mark, as on a move to another screen or a
+        // daemon restart.
+        if (const auto record = m_windowTracker->placementStore().takeForReopen(
+                engineId(), windowId, appId, currentKey.screenId, /*fallbackUserFloatsOnly=*/true)) {
             const PhosphorEngine::EngineSlot slot = record->slotFor(engineId());
             if (slot.state == PhosphorEngine::WindowPlacement::stateFloating()) {
                 // A record captured mid-hold before holds were excluded from capture
@@ -158,7 +140,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
                 // free spot is gated, and a declined move still gets the
                 // free SIZE back from the record just re-bound.
                 finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, migration, /*oversized=*/false,
-                                  placedBefore, &*record);
+                                  placedBefore, &*record, slot.engineDecided);
                 return true;
             }
         }
