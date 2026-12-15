@@ -106,7 +106,17 @@ QString ControlAdaptor::generateSupportReport(int sinceMinutes, const QDBusMessa
 
     message.setDelayedReply(true);
 
-    QFuture<QString> future = m_supportReportProvider(sinceMinutes);
+    // Copy the callback before invoking so a reentrant detach() cannot destroy
+    // the active std::function target mid-call.
+    QPointer<ControlAdaptor> self(this);
+    const SupportReportProvider provider = m_supportReportProvider;
+    QFuture<QString> future = provider(sinceMinutes);
+    if (!self || m_detached) {
+        auto error = message.createErrorReply(QString(PhosphorProtocol::Service::Error::Shutdown),
+                                              QStringLiteral("Host shutting down"));
+        replyBus.send(error);
+        return {};
+    }
     auto* watcher = new QFutureWatcher<QString>();
     m_reportWatcher = watcher;
     auto replied = std::make_shared<bool>(false);
@@ -168,7 +178,8 @@ void ControlAdaptor::quit()
     }
     qCInfo(lcDbus) << "Shutdown requested over D-Bus (org.phosphor_works.Placement.Control.quit)";
     if (m_quitHandler) {
-        m_quitHandler();
+        const QuitHandler handler = m_quitHandler;
+        handler();
         return;
     }
     QCoreApplication::quit();

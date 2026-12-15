@@ -199,6 +199,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-placement-dbus`: `DBusVariantUtils::convertDbusArgument`, `SettingsAdaptor`, `TilingAdaptor`, and
+  `WindowTrackingAdaptor::setWindowMetadata` unwrap D-Bus variants lazily without copying plain maps or lists.
+  `DbusHelpers` resolves `PlacementDBusHost` context and bridge checks in constant time. It tracks up to 32 warned
+  callers in a flat array and logs further callers at debug. `OverlayAdaptor` parses `/proc/<pid>/status` into a
+  4 KiB stack buffer without heap allocations. `ControlAdaptor` copies callbacks before invocation to stay safe under
+  reentrant `detach()`.
 - `phosphor-engine-rules`: `ContextRuleBridge` derives ASCII v5 rule UUIDs on a 256-byte stack buffer and falls back to
   heap storage above 256 bytes or for non-ASCII inputs. It inspects single-leaf matches without allocating lists.
   `pinsNonDimensionContextField` traverses match trees iteratively with a 32-node inline stack that spills to heap

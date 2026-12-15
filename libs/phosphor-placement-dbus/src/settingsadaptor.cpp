@@ -5,6 +5,7 @@
 
 #include <PhosphorPlacementDBus/DBusHelpers.h>
 #include <PhosphorPlacementDBus/DBusVariantUtils.h>
+#include "dbusvariantutils_p.h"
 
 #include <PhosphorEngineRuntime/SettingsService.h>
 
@@ -15,14 +16,10 @@ using namespace PhosphorEngineRuntime;
 namespace {
 
 /// Each value of @p values with a QDBusArgument from the wire unwrapped to
-/// plain Qt types, as DBusVariantUtils::convertDbusArgument does.
+/// plain Qt types, returning @p values without copying when none changed.
 QVariantMap unwrapValues(const QVariantMap& values)
 {
-    QVariantMap out;
-    for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
-        out.insert(it.key(), DBusVariantUtils::convertDbusArgument(it.value()));
-    }
-    return out;
+    return DBusVariantUtils::detail::unwrapVariantMap(values);
 }
 
 } // namespace

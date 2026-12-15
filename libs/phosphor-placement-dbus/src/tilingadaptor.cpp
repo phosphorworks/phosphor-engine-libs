@@ -4,7 +4,7 @@
 #include <PhosphorPlacementDBus/TilingAdaptor.h>
 
 #include <PhosphorPlacementDBus/DBusHelpers.h>
-#include <PhosphorPlacementDBus/DBusVariantUtils.h>
+#include "dbusvariantutils_p.h"
 
 #include <PhosphorEngineRuntime/TilingService.h>
 
@@ -172,8 +172,8 @@ QVariantMap TilingAdaptor::applyWindowContextEdit(const QString& windowId, const
     if (!m_service) {
         return {};
     }
-    const QVariantList prevConverted = DBusVariantUtils::convertDbusArgument(previousDesktops).toList();
-    const QVariantList currConverted = DBusVariantUtils::convertDbusArgument(currentDesktops).toList();
+    const QVariantList prevConverted = DBusVariantUtils::detail::unwrapVariantList(previousDesktops);
+    const QVariantList currConverted = DBusVariantUtils::detail::unwrapVariantList(currentDesktops);
     return m_service->applyWindowContextEdit(windowId, screenId, prevConverted, currConverted, previousActivities,
                                              currentActivities, isActivityAxis);
 }
