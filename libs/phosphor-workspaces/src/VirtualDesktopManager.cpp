@@ -7,6 +7,7 @@
 
 #include <QSet>
 #include <QTimer>
+#include <QVarLengthArray>
 
 #include <algorithm>
 #include <memory>
@@ -267,8 +268,8 @@ bool VirtualDesktopManager::commitDesktopList(QList<DesktopEntry> desktops, cons
     // previous session, and every screen this manager knows of was reported
     // in the live numbering.
     if (liveChange && !remap.isIdentity()) {
-        for (auto it = m_screenDesktops.begin(); it != m_screenDesktops.end(); ++it) {
-            it.value() = qBound(1, remap.successor(it.value()), m_desktopCount);
+        for (int& desktop : m_screenDesktopValues) {
+            desktop = qBound(1, remap.successor(desktop), m_desktopCount);
         }
     }
 
@@ -548,6 +549,37 @@ void VirtualDesktopManager::stop()
     m_liveRawNames.clear();
 }
 
+qsizetype VirtualDesktopManager::findScreenDesktopIndex(QStringView screenId) const noexcept
+{
+    for (size_t i = 0; i < m_screenDesktopKeys.size(); ++i) {
+        if (m_screenDesktopKeys[i] == screenId) {
+            return static_cast<qsizetype>(i);
+        }
+    }
+    return -1;
+}
+
+qsizetype VirtualDesktopManager::findEffectiveScreenDesktopIndex(QStringView screenId) const noexcept
+{
+    if (m_screenDesktopKeys.empty()) {
+        return -1;
+    }
+    const qsizetype exact = findScreenDesktopIndex(screenId);
+    if (exact >= 0) {
+        return exact;
+    }
+
+    // The table is keyed by PHYSICAL output id (updateScreenDesktop is fed from
+    // the effect's per-output report), but most callers ask with an EFFECTIVE
+    // id, and a subdivided output only ever produces its `/vs:N` children. Slice
+    // the prefix as a QStringView so virtual-screen queries do not allocate.
+    const qsizetype sep = screenId.indexOf(PhosphorIdentity::VirtualScreenId::Separator);
+    if (sep > 0) {
+        return findScreenDesktopIndex(screenId.left(sep));
+    }
+    return -1;
+}
+
 int VirtualDesktopManager::currentDesktop() const
 {
     return m_available ? m_currentDesktop : 1;
@@ -555,36 +587,23 @@ int VirtualDesktopManager::currentDesktop() const
 
 int VirtualDesktopManager::currentDesktopForScreen(const QString& screenId) const
 {
-    const auto it = m_screenDesktops.constFind(screenId);
-    if (it != m_screenDesktops.constEnd()) {
-        return it.value();
-    }
-
-    // The map is keyed by PHYSICAL output id (updateScreenDesktop is fed from
-    // the effect's per-output report), but most callers ask with an EFFECTIVE
-    // id, and a subdivided output only ever produces its `/vs:N` children. An
-    // exact-key miss on a virtual id is therefore the normal case there, not an
-    // unknown screen — resolve it against the parent output before falling back
-    // to the global desktop, which would otherwise be wrong on every virtual
-    // screen of a monitor running its own desktop.
-    if (PhosphorIdentity::VirtualScreenId::isVirtual(screenId)) {
-        const auto physical =
-            m_screenDesktops.constFind(PhosphorIdentity::VirtualScreenId::extractPhysicalId(screenId));
-        if (physical != m_screenDesktops.constEnd()) {
-            return physical.value();
-        }
-    }
-
-    return currentDesktop();
+    const qsizetype idx = findEffectiveScreenDesktopIndex(screenId);
+    return idx >= 0 ? m_screenDesktopValues[static_cast<size_t>(idx)] : currentDesktop();
 }
 
 QString VirtualDesktopManager::liveScreenIdFor(const QString& screenId) const
 {
+    if (m_renamedScreenIds.isEmpty()) {
+        return screenId;
+    }
     return m_renamedScreenIds.value(screenId, screenId);
 }
 
 QString VirtualDesktopManager::takeReportedScreenId(const QString& screenId)
 {
+    if (m_renamedScreenIds.isEmpty()) {
+        return screenId;
+    }
     if (const auto alias = m_renamedScreenIds.constFind(screenId); alias != m_renamedScreenIds.constEnd()) {
         return alias.value();
     }
@@ -600,32 +619,44 @@ void VirtualDesktopManager::updateScreenDesktop(const QString& reportedScreenId,
         return;
     }
     const QString screenId = takeReportedScreenId(reportedScreenId);
-    if (m_screenDesktops.value(screenId, -1) == desktop) {
-        return;
+    const qsizetype idx = findScreenDesktopIndex(screenId);
+    if (idx >= 0) {
+        if (m_screenDesktopValues[static_cast<size_t>(idx)] == desktop) {
+            return;
+        }
+        m_screenDesktopValues[static_cast<size_t>(idx)] = desktop;
+    } else {
+        m_screenDesktopKeys.push_back(screenId);
+        m_screenDesktopValues.push_back(desktop);
     }
-    m_screenDesktops.insert(screenId, desktop);
     Q_EMIT screenDesktopChanged(screenId, desktop);
 }
 
 void VirtualDesktopManager::removeScreenDesktop(const QString& screenId)
 {
-    m_screenDesktops.remove(screenId);
+    const qsizetype idx = findScreenDesktopIndex(screenId);
+    if (idx >= 0) {
+        const size_t pos = static_cast<size_t>(idx);
+        const size_t last = m_screenDesktopKeys.size() - 1;
+        if (pos != last) {
+            m_screenDesktopKeys[pos] = std::move(m_screenDesktopKeys[last]);
+            m_screenDesktopValues[pos] = m_screenDesktopValues[last];
+        }
+        m_screenDesktopKeys.pop_back();
+        m_screenDesktopValues.pop_back();
+    }
     // The output is gone, and with it any report its old spelling could
     // still carry.
-    m_renamedScreenIds.removeIf([&screenId](QHash<QString, QString>::iterator alias) {
-        return alias.value() == screenId;
-    });
+    if (!m_renamedScreenIds.isEmpty()) {
+        m_renamedScreenIds.removeIf([&screenId](QHash<QString, QString>::iterator alias) {
+            return alias.value() == screenId;
+        });
+    }
 }
 
 bool VirtualDesktopManager::hasScreenDesktopReport(const QString& screenId) const
 {
-    if (m_screenDesktops.contains(screenId)) {
-        return true;
-    }
-    if (PhosphorIdentity::VirtualScreenId::isVirtual(screenId)) {
-        return m_screenDesktops.contains(PhosphorIdentity::VirtualScreenId::extractPhysicalId(screenId));
-    }
-    return false;
+    return findEffectiveScreenDesktopIndex(screenId) >= 0;
 }
 
 void VirtualDesktopManager::renameScreen(const QString& oldId, const QString& newId)
@@ -647,19 +678,26 @@ void VirtualDesktopManager::renameScreen(const QString& oldId, const QString& ne
         }
         m_renamedScreenIds.insert(oldId, newId);
     }
-    const auto from = m_screenDesktops.constFind(oldId);
-    if (from == m_screenDesktops.constEnd()) {
+    const qsizetype fromIdx = findScreenDesktopIndex(oldId);
+    if (fromIdx < 0) {
         return; // nothing recorded under the dead id
     }
-    const int desktop = from.value();
-    m_screenDesktops.remove(oldId);
+    const size_t fromPos = static_cast<size_t>(fromIdx);
+    const int desktop = m_screenDesktopValues[fromPos];
     // A live-id row already exists: it is a fresher report than the one we
     // would carry over, so it stands and the carried value is discarded. The
     // value under newId did not change, so nothing is emitted.
-    if (m_screenDesktops.contains(newId)) {
+    if (findScreenDesktopIndex(newId) >= 0) {
+        const size_t last = m_screenDesktopKeys.size() - 1;
+        if (fromPos != last) {
+            m_screenDesktopKeys[fromPos] = std::move(m_screenDesktopKeys[last]);
+            m_screenDesktopValues[fromPos] = m_screenDesktopValues[last];
+        }
+        m_screenDesktopKeys.pop_back();
+        m_screenDesktopValues.pop_back();
         return;
     }
-    m_screenDesktops.insert(newId, desktop);
+    m_screenDesktopKeys[fromPos] = newId;
     // A seed, not a switch: the output shows the desktop it showed, under a
     // new name, and the engines learn it under that name with no switch pass
     // and no OSD (F221).
@@ -672,7 +710,13 @@ void VirtualDesktopManager::seedScreenDesktop(const QString& reportedScreenId, i
         return;
     }
     const QString screenId = takeReportedScreenId(reportedScreenId);
-    m_screenDesktops.insert(screenId, desktop);
+    const qsizetype idx = findScreenDesktopIndex(screenId);
+    if (idx >= 0) {
+        m_screenDesktopValues[static_cast<size_t>(idx)] = desktop;
+    } else {
+        m_screenDesktopKeys.push_back(screenId);
+        m_screenDesktopValues.push_back(desktop);
+    }
     Q_EMIT screenDesktopSeeded(screenId, desktop);
 }
 
@@ -707,13 +751,13 @@ void VirtualDesktopManager::clampScreenDesktopsToCount()
     // list, and retryOrAbandonRefresh rolling a count back.
     //
     // Mutate first, then emit the captured value — emitting mid-iteration could
-    // re-enter updateScreenDesktop and invalidate the hash iterator, and a
-    // re-entrant write must not change the value we report for this clamp.
-    QList<std::pair<QString, int>> clamped;
-    for (auto it = m_screenDesktops.begin(); it != m_screenDesktops.end(); ++it) {
-        if (it.value() > m_desktopCount) {
-            it.value() = m_desktopCount;
-            clamped.append({it.key(), m_desktopCount});
+    // re-enter updateScreenDesktop and invalidate vectors, and a re-entrant
+    // write must not change the value we report for this clamp.
+    QVarLengthArray<std::pair<QString, int>, 8> clamped;
+    for (size_t i = 0; i < m_screenDesktopValues.size(); ++i) {
+        if (m_screenDesktopValues[i] > m_desktopCount) {
+            m_screenDesktopValues[i] = m_desktopCount;
+            clamped.emplace_back(m_screenDesktopKeys[i], m_desktopCount);
         }
     }
     for (const auto& [screenId, desktop] : clamped) {

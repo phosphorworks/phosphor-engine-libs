@@ -61,6 +61,12 @@ activities.start();
 // service named one
 ```
 
+## Design notes
+
+`WorkspaceMap` stores ordered screen slices in a contiguous vector with a direct `desktopId` index for O(1) ownership,
+slice-position, and metadata operations. `VirtualDesktopManager` stores per-screen desktop numbers in parallel arrays
+so physical and virtual-screen queries resolve with `QStringView` and zero heap allocations.
+
 ## Dependencies
 
 - `QtCore`

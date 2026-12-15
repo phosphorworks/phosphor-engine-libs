@@ -188,6 +188,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-workspaces`: `WorkspaceMap` unifies screen order and slices in a contiguous vector with a direct
+  `(screenIndex, sliceIndex)` desktop index. `VirtualDesktopManager` stores per-screen desktops in parallel vectors for
+  zero-allocation `QStringView` lookups on physical and virtual screens. Both classes change size and member layout, so
+  this breaks the ABI. Rebuild consumers against the new headers.
 - `phosphor-placement`: `WindowTrackingService` reads `SnapState::table()` and `Layout::geometryTable()` directly on
   assignment, occupancy, empty-zone, resnap, frame-check, and stale-virtual-screen paths. These paths avoid
   materializing legacy `QHash` views on `SnapState`. `findEmptyZoneInLayout` tracks occupancy on the stack up to 64
