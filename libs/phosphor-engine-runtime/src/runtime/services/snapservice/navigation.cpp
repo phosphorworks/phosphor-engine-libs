@@ -374,7 +374,7 @@ void SnapService::snapAllWindows(const QString& screenId)
             continue;
         }
         QSize frameSize = m_adaptor->frameGeometry(canonicalId).size();
-        if (!frameSize.isValid()) {
+        if (frameSize.isEmpty()) {
             if (const std::optional<PhosphorEngine::WindowMetadata> meta = registry->metadata(instanceId);
                 meta && meta->width && meta->height && *meta->width > 0 && *meta->height > 0) {
                 frameSize = QSize(*meta->width, *meta->height);

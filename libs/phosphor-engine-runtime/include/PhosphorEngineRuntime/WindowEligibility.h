@@ -64,11 +64,11 @@ namespace PhosphorEngineRuntime::WindowEligibility {
 }
 
 /// True when @p frameSize meets the configured minimum window dimensions.
-/// An invalid size (not yet reported) passes. A non-positive threshold
-/// disables that axis.
+/// An empty or invalid size (not yet reported, including QRect().size() which
+/// is 0x0 and valid in Qt) passes. A non-positive threshold disables that axis.
 [[nodiscard]] inline bool meetsMinimumWindowSize(const QSize& frameSize, int minWidth, int minHeight)
 {
-    if (!frameSize.isValid()) {
+    if (frameSize.isEmpty()) {
         return true;
     }
     if (minWidth > 0 && frameSize.width() < minWidth) {

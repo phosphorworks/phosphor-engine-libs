@@ -328,6 +328,8 @@ private Q_SLOTS:
         QVERIFY(isStructurallyUnmanageableWindow(skipSwitcher, true));
 
         QVERIFY(meetsMinimumWindowSize(QSize(), 300, 200));
+        QVERIFY(meetsMinimumWindowSize(QRect().size(), 300, 200));
+        QVERIFY(meetsMinimumWindowSize(QSize(0, 0), 300, 200));
         QVERIFY(meetsMinimumWindowSize(QSize(300, 200), 300, 200));
         QVERIFY(!meetsMinimumWindowSize(QSize(299, 200), 300, 200));
         QVERIFY(!meetsMinimumWindowSize(QSize(300, 199), 300, 200));
@@ -395,6 +397,23 @@ private Q_SLOTS:
         runtime->windowTracker()->setFrameGeometry(QStringLiteral("org.example.desk|w-otherdesk"), 100, 100, 800, 600);
 
         auto* tracker = runtime->windowTracker();
+        // A window without reported frameGeometry or metadata (QRect().size() == 0x0)
+        // passes minimum-size checks instead of failing on QSize(0, 0).isValid().
+        QVERIFY(tracker->isWindowEligibleForTiling(QStringLiteral("org.example.unreported|w-bare"), kScreenA));
+
+        // When frameGeometry is unset (0x0), isWindowEligibleForTiling falls back
+        // to WindowMetadata width/height for minimum-size enforcement.
+        WindowMetadata smallMetaOnly;
+        smallMetaOnly.appId = QStringLiteral("org.example.metaonly");
+        smallMetaOnly.title = QStringLiteral("SmallMetaOnly");
+        smallMetaOnly.windowType = WindowType::Normal;
+        smallMetaOnly.virtualDesktop = 1;
+        smallMetaOnly.width = 120;
+        smallMetaOnly.height = 120;
+        runtime->windowRegistry()->canonicalizeWindowId(QStringLiteral("org.example.metaonly|w-small-meta"));
+        runtime->windowRegistry()->upsert(QStringLiteral("w-small-meta"), smallMetaOnly);
+        QVERIFY(!tracker->isWindowEligibleForTiling(QStringLiteral("org.example.metaonly|w-small-meta"), kScreenA));
+
         QVERIFY(!tracker->isWindowExcluded(QStringLiteral("org.example.ok|w-ok"), kScreenA));
         QVERIFY(tracker->isWindowExcluded(QStringLiteral("org.example.blanket|w-blanket"), kScreenA));
         QVERIFY(tracker->isWindowExcluded(QStringLiteral("org.example.placement|w-place"), kScreenA));
@@ -554,6 +573,20 @@ private Q_SLOTS:
                    QRect(100, 100, 800, 600), 1, WindowType::Normal, {{QString(MetaKey::IsMinimized), true}});
         pushWindow(*runtime, QStringLiteral("a-small"), QStringLiteral("org.example.small"), QStringLiteral("Small"),
                    QRect(100, 100, 120, 120));
+        // Sub-minimum metadata-only window on kScreenA (no setFrameGeometry call):
+        // frameGeometry() returns QRect() (0x0), so snapAllWindows must fall back
+        // to WindowMetadata width/height and reject it.
+        WindowMetadata smallMetaSnap;
+        smallMetaSnap.appId = QStringLiteral("org.example.smallmeta");
+        smallMetaSnap.title = QStringLiteral("SmallMetaSnap");
+        smallMetaSnap.windowType = WindowType::Normal;
+        smallMetaSnap.virtualDesktop = 1;
+        smallMetaSnap.positionX = 150;
+        smallMetaSnap.positionY = 150;
+        smallMetaSnap.width = 120;
+        smallMetaSnap.height = 120;
+        runtime->windowRegistry()->canonicalizeWindowId(QStringLiteral("org.example.smallmeta|a-small-meta"));
+        runtime->windowRegistry()->upsert(QStringLiteral("a-small-meta"), smallMetaSnap);
         pushWindow(*runtime, QStringLiteral("a-excl"), QStringLiteral("org.example.excluded"),
                    QStringLiteral("Excluded"), QRect(100, 100, 800, 600));
         pushWindow(*runtime, QStringLiteral("a-dlg"), QStringLiteral("org.example.dlg"), QStringLiteral("Dialog"),

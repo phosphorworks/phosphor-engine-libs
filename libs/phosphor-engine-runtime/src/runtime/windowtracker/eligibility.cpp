@@ -178,7 +178,7 @@ bool WindowTracker::isWindowEligibleForTiling(const QString& windowId, const QSt
     }
 
     QSize frameSize = frameGeometry(windowId).size();
-    if (!frameSize.isValid() && meta && meta->width && meta->height && *meta->width > 0 && *meta->height > 0) {
+    if (frameSize.isEmpty() && meta && meta->width && meta->height && *meta->width > 0 && *meta->height > 0) {
         frameSize = QSize(*meta->width, *meta->height);
     }
     if (m_settings
