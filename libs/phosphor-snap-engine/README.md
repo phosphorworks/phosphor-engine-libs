@@ -37,7 +37,9 @@ The engine **owns** `SnapState` (the mutable per-screen state that implements `I
 | Type | Purpose |
 |------|---------|
 | `PhosphorSnapEngine::SnapEngine`                   | Concrete `IPlacementEngine` for manual zone layouts |
-| `PhosphorSnapEngine::SnapState`                    | Per-screen `IPlacementState`: zone assignments, pre-tile geometry, floating set |
+| `PhosphorSnapEngine::SnapState`                    | Per-screen `IPlacementState` adapter over `SnapStateTable` |
+| `PhosphorSnapEngine::SnapStateTable`               | QObject-free Structure-of-Arrays (SoA) backing store with generational handles and open-addressed window lookup |
+| `PhosphorSnapEngine::SnapWindowHandle`             | Generational handle for O(1) window lookups in `SnapStateTable` |
 | `PhosphorEngine::ISnapSettings`                    | Settings the engine reads (exclusions, sticky-window handling, master toggle) |
 | `PhosphorSnapEngine::INavigationStateProvider`     | Narrow read-only state contract the daemon implements |
 | `PhosphorSnapEngine::IZoneAdjacencyResolver`       | Directional zone lookup contract the daemon implements |
@@ -76,6 +78,9 @@ The daemon then sends each screen's events to the engine of that screen. In phos
 - **State is shared, not owned.** Window tracking, the virtual-desktop manager, the layout registry and the zone
   detector are all outside the engine. `SnapState` is the one mutable item that this library owns. The engine reads
   or commands everything else.
+- **SoA backing store.** `SnapState` delegates per-window storage to `SnapStateTable`, a QObject-free generational slot
+  map with hot and cold SoA columns. Legacy `QHash` accessors materialize lazily on demand.
+  Pre-reserved `SnapState` mutations and `*Into` queries avoid steady-state `operator new` allocations.
 - **Cross-engine handoff.** `engineId()`, `handoffReceive` and `handoffRelease` implement the placement-engine
   handoff protocol. When a window moves from a snap screen to an autotile screen, its ownership moves cleanly, and
   the daemon does no bookkeeping.

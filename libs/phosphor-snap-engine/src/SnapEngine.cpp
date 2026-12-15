@@ -14,6 +14,8 @@
 #include "pendingcarries_p.h"
 #include "snapenginelogging.h"
 
+#include <QVarLengthArray>
+
 namespace PhosphorSnapEngine {
 
 using PhosphorEngine::NavigationContext;
@@ -943,11 +945,12 @@ void SnapEngine::reapplyLayout(const NavigationContext& ctx)
     // keeps a hidden single-membership window (F430).
     QSet<QString> inView;
     if (const SnapState* state = m_states.stateForKey(currentKeyForScreen(ctx.screenId))) {
-        for (auto it = state->zoneAssignments().cbegin(); it != state->zoneAssignments().cend(); ++it) {
-            if (!it.value().isEmpty()) {
-                inView.insert(it.key());
+        state->table().forEachSnapped([&inView](const QString& windowId, const QStringList& zoneIds,
+                                                const QString& /*screenId*/, int /*desktop*/) {
+            if (!zoneIds.isEmpty()) {
+                inView.insert(windowId);
             }
-        }
+        });
     }
     if (inView.isEmpty()) {
         // An empty set means every window to resnapCurrentAssignments.
@@ -972,6 +975,15 @@ void SnapEngine::reapplyManagedWindowAppearance()
     // holds memory rather than a placement, and its zone geometry would pull
     // the window into a zone it is not in (F104). So is a leftover in a store
     // the window is not a member of.
+    struct Restatement
+    {
+        QString windowId;
+        QRect geo;
+        QString primaryZoneId;
+        QString screenId;
+    };
+    QVarLengthArray<Restatement, 32> restatements;
+
     const auto& allStates = m_states.states();
     for (auto it = allStates.constBegin(); it != allStates.constEnd(); ++it) {
         SnapState* state = it.value();
@@ -980,16 +992,22 @@ void SnapEngine::reapplyManagedWindowAppearance()
             || !isActiveOnScreen(key.screenId)) {
             continue;
         }
-        const QStringList snapped = state->snappedWindows();
-        for (const QString& windowId : snapped) {
-            if (state->isFloating(windowId) || !holdsWindowInState(windowId, state)) {
+        const SnapStateTable& tbl = state->table();
+        for (const uint32_t slot : tbl.activeSlots()) {
+            const uint8_t flags = tbl.slotFlags(slot);
+            if ((flags & SnapStateTable::FlagHasZones) == 0 || (flags & SnapStateTable::FlagFloating) != 0
+                || (flags & SnapStateTable::FlagHasScreen) == 0) {
                 continue;
             }
-            const QStringList zoneIds = state->zonesForWindow(windowId);
+            const QString& windowId = tbl.slotWindowId(slot);
+            if (!holdsWindowInState(windowId, state)) {
+                continue;
+            }
+            const QStringList& zoneIds = tbl.slotZones(slot);
             if (zoneIds.isEmpty()) {
                 continue;
             }
-            const QString screenId = state->screenForWindow(windowId);
+            const QString& screenId = tbl.slotScreen(slot);
             if (screenId.isEmpty()) {
                 continue;
             }
@@ -997,9 +1015,12 @@ void SnapEngine::reapplyManagedWindowAppearance()
             if (!geo.isValid()) {
                 continue;
             }
-            Q_EMIT restatementGeometryRequested(windowId, geo.x(), geo.y(), geo.width(), geo.height(), zoneIds.first(),
-                                                screenId);
+            restatements.append(Restatement{windowId, geo, zoneIds.constFirst(), screenId});
         }
+    }
+    for (const Restatement& item : restatements) {
+        Q_EMIT restatementGeometryRequested(item.windowId, item.geo.x(), item.geo.y(), item.geo.width(),
+                                            item.geo.height(), item.primaryZoneId, item.screenId);
     }
 }
 

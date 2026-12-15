@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-snap-engine`: `SnapStateTable`, `SnapWindowHandle`, `SnapState::table`, `SnapState::reserve`, and
+  `SnapState::findHandle` add a QObject-free Structure-of-Arrays (SoA) table with generational handles and O(1)
+  open-addressed `QStringView` lookup. Pre-reserved `SnapState` hot paths run without `operator new` allocations when
+  caller scratch buffers hold bulk query results.
 - `phosphor-scroll-engine`: `ScrollStrip::relayoutInto` writes resolved column and tile geometry into a caller-owned
   `ResolvedStrip` buffer. `ScrollStrip::viewOffsetFor` is now public for offset-only queries, and `visibleColumnsInto`
   writes visible column pointers into caller scratch storage.
@@ -184,6 +188,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-snap-engine`: `SnapState` wraps `SnapStateTable` and lazily synchronizes legacy `QHash` views on read.
+  Internal resnap, rotation, and reapply paths read `SnapState::table()` directly. Resnap, rotation, and span paths use
+  stack-backed scratch arrays. `SnapState` changes size and member layout, so this breaks the ABI. Rebuild consumers
+  against the new header.
 - `phosphor-scroll-engine`: `ScrollStrip::relayout` measures column extents and view offset in one pass using
   stack-backed arrays. `windowTileCrossExtentPx` resolves only the target column, and `stripModel` walks resolved
   columns with a monotonic cursor. `ScrollEngine::updateInteractiveResize` reuses a per-slot scratch strip and resolved
