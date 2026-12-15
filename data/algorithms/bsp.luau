@@ -221,7 +221,7 @@ local function applyStoredSplits(node, splits, depth)
     applyStoredSplits(node.second, splits, depth + 1)
 end
 
-local function inferAreaAndGap(zones)
+local function inferAreaAndGap(zones: { { x: number, y: number, width: number, height: number } })
     local minX, minY = math.huge, math.huge
     local maxR, maxB = -math.huge, -math.huge
     for i = 1, #zones do
