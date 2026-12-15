@@ -16,6 +16,8 @@
 
 namespace PhosphorScrollEngine {
 
+struct ScrollInteractiveResizeTable;
+
 /// The pure scrolling-strip model: an ordered list of columns on an
 /// unbounded strip, viewed through a viewport of the work area's extent.
 ///
@@ -966,6 +968,12 @@ public:
     /// Resolve every non-minimized tile's absolute pixel rect against
     /// @p params. Pure function of the current model state; does not mutate.
     ResolvedStrip relayout(const ScrollLayoutParams& params) const;
+    /// Resolve every non-minimized tile into caller-owned @p out. Reuses
+    /// existing column and tile vector capacities across frames.
+    void relayoutInto(const ScrollLayoutParams& params, ResolvedStrip& out) const;
+    /// Return the derived viewport leading edge in strip coordinates without
+    /// laying out column tiles.
+    int viewOffsetFor(const ScrollLayoutParams& params) const;
 
     /// The whole strip as a renderer of a strip MAP reads it: every column's
     /// strip position and main extent, every tile's cross extent, the
@@ -1092,9 +1100,12 @@ private:
     /// @p refocus is true the niri close-focus policy picks the new focus.
     bool removeWindowInternal(const QString& windowId, const ScrollLayoutParams& params, bool refocus);
     // scrollstrip_relayout.cpp
+    friend struct ScrollInteractiveResizeTable;
     /// Pixel MAIN extent of column @p c under @p params including the floor
     /// columnMinExtentPx raises it to (a fully-minimized column resolves to 0).
     int columnExtentPx(const Column& c, const ScrollLayoutParams& params) const;
+    /// Compute pixel MAIN extent and whether the minimum floor pinned it in one pass.
+    int columnExtentAndPinned(const Column& c, const ScrollLayoutParams& params, bool& outPinnedByMin) const;
     /// The MAIN-extent floor columnExtentPx raises column @p c to under
     /// @p params: the largest of its visible tiles' floors along the strip
     /// (each tile's min-MAIN, raised to the extent its client's own commits
@@ -1132,8 +1143,6 @@ private:
     int columnStripPos(int columnIndex, const ScrollLayoutParams& params) const;
     /// Total strip MAIN extent under @p params.
     int stripExtentPx(const ScrollLayoutParams& params) const;
-    /// The derived viewport leading edge in strip coordinates.
-    int viewOffsetFor(const ScrollLayoutParams& params) const;
     /// Anchor value that centers column @p columnIndex in the viewport.
     int centeredAnchorFor(int columnIndex, const ScrollLayoutParams& params) const;
     /// Clamp @p anchor so the derived viewOffset stays within

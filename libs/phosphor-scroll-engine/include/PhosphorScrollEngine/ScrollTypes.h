@@ -1157,6 +1157,20 @@ struct ResolvedStrip
     int stripExtent = 0;
 };
 
+/// Clear @p out and write pointers to the columns of @p resolved that intersect
+/// @p workArea in strip order. Written pointers alias @p resolved and stay valid
+/// only while @p resolved is alive and unmodified.
+template<typename OutVec>
+inline void visibleColumnsInto(const ResolvedStrip& resolved, const QRect& workArea, OutVec& out)
+{
+    out.clear();
+    for (const ResolvedColumn& column : resolved.columns) {
+        if (column.rect.intersects(workArea)) {
+            out.append(&column);
+        }
+    }
+}
+
 /// The columns of @p resolved that intersect @p workArea, in strip order.
 ///
 /// Single definition of "visible" on purpose. The drag-insert hit-test and
@@ -1168,11 +1182,7 @@ struct ResolvedStrip
 inline QVector<const ResolvedColumn*> visibleColumnsOf(const ResolvedStrip& resolved, const QRect& workArea)
 {
     QVector<const ResolvedColumn*> visible;
-    for (const ResolvedColumn& column : resolved.columns) {
-        if (column.rect.intersects(workArea)) {
-            visible.append(&column);
-        }
-    }
+    visibleColumnsInto(resolved, workArea, visible);
     return visible;
 }
 

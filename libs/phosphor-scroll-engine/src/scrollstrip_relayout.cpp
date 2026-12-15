@@ -56,6 +56,128 @@ int crossStartFor(int contentCross, const ScrollLayoutParams& params, const QRec
     return crossLow + qMax(0, params.axis.crossSize(areaRect) - contentCross) / 2;
 }
 
+/// Resolve per-tile cross extents for a non-tabbed column stack into @p heights.
+/// Shared by relayoutInto() and windowTileCrossExtentPx() so both paths compute
+/// identical pixel heights without duplicating distribution or min-size logic.
+void solveStackHeights(const Column& col, const QVarLengthArray<int, 16>& visible, const QRect& colArea, int colGap,
+                       bool toEdges, const ScrollLayoutParams& params, QVarLengthArray<int, 16>& heights,
+                       int& outGapsTotal, int (*tileMinCrossFn)(const Tile&, const Column&, const ScrollLayoutParams&))
+{
+    const int n = static_cast<int>(visible.size());
+    outGapsTotal = colGap * (n - 1);
+    const int availH = qMax(n, params.axis.crossSize(colArea) - outGapsTotal);
+
+    heights.resize(n);
+    for (int vi = 0; vi < n; ++vi) {
+        heights[vi] = 0;
+    }
+    qreal autoWeightTotal = 0;
+    int fixedTotal = 0;
+    for (int vi = 0; vi < n; ++vi) {
+        const Tile& t = col.tiles.at(visible.at(vi));
+        // Maximize-to-edges overrides Fixed and Preset intents and distributes all
+        // tiles by weight while leaving stored intents untouched for restore.
+        if (toEdges) {
+            autoWeightTotal += qMax<qreal>(0.01, t.height.weight);
+            continue;
+        }
+        switch (t.height.kind) {
+        case WindowHeight::Fixed:
+            heights[vi] = qBound(1, t.height.fixedPx, availH);
+            fixedTotal += heights[vi];
+            break;
+        case WindowHeight::Preset:
+            heights[vi] = qMin(availH,
+                               proportionalPx(nearestPresetValue(params.presetWindowHeights, t.height.presetFraction),
+                                              params.axis.crossSize(colArea), colGap));
+            fixedTotal += heights[vi];
+            break;
+        case WindowHeight::Auto:
+            autoWeightTotal += qMax<qreal>(0.01, t.height.weight);
+            break;
+        }
+    }
+    if (n == 1) {
+        if (toEdges || col.tiles.at(visible.at(0)).height.kind == WindowHeight::Auto) {
+            heights[0] = availH;
+        }
+    } else {
+        // Reserve 1 px per Auto tile before scaling down overflowing Fixed and
+        // Preset heights so Auto tiles keep their minimum floor.
+        int autoCount = 0;
+        for (int vi = 0; vi < n; ++vi) {
+            if (col.tiles.at(visible.at(vi)).height.kind == WindowHeight::Auto) {
+                ++autoCount;
+            }
+        }
+        const int fixedBudget = qMax(0, availH - autoCount);
+        if (fixedTotal > fixedBudget && fixedTotal > 0) {
+            int scaledTotal = 0;
+            for (int vi = 0; vi < n; ++vi) {
+                if (heights[vi] > 0) {
+                    heights[vi] =
+                        qMax(1, static_cast<int>(static_cast<qint64>(heights[vi]) * fixedBudget / fixedTotal));
+                    scaledTotal += heights[vi];
+                }
+            }
+            fixedTotal = scaledTotal;
+        }
+        int autoAvail = qMax(0, availH - fixedTotal);
+        qreal weightLeft = autoWeightTotal;
+        for (int vi = 0; vi < n; ++vi) {
+            const Tile& t = col.tiles.at(visible.at(vi));
+            if (!toEdges && t.height.kind != WindowHeight::Auto) {
+                continue;
+            }
+            const qreal w = qMax<qreal>(0.01, t.height.weight);
+            const int h = (weightLeft > 0) ? qRound(autoAvail * (w / weightLeft)) : 0;
+            heights[vi] = qMax(1, h);
+            autoAvail -= heights[vi];
+            weightLeft -= w;
+        }
+    }
+    // Soft min-height clamp after distribution. If the clamp overflows availH,
+    // shrink tiles with slack above their floor proportionally.
+    if (params.respectMinimumSize) {
+        QVarLengthArray<int, 8> floors(n);
+        for (int vi = 0; vi < n; ++vi) {
+            floors[vi] = tileMinCrossFn(col.tiles.at(visible.at(vi)), col, params);
+        }
+        for (int vi = 0; vi < n; ++vi) {
+            const int floorPx = floors.at(vi);
+            if (floorPx > 0 && heights[vi] < floorPx) {
+                heights[vi] = qMin(floorPx, availH);
+            }
+        }
+        if (n > 1) {
+            int total = 0;
+            for (int vi = 0; vi < n; ++vi) {
+                total += heights[vi];
+            }
+            int excess = total - availH;
+            while (excess > 0) {
+                int slackTotal = 0;
+                for (int vi = 0; vi < n; ++vi) {
+                    slackTotal += qMax(0, heights[vi] - qMax(1, floors.at(vi)));
+                }
+                if (slackTotal <= 0) {
+                    break;
+                }
+                for (int vi = 0; vi < n && excess > 0; ++vi) {
+                    const int slack = qMax(0, heights[vi] - qMax(1, floors.at(vi)));
+                    if (slack <= 0) {
+                        continue;
+                    }
+                    const int cut =
+                        qMin(slack, qMax(1, static_cast<int>(static_cast<qint64>(excess) * slack / slackTotal)));
+                    heights[vi] -= cut;
+                    excess -= cut;
+                }
+            }
+        }
+    }
+}
+
 } // namespace
 
 int ScrollStrip::resolveColumnWidthPx(const ColumnWidth& width, const ScrollLayoutParams& params)
@@ -157,19 +279,47 @@ int ScrollStrip::windowTileCrossExtentPx(const QString& windowId, const ScrollLa
     if (colIdx < 0) {
         return -1;
     }
-    const ResolvedStrip resolved = relayout(params);
-    for (const ResolvedColumn& rc : resolved.columns) {
-        if (rc.columnIndex != colIdx) {
-            continue;
-        }
-        for (const ResolvedTile& rt : rc.tiles) {
-            if (rt.windowId == windowId) {
-                return params.axis.crossSize(rt.rect);
-            }
-        }
-        break;
+    const Column& col = m_columns.at(colIdx);
+    const int colW = columnExtentPx(col, params);
+    if (colW <= 0 || col.isEmpty()) {
+        return -1;
     }
-    return -1;
+
+    QVarLengthArray<int, 16> visible;
+    visible.reserve(col.tiles.size());
+    int targetVisibleIdx = -1;
+    for (int ti = 0; ti < col.tiles.size(); ++ti) {
+        if (!col.tiles.at(ti).minimized) {
+            if (col.tiles.at(ti).windowId == windowId) {
+                targetVisibleIdx = static_cast<int>(visible.size());
+            }
+            visible.append(ti);
+        }
+    }
+    if (targetVisibleIdx < 0) {
+        return -1;
+    }
+
+    const QRect area = params.workArea;
+    const StripAxis axis = params.axis;
+    const bool toEdges = col.maximizedToEdges;
+    const QRect colArea = toEdges ? rawAreaFor(params) : area;
+
+    if (col.display == ColumnDisplay::Tabbed) {
+        QRect colRect = axis.makeRect(axis.mainLow(colArea), axis.crossLow(colArea), colW, axis.crossSize(colArea));
+        if (!toEdges) {
+            const int tabbedCross = tabbedColumnCrossPx(col, params);
+            colRect = axis.makeRect(axis.mainLow(colArea), crossStartFor(tabbedCross, params, area), colW, tabbedCross);
+        }
+        const QRect full = params.tabIndicator.contentRectFor(colRect, static_cast<int>(visible.size()));
+        return axis.crossSize(full);
+    }
+
+    const int colGap = toEdges ? 0 : params.gap;
+    QVarLengthArray<int, 16> heights;
+    int gapsTotal = 0;
+    solveStackHeights(col, visible, colArea, colGap, toEdges, params, heights, gapsTotal, &ScrollStrip::tileMinCrossPx);
+    return heights[targetVisibleIdx];
 }
 
 int ScrollStrip::tileCrossCapacityPx(const QString& windowId, const ScrollLayoutParams& params) const
@@ -367,6 +517,8 @@ int ScrollStrip::tabbedColumnCrossPx(const Column& c, const ScrollLayoutParams& 
             break;
         }
     }
+    // Soft min-height clamp after distribution. If the clamp overflows availH,
+    // shrink tiles with slack above their floor proportionally.
     if (params.respectMinimumSize) {
         // Every visible tab is committed at this column's content rect, the
         // hidden ones included, so the floor is the tallest minimum in the
@@ -389,6 +541,13 @@ int ScrollStrip::tabbedColumnCrossPx(const Column& c, const ScrollLayoutParams& 
 
 int ScrollStrip::columnExtentPx(const Column& c, const ScrollLayoutParams& params) const
 {
+    bool pinnedByMin = false;
+    return columnExtentAndPinned(c, params, pinnedByMin);
+}
+
+int ScrollStrip::columnExtentAndPinned(const Column& c, const ScrollLayoutParams& params, bool& outPinnedByMin) const
+{
+    outPinnedByMin = false;
     // isEmpty first: isFullyMinimized answers FALSE for an empty column, so
     // without this the width/offset walks (columnStripPos, stripExtentPx,
     // visibleColumnIndices) would count a phantom column's width+gap while
@@ -414,7 +573,10 @@ int ScrollStrip::columnExtentPx(const Column& c, const ScrollLayoutParams& param
             return rawMain;
         }
     }
-    const int px = qMax(resolveColumnWidthPx(c.width, params), columnMinExtentPx(c, params));
+    const int intentPx = resolveColumnWidthPx(c.width, params);
+    const int minPx = columnMinExtentPx(c, params);
+    outPinnedByMin = !c.maximizedToEdges && minPx >= intentPx;
+    const int px = qMax(intentPx, minPx);
     return qMin(px, mainExtent(params));
 }
 
@@ -1086,7 +1248,34 @@ bool ScrollStrip::stripSettledInViewport(const ScrollLayoutParams& params) const
 ResolvedStrip ScrollStrip::relayout(const ScrollLayoutParams& params) const
 {
     ResolvedStrip out;
-    out.viewOffset = viewOffsetFor(params);
+    relayoutInto(params, out);
+    return out;
+}
+
+void ScrollStrip::relayoutInto(const ScrollLayoutParams& params, ResolvedStrip& out) const
+{
+    struct ColumnMeasure
+    {
+        int extent = 0;
+        bool pinnedByMin = false;
+    };
+
+    const int colCount = static_cast<int>(m_columns.size());
+    QVarLengthArray<ColumnMeasure, 32> measures;
+    measures.reserve(colCount);
+
+    int activeMainPos = 0;
+    const int activeEnd = (m_activeColumnIdx < 0) ? 0 : qBound(0, m_activeColumnIdx, colCount);
+    for (int ci = 0; ci < colCount; ++ci) {
+        bool pinned = false;
+        const int colW = columnExtentAndPinned(m_columns.at(ci), params, pinned);
+        measures.append(ColumnMeasure{colW, pinned});
+        if (ci < activeEnd && colW > 0) {
+            activeMainPos += colW + params.gap;
+        }
+    }
+
+    out.viewOffset = (m_activeColumnIdx < 0) ? 0 : (activeMainPos - m_viewAnchor);
 
     const QRect area = params.workArea;
     const StripAxis axis = params.axis;
@@ -1097,9 +1286,17 @@ ResolvedStrip ScrollStrip::relayout(const ScrollLayoutParams& params) const
     const int stripStart = axis.mainLow(area) - out.viewOffset;
     int mainCursor = stripStart;
 
-    for (int ci = 0; ci < m_columns.size(); ++ci) {
+    if (out.columns.capacity() < colCount) {
+        out.columns.reserve(colCount);
+    }
+
+    QVarLengthArray<int, 16> visible;
+    QVarLengthArray<int, 16> heights;
+    int outCount = 0;
+
+    for (int ci = 0; ci < colCount; ++ci) {
         const Column& col = m_columns.at(ci);
-        const int colW = columnExtentPx(col, params);
+        const int colW = measures[ci].extent;
         // col.isEmpty() is unreachable by construction (every removal path
         // closes an emptied column) but kept local so the invariant does
         // not depend on every future mutation site remembering it.
@@ -1107,97 +1304,38 @@ ResolvedStrip ScrollStrip::relayout(const ScrollLayoutParams& params) const
             continue; // fully minimized — occupies no strip width
         }
 
-        ResolvedColumn rc;
+        if (outCount >= static_cast<int>(out.columns.size())) {
+            out.columns.append(ResolvedColumn{});
+        }
+        ResolvedColumn& rc = out.columns[outCount++];
+        rc.tiles.clear();
         rc.columnIndex = ci;
         rc.tabbed = col.display == ColumnDisplay::Tabbed;
-        // Maximize-to-edges: the column resolves against the RAW work area on
-        // both axes with the inner gap suppressed inside it. Its strip-space
-        // position stays cursor-derived like every other column (the strip
-        // still scrolls it), shifted low by the outer gap so that a column
-        // sitting at the anchor lands on the raw area exactly — cursor math is
-        // workArea-based, and any anchor policy (pin, center, overflow) then
-        // differs from the raw rect only by outer-gap slivers that would
-        // otherwise peek through at the screen edges.
-        //
-        // The shift is UNCONDITIONAL, not gated on the column covering the
-        // viewport. A gate makes the emitted position jump by the outer gap at
-        // the moment the column stops covering, and that jump is invisible to
-        // the view coordinate the batch's viewDelta is differenced from. The
-        // effect then sees a window whose committed move is a gap MORE than
-        // the view slide it was told about, and runs a second per-window
-        // spring for the remainder — a full-screen-sized window scrolling with
-        // two overlapping animations on it, which is what the gate actually
-        // looked like in practice. Shifting every frame by the same constant
-        // keeps the column's motion equal to the view's, so the residual leg
-        // stays degenerate and one spring carries the strip.
+        rc.tabIndicatorRect = QRect();
+        rc.tabIndicatorPosition = TabIndicatorPosition::Left;
         const bool toEdges = col.maximizedToEdges;
         const QRect colArea = toEdges ? rawAreaFor(params) : area;
         const int colGap = toEdges ? 0 : gap;
+        // Shift maximized-to-edges columns unconditionally by the outer gap so
+        // every frame moves in lockstep with the strip view coordinate.
         const int mainStart = mainCursor - (axis.mainLow(area) - axis.mainLow(colArea));
-        // Published so a consumer can tell "the user asked for this extent"
-        // from "this column cannot be any narrower" — columnExtentPx takes the
-        // max of the two and the answer is indistinguishable afterwards. A
-        // maximized-to-edges extent is declared, never minimum-pinned.
-        //
-        // Nothing in this repository reads the field. It is computed anyway
-        // because ResolvedColumn is installed API and the field's documented
-        // meaning has to hold for whoever does, and dropping the member would
-        // shift the struct's layout. The cost is one more resolve of the pair
-        // columnExtentPx just took a max of, per column per relayout; sharing
-        // that work would mean splitting columnExtentPx, which owns the toEdges
-        // arm and the work-area cap every other extent walk depends on. The
-        // toEdges short-circuit below keeps the extra pair off the maximized
-        // path.
-        rc.extentPinnedByMinimum =
-            !toEdges && columnMinExtentPx(col, params) >= resolveColumnWidthPx(col.width, params);
+        rc.extentPinnedByMinimum = measures[ci].pinnedByMin;
         rc.maximizedToEdges = toEdges;
-        // The default: a column spans the FULL cross extent and only its main
-        // extent varies. The tabbed branch below is the one exception and
-        // rewrites this rect from the height intent of the tab that OWNS the
-        // column (see tabbedColumnCrossPx), which is not necessarily the tab
-        // on show and is not the only tab that may carry an intent.
         rc.rect = axis.makeRect(mainStart, axis.crossLow(colArea), colW, axis.crossSize(colArea));
 
-        // Same predicate as Column::visibleTileCount, which the two reservation
-        // sites use — visible.size() == col.visibleTileCount() by construction,
-        // and the indicator is sized from one while the tiles are laid out from
-        // the other, so the two must not drift. Spelled out here rather than
-        // routed through the accessor because this walk needs the INDICES; the
-        // accessor would allocate a vector for callers that only want the
-        // count.
-        QVector<int> visible;
-        visible.reserve(col.tiles.size());
+        visible.clear();
         for (int ti = 0; ti < col.tiles.size(); ++ti) {
             if (!col.tiles.at(ti).minimized) {
                 visible.append(ti);
             }
         }
+        if (rc.tiles.capacity() < visible.size()) {
+            rc.tiles.reserve(visible.size());
+        }
 
         if (rc.tabbed) {
-            // A tabbed column takes its CROSS extent from the height intent
-            // of the tab that OWNS it (Column::heightOwnerId), not from
-            // whichever tab is on show. niri parity for the SHAPE (a tabbed
-            // column may be shorter than the work area) but not for the
-            // bookkeeping: niri holds at most one non-Auto tile per column
-            // and so can scan for it, while a column here may carry several
-            // sized tiles and names its owner instead. So the rect the
-            // full-cross default above wrote
-            // is replaced before anything derives from it. Everything below —
-            // the indicator rect, the content rect the tabs are committed at —
-            // then follows the shortened column on its own.
-            //
-            // Maximize-to-edges wins over the owner's height intent: the flag
-            // declares the full raw cross extent, so the default rect above
-            // stands and the intent survives untouched for the restore. A
-            // column that IS short then takes the center policy, which is why
-            // the start edge comes from crossStartFor rather than the area.
             if (!toEdges) {
                 const int tabbedCross = tabbedColumnCrossPx(col, params);
-                // mainStart, matching the default rect above and the stack
-                // tiles below. It equals mainCursor on this branch today (the
-                // outer-gap shift is zero whenever !toEdges), but spelling the
-                // main-axis origin two ways in one function is how that stops
-                // being true silently.
                 rc.rect = axis.makeRect(mainStart, crossStartFor(tabbedCross, params, area), colW, tabbedCross);
             }
             // Only the active tile is laid out, at the column's content rect;
@@ -1206,14 +1344,9 @@ ResolvedStrip ScrollStrip::relayout(const ScrollLayoutParams& params) const
             if (col.tiles.at(activeTi).minimized && !visible.isEmpty()) {
                 activeTi = visible.first();
             }
-            // The indicator resolves against the count of VISIBLE tiles, not
-            // the column's total: a column whose extra tiles are all minimized
-            // presents as a single tab, so hideWhenSingleTab must hide it. The
-            // tiles then take whatever the indicator did not reserve, which is
-            // the whole column unless placeWithinColumn is set.
             rc.tabIndicatorPosition = params.tabIndicator.position;
-            rc.tabIndicatorRect = params.tabIndicator.indicatorRectFor(rc.rect, visible.size());
-            const QRect full = params.tabIndicator.contentRectFor(rc.rect, visible.size());
+            rc.tabIndicatorRect = params.tabIndicator.indicatorRectFor(rc.rect, static_cast<int>(visible.size()));
+            const QRect full = params.tabIndicator.contentRectFor(rc.rect, static_cast<int>(visible.size()));
             for (int ti : visible) {
                 ResolvedTile rt;
                 rt.windowId = col.tiles.at(ti).windowId;
@@ -1223,187 +1356,16 @@ ResolvedStrip ScrollStrip::relayout(const ScrollLayoutParams& params) const
                 rc.tiles.append(rt);
             }
         } else if (!visible.isEmpty()) {
-            // The stack, which runs ACROSS the strip: Fixed/Preset tiles take
-            // their px, Auto tiles share the remainder proportionally to
-            // weight. Every quantity from here to the end of the branch is a
-            // cross-axis extent, which is why "height" keeps its name — it is
-            // the role, not the screen dimension.
-            const int n = visible.size();
-            // colGap is 0 for a maximized-to-edges column: its stack divides
-            // the raw cross extent with no separation, matching the gap-free
-            // look the flag promises on every side.
-            const int gapsTotal = colGap * (n - 1);
-            const int availH = qMax(n, axis.crossSize(colArea) - gapsTotal);
+            const int n = static_cast<int>(visible.size());
+            int gapsTotal = 0;
+            solveStackHeights(col, visible, colArea, colGap, toEdges, params, heights, gapsTotal,
+                              &ScrollStrip::tileMinCrossPx);
 
-            QVector<int> heights(n, 0);
-            qreal autoWeightTotal = 0;
-            int fixedTotal = 0;
-            for (int vi = 0; vi < n; ++vi) {
-                const Tile& t = col.tiles.at(visible.at(vi));
-                // Maximize-to-edges wins over the tiles' height intents, the
-                // same override the tabbed branch applies to its owner's
-                // intent: the flag declares the full raw cross extent, so a
-                // Fixed/Preset tile is resolved as Auto (sharing by weight)
-                // and its stored intent survives untouched for the restore.
-                // Without this a lone Fixed/Preset tile kept its short height
-                // and the center policy floated it mid-screen while the
-                // column's main extent — and the compositor's maximize state —
-                // said full, which is the "maximize only widens" report.
-                if (toEdges) {
-                    autoWeightTotal += qMax<qreal>(0.01, t.height.weight);
-                    continue;
-                }
-                switch (t.height.kind) {
-                case WindowHeight::Fixed:
-                    heights[vi] = qBound(1, t.height.fixedPx, availH);
-                    fixedTotal += heights[vi];
-                    break;
-                case WindowHeight::Preset:
-                    heights[vi] =
-                        qMin(availH,
-                             proportionalPx(nearestPresetValue(params.presetWindowHeights, t.height.presetFraction),
-                                            axis.crossSize(colArea), colGap));
-                    fixedTotal += heights[vi];
-                    break;
-                case WindowHeight::Auto:
-                    autoWeightTotal += qMax<qreal>(0.01, t.height.weight);
-                    break;
-                }
-            }
-            // A lone tile fills the column height on Auto intent, or whenever
-            // the column is maximized to edges — that flag overrides the stored
-            // intent for as long as it is set, exactly as it does for the stack
-            // below and for the tabbed branch. Otherwise an explicit
-            // Fixed/Preset height is honored (niri parity — a solo window can
-            // be shorter than the column, leaving empty space below it). The
-            // explicit heights were already resolved and clamped to the work
-            // area in the switch above, and the min-height clamp below still
-            // applies.
-            if (n == 1) {
-                if (toEdges || col.tiles.at(visible.at(0)).height.kind == WindowHeight::Auto) {
-                    heights[0] = availH;
-                }
-            } else {
-                // Renormalize when the Fixed/Preset heights alone overflow
-                // the column: scale them down proportionally so the last
-                // window is not laid out past the bottom of the work area
-                // (each tile was only clamped individually above). Auto
-                // tiles keep a 1px floor below, so the Fixed/Preset budget
-                // is availH minus one pixel per Auto tile — without the
-                // reservation those floors would overflow the column again.
-                int autoCount = 0;
-                for (int vi = 0; vi < n; ++vi) {
-                    if (col.tiles.at(visible.at(vi)).height.kind == WindowHeight::Auto) {
-                        ++autoCount;
-                    }
-                }
-                const int fixedBudget = qMax(0, availH - autoCount);
-                if (fixedTotal > fixedBudget && fixedTotal > 0) {
-                    int scaledTotal = 0;
-                    for (int vi = 0; vi < n; ++vi) {
-                        if (heights[vi] > 0) {
-                            heights[vi] =
-                                qMax(1, static_cast<int>(static_cast<qint64>(heights[vi]) * fixedBudget / fixedTotal));
-                            scaledTotal += heights[vi];
-                        }
-                    }
-                    fixedTotal = scaledTotal;
-                }
-                int autoAvail = qMax(0, availH - fixedTotal);
-                qreal weightLeft = autoWeightTotal;
-                for (int vi = 0; vi < n; ++vi) {
-                    const Tile& t = col.tiles.at(visible.at(vi));
-                    // toEdges: every tile was accumulated as Auto above, so
-                    // every tile takes its weight share here too.
-                    if (!toEdges && t.height.kind != WindowHeight::Auto) {
-                        continue;
-                    }
-                    const qreal w = qMax<qreal>(0.01, t.height.weight);
-                    const int h = (weightLeft > 0) ? qRound(autoAvail * (w / weightLeft)) : 0;
-                    heights[vi] = qMax(1, h);
-                    autoAvail -= heights[vi];
-                    weightLeft -= w;
-                }
-            }
-            // Min-height clamp after distribution. Soft constraint: when
-            // even the floors overflow the column, the overflow stands and
-            // the trailing tiles lay out below the work area. No float-out
-            // policy exists for DECLARED minimums that overflow only
-            // together: the engine's oversized floats (the open-time check
-            // and its revisits through ScrollEngine::outgrowsWorkArea) fire
-            // for a declared minimum only when ONE window outgrows the work
-            // area. A committed cross floor is the exception, since the
-            // engine floats the window that teaches one its stack can never
-            // hold, and drops a held one the stack stops being able to hold
-            // (ScrollEngine::settleCommittedFloors). The whole clamp (and the
-            // rebalance it necessitates) is the respect-minimum-size arm:
-            // off, the distributed heights stand and the compositor's own
-            // min-size enforcement decides what overhangs.
-            if (params.respectMinimumSize) {
-                // tileMinCrossPx: heights[] divides the column ACROSS the
-                // strip, so the floor is the frame minimum on that axis,
-                // raised to any share the client's own commits hold the tile
-                // to. Resolved once, since the rebalance below reads it per
-                // pass. Held inline for an ordinary stack, so the relayout
-                // (which the indicator probe and the auto-scroll run per tick)
-                // pays no heap allocation for it; every slot is written below.
-                QVarLengthArray<int, 8> floors(n);
-                for (int vi = 0; vi < n; ++vi) {
-                    floors[vi] = tileMinCrossPx(col.tiles.at(visible.at(vi)), col, params);
-                }
-                for (int vi = 0; vi < n; ++vi) {
-                    const int floorPx = floors.at(vi);
-                    if (floorPx > 0 && heights[vi] < floorPx) {
-                        heights[vi] = qMin(floorPx, availH);
-                    }
-                }
-                // The clamp can push the stack past availH again (it has no
-                // budget of its own). Rebalance by shrinking tiles that still
-                // have slack above their own floor, proportionally to that
-                // slack; when every tile sits at its floor the overflow stands
-                // and the caller's cannot-fit policy applies.
-                if (n > 1) {
-                    int total = 0;
-                    for (int vi = 0; vi < n; ++vi) {
-                        total += heights[vi];
-                    }
-                    int excess = total - availH;
-                    while (excess > 0) {
-                        int slackTotal = 0;
-                        for (int vi = 0; vi < n; ++vi) {
-                            slackTotal += qMax(0, heights[vi] - qMax(1, floors.at(vi)));
-                        }
-                        if (slackTotal <= 0) {
-                            break;
-                        }
-                        for (int vi = 0; vi < n && excess > 0; ++vi) {
-                            const int slack = qMax(0, heights[vi] - qMax(1, floors.at(vi)));
-                            if (slack <= 0) {
-                                continue;
-                            }
-                            const int cut = qMin(
-                                slack, qMax(1, static_cast<int>(static_cast<qint64>(excess) * slack / slackTotal)));
-                            heights[vi] -= cut;
-                            excess -= cut;
-                        }
-                    }
-                }
-            } // respectMinimumSize
-
-            // The stack is laid out from the column's start edge unless the
-            // center policy is on and it came out short — see crossStartFor.
-            // Measured from the RESOLVED heights, so every arm above (the
-            // Fixed/Preset renormalize, the Auto share, the min-size clamp
-            // and its rebalance) is already folded in, and an overflowing
-            // stack yields no offset rather than a negative one.
-            //
-            // Against colArea, not area: a maximized-to-edges column is laid
-            // out in the RAW work area, and centering it in the gapped one
-            // would offset it by half the outer gap.
             int stackCross = gapsTotal;
             for (int vi = 0; vi < n; ++vi) {
                 stackCross += heights[vi];
             }
+            // Center short stacks within colArea (raw work area when maximized to edges).
             int crossCursor = crossStartFor(stackCross, params, colArea);
             for (int vi = 0; vi < n; ++vi) {
                 ResolvedTile rt;
@@ -1415,16 +1377,12 @@ ResolvedStrip ScrollStrip::relayout(const ScrollLayoutParams& params) const
             }
         }
 
-        out.columns.append(rc);
         mainCursor += colW + gap;
     }
-    // Derived from this walk's own accumulation rather than a second
-    // stripExtentPx pass: the cursor advanced colW + gap per contributing
-    // column, so dropping the trailing gap reproduces stripExtentPx exactly
-    // — this runs per tick on the auto-scroll and indicator paths, and the
-    // duplicate O(columns x tiles) walk was pure cost.
+    if (static_cast<int>(out.columns.size()) > outCount) {
+        out.columns.resize(outCount);
+    }
     out.stripExtent = (mainCursor > stripStart) ? mainCursor - stripStart - gap : 0;
-    return out;
 }
 
 } // namespace PhosphorScrollEngine

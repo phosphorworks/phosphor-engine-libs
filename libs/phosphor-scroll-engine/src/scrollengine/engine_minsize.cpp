@@ -10,6 +10,7 @@
 #include "scrollenginelogging.h"
 
 #include <algorithm>
+#include <utility>
 
 namespace PhosphorScrollEngine {
 
@@ -645,7 +646,7 @@ ScrollEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngine:
     slot.windowId = windowId;
     slot.stateKey = key;
     slot.edges = edges;
-    slot.savedStrip = strip;
+    ScrollInteractiveResizeTable::initProbe(slot, strip, colIdx, windowId);
     slot.params = std::move(params);
     slot.axis = axis;
     slot.initialWindowRect = initialWindowRect;
@@ -675,7 +676,8 @@ PhosphorEngine::LayoutProposal ScrollEngine::updateInteractiveResize(PhosphorEng
         return {};
     }
 
-    ScrollStrip probe = slot->savedStrip;
+    ScrollInteractiveResizeTable::resetProbe(*slot);
+    ScrollStrip& probe = slot->scratchProbe;
 
     const int dMain = slot->axis.isHorizontal() ? totalDelta.x() : totalDelta.y();
     const int dCross = slot->axis.isHorizontal() ? totalDelta.y() : totalDelta.x();
@@ -703,10 +705,15 @@ PhosphorEngine::LayoutProposal ScrollEngine::updateInteractiveResize(PhosphorEng
         }
     }
 
-    const ResolvedStrip resolved = probe.relayout(slot->params);
+    probe.relayoutInto(slot->params, slot->scratchResolved);
     PhosphorEngine::LayoutProposal proposal;
-    for (const ResolvedColumn& rc : resolved.columns) {
+    proposal.frames.reserve(slot->totalTileCount);
+    QRect proposedWindowRect;
+    for (const ResolvedColumn& rc : std::as_const(slot->scratchResolved.columns)) {
         for (const ResolvedTile& rt : rc.tiles) {
+            if (rt.windowId == slot->windowId) {
+                proposedWindowRect = rt.rect;
+            }
             proposal.frames.append(PhosphorEngine::WindowFrameProposal{rt.windowId, rt.rect});
         }
     }
@@ -714,7 +721,7 @@ PhosphorEngine::LayoutProposal ScrollEngine::updateInteractiveResize(PhosphorEng
 
     slot->hasUpdate = true;
     slot->lastDelta = totalDelta;
-    slot->lastProposedWindowRect = proposal.frameFor(slot->windowId);
+    slot->lastProposedWindowRect = proposedWindowRect;
     return proposal;
 }
 
