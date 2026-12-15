@@ -188,6 +188,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-placement`: `WindowTrackingService` reads `SnapState::table()` and `Layout::geometryTable()` directly on
+  assignment, occupancy, empty-zone, resnap, frame-check, and stale-virtual-screen paths. These paths avoid
+  materializing legacy `QHash` views on `SnapState`. `findEmptyZoneInLayout` tracks occupancy on the stack up to 64
+  zones and falls back to a heap set above 64 zones.
 - `phosphor-zone-rendering`: `ZoneShaderItem` parses zone payloads in one pass with cached `QString` keys and
   double-buffers its parse scratch vectors. It caches intrinsic highlight flags for zero-allocation hover moves and
   reuses its sync vector in `updatePaintNode`. `ZoneLabelTextureBuilder::build` uses cached keys, hoists `QFont` and

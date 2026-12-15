@@ -25,19 +25,26 @@ namespace PhosphorPlacement {
 void WindowTrackingService::unsnapForFloat(const QString& windowId)
 {
     PhosphorSnapEngine::SnapState* snapState = snapForWindow(windowId);
-    if (!snapState || !snapState->isWindowSnapped(windowId)) {
+    if (!snapState) {
         return;
     }
 
-    // Read zone/screen for logging BEFORE unsnapForFloat clears them.
-    QStringList zoneIds = snapState->zonesForWindow(windowId);
-    QString screenId = snapState->screenForWindow(windowId);
+    // Read zone, screen and desktop in one generational-handle lookup BEFORE unsnapForFloat clears them.
+    const auto handle = snapState->findHandle(windowId);
+    const auto& tbl = snapState->table();
+    if (!tbl.isSnapped(handle)) {
+        return;
+    }
+    const QStringList zoneIds = tbl.zones(handle);
+    const QString screenId = (tbl.flags(handle) & PhosphorSnapEngine::SnapStateTable::FlagHasScreen)
+        ? tbl.slotScreen(handle.index)
+        : QString();
     // The desktop this store's assignment belongs to, for the persisted map:
     // a window present on several desktops keeps its pre-float zones in
     // slot.zoneIds (the float-back), but its per-desktop entry has to go, or
     // a restart onto another desktop seeds the zone back as a live snap on
     // the desktop the user had floated it on.
-    const int floatedDesktop = snapState->desktopForWindow(windowId);
+    const int floatedDesktop = tbl.desktop(handle);
 
     // SnapState::unsnapForFloat saves pre-float state (windowId-keyed) and unassigns.
     auto unassignResult = snapState->unsnapForFloat(windowId);
@@ -82,9 +89,11 @@ bool WindowTrackingService::isWindowSticky(const QString& rawWindowId) const
     // before the metadata push (F293). A window that already existed when the
     // daemon registered never sends one, so the registry's copy of its last
     // metadata push answers instead (F610).
-    const auto it = m_windowStickyStates.constFind(canonicalizeForLookup(rawWindowId));
-    if (it != m_windowStickyStates.constEnd()) {
-        return it.value();
+    if (!m_windowStickyStates.isEmpty()) {
+        const auto it = m_windowStickyStates.constFind(canonicalizeForLookup(rawWindowId));
+        if (it != m_windowStickyStates.constEnd()) {
+            return it.value();
+        }
     }
     if (m_windowRegistry) {
         if (const auto ctx = m_windowRegistry->desktopContext(rawWindowId); ctx && ctx->sticky) {
@@ -157,12 +166,19 @@ QStringList WindowTrackingService::recordedSnapZones(const QString& windowId) co
         // desktop's store while the viewed desktop holds no membership, and
         // that store's zone is the wrong answer here (a return to snapping
         // would put the window in the other desktop's zone).
-        const QString screenId = snapState->screenForWindow(windowId);
+        const auto primaryHandle = snapState->findHandle(windowId);
+        const auto& primaryTbl = snapState->table();
+        const QString screenId = (primaryTbl.flags(primaryHandle) & PhosphorSnapEngine::SnapStateTable::FlagHasScreen)
+            ? primaryTbl.slotScreen(primaryHandle.index)
+            : QString();
         const PhosphorSnapEngine::SnapState* inView = snapForScreen(screenId);
+        QStringList live;
         if (inView && inView != snapState && snapHoldsWindow(windowId, inView)) {
             snapState = inView;
+            live = snapState->zonesForWindow(windowId);
+        } else {
+            live = primaryTbl.zones(primaryHandle);
         }
-        const QStringList live = snapState->zonesForWindow(windowId);
         if (!live.isEmpty() && snapState == inView) {
             return live;
         }
@@ -246,15 +262,20 @@ void WindowTrackingService::forEachZoneAssignedWindow(
         return;
     }
     for (PhosphorSnapEngine::SnapState* state : snapAllStates()) {
+        const auto& tbl = state->table();
+        if (tbl.snappedWindowCount() == 0) {
+            continue;
+        }
         // The store's context: a window held on several desktops or
         // activities has one membership per store, and only the key says
         // which context each is (F127, F565).
         const std::optional<PhosphorEngine::PlacementStateKey> key =
             m_snapResolver.keyFor ? m_snapResolver.keyFor(state) : std::nullopt;
-        const QHash<QString, QStringList>& zones = state->zoneAssignments();
-        const QHash<QString, QString>& screens = state->screenAssignments();
-        const QHash<QString, int>& desktops = state->desktopAssignments();
-        for (auto it = zones.constBegin(); it != zones.constEnd(); ++it) {
+        const int keyDesktop = (key && key->desktop > 0) ? key->desktop : 0;
+        const QString activity = key ? key->activity : QString();
+        // Walk the SoA SnapStateTable directly without materializing legacy
+        // QHash compatibility views or doing per-window secondary lookups.
+        tbl.forEachSnapped([&](const QString& windowId, const QStringList& zones, const QString& screen, int recorded) {
             // Membership guard: a window's data is authoritative only in the
             // stores it is a MEMBER of. Re-keying a window to a new
             // per-(screen,desktop,activity) store only moves the membership —
@@ -274,14 +295,13 @@ void WindowTrackingService::forEachZoneAssignedWindow(
             // entries in that holder are reported (that store is its own
             // owner); a leftover it has in a per-screen store is a phantom and
             // is skipped like any other non-member store.
-            const PhosphorSnapEngine::SnapState* owner = snapForWindow(it.key());
-            if (owner && owner != state && !snapHoldsWindow(it.key(), state)) {
-                continue;
+            const PhosphorSnapEngine::SnapState* owner = snapForWindow(windowId);
+            if (owner && owner != state && !snapHoldsWindow(windowId, state)) {
+                return;
             }
-            const int recorded = desktops.value(it.key(), 0);
-            const int desktop = (recorded != 0 && key && key->desktop > 0) ? key->desktop : recorded;
-            fn(it.key(), it.value(), screens.value(it.key()), desktop, key ? key->activity : QString(), state);
-        }
+            const int desktop = (recorded != 0 && keyDesktop > 0) ? keyDesktop : recorded;
+            fn(windowId, zones, screen, desktop, activity, state);
+        });
     }
 }
 

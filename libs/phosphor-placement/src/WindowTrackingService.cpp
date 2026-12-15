@@ -111,7 +111,39 @@ QString WindowTrackingService::canonicalizeForLookup(const QString& rawWindowId)
 void WindowTrackingService::assignWindowToZone(const QString& windowId, const QString& zoneId, const QString& screenId,
                                                int virtualDesktop)
 {
-    assignWindowToZones(windowId, QStringList{zoneId}, screenId, virtualDesktop);
+    Q_ASSERT(hasSnapState());
+    if (windowId.isEmpty() || zoneId.isEmpty()) {
+        return;
+    }
+
+    PhosphorSnapEngine::SnapState* snapState = snapForWindowOnScreen(windowId, screenId, virtualDesktop);
+    if (!snapState) {
+        return;
+    }
+
+    // Read every axis from one generational handle without allocating a QStringList.
+    const auto handle = snapState->findHandle(windowId);
+    const auto& tbl = snapState->table();
+    const QStringList& previousZones = tbl.zones(handle);
+    const bool zoneChanged = (previousZones.size() != 1 || previousZones.constFirst() != zoneId);
+    const bool screenChanged = (tbl.screenView(handle) != QStringView(screenId));
+    const bool desktopChanged = (tbl.desktop(handle) != virtualDesktop);
+
+    snapState->assignWindowToZone(windowId, zoneId, screenId, virtualDesktop);
+    if (!m_floatingWindows.isEmpty()) {
+        m_floatingWindows.remove(canonicalizeForLookup(windowId));
+        const QString appId = currentAppIdFor(windowId);
+        if (appId != windowId) {
+            m_floatingWindows.remove(appId);
+        }
+    }
+
+    if (zoneChanged) {
+        Q_EMIT windowZoneChanged(windowId, zoneId);
+    }
+    if (zoneChanged || screenChanged || desktopChanged) {
+        markDirty(DirtyZoneAssignments);
+    }
 }
 
 void WindowTrackingService::assignWindowToZones(const QString& windowId, const QStringList& zoneIds,
@@ -122,16 +154,28 @@ void WindowTrackingService::assignWindowToZones(const QString& windowId, const Q
         return;
     }
 
-    // Filter out empty/null zone IDs — callers may pass partially-valid lists
-    QStringList validZoneIds;
-    validZoneIds.reserve(zoneIds.size());
+    // Avoid allocating a filtered copy when every zone ID is already non-empty.
+    bool hasEmpty = false;
     for (const auto& id : zoneIds) {
-        if (!id.isEmpty()) {
-            validZoneIds.append(id);
+        if (id.isEmpty()) {
+            hasEmpty = true;
+            break;
         }
     }
-    if (validZoneIds.isEmpty()) {
-        return;
+
+    QStringList filteredZoneIds;
+    const QStringList* effectiveZoneIds = &zoneIds;
+    if (hasEmpty) {
+        filteredZoneIds.reserve(zoneIds.size());
+        for (const auto& id : zoneIds) {
+            if (!id.isEmpty()) {
+                filteredZoneIds.append(id);
+            }
+        }
+        if (filteredZoneIds.isEmpty()) {
+            return;
+        }
+        effectiveZoneIds = &filteredZoneIds;
     }
 
     // Resolve (and, on first placement, register) the per-screen store that owns
@@ -151,14 +195,17 @@ void WindowTrackingService::assignWindowToZones(const QString& windowId, const Q
     // switch, or sticky-window virtualDesktop=0 → !=0 commit) still needs the
     // DirtyZoneAssignments mark so the next save persists the new (screen,
     // desktop) tuple — otherwise the on-disk state silently rots.
-    const QStringList previousZones = snapState->zonesForWindow(windowId);
-    const QString previousScreen = snapState->screenForWindow(windowId);
-    const int previousDesktop = snapState->desktopForWindow(windowId);
-    const bool zoneChanged = (previousZones != validZoneIds);
-    const bool screenChanged = (previousScreen != screenId);
-    const bool desktopChanged = (previousDesktop != virtualDesktop);
+    const auto handle = snapState->findHandle(windowId);
+    const auto& tbl = snapState->table();
+    const bool zoneChanged = (tbl.zones(handle) != *effectiveZoneIds);
+    const bool screenChanged = (tbl.screenView(handle) != QStringView(screenId));
+    const bool desktopChanged = (tbl.desktop(handle) != virtualDesktop);
 
-    snapState->assignWindowToZones(windowId, validZoneIds, screenId, virtualDesktop);
+    if (effectiveZoneIds->size() == 1) {
+        snapState->assignWindowToZone(windowId, effectiveZoneIds->constFirst(), screenId, virtualDesktop);
+    } else {
+        snapState->assignWindowToZones(windowId, *effectiveZoneIds, screenId, virtualDesktop);
+    }
     // Mirror SnapState::assignWindowToZones's own floating-set removal (it removes
     // the window from its m_floatingWindows) at the WTS layer. The two sets are
     // independent — assigning
@@ -170,21 +217,20 @@ void WindowTrackingService::assignWindowToZones(const QString& windowId, const Q
     // shadowing is fragile and the explicit sync here makes the cross-layer
     // contract robust.
     //
-    // Remove BOTH the windowId AND the appId entry unconditionally. The
-    // appId-keyed entry only arises through the legacy bulk seeder
-    // (setFloatingWindows — unit tests and the pre-engine init window; no
-    // production restore path feeds it any more), but gating the appId
-    // removal on the windowId removal succeeding would miss exactly that
-    // shape. QSet::remove on a missing key is a documented no-op so the
-    // unconditional form is cost-equivalent in the no-op path.
-    m_floatingWindows.remove(canonicalizeForLookup(windowId));
-    const QString appId = currentAppIdFor(windowId);
-    if (appId != windowId) {
-        m_floatingWindows.remove(appId);
+    // Remove BOTH the windowId AND the appId entry unconditionally when the
+    // legacy set holds entries. The appId-keyed entry only arises through the
+    // legacy bulk seeder (setFloatingWindows — unit tests and the pre-engine
+    // init window; no production restore path feeds it any more).
+    if (!m_floatingWindows.isEmpty()) {
+        m_floatingWindows.remove(canonicalizeForLookup(windowId));
+        const QString appId = currentAppIdFor(windowId);
+        if (appId != windowId) {
+            m_floatingWindows.remove(appId);
+        }
     }
 
     if (zoneChanged) {
-        Q_EMIT windowZoneChanged(windowId, validZoneIds.first());
+        Q_EMIT windowZoneChanged(windowId, effectiveZoneIds->constFirst());
     }
     if (zoneChanged || screenChanged || desktopChanged) {
         // Only the zone/screen/desktop maps changed. Narrower than DirtyAll
@@ -206,16 +252,22 @@ bool WindowTrackingService::unassignFromStore(const QString& windowId, PhosphorS
 {
     if (!snapState)
         return false;
-    // Capture the removed zones BEFORE the unassign. The window's own store clears
-    // its per-key last-used inside unassignWindow; the global holder still carries
-    // the representative restored from disk, so clear it too if it named a removed zone.
-    const QStringList removedZones = snapState->zonesForWindow(windowId);
+    // Capture the removed zones and desktop in one lookup BEFORE the unassign.
+    // The window's own store clears its per-key last-used inside unassignWindow;
+    // the global holder still carries the representative restored from disk, so
+    // clear it too if it named a removed zone.
+    const auto handle = snapState->findHandle(windowId);
+    const auto& tbl = snapState->table();
+    if (!tbl.isSnapped(handle)) {
+        return false;
+    }
+    const QStringList removedZones = tbl.zones(handle);
     // The desktop this store's assignment belongs to, read BEFORE the
     // unassign clears it. A window present on several desktops has a zone
     // per desktop persisted in its record, and the store MERGES that map on
     // capture, so an unsnap here has to forget its desktop's entry explicitly
     // or a restart snaps the window back into the zone it just left.
-    const int unsnappedDesktop = snapState->desktopForWindow(windowId);
+    const int unsnappedDesktop = tbl.desktop(handle);
     auto result = snapState->unassignWindow(windowId);
     if (!result.wasAssigned) {
         return false;
@@ -281,12 +333,45 @@ QStringList WindowTrackingService::windowsInZone(const QString& zoneId) const
     // which a bus query (getWindowsInZone) can ask for at any time.
     // A zone lives on one screen, but iterate every store so the query is
     // screen-agnostic (matching the former single store).
+    if (zoneId.isEmpty()) {
+        return {};
+    }
+    const QList<PhosphorSnapEngine::SnapState*> states = snapAllStates();
+    if (states.isEmpty()) {
+        return {};
+    }
     QStringList result;
-    for (const PhosphorSnapEngine::SnapState* state : snapAllStates()) {
-        result += state->windowsInZone(zoneId);
+    if (states.size() == 1) {
+        states.constFirst()->table().windowsInZoneInto(zoneId, result);
+        return result;
+    }
+
+    // Reuse one scratch list across stores via windowsInZoneInto() so each
+    // store filters on its hot primary-zone hash column. Swap directly into
+    // result on the first matching store to avoid an extra copy in the common
+    // single-store case, and deduplicate only when multiple stores match.
+    QStringList storeMatches;
+    int matchedStores = 0;
+    for (const PhosphorSnapEngine::SnapState* state : states) {
+        const auto& tbl = state->table();
+        if (tbl.snappedWindowCount() == 0) {
+            continue;
+        }
+        tbl.windowsInZoneInto(zoneId, storeMatches);
+        if (storeMatches.isEmpty()) {
+            continue;
+        }
+        if (matchedStores == 0) {
+            result.swap(storeMatches);
+        } else {
+            result += storeMatches;
+        }
+        ++matchedStores;
     }
     // A window on several desktops holds the zone in each store (F182).
-    result.removeDuplicates();
+    if (matchedStores > 1) {
+        result.removeDuplicates();
+    }
     return result;
 }
 
@@ -294,13 +379,45 @@ QStringList WindowTrackingService::snappedWindows() const
 {
     // No snap store resolves: snapAllStates() is empty and nothing is snapped.
     // Reached over the bus (getSnappedWindows) and from the effect's re-sync.
+    const QList<PhosphorSnapEngine::SnapState*> states = snapAllStates();
+    if (states.isEmpty()) {
+        return {};
+    }
     QStringList result;
-    for (const PhosphorSnapEngine::SnapState* state : snapAllStates()) {
-        result += state->snappedWindows();
+    if (states.size() == 1) {
+        states.constFirst()->table().snappedWindowsInto(result);
+        return result;
+    }
+
+    qsizetype total = 0;
+    int nonEmptyStores = 0;
+    for (const PhosphorSnapEngine::SnapState* state : states) {
+        const int count = state->table().snappedWindowCount();
+        if (count > 0) {
+            total += count;
+            ++nonEmptyStores;
+        }
+    }
+    if (total == 0) {
+        return result;
+    }
+    result.reserve(total);
+    for (const PhosphorSnapEngine::SnapState* state : states) {
+        const auto& tbl = state->table();
+        if (tbl.snappedWindowCount() == 0) {
+            continue;
+        }
+        for (const uint32_t slot : tbl.activeSlots()) {
+            if ((tbl.slotFlags(slot) & PhosphorSnapEngine::SnapStateTable::FlagHasZones) != 0) {
+                result.append(tbl.slotWindowId(slot));
+            }
+        }
     }
     // A window snapped on several desktops is in several stores; the D-Bus
     // consumers of this list want each window once.
-    result.removeDuplicates();
+    if (nonEmptyStores > 1) {
+        result.removeDuplicates();
+    }
     return result;
 }
 
@@ -805,6 +922,9 @@ void WindowTrackingService::releaseEngineSlot(const QString& windowId, const QSt
 
 bool WindowTrackingService::isSuspensionFloat(const QString& windowId) const
 {
+    if (m_suspensionFloats.isEmpty()) {
+        return false;
+    }
     return m_suspensionFloats.contains(canonicalizeForLookup(windowId));
 }
 
@@ -815,6 +935,9 @@ void WindowTrackingService::markSuspensionFloat(const QString& windowId)
 
 void WindowTrackingService::clearSuspensionFloat(const QString& windowId)
 {
+    if (m_suspensionFloats.isEmpty()) {
+        return;
+    }
     m_suspensionFloats.remove(canonicalizeForLookup(windowId));
 }
 
@@ -828,6 +951,10 @@ bool WindowTrackingService::isWindowFloating(const QString& windowId) const
     // bit.
     if (m_engineFloatResolver) {
         return m_engineFloatResolver(windowId);
+    }
+
+    if (m_floatingWindows.isEmpty()) {
+        return false;
     }
 
     // Legacy fallback (unit tests / early init before engines are wired):

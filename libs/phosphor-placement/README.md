@@ -58,6 +58,12 @@ store. It builds a resolver whose every arm goes to that one store. It suits uni
 Each engine owns its float state. This service does not. A window floated in snapping mode is not floated for the
 autotile or scrolling engine. Never read the float verdict of one engine to gate the placement of another.
 
+## Design notes
+
+`WindowTrackingService` reads `SnapState::table()` and `Layout::geometryTable()` directly on hot assignment, occupancy,
+empty-zone, resnap, and frame-check paths. Direct table reads avoid materializing legacy `QHash` views on `SnapState`.
+`findEmptyZoneInLayout` tracks occupancy on the stack up to 64 zones and falls back to a heap set above 64 zones.
+
 ## Dependencies
 
 - `QtCore`, `QtGui`
