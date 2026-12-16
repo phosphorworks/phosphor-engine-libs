@@ -61,6 +61,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`: a window that maps maximized keeps its maximize on its own workspace when an autotile
+  or scrolling engine runs that workspace. `WindowTracker::moveWindowToOwnWorkspace` now hands the maximize to that
+  engine even when no engine had adopted the window yet. Before, the engine adopted the window as a plain tile or
+  column. That ended the maximize, and the own workspace closed again at once.
 - `phosphor-scroll-engine`: a window of the same app as a column maximized to the edges opens in a column of its own,
   not as a tab of that column. A tab group that a rule names still joins. `ScrollEngine::isMaximizedToEdges` is true
   only for a window that has its maximized column to itself. A tab or a stacked tile of a maximized column does not

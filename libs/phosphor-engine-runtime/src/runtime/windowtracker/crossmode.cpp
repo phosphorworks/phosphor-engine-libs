@@ -266,6 +266,35 @@ void WindowTracker::moveWindowToWorkspaceImpl(const QString& rawWindowId, const 
         && snapHoldReturnsTo(sourceEngine, windowId, landingScreen, targetDesktop,
                              m_layoutManager ? m_layoutManager->currentActivity() : QString());
     if (!sourceEngine || (!placedBySource && !returnsToHold && !m_service->isSuspensionFloat(windowId))) {
+        // A window that maps maximized takes its own workspace before any
+        // engine adopts it. A tiling engine that runs the own workspace then
+        // adopts it as it adopts any new window, as a plain column or tile.
+        // That ends the compositor's maximize, and with it the own workspace.
+        // So that engine takes it maximized to the edges, as it takes a
+        // maximized window that another engine placed.
+        if (ownWorkspaceTrip && !sourceEngine && m_layoutManager
+            && sourceMaximized(nullptr, m_windowRegistry.data(), windowId)) {
+            // The window stays on the sub-screen it maps on, which a split
+            // monitor can run in another mode than its other sub-screens.
+            // Before its first frame report, the metadata frame names it.
+            QString mapScreen = liveScreenForWindow(windowId);
+            if (mapScreen.isEmpty() && m_windowRegistry && m_service->screenManager()) {
+                const auto meta = m_windowRegistry->metadata(PhosphorIdentity::WindowId::extractInstanceId(windowId));
+                if (meta && meta->positionX && meta->positionY && meta->width && meta->height && *meta->width > 0
+                    && *meta->height > 0) {
+                    const QRect frame(*meta->positionX, *meta->positionY, *meta->width, *meta->height);
+                    mapScreen = WindowTrackingInternal::screenContaining(m_service->screenManager(), frame.center());
+                }
+            }
+            const QString screen = workspaceLandingScreen(windowId, mapScreen, targetScreenId);
+            PhosphorEngine::PlacementEngineBase* const targetEngine =
+                engineForMode(runningModeFor(screen, targetDesktop, m_layoutManager->currentActivity()));
+            if (auto* const tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(targetEngine)) {
+                tile->maximizeToEdgesOnArrival(windowId);
+            } else if (auto* const scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(targetEngine)) {
+                scroll->maximizeToEdgesOnArrival(windowId);
+            }
+        }
         // The output leg matters here too: a move-workspace-to-monitor rider
         // keeps its desktop, so the desktop leg alone would leave the floating
         // rider on the source output. The effect skips a leg that is already
