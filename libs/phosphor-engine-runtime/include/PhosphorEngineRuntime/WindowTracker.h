@@ -1862,7 +1862,10 @@ public:
      * zone, so its frame stays KWin's. A tiling destination of another
      * engine takes it maximized to the edges when its source engine had it
      * maximized (AutotileEngine::maximizeToEdgesOnArrival,
-     * ScrollEngine::maximizeToEdgesOnArrival). The source engine's own hold
+     * ScrollEngine::maximizeToEdgesOnArrival). A tiling destination also
+     * takes a window that no engine has adopted yet maximized to the edges
+     * when the compositor has it maximized: a window that maps maximized.
+     * The source engine's own hold
      * (holdForOwnWorkspace) keeps it when that engine runs the destination.
      * Every other move drops a maximize kept for an arrival that did not
      * come (dropMaximizeOnArrival).

@@ -323,7 +323,8 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
                 m_ownWorkspaceHolds.remove(windowId);
             } else {
                 // A hold with no origin is the arrival of a window that
-                // another engine placed (maximizeToEdgesOnArrival): a column
+                // another engine placed, or that no engine had adopted yet
+                // (maximizeToEdgesOnArrival): a column
                 // of the default width, and the hold ends here.
                 const bool arrivalOnly = hold->origin.screenId.isEmpty();
                 const bool maximize = hold->maximizedToEdges;
