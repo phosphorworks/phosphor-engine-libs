@@ -44,8 +44,7 @@ were split out of phosphor-libs, with their history, in November 2026.
   tree ships them. It names the tree in `PHOSPHOR_ENGINE_LIBS_DATA_DIR` for an app's tests.
 - `test_bundled_data` (in the engine runtime's tests) checks each layout and template against its schema and parser,
   and loads each algorithm. The app that pins this tree can check the pinned data again in its own CI. The layout
-  contract itself (`ILayoutSource`,
-  `LayoutPreview`, the zone JSON keys) is `phosphor-layout-api` in phosphor-libs.
+  contract itself (`ILayoutSource`, `LayoutPreview`, the zone JSON keys) is `phosphor-layout-api` in phosphor-libs.
 - The layouts, algorithms and templates are user-facing text: names and descriptions follow the writing rules.
 - `tools/phosphor-pack-validate/` is the checker of the shader packs of every family. It lives here because its overlay
   arm needs `phosphor-zone-rendering`. Its sources are the object library `phosphor_pack_validators`, which the
@@ -55,10 +54,17 @@ were split out of phosphor-libs, with their history, in November 2026.
 
 ## Build and test
 
-- `cmake --workflow --preset dev` configures into `build/`, builds phosphor-libs and every library here, and tests.
-  The other presets are `release` and `relwithdebinfo`. Follow `phosphor-works:build` for the memory cap, jobs, the
-  warning count and the non-unity gate.
-- The suite includes phosphor-libs' tests, because that tree builds as a subproject with tests on.
+```sh
+../workspace/tools/run-slot cmake --workflow --preset dev     # configure into build/, build, test
+../workspace/tools/run-slot ctest --test-dir build -R <name>  # one test
+```
+
+- Run builds and test runs through `../workspace/tools/run-slot` for the slot lock and 20 GB memory cap.
+- `cmake --workflow --preset dev` configures into `build/`, builds phosphor-libs and every library here, and runs
+  this repository's tests. The other presets are `release`, `relwithdebinfo` and `asan`.
+- The suite runs only phosphor-engine-libs' tests (`PHOSPHOR_LIBS_TESTS` is `OFF` when phosphor-libs builds as a
+  subproject).
+- Follow `phosphor-works:build` for job counts, the warning count and the non-unity gate.
 - CI is the shared C++ CI of the workspace repository (`cpp-ci.yml`): the `dev` preset on Arch and on Fedora 44 (older
   Qt), and `nix flake check`. Tests run with `QT_QPA_PLATFORM=offscreen`.
 
@@ -72,17 +78,10 @@ were split out of phosphor-libs, with their history, in November 2026.
   app is a parameter or a registration that the app supplies. `tools/check-app-names.py`, which `workspace/tools/sync`
   writes from the workspace repository, fails the `App names` CI job on an app name. The release history of
   `CHANGELOG.md` is the only exception.
-- The engine QML firewall fails the configure when a target in `PHOSPHOR_ENGINE_TARGETS` (zones, the three engines,
-  `PhosphorEngine`, workspaces, placement) reaches `Qt6::Qml` or `Qt6::Quick` anywhere in its link closure, and names
-  the chain. Add a new engine library to that list. Today only `phosphor-zone-rendering` and `phosphor-engine-runtime`
-  link Qml or Quick.
+- The engine QML firewall fails the configure when a target in `PHOSPHOR_ENGINE_TARGETS` reaches `Qt6::Qml` or
+  `Qt6::Quick`. Today only `phosphor-zone-rendering` and `phosphor-engine-runtime` link Qml or Quick.
 - The placement module firewall fails the configure when a target in `PHOSPHOR_PLACEMENT_MODULE_TARGETS` reaches a
-  target of the app that adds this tree, or compiles with an include directory of that app. It guards
-  `PhosphorEngineRuntime` and the zone rendering, the libraries that a settings module plugin may build on. Add the
-  target of each such plugin to that list.
-- Both firewalls are in `cmake/PhosphorEngineFirewalls.cmake`, on phosphor-libs' `phosphor_link_firewall()`. They run
-  at the end of the configure, and fail for a list entry that matches no target. `tests/firewalls` applies them to
-  fixture targets and shows that each one fails the configure.
+  target or include directory of the host app. See `.claude/rules/cmake.md` for firewall registration details.
 
 ### License
 
@@ -105,20 +104,9 @@ were split out of phosphor-libs, with their history, in November 2026.
 
 ### Pins and ABI
 
-- `cmake/PhosphorEngineLibsDependencies.cmake` pins the phosphor-libs commit and CPM.cmake. For the tests only, it
-  also pins a phosphor-shader-packs commit and a phosphor-components commit (`PHOSPHOR_ENGINE_LIBS_TEST_DEPS`), and
-  the glslang release that `phosphor_engine_libs_put_glslang_on_test_path()` puts on `PATH`. The placement settings
-  test builds the `Phosphor.Components` QML of that phosphor-components commit, so that every page compiles. Pin a
-  phosphor-components commit that pins the same phosphor-libs commit as this file. Luau and jsoncons come from
-  phosphor-libs' own pins at that commit. `nix/package.nix` repeats the phosphor-libs archive, and, for a build
-  with the tests, the phosphor-shader-packs and phosphor-components archives.
-- The Nix package builds the pinned phosphor-libs as a derivation of its own (`nix/phosphor-libs.nix`), links it
-  with `-DPHOSPHOR_LIBS_INSTALLED=ON` and propagates it. The tree is then only unpacked, for its CMake modules. A
-  library or tool here that links a phosphor-libs target finds its package first (`find_package(... CONFIG)` when
-  the target does not exist), or that build fails.
-- `-DCPM_phosphor-libs_SOURCE=<dir>` builds against a local phosphor-libs, `-DPHOSPHOR_LIBS_GIT_REF=<ref>` clones a
-  branch or commit, and `-DPHOSPHOR_DEPS_ARCHIVES=<dir>` builds offline (fill it with
-  `cmake -DPHOSPHOR_DEPS_FETCH=<dir> -P cmake/PhosphorEngineLibsDependencies.cmake`).
+- `cmake/PhosphorEngineLibsDependencies.cmake` pins phosphor-libs, CPM.cmake and the test-only dependencies.
+  `nix/package.nix` repeats those archives. See `.claude/rules/cmake.md` for Nix `PHOSPHOR_LIBS_INSTALLED=ON`,
+  offline archives and local checkout flags.
 - PlasmaActivities is optional. With it, `phosphor-workspaces` follows Plasma's activities.
 - Each shared library has `SOVERSION 0`. There is no ABI check yet.
 
@@ -132,32 +120,17 @@ were split out of phosphor-libs, with their history, in November 2026.
   you move either.
 - After a change here merges, move each consumer's pin: VERSION, URL, FILE and SHA256 together, and the same archive in
   its recipes. Build it against a local checkout with `-DCPM_phosphor-engine-libs_SOURCE=<absolute path>`.
-
-### As a subproject
-
-- Only when `PHOSPHOR_ENGINE_LIBS_TOP_LEVEL` is on does the tree set C++20, unity builds, `ENABLE_PCH`, ccache, ECM,
-  the KDE settings, `BUILD_TESTING` (default `OFF`), `QT_NO_CAST_FROM_ASCII` and clang-format.
-- The Qt lookups run at this tree's top scope before phosphor-libs is added, so the IMPORTED private Qt targets are
-  visible to the libraries here.
-- The test helpers come from phosphor-libs through `PHOSPHOR_LIBS_CMAKE_DIR`, which is on `CMAKE_MODULE_PATH` here:
-  `PhosphorTestIsolation` and `PhosphorTestPch`. A test tree that cannot find
-  `PhosphorTestIsolation.cmake` (a standalone configure of one library) falls back to a stand-in with no isolation.
+- Subproject CMake behavior (`PHOSPHOR_ENGINE_LIBS_TOP_LEVEL`, top-scope Qt private lookups and test helpers) lives in
+  `.claude/rules/cmake.md`.
 
 ## Where things are
 
-| Library | What it holds |
+[README.md](README.md#libraries) lists all 14 libraries under `libs/` and links each library's own `README.md`.
+Subproject, pin and firewall CMake details live in `.claude/rules/cmake.md`.
+
+| Area | Path |
 | --- | --- |
-| `phosphor-engine` | Engine contracts (`IPlacementEngine`, `IPlacementState`), window registry, `WindowPlacement` |
-| `phosphor-snap-engine` | Zone-based snap placement engine |
-| `phosphor-tile-engine` | Autotile placement engine (`AutotileEngine`, config, navigation) |
-| `phosphor-scroll-engine` | niri-style scrolling engine (`ScrollStrip` model of columns on an endless strip) |
-| `phosphor-zones` | Zone and layout primitives, `LayoutManager`, zone detection |
-| `phosphor-tiles` | Tiling-algorithm layer (`TilingAlgorithm`, `AlgorithmRegistry`, `SplitTree`, `LuauTileAlgorithm`) |
-| `phosphor-workspaces` | Virtual desktops and workspaces, optional Plasma activities |
-| `phosphor-placement` | Placement state tracking (window to zone, floating, auto-snap, resnap) |
-| `phosphor-engine-rules` | The rule action vocabulary (placement, context, appearance), its registration and evaluator scopes |
-| `phosphor-context-resolver` | Frozen per-screen snapshot of the effective mode and the disable and lock cascade |
-| `phosphor-zone-rendering` | Zone overlays drawn with shader packs (`ZoneShaderItem`, `org.phosphor.zonerendering`) |
-| `phosphor-engine-runtime` | Runtime a host embeds (settings, window tracking, services, overlays, `EngineRuntime`) |
-| `phosphor-placement-dbus` | `org.phosphor_works.Placement` D-Bus adaptors, bus authorization helpers, and `PlacementDBusHost` |
-| `phosphor-placement-settings` | The code of the `placement` settings control module (stores, services, shader preview), a static library |
+| Bundled data and schemas | `data/layouts/`, `data/algorithms/`, `data/scrolling-templates/`, `data/schemas/` |
+| Shader pack validator | `tools/phosphor-pack-validate/` |
+| Pins and CMake modules | `cmake/PhosphorEngineLibsDependencies.cmake`, `cmake/PhosphorEngineFirewalls.cmake` |
+| Firewall tests | `tests/firewalls/` |
