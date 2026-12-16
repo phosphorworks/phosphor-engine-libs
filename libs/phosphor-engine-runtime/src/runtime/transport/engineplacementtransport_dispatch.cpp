@@ -1389,6 +1389,12 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchRules(const
         svc->reloadRules();
         return makeOk();
     }
+    if (method == QLatin1String("windowRulesHeldOnRenumber")) {
+        if (!checkArity(args, 0)) {
+            return makeInvalidArgs(QString(Interface::Rules), method);
+        }
+        return makeOk({svc->windowRulesHeldOnRenumber()});
+    }
 
     return makeUnknownMethod(QString(Interface::Rules), method);
 }

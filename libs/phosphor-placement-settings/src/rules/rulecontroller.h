@@ -4,6 +4,7 @@
 #pragma once
 
 #include <PhosphorControl/PageController.h>
+#include <QDBusPendingCall>
 #include <QJSValue>
 #include <QObject>
 #include <QString>
@@ -12,7 +13,9 @@
 #include <QVariantMap>
 
 #include <functional>
+#include <optional>
 
+#include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorZones/AssignmentEntry.h>
 
@@ -92,6 +95,18 @@ public:
     /// host knows: the scoped id of the local page "rules" (pageids.h) for a
     /// module page.
     explicit RuleController(const QString& id, QObject* parent = nullptr);
+    /// The two asynchronous daemon calls of the controller. The default
+    /// calls org.phosphor_works.Placement.Rules on the session bus. A test
+    /// gives completed calls (QDBusPendingCall::fromCompletedCall) to the
+    /// constructor, so it never reads or writes the rules of a running
+    /// daemon, also not in the first fetch. An empty member keeps the
+    /// default call.
+    struct DaemonCalls
+    {
+        std::function<QDBusPendingCall()> getAllRules;
+        std::function<QDBusPendingCall(const QString& rulesJson)> setAllRules;
+    };
+    RuleController(const QString& id, DaemonCalls calls, QObject* parent = nullptr);
     ~RuleController() override;
 
     /// PhosphorControl::StagingDomain contract. apply() dispatches
@@ -305,6 +320,23 @@ public:
     /// settings-profiles feature when a profile is activated. The whole-set
     /// replacement matches the daemon's setAllRules D-Bus contract.
     void stageUserRules(const QList<PhosphorRules::Rule>& userRules);
+
+    /// Moves the desktops that the staged rules and the saved snapshot name
+    /// after KWin renumbered its desktops, as the daemon moves its saved
+    /// rules (ContextRuleBridge::remapContextRules with
+    /// DesktopRemap::settingTarget). An unsaved rule then names the desktop
+    /// it was made for. The daemon's rulesChanged for the same renumber
+    /// matches the moved snapshot, so it raises no conflict. When that
+    /// rulesChanged came first and raised the conflict, the moved snapshot
+    /// clears it. RuleLookups::install connects this to
+    /// SettingsCatalog::desktopsRenumbered.
+    void renumberDesktops(const PhosphorEngine::DesktopRemap& remap);
+    /// Whether the daemon holds the window rules through a renumber and
+    /// moves only the context settings, as it does while dynamic workspaces
+    /// run (PhosphorEngineRuntime::holdWindowRulesWhile). renumberDesktops
+    /// then does the same. RuleLookups::install sets it to ask the daemon
+    /// (windowRulesHeldOnRenumber). Without one, the window rules move.
+    void setWindowRulesHeldProvider(std::function<bool()> provider);
 
     // ── Rule CRUD, keyed by UUID, never by index ──────────────────────────
 
@@ -555,6 +587,18 @@ Q_SIGNALS:
     /// its discardResult.
     void revertFinished(bool success);
 
+private Q_SLOTS:
+    // A slot so that the tests can hand it a reply through
+    // QMetaObject::invokeMethod. Connect no signal to it.
+    /// The reply of getAllRules: @p json is the daemon's rule set. A fetch
+    /// of revert() (@p fromRevert) loads it. Another fetch loads it while
+    /// the page is clean. While the page is dirty it only compares the set
+    /// with the saved snapshot, and raises daemonChangedWhileDirty when
+    /// they differ. A malformed or empty @p json changes no rule. On a dirty
+    /// page it raises daemonChangedWhileDirty, because the sets cannot be
+    /// compared.
+    void onDaemonRules(const QString& json, bool fromRevert);
+
 private:
     QVariantMap m_parts;
     void setDirty(bool dirty);
@@ -609,6 +653,11 @@ private:
     /// covers transport errors via the applyResult signal.
     bool pushToDaemonAsync(const QList<PhosphorRules::Rule>& rules);
 
+    /// @p rules with the desktops they name moved by @p remap, as the daemon
+    /// moves its saved rules.
+    static QList<PhosphorRules::Rule> renumberedRules(const QList<PhosphorRules::Rule>& rules,
+                                                      const PhosphorEngine::DesktopRemap& remap, bool windowRulesHeld);
+
     /// Re-stamp every rule's priority as one global descending list-order
     /// sequence (earlier row ⇒ higher priority, spaced by a fixed step). There
     /// are no priority bands: a rule's precedence is purely its position in the
@@ -635,6 +684,16 @@ private:
     /// The rule set as last synced with the daemon. Backs the value-based
     /// userRulesDirty check.
     QList<PhosphorRules::Rule> m_savedRules;
+    /// The daemon's set that the last fetch while dirty found. A renumber
+    /// that moves the snapshot onto it clears the conflict it raised.
+    std::optional<QList<PhosphorRules::Rule>> m_daemonRulesWhileDirty;
+    /// See setWindowRulesHeldProvider.
+    std::function<bool()> m_windowRulesHeld;
+    static DaemonCalls withDefaults(DaemonCalls calls);
+    DaemonCalls m_daemonCalls;
+    /// Set when a renumber came while a setAllRules push was in flight. The
+    /// reply then keeps the page dirty (see pushToDaemonAsync).
+    bool m_renumberedDuringCommit = false;
     bool m_dirty = false;
     bool m_daemonReachable = false;
     bool m_daemonChangedWhileDirty = false;
