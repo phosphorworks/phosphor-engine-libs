@@ -60,6 +60,7 @@ phosphorengineruntime_add_test(test_screen_rename_release)
 phosphorengineruntime_add_test(test_desktop_id_moves)
 target_link_libraries(test_desktop_id_moves PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
                                                     PhosphorSnapEngine::PhosphorSnapEngine)
+phosphorengineruntime_add_test(test_float_restore_maximized)
 phosphorengineruntime_add_test(test_known_desktops_save)
 target_link_libraries(test_known_desktops_save PRIVATE PhosphorPlacement::PhosphorPlacement PhosphorRules::PhosphorRules
                                                        PhosphorZones::PhosphorZones)
