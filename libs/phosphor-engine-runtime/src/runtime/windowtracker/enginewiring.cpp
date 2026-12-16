@@ -473,7 +473,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     // float-restore geometry application for free.
     // ═══════════════════════════════════════════════════════════════════════════
     const auto floatRestoreRelay = [this](const QString& windowId, const QRect& geometry, const QString& screenId) {
-        if (!geometry.isValid()) {
+        if (!geometry.isValid() || fillsOutputForRestore(windowId, "float-back")) {
             return;
         }
         // The RouteToScreen translation that can follow inside this same
@@ -617,7 +617,7 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
 void WindowTracker::relaySizeRestore(PhosphorZones::AssignmentEntry::Mode mode, const QString& windowId,
                                      const QSize& size, const QString& screenId)
 {
-    if (size.isEmpty()) {
+    if (size.isEmpty() || fillsOutputForRestore(windowId, "free size")) {
         return;
     }
     // A remembered size is half of a reopen restore, and the move back to the
@@ -643,6 +643,25 @@ void WindowTracker::relaySizeRestore(PhosphorZones::AssignmentEntry::Mode mode, 
     m_pendingOpenSize.insert(shadowWindowId(windowId), size);
     Q_EMIT applyGeometryRequested(windowId, 0, 0, size.width(), size.height(), QString(), screenId, true,
                                   static_cast<int>(PhosphorProtocol::PlacementPurpose::UserVerb));
+}
+
+bool WindowTracker::fillsOutputForRestore(const QString& windowId, const char* what) const
+{
+    // The frame of a maximized window (on both axes or on one) or of a
+    // fullscreen window belongs to the compositor, so a remembered free spot
+    // or size must not replace it. A
+    // floating window that the user maximizes on a screen whose engine
+    // releases it (a move to its own workspace) opens again in the engine of
+    // the destination, and that open takes its floating record. A float-back
+    // applied then moved the window off the output while the compositor still
+    // reported it maximized. The capture side refuses such a frame for the
+    // same reason (recordFloatingClose).
+    if (!m_windowRegistry || !m_windowRegistry->fillsOutputState(windowId).value_or(false)) {
+        return false;
+    }
+    qCInfo(lcDbusWindow) << "restore of the" << what << "of" << windowId
+                         << "declined because the window is maximized or fullscreen";
+    return true;
 }
 
 void WindowTracker::setRuleStore(PhosphorRules::RuleStore* store)
