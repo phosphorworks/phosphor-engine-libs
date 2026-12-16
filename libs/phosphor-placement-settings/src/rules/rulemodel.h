@@ -14,6 +14,7 @@
 #include <PhosphorRules/Rule.h>
 
 #include <functional>
+#include <vector>
 
 namespace PhosphorPlacementSettings {
 
@@ -321,6 +322,24 @@ Q_SIGNALS:
     void ruleSectionChanged();
 
 private:
+    /// Dense hot metadata cached parallel to m_rules for O(1) zero-allocation
+    /// role reads. Invalidated automatically when ActionRegistry or
+    /// FieldRegistry advances its revision.
+    struct RuleRowHot
+    {
+        QString idString;
+        Section section = Section::Advanced;
+        int conditionCount = 0;
+        int validationIssueCount = 0;
+        int inertAnimationActionCount = 0;
+        bool isComposite = false;
+        bool actionsContextOnly = false;
+    };
+
+    static RuleRowHot buildRowHot(const PhosphorRules::Rule& rule);
+    void ensureHotCacheCurrent() const;
+    void rebuildRowIndex();
+
     /// Index of the rule with @p id, or -1.
     int indexOf(const QUuid& id) const;
 
@@ -335,6 +354,10 @@ private:
     /// Total leaf-predicate count in a match tree.
     static int conditionCount(const PhosphorRules::MatchExpression& match);
     QList<PhosphorRules::Rule> m_rules;
+    QHash<QUuid, int> m_rowById;
+    mutable std::vector<RuleRowHot> m_hot;
+    mutable quint64 m_cachedActionRevision = 0;
+    mutable quint64 m_cachedFieldRevision = 0;
     LabelLookup m_screenLookup;
     LabelLookup m_activityLookup;
     LabelLookup m_zoneLookup;

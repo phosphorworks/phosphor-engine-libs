@@ -5,13 +5,14 @@
 
 #include "placementsettingsnamespace.h"
 
-#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
 
+#include <array>
 #include <functional>
 #include <optional>
+#include <vector>
 
 namespace PhosphorEngineRuntime {
 class Settings;
@@ -98,7 +99,7 @@ public:
 
     bool hasPendingAssignments() const
     {
-        return !m_assignments.isEmpty();
+        return !m_assignments.empty();
     }
 
     /// Move the staged assignments with their desktops after the virtual
@@ -183,20 +184,22 @@ public:
     [[nodiscard]] bool flushQuickSlotsToDaemon();
 
 private:
+    struct QuickSlotEntry
+    {
+        int slot = 0;
+        QString layoutId;
+    };
+
     StagedAssignment& assignmentEntry(const QString& screen, int desktop, const QString& activity);
     const StagedAssignment* assignmentEntryConst(const QString& screen, int desktop, const QString& activity) const;
 
-    static QString assignmentCacheKey(const QString& screen, int desktop, const QString& activity);
+    /// Returns the mode slot table index (0..2), or -1 for an unknown mode.
+    static int quickSlotModeIndex(int mode) noexcept;
+    std::vector<QuickSlotEntry>* quickSlotsFor(int mode) noexcept;
+    const std::vector<QuickSlotEntry>* quickSlotsFor(int mode) const noexcept;
 
-    /// The staged slots of the wire mode @p mode, or nullptr for an unknown
-    /// mode.
-    QHash<int, QString>* quickSlotsFor(int mode);
-    const QHash<int, QString>* quickSlotsFor(int mode) const;
-
-    QHash<QString, StagedAssignment> m_assignments;
-    QHash<int, QString> m_snappingQuickSlots;
-    QHash<int, QString> m_tilingQuickSlots;
-    QHash<int, QString> m_scrollingQuickSlots;
+    std::vector<StagedAssignment> m_assignments;
+    std::array<std::vector<QuickSlotEntry>, 3> m_quickSlots;
 };
 
 } // namespace PhosphorPlacementSettings

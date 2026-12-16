@@ -14,60 +14,60 @@
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorZones/AssignmentEntry.h>
 
-#include <QChar>
 #include <QDBusMessage>
-#include <QLatin1String>
 #include <QLoggingCategory>
 #include <QStringLiteral>
 
+#include <cstddef>
 #include <utility>
 
 namespace PhosphorPlacementSettings {
 
 // ─── Assignment staging ──────────────────────────────────────────────
 
-QString StagingService::assignmentCacheKey(const QString& screen, int desktop, const QString& activity)
-{
-    // Resolve connector names to EDID-based screen IDs so cache keys
-    // match regardless of whether the caller passes "DP-3" or the full ID.
-    const QString resolved = PhosphorScreens::ScreenIdentity::idForName(screen);
-    return resolved + QChar(0x1F) + QString::number(desktop) + QChar(0x1F) + activity;
-}
-
 StagingService::StagedAssignment& StagingService::assignmentEntry(const QString& screen, int desktop,
                                                                   const QString& activity)
 {
-    const QString key = assignmentCacheKey(screen, desktop, activity);
-    auto it = m_assignments.find(key);
-    if (it == m_assignments.end()) {
-        StagedAssignment entry;
-        entry.screenId = PhosphorScreens::ScreenIdentity::idForName(screen);
-        entry.virtualDesktop = desktop;
-        entry.activityId = activity;
-        it = m_assignments.insert(key, entry);
+    // Resolve connector names to EDID-based screen IDs once so staged lookups
+    // match whether callers pass "DP-3" or the full ID.
+    const QString resolved = PhosphorScreens::ScreenIdentity::idForName(screen);
+    for (StagedAssignment& entry : m_assignments) {
+        if (entry.virtualDesktop == desktop && entry.screenId == resolved && entry.activityId == activity) {
+            return entry;
+        }
     }
-    return *it;
+    StagedAssignment entry;
+    entry.screenId = resolved;
+    entry.virtualDesktop = desktop;
+    entry.activityId = activity;
+    m_assignments.push_back(std::move(entry));
+    return m_assignments.back();
 }
 
 const StagingService::StagedAssignment* StagingService::assignmentEntryConst(const QString& screen, int desktop,
                                                                              const QString& activity) const
 {
-    const QString key = assignmentCacheKey(screen, desktop, activity);
-    auto it = m_assignments.constFind(key);
-    return it != m_assignments.constEnd() ? &(*it) : nullptr;
+    if (m_assignments.empty()) {
+        return nullptr;
+    }
+    const QString resolved = PhosphorScreens::ScreenIdentity::idForName(screen);
+    for (const StagedAssignment& entry : m_assignments) {
+        if (entry.virtualDesktop == desktop && entry.screenId == resolved && entry.activityId == activity) {
+            return &entry;
+        }
+    }
+    return nullptr;
 }
 
 bool StagingService::renumberDesktops(const std::function<int(int)>& position)
 {
-    if (!position || m_assignments.isEmpty()) {
+    if (!position || m_assignments.empty()) {
         return false;
     }
     bool changed = false;
-    // Built fresh, so that a moving entry cannot land on a key that the walk
-    // has not reached yet.
-    QHash<QString, StagedAssignment> renumbered;
-    renumbered.reserve(m_assignments.size());
-    for (StagedAssignment entry : std::as_const(m_assignments)) {
+    std::size_t writeIdx = 0;
+    for (std::size_t readIdx = 0; readIdx < m_assignments.size(); ++readIdx) {
+        StagedAssignment& entry = m_assignments[readIdx];
         if (entry.virtualDesktop > 0) {
             const int to = position(entry.virtualDesktop);
             if (to <= 0) {
@@ -81,25 +81,53 @@ bool StagingService::renumberDesktops(const std::function<int(int)>& position)
                 changed = true;
             }
         }
-        renumbered.insert(assignmentCacheKey(entry.screenId, entry.virtualDesktop, entry.activityId), entry);
+        // Preserve map overwrite semantics if a non-injective remap maps two
+        // entries onto the same context triple.
+        bool merged = false;
+        for (std::size_t prev = 0; prev < writeIdx; ++prev) {
+            StagedAssignment& existing = m_assignments[prev];
+            if (existing.virtualDesktop == entry.virtualDesktop && existing.screenId == entry.screenId
+                && existing.activityId == entry.activityId) {
+                existing = std::move(entry);
+                merged = true;
+                break;
+            }
+        }
+        if (!merged) {
+            if (writeIdx != readIdx) {
+                m_assignments[writeIdx] = std::move(entry);
+            }
+            ++writeIdx;
+        }
     }
-    m_assignments = std::move(renumbered);
+    m_assignments.resize(writeIdx);
     return changed;
 }
 
 void StagingService::clearAll()
 {
     m_assignments.clear();
-    m_snappingQuickSlots.clear();
-    m_tilingQuickSlots.clear();
-    m_scrollingQuickSlots.clear();
+    for (auto& slotList : m_quickSlots) {
+        slotList.clear();
+    }
 }
 
 void StagingService::removeStagedAssignment(const QString& screen, int desktop, const QString& activity)
 {
-    // Erase the map entry entirely (keyed the same way assignmentEntry
-    // keys it) so the flush never sees this context at all.
-    m_assignments.remove(assignmentCacheKey(screen, desktop, activity));
+    if (m_assignments.empty()) {
+        return;
+    }
+    const QString resolved = PhosphorScreens::ScreenIdentity::idForName(screen);
+    for (std::size_t i = 0; i < m_assignments.size(); ++i) {
+        const StagedAssignment& entry = m_assignments[i];
+        if (entry.virtualDesktop == desktop && entry.screenId == resolved && entry.activityId == activity) {
+            if (i + 1 < m_assignments.size()) {
+                m_assignments[i] = std::move(m_assignments.back());
+            }
+            m_assignments.pop_back();
+            return;
+        }
+    }
 }
 
 void StagingService::stageAssignmentEntry(const QString& screen, int desktop, const QString& activity, int mode,
@@ -141,11 +169,9 @@ bool StagingService::flushAssignmentsToDaemon(const std::function<bool(const QSt
             ok = false;
         }
     };
-    // A MUTATING walk: a refused template id is erased from its entry below so
-    // the retained map cannot re-refuse it forever. Only entry VALUES are
-    // touched, never the key set, so the iterator stays valid throughout.
-    for (auto it = m_assignments.begin(); it != m_assignments.end(); ++it) {
-        auto& s = it.value();
+    // A mutating walk: a refused template id is erased from its entry below so
+    // the retained list cannot re-refuse it forever.
+    for (StagedAssignment& s : m_assignments) {
         qCDebug(lcCore) << "  flush: screen=" << s.screenId << "mode="
                         << (s.stagedMode.has_value() ? QString::number(*s.stagedMode) : QStringLiteral("(none)"))
                         << "snapping="
@@ -251,59 +277,73 @@ bool StagingService::flushAssignmentsToDaemon(const std::function<bool(const QSt
 
 // ─── Quick layout slots ──────────────────────────────────────────────
 
-const QHash<int, QString>* StagingService::quickSlotsFor(int mode) const
+int StagingService::quickSlotModeIndex(int mode) noexcept
 {
     switch (mode) {
     case QuickSlotModeSnapping:
-        return &m_snappingQuickSlots;
+        return 0;
     case QuickSlotModeTiling:
-        return &m_tilingQuickSlots;
+        return 1;
     case QuickSlotModeScrolling:
-        return &m_scrollingQuickSlots;
+        return 2;
     default:
-        return nullptr;
+        return -1;
     }
 }
 
-QHash<int, QString>* StagingService::quickSlotsFor(int mode)
+const std::vector<StagingService::QuickSlotEntry>* StagingService::quickSlotsFor(int mode) const noexcept
 {
-    return const_cast<QHash<int, QString>*>(std::as_const(*this).quickSlotsFor(mode));
+    const int idx = quickSlotModeIndex(mode);
+    return idx >= 0 ? &m_quickSlots[static_cast<std::size_t>(idx)] : nullptr;
+}
+
+std::vector<StagingService::QuickSlotEntry>* StagingService::quickSlotsFor(int mode) noexcept
+{
+    const int idx = quickSlotModeIndex(mode);
+    return idx >= 0 ? &m_quickSlots[static_cast<std::size_t>(idx)] : nullptr;
 }
 
 void StagingService::stageQuickSlot(int mode, int slotNumber, const QString& layoutId)
 {
-    QHash<int, QString>* slotMap = quickSlotsFor(mode);
-    if (!slotMap) {
+    std::vector<QuickSlotEntry>* slotList = quickSlotsFor(mode);
+    if (!slotList) {
         qCWarning(lcCore) << "stageQuickSlot: unknown quick slot mode" << mode;
         return;
     }
-    (*slotMap)[slotNumber] = layoutId;
+    for (QuickSlotEntry& entry : *slotList) {
+        if (entry.slot == slotNumber) {
+            entry.layoutId = layoutId;
+            return;
+        }
+    }
+    slotList->push_back(QuickSlotEntry{slotNumber, layoutId});
 }
 
 bool StagingService::stagedQuickSlot(int mode, int slotNumber, QString& out) const
 {
-    const QHash<int, QString>* slotMap = quickSlotsFor(mode);
-    if (!slotMap) {
+    const std::vector<QuickSlotEntry>* slotList = quickSlotsFor(mode);
+    if (!slotList) {
         return false;
     }
-    auto it = slotMap->constFind(slotNumber);
-    if (it == slotMap->constEnd()) {
-        return false;
+    for (const QuickSlotEntry& entry : *slotList) {
+        if (entry.slot == slotNumber) {
+            out = entry.layoutId;
+            return true;
+        }
     }
-    out = *it;
-    return true;
+    return false;
 }
 
 bool StagingService::hasStagedQuickSlots(int mode) const
 {
-    const QHash<int, QString>* slotMap = quickSlotsFor(mode);
-    return slotMap && !slotMap->isEmpty();
+    const std::vector<QuickSlotEntry>* slotList = quickSlotsFor(mode);
+    return slotList && !slotList->empty();
 }
 
 void StagingService::clearQuickSlots(int mode)
 {
-    if (QHash<int, QString>* slotMap = quickSlotsFor(mode)) {
-        slotMap->clear();
+    if (std::vector<QuickSlotEntry>* slotList = quickSlotsFor(mode)) {
+        slotList->clear();
     }
 }
 
@@ -313,31 +353,31 @@ bool StagingService::flushQuickSlotsToDaemon()
     // slots hold zone-layout UUIDs, tiling slots hold autotile algorithm
     // IDs, and scrolling slots hold native template ids. The wire mode comes
     // from the shared QuickSlotMode* aliases of AssignmentEntry::Mode.
-    const auto flush = [](int mode, QHash<int, QString>& slots) {
+    const auto flush = [](int mode, std::vector<QuickSlotEntry>& slotList) {
         bool ok = true;
-        for (auto it = slots.constBegin(); it != slots.constEnd(); ++it) {
+        for (const QuickSlotEntry& entry : slotList) {
             const QDBusMessage reply =
                 DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                       QStringLiteral("setQuickLayoutSlot"), {mode, it.key(), it.value()});
+                                       QStringLiteral("setQuickLayoutSlot"), {mode, entry.slot, entry.layoutId});
             if (reply.type() == QDBusMessage::ErrorMessage) {
                 qCWarning(lcCore) << "flushQuickSlotsToDaemon: setQuickLayoutSlot failed for mode" << mode << "slot"
-                                  << it.key() << ":" << reply.errorMessage();
+                                  << entry.slot << ":" << reply.errorMessage();
                 ok = false;
             }
         }
         // Per-mode retention: a snapping-side failure must not throw away the
         // tiling slots that did land, and vice versa.
         if (ok) {
-            slots.clear();
+            slotList.clear();
         }
         return ok;
     };
     // All three modes are attempted before the verdict, because `&&` would
     // short-circuit the later flushes on a snapping failure and silently skip
     // them.
-    const bool snappingOk = flush(QuickSlotModeSnapping, m_snappingQuickSlots);
-    const bool tilingOk = flush(QuickSlotModeTiling, m_tilingQuickSlots);
-    const bool scrollingOk = flush(QuickSlotModeScrolling, m_scrollingQuickSlots);
+    const bool snappingOk = flush(QuickSlotModeSnapping, m_quickSlots[0]);
+    const bool tilingOk = flush(QuickSlotModeTiling, m_quickSlots[1]);
+    const bool scrollingOk = flush(QuickSlotModeScrolling, m_quickSlots[2]);
     return snappingOk && tilingOk && scrollingOk;
 }
 

@@ -3,18 +3,17 @@
 
 #include "jsongrouppath.h"
 
-#include <QList>
+#include <QStringView>
+#include <QVarLengthArray>
 
 namespace PhosphorPlacementSettings {
 
 namespace {
 
-/// The objects from @p root down to the parent of the last segment, and the
-/// object at the last segment, in that order. QJsonObject is a value type,
-/// and value() returns copies, so a change goes back up the chain.
-QList<QJsonObject> chainAt(const QJsonObject& root, const QStringList& segments)
+/// Collects objects from @p root down to the parent of the last segment.
+/// Buffers up to 8 levels on the stack and spills to heap storage past 8.
+void collectChain(const QJsonObject& root, const QStringList& segments, QVarLengthArray<QJsonObject, 8>& chain)
 {
-    QList<QJsonObject> chain;
     chain.reserve(segments.size());
     QJsonObject node = root;
     for (int i = 0; i < segments.size() - 1; ++i) {
@@ -22,7 +21,6 @@ QList<QJsonObject> chainAt(const QJsonObject& root, const QStringList& segments)
         node = node.value(segments.at(i)).toObject();
     }
     chain.append(node);
-    return chain;
 }
 
 } // namespace
@@ -30,7 +28,7 @@ QList<QJsonObject> chainAt(const QJsonObject& root, const QStringList& segments)
 QJsonObject groupObjectAtPath(const QJsonObject& root, const QString& dotPath)
 {
     QJsonObject obj = root;
-    for (const QString& segment : dotPath.split(QLatin1Char('.'), Qt::SkipEmptyParts)) {
+    for (const QStringView segment : QStringView(dotPath).tokenize(QLatin1Char('.'), Qt::SkipEmptyParts)) {
         obj = obj.value(segment).toObject();
     }
     return obj;
@@ -38,14 +36,12 @@ QJsonObject groupObjectAtPath(const QJsonObject& root, const QString& dotPath)
 
 void setGroupAtSegments(QJsonObject& root, const QStringList& segments, const QJsonObject& value)
 {
-    // The chain below needs at least one segment: last() of an empty list
-    // reads out of bounds in a release build. The segments come from group
-    // names that a user can edit, so the guard is not an assert.
+    // The chain below needs at least one segment. Empty input returns early.
     if (segments.isEmpty()) {
         return;
     }
-    QList<QJsonObject> chain = chainAt(root, segments);
-    // Put the value at the leaf, then fold each level back into its parent.
+    QVarLengthArray<QJsonObject, 8> chain;
+    collectChain(root, segments, chain);
     chain.last()[segments.last()] = value;
     for (int i = segments.size() - 2; i >= 0; --i) {
         chain[i][segments.at(i)] = chain.at(i + 1);
@@ -55,11 +51,11 @@ void setGroupAtSegments(QJsonObject& root, const QStringList& segments, const QJ
 
 void removeGroupAtSegments(QJsonObject& root, const QStringList& segments)
 {
-    // The same guard as setGroupAtSegments, for the same reason.
     if (segments.isEmpty()) {
         return;
     }
-    QList<QJsonObject> chain = chainAt(root, segments);
+    QVarLengthArray<QJsonObject, 8> chain;
+    collectChain(root, segments, chain);
     chain.last().remove(segments.last());
     for (int i = segments.size() - 2; i >= 0; --i) {
         if (chain.at(i + 1).isEmpty()) {

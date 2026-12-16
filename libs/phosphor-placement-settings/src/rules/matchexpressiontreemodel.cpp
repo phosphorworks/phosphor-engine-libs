@@ -3,7 +3,37 @@
 
 #include "matchexpressiontreemodel.h"
 
+#include <QByteArray>
+#include <QHash>
+#include <QVarLengthArray>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <utility>
+
 namespace PhosphorPlacementSettings {
+
+namespace {
+
+const QString& kindWireString(uint8_t kindValue)
+{
+    static const std::array<QString, 4> kKinds = {
+        QStringLiteral("leaf"),
+        QStringLiteral("all"),
+        QStringLiteral("any"),
+        QStringLiteral("none"),
+    };
+    return kKinds[kindValue < kKinds.size() ? kindValue : 1u];
+}
+
+struct PendingComposite
+{
+    int32_t nodeIndex = 0;
+    QVariantList children;
+};
+
+} // namespace
 
 MatchExpressionTreeModel::MatchExpressionTreeModel(QObject* parent)
     : QAbstractItemModel(parent)
@@ -17,58 +47,109 @@ void MatchExpressionTreeModel::setMatchJson(const QVariantMap& json)
     if (m_json == json) {
         return;
     }
-    // Full reset. The structural shape of the tree may have changed
-    // arbitrarily (a composite kind flip / a child count change), so
-    // emitting per-row signals here is more fragile than just rebuilding.
-    // The host TreeView re-applies expandRecursively from `matchJson`'s
-    // change handler so the read-only peek stays fully expanded after the
-    // reset.
+    // Full reset because the tree structure may change arbitrarily, such as a
+    // composite kind flip or child count change. Rebuilding the flat arena is
+    // simpler and safer than emitting per-row signals.
     beginResetModel();
     m_json = json;
-    m_root = buildNode(json, nullptr, 0);
+    buildFlatTree(json);
     endResetModel();
     Q_EMIT matchJsonChanged();
 }
 
-std::unique_ptr<MatchExpressionTreeModel::Node> MatchExpressionTreeModel::buildNode(const QVariantMap& json,
-                                                                                    Node* parentNode, int row) const
+void MatchExpressionTreeModel::buildFlatTree(const QVariantMap& rootJson)
 {
-    auto node = std::make_unique<Node>();
-    node->parent = parentNode;
-    node->row = row;
+    static const QString kKeyField = QStringLiteral("field");
+    static const QString kKeyOp = QStringLiteral("op");
+    static const QString kKeyValue = QStringLiteral("value");
+    static const QString kKeyAny = QStringLiteral("any");
+    static const QString kKeyNone = QStringLiteral("none");
+    static const QString kKeyAll = QStringLiteral("all");
 
-    if (json.contains(QLatin1String("field"))) {
-        node->kind = QStringLiteral("leaf");
-        node->fieldWire = json.value(QLatin1String("field")).toString();
-        node->opWire = json.value(QLatin1String("op")).toString();
-        node->value = json.value(QLatin1String("value"));
-        return node;
-    }
+    m_nodes.clear();
+    m_leaves.clear();
+    m_ancestorFlagsCache.clear();
 
-    // Composite: pick the first recognized group key so a hand-edited
-    // JSON with multiple group keys (e.g. both `all` and `any`) folds onto
-    // a single deterministic shape. The shipped writers only ever emit one
-    // group key per node, so this is a defensive load-time normalizer.
-    QString groupKind;
-    QVariantList children;
-    if (json.contains(QLatin1String("any"))) {
-        groupKind = QStringLiteral("any");
-        children = json.value(QLatin1String("any")).toList();
-    } else if (json.contains(QLatin1String("none"))) {
-        groupKind = QStringLiteral("none");
-        children = json.value(QLatin1String("none")).toList();
-    } else {
-        // Default to `all` for an empty / unrecognized composite. This is the same
-        // catch-all shape MatchExpression() defaults to in the library.
-        groupKind = QStringLiteral("all");
-        children = json.value(QLatin1String("all")).toList();
+    QVarLengthArray<PendingComposite, 16> queue;
+
+    const auto appendNode = [&](const QVariantMap& map, int32_t parentIndex, int32_t row, int32_t depth,
+                                bool isLastChild) {
+        const int32_t nodeIdx = static_cast<int32_t>(m_nodes.size());
+        NodeMeta meta;
+        meta.parentIndex = parentIndex;
+        meta.row = row;
+        meta.depth = depth;
+        meta.isLastChild = isLastChild;
+
+        if (const auto fieldIt = map.constFind(kKeyField); fieldIt != map.constEnd()) {
+            meta.kind = NodeKind::Leaf;
+            meta.leafIndex = static_cast<int32_t>(m_leaves.size());
+            LeafPayload leaf;
+            leaf.fieldWire = fieldIt.value().toString();
+            if (const auto opIt = map.constFind(kKeyOp); opIt != map.constEnd()) {
+                leaf.opWire = opIt.value().toString();
+            }
+            if (const auto valIt = map.constFind(kKeyValue); valIt != map.constEnd()) {
+                leaf.value = valIt.value();
+            }
+            m_leaves.push_back(std::move(leaf));
+            m_nodes.push_back(meta);
+            return;
+        }
+
+        // Composite: pick the first recognized group key so a hand-edited JSON
+        // with multiple group keys folds onto one deterministic shape.
+        QVariantList children;
+        if (const auto anyIt = map.constFind(kKeyAny); anyIt != map.constEnd()) {
+            meta.kind = NodeKind::Any;
+            children = anyIt.value().toList();
+        } else if (const auto noneIt = map.constFind(kKeyNone); noneIt != map.constEnd()) {
+            meta.kind = NodeKind::None;
+            children = noneIt.value().toList();
+        } else {
+            meta.kind = NodeKind::All;
+            if (const auto allIt = map.constFind(kKeyAll); allIt != map.constEnd()) {
+                children = allIt.value().toList();
+            }
+        }
+        m_nodes.push_back(meta);
+        if (!children.isEmpty()) {
+            queue.append(PendingComposite{nodeIdx, std::move(children)});
+        }
+    };
+
+    appendNode(rootJson, -1, 0, 0, true);
+
+    for (qsizetype q = 0; q < queue.size(); ++q) {
+        const int32_t parentIdx = queue[q].nodeIndex;
+        const int32_t childDepth = m_nodes[static_cast<std::size_t>(parentIdx)].depth + 1;
+        const int32_t firstChild = static_cast<int32_t>(m_nodes.size());
+        const QVariantList kids = std::move(queue[q].children);
+        const int32_t kidCount = static_cast<int32_t>(kids.size());
+
+        m_nodes[static_cast<std::size_t>(parentIdx)].firstChild = firstChild;
+        m_nodes[static_cast<std::size_t>(parentIdx)].childCount = kidCount;
+        const std::size_t needed = m_nodes.size() + static_cast<std::size_t>(kidCount);
+        if (needed > m_nodes.capacity()) {
+            m_nodes.reserve(std::max(needed, m_nodes.capacity() * 2));
+        }
+
+        for (int32_t i = 0; i < kidCount; ++i) {
+            appendNode(kids.at(i).toMap(), parentIdx, i, childDepth, i == kidCount - 1);
+        }
     }
-    node->kind = groupKind;
-    node->children.reserve(children.size());
-    for (int i = 0; i < children.size(); ++i) {
-        node->children.push_back(buildNode(children.at(i).toMap(), node.get(), i));
+}
+
+int32_t MatchExpressionTreeModel::nodeIndexOf(const QModelIndex& index) const noexcept
+{
+    if (!index.isValid() || index.model() != this) {
+        return -1;
     }
-    return node;
+    const quintptr id = index.internalId();
+    if (id == 0 || id > m_nodes.size()) {
+        return -1;
+    }
+    return static_cast<int32_t>(id - 1);
 }
 
 QModelIndex MatchExpressionTreeModel::index(int row, int column, const QModelIndex& parentIndex) const
@@ -77,43 +158,44 @@ QModelIndex MatchExpressionTreeModel::index(int row, int column, const QModelInd
         return {};
     }
     if (!parentIndex.isValid()) {
-        // The model exposes a single top-level row pointing at m_root.
-        // Every other row sits under it. Returning a fresh index keyed off
-        // the m_root pointer keeps the parent() walk straightforward (a
-        // child's parent is its `parent` back-pointer, including the
-        // top-level child whose parent is null).
-        if (!m_root || row != 0) {
+        if (m_nodes.empty() || row != 0) {
             return {};
         }
-        return createIndex(row, column, m_root.get());
+        return createIndex(row, column, quintptr{1});
     }
-    auto* parentNode = static_cast<Node*>(parentIndex.internalPointer());
-    if (!parentNode || row < 0 || row >= static_cast<int>(parentNode->children.size())) {
+    const int32_t parentIdx = nodeIndexOf(parentIndex);
+    if (parentIdx < 0) {
         return {};
     }
-    return createIndex(row, column, parentNode->children[row].get());
+    const NodeMeta& parentMeta = m_nodes[static_cast<std::size_t>(parentIdx)];
+    if (row < 0 || row >= parentMeta.childCount) {
+        return {};
+    }
+    const int32_t childIdx = parentMeta.firstChild + row;
+    return createIndex(row, column, static_cast<quintptr>(childIdx) + 1);
 }
 
 QModelIndex MatchExpressionTreeModel::parent(const QModelIndex& child) const
 {
-    if (!child.isValid()) {
+    const int32_t childIdx = nodeIndexOf(child);
+    if (childIdx < 0) {
         return {};
     }
-    auto* childNode = static_cast<Node*>(child.internalPointer());
-    if (!childNode || !childNode->parent) {
+    const int32_t parentIdx = m_nodes[static_cast<std::size_t>(childIdx)].parentIndex;
+    if (parentIdx < 0) {
         return {};
     }
-    Node* parentNode = childNode->parent;
-    return createIndex(parentNode->row, 0, parentNode);
+    const NodeMeta& parentMeta = m_nodes[static_cast<std::size_t>(parentIdx)];
+    return createIndex(parentMeta.row, 0, static_cast<quintptr>(parentIdx) + 1);
 }
 
 int MatchExpressionTreeModel::rowCount(const QModelIndex& parentIndex) const
 {
     if (!parentIndex.isValid()) {
-        return m_root ? 1 : 0;
+        return m_nodes.empty() ? 0 : 1;
     }
-    auto* node = static_cast<Node*>(parentIndex.internalPointer());
-    return node ? static_cast<int>(node->children.size()) : 0;
+    const int32_t nodeIdx = nodeIndexOf(parentIndex);
+    return nodeIdx >= 0 ? m_nodes[static_cast<std::size_t>(nodeIdx)].childCount : 0;
 }
 
 int MatchExpressionTreeModel::columnCount(const QModelIndex& parentIndex) const
@@ -124,56 +206,52 @@ int MatchExpressionTreeModel::columnCount(const QModelIndex& parentIndex) const
 
 QVariant MatchExpressionTreeModel::data(const QModelIndex& index, int role) const
 {
-    if (!index.isValid()) {
+    const int32_t nodeIdx = nodeIndexOf(index);
+    if (nodeIdx < 0) {
         return {};
     }
-    auto* node = static_cast<Node*>(index.internalPointer());
-    if (!node) {
-        return {};
-    }
+    const NodeMeta& meta = m_nodes[static_cast<std::size_t>(nodeIdx)];
     switch (role) {
     case KindRole:
-        return node->kind;
+        return kindWireString(static_cast<uint8_t>(meta.kind));
     case FieldWireRole:
-        return node->fieldWire;
+        return meta.leafIndex >= 0 ? m_leaves[static_cast<std::size_t>(meta.leafIndex)].fieldWire : QString();
     case OpWireRole:
-        return node->opWire;
+        return meta.leafIndex >= 0 ? m_leaves[static_cast<std::size_t>(meta.leafIndex)].opWire : QString();
     case ValueRole:
-        return node->value;
+        return meta.leafIndex >= 0 ? m_leaves[static_cast<std::size_t>(meta.leafIndex)].value : QVariant();
     case IsLastChildRole:
-        // The synthetic top-level row (m_root) has no parent, so it is
-        // trivially "the only child of nothing". Treat it as last so the
-        // delegate doesn't draw a continuation line past it.
-        return !node->parent || node->row == static_cast<int>(node->parent->children.size()) - 1;
-    case DepthRole: {
-        int depth = 0;
-        for (const Node* p = node->parent; p; p = p->parent) {
-            ++depth;
-        }
-        return depth;
-    }
+        return meta.isLastChild;
+    case DepthRole:
+        return meta.depth;
     case AncestorIsLastChildRole: {
-        // Walk from this row up toward the root, collecting last-child
-        // flags for each ancestor on the path; prepend so the result is
-        // root-first (entry[0] = depth-1 ancestor's last-child status,
-        // entry[depth-1] = current row's own last-child status).
-        QVariantList flags;
-        for (const Node* n = node; n && n->parent; n = n->parent) {
-            const bool isLast = n->row == static_cast<int>(n->parent->children.size()) - 1;
-            flags.prepend(isLast);
+        if (meta.depth <= 0) {
+            static const QVariantList kEmptyFlags;
+            return kEmptyFlags;
         }
-        return flags;
+        if (m_ancestorFlagsCache.empty()) {
+            m_ancestorFlagsCache.resize(m_nodes.size());
+        }
+        QVariantList& cached = m_ancestorFlagsCache[static_cast<std::size_t>(nodeIdx)];
+        if (cached.size() != meta.depth) {
+            cached.resize(meta.depth);
+            int32_t cur = nodeIdx;
+            for (int32_t d = meta.depth - 1; d >= 0; --d) {
+                const NodeMeta& n = m_nodes[static_cast<std::size_t>(cur)];
+                cached[d] = n.isLastChild;
+                cur = n.parentIndex;
+            }
+        }
+        return cached;
     }
     case HasChildrenRole:
-        return !node->children.empty();
+        return meta.childCount > 0;
     case Qt::DisplayRole:
-        // The DisplayRole is provided as a courtesy for non-TreeView
-        // inspectors (debug tools, future flat readouts). The settings
-        // delegate keys off KindRole + the wire roles and ignores this.
-        if (node->kind == QStringLiteral("leaf")) {
-            return QStringLiteral("%1 %2 %3").arg(node->fieldWire, node->opWire, node->value.toString());
+        if (meta.kind == NodeKind::Leaf && meta.leafIndex >= 0) {
+            const LeafPayload& leaf = m_leaves[static_cast<std::size_t>(meta.leafIndex)];
+            return QStringLiteral("%1 %2 %3").arg(leaf.fieldWire, leaf.opWire, leaf.value.toString());
         }
-        return node->kind;
+        return kindWireString(static_cast<uint8_t>(meta.kind));
     default:
         return {};
     }
@@ -181,7 +259,7 @@ QVariant MatchExpressionTreeModel::data(const QModelIndex& index, int role) cons
 
 QHash<int, QByteArray> MatchExpressionTreeModel::roleNames() const
 {
-    return {
+    static const QHash<int, QByteArray> kRoleNames = {
         {KindRole, QByteArrayLiteral("kind")},
         {FieldWireRole, QByteArrayLiteral("fieldWire")},
         {OpWireRole, QByteArrayLiteral("opWire")},
@@ -192,6 +270,7 @@ QHash<int, QByteArray> MatchExpressionTreeModel::roleNames() const
         {HasChildrenRole, QByteArrayLiteral("hasChildrenRow")},
         {Qt::DisplayRole, QByteArrayLiteral("display")},
     };
+    return kRoleNames;
 }
 
 } // namespace PhosphorPlacementSettings
