@@ -50,6 +50,26 @@ inline bool contextSettingsNameDesktop(const QList<PhosphorRules::Rule>& rules, 
            });
 }
 
+/// @p applies narrowed to the context settings while @p workspacesLive (dynamic
+/// workspaces run). A desktop renumber then holds the window rules as written:
+/// not renumbered and not switched off for a removed desktop. A context's own
+/// settings still move with their desktop. The daemon applies this filter to
+/// its saved rules, and the settings app applies it to its unsaved rules, so
+/// both end on the same rules.
+inline std::function<bool(const PhosphorRules::Rule&)>
+holdWindowRulesWhile(bool workspacesLive, std::function<bool(const PhosphorRules::Rule&)> applies)
+{
+    if (!workspacesLive) {
+        return applies;
+    }
+    if (!applies) {
+        return isContextSettingRule;
+    }
+    return [applies = std::move(applies)](const PhosphorRules::Rule& rule) {
+        return isContextSettingRule(rule) && applies(rule);
+    };
+}
+
 /// @p rules after KWin's desktop list changed by @p remap, or std::nullopt when
 /// no rule changed. The rules of a desktop that moved move with it. The rules
 /// of a desktop that is absent after the change keep its number, so they apply

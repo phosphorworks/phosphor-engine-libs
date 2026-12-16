@@ -84,33 +84,11 @@ std::function<bool(const PhosphorRules::Rule&)> unchangedStartupRule(const QList
     };
 }
 
-/// @p applies narrowed to the context settings while dynamic workspaces run
-/// (decision rule_reap, F402). The controller creates and reaps desktops as
-/// windows come and go, so a desktop number is a position that churns many
-/// times a session. Following those edits would switch off every window rule
-/// naming a reaped desktop for good and rewrite rules.json each time, so the
-/// window rules are held exactly as written: not renumbered and not switched
-/// off for a removed desktop. A context's own settings still move with their
-/// desktop, and the reaper keeps each desktop that one of them names
-/// (initializeWorkspaces), so no reap drops them.
-std::function<bool(const PhosphorRules::Rule&)>
-holdWindowRulesWhile(bool workspacesLive, std::function<bool(const PhosphorRules::Rule&)> applies)
-{
-    if (!workspacesLive) {
-        return applies;
-    }
-    if (!applies) {
-        return isContextSettingRule;
-    }
-    return [applies = std::move(applies)](const PhosphorRules::Rule& rule) {
-        return isContextSettingRule(rule) && applies(rule);
-    };
-}
-
 } // namespace
 
 void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& remap)
 {
+    m_lastRenumberHeldWindowRules = m_workspaceController != nullptr;
     // The rules and the layouts reach disk in the new numbering at once. The
     // desktop ids, the placement records and the strips go to disk with them
     // when the renumber is done, not with the debounced save. A stop before
@@ -145,7 +123,7 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     // screen against the moved rules.
     if (const std::optional<quint64> restoredUpTo = std::exchange(m_lateStartupRenumberUpTo, std::nullopt)) {
         applyDesktopRenumber(m_ruleStore.get(), m_layoutManager.get(), remap,
-                             holdWindowRulesWhile(m_workspaceController != nullptr,
+                             holdWindowRulesWhile(m_lastRenumberHeldWindowRules,
                                                   unchangedStartupRule(std::exchange(m_lateStartupRules, {}))),
                              /*moveSessionLayer=*/false);
         if (m_layoutManager) {
@@ -176,10 +154,17 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     // through isContextDisabled, and hideDisabledAndRefresh is named for it.
     // Moving them afterwards would publish one pass built from the old
     // numbering (F786). While dynamic workspaces run only the context settings
-    // move (holdWindowRulesWhile). The session layout switches move with
-    // them, because they are layouts of a desktop as its rules are.
+    // move (holdWindowRulesWhile, decision rule_reap, F402): the controller
+    // creates and reaps desktops as windows come and go, so a desktop number
+    // is a position that churns many times a session. Following those edits
+    // would switch off every window rule naming a reaped desktop for good and
+    // rewrite rules.json each time. The reaper keeps each desktop that a
+    // context setting names (initializeWorkspaces), so no reap drops them.
+    // RuleService::windowRulesHeldOnRenumber gives the settings app the same
+    // test. The session layout switches move with them, because they are
+    // layouts of a desktop as its rules are.
     applyDesktopRenumber(m_ruleStore.get(), m_layoutManager.get(), remap,
-                         holdWindowRulesWhile(m_workspaceController != nullptr, {}), /*moveSessionLayer=*/true);
+                         holdWindowRulesWhile(m_lastRenumberHeldWindowRules, {}), /*moveSessionLayer=*/true);
 
     // Same ordering the count handler documents: a live preview resolves its
     // state through a create-if-missing lookup, so a cancel arriving after the

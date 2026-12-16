@@ -8,6 +8,8 @@
 #include <QObject>
 #include <QString>
 
+#include <functional>
+
 namespace PhosphorRules {
 class RuleStore;
 }
@@ -46,6 +48,10 @@ public:
     /// Called from EngineRuntime::stop() before the owning unique_ptr destroys the
     /// store, so a late D-Bus call degrades to a null-safe no-op.
     void detach();
+
+    /// The source of windowRulesHeldOnRenumber. Without one, the answer is
+    /// false.
+    void setWindowRulesHeldSource(std::function<bool()> source);
 
 public Q_SLOTS:
     /// The whole rule set as a JSON object string (@c { _version, rules }).
@@ -110,6 +116,13 @@ public Q_SLOTS:
     /// and emits rulesChanged only when the on-disk content actually differs.
     void reloadRules();
 
+    /// True when the last renumber of the desktops held the window rules as
+    /// written and moved only the context settings, as a renumber does while
+    /// dynamic workspaces run (holdWindowRulesWhile). False when it moved
+    /// every rule, or before the first renumber. The settings app moves its
+    /// unsaved rules in the same way.
+    bool windowRulesHeldOnRenumber() const;
+
 Q_SIGNALS:
     /// Emitted whenever the store's rule set changes. @p persisted forwards
     /// the upstream contract: true means the change is on disk, false means
@@ -118,6 +131,7 @@ Q_SIGNALS:
 
 private:
     PhosphorRules::RuleStore* m_store;
+    std::function<bool()> m_windowRulesHeld;
 };
 
 } // namespace PhosphorEngineRuntime

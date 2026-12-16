@@ -15,6 +15,7 @@
 #include <QUuid>
 
 #include <optional>
+#include <utility>
 
 namespace PhosphorEngineRuntime {
 
@@ -262,6 +263,16 @@ void RuleService::resetManagedDefaults()
     // rules older builds seeded are stripped by the host's config migration
     // at start-up.
     m_store->load();
+}
+
+void RuleService::setWindowRulesHeldSource(std::function<bool()> source)
+{
+    m_windowRulesHeld = std::move(source);
+}
+
+bool RuleService::windowRulesHeldOnRenumber() const
+{
+    return m_windowRulesHeld && m_windowRulesHeld();
 }
 
 } // namespace PhosphorEngineRuntime
