@@ -819,8 +819,9 @@ public:
 
     /// Take @p windowId maximized to the edges when a tiling state of this
     /// engine next takes it in. For a window that another engine had
-    /// maximized and that comes here with its maximize kept: a maximized
-    /// window on its way to its own workspace
+    /// maximized, or that no engine has adopted yet, and that comes here
+    /// with its maximize kept: a maximized window on its way to its own
+    /// workspace
     /// (WindowTracker::moveWindowToOwnWorkspace). From then on the state ends
     /// as toggleMaximizeToEdges says.
     void maximizeToEdgesOnArrival(const QString& windowId);
