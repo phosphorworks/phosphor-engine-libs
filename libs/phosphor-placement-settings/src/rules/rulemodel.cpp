@@ -8,13 +8,19 @@
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/ContextRuleBridge.h>
+#include <PhosphorRules/FieldRegistry.h>
 #include <PhosphorRules/MatchTypes.h>
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorEngineRules/Tags.h>
 
+#include <QByteArray>
+#include <QHash>
 #include <QStringList>
+#include <QVarLengthArray>
 
 #include <algorithm>
+#include <cstddef>
+#include <utility>
 
 namespace PhosphorPlacementSettings {
 
@@ -63,45 +69,92 @@ bool hasContextAction(const QList<RuleAction>& actions)
     return false;
 }
 
-/// Collect every leaf field referenced anywhere in @p match.
-void collectFields(const MatchExpression& match, QList<Field>& out)
+struct ContextFieldFlags
 {
-    if (match.isLeaf()) {
-        out.append(match.predicate().field);
-        return;
+    bool pinsActivity = false;
+    bool pinsScreen = false;
+    bool pinsScreenScoped = false;
+};
+
+/// Scans all leaf fields in @p match iteratively to classify context fields.
+/// Uses a 32-entry stack buffer and spills to heap storage past 32 nodes.
+ContextFieldFlags classifyContextFields(const MatchExpression& match)
+{
+    ContextFieldFlags flags;
+    QVarLengthArray<const MatchExpression*, 32> stack;
+    stack.append(&match);
+    while (!stack.isEmpty()) {
+        const MatchExpression* node = stack.back();
+        stack.pop_back();
+        if (node->isLeaf()) {
+            const Field field = node->predicate().field;
+            if (field == Field::Activity) {
+                flags.pinsActivity = true;
+            } else if (field == Field::ScreenId) {
+                flags.pinsScreen = true;
+                flags.pinsScreenScoped = true;
+            } else if (PhosphorRules::fieldIsContext(field) && field != Field::ColorScheme) {
+                flags.pinsScreenScoped = true;
+            }
+            continue;
+        }
+        const auto& kids = node->children();
+        for (qsizetype i = kids.size() - 1; i >= 0; --i) {
+            stack.append(&kids.at(i));
+        }
     }
-    for (const MatchExpression& child : match.children()) {
-        collectFields(child, out);
-    }
+    return flags;
 }
 
-/// Append every non-empty ScreenId leaf value in @p match to @p out.
-/// Only the scalar Equals shape pins a literal monitor (the value is a
-/// connector / screen id string), and only outside a negation: a
-/// `none{ScreenId}` group excludes that monitor rather than addressing it,
-/// so the walk does not descend into one.
+/// Counts leaf predicates in @p match iteratively using a 32-entry stack
+/// buffer (spilling to heap storage past 32 nodes).
+int countMatchLeaves(const MatchExpression& match)
+{
+    int count = 0;
+    QVarLengthArray<const MatchExpression*, 32> stack;
+    stack.append(&match);
+    while (!stack.isEmpty()) {
+        const MatchExpression* node = stack.back();
+        stack.pop_back();
+        if (node->isLeaf()) {
+            ++count;
+            continue;
+        }
+        const auto& kids = node->children();
+        for (qsizetype i = kids.size() - 1; i >= 0; --i) {
+            stack.append(&kids.at(i));
+        }
+    }
+    return count;
+}
+
+/// Appends each non-empty ScreenId leaf value in @p match to @p out in
+/// pre-order. Uses a 32-entry stack buffer and spills to heap storage past 32
+/// nodes. Only scalar Equals leaves outside a `none` group pin a monitor.
 void collectScreenIds(const MatchExpression& match, QStringList& out)
 {
-    if (match.isLeaf()) {
-        const auto& predicate = match.predicate();
-        if (predicate.field == Field::ScreenId && predicate.op == Operator::Equals) {
-            const QString value = predicate.value.toString();
-            if (!value.isEmpty()) {
-                out.append(value);
+    QVarLengthArray<const MatchExpression*, 32> stack;
+    stack.append(&match);
+    while (!stack.isEmpty()) {
+        const MatchExpression* node = stack.back();
+        stack.pop_back();
+        if (node->isLeaf()) {
+            const auto& predicate = node->predicate();
+            if (predicate.field == Field::ScreenId && predicate.op == Operator::Equals) {
+                const QString value = predicate.value.toString();
+                if (!value.isEmpty()) {
+                    out.append(value);
+                }
             }
-            // Any operator other than Equals (substring, regex, app-id, or
-            // numeric comparison) is not a literal monitor pin. Its token never
-            // equals a real connector id, so collecting it would silently
-            // under-count the rule against every tile. Such a rule doesn't pin a
-            // specific monitor, so it contributes no screen id.
+            continue;
         }
-        return;
-    }
-    if (match.kind() == MatchExpression::Kind::None) {
-        return;
-    }
-    for (const MatchExpression& child : match.children()) {
-        collectScreenIds(child, out);
+        if (node->kind() == MatchExpression::Kind::None) {
+            continue;
+        }
+        const auto& kids = node->children();
+        for (qsizetype i = kids.size() - 1; i >= 0; --i) {
+            stack.append(&kids.at(i));
+        }
     }
 }
 
@@ -158,7 +211,8 @@ bool ruleActionsAreContextOnly(const QList<RuleAction>& actions)
 int inertAnimationActionCount(const Rule& rule)
 {
     int count = 0;
-    const QStringList known = PhosphorAnimation::ProfilePaths::allBuiltInPaths();
+    bool loadedKnown = false;
+    QStringList known;
     for (const RuleAction& action : rule.actions) {
         if (action.type != ActionType::OverrideAnimationShader && action.type != ActionType::OverrideAnimationTiming
             && action.type != ActionType::OverrideAnimationCurve) {
@@ -167,6 +221,10 @@ int inertAnimationActionCount(const Rule& rule)
         const QString event = action.params.value(PhosphorEngineRules::ActionParam::Event).toString();
         if (event.isEmpty()) {
             continue;
+        }
+        if (!loadedKnown) {
+            known = PhosphorAnimation::ProfilePaths::allBuiltInPaths();
+            loadedKnown = true;
         }
         if (!known.contains(event)) {
             continue;
@@ -180,6 +238,47 @@ int inertAnimationActionCount(const Rule& rule)
 
 } // namespace
 
+RuleModel::RuleRowHot RuleModel::buildRowHot(const Rule& rule)
+{
+    RuleRowHot hot;
+    hot.idString = rule.id.toString();
+    hot.section = sectionFor(rule);
+    hot.conditionCount = countMatchLeaves(rule.match);
+    hot.validationIssueCount = static_cast<int>(rule.validationIssues().size());
+    hot.inertAnimationActionCount = inertAnimationActionCount(rule);
+    hot.isComposite = !matchIsSimpleConjunction(rule.match);
+    hot.actionsContextOnly = ruleActionsAreContextOnly(rule.actions);
+    return hot;
+}
+
+void RuleModel::ensureHotCacheCurrent() const
+{
+    const quint64 actionRev = PhosphorRules::ActionRegistry::instance().revision();
+    const quint64 fieldRev = PhosphorRules::FieldRegistry::instance().revision();
+    if (m_hot.size() == static_cast<std::size_t>(m_rules.size()) && m_cachedActionRevision == actionRev
+        && m_cachedFieldRevision == fieldRev) {
+        return;
+    }
+    m_hot.resize(static_cast<std::size_t>(m_rules.size()));
+    for (int i = 0; i < m_rules.size(); ++i) {
+        m_hot[static_cast<std::size_t>(i)] = buildRowHot(m_rules.at(i));
+    }
+    m_cachedActionRevision = actionRev;
+    m_cachedFieldRevision = fieldRev;
+}
+
+void RuleModel::rebuildRowIndex()
+{
+    m_rowById.clear();
+    m_rowById.reserve(m_rules.size());
+    for (int i = 0; i < m_rules.size(); ++i) {
+        const QUuid& id = m_rules.at(i).id;
+        if (!m_rowById.contains(id)) {
+            m_rowById.insert(id, i);
+        }
+    }
+}
+
 RuleModel::RuleModel(QObject* parent)
     : QAbstractListModel(parent)
 {
@@ -192,22 +291,23 @@ int RuleModel::rowCount(const QModelIndex& parent) const
 
 QHash<int, QByteArray> RuleModel::roleNames() const
 {
-    return {
-        {IdRole, "ruleId"},
-        {NameRole, "name"},
-        {EnabledRole, "enabled"},
-        {PriorityRole, "priority"},
-        {SectionRole, "section"},
-        {MatchSummaryRole, "matchSummary"},
-        {ActionSummaryRole, "actionSummary"},
-        {ConditionCountRole, "conditionCount"},
-        {ActionCountRole, "actionCount"},
-        {IsCompositeRole, "isComposite"},
-        {ScreenIdsRole, "screenIds"},
-        {ValidationIssueCountRole, "validationIssueCount"},
-        {InertAnimationActionCountRole, "inertAnimationActionCount"},
-        {ManagedRole, "managed"},
+    static const QHash<int, QByteArray> kRoleNames = {
+        {IdRole, QByteArrayLiteral("ruleId")},
+        {NameRole, QByteArrayLiteral("name")},
+        {EnabledRole, QByteArrayLiteral("enabled")},
+        {PriorityRole, QByteArrayLiteral("priority")},
+        {SectionRole, QByteArrayLiteral("section")},
+        {MatchSummaryRole, QByteArrayLiteral("matchSummary")},
+        {ActionSummaryRole, QByteArrayLiteral("actionSummary")},
+        {ConditionCountRole, QByteArrayLiteral("conditionCount")},
+        {ActionCountRole, QByteArrayLiteral("actionCount")},
+        {IsCompositeRole, QByteArrayLiteral("isComposite")},
+        {ScreenIdsRole, QByteArrayLiteral("screenIds")},
+        {ValidationIssueCountRole, QByteArrayLiteral("validationIssueCount")},
+        {InertAnimationActionCountRole, QByteArrayLiteral("inertAnimationActionCount")},
+        {ManagedRole, QByteArrayLiteral("managed")},
     };
+    return kRoleNames;
 }
 
 QVariant RuleModel::data(const QModelIndex& index, int role) const
@@ -215,10 +315,12 @@ QVariant RuleModel::data(const QModelIndex& index, int role) const
     if (!index.isValid() || index.row() < 0 || index.row() >= m_rules.size()) {
         return {};
     }
-    const Rule& rule = m_rules.at(index.row());
+    const int row = index.row();
+    const Rule& rule = m_rules.at(row);
     switch (role) {
     case IdRole:
-        return rule.id.toString();
+        ensureHotCacheCurrent();
+        return m_hot[static_cast<std::size_t>(row)].idString;
     case NameRole:
         return displayName(rule);
     case EnabledRole:
@@ -226,33 +328,34 @@ QVariant RuleModel::data(const QModelIndex& index, int role) const
     case PriorityRole:
         return rule.priority;
     case SectionRole:
-        return QVariant::fromValue(sectionFor(rule));
+        ensureHotCacheCurrent();
+        return QVariant::fromValue(m_hot[static_cast<std::size_t>(row)].section);
     case MatchSummaryRole:
         // A catch-all rule whose actions are all context-domain (gaps) applies to
         // every context, not "any window". Label it accordingly.
-        if (rule.match.isCatchAll() && ruleActionsAreContextOnly(rule.actions)) {
+        ensureHotCacheCurrent();
+        if (rule.match.isCatchAll() && m_hot[static_cast<std::size_t>(row)].actionsContextOnly) {
             return PlacementI18n::tr("Everywhere");
         }
         return matchSummary(rule.match);
     case ActionSummaryRole:
         return actionSummary(rule.actions);
     case ConditionCountRole:
-        return conditionCount(rule.match);
+        ensureHotCacheCurrent();
+        return m_hot[static_cast<std::size_t>(row)].conditionCount;
     case ActionCountRole:
         return rule.actions.size();
     case IsCompositeRole:
-        return !matchIsSimpleConjunction(rule.match);
+        ensureHotCacheCurrent();
+        return m_hot[static_cast<std::size_t>(row)].isComposite;
     case ScreenIdsRole:
         return screenIdsOf(rule.match);
     case ValidationIssueCountRole:
-        // Recomputed per query. The validator is cheap (one tree walk) and a
-        // model-side cache would have to be invalidated on every rule edit, so
-        // pay the trivial cost over keeping the staleness guard.
-        return rule.validationIssues().size();
+        ensureHotCacheCurrent();
+        return m_hot[static_cast<std::size_t>(row)].validationIssueCount;
     case InertAnimationActionCountRole:
-        // Recomputed per query for the same reason as above, and cheaper still:
-        // a scan of the rule's own action list against a ten-entry predicate.
-        return inertAnimationActionCount(rule);
+        ensureHotCacheCurrent();
+        return m_hot[static_cast<std::size_t>(row)].inertAnimationActionCount;
     case ManagedRole:
         return rule.managed;
     default:
@@ -264,6 +367,14 @@ void RuleModel::setRules(const QList<Rule>& rules)
 {
     beginResetModel();
     m_rules = rules;
+    rebuildRowIndex();
+    m_hot.clear();
+    m_hot.reserve(static_cast<std::size_t>(m_rules.size()));
+    for (const Rule& rule : std::as_const(m_rules)) {
+        m_hot.push_back(buildRowHot(rule));
+    }
+    m_cachedActionRevision = PhosphorRules::ActionRegistry::instance().revision();
+    m_cachedFieldRevision = PhosphorRules::FieldRegistry::instance().revision();
     endResetModel();
     Q_EMIT countChanged();
 }
@@ -281,12 +392,8 @@ bool RuleModel::contains(const QUuid& id) const
 
 int RuleModel::indexOf(const QUuid& id) const
 {
-    for (int i = 0; i < m_rules.size(); ++i) {
-        if (m_rules.at(i).id == id) {
-            return i;
-        }
-    }
-    return -1;
+    const auto it = m_rowById.constFind(id);
+    return it != m_rowById.constEnd() ? it.value() : -1;
 }
 
 bool RuleModel::addRule(const Rule& rule)
@@ -294,9 +401,12 @@ bool RuleModel::addRule(const Rule& rule)
     if (rule.id.isNull() || !rule.isValid() || contains(rule.id)) {
         return false;
     }
+    ensureHotCacheCurrent();
     const int row = m_rules.size();
     beginInsertRows(QModelIndex(), row, row);
     m_rules.append(rule);
+    m_hot.push_back(buildRowHot(rule));
+    m_rowById.insert(rule.id, row);
     endInsertRows();
     Q_EMIT countChanged();
     return true;
@@ -307,17 +417,15 @@ bool RuleModel::addRuleAt(const Rule& rule, int insertIndex)
     if (rule.id.isNull() || !rule.isValid() || contains(rule.id)) {
         return false;
     }
-    // Clamp so callers don't have to range-check; -1 / negative goes
-    // to the front, anything >= rowCount goes to the end. Matches the
-    // semantics QML drag-reorder expects. Use qsizetype-clamped form
-    // to avoid `-Wshorten-64-to-32` for the m_rules.size() cast;
-    // beginInsertRows takes int (Qt API), so the final narrow is
-    // both unavoidable and safe for any rule count ≤ INT_MAX (rules
-    // realistically fit on a single page: N ≈ 10s, not billions).
+    ensureHotCacheCurrent();
     const qsizetype clampedRow = std::clamp(static_cast<qsizetype>(insertIndex), qsizetype{0}, m_rules.size());
     const int row = static_cast<int>(clampedRow);
     beginInsertRows(QModelIndex(), row, row);
     m_rules.insert(row, rule);
+    m_hot.insert(m_hot.begin() + row, buildRowHot(rule));
+    for (int i = row; i < m_rules.size(); ++i) {
+        m_rowById.insert(m_rules.at(i).id, i);
+    }
     endInsertRows();
     Q_EMIT countChanged();
     return true;
@@ -332,14 +440,14 @@ RuleModel::UpdateResult RuleModel::updateRule(const Rule& rule)
     if (m_rules.at(row) == rule) {
         return UpdateResult::Unchanged; // no-op, so the caller must not dirty the page
     }
-    // An edit can move a rule into a different section (e.g. adding an
-    // animation action). A plain dataChanged does not prompt the QML section
-    // view to re-bucket it, so detect the shift and fire a structural signal.
-    const Section before = sectionFor(m_rules.at(row));
+    ensureHotCacheCurrent();
+    const Section before = m_hot[static_cast<std::size_t>(row)].section;
     m_rules[row] = rule;
+    m_hot[static_cast<std::size_t>(row)] = buildRowHot(rule);
+    const Section after = m_hot[static_cast<std::size_t>(row)].section;
     const QModelIndex idx = index(row, 0);
     Q_EMIT dataChanged(idx, idx);
-    if (sectionFor(rule) != before) {
+    if (after != before) {
         Q_EMIT ruleSectionChanged();
         return UpdateResult::AppliedSectionChanged;
     }
@@ -352,14 +460,14 @@ bool RuleModel::removeRule(const QUuid& id)
     if (row < 0) {
         return false;
     }
-    // Managed rules (the baseline appearance rule) are app-owned and must stay
-    // present. Refuse deletion. The UI hides the affordance via ManagedRole;
-    // this is the model-level backstop against a programmatic caller.
     if (m_rules.at(row).managed) {
         return false;
     }
+    ensureHotCacheCurrent();
     beginRemoveRows(QModelIndex(), row, row);
     m_rules.removeAt(row);
+    m_hot.erase(m_hot.begin() + row);
+    rebuildRowIndex();
     endRemoveRows();
     Q_EMIT countChanged();
     return true;
@@ -371,9 +479,6 @@ bool RuleModel::moveRule(const QUuid& id, const QUuid& beforeId)
     if (from < 0) {
         return false;
     }
-    // Managed rules are pinned (their precedence comes from a fixed priority,
-    // not list position). Refuse to reorder them. The UI hides drag for
-    // managed rows; this is the model-level backstop.
     if (m_rules.at(from).managed) {
         return false;
     }
@@ -381,19 +486,24 @@ bool RuleModel::moveRule(const QUuid& id, const QUuid& beforeId)
     if (dest < 0) {
         dest = m_rules.size();
     }
-    // Qt's beginMoveRows requires the destination row to be the index the
-    // row will occupy *before* removal. When moving down, that is dest.
-    // When moving up, it is also dest. A no-op move (from == dest or from + 1 ==
-    // dest) is rejected to avoid an empty signal cycle.
     if (dest == from || dest == from + 1) {
         return true;
     }
+    ensureHotCacheCurrent();
     if (!beginMoveRows(QModelIndex(), from, from, QModelIndex(), dest)) {
         return false;
     }
     const Rule moved = m_rules.takeAt(from);
+    RuleRowHot movedHot = std::move(m_hot[static_cast<std::size_t>(from)]);
+    m_hot.erase(m_hot.begin() + from);
     const int insertAt = dest > from ? dest - 1 : dest;
     m_rules.insert(insertAt, moved);
+    m_hot.insert(m_hot.begin() + insertAt, std::move(movedHot));
+    const int lo = std::min(from, insertAt);
+    const int hi = std::max(from, insertAt);
+    for (int i = lo; i <= hi; ++i) {
+        m_rowById.insert(m_rules.at(i).id, i);
+    }
     endMoveRows();
     return true;
 }
@@ -450,28 +560,13 @@ RuleModel::Section RuleModel::sectionFor(const Rule& rule)
         if (!hasContextAction(rule.actions)) {
             return Section::Advanced; // context match but non-context action
         }
-        QList<Field> fields;
-        collectFields(rule.match, fields);
-        const bool pinsActivity = fields.contains(Field::Activity);
-        const bool pinsScreen = fields.contains(Field::ScreenId);
+        const ContextFieldFlags flags = classifyContextFields(rule.match);
         // A rule pinned to an Activity but no monitor reads naturally as an
         // Activity rule; a monitor-pinned one is Monitor & Layout.
-        if (pinsActivity && !pinsScreen) {
+        if (flags.pinsActivity && !flags.pinsScreen) {
             return Section::Activity;
         }
-        // Monitor & Layout means a rule scoped to a screen and to what runs on
-        // it. ColorScheme is the one context field that says nothing about a
-        // screen (it matches a system-wide light/dark state), so a rule whose
-        // whole match is the color scheme would file under a monitor heading
-        // while naming no monitor. No curated section describes it, so it goes
-        // to Advanced / Custom. Activity is handled above. Every other context
-        // field describes a screen, so the set is derived from the field table
-        // and a new screen-scoped field files under Monitor without an edit
-        // here.
-        const bool pinsScreenScoped = std::any_of(fields.cbegin(), fields.cend(), [](Field field) {
-            return PhosphorRules::fieldIsContext(field) && field != Field::ColorScheme && field != Field::Activity;
-        });
-        return pinsScreenScoped ? Section::Monitor : Section::Advanced;
+        return flags.pinsScreenScoped ? Section::Monitor : Section::Advanced;
     }
 
     // Window-property match with no animation action: Applications. The
@@ -486,9 +581,7 @@ RuleModel::Section RuleModel::sectionFor(const Rule& rule)
 
 int RuleModel::conditionCount(const MatchExpression& match)
 {
-    QList<Field> fields;
-    collectFields(match, fields);
-    return fields.size();
+    return countMatchLeaves(match);
 }
 
 QStringList RuleModel::screenIdsOf(const MatchExpression& match)

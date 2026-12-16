@@ -203,6 +203,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-placement-settings`: `MatchExpressionTreeModel` replaces its recursive `std::unique_ptr` node tree with a
+  flat breadth-first hot/cold node arena, tagged kinds, cached `roleNames()`, and cached ancestor-flag rows.
+  `RuleModel` adds an O(1) UUID index, revision-guarded hot row metadata, and cached `roleNames()`. Its match walkers
+  traverse trees iteratively on a 32-node inline stack and spill to heap storage past 32 nodes. `StagingService` stores
+  staged assignments and quick slots in flat contiguous vectors and renumbers desktops in place without string key
+  formatting. `groupObjectAtPath()` tokenizes paths through `QStringView`, and segment updates buffer up to 8 levels on
+  the stack before spilling to heap storage. `AlgorithmService` replaces regex basename checks and filename
+  slugification with single-pass character scanners.
 - `phosphor-placement-dbus`: `DBusVariantUtils::convertDbusArgument`, `SettingsAdaptor`, `TilingAdaptor`, and
   `WindowTrackingAdaptor::setWindowMetadata` unwrap D-Bus variants lazily without copying plain maps or lists.
   `DbusHelpers` resolves `PlacementDBusHost` context and bridge checks in constant time. It tracks up to 32 warned

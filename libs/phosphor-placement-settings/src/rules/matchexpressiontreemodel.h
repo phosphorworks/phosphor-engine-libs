@@ -7,9 +7,10 @@
 #include <QQmlEngine>
 #include <QString>
 #include <QVariant>
+#include <QVariantList>
 #include <QVariantMap>
 
-#include <memory>
+#include <cstdint>
 #include <vector>
 
 namespace PhosphorPlacementSettings {
@@ -110,25 +111,46 @@ Q_SIGNALS:
     void matchJsonChanged();
 
 private:
-    struct Node
-    {
-        QString kind; ///< "leaf" / "all" / "any" / "none"
-        QString fieldWire; ///< leaf only
-        QString opWire; ///< leaf only
-        QVariant value; ///< leaf only
-        Node* parent = nullptr; ///< back-pointer used by parent()
-        int row = 0; ///< index within parent->children
-        std::vector<std::unique_ptr<Node>> children;
+    enum class NodeKind : uint8_t {
+        Leaf = 0,
+        All,
+        Any,
+        None,
     };
 
-    /// Recursive builder. Turns a JSON sub-tree into a freshly-allocated
-    /// Node graph rooted at the returned pointer. `parentNode` and `row`
-    /// seed the parent / row back-pointers `parent()` and `index()` rely
-    /// on so we don't have to traverse on every lookup.
-    std::unique_ptr<Node> buildNode(const QVariantMap& json, Node* parentNode, int row) const;
+    /// Flat structural metadata for one tree row. Children of a composite sit
+    /// contiguously at [firstChild, firstChild + childCount) in m_nodes.
+    struct NodeMeta
+    {
+        int32_t parentIndex = -1; ///< -1 for root
+        int32_t row = 0; ///< index within parent's child range
+        int32_t firstChild = 0; ///< contiguous start offset in m_nodes
+        int32_t childCount = 0; ///< number of direct children
+        int32_t depth = 0; ///< precomputed depth (0 for root)
+        int32_t leafIndex = -1; ///< index into m_leaves for Leaf nodes, else -1
+        NodeKind kind = NodeKind::All;
+        bool isLastChild = true;
+    };
+
+    /// Cold leaf payload stored only for Leaf nodes.
+    struct LeafPayload
+    {
+        QString fieldWire;
+        QString opWire;
+        QVariant value;
+    };
+
+    /// Iterative breadth-first builder that lays every parent's children
+    /// contiguously into m_nodes and stores leaf payloads separately in m_leaves.
+    void buildFlatTree(const QVariantMap& rootJson);
+
+    /// Validates @p index and returns its 0-based index into m_nodes, or -1.
+    int32_t nodeIndexOf(const QModelIndex& index) const noexcept;
 
     QVariantMap m_json;
-    std::unique_ptr<Node> m_root;
+    std::vector<NodeMeta> m_nodes;
+    std::vector<LeafPayload> m_leaves;
+    mutable std::vector<QVariantList> m_ancestorFlagsCache;
 };
 
 } // namespace PhosphorPlacementSettings

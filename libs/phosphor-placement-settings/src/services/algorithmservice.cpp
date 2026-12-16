@@ -31,11 +31,11 @@
 #include <QLatin1String>
 #include <QLoggingCategory>
 #include <QRect>
-#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QStandardPaths>
 #include <QStringLiteral>
+#include <QStringView>
 #include <QTimer>
 #include <QUrl>
 #include <QUuid>
@@ -80,13 +80,61 @@ QString userAlgorithmsDir()
         + scriptedAlgorithmSubdir() + QLatin1Char('/');
 }
 
-/// True when @p name is a bare basename: the shape the loader registers and the
-/// only shape safe to interpolate into a path. Asked by every entry point that
-/// takes an id or a filename from outside.
-bool isBareBaseName(const QString& name)
+/// True when @p name is a non-empty ASCII basename matching `[A-Za-z0-9_-]+`.
+/// Checked by every entry point that takes an id or filename from outside.
+bool isBareBaseName(QStringView name)
 {
-    static const QRegularExpression bareBaseName(QStringLiteral("^[A-Za-z0-9_-]+$"));
-    return bareBaseName.match(name).hasMatch();
+    if (name.isEmpty()) {
+        return false;
+    }
+    for (const QChar ch : name) {
+        const char16_t u = ch.unicode();
+        const bool ok =
+            (u >= u'A' && u <= u'Z') || (u >= u'a' && u <= u'z') || (u >= u'0' && u <= u'9') || u == u'_' || u == u'-';
+        if (!ok) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/// Converts @p name into a lowercase ASCII filename slug in one pass. Replaces
+/// non-alphanumeric characters with single hyphens, strips leading digits and
+/// hyphens, and drops trailing hyphens.
+QString slugifyAlgorithmName(QStringView name)
+{
+    QString out;
+    out.reserve(name.size());
+    bool started = false;
+    bool pendingHyphen = false;
+    for (const QChar ch : name) {
+        const char16_t raw = ch.unicode();
+        char16_t lowered = raw;
+        if (raw >= u'A' && raw <= u'Z') {
+            lowered = static_cast<char16_t>(raw + (u'a' - u'A'));
+        } else if (raw >= 0x80) {
+            lowered = ch.toLower().unicode();
+        }
+        const bool isLetter = lowered >= u'a' && lowered <= u'z';
+        const bool isDigit = lowered >= u'0' && lowered <= u'9';
+        if (!started) {
+            if (isLetter) {
+                started = true;
+                out.append(QChar(lowered));
+            }
+            continue;
+        }
+        if (isLetter || isDigit) {
+            if (pendingHyphen) {
+                out.append(QLatin1Char('-'));
+                pendingHyphen = false;
+            }
+            out.append(QChar(lowered));
+        } else {
+            pendingHyphen = true;
+        }
+    }
+    return out;
 }
 
 /// All `*.luau` basenames that currently exist under the algorithms subdir of
@@ -770,19 +818,9 @@ bool AlgorithmService::exportAlgorithm(const QString& algorithmId, const QString
 QString AlgorithmService::createNewAlgorithm(const QString& name, const QString& baseTemplate,
                                              const QVariantMap& capabilities)
 {
-    // Sanitize name to a filename: lowercase, replace non-alphanumeric (except hyphens) with
-    // hyphens, collapse multiple hyphens, then strip the whole leading run of
-    // digits and hyphens in one pass (so the result can start with neither,
-    // e.g. "12-3col" cannot resurface a leading digit) plus trailing hyphens
-    QString filename = name.trimmed().toLower();
-    static const QRegularExpression nonAlnum(QStringLiteral("[^a-z0-9-]"));
-    filename.replace(nonAlnum, QStringLiteral("-"));
-    static const QRegularExpression multiHyphen(QStringLiteral("-{2,}"));
-    filename.replace(multiHyphen, QStringLiteral("-"));
-    static const QRegularExpression leadDigitsHyphens(QStringLiteral("^[0-9-]+"));
-    filename.replace(leadDigitsHyphens, QString());
-    static const QRegularExpression trailHyphens(QStringLiteral("-+$"));
-    filename.replace(trailHyphens, QString());
+    // Sanitize name to a filename: lowercase ASCII slug without leading digits
+    // or hyphens, collapsed hyphens, and no trailing hyphens.
+    QString filename = slugifyAlgorithmName(name);
     if (filename.isEmpty())
         filename = QStringLiteral("untitled-algorithm");
 
