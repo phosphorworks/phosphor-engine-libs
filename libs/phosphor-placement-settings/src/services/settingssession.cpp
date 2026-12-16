@@ -456,7 +456,7 @@ void SettingsSession::save()
     }
     setNeedsSave(false);
     // Window-rule failure handling moved to RuleController itself
-    // (see pushToDaemonAsync): a failed/partial-drop push keeps the page
+    // (see onPushReply and failPush): a failed/partial-drop push keeps the page
     // m_dirty=true and emits applyResult(false), and the framework's
     // applyAllComplete carries the error. SettingsSession::save()
     // no longer dispatches window-rule pushes (see comment above) so

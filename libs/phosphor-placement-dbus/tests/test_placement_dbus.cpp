@@ -7,10 +7,12 @@
 #include <PhosphorPlacementDBus/DBusVariantUtils.h>
 #include <PhosphorPlacementDBus/OverlayAdaptor.h>
 #include <PhosphorPlacementDBus/PlacementDBusHost.h>
+#include <PhosphorPlacementDBus/RuleAdaptor.h>
 
 #include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/IOverlayService.h>
 #include <PhosphorEngineRuntime/OverlayControlService.h>
+#include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorProtocol/BridgeMarshalling.h>
@@ -235,6 +237,20 @@ private Q_SLOTS:
     {
         PhosphorPaths::setAppDirectoryName(QStringLiteral("test-placement-dbus"));
         PhosphorProtocol::registerWireTypes();
+    }
+
+    // The Rules binding passes the daemon's answer through, so the settings
+    // app holds the window rules of a renumber when the daemon held them.
+    void ruleAdaptorPassesWindowRulesHeldThrough()
+    {
+        QObject host;
+        PhosphorEngineRuntime::RuleService service(nullptr);
+        RuleAdaptor adaptor(&service, &host);
+        QVERIFY(!adaptor.windowRulesHeldOnRenumber());
+        service.setWindowRulesHeldSource([] {
+            return true;
+        });
+        QVERIFY(adaptor.windowRulesHeldOnRenumber());
     }
 
     void variantUtilsUnwrapsNestedVariantsAndWireArguments()
