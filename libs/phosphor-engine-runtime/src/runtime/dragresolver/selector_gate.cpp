@@ -268,29 +268,17 @@ bool DragResolver::isNearTriggerEdge(QScreen* screen, int cursorX, int cursorY, 
     QRect vsGeom = smgr ? smgr->screenGeometry(effectiveId) : QRect();
     const QRect screenGeom = vsGeom.isValid() ? vsGeom : screen->geometry();
 
-    // Use the selector card count (matches what the popup actually displays,
-    // strip cards included) so the keep-visible zone matches the real popup
-    // dimensions.
-    const int layoutCount = m_overlayService ? m_overlayService->selectorCardCount(effectiveId)
-                                             : (m_layoutManager ? m_layoutManager->layouts().size() : 0);
-    // Variable-width strip cards: the fractions reproduce the real bar
-    // width (empty on layout-mode screens and for an empty strip, where the
-    // uniform cell math applies).
-    const QList<qreal> stripFractions =
-        m_overlayService ? m_overlayService->selectorStripFractions(effectiveId) : QList<qreal>();
-
-    // Use shared layout computation (same code as OverlayService). The axis
-    // rides along for the same reason it does there: a bar rect computed on
-    // the horizontal assumption is the transpose of the popup actually
-    // painted, so the keep-visible band would stop matching what the cursor
-    // is over and the popup would hide while it is still under the pointer.
-    const bool stripVerticalAxis = m_overlayService ? m_overlayService->selectorStripVerticalAxis(effectiveId) : false;
-    const ZoneSelectorLayout selectorLayout =
-        computeZoneSelectorLayout(config, screenGeom, layoutCount, stripFractions, stripVerticalAxis);
-    const int barHeight = selectorLayout.barHeight;
-    const int barWidth = selectorLayout.barWidth;
-
     if (m_zoneSelectorShown) {
+        const int layoutCount = m_overlayService ? m_overlayService->selectorCardCount(effectiveId)
+                                                 : (m_layoutManager ? m_layoutManager->layouts().size() : 0);
+        const QList<qreal> stripFractions =
+            m_overlayService ? m_overlayService->selectorStripFractions(effectiveId) : QList<qreal>();
+        const bool stripVerticalAxis =
+            m_overlayService ? m_overlayService->selectorStripVerticalAxis(effectiveId) : false;
+        const ZoneSelectorLayout selectorLayout =
+            computeZoneSelectorLayout(config, screenGeom, layoutCount, stripFractions, stripVerticalAxis);
+        const int barHeight = selectorLayout.barHeight;
+        const int barWidth = selectorLayout.barWidth;
         // Keep-visible: the UNION of the pre-show trigger region (computed
         // by the fall-through below) and the popup's REAL rect (barWidth x
         // barHeight anchored at the configured position, the same anchoring

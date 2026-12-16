@@ -68,9 +68,59 @@ std::optional<::PhosphorLayout::EdgeGaps> resolveOuterGapsFromMap(const QVariant
 
 } // anonymous namespace
 
+namespace {
+
+int resolveEffectiveInnerGapDirect(PhosphorZones::Layout* layout, ISettings* settings,
+                                   const PhosphorZones::ContextGapOverride& ruleGaps, const QVariantMap& configGaps)
+{
+    if (ruleGaps.innerGap) {
+        return clampGap(*ruleGaps.innerGap);
+    }
+    if (!configGaps.isEmpty()) {
+        if (auto v = PhosphorEngine::GapResolution::gapFromOverrideMap(
+                configGaps, PhosphorEngine::PerScreenKeys::InnerGap, clampGap)) {
+            return *v;
+        }
+    }
+    if (layout && layout->hasZonePaddingOverride()) {
+        return clampGap(layout->zonePadding());
+    }
+    if (settings) {
+        return clampGap(settings->innerGap());
+    }
+    return clampGap(PhosphorEngine::GeometryDefaults::InnerGap);
+}
+
+::PhosphorLayout::EdgeGaps resolveEffectiveOuterGapsDirect(PhosphorZones::Layout* layout, ISettings* settings,
+                                                           const PhosphorZones::ContextGapOverride& ruleGaps,
+                                                           const QVariantMap& configGaps)
+{
+    if (ruleGaps.isEmpty() && configGaps.isEmpty()) {
+        static const QVariantMap kEmptyOverride;
+        return getEffectiveOuterGaps(layout, settings, kEmptyOverride);
+    }
+    if (ruleGaps.isEmpty()) {
+        return getEffectiveOuterGaps(layout, settings, configGaps);
+    }
+    QVariantMap merged = configGaps;
+    const QVariantMap ruleMap = contextGapOverrideMap(ruleGaps);
+    for (auto it = ruleMap.constBegin(); it != ruleMap.constEnd(); ++it) {
+        merged.insert(it.key(), it.value());
+    }
+    return getEffectiveOuterGaps(layout, settings, merged);
+}
+
+} // namespace
+
 QVariantMap mergeConfigPerScreenGaps(QVariantMap ruleOverride, const ISettings* settings, const QString& screenId)
 {
-    QVariantMap merged = settings ? settings->perScreenGapOverrides(screenId) : QVariantMap{};
+    QVariantMap merged = (settings && !screenId.isEmpty()) ? settings->perScreenGapOverrides(screenId) : QVariantMap{};
+    if (merged.isEmpty()) {
+        return ruleOverride;
+    }
+    if (ruleOverride.isEmpty()) {
+        return merged;
+    }
     // Rule wins per key: insert the rule override on top of the config base.
     for (auto it = ruleOverride.constBegin(); it != ruleOverride.constEnd(); ++it) {
         merged.insert(it.key(), it.value());
@@ -84,48 +134,52 @@ QVariantMap currentContextGapOverride(PhosphorZones::IZoneLayoutRegistry* reg, c
     if (screenId.isEmpty()) {
         return {};
     }
-    // The preview / query / empty-zone geometry helpers that call this are all
-    // snapping-side, so resolve against the "snapping" placement mode — the
-    // preview geometry then matches the snap-commit path (DaemonGeometryResolver
-    // passes the same token). The config per-monitor gap is merged UNDER the rule
-    // override so a user gap rule still wins per slot.
-    QVariantMap ruleGaps = reg
-        ? contextGapOverrideMap(reg->resolveContextGaps(screenId, reg->currentVirtualDesktopForScreen(screenId),
-                                                        reg->currentActivity(), QStringLiteral("snapping")))
-        : QVariantMap{};
+    QVariantMap ruleGaps;
+    if (reg) {
+        const PhosphorZones::ContextGapOverride resolved =
+            reg->resolveContextGaps(screenId, reg->currentVirtualDesktopForScreen(screenId), reg->currentActivity(),
+                                    QStringLiteral("snapping"));
+        if (!resolved.isEmpty()) {
+            ruleGaps = contextGapOverrideMap(resolved);
+        }
+    }
     return mergeConfigPerScreenGaps(std::move(ruleGaps), settings, screenId);
 }
 
 QVariantMap contextGapOverrideMap(const PhosphorZones::ContextGapOverride& gaps)
 {
-    // This map is consumed by BOTH engines; both read the single shared
-    // PhosphorEngine::PerScreenKeys namespace, so the key strings agree by
-    // construction.
     namespace PSK = PhosphorEngine::PerScreenKeys;
     QVariantMap map;
     if (gaps.isEmpty()) {
         return map;
     }
+    static const QString kInnerGap = QString(PSK::InnerGap);
+    static const QString kOuterGap = QString(PSK::OuterGap);
+    static const QString kUsePerSideOuterGap = QString(PSK::UsePerSideOuterGap);
+    static const QString kOuterGapTop = QString(PSK::OuterGapTop);
+    static const QString kOuterGapBottom = QString(PSK::OuterGapBottom);
+    static const QString kOuterGapLeft = QString(PSK::OuterGapLeft);
+    static const QString kOuterGapRight = QString(PSK::OuterGapRight);
     if (gaps.innerGap) {
-        map.insert(QString(PSK::InnerGap), *gaps.innerGap);
+        map.insert(kInnerGap, *gaps.innerGap);
     }
     if (gaps.outerGap) {
-        map.insert(QString(PSK::OuterGap), *gaps.outerGap);
+        map.insert(kOuterGap, *gaps.outerGap);
     }
     if (gaps.usePerSideOuterGap) {
-        map.insert(QString(PSK::UsePerSideOuterGap), *gaps.usePerSideOuterGap);
+        map.insert(kUsePerSideOuterGap, *gaps.usePerSideOuterGap);
     }
     if (gaps.outerGapTop) {
-        map.insert(QString(PSK::OuterGapTop), *gaps.outerGapTop);
+        map.insert(kOuterGapTop, *gaps.outerGapTop);
     }
     if (gaps.outerGapBottom) {
-        map.insert(QString(PSK::OuterGapBottom), *gaps.outerGapBottom);
+        map.insert(kOuterGapBottom, *gaps.outerGapBottom);
     }
     if (gaps.outerGapLeft) {
-        map.insert(QString(PSK::OuterGapLeft), *gaps.outerGapLeft);
+        map.insert(kOuterGapLeft, *gaps.outerGapLeft);
     }
     if (gaps.outerGapRight) {
-        map.insert(QString(PSK::OuterGapRight), *gaps.outerGapRight);
+        map.insert(kOuterGapRight, *gaps.outerGapRight);
     }
     return map;
 }
@@ -210,24 +264,45 @@ int getEffectiveInnerGap(PhosphorZones::Layout* layout, ISettings* settings, con
     return ::PhosphorLayout::EdgeGaps::uniform(clampGap(GD::OuterGap));
 }
 
+EffectiveGaps resolveEffectiveGaps(PhosphorZones::Layout* layout, ISettings* settings,
+                                   const PhosphorZones::ContextGapOverride& ruleGaps, const QString& screenId)
+{
+    const QVariantMap configGaps =
+        (settings && !screenId.isEmpty()) ? settings->perScreenGapOverrides(screenId) : QVariantMap{};
+    return EffectiveGaps{
+        resolveEffectiveInnerGapDirect(layout, settings, ruleGaps, configGaps),
+        resolveEffectiveOuterGapsDirect(layout, settings, ruleGaps, configGaps),
+    };
+}
+
+EffectiveGaps resolveEffectiveGaps(PhosphorZones::Layout* layout, ISettings* settings,
+                                   PhosphorZones::IZoneLayoutRegistry* layoutRegistry, const QString& screenId)
+{
+    PhosphorZones::ContextGapOverride ruleGaps;
+    if (layoutRegistry && !screenId.isEmpty()) {
+        ruleGaps =
+            layoutRegistry->resolveContextGaps(screenId, layoutRegistry->currentVirtualDesktopForScreen(screenId),
+                                               layoutRegistry->currentActivity(), QStringLiteral("snapping"));
+    }
+    return resolveEffectiveGaps(layout, settings, ruleGaps, screenId);
+}
+
 QRectF getZoneGeometryForScreenF(PhosphorScreens::ScreenManager* mgr, PhosphorZones::Zone* zone, QScreen* screen,
                                  const QString& screenId, PhosphorZones::Layout* layout, ISettings* settings,
                                  PhosphorZones::IZoneLayoutRegistry* layoutRegistry)
 {
-    const QVariantMap ruleGaps = currentContextGapOverride(layoutRegistry, settings, screenId);
-    int zp = getEffectiveInnerGap(layout, settings, ruleGaps);
-    ::PhosphorLayout::EdgeGaps og = getEffectiveOuterGaps(layout, settings, ruleGaps);
-    return ::PhosphorZones::GeometryUtils::getZoneGeometryForScreenF(mgr, zone, screen, screenId, layout, zp, og);
+    const EffectiveGaps gaps = resolveEffectiveGaps(layout, settings, layoutRegistry, screenId);
+    return ::PhosphorZones::GeometryUtils::getZoneGeometryForScreenF(mgr, zone, screen, screenId, layout, gaps.innerGap,
+                                                                     gaps.outerGaps);
 }
 
 QRect getZoneGeometryForScreen(PhosphorScreens::ScreenManager* mgr, PhosphorZones::Zone* zone, QScreen* screen,
                                const QString& screenId, PhosphorZones::Layout* layout, ISettings* settings,
                                PhosphorZones::IZoneLayoutRegistry* layoutRegistry)
 {
-    const QVariantMap ruleGaps = currentContextGapOverride(layoutRegistry, settings, screenId);
-    int zp = getEffectiveInnerGap(layout, settings, ruleGaps);
-    ::PhosphorLayout::EdgeGaps og = getEffectiveOuterGaps(layout, settings, ruleGaps);
-    return ::PhosphorZones::GeometryUtils::getZoneGeometryForScreen(mgr, zone, screen, screenId, layout, zp, og);
+    const EffectiveGaps gaps = resolveEffectiveGaps(layout, settings, layoutRegistry, screenId);
+    return ::PhosphorZones::GeometryUtils::getZoneGeometryForScreen(mgr, zone, screen, screenId, layout, gaps.innerGap,
+                                                                    gaps.outerGaps);
 }
 
 static PhosphorProtocol::EmptyZoneList
@@ -257,8 +332,10 @@ buildEmptyZoneListImpl(PhosphorScreens::ScreenManager* mgr, PhosphorZones::Layou
         return {};
     }
 
+    const auto zones = layout->zones();
     PhosphorProtocol::EmptyZoneList result;
-    for (PhosphorZones::Zone* zone : layout->zones()) {
+    result.reserve(zones.size());
+    for (PhosphorZones::Zone* zone : zones) {
         if (!isZoneEmpty(zone)) {
             continue;
         }
@@ -309,9 +386,9 @@ PhosphorProtocol::EmptyZoneList buildEmptyZoneList(PhosphorScreens::ScreenManage
         layout, effectiveScreenGeometry(mgr, layout, screen),
         PhosphorZones::GeometryUtils::screenScale(mgr, screenId, screen));
 
-    const QVariantMap ruleGaps = currentContextGapOverride(layoutRegistry, settings, screenId);
-    int zonePadding = getEffectiveInnerGap(layout, settings, ruleGaps);
-    ::PhosphorLayout::EdgeGaps outerGaps = getEffectiveOuterGaps(layout, settings, ruleGaps);
+    const EffectiveGaps gaps = resolveEffectiveGaps(layout, settings, layoutRegistry, screenId);
+    int zonePadding = gaps.innerGap;
+    ::PhosphorLayout::EdgeGaps outerGaps = gaps.outerGaps;
 
     return buildEmptyZoneListImpl(mgr, layout, std::nullopt, QRect(), screenId, zonePadding, outerGaps, useAvail,
                                   settings, QRect(), screen, isZoneEmpty);
@@ -334,9 +411,9 @@ PhosphorProtocol::EmptyZoneList buildEmptyZoneList(PhosphorScreens::ScreenManage
         PhosphorZones::LayoutComputeService::recalculateSync(
             layout, effectiveGeom, PhosphorZones::GeometryUtils::screenScale(mgr, screenId, physScreen));
 
-        const QVariantMap ruleGaps = currentContextGapOverride(layoutRegistry, settings, screenId);
-        int zonePadding = getEffectiveInnerGap(layout, settings, ruleGaps);
-        ::PhosphorLayout::EdgeGaps outerGaps = getEffectiveOuterGaps(layout, settings, ruleGaps);
+        const EffectiveGaps gaps = resolveEffectiveGaps(layout, settings, layoutRegistry, screenId);
+        int zonePadding = gaps.innerGap;
+        ::PhosphorLayout::EdgeGaps outerGaps = gaps.outerGaps;
 
         return buildEmptyZoneListImpl(mgr, layout, std::optional<QRect>(vsGeom), vsAvailGeom, screenId, zonePadding,
                                       outerGaps, useAvail, settings, vsGeom, nullptr, isZoneEmpty);

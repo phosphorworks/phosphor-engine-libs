@@ -96,22 +96,12 @@ inline StripSelectorHit classifyStripSelectorPoint(const QVector<QRectF>& cardRe
     // half 0 = first tile, 1 = append, 2 = whole card), so nothing downstream
     // changes — and the horizontal case stays byte-identical, which keeps
     // every pinned test meaningful as the identity case.
-    if (verticalAxis) {
-        // Unconditional: emptiness survives the transpose (a non-positive
-        // width becomes a non-positive height), so an un-laid-out card stays
-        // un-laid-out either way and the laidOut gate reads the same. Skipping
-        // the swap for those would leave one rect in the untransposed space,
-        // which is a shape this arm should never hand on.
-        const auto flip = [](const QRectF& r) {
-            return QRectF(r.y(), r.x(), r.height(), r.width());
-        };
-        QVector<QRectF> swapped;
-        swapped.reserve(cardRects.size());
-        for (const QRectF& r : cardRects) {
-            swapped.append(flip(r));
-        }
-        return classifyStripSelectorPoint(swapped, tabbed, QPointF(pos.y(), pos.x()), gapInflate, false);
-    }
+    const auto rectAt = [&](int i) -> QRectF {
+        const QRectF& r = cardRects.at(i);
+        return verticalAxis ? QRectF(r.y(), r.x(), r.height(), r.width()) : r;
+    };
+    const QPointF p = verticalAxis ? QPointF(pos.y(), pos.x()) : pos;
+
     StripSelectorHit hit;
     const int count = cardRects.size();
 
@@ -120,8 +110,8 @@ inline StripSelectorHit classifyStripSelectorPoint(const QVector<QRectF>& cardRe
     };
     // A gap band may not reach past a third of either neighbor: a single
     // narrow card must keep a hittable middle between its two boundaries.
-    auto inflateFor = [&](int i) {
-        return std::min(gapInflate, cardRects.at(i).width() / 3.0);
+    auto inflateFor = [&](const QRectF& r) {
+        return std::min(gapInflate, r.width() / 3.0);
     };
 
     // Interior boundaries first: the strip spacing between adjacent
@@ -130,12 +120,14 @@ inline StripSelectorHit classifyStripSelectorPoint(const QVector<QRectF>& cardRe
         if (!laidOut(i - 1) || !laidOut(i)) {
             continue;
         }
-        const QRectF& left = cardRects.at(i - 1);
-        const QRectF& right = cardRects.at(i);
-        const QRectF band(left.right() - inflateFor(i - 1), std::min(left.top(), right.top()),
-                          (right.left() + inflateFor(i)) - (left.right() - inflateFor(i - 1)),
-                          std::max(left.bottom(), right.bottom()) - std::min(left.top(), right.top()));
-        if (band.contains(pos)) {
+        const QRectF left = rectAt(i - 1);
+        const QRectF right = rectAt(i);
+        const qreal leftInflate = inflateFor(left);
+        const qreal rightInflate = inflateFor(right);
+        const qreal top = std::min(left.top(), right.top());
+        const QRectF band(left.right() - leftInflate, top, (right.left() + rightInflate) - (left.right() - leftInflate),
+                          std::max(left.bottom(), right.bottom()) - top);
+        if (band.contains(p)) {
             hit.gapIndex = i;
             return hit;
         }
@@ -152,31 +144,37 @@ inline StripSelectorHit classifyStripSelectorPoint(const QVector<QRectF>& cardRe
         --last;
     }
     if (first < count) {
-        const QRectF& firstRect = cardRects.at(first);
-        const QRectF leadBand(firstRect.left() - gapInflate, firstRect.top(), gapInflate + inflateFor(first),
+        const QRectF firstRect = rectAt(first);
+        const qreal firstInflate = inflateFor(firstRect);
+        const QRectF leadBand(firstRect.left() - gapInflate, firstRect.top(), gapInflate + firstInflate,
                               firstRect.height());
-        if (leadBand.contains(pos)) {
+        if (leadBand.contains(p)) {
             hit.gapIndex = first;
             return hit;
         }
-        const QRectF& lastRect = cardRects.at(last);
-        const QRectF trailBand(lastRect.right() - inflateFor(last), lastRect.top(), inflateFor(last) + gapInflate,
+        const QRectF lastRect = rectAt(last);
+        const qreal lastInflate = inflateFor(lastRect);
+        const QRectF trailBand(lastRect.right() - lastInflate, lastRect.top(), lastInflate + gapInflate,
                                lastRect.height());
-        if (trailBand.contains(pos)) {
+        if (trailBand.contains(p)) {
             hit.gapIndex = last + 1;
             return hit;
         }
     }
 
     for (int i = 0; i < count; ++i) {
-        if (!laidOut(i) || !cardRects.at(i).contains(pos)) {
+        if (!laidOut(i)) {
+            continue;
+        }
+        const QRectF r = rectAt(i);
+        if (!r.contains(p)) {
             continue;
         }
         hit.columnIndex = i;
         if (i < tabbed.size() && tabbed.at(i)) {
             hit.half = 2;
         } else {
-            hit.half = pos.y() <= cardRects.at(i).center().y() ? 0 : 1;
+            hit.half = p.y() <= r.center().y() ? 0 : 1;
         }
         return hit;
     }

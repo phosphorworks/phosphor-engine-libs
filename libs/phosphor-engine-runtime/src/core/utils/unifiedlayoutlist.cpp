@@ -285,6 +285,7 @@ void sortPreviews(QVector<LayoutPreview>& list, const QStringList& customOrder =
 {
     if (!customOrder.isEmpty()) {
         QHash<QString, int> orderMap;
+        orderMap.reserve(customOrder.size());
         for (int i = 0; i < customOrder.size(); ++i) {
             orderMap.insert(customOrder[i], i);
         }
@@ -375,6 +376,7 @@ QVector<LayoutPreview> buildUnifiedLayoutList(PhosphorZones::IZoneLayoutRegistry
 
     if (layoutManager) {
         const auto layouts = layoutManager->layouts();
+        list.reserve(layouts.size());
         for (PhosphorZones::Layout* layout : layouts) {
             if (!layout) {
                 continue;
@@ -383,7 +385,7 @@ QVector<LayoutPreview> buildUnifiedLayoutList(PhosphorZones::IZoneLayoutRegistry
         }
     }
 
-    if (includeAutotile) {
+    if (includeAutotile && (autotileSource || algorithmRegistry)) {
         appendAutotilePreviews(list, algorithmRegistry, autotileSource, autotilePreviewCanvas);
     }
 
@@ -476,17 +478,15 @@ QVector<LayoutPreview> buildUnifiedLayoutList(
                 }
             }
 
-            LayoutPreview preview = previewFromLayoutWithSection(layout);
-
-            if (screenAspectRatio > 0.0) {
-                preview.recommended = layout->matchesAspectRatio(screenAspectRatio);
-            }
-
-            if (filterByAspectRatio && screenAspectRatio > 0.0 && !preview.recommended && !isActive) {
+            const bool recommended = (screenAspectRatio > 0.0) && layout->matchesAspectRatio(screenAspectRatio);
+            if (filterByAspectRatio && screenAspectRatio > 0.0 && !recommended && !isActive) {
                 continue;
             }
 
-            list.append(preview);
+            LayoutPreview preview = previewFromLayoutWithSection(layout);
+            preview.recommended = recommended;
+
+            list.append(std::move(preview));
         }
     }
 
@@ -547,6 +547,108 @@ QVector<LayoutPreview> buildUnifiedLayoutList(
     sortPreviews(list, customOrder);
 
     return list;
+}
+
+int countUnifiedLayouts(PhosphorZones::IZoneLayoutRegistry* layoutManager,
+                        PhosphorTiles::ITileAlgorithmRegistry* algorithmRegistry, const QString& screenId,
+                        int virtualDesktop, const QString& activity, bool includeManual, bool includeAutotile,
+                        qreal screenAspectRatio, bool filterByAspectRatio,
+                        PhosphorLayout::ILayoutSource* autotileSource, bool includeScrollingTemplates,
+                        PhosphorZones::ScrollingTemplateStore* templateStore, bool includeNoneRow)
+{
+    if (!layoutManager) {
+        return 0;
+    }
+
+    QString resolvedScreenId;
+    if (!screenId.isEmpty()) {
+        resolvedScreenId = PhosphorScreens::ScreenIdentity::isConnectorName(screenId)
+            ? PhosphorScreens::ScreenIdentity::idForName(screenId)
+            : screenId;
+    }
+
+    int count = 0;
+    PhosphorZones::Layout* activeLayout = layoutManager->activeLayout();
+
+    if (includeManual) {
+        const auto layouts = layoutManager->layouts();
+        for (PhosphorZones::Layout* layout : layouts) {
+            if (!layout) {
+                continue;
+            }
+            const bool isActive = (layout == activeLayout);
+            if (layout->hiddenFromSelector() && !isActive) {
+                continue;
+            }
+            if (!isActive && !resolvedScreenId.isEmpty() && !layout->allowedScreens().isEmpty()
+                && !layout->allowedScreens().contains(resolvedScreenId)) {
+                continue;
+            }
+            if (!isActive && virtualDesktop > 0 && !layout->allowedDesktops().isEmpty()
+                && !layout->allowedDesktops().contains(virtualDesktop)) {
+                continue;
+            }
+            if (!isActive && !activity.isEmpty() && !layout->allowedActivities().isEmpty()
+                && !layout->allowedActivities().contains(activity)) {
+                continue;
+            }
+            if (filterByAspectRatio && screenAspectRatio > 0.0 && !isActive
+                && !layout->matchesAspectRatio(screenAspectRatio)) {
+                continue;
+            }
+            ++count;
+        }
+    }
+
+    if (includeAutotile && (autotileSource || algorithmRegistry)) {
+        const QString activeAssignmentId =
+            layoutManager->assignmentIdForScreen(resolvedScreenId, virtualDesktop, activity);
+        const QString activeAlgoId = PhosphorLayout::LayoutId::isAutotile(activeAssignmentId)
+            ? PhosphorLayout::LayoutId::extractAlgorithmId(activeAssignmentId)
+            : QString();
+
+        const auto isHiddenAlgo = [layoutManager, &activeAlgoId](const QString& algoId) {
+            if (!activeAlgoId.isEmpty() && algoId == activeAlgoId) {
+                return false;
+            }
+            const QJsonObject overrides = layoutManager->loadAutotileOverrides(algoId);
+            return overrides.value(ZoneJsonKeys::HiddenFromSelector).toBool(false);
+        };
+
+        if (autotileSource) {
+            const auto previews = autotileSource->availableLayouts();
+            for (const auto& preview : previews) {
+                if (preview.isAutotile() && isHiddenAlgo(PhosphorLayout::LayoutId::extractAlgorithmId(preview.id))) {
+                    continue;
+                }
+                ++count;
+            }
+        } else if (algorithmRegistry) {
+            const auto ids = algorithmRegistry->availableAlgorithms();
+            for (const QString& id : ids) {
+                if (!algorithmRegistry->algorithm(id)) {
+                    continue;
+                }
+                if (isHiddenAlgo(id)) {
+                    continue;
+                }
+                ++count;
+            }
+        }
+    }
+
+    if (includeScrollingTemplates) {
+        if (includeNoneRow) {
+            ++count;
+        }
+        if (templateStore) {
+            count += templateStore->count();
+        }
+    } else if (includeNoneRow) {
+        ++count;
+    }
+
+    return count;
 }
 
 int findLayoutIndex(const QVector<LayoutPreview>& previews, const QString& layoutId)

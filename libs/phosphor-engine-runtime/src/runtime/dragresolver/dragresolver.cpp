@@ -211,11 +211,13 @@ QRectF DragResolver::computeCombinedZoneGeometry(const QVector<PhosphorZones::Zo
     if (zones.isEmpty()) {
         return QRectF();
     }
-    QRectF combined = GeometryUtils::getZoneGeometryForScreenF(m_screenManager, zones.first(), screen, screenId, layout,
-                                                               m_settings, m_layoutManager);
+    const GeometryUtils::EffectiveGaps gaps =
+        GeometryUtils::resolveEffectiveGaps(layout, m_settings, m_layoutManager, screenId);
+    QRectF combined = ::PhosphorZones::GeometryUtils::getZoneGeometryForScreenF(
+        m_screenManager, zones.first(), screen, screenId, layout, gaps.innerGap, gaps.outerGaps);
     for (int i = 1; i < zones.size(); ++i) {
-        combined = combined.united(GeometryUtils::getZoneGeometryForScreenF(m_screenManager, zones[i], screen, screenId,
-                                                                            layout, m_settings, m_layoutManager));
+        combined = combined.united(::PhosphorZones::GeometryUtils::getZoneGeometryForScreenF(
+            m_screenManager, zones[i], screen, screenId, layout, gaps.innerGap, gaps.outerGaps));
     }
     return combined;
 }

@@ -45,8 +45,14 @@ void DragResolver::handleZoneSpanModifier(int x, int y)
     PhosphorZones::Zone* foundZone = layout->zoneAtPoint(QPointF(x, y));
 
     // Accumulate painted zones (never remove during a paint drag)
-    if (foundZone) {
+    bool paintedChanged = false;
+    if (foundZone && !m_paintedZoneIds.contains(foundZone->id())) {
         m_paintedZoneIds.insert(foundZone->id());
+        paintedChanged = true;
+    }
+
+    if (!paintedChanged && screenId == m_currentZoneScreenId && !m_currentAdjacentZoneIds.isEmpty()) {
+        return;
     }
 
     // Build zone list from painted zones, then expand using same raycast algorithm as editor
@@ -135,37 +141,45 @@ void DragResolver::handleMultiZoneModifier(int x, int y)
     PhosphorZones::ZoneDetectionResult result = m_zoneDetector->detectMultiZone(cursorPos);
 
     if (result.isMultiZone && result.primaryZone) {
-        // Multi-zone detected
-        QString primaryZoneId = result.primaryZone->id().toString();
-        QVector<QUuid> newAdjacentZoneIds;
-
-        // Collect zone IDs from adjacent zones
-        newAdjacentZoneIds.append(result.primaryZone->id());
-        for (PhosphorZones::Zone* zone : result.adjacentZones) {
-            if (zone && zone->id() != result.primaryZone->id()) {
-                newAdjacentZoneIds.append(zone->id());
+        const QUuid primaryUuid = result.primaryZone->id();
+        bool unchanged = (screenId == m_currentZoneScreenId && m_isMultiZoneMode && !m_currentZoneId.isEmpty()
+                          && QUuid::fromString(m_currentZoneId) == primaryUuid && !m_currentAdjacentZoneIds.isEmpty()
+                          && m_currentAdjacentZoneIds.at(0) == primaryUuid);
+        if (unchanged) {
+            qsizetype idx = 1;
+            for (PhosphorZones::Zone* zone : result.adjacentZones) {
+                if (zone && zone->id() != primaryUuid) {
+                    if (idx >= m_currentAdjacentZoneIds.size() || m_currentAdjacentZoneIds.at(idx) != zone->id()) {
+                        unchanged = false;
+                        break;
+                    }
+                    ++idx;
+                }
+            }
+            if (unchanged && idx != m_currentAdjacentZoneIds.size()) {
+                unchanged = false;
             }
         }
 
-        // Only update if zone selection changed. screenId is part of the key:
-        // the same zone UUID on a different monitor is a different rect, and
-        // without it a crossing between two screens sharing a layout skips the
-        // update and strands the previous screen's geometry.
-        if (primaryZoneId != m_currentZoneId || screenId != m_currentZoneScreenId
-            || newAdjacentZoneIds != m_currentAdjacentZoneIds) {
-            m_currentZoneId = primaryZoneId;
+        if (!unchanged) {
+            m_currentZoneId = primaryUuid.toString();
             m_currentZoneScreenId = screenId;
-            m_currentAdjacentZoneIds = newAdjacentZoneIds;
-            m_isMultiZoneMode = true;
+            m_currentAdjacentZoneIds.clear();
+            m_currentAdjacentZoneIds.reserve(result.adjacentZones.size() + 1);
+            m_currentAdjacentZoneIds.append(primaryUuid);
 
-            // Build de-duplicated zone list for geometry and highlighting
             QVector<PhosphorZones::Zone*> zonesToHighlight;
+            zonesToHighlight.reserve(result.adjacentZones.size() + 1);
             zonesToHighlight.append(result.primaryZone);
             for (PhosphorZones::Zone* zone : result.adjacentZones) {
+                if (zone && zone->id() != primaryUuid) {
+                    m_currentAdjacentZoneIds.append(zone->id());
+                }
                 if (zone && zone != result.primaryZone) {
                     zonesToHighlight.append(zone);
                 }
             }
+            m_isMultiZoneMode = true;
 
             m_currentMultiZoneGeometry =
                 GeometryUtils::snapToRect(computeCombinedZoneGeometry(zonesToHighlight, screen, layout, screenId));
@@ -183,19 +197,21 @@ void DragResolver::handleMultiZoneModifier(int x, int y)
 void DragResolver::applySingleZoneTarget(PhosphorZones::Zone* zone, QScreen* screen, const QString& screenId,
                                          PhosphorZones::Layout* layout)
 {
-    const QString zoneId = zone->id().toString();
-    if (zoneId != m_currentZoneId || screenId != m_currentZoneScreenId || m_isMultiZoneMode) {
-        m_currentZoneId = zoneId;
-        m_currentZoneScreenId = screenId;
-        m_currentAdjacentZoneIds.clear();
-        m_isMultiZoneMode = false;
-        m_zoneDetector->highlightZone(zone);
-        m_overlayService->highlightZone(zoneId);
-
-        m_currentZoneGeometry = GeometryUtils::getZoneGeometryForScreen(m_screenManager, zone, screen, screenId, layout,
-                                                                        m_settings, m_layoutManager);
-        m_currentMultiZoneGeometry = QRect();
+    if (screenId == m_currentZoneScreenId && !m_isMultiZoneMode && !m_currentZoneId.isEmpty()
+        && QUuid::fromString(m_currentZoneId) == zone->id()) {
+        return;
     }
+    const QString zoneId = zone->id().toString();
+    m_currentZoneId = zoneId;
+    m_currentZoneScreenId = screenId;
+    m_currentAdjacentZoneIds.clear();
+    m_isMultiZoneMode = false;
+    m_zoneDetector->highlightZone(zone);
+    m_overlayService->highlightZone(zoneId);
+
+    m_currentZoneGeometry = GeometryUtils::getZoneGeometryForScreen(m_screenManager, zone, screen, screenId, layout,
+                                                                    m_settings, m_layoutManager);
+    m_currentMultiZoneGeometry = QRect();
 }
 
 void DragResolver::clearZoneTarget()

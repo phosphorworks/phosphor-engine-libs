@@ -19,7 +19,10 @@
 
 #include <QSet>
 
+#include <array>
+#include <cstdint>
 #include <functional>
+#include <type_traits>
 #include <utility>
 
 namespace PhosphorEngineRuntime::RuleAdmission {
@@ -110,10 +113,25 @@ inline const QSet<PhosphorRules::Field>& unanswerableWindowFields()
 /// Mode-scoped rules apply there means stamping Mode on every cached caller
 /// (they do not all have the desktop and activity a mode lookup needs) or
 /// splitting the memo, a rules-library change, not a call-site one.
+inline const QSet<PhosphorRules::Field>& modeFieldSet()
+{
+    static const QSet<PhosphorRules::Field> fields = {
+        PhosphorEngineRules::MatchField::Mode,
+    };
+    return fields;
+}
+
+inline const QSet<PhosphorRules::Field>& colorSchemeFieldSet()
+{
+    static const QSet<PhosphorRules::Field> fields = {
+        PhosphorRules::Field::ColorScheme,
+    };
+    return fields;
+}
+
 inline bool admitScreenStamped(const PhosphorRules::Rule& rule)
 {
-    return !rule.match.referencesAnyField(neverStampedFields())
-        && !rule.match.referencesAnyField({PhosphorEngineRules::MatchField::Mode})
+    return !rule.match.referencesAnyField(neverStampedFields()) && !rule.match.referencesAnyField(modeFieldSet())
         && !rule.match.negatesAnyField(unanswerableWindowFields());
 }
 
@@ -174,70 +192,79 @@ inline auto admissionForStamped(const PhosphorRules::WindowQuery& query)
 /// (layoutregistry_rulehelpers_p.h, private to phosphor-zones, so it cannot be
 /// called from here), which every context resolver there applies, so a window
 /// rule and a context rule refuse the same shape leaves on the same screen.
-inline QSet<PhosphorRules::Field> unknownScreenShapeFields(const PhosphorRules::WindowQuery& query)
+inline std::uint8_t unknownScreenShapeMask(const PhosphorRules::WindowQuery& query) noexcept
 {
-    QSet<PhosphorRules::Field> unknown;
+    std::uint8_t mask = 0;
     if (query.screenOrientation.isEmpty()) {
-        unknown.insert(PhosphorRules::Field::ScreenOrientation);
+        mask |= 0x01U;
     }
     if (!query.screenWidth) {
-        unknown.insert(PhosphorRules::Field::ScreenWidth);
+        mask |= 0x02U;
     }
     if (!query.screenHeight) {
-        unknown.insert(PhosphorRules::Field::ScreenHeight);
+        mask |= 0x04U;
     }
     if (query.screenAspectRatio.isEmpty()) {
-        unknown.insert(PhosphorRules::Field::ScreenAspectRatio);
+        mask |= 0x08U;
     }
-    return unknown;
+    return mask;
 }
 
-/// Bind @p base to the guards @p query needs beyond its stamping shape.
-///
-/// ColorScheme: buildRuleQueryForWindow stamps the color-scheme token from the
-/// injected settings, but the token comes up EMPTY in a process with no GUI
-/// application (or off the GUI thread, which the accessor refuses). An engaged
-/// empty makes the leaf fail, so `None{ColorScheme Equals dark}` would invert
-/// and fire for every window — the same defect the field sets above close,
-/// except that here the answer depends on the process rather than the field,
-/// so it cannot live in a static set.
-///
-/// The screen shape: a stamped screen whose size the daemon has not learned
-/// yet (no compositor report and no record from the last session) leaves the
-/// size and aspect fields unanswered, and the orientation too when its
-/// geometry is unknown. A positive leaf on one of them is false, the inert
-/// outcome, but `None{ScreenWidth Equals 5120}` would invert and match every
-/// window, so a rule negating an unanswered shape field is refused. Once the
-/// shape is known a negated shape rule is legitimate and admitted. On a query
-/// with no screen stamped every shape field is unanswered, which only repeats
-/// what admitNothingStamped already excludes.
-///
-/// Both guards follow from the query rather than from the resolver: the
-/// color-scheme emptiness is a property of the PROCESS, and the shape is a
-/// property of the SCREEN at the moment of the resolve. The shared-memo
-/// callers that stamp a screen stamp the same one for a window in the same
-/// turn of its open, so they compute the same guard and
-/// resolveCachedFiltered's equivalent-admit precondition still holds. The two
-/// that stamp nothing read the memo only after a stamper has seeded it (the
-/// ordering invariant documented above shouldRestoreFloatedPosition), so their
-/// wider shape guard is never the admission the memo keeps.
-inline std::function<bool(const PhosphorRules::Rule&)> admitWith(bool (*base)(const PhosphorRules::Rule&),
-                                                                 const PhosphorRules::WindowQuery& query)
+inline const QSet<PhosphorRules::Field>& unknownScreenShapeFieldSet(std::uint8_t mask)
 {
-    const bool guardColorScheme = query.colorScheme.isEmpty();
-    QSet<PhosphorRules::Field> unknownShape = unknownScreenShapeFields(query);
-    if (!guardColorScheme && unknownShape.isEmpty()) {
-        return base;
-    }
-    return [base, guardColorScheme, unknownShape = std::move(unknownShape)](const PhosphorRules::Rule& rule) {
+    static const std::array<QSet<PhosphorRules::Field>, 16> table = []() {
+        std::array<QSet<PhosphorRules::Field>, 16> sets;
+        for (std::uint8_t m = 1; m < 16; ++m) {
+            if ((m & 0x01U) != 0) {
+                sets[m].insert(PhosphorRules::Field::ScreenOrientation);
+            }
+            if ((m & 0x02U) != 0) {
+                sets[m].insert(PhosphorRules::Field::ScreenWidth);
+            }
+            if ((m & 0x04U) != 0) {
+                sets[m].insert(PhosphorRules::Field::ScreenHeight);
+            }
+            if ((m & 0x08U) != 0) {
+                sets[m].insert(PhosphorRules::Field::ScreenAspectRatio);
+            }
+        }
+        return sets;
+    }();
+    return table[mask & 0x0FU];
+}
+
+struct QueryAdmitPredicate
+{
+    bool (*base)(const PhosphorRules::Rule&) = nullptr;
+    std::uint8_t flags = 0;
+
+    bool operator()(const PhosphorRules::Rule& rule) const
+    {
         if (!base(rule)) {
             return false;
         }
-        if (guardColorScheme && rule.match.negatesAnyField({PhosphorRules::Field::ColorScheme})) {
+        if ((flags & 0x10U) != 0 && rule.match.negatesAnyField(colorSchemeFieldSet())) {
             return false;
         }
-        return unknownShape.isEmpty() || !rule.match.negatesAnyField(unknownShape);
-    };
+        const std::uint8_t shapeMask = static_cast<std::uint8_t>(flags & 0x0FU);
+        return shapeMask == 0 || !rule.match.negatesAnyField(unknownScreenShapeFieldSet(shapeMask));
+    }
+};
+static_assert(sizeof(QueryAdmitPredicate) <= 16, "QueryAdmitPredicate must fit in std::function SBO");
+static_assert(std::is_trivially_copyable_v<QueryAdmitPredicate>, "QueryAdmitPredicate must be trivially copyable");
+
+/// Bind @p base to the per-query ColorScheme and screen-shape guards without heap allocation.
+inline std::function<bool(const PhosphorRules::Rule&)> admitWith(bool (*base)(const PhosphorRules::Rule&),
+                                                                 const PhosphorRules::WindowQuery& query)
+{
+    std::uint8_t flags = unknownScreenShapeMask(query);
+    if (query.colorScheme.isEmpty()) {
+        flags |= 0x10U;
+    }
+    if (flags == 0) {
+        return base;
+    }
+    return QueryAdmitPredicate{base, flags};
 }
 
 } // namespace PhosphorEngineRuntime::RuleAdmission

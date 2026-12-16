@@ -27,8 +27,11 @@ QVariantMap DaemonGeometryResolver::contextGapOverrideFor(const QString& screenI
     if (m_layoutRegistry) {
         const int virtualDesktop = m_currentVirtualDesktop ? m_currentVirtualDesktop(screenId) : 0;
         const QString activity = m_currentActivity ? m_currentActivity() : QString();
-        ruleGaps = GeometryUtils::contextGapOverrideMap(
-            m_layoutRegistry->resolveContextGaps(screenId, virtualDesktop, activity, QStringLiteral("snapping")));
+        const PhosphorZones::ContextGapOverride resolved =
+            m_layoutRegistry->resolveContextGaps(screenId, virtualDesktop, activity, QStringLiteral("snapping"));
+        if (!resolved.isEmpty()) {
+            ruleGaps = GeometryUtils::contextGapOverrideMap(resolved);
+        }
     }
     return GeometryUtils::mergeConfigPerScreenGaps(std::move(ruleGaps), m_settings, screenId);
 }
@@ -38,7 +41,13 @@ int DaemonGeometryResolver::resolveInnerGap(PhosphorZones::Layout* layout, const
     if (!m_settings) {
         return PhosphorEngine::GeometryDefaults::InnerGap;
     }
-    return GeometryUtils::getEffectiveInnerGap(layout, m_settings, contextGapOverrideFor(screenId));
+    PhosphorZones::ContextGapOverride ruleGaps;
+    if (m_layoutRegistry && !screenId.isEmpty()) {
+        const int virtualDesktop = m_currentVirtualDesktop ? m_currentVirtualDesktop(screenId) : 0;
+        const QString activity = m_currentActivity ? m_currentActivity() : QString();
+        ruleGaps = m_layoutRegistry->resolveContextGaps(screenId, virtualDesktop, activity, QStringLiteral("snapping"));
+    }
+    return GeometryUtils::resolveEffectiveGaps(layout, m_settings, ruleGaps, screenId).innerGap;
 }
 
 PhosphorLayout::EdgeGaps DaemonGeometryResolver::resolveOuterGaps(PhosphorZones::Layout* layout,
@@ -47,7 +56,13 @@ PhosphorLayout::EdgeGaps DaemonGeometryResolver::resolveOuterGaps(PhosphorZones:
     if (!m_settings) {
         return PhosphorLayout::EdgeGaps::uniform(PhosphorEngine::GeometryDefaults::OuterGap);
     }
-    return GeometryUtils::getEffectiveOuterGaps(layout, m_settings, contextGapOverrideFor(screenId));
+    PhosphorZones::ContextGapOverride ruleGaps;
+    if (m_layoutRegistry && !screenId.isEmpty()) {
+        const int virtualDesktop = m_currentVirtualDesktop ? m_currentVirtualDesktop(screenId) : 0;
+        const QString activity = m_currentActivity ? m_currentActivity() : QString();
+        ruleGaps = m_layoutRegistry->resolveContextGaps(screenId, virtualDesktop, activity, QStringLiteral("snapping"));
+    }
+    return GeometryUtils::resolveEffectiveGaps(layout, m_settings, ruleGaps, screenId).outerGaps;
 }
 
 int DaemonGeometryResolver::defaultBorderWidth() const

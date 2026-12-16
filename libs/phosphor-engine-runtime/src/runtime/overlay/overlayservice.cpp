@@ -1153,25 +1153,12 @@ int OverlayService::visibleLayoutCount(const QString& screenId) const
     // Same gate/rows id agreement as buildLayoutsList, including the
     // Templates-screen aspect-filter skip read off the include flags.
     const bool templatesScreen = inc.templates;
-    const auto entries = PhosphorZones::LayoutUtils::buildUnifiedLayoutList(
+    return PhosphorZones::LayoutUtils::countUnifiedLayouts(
         m_layoutManager, m_algorithmRegistry, resolvedId, currentVirtualDesktopForScreen(resolvedId), m_currentActivity,
         inc.manual, inc.autotile, Utils::screenAspectRatio(m_screenManager, resolvedId),
-        !templatesScreen && m_settings && m_settings->filterLayoutsByAspectRatio(),
-        /*customOrder=*/{}, m_autotileLayoutSource, /*autotilePreviewCanvas=*/{}, inc.templates,
-        m_layoutManager ? m_layoutManager->scrollingTemplateStore() : nullptr,
-        // Same None row as buildLayoutsList, on the same condition (derived
-        // from the include resolution, so a LayoutSupport::None screen counts
-        // zero rows and the picker/trigger-edge gates keep refusing). This is
-        // the row-for-row agreement the header of that function calls out: a
-        // count short by one here would size the popup for fewer cards than
-        // it draws.
-        inc.manual || inc.autotile || inc.templates
-        // No strip axis: this function is asked per cursor tick by the
-        // trigger-edge probe, and the axis only transposes each card's bands.
-        // It cannot add or drop a row, so taking the default here leaves the
-        // row-for-row agreement above intact at no per-tick cost.
-    );
-    return entries.size();
+        !templatesScreen && m_settings && m_settings->filterLayoutsByAspectRatio(), m_autotileLayoutSource,
+        inc.templates, m_layoutManager ? m_layoutManager->scrollingTemplateStore() : nullptr,
+        inc.manual || inc.autotile || inc.templates);
 }
 
 void OverlayService::prepareForSleep(bool goingToSleep)

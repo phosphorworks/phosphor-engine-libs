@@ -46,9 +46,12 @@ namespace {
 // emptiness, and that path runs per drag tick.
 bool anyZoneUsesLayoutPreview(const QVariantList& zones)
 {
+    static const QString kOverlayDisplayMode = QString(::PhosphorZones::ZoneJsonKeys::OverlayDisplayMode);
     for (const QVariant& z : zones) {
-        if (z.toMap().value(::PhosphorZones::ZoneJsonKeys::OverlayDisplayMode).toInt()
-            == static_cast<int>(OverlayDisplayMode::LayoutPreview)) {
+        const int mode = z.typeId() == QMetaType::QVariantMap
+            ? static_cast<const QVariantMap*>(z.constData())->value(kOverlayDisplayMode).toInt()
+            : z.toMap().value(kOverlayDisplayMode).toInt();
+        if (mode == static_cast<int>(OverlayDisplayMode::LayoutPreview)) {
             return true;
         }
     }
@@ -576,7 +579,7 @@ void OverlayService::restampZoneHighlights()
             continue;
         }
         const QVariantList patched = patchZonesWithHighlight(current, slot);
-        if (patched == current) {
+        if (patched.constData() == current.constData() || patched == current) {
             // Nothing to re-stamp on this screen. A highlight write reaches
             // every live slot, but the zone that changed lives on one of them,
             // so on a multi-monitor setup most screens land here every time.
@@ -609,9 +612,13 @@ void OverlayService::restampZoneHighlights()
         // highlightedCount gates RenderNodeOverlayContent's cursor-hover
         // fallback, so it has to track the same list it is derived from.
         if (slot->property("useShader").toBool()) {
+            static const QString kIsHighlighted = QString(::PhosphorZones::ZoneJsonKeys::IsHighlighted);
             int highlightedCount = 0;
             for (const QVariant& z : patched) {
-                if (z.toMap().value(::PhosphorZones::ZoneJsonKeys::IsHighlighted).toBool()) {
+                const bool hi = z.typeId() == QMetaType::QVariantMap
+                    ? static_cast<const QVariantMap*>(z.constData())->value(kIsHighlighted).toBool()
+                    : z.toMap().value(kIsHighlighted).toBool();
+                if (hi) {
                     ++highlightedCount;
                 }
             }
@@ -652,6 +659,7 @@ void OverlayService::highlightZones(const QStringList& zoneIds)
     }
 
     QVariantList zoneIdList;
+    zoneIdList.reserve(zoneIds.size());
     for (const QString& zoneId : zoneIds) {
         zoneIdList.append(zoneId);
     }

@@ -83,13 +83,49 @@ QJsonObject zoneJson(const QRectF& r, int zoneNumber)
 
 QVariantMap zoneMap(const QRectF& r, int zoneNumber)
 {
+    static const QString kX = QString(ZK::X);
+    static const QString kY = QString(ZK::Y);
+    static const QString kWidth = QString(ZK::Width);
+    static const QString kHeight = QString(ZK::Height);
+    static const QString kZoneNumber = QString(ZK::ZoneNumber);
     QVariantMap map;
-    map[ZK::X] = r.x();
-    map[ZK::Y] = r.y();
-    map[ZK::Width] = r.width();
-    map[ZK::Height] = r.height();
-    map[ZK::ZoneNumber] = zoneNumber;
+    map.insert(kX, r.x());
+    map.insert(kY, r.y());
+    map.insert(kWidth, r.width());
+    map.insert(kHeight, r.height());
+    map.insert(kZoneNumber, zoneNumber);
     return map;
+}
+
+void writeAlgorithmFlatMap(QVariantMap& dst, const PhosphorLayout::AlgorithmMetadata& meta)
+{
+    static const QString kSupportsMasterCount = QString(K::SupportsMasterCount);
+    static const QString kSupportsSplitRatio = QString(K::SupportsSplitRatio);
+    static const QString kProducesOverlappingZones = QString(K::ProducesOverlappingZones);
+    static const QString kSupportsCustomParams = QString(K::SupportsCustomParams);
+    static const QString kSupportsMemory = QString(K::SupportsMemory);
+    static const QString kReflowsOnResize = QString(K::ReflowsOnResize);
+    static const QString kSupportsScriptState = QString(K::SupportsScriptState);
+    static const QString kSupportsSingleWindow = QString(K::SupportsSingleWindow);
+    static const QString kReflowsOnFocus = QString(K::ReflowsOnFocus);
+    static const QString kIsScripted = QString(K::IsScripted);
+    static const QString kIsUserScript = QString(K::IsUserScript);
+    static const QString kZoneNumberDisplay = QString(K::ZoneNumberDisplay);
+    dst.insert(kSupportsMasterCount, meta.supportsMasterCount);
+    dst.insert(kSupportsSplitRatio, meta.supportsSplitRatio);
+    dst.insert(kProducesOverlappingZones, meta.producesOverlappingZones);
+    dst.insert(kSupportsCustomParams, meta.supportsCustomParams);
+    dst.insert(kSupportsMemory, meta.supportsMemory);
+    dst.insert(kReflowsOnResize, meta.reflowsOnResize);
+    dst.insert(kSupportsScriptState, meta.supportsScriptState);
+    dst.insert(kSupportsSingleWindow, meta.supportsSingleWindow);
+    dst.insert(kReflowsOnFocus, meta.reflowsOnFocus);
+    dst.insert(kIsScripted, meta.isScripted);
+    dst.insert(kIsUserScript, meta.isUserScript);
+    const QString zoneNumberDisplay = PhosphorLayout::zoneNumberDisplayToString(meta.zoneNumberDisplay);
+    if (!zoneNumberDisplay.isEmpty()) {
+        dst.insert(kZoneNumberDisplay, zoneNumberDisplay);
+    }
 }
 
 template<typename Container>
@@ -179,29 +215,44 @@ QVariantList toVariantList(const QVector<PhosphorLayout::LayoutPreview>& preview
 
 QVariantMap toVariantMap(const PhosphorLayout::LayoutPreview& preview)
 {
+    static const QString kId = QString(K::Id);
+    static const QString kIsScrollingTemplate = QString(K::IsScrollingTemplate);
+    static const QString kDisplayName = QString(K::DisplayName);
+    static const QString kDescription = QString(K::Description);
+    static const QString kZoneCount = QString(K::ZoneCount);
+    static const QString kIsAutotile = QString(K::IsAutotile);
+    static const QString kCategory = QString(K::Category);
+    static const QString kIsSystem = QString(K::IsSystem);
+    static const QString kRecommended = QString(K::Recommended);
+    static const QString kAutoAssign = QString(K::AutoAssign);
+    static const QString kAspectRatioClass = QString(K::AspectRatioClass);
+    static const QString kReferenceAspectRatio = QString(K::ReferenceAspectRatio);
+    static const QString kZonesKey = QString(K::Zones);
+    static const QString kSectionKey = QString(K::SectionKey);
+    static const QString kSectionLabel = QString(K::SectionLabel);
+    static const QString kSectionOrder = QString(K::SectionOrder);
+    static const QString kMasterCount = QString(K::MasterCount);
+
     QVariantMap map;
-    map[K::Id] = preview.id;
-    map[K::IsScrollingTemplate] = preview.isScrollingTemplate;
-    map[K::DisplayName] = preview.displayName;
+    map.insert(kId, preview.id);
+    map.insert(kIsScrollingTemplate, preview.isScrollingTemplate);
+    map.insert(kDisplayName, preview.displayName);
     if (!preview.description.isEmpty()) {
-        map[K::Description] = preview.description;
+        map.insert(kDescription, preview.description);
     }
-    map[K::ZoneCount] = preview.zoneCount;
-    map[K::IsAutotile] = preview.isAutotile();
-    map[K::Category] = preview.isScrollingTemplate
-        ? static_cast<int>(PhosphorZones::LayoutCategory::ScrollingTemplate)
-        : (preview.isAutotile() ? static_cast<int>(PhosphorZones::LayoutCategory::Autotile)
-                                : static_cast<int>(PhosphorZones::LayoutCategory::Manual));
-    map[K::IsSystem] = preview.isSystem;
-    map[K::Recommended] = preview.recommended;
-    map[K::AutoAssign] = preview.autoAssign;
-    map[K::AspectRatioClass] = aspectRatioClassTag(preview.aspectRatioClass);
-    // Guard against NaN/Inf landing in the wire payload — the QML preview
-    // renderer divides by referenceAspectRatio, which would yield Infinity or
-    // NaN-positioned thumbnails. Drop the field on non-finite values so the
-    // renderer falls back to its no-hint geometry.
+    map.insert(kZoneCount, preview.zoneCount);
+    map.insert(kIsAutotile, preview.isAutotile());
+    map.insert(kCategory,
+               preview.isScrollingTemplate
+                   ? static_cast<int>(PhosphorZones::LayoutCategory::ScrollingTemplate)
+                   : (preview.isAutotile() ? static_cast<int>(PhosphorZones::LayoutCategory::Autotile)
+                                           : static_cast<int>(PhosphorZones::LayoutCategory::Manual)));
+    map.insert(kIsSystem, preview.isSystem);
+    map.insert(kRecommended, preview.recommended);
+    map.insert(kAutoAssign, preview.autoAssign);
+    map.insert(kAspectRatioClass, aspectRatioClassTag(preview.aspectRatioClass));
     if (qIsFinite(preview.referenceAspectRatio) && preview.referenceAspectRatio > 0.0) {
-        map[K::ReferenceAspectRatio] = preview.referenceAspectRatio;
+        map.insert(kReferenceAspectRatio, preview.referenceAspectRatio);
     }
 
     QVariantList zones;
@@ -210,17 +261,17 @@ QVariantMap toVariantMap(const PhosphorLayout::LayoutPreview& preview)
         const int zn = i < preview.zoneNumbers.size() ? preview.zoneNumbers.at(i) : 0;
         zones.append(zoneMap(preview.zones.at(i), zn));
     }
-    map[K::Zones] = zones;
+    map.insert(kZonesKey, std::move(zones));
 
     if (!preview.sectionKey.isEmpty()) {
-        map[K::SectionKey] = preview.sectionKey;
-        map[K::SectionLabel] = preview.sectionLabel;
-        map[K::SectionOrder] = preview.sectionOrder;
+        map.insert(kSectionKey, preview.sectionKey);
+        map.insert(kSectionLabel, preview.sectionLabel);
+        map.insert(kSectionOrder, preview.sectionOrder);
     }
 
     if (preview.algorithm.has_value()) {
-        writeAlgorithmFlat(map, preview.algorithm.value());
-        map[K::MasterCount] = preview.masterCount;
+        writeAlgorithmFlatMap(map, preview.algorithm.value());
+        map.insert(kMasterCount, preview.masterCount);
     }
 
     return map;

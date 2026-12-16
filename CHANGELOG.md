@@ -12,6 +12,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`: `GeometryUtils::resolveEffectiveGaps` resolves effective inner and outer gaps once per
+  screen without intermediate `QVariantMap` allocations. `LayoutUtils::countUnifiedLayouts` counts visible selector
+  layouts directly without constructing or sorting `LayoutPreview` records.
 - `phosphor-workspaces`: `VirtualDesktopManager::screenDesktopReported` goes out for every screen report that the
   manager applies, changed or not, before the manager records it.
 - `phosphor-engine`: `EngineSlot::engineDecided` marks a scrolling float that the engine set by its own verdict, and
@@ -206,6 +209,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine-runtime`: `Settings` per-screen lookups and `PerScreenPathResolver` avoid temporary string and list
+  allocations. `GeometryUtils`, `DaemonGeometryResolver`, `OverlayService`, `DragResolver`, and `ZoneQueryService`
+  hoist per-screen gap resolution out of per-zone loops. `classifyStripSelectorPoint` transposes vertical strip
+  coordinates in place without heap buffers. `DropProxyRegistry::find` checks exact screen keys in constant time before
+  alias fallback. `findQmlItemByName` and `collectQmlItemsByName` walk item trees iteratively on a 64-entry inline stack
+  that spills to heap storage past 64 items. `patchZonesWithHighlight` mutates zone lists lazily on the first highlight
+  change. `OverlayService::visibleLayoutCount` uses `countUnifiedLayouts`. `LayoutPreviewSerialize`,
+  `StripCardSerialize`, and `WindowTracker` rule helpers cache static map keys and avoid heap-allocated admission
+  lambdas.
 - `phosphor-placement-settings`: `MatchExpressionTreeModel` replaces its recursive `std::unique_ptr` node tree with a
   flat breadth-first hot/cold node arena, tagged kinds, cached `roleNames()`, and cached ancestor-flag rows.
   `RuleModel` adds an O(1) UUID index, revision-guarded hot row metadata, and cached `roleNames()`. Its match walkers

@@ -29,6 +29,7 @@
 // with the shell both on and off.
 #include <QQuickItem>
 #include <QRectF>
+#include <QVarLengthArray>
 #include <QVector>
 #include <atomic>
 
@@ -38,42 +39,54 @@
 
 namespace PhosphorEngineRuntime {
 
-/// Recursive QML item search by objectName, returning the first match.
+/// Iterative QML item search by objectName, returning the first match in preorder.
 inline QQuickItem* findQmlItemByName(QQuickItem* item, const QString& objectName)
 {
     if (!item) {
         return nullptr;
     }
 
-    if (item->objectName() == objectName) {
-        return item;
-    }
-
-    const auto children = item->childItems();
-    for (auto* child : children) {
-        if (auto* found = findQmlItemByName(child, objectName)) {
-            return found;
+    QVarLengthArray<QQuickItem*, 64> stack;
+    stack.append(item);
+    while (!stack.isEmpty()) {
+        QQuickItem* current = stack.back();
+        stack.pop_back();
+        if (current->objectName() == objectName) {
+            return current;
+        }
+        const auto children = current->childItems();
+        for (qsizetype i = children.size() - 1; i >= 0; --i) {
+            if (QQuickItem* child = children.at(i)) {
+                stack.append(child);
+            }
         }
     }
 
     return nullptr;
 }
 
-/// Recursive QML item search collecting every match, for repeated delegates
-/// where findQmlItemByName's first-hit contract is not enough.
+/// Iterative QML item search collecting every match in preorder, for repeated
+/// delegates where findQmlItemByName's first-hit contract is not enough.
 inline void collectQmlItemsByName(QQuickItem* item, const QString& objectName, QVector<QQuickItem*>& out)
 {
     if (!item) {
         return;
     }
 
-    if (item->objectName() == objectName) {
-        out.append(item);
-    }
-
-    const auto children = item->childItems();
-    for (auto* child : children) {
-        collectQmlItemsByName(child, objectName, out);
+    QVarLengthArray<QQuickItem*, 64> stack;
+    stack.append(item);
+    while (!stack.isEmpty()) {
+        QQuickItem* current = stack.back();
+        stack.pop_back();
+        if (current->objectName() == objectName) {
+            out.append(current);
+        }
+        const auto children = current->childItems();
+        for (qsizetype i = children.size() - 1; i >= 0; --i) {
+            if (QQuickItem* child = children.at(i)) {
+                stack.append(child);
+            }
+        }
     }
 }
 
@@ -119,33 +132,84 @@ inline void writeQmlProperty(QObject* object, const QString& name, const QVarian
 }
 
 // Patch zone data with current highlight state from QML window properties.
-// The zone model doesn't know about overlay highlights (keyboard/hover),
-// so we patch isHighlighted here before passing to shaders.
+// Returns @p zones unchanged without allocating when no zone highlight changes.
 inline QVariantList patchZonesWithHighlight(const QVariantList& zones, QObject* propertyHost)
 {
-    if (!propertyHost) {
+    if (!propertyHost || zones.isEmpty()) {
         return zones;
     }
-    const QString hid = propertyHost->property(OverlayQmlPropertyNames::HighlightedZoneId.data()).toString();
-    const QVariantList hids = propertyHost->property(OverlayQmlPropertyNames::HighlightedZoneIds.data()).toList();
+    static const QString kIdKey = QString(PhosphorZones::ZoneJsonKeys::Id);
+    static const QString kIsHighlightedKey = QString(PhosphorZones::ZoneJsonKeys::IsHighlighted);
+
+    const QVariant hidVar = propertyHost->property(OverlayQmlPropertyNames::HighlightedZoneId.data());
+    const QString hid =
+        hidVar.typeId() == QMetaType::QString ? *static_cast<const QString*>(hidVar.constData()) : hidVar.toString();
+    const QVariant hidsVar = propertyHost->property(OverlayQmlPropertyNames::HighlightedZoneIds.data());
+    const QVariantList hids = hidsVar.typeId() == QMetaType::QVariantList
+        ? *static_cast<const QVariantList*>(hidsVar.constData())
+        : hidsVar.toList();
 
     QVariantList out;
-    for (const QVariant& z : zones) {
-        QVariantMap m = z.toMap();
-        const QString id = m.value(PhosphorZones::ZoneJsonKeys::Id).toString();
-        bool hi = (!id.isEmpty() && id == hid);
-        if (!hi) {
+    bool changed = false;
+
+    for (qsizetype i = 0; i < zones.size(); ++i) {
+        const QVariant& z = zones.at(i);
+        const bool isMap = (z.typeId() == QMetaType::QVariantMap);
+        const QVariantMap* mapPtr = isMap ? static_cast<const QVariantMap*>(z.constData()) : nullptr;
+
+        QString idFallback;
+        const QString* idPtr = &idFallback;
+        if (mapPtr) {
+            if (const auto idIt = mapPtr->constFind(kIdKey); idIt != mapPtr->constEnd()) {
+                if (idIt.value().typeId() == QMetaType::QString) {
+                    idPtr = static_cast<const QString*>(idIt.value().constData());
+                } else {
+                    idFallback = idIt.value().toString();
+                }
+            }
+        }
+
+        bool hi = (!idPtr->isEmpty() && *idPtr == hid);
+        if (!hi && !hids.isEmpty()) {
             for (const QVariant& v : hids) {
-                if (v.toString() == id) {
+                if (v.typeId() == QMetaType::QString) {
+                    if (*static_cast<const QString*>(v.constData()) == *idPtr) {
+                        hi = true;
+                        break;
+                    }
+                } else if (v.toString() == *idPtr) {
                     hi = true;
                     break;
                 }
             }
         }
-        m[PhosphorZones::ZoneJsonKeys::IsHighlighted] = hi;
-        out.append(m);
+
+        if (mapPtr) {
+            const auto hiIt = mapPtr->constFind(kIsHighlightedKey);
+            if (hiIt != mapPtr->constEnd() && hiIt.value().typeId() == QMetaType::Bool && hiIt.value().toBool() == hi) {
+                if (changed) {
+                    out.append(z);
+                }
+                continue;
+            }
+        }
+
+        if (!changed) {
+            out.reserve(zones.size());
+            for (qsizetype j = 0; j < i; ++j) {
+                out.append(zones.at(j));
+            }
+            changed = true;
+        }
+        QVariantMap m = mapPtr ? *mapPtr : z.toMap();
+        m.insert(kIsHighlightedKey, hi);
+        out.append(std::move(m));
     }
-    return out;
+
+    if (changed) {
+        return out;
+    }
+    return zones;
 }
 
 // parseZonesJson was removed: the zone payload travels as a QVariantList, not as a
