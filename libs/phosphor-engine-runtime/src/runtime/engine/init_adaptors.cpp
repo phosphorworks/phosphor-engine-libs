@@ -129,6 +129,10 @@ void EngineRuntime::initCoreAdaptors()
     // Held as a member so stop() can detach() it before
     // the unique_ptr that owns m_ruleStore runs its destructor.
     m_ruleService = new RuleService(m_ruleStore.get(), this);
+    // The filter that the last renumber used (onDesktopsRenumbered).
+    m_ruleService->setWindowRulesHeldSource([this] {
+        return m_lastRenumberHeldWindowRules;
+    });
 
     // Session-idle detection for Decorations.Performance.PauseWhenIdle. The KWin
     // effect cannot do this itself: idleness arrives over ext-idle-notify-v1, a

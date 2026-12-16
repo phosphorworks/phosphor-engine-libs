@@ -28,6 +28,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: `LayoutService::getVirtualDesktopIds` and `virtualDesktopIdsChanged` give the stable
   desktop ids, so that a client can map a desktop number that it keeps through a renumber. A host can export them over
   D-Bus.
+- `phosphor-engine-runtime`: `DesktopRuleRemap.h` has `holdWindowRulesWhile`, the filter that holds the window rules
+  through a desktop renumber while dynamic workspaces run. `RuleService::windowRulesHeldOnRenumber` tells whether the
+  last renumber held them, so that a host can tell its settings client over D-Bus.
 
 ### Changed
 
@@ -37,6 +40,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   registry. `OverlayService` loses a member, and `EngineRuntime` and `LayoutService` gain one each. The classes change
   size, so this breaks the ABI. Rebuild a host against the new headers. `SOVERSION` stays 0. The owner chose a patch
   release of the branch `v0.2` for this fix, because the one app that ships these libraries builds them from its pin.
+- `phosphor-engine-runtime`: `EngineRuntime` and `RuleService` gain a member each, so this breaks the ABI. Rebuild a
+  host against the new headers.
 - `phosphor-engine-runtime`: every desktop move goes out as `windowWorkspaceMoveRequested` with the desktop's stable
   id, which the daemon resolves when it decides the move. The signal also carries the number, which the compositor uses
   when the runtime has no id for the desktop. `WindowTracker` and `WindowLifecycleRelay` change, so this breaks the ABI

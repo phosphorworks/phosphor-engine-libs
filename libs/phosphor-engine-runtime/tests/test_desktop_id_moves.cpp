@@ -15,6 +15,7 @@
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/IWorkspaceHost.h>
 #include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
@@ -183,6 +184,41 @@ private:
     Snapshot m_snapshot;
 };
 
+/// A host that runs dynamic workspaces, with per-output desktops already on.
+class WorkspaceHost : public PhosphorEngineRuntime::IWorkspaceHost
+{
+public:
+    bool supportsDynamicWorkspaces() const override
+    {
+        return true;
+    }
+    bool perOutputDesktopsConfigured() const override
+    {
+        return true;
+    }
+    bool perOutputDesktopsConsented() const override
+    {
+        return true;
+    }
+    bool enablePerOutputDesktops() override
+    {
+        return true;
+    }
+    void perOutputDesktopsConsentUsed() override
+    {
+    }
+    bool stockDesktopShortcutsTakeoverWanted() const override
+    {
+        return false;
+    }
+    void takeOverStockDesktopShortcuts() override
+    {
+    }
+    void restoreStockDesktopShortcuts() override
+    {
+    }
+};
+
 /// A started headless runtime over three desktops, and the backend it owns.
 struct World
 {
@@ -321,6 +357,45 @@ private Q_SLOTS:
     void cleanup()
     {
         m_xdgDir.reset();
+    }
+
+    // The settings app asks the daemon whether a renumber holds the window
+    // rules. Without dynamic workspaces it does not, and the source the daemon
+    // sets is the answer.
+    void ruleService_answersWhetherWindowRulesAreHeld()
+    {
+        World world;
+        QVERIFY(world.start());
+        QVERIFY(!world.runtime->ruleService()->windowRulesHeldOnRenumber());
+
+        PhosphorEngineRuntime::RuleService service(nullptr);
+        QVERIFY(!service.windowRulesHeldOnRenumber());
+        service.setWindowRulesHeldSource([] {
+            return true;
+        });
+        QVERIFY(service.windowRulesHeldOnRenumber());
+    }
+
+    // The answer is what the last renumber did, not what the daemon runs now:
+    // the settings app asks after it hears the renumber, and the workspace
+    // controller can start or stop between the two.
+    void ruleService_answersForTheLastRenumber()
+    {
+        WorkspaceHost host;
+        World world;
+        world.runtime->setWorkspaceHost(&host);
+        QVERIFY(world.start());
+        world.runtime->settings()->setWorkspacesEnabled(true);
+        PhosphorEngineRuntime::RuleService* const rules = world.runtime->ruleService();
+
+        QVERIFY(world.removeDesktop(1));
+        QVERIFY(rules->windowRulesHeldOnRenumber());
+
+        world.runtime->settings()->setWorkspacesEnabled(false);
+        QVERIFY(rules->windowRulesHeldOnRenumber());
+
+        QVERIFY(world.removeDesktop(2));
+        QVERIFY(!rules->windowRulesHeldOnRenumber());
     }
 
     // The shell's move names the desktop by the id it has when the daemon
