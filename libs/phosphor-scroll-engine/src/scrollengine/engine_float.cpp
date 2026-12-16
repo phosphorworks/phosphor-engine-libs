@@ -613,8 +613,15 @@ bool ScrollEngine::isMaximizedToEdges(const QString& windowId) const
     if (!state) {
         return false;
     }
+    // The window's own maximize only: its column alone, maximized. A tab or a
+    // stacked tile of a maximized column shares the column's maximize, which a
+    // trip to an own workspace does not carry (holdForOwnWorkspace).
     const int column = state->strip().columnOfWindow(id);
-    return column >= 0 && state->strip().columns().at(column).maximizedToEdges;
+    if (column < 0) {
+        return false;
+    }
+    const Column& col = state->strip().columns().at(column);
+    return col.maximizedToEdges && col.tiles.size() == 1;
 }
 
 void ScrollEngine::holdForOwnWorkspace(const QString& rawWindowId)

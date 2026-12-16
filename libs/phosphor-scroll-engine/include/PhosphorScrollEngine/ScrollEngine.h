@@ -295,8 +295,13 @@ public:
     /// KWin's fullscreen state that the strip imposes at the column rect. False for a window no
     /// strip holds. The daemon reads it to tell that state from a fullscreen the client asked for.
     bool isWindowedFullscreen(const QString& windowId) const;
-    /// Whether the column holding @p windowId is maximized to the edges (toggleMaximizeToEdges),
-    /// in whichever context the window is tracked. False for a window no strip holds.
+    /// Whether @p windowId is maximized to the edges as a window of its own (toggleMaximizeToEdges):
+    /// it has its column to itself, and the column is maximized, in whichever context the window
+    /// is tracked. A tab or a stacked tile of a maximized column shares the column's maximize but
+    /// does not own it, because a trip to an own workspace does not carry it
+    /// (holdForOwnWorkspace). False for those and for a window no strip holds. The daemon reads it
+    /// as the user's maximize of the window, for the own workspaces and for a trip to another
+    /// engine.
     bool isMaximizedToEdges(const QString& windowId) const;
 
     /// Open @p windowId as a column of its own, maximized to the edges, when a

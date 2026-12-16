@@ -162,8 +162,15 @@ bool ScrollEngine::insertGroupedOpen(ScrollState* state, const QString& windowId
     const GroupedOpenHost host = groupedOpenHost(state->strip(), windowId, appId, screenId, openParams);
     // A column under the fullscreen hold takes no tab: a game that shares its
     // launcher's app id opens in a column of its own while the launcher's
-    // column is fullscreen, and the other way round (#1266).
-    if (host.columnIdx < 0 || columnHoldsFullscreenHold(state->strip(), host.columnIdx)) {
+    // column is fullscreen, and the other way round (#1266). A column maximized
+    // to the edges takes no tab by app grouping either. The maximize belongs to
+    // the window that the user maximized, and a tab there would hide that
+    // window and share the maximize. A group that a rule names still joins, as
+    // the consume rule and the IntoActiveColumn insert position do: the user
+    // asked for that column. A shared column reads as maximized for none of its
+    // windows (isMaximizedToEdges), so no joiner takes an own workspace.
+    if (host.columnIdx < 0 || columnHoldsFullscreenHold(state->strip(), host.columnIdx)
+        || (!host.named && state->strip().columns().at(host.columnIdx).maximizedToEdges)) {
         return false;
     }
     const Column& hostCol = state->strip().columns().at(host.columnIdx);
