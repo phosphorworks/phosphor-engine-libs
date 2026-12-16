@@ -48,6 +48,7 @@ public Q_SLOTS:
     bool setRulePriority(const QString& ruleId, int priority);
     void resetManagedDefaults();
     void reloadRules();
+    bool windowRulesHeldOnRenumber();
 
 Q_SIGNALS:
     void rulesChanged(bool persisted);

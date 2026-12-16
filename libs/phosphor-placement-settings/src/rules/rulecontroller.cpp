@@ -8,6 +8,7 @@
 #include "ruleauthoring.h"
 #include "ruletemplates.h"
 
+#include <PhosphorEngineRuntime/DesktopRuleRemap.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include "placementi18n.h"
 
@@ -18,13 +19,14 @@
 
 #include <QDBusConnection>
 #include <QDBusPendingCallWatcher>
-#include <QDBusPendingReply>
+#include <QDBusMessage>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
 #include <QUuid>
 
 #include <limits>
+#include <utility>
 
 namespace PhosphorPlacementSettings {
 
@@ -55,7 +57,13 @@ Rule ruleFromVariant(const QVariantMap& map)
 } // namespace
 
 RuleController::RuleController(const QString& id, QObject* parent)
+    : RuleController(id, DaemonCalls{}, parent)
+{
+}
+
+RuleController::RuleController(const QString& id, DaemonCalls calls, QObject* parent)
     : PhosphorControl::PageController(id, parent)
+    , m_daemonCalls(withDefaults(std::move(calls)))
 {
     // Re-fetch from the daemon whenever it broadcasts a rule change, but only
     // while the page is clean, so a daemon-side write doesn't silently stomp
@@ -227,10 +235,7 @@ bool RuleController::pushToDaemonAsync(const QList<Rule>& rules)
     }
     const QJsonDocument doc(set.toJson());
     auto* watcher = new QDBusPendingCallWatcher(
-        PhosphorProtocol::ClientHelpers::asyncCall(QString(PhosphorProtocol::Service::Interface::Rules),
-                                                   QStringLiteral("setAllRules"),
-                                                   {QString::fromUtf8(doc.toJson(QJsonDocument::Compact))}),
-        this);
+        m_daemonCalls.setAllRules(QString::fromUtf8(doc.toJson(QJsonDocument::Compact))), this);
     // Flip the in-flight guard now so an asyncCommit re-entry during
     // the wire round-trip rejects rather than dispatching a second
     // setAllRules. Cleared in the reply lambda below before every
@@ -241,14 +246,19 @@ bool RuleController::pushToDaemonAsync(const QList<Rule>& rules)
     // must not block the retry.
     m_asyncCommitInFlight = true;
     m_reloadSkippedDuringCommit = false;
+    m_renumberedDuringCommit = false;
     const bool conflictAtDispatch = m_daemonChangedWhileDirty;
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
             [this, rules, conflictAtDispatch](QDBusPendingCallWatcher* w) {
                 w->deleteLater();
                 m_asyncCommitInFlight = false;
+                const bool renumbered = std::exchange(m_renumberedDuringCommit, false);
                 const bool skippedReload = m_reloadSkippedDuringCommit;
                 m_reloadSkippedDuringCommit = false;
-                QDBusPendingReply<bool> reply = *w;
+                // Read the reply message, not a typed QDBusPendingReply: the
+                // answer is checked by its value type, so a test can hand in a
+                // completed call (DaemonCalls) that never crossed a bus.
+                const QDBusMessage reply = w->reply();
                 // A failed push leaves the page dirty for retry. Restore the conflict
                 // flag to what the DISPATCH knew, plus any signal reload() skipped
                 // while we were in flight: a failed push changes nothing daemon-side,
@@ -256,22 +266,33 @@ bool RuleController::pushToDaemonAsync(const QList<Rule>& rules)
                 // retry must be warned about. What this must NOT do is clear a
                 // pre-existing conflict just because the (forced) push failed, nor
                 // keep a latch the round-trip echo raised.
-                if (reply.isError()) {
+                if (w->isError()) {
                     setDaemonReachable(false);
+                    m_daemonRulesWhileDirty.reset();
                     setDaemonChangedWhileDirty(conflictAtDispatch || skippedReload);
                     qCWarning(lcConfig) << "RuleController::pushToDaemonAsync: setAllRules failed —"
-                                        << reply.error().message();
-                    Q_EMIT applyResult(false, reply.error().message());
+                                        << w->error().message();
+                    Q_EMIT applyResult(false, w->error().message());
                     return;
                 }
                 setDaemonReachable(true);
                 // The daemon's bool reply tells us whether it accepted every
                 // rule; treat anything other than `true` as a partial-drop
                 // failure so the page can stay dirty for retry.
-                const bool ok = reply.value();
+                const QVariantList answer = reply.arguments();
+                const bool ok = answer.size() == 1 && answer.constFirst().typeId() == QMetaType::Bool
+                    && answer.constFirst().toBool();
                 if (!ok) {
+                    m_daemonRulesWhileDirty.reset();
                     setDaemonChangedWhileDirty(conflictAtDispatch || skippedReload);
                     Q_EMIT applyResult(false, PlacementI18n::tr("The daemon rejected one or more rules."));
+                    // A skipped rulesChanged can be the daemon's own move of
+                    // its rules in a renumber, which the page holds already.
+                    // The fetch compares the sets (onDaemonRules) and clears
+                    // the conflict when they match.
+                    if (skippedReload && !conflictAtDispatch) {
+                        fetchAndLoad();
+                    }
                     return;
                 }
                 // Re-baseline to the set we actually PUSHED (not m_model.rules(), which
@@ -299,7 +320,15 @@ bool RuleController::pushToDaemonAsync(const QList<Rule>& rules)
                 // reload() → fetchAndLoad, which re-baselines from the daemon's
                 // authoritative set.
                 m_savedRules = rules;
-                setDirty(false);
+                m_daemonRulesWhileDirty.reset();
+                // A renumber that the page heard before this reply came
+                // before the daemon handled the push (the daemon answers
+                // setAllRules at once, and sends the desktop ids from the
+                // renumber itself). The daemon then holds the pushed set in
+                // the old numbering, and renumberDesktops moved the model.
+                // The page stays dirty, so the next save writes the moved
+                // rules.
+                setDirty(renumbered && m_model.rules() != m_savedRules);
                 setDaemonChangedWhileDirty(false);
                 Q_EMIT applyResult(true, QString());
             });
@@ -311,89 +340,107 @@ void RuleController::fetchAndLoad(bool fromRevert)
     // Asynchronous `getAllRules`. The reply handler repopulates the model.
     // Bound to `this` for parent, so a controller teardown before the reply
     // arrives cancels the watcher cleanly (no dangling lambda).
-    auto* watcher = new QDBusPendingCallWatcher(
-        PhosphorProtocol::ClientHelpers::asyncCall(QString(PhosphorProtocol::Service::Interface::Rules),
-                                                   QStringLiteral("getAllRules")),
-        this);
+    auto* watcher = new QDBusPendingCallWatcher(m_daemonCalls.getAllRules(), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, fromRevert](QDBusPendingCallWatcher* w) {
         w->deleteLater();
-        QDBusPendingReply<QString> reply = *w;
-        if (reply.isError()) {
+        // The reply message, as in pushToDaemonAsync. A reply that carries
+        // no string reads as an empty payload, which onDaemonRules refuses.
+        const QDBusMessage reply = w->reply();
+        if (w->isError()) {
             // Daemon unreachable or method missing. Leave the model and the
             // dirty bit untouched so a staged-but-unsavable edit isn't silently
             // dropped. `daemonReachable` flips so the page can surface the
-            // warning banner.
-            qCWarning(lcConfig) << "RuleController::fetchAndLoad: getAllRules failed —" << reply.error().message();
+            // warning banner. A dirty page cannot compare the daemon's set
+            // with its snapshot now, so it raises the conflict, as it did
+            // before reload() compared the sets.
+            qCWarning(lcConfig) << "RuleController::fetchAndLoad: getAllRules failed —" << w->error().message();
             setDaemonReachable(false);
             if (fromRevert) {
                 Q_EMIT revertFinished(false);
+            } else if (m_dirty) {
+                m_daemonRulesWhileDirty.reset();
+                setDaemonChangedWhileDirty(true);
             }
             return;
         }
         setDaemonReachable(true);
-        const QString json = reply.value();
-        RuleSet set;
-        bool jsonOk = true;
-        if (json.isEmpty()) {
-            // An empty payload is NOT an empty rule set. getAllRules serializes
-            // a RuleSet, and even a set with no rules comes back as a JSON
-            // object carrying `_version` and an empty `rules` array. Thus an
-            // empty string means the daemon could not produce its store at all.
-            // Decoding it as "no rules" stomped both the model and the saved
-            // snapshot with an empty set, and the user's rules then looked
-            // deleted. Treat it exactly like malformed JSON below: leave the
-            // model alone and let the user retry.
-            qCWarning(lcConfig) << "RuleController::fetchAndLoad: daemon returned an empty rule payload";
-            jsonOk = false;
-        } else {
-            QJsonParseError err;
-            const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8(), &err);
-            if (err.error == QJsonParseError::NoError && doc.isObject()) {
-                set = RuleSet::fromJson(doc.object()).value_or(RuleSet{});
-            } else {
-                // Malformed JSON: the daemon answered but with a corrupt store.
-                // Do NOT stomp the existing model with an empty set: a single
-                // corrupt reply could otherwise wipe the user's view of their
-                // rules. Treat as transient transport error parallel to
-                // reply.isError() above so the model stays intact and the
-                // user can retry.
-                qCWarning(lcConfig) << "RuleController::fetchAndLoad: malformed daemon JSON —" << err.errorString();
-                jsonOk = false;
-            }
-        }
-        if (!jsonOk) {
-            if (fromRevert) {
-                Q_EMIT revertFinished(false);
-            }
-            return;
-        }
-        // If the user staged edits between dispatch and reply (e.g. an
-        // initial-load fetch that races a fast user action), do not stomp
-        // them on the non-revert path. Mirror reload()'s dirty-guard:
-        // flag daemonChangedWhileDirty so the page can warn before a save
-        // overwrites the daemon's newer set, and leave the staged
-        // model intact. The explicit revert path is allowed to clobber.
-        //
-        // Do NOT emit rulesLoaded here. We did not actually load anything,
-        // and downstream observers treat rulesLoaded as "the controller's
-        // model now matches the daemon's authoritative set" which would be
-        // false after this guard. Tests that synchronize on rulesLoaded
-        // would otherwise read isDirty() before the explicit revert's
-        // reply lands.
-        if (!fromRevert && m_dirty) {
-            setDaemonChangedWhileDirty(true);
-            return;
-        }
-        m_model.setRules(set.rules());
-        // Re-baseline the per-page dirty snapshot to the daemon's authoritative set.
-        captureSavedSnapshot();
-        setDirty(false);
-        setDaemonChangedWhileDirty(false);
-        Q_EMIT rulesLoaded();
-        if (fromRevert) {
-            Q_EMIT revertFinished(true);
-        }
+        const QVariantList answer = reply.arguments();
+        const bool isString = answer.size() == 1 && answer.constFirst().typeId() == QMetaType::QString;
+        onDaemonRules(isString ? answer.constFirst().toString() : QString(), fromRevert);
     });
+}
+
+void RuleController::onDaemonRules(const QString& json, bool fromRevert)
+{
+    RuleSet set;
+    bool jsonOk = true;
+    if (json.isEmpty()) {
+        // An empty payload is NOT an empty rule set. getAllRules serializes
+        // a RuleSet, and even a set with no rules comes back as a JSON
+        // object carrying `_version` and an empty `rules` array. Thus an
+        // empty string means the daemon could not produce its store at all.
+        // Decoding it as "no rules" stomped both the model and the saved
+        // snapshot with an empty set, and the user's rules then looked
+        // deleted. Treat it exactly like malformed JSON below: leave the
+        // model alone and let the user retry.
+        qCWarning(lcConfig) << "RuleController::fetchAndLoad: daemon returned an empty rule payload";
+        jsonOk = false;
+    } else {
+        QJsonParseError err;
+        const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8(), &err);
+        if (err.error == QJsonParseError::NoError && doc.isObject()) {
+            set = RuleSet::fromJson(doc.object()).value_or(RuleSet{});
+        } else {
+            // Malformed JSON: the daemon answered but with a corrupt store.
+            // Do NOT stomp the existing model with an empty set: a single
+            // corrupt reply could otherwise wipe the user's view of their
+            // rules. Treat as transient transport error parallel to
+            // reply.isError() above so the model stays intact and the
+            // user can retry.
+            qCWarning(lcConfig) << "RuleController::fetchAndLoad: malformed daemon JSON —" << err.errorString();
+            jsonOk = false;
+        }
+    }
+    if (!jsonOk) {
+        if (fromRevert) {
+            Q_EMIT revertFinished(false);
+        } else if (m_dirty) {
+            // The sets cannot be compared, so the conflict stays raised.
+            m_daemonRulesWhileDirty.reset();
+            setDaemonChangedWhileDirty(true);
+        }
+        return;
+    }
+    // While the user has staged edits, a fetch that is not a revert does
+    // not stomp them. It compares the daemon's set with the snapshot that
+    // the edits started from. When they differ, someone else wrote the
+    // rules: flag daemonChangedWhileDirty so the page can warn before a
+    // save overwrites the daemon's newer set. When they match, the
+    // rulesChanged was a change that the page already holds, such as the
+    // daemon's move of its rules after a desktop renumber
+    // (renumberDesktops), and there is no conflict.
+    //
+    // Do NOT emit rulesLoaded here. We did not actually load anything,
+    // and downstream observers treat rulesLoaded as "the controller's
+    // model now matches the daemon's authoritative set" which would be
+    // false after this guard. Tests that synchronize on rulesLoaded
+    // would otherwise read isDirty() before the explicit revert's
+    // reply lands.
+    if (!fromRevert && m_dirty) {
+        m_daemonRulesWhileDirty = set.rules();
+        setDaemonChangedWhileDirty(*m_daemonRulesWhileDirty != m_savedRules);
+        return;
+    }
+    m_daemonRulesWhileDirty.reset();
+    m_model.setRules(set.rules());
+    // Re-baseline the per-page dirty snapshot to the daemon's authoritative set.
+    captureSavedSnapshot();
+    setDirty(false);
+    setDaemonChangedWhileDirty(false);
+    Q_EMIT rulesLoaded();
+    if (fromRevert) {
+        Q_EMIT revertFinished(true);
+    }
 }
 
 void RuleController::reload()
@@ -419,11 +466,14 @@ void RuleController::reload()
         return;
     }
     if (m_dirty) {
-        // The staged set is now divergent from the daemon's newer rules. Flag
-        // it so the page can warn the user before a save silently
-        // overwrites the daemon-side changes (lost update).
+        // The staged set may now differ from the daemon's newer rules. Flag
+        // it at once, so that a save before the fetch below answers cannot
+        // silently overwrite the daemon-side changes (lost update). The
+        // fetch compares the daemon's set with the saved snapshot
+        // (onDaemonRules) and clears the flag when they match, as after the
+        // daemon's own move of its rules in a desktop renumber.
+        m_daemonRulesWhileDirty.reset();
         setDaemonChangedWhileDirty(true);
-        return;
     }
     fetchAndLoad();
 }
@@ -466,6 +516,61 @@ void RuleController::asyncCommit(bool force)
     }
     // pushToDaemonAsync's QDBusPendingCallWatcher emits applyResult on
     // the reply (success or transport error), so there is nothing to do here.
+}
+
+void RuleController::renumberDesktops(const PhosphorEngine::DesktopRemap& remap)
+{
+    if (remap.isIdentity()) {
+        return;
+    }
+    // One answer for both lists, so that they move under the same filter.
+    const bool held = m_windowRulesHeld && m_windowRulesHeld();
+    m_savedRules = renumberedRules(m_savedRules, remap, held);
+    const QList<Rule> staged = renumberedRules(m_model.rules(), remap, held);
+    if (staged != m_model.rules()) {
+        m_model.setRules(staged);
+        if (m_asyncCommitInFlight) {
+            m_renumberedDuringCommit = true;
+        }
+    }
+    // A rulesChanged that the daemon sent for this renumber before the page
+    // heard of it raised the conflict against the old snapshot. The moved
+    // snapshot now matches that set, so it was no conflict.
+    if (m_daemonChangedWhileDirty && m_daemonRulesWhileDirty && *m_daemonRulesWhileDirty == m_savedRules) {
+        setDaemonChangedWhileDirty(false);
+    }
+}
+
+QList<Rule> RuleController::renumberedRules(const QList<Rule>& rules, const PhosphorEngine::DesktopRemap& remap,
+                                            bool windowRulesHeld)
+{
+    // The daemon's own move (EngineRuntime::onDesktopsRenumbered), so the
+    // page and the daemon end on the same rules.
+    return PhosphorEngineRuntime::renumberDesktopRules(rules, remap,
+                                                       PhosphorEngineRuntime::holdWindowRulesWhile(windowRulesHeld, {}))
+        .value_or(rules);
+}
+
+RuleController::DaemonCalls RuleController::withDefaults(DaemonCalls calls)
+{
+    if (!calls.getAllRules) {
+        calls.getAllRules = [] {
+            return PhosphorProtocol::ClientHelpers::asyncCall(QString(PhosphorProtocol::Service::Interface::Rules),
+                                                              QStringLiteral("getAllRules"));
+        };
+    }
+    if (!calls.setAllRules) {
+        calls.setAllRules = [](const QString& rulesJson) {
+            return PhosphorProtocol::ClientHelpers::asyncCall(QString(PhosphorProtocol::Service::Interface::Rules),
+                                                              QStringLiteral("setAllRules"), {rulesJson});
+        };
+    }
+    return calls;
+}
+
+void RuleController::setWindowRulesHeldProvider(std::function<bool()> provider)
+{
+    m_windowRulesHeld = std::move(provider);
 }
 
 void RuleController::revert()

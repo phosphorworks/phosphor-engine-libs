@@ -13,6 +13,7 @@
 #include "pages/settingscatalog.h"
 #include "rules/rulecontroller.h"
 #include "rules/rulepickeroptions.h"
+#include "utils/dbusutils.h"
 
 #include <PhosphorAnimation/AnimationShaderRegistry.h>
 #include <PhosphorEngineRuntime/Settings.h>
@@ -164,6 +165,23 @@ void install(RuleController& rules, const Sources& sources)
     QObject::connect(surfaceShaders, &PhosphorSurfaceShaders::SurfaceShaderRegistry::effectsChanged, controller,
                      refresh);
     QObject::connect(overlayShaders, &PhosphorShaders::ShaderRegistry::shadersChanged, controller, refresh);
+    // The daemon's own record of its last renumber, not the enable key:
+    // dynamic workspaces can be enabled and still not run. One blocking call
+    // for each renumber. When the daemon does not answer, the provider
+    // returns false and renumberDesktops moves every rule. The answer is the
+    // daemon's LAST renumber: when a second renumber follows before this
+    // call and the workspace controller started or stopped between the two,
+    // the page moves the first one's rules by the second one's filter.
+    rules.setWindowRulesHeldProvider([] {
+        const QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::Rules),
+                                                          QStringLiteral("windowRulesHeldOnRenumber"));
+        return reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()
+            && reply.arguments().constFirst().toBool();
+    });
+    // Not a label: the staged rules follow their desktops through a
+    // renumber, as the daemon's saved rules do. The catalog is the source
+    // of the desktop ids that this file reads already.
+    QObject::connect(catalog, &SettingsCatalog::desktopsRenumbered, controller, &RuleController::renumberDesktops);
 }
 
 void clear(RuleController& rules)
@@ -189,6 +207,7 @@ void clear(RuleController& rules)
     rules.setDecorationPackLookup({});
     rules.setDefaultAssignmentProvider({});
     rules.setColorSchemeProvider({});
+    rules.setWindowRulesHeldProvider({});
     // Re-emit the label roles once against the now-empty (identity)
     // lookups, so anything that paints during teardown reads raw ids
     // consistently rather than a mix of resolved and raw labels.

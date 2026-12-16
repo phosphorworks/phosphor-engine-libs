@@ -200,6 +200,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`, `phosphor-placement-dbus`: `LayoutService::getVirtualDesktopIds` and
   `virtualDesktopIdsChanged` give the stable desktop ids on the LayoutRegistry interface, so that a client can map a
   desktop number that it keeps through a renumber.
+- `phosphor-engine-runtime`: `DesktopRuleRemap.h` has `holdWindowRulesWhile`, the filter that holds the window rules
+  through a desktop renumber while dynamic workspaces run. `RuleService::windowRulesHeldOnRenumber` and the D-Bus
+  method `windowRulesHeldOnRenumber` of `org.phosphor_works.Placement.Rules` tell whether the last renumber held them.
 
 ### Changed
 
@@ -344,6 +347,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   on every desktop again. The layout picker builds its cached list again after such a change. The known desktop ids,
   the moved placement records and the moved strips are saved when the renumber is done, not with the debounced save.
   A stop before the debounced save no longer leaves new ids beside records in the old numbering.
+- `phosphor-placement-settings`: an unsaved edit on the Rules page stays with its desktop when the desktops are
+  renumbered. The page moves its rules as the daemon moved the saved rules. When the daemon held the window rules
+  (while dynamic workspaces run), the page holds them too. Before, a save wrote the old desktop numbers. The daemon's
+  own move of the saved rules no longer leaves the notice that the rules changed while you were editing.
 - `phosphor-placement-settings`: an assignment that the Overview page stages for a desktop stays with that desktop when
   the desktops are renumbered before Apply. Before, Apply wrote it to the desktop that had the old number. The staged
   edit of a removed desktop goes.

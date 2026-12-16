@@ -1942,6 +1942,11 @@ private:
     // records stamped up to this, these rules as they stood, and the desktops each layout was allowed on, by
     // layout id (reconcileDesktopsAtStartup, F1045).
     std::optional<quint64> m_lateStartupRenumberUpTo;
+    /// Whether the last desktop renumber held the window rules
+    /// (holdWindowRulesWhile). RuleService::windowRulesHeldOnRenumber answers
+    /// it, so the settings app moves its unsaved rules as that renumber did,
+    /// also when the workspace controller started or stopped since.
+    bool m_lastRenumberHeldWindowRules = false;
     QList<PhosphorRules::Rule> m_lateStartupRules;
     QHash<QUuid, QList<int>> m_lateStartupAllowedDesktops;
 

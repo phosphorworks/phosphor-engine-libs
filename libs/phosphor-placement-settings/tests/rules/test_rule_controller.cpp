@@ -15,6 +15,10 @@
  * what it pins.
  */
 
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCall>
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
 #include <QSignalSpy>
@@ -28,11 +32,14 @@
 #include "rules/rulecontroller.h"
 #include "rules/rulemodel.h"
 
+#include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorRules/MatchExpression.h>
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/Rule.h>
+#include <PhosphorRules/RuleSet.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorEngineRules/ContextRuleBridge.h>
 
 using namespace PhosphorPlacementSettings;
 using namespace PhosphorRules;
@@ -43,6 +50,7 @@ class TestRuleController : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    void initTestCase();
     void newEmptyRuleShapesBySubject();
     void addUpdateRemoveByUuid();
     void dirtyTrackingAndRevert();
@@ -61,7 +69,29 @@ private Q_SLOTS:
     void stageUserRulesRaisesTheCommitGate();
     void promotedLeafRootRoundTrips();
     void zoneListProvidersPublishOnlyOnChange();
+    void draftRuleFollowsItsDesktopThroughARenumber();
+    void daemonRemapAfterARenumberIsNoConflict();
+    void daemonRemapBeforeTheRenumberClearsTheConflict();
+    void foreignWriteAfterARenumberStillConflicts();
+    void liveWorkspacesHoldTheWindowRulesOfADraft();
+    void windowRulesMoveWhenTheDaemonDoesNotHoldThem();
+    void unreadableDaemonReplyKeepsTheConflict();
+    void cleanPageTakesTheDaemonsMovedRules();
+    void renumberDuringASaveKeepsThePageDirty();
+    void saveWithNoRenumberLeavesThePageClean();
+    void rejectedSaveAfterTheDaemonsMoveComparesTheSets();
 };
+
+/// A controller made with the default daemon calls fetches the rules when it
+/// is made and subscribes to rulesChanged. Those calls must not reach the
+/// daemon of the session that runs the tests. The session bus connects on
+/// first use, so an address that names no bus keeps them local.
+void TestRuleController::initTestCase()
+{
+    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/test-rule-controller");
+    // A connection made before this point would still reach the real bus.
+    QVERIFY(!QDBusConnection::sessionBus().isConnected());
+}
 
 void TestRuleController::newEmptyRuleShapesBySubject()
 {
@@ -1160,6 +1190,316 @@ void TestRuleController::zoneListProvidersPublishOnlyOnChange()
     controller.refreshZoneLists();
     QCOMPARE(namesSpy.count(), 2);
     QCOMPARE(controller.zoneNames(), lastNames);
+}
+
+namespace {
+
+/// A window rule that floats every window on desktop @p desktop.
+Rule floatOnDesktop(int desktop, const QUuid& id = QUuid::createUuid())
+{
+    Rule rule;
+    rule.id = id;
+    rule.name = QStringLiteral("float on desktop");
+    rule.match = MatchExpression::makeLeaf(Field::VirtualDesktop, Operator::Equals, desktop);
+    RuleAction floatAction;
+    floatAction.type = QString(ActionType::Float);
+    rule.actions = {floatAction};
+    return rule;
+}
+
+/// A window rule that floats one application, on every desktop.
+Rule floatApp(const QString& appId)
+{
+    Rule rule = floatOnDesktop(1);
+    rule.name = QStringLiteral("float app");
+    rule.match = MatchExpression::makeLeaf(Field::AppId, Operator::Equals, appId);
+    return rule;
+}
+
+/// @p rules as the daemon's getAllRules answers them.
+QString rulesJson(const QList<Rule>& rules)
+{
+    RuleSet set;
+    set.setRules(rules);
+    return QString::fromUtf8(QJsonDocument(set.toJson()).toJson(QJsonDocument::Compact));
+}
+
+/// Hands @p json to @p controller as a reply of getAllRules.
+bool daemonReplies(RuleController& controller, const QString& json, bool fromRevert)
+{
+    return QMetaObject::invokeMethod(&controller, "onDaemonRules", Q_ARG(QString, json), Q_ARG(bool, fromRevert));
+}
+
+/// Hands @p rules to @p controller as a reply of getAllRules.
+bool daemonAnswers(RuleController& controller, const QList<Rule>& rules, bool fromRevert)
+{
+    return daemonReplies(controller, rulesJson(rules), fromRevert);
+}
+
+/// The desktop that the only VirtualDesktop leaf of @p rule names.
+int desktopOf(const Rule& rule)
+{
+    return rule.match.predicate().value.toInt();
+}
+
+/// A finished D-Bus call that answered @p value.
+QDBusPendingCall answered(const QVariant& value)
+{
+    const QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.example.Test"), QStringLiteral("/"),
+                                                             QStringLiteral("org.example.Test"), QStringLiteral("m"));
+    return QDBusPendingCall::fromCompletedCall(call.createReply(value));
+}
+
+/// Daemon calls that never reach a bus: getAllRules answers @p rules, and
+/// setAllRules answers @p accepted.
+RuleController::DaemonCalls fakeDaemon(const QList<Rule>& rules, bool accepted)
+{
+    return {[rules] {
+                return answered(rulesJson(rules));
+            },
+            [accepted](const QString&) {
+                return answered(accepted);
+            }};
+}
+
+/// Desktop 1 of four removed. Desktops 2, 3 and 4 become 1, 2 and 3.
+PhosphorEngine::DesktopRemap firstOfFourRemoved()
+{
+    return PhosphorEngine::DesktopRemap::fromIds(
+        {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")},
+        {QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("d")});
+}
+
+/// The rule with @p id in @p rules.
+Rule ruleWithId(const QList<Rule>& rules, const QUuid& id)
+{
+    const auto it = std::find_if(rules.cbegin(), rules.cend(), [&id](const Rule& r) {
+        return r.id == id;
+    });
+    return it != rules.cend() ? *it : Rule{};
+}
+
+} // namespace
+
+/// A new rule that the page stages for desktop 3, while no saved rule names
+/// a desktop: the daemon has nothing to move, and sends no rulesChanged.
+/// The staged rule moves with its desktop, so Apply writes it for that
+/// desktop and not for the one that has number 3 now.
+void TestRuleController::draftRuleFollowsItsDesktopThroughARenumber()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    QVERIFY(daemonAnswers(controller, {}, true));
+    const Rule draft = floatOnDesktop(3);
+    controller.stageUserRules({draft});
+    QVERIFY(controller.isDirty());
+
+    controller.renumberDesktops(firstOfFourRemoved());
+
+    QCOMPARE(desktopOf(ruleWithId(controller.model()->rules(), draft.id)), 2);
+    QVERIFY(controller.isDirty());
+    QVERIFY(controller.userRulesDirty());
+    QVERIFY(!controller.daemonChangedWhileDirty());
+}
+
+/// A saved rule names desktop 3, and the page has an unsaved edit. The
+/// daemon moves the saved rule to desktop 2 and sends rulesChanged. The
+/// page moved its snapshot and its draft the same way, so the daemon's set
+/// is no conflict, and a save writes desktop 2, not the old number.
+void TestRuleController::daemonRemapAfterARenumberIsNoConflict()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    const Rule saved = floatOnDesktop(3);
+    QVERIFY(daemonAnswers(controller, {saved}, true));
+    controller.stageUserRules({saved, floatApp(QStringLiteral("z"))});
+    QVERIFY(controller.isDirty());
+
+    controller.renumberDesktops(firstOfFourRemoved());
+    QVERIFY(daemonAnswers(controller, {floatOnDesktop(2, saved.id)}, false));
+
+    QVERIFY(!controller.daemonChangedWhileDirty());
+    QVERIFY(controller.isDirty());
+    QCOMPARE(desktopOf(ruleWithId(controller.model()->rules(), saved.id)), 2);
+}
+
+/// The daemon's rulesChanged can come before the page hears of the renumber.
+/// It then differs from the old snapshot and raises the conflict. The
+/// renumber that follows moves the snapshot to the daemon's set, and the
+/// conflict goes.
+void TestRuleController::daemonRemapBeforeTheRenumberClearsTheConflict()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    const Rule saved = floatOnDesktop(3);
+    QVERIFY(daemonAnswers(controller, {saved}, true));
+    controller.stageUserRules({saved, floatApp(QStringLiteral("z"))});
+
+    QVERIFY(daemonAnswers(controller, {floatOnDesktop(2, saved.id)}, false));
+    QVERIFY(controller.daemonChangedWhileDirty());
+
+    controller.renumberDesktops(firstOfFourRemoved());
+
+    QVERIFY(!controller.daemonChangedWhileDirty());
+    QCOMPARE(desktopOf(ruleWithId(controller.model()->rules(), saved.id)), 2);
+}
+
+/// A write by someone else still raises the conflict after a renumber.
+void TestRuleController::foreignWriteAfterARenumberStillConflicts()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    const Rule saved = floatOnDesktop(3);
+    QVERIFY(daemonAnswers(controller, {saved}, true));
+    controller.stageUserRules({saved, floatApp(QStringLiteral("z"))});
+
+    controller.renumberDesktops(firstOfFourRemoved());
+    QVERIFY(daemonAnswers(controller, {floatOnDesktop(2, saved.id), floatApp(QStringLiteral("other"))}, false));
+
+    QVERIFY(controller.daemonChangedWhileDirty());
+    QCOMPARE(controller.model()->rules().size(), 2);
+}
+
+/// While dynamic workspaces run, the daemon holds the window rules through a
+/// renumber and moves only the context settings. The page does the same, so
+/// the daemon's rulesChanged is no conflict and a save keeps the window rule
+/// as written.
+void TestRuleController::liveWorkspacesHoldTheWindowRulesOfADraft()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    controller.setWindowRulesHeldProvider([] {
+        return true;
+    });
+    const Rule windowRule = floatOnDesktop(3);
+    const Rule setting = ContextRuleBridge::makeDisableRule(QStringLiteral("off"), QString(), 3, QString(),
+                                                            QStringLiteral("snapping"), 0);
+    QVERIFY(daemonAnswers(controller, {windowRule, setting}, true));
+    controller.stageUserRules({windowRule, setting, floatApp(QStringLiteral("z"))});
+
+    controller.renumberDesktops(firstOfFourRemoved());
+
+    const QList<Rule> staged = controller.model()->rules();
+    QCOMPARE(desktopOf(ruleWithId(staged, windowRule.id)), 3);
+    QVERIFY(ruleWithId(staged, setting.id).id.isNull());
+    const QList<Rule> movedSetting{ContextRuleBridge::makeDisableRule(QStringLiteral("off"), QString(), 2, QString(),
+                                                                      QStringLiteral("snapping"), 0)};
+    QVERIFY(!ruleWithId(staged, movedSetting.first().id).id.isNull());
+
+    QVERIFY(daemonAnswers(controller, {windowRule, movedSetting.first()}, false));
+    QVERIFY(!controller.daemonChangedWhileDirty());
+}
+
+/// The daemon answers that it moves the window rules: the page moves them.
+void TestRuleController::windowRulesMoveWhenTheDaemonDoesNotHoldThem()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    controller.setWindowRulesHeldProvider([] {
+        return false;
+    });
+    QVERIFY(daemonAnswers(controller, {}, true));
+    const Rule draft = floatOnDesktop(3);
+    controller.stageUserRules({draft});
+
+    controller.renumberDesktops(firstOfFourRemoved());
+
+    QCOMPARE(desktopOf(ruleWithId(controller.model()->rules(), draft.id)), 2);
+}
+
+/// A reply that cannot be read cannot be compared with the snapshot. On a
+/// dirty page it raises the conflict, and a later renumber does not clear it
+/// through an older set.
+void TestRuleController::unreadableDaemonReplyKeepsTheConflict()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    const Rule saved = floatApp(QStringLiteral("a"));
+    QVERIFY(daemonAnswers(controller, {saved}, true));
+    controller.stageUserRules({saved, floatApp(QStringLiteral("z"))});
+    QVERIFY(daemonAnswers(controller, {saved}, false));
+    QVERIFY(!controller.daemonChangedWhileDirty());
+
+    QVERIFY(daemonReplies(controller, QStringLiteral("{not json"), false));
+    QVERIFY(controller.daemonChangedWhileDirty());
+    controller.renumberDesktops(firstOfFourRemoved());
+    QVERIFY(controller.daemonChangedWhileDirty());
+
+    QVERIFY(daemonReplies(controller, QString(), false));
+    QVERIFY(controller.daemonChangedWhileDirty());
+}
+
+/// A clean page moves its rules with the renumber, and the daemon's moved
+/// set then loads as the same rules. The page stays clean.
+void TestRuleController::cleanPageTakesTheDaemonsMovedRules()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules"))};
+    const Rule saved = floatOnDesktop(3);
+    QVERIFY(daemonAnswers(controller, {saved}, true));
+    QVERIFY(!controller.isDirty());
+
+    controller.renumberDesktops(firstOfFourRemoved());
+    QVERIFY(!controller.userRulesDirty());
+    QVERIFY(daemonAnswers(controller, {floatOnDesktop(2, saved.id)}, false));
+
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.userRulesDirty());
+    QCOMPARE(desktopOf(ruleWithId(controller.model()->rules(), saved.id)), 2);
+}
+
+/// A renumber that the page hears while its save is on the wire came before
+/// the daemon took the save, so the daemon holds the saved rules in the old
+/// numbering. The page stays dirty with the moved rules, and the next save
+/// writes them.
+void TestRuleController::renumberDuringASaveKeepsThePageDirty()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules")), fakeDaemon({}, true)};
+    QVERIFY(daemonAnswers(controller, {}, true));
+    const Rule draft = floatOnDesktop(3);
+    controller.stageUserRules({draft});
+    QSignalSpy applied(&controller, &RuleController::applyResult);
+
+    controller.asyncCommit();
+    controller.renumberDesktops(firstOfFourRemoved());
+
+    QTRY_COMPARE(applied.count(), 1);
+    QVERIFY(applied.first().at(0).toBool());
+    QVERIFY(controller.isDirty());
+    QVERIFY(controller.userRulesDirty());
+    QCOMPARE(desktopOf(ruleWithId(controller.model()->rules(), draft.id)), 2);
+}
+
+/// Without a renumber, or with one that moves no rule, a save leaves the
+/// page clean.
+void TestRuleController::saveWithNoRenumberLeavesThePageClean()
+{
+    RuleController controller{scopedPageId(QStringLiteral("rules")), fakeDaemon({}, true)};
+    QVERIFY(daemonAnswers(controller, {}, true));
+    controller.stageUserRules({floatApp(QStringLiteral("z"))});
+    QSignalSpy applied(&controller, &RuleController::applyResult);
+
+    controller.asyncCommit();
+    controller.renumberDesktops(firstOfFourRemoved());
+
+    QTRY_COMPARE(applied.count(), 1);
+    QVERIFY(applied.first().at(0).toBool());
+    QVERIFY(!controller.isDirty());
+}
+
+/// The daemon moves its rules in a renumber while the page's save is on the
+/// wire, and the daemon refuses the save. The page skipped that rulesChanged
+/// during the save. It fetches the daemon's rules, finds its moved snapshot,
+/// and raises no conflict.
+void TestRuleController::rejectedSaveAfterTheDaemonsMoveComparesTheSets()
+{
+    const Rule saved = floatOnDesktop(3);
+    RuleController controller{scopedPageId(QStringLiteral("rules")), fakeDaemon({floatOnDesktop(2, saved.id)}, false)};
+    QVERIFY(daemonAnswers(controller, {saved}, true));
+    controller.stageUserRules({saved, floatApp(QStringLiteral("z"))});
+    QSignalSpy applied(&controller, &RuleController::applyResult);
+
+    controller.asyncCommit();
+    controller.renumberDesktops(firstOfFourRemoved());
+    controller.reload();
+
+    QTRY_COMPARE(applied.count(), 1);
+    QVERIFY(!applied.first().at(0).toBool());
+    QTRY_VERIFY(!controller.daemonChangedWhileDirty());
+    QVERIFY(controller.isDirty());
+    QCOMPARE(desktopOf(ruleWithId(controller.model()->rules(), saved.id)), 2);
 }
 
 QTEST_MAIN(TestRuleController)
