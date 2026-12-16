@@ -222,117 +222,172 @@ void RuleController::setDaemonChangedWhileDirty(bool changed)
     Q_EMIT daemonChangedWhileDirtyChanged();
 }
 
-bool RuleController::pushToDaemonAsync(const QList<Rule>& rules)
+std::optional<QString> RuleController::pushPayload(const QList<Rule>& rules)
 {
     // Same up-front validation as the sync path. Bail out BEFORE
     // dispatching so a partial-drop never reaches the daemon.
     RuleSet set;
     const int accepted = set.setRules(rules);
     if (accepted != rules.size()) {
-        qCWarning(lcConfig) << "RuleController::pushToDaemonAsync: rejecting push —" << (rules.size() - accepted)
-                            << "of" << rules.size() << "rules failed client-side validation; daemon NOT updated";
+        qCWarning(lcConfig) << "RuleController::pushPayload: rejecting push —" << (rules.size() - accepted) << "of"
+                            << rules.size() << "rules failed client-side validation; daemon NOT updated";
+        return std::nullopt;
+    }
+    return QString::fromUtf8(QJsonDocument(set.toJson()).toJson(QJsonDocument::Compact));
+}
+
+bool RuleController::pushToDaemonAsync(const QList<Rule>& rules)
+{
+    const std::optional<QString> payload = pushPayload(rules);
+    if (!payload) {
         return false;
     }
-    const QJsonDocument doc(set.toJson());
-    auto* watcher = new QDBusPendingCallWatcher(
-        m_daemonCalls.setAllRules(QString::fromUtf8(doc.toJson(QJsonDocument::Compact))), this);
-    // Flip the in-flight guard now so an asyncCommit re-entry during
-    // the wire round-trip rejects rather than dispatching a second
-    // setAllRules. Cleared in the reply lambda below before every
-    // applyResult emit. Snapshot the conflict flag at dispatch: a flag
-    // that was ALREADY latched belongs to a real foreign write and must
-    // survive a failed push (the daemon still holds the foreign set), while
-    // one latched during the wire round-trip is this save's own echo and
-    // must not block the retry.
-    m_asyncCommitInFlight = true;
+    // Snapshot the conflict flag at dispatch: a flag that was ALREADY
+    // latched belongs to a real foreign write and must survive a failed
+    // push (the daemon still holds the foreign set), while one latched
+    // during the wire round-trip is this save's own echo and must not
+    // block the retry.
     m_reloadSkippedDuringCommit = false;
-    m_renumberedDuringCommit = false;
-    const bool conflictAtDispatch = m_daemonChangedWhileDirty;
-    connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, rules, conflictAtDispatch](QDBusPendingCallWatcher* w) {
-                w->deleteLater();
-                m_asyncCommitInFlight = false;
-                const bool renumbered = std::exchange(m_renumberedDuringCommit, false);
-                const bool skippedReload = m_reloadSkippedDuringCommit;
-                m_reloadSkippedDuringCommit = false;
-                // Read the reply message, not a typed QDBusPendingReply: the
-                // answer is checked by its value type, so a test can hand in a
-                // completed call (DaemonCalls) that never crossed a bus.
-                const QDBusMessage reply = w->reply();
-                // A failed push leaves the page dirty for retry. Restore the conflict
-                // flag to what the DISPATCH knew, plus any signal reload() skipped
-                // while we were in flight: a failed push changes nothing daemon-side,
-                // so a skipped signal cannot be our echo. It is a foreign write the
-                // retry must be warned about. What this must NOT do is clear a
-                // pre-existing conflict just because the (forced) push failed, nor
-                // keep a latch the round-trip echo raised.
-                if (w->isError()) {
-                    setDaemonReachable(false);
-                    m_daemonRulesWhileDirty.reset();
-                    setDaemonChangedWhileDirty(conflictAtDispatch || skippedReload);
-                    qCWarning(lcConfig) << "RuleController::pushToDaemonAsync: setAllRules failed —"
-                                        << w->error().message();
-                    Q_EMIT applyResult(false, w->error().message());
-                    return;
-                }
-                setDaemonReachable(true);
-                // The daemon's bool reply tells us whether it accepted every
-                // rule; treat anything other than `true` as a partial-drop
-                // failure so the page can stay dirty for retry.
-                const QVariantList answer = reply.arguments();
-                const bool ok = answer.size() == 1 && answer.constFirst().typeId() == QMetaType::Bool
-                    && answer.constFirst().toBool();
-                if (!ok) {
-                    m_daemonRulesWhileDirty.reset();
-                    setDaemonChangedWhileDirty(conflictAtDispatch || skippedReload);
-                    Q_EMIT applyResult(false, PlacementI18n::tr("The daemon rejected one or more rules."));
-                    // A skipped rulesChanged can be the daemon's own move of
-                    // its rules in a renumber, which the page holds already.
-                    // The fetch compares the sets (onDaemonRules) and clears
-                    // the conflict when they match.
-                    if (skippedReload && !conflictAtDispatch) {
-                        fetchAndLoad();
-                    }
-                    return;
-                }
-                // Re-baseline to the set we actually PUSHED (not m_model.rules(), which
-                // may carry a CRUD edit that landed during the wire round-trip and was
-                // NOT persisted). Baselining the pushed set keeps such an in-flight edit
-                // correctly dirty (the applyResult → reconcile re-marks it).
-                //
-                // `rules` equals what the daemon persisted, but NOT because the two
-                // filters coincide. The daemon side is strictly STRICTER: its parse
-                // path (RuleSet::fromJson → Rule::fromJson → RuleAction::fromJson)
-                // enforces the descriptor's `allowedKeys` strict-key rejection BEFORE
-                // its ActionRegistry::validate call, while the client-side
-                // Rule::isValid check pushToDaemonAsync ran (via RuleSet::setRules)
-                // calls only validate() and never inspects param keys. A Rule whose
-                // action carried an undeclared param key would pass here and be
-                // dropped on arrival. That skew is unreachable today only because
-                // every in-memory Rule originates from RuleAction::fromJson (already
-                // key-filtered) or from the rule builder, which writes only declared
-                // keys. That is a provenance guarantee, not a shared-predicate one, and a
-                // new Rule producer that synthesizes params by hand would break it.
-                // (Both sides also drop duplicate ids, and the accepted-count bail
-                // above refuses the push on any shortfall, so a duplicate cannot
-                // slip through either.) As a backstop, a divergence is not silent
-                // forever: the daemon's rulesChanged broadcast drives
-                // reload() → fetchAndLoad, which re-baselines from the daemon's
-                // authoritative set.
-                m_savedRules = rules;
-                m_daemonRulesWhileDirty.reset();
-                // A renumber that the page heard before this reply came
-                // before the daemon handled the push (the daemon answers
-                // setAllRules at once, and sends the desktop ids from the
-                // renumber itself). The daemon then holds the pushed set in
-                // the old numbering, and renumberDesktops moved the model.
-                // The page stays dirty, so the next save writes the moved
-                // rules.
-                setDirty(renumbered && m_model.rules() != m_savedRules);
-                setDaemonChangedWhileDirty(false);
-                Q_EMIT applyResult(true, QString());
-            });
+    sendPush(rules, *payload, m_daemonChangedWhileDirty, /*repush=*/false);
     return true;
+}
+
+void RuleController::sendPush(const QList<Rule>& rules, const QString& payload, bool conflictAtDispatch, bool repush)
+{
+    // Set the in-flight guard before the call. Then a re-entrant
+    // asyncCommit refuses to send a second setAllRules, and a renumber heard
+    // from now on also moves the pushed set. The guard stays set across the
+    // second push of a save. It is cleared when the save ends (onPushReply,
+    // failPush).
+    m_asyncCommitInFlight = true;
+    m_pushedRulesMoved = rules;
+    auto* watcher = new QDBusPendingCallWatcher(m_daemonCalls.setAllRules(payload), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, rules, conflictAtDispatch, repush](QDBusPendingCallWatcher* w) {
+                w->deleteLater();
+                onPushReply(*w, rules, conflictAtDispatch, repush);
+            });
+}
+
+void RuleController::onPushReply(const QDBusPendingCall& call, const QList<Rule>& rules, bool conflictAtDispatch,
+                                 bool repush)
+{
+    // m_asyncCommitInFlight stays set until the save ends, at the end of
+    // this function or in failPush. Then nothing that a signal below starts
+    // can send a second setAllRules beside the second push of a save.
+    const QList<Rule> moved = std::exchange(m_pushedRulesMoved, std::nullopt).value_or(rules);
+    const bool skippedReload = std::exchange(m_reloadSkippedDuringCommit, false);
+    // Read the reply message, not a typed QDBusPendingReply: the answer is
+    // checked by its value type, so a test can hand in a completed call
+    // (DaemonCalls) that never crossed a bus.
+    const QDBusMessage reply = call.reply();
+    if (call.isError()) {
+        setDaemonReachable(false);
+        qCWarning(lcConfig) << "RuleController::onPushReply: setAllRules failed —" << call.error().message();
+        failPush(conflictAtDispatch, skippedReload, call.error().message());
+        return;
+    }
+    setDaemonReachable(true);
+    // The daemon's bool reply tells us whether it accepted every rule;
+    // treat anything other than `true` as a partial-drop failure so the
+    // page can stay dirty for retry.
+    const QVariantList answer = reply.arguments();
+    const bool ok =
+        answer.size() == 1 && answer.constFirst().typeId() == QMetaType::Bool && answer.constFirst().toBool();
+    if (!ok) {
+        failPush(conflictAtDispatch, skippedReload, PlacementI18n::tr("The daemon rejected one or more rules."));
+        return;
+    }
+    if (moved != rules && !repush) {
+        // The page heard a renumber that moves the pushed rules while the
+        // push was on the wire. The daemon answers setAllRules at once, and
+        // sends the desktop ids from the renumber itself. When the renumber
+        // came before the daemon handled the push, the daemon holds the
+        // pushed set in the old numbering. When the daemon handled the push
+        // first, it moved the set itself. Both cases end on the moved set,
+        // so the page pushes it once more. The snapshot stays the one from
+        // before the save, which renumberDesktops moves, until the save
+        // ends. A failed second push then leaves the page dirty. A
+        // rulesChanged that the first push skipped stays recorded for the
+        // reply of the second push (failPush).
+        const std::optional<QString> payload = pushPayload(moved);
+        if (!payload) {
+            // Defensive: a renumber moves desktop numbers, switches rules
+            // off and drops context settings, so valid rules stay valid.
+            failPush(conflictAtDispatch, skippedReload,
+                     PlacementI18n::tr("One or more rules failed validation and could not be saved. See the log for "
+                                       "details."));
+            return;
+        }
+        m_reloadSkippedDuringCommit = skippedReload;
+        sendPush(moved, *payload, conflictAtDispatch, /*repush=*/true);
+        return;
+    }
+    // Re-baseline to the set we actually PUSHED (not m_model.rules(), which
+    // may carry a CRUD edit that landed during the wire round-trip and was
+    // NOT persisted). Baselining the pushed set keeps such an in-flight edit
+    // correctly dirty (the applyResult → reconcile re-marks it).
+    //
+    // `rules` equals what the daemon persisted, but NOT because the two
+    // filters coincide. The daemon side is strictly STRICTER: its parse
+    // path (RuleSet::fromJson → Rule::fromJson → RuleAction::fromJson)
+    // enforces the descriptor's `allowedKeys` strict-key rejection BEFORE
+    // its ActionRegistry::validate call, while the client-side
+    // Rule::isValid check pushPayload runs (via RuleSet::setRules) calls
+    // only validate() and never inspects param keys. A Rule whose action
+    // carried an undeclared param key would pass here and be dropped on
+    // arrival. That skew is unreachable today only because every in-memory
+    // Rule originates from RuleAction::fromJson (already key-filtered) or
+    // from the rule builder, which writes only declared keys. That is a
+    // provenance guarantee, not a shared-predicate one, and a new Rule
+    // producer that synthesizes params by hand would break it. (Both sides
+    // also drop duplicate ids, and the accepted-count bail refuses the push
+    // on any shortfall, so a duplicate cannot slip through either.) As a
+    // backstop, a divergence is not silent forever: the daemon's
+    // rulesChanged broadcast drives reload() → fetchAndLoad, which
+    // re-baselines from the daemon's authoritative set.
+    m_savedRules = rules;
+    m_daemonRulesWhileDirty.reset();
+    m_asyncCommitInFlight = false;
+    setDaemonChangedWhileDirty(false);
+    if (moved != rules) {
+        // The desktops changed again while the second push was on the wire.
+        // The daemon can hold the old numbers, so the save did not work. The
+        // snapshot is the pushed set, so the page stays dirty with the moved
+        // rules and the next save writes them. The daemon can have moved the
+        // set itself, and its rulesChanged can come after this reply. Then
+        // the fetch raises the conflict, and the user reviews the rules
+        // before the save.
+        setDirty(true);
+        Q_EMIT applyResult(false,
+                           PlacementI18n::tr("The desktop numbers changed during the save. Save again to "
+                                             "store the rules with the new desktop numbers."));
+        return;
+    }
+    setDirty(false);
+    Q_EMIT applyResult(true, QString());
+}
+
+void RuleController::failPush(bool conflictAtDispatch, bool skippedReload, const QString& message)
+{
+    m_asyncCommitInFlight = false;
+    // A failed push leaves the page dirty for retry. Restore the conflict
+    // flag to what the dispatch knew, plus any signal that reload() skipped
+    // while the push was in flight. A failed push changes nothing on the
+    // daemon side, so a skipped signal is not its echo. It is a foreign
+    // write that the retry must be warned about, or, after the second push
+    // of a save, the echo of the first push. This must not clear a conflict
+    // that was latched before, just because the (forced) push failed. It
+    // must not keep a latch that the echo of the push raised either.
+    m_daemonRulesWhileDirty.reset();
+    setDaemonChangedWhileDirty(conflictAtDispatch || skippedReload);
+    Q_EMIT applyResult(false, message);
+    // A skipped rulesChanged can be the daemon's own move of its rules in a
+    // renumber, which the page holds already. The fetch compares the sets
+    // (onDaemonRules) and clears the conflict when they match.
+    if (skippedReload && !conflictAtDispatch) {
+        fetchAndLoad();
+    }
 }
 
 void RuleController::fetchAndLoad(bool fromRevert)
@@ -343,7 +398,7 @@ void RuleController::fetchAndLoad(bool fromRevert)
     auto* watcher = new QDBusPendingCallWatcher(m_daemonCalls.getAllRules(), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, fromRevert](QDBusPendingCallWatcher* w) {
         w->deleteLater();
-        // The reply message, as in pushToDaemonAsync. A reply that carries
+        // The reply message, as in onPushReply. A reply that carries
         // no string reads as an empty payload, which onDaemonRules refuses.
         const QDBusMessage reply = w->reply();
         if (w->isError()) {
@@ -450,18 +505,17 @@ void RuleController::reload()
     // the staged set. The explicit revert() path calls fetchAndLoad()
     // directly so it bypasses this guard.
     if (m_asyncCommitInFlight) {
-        // Almost always our OWN write echoing back: the daemon emits
+        // Almost always our OWN write echoing back. The daemon emits
         // rulesChanged while it handles setAllRules, so the echo can land
-        // before the reply that clears m_dirty, and the guard below would
-        // then read it as "the daemon changed the rules while you were
-        // editing" and latch daemonChangedWhileDirty over a conflict that
-        // never happened. Don't act on it here; record that a signal was
-        // skipped and let the reply lambda decide. On a successful push D-Bus
-        // FIFO ordering makes the skip safe (any signal ordered before our
-        // reply is either the echo or a write our push superseded, and a
-        // later foreign write's signal arrives after the reply clears the
-        // guard). On a FAILED push the skipped signal is a real foreign
-        // write, and the lambda re-latches the conflict flag from this flag.
+        // before the reply that clears m_dirty. The guard below would then
+        // latch daemonChangedWhileDirty over a conflict that never happened.
+        // Record that a signal was skipped, and let the reply decide
+        // (onPushReply). On a successful push, D-Bus FIFO ordering makes the
+        // skip safe. A signal ordered before our reply is the echo or a write
+        // that our push superseded. A later foreign write's signal arrives
+        // after the reply clears the guard. On a failed push, failPush
+        // re-latches the conflict from this flag, and fetches to compare the
+        // sets when no conflict was latched at dispatch.
         m_reloadSkippedDuringCommit = true;
         return;
     }
@@ -514,8 +568,9 @@ void RuleController::asyncCommit(bool force)
                            PlacementI18n::tr("One or more rules failed validation and could not be saved. See the "
                                              "log for details."));
     }
-    // pushToDaemonAsync's QDBusPendingCallWatcher emits applyResult on
-    // the reply (success or transport error), so there is nothing to do here.
+    // onPushReply or failPush emits applyResult when the save ends, after a
+    // second push when a renumber moved the pushed rules, so there is
+    // nothing to do here.
 }
 
 void RuleController::renumberDesktops(const PhosphorEngine::DesktopRemap& remap)
@@ -523,15 +578,25 @@ void RuleController::renumberDesktops(const PhosphorEngine::DesktopRemap& remap)
     if (remap.isIdentity()) {
         return;
     }
-    // One answer for both lists, so that they move under the same filter.
+    // The daemon's answer comes through a blocking call. Ask only when the
+    // renumber moves a rule of the page. The answer only narrows the rules
+    // that move, so when the renumber moves none with every rule in reach,
+    // it moves none with the answer either.
+    const auto moves = [&remap](const QList<Rule>& rules) {
+        return PhosphorEngineRuntime::renumberDesktopRules(rules, remap).has_value();
+    };
+    if (!moves(m_savedRules) && !moves(m_model.rules()) && !(m_pushedRulesMoved && moves(*m_pushedRulesMoved))) {
+        return;
+    }
+    // One answer for every list, so that they move under the same filter.
     const bool held = m_windowRulesHeld && m_windowRulesHeld();
     m_savedRules = renumberedRules(m_savedRules, remap, held);
+    if (m_pushedRulesMoved) {
+        m_pushedRulesMoved = renumberedRules(*m_pushedRulesMoved, remap, held);
+    }
     const QList<Rule> staged = renumberedRules(m_model.rules(), remap, held);
     if (staged != m_model.rules()) {
         m_model.setRules(staged);
-        if (m_asyncCommitInFlight) {
-            m_renumberedDuringCommit = true;
-        }
     }
     // A rulesChanged that the daemon sent for this renumber before the page
     // heard of it raised the conflict against the old snapshot. The moved

@@ -652,6 +652,21 @@ private:
     /// validation failure (a rule was rejected client-side). The async leg
     /// covers transport errors via the applyResult signal.
     bool pushToDaemonAsync(const QList<PhosphorRules::Rule>& rules);
+    /// The setAllRules payload of @p rules, or std::nullopt when a rule
+    /// fails the client-side validation.
+    static std::optional<QString> pushPayload(const QList<PhosphorRules::Rule>& rules);
+    /// Sends @p payload, the payload of @p rules, to the daemon. @p repush
+    /// marks the second push of a save, which sends the pushed set again
+    /// after a renumber moved it on the wire.
+    void sendPush(const QList<PhosphorRules::Rule>& rules, const QString& payload, bool conflictAtDispatch,
+                  bool repush);
+    /// The reply of a push of @p rules (sendPush).
+    void onPushReply(const QDBusPendingCall& call, const QList<PhosphorRules::Rule>& rules, bool conflictAtDispatch,
+                     bool repush);
+    /// A push that the daemon refused or that failed on the wire. Emits
+    /// applyResult(false, @p message), restores the conflict flag, and
+    /// fetches the rules again when a skipped rulesChanged must be compared.
+    void failPush(bool conflictAtDispatch, bool skippedReload, const QString& message);
 
     /// @p rules with the desktops they name moved by @p remap, as the daemon
     /// moves its saved rules.
@@ -691,9 +706,11 @@ private:
     std::function<bool()> m_windowRulesHeld;
     static DaemonCalls withDefaults(DaemonCalls calls);
     DaemonCalls m_daemonCalls;
-    /// Set when a renumber came while a setAllRules push was in flight. The
-    /// reply then keeps the page dirty (see pushToDaemonAsync).
-    bool m_renumberedDuringCommit = false;
+    /// The set that the setAllRules push on the wire sends, moved by every
+    /// renumber heard since the push went out. std::nullopt while no push
+    /// is on the wire. When it differs from the pushed set at the reply, the page
+    /// pushes it once more (onPushReply).
+    std::optional<QList<PhosphorRules::Rule>> m_pushedRulesMoved;
     bool m_dirty = false;
     bool m_daemonReachable = false;
     bool m_daemonChangedWhileDirty = false;
@@ -710,21 +727,23 @@ private:
     /// discardResult so the framework's wait-counter ticks down
     /// rather than the chrome stalling.
     bool m_discardInFlight = false;
-    /// Symmetric guard for the StagingDomain apply() entry point.
-    /// Cleared inside pushToDaemonAsync's reply lambda before the
-    /// applyResult emit. Refuses re-entrant apply() while a setAllRules
-    /// D-Bus call is still outstanding. Without this, a second
-    /// apply() dispatches a duplicate setAllRules push, and the reply
-    /// lambdas race on setDirty(false) + applyResult emission.
+    /// Symmetric guard for the StagingDomain apply() entry point. Set while
+    /// a save is on the wire, its second push included, and cleared before
+    /// the applyResult emit that ends the save (onPushReply, failPush).
+    /// Refuses re-entrant apply() while a setAllRules D-Bus call is still
+    /// outstanding. Without this, a second apply() dispatches a duplicate
+    /// setAllRules push, and the reply lambdas race on setDirty(false) +
+    /// applyResult emission.
     bool m_asyncCommitInFlight = false;
     /// Set when reload() skips a daemon rulesChanged because a setAllRules
-    /// push was in flight, consumed in that push's reply lambda. On a FAILED
-    /// push a skipped signal cannot be our own echo (a rejected or
-    /// transport-failed push changes nothing daemon-side, so nothing is
-    /// emitted). It is a genuinely foreign write whose conflict flag must be
-    /// re-latched. On a successful push D-Bus FIFO ordering guarantees any
-    /// signal inside the window was either our echo or a write ours
-    /// superseded, so it is safely dropped.
+    /// push was in flight. onPushReply consumes it, and carries it into the
+    /// second push of a save. A failed push changes nothing on the daemon
+    /// side, so a skipped signal is a foreign write, or, after a failed
+    /// second push, the echo of the first push. failPush re-latches the
+    /// conflict from it, and fetches to compare the sets when no conflict
+    /// was latched at dispatch. On a successful push, D-Bus FIFO ordering
+    /// makes any signal inside the window our echo or a write that ours
+    /// superseded, so it is dropped.
     bool m_reloadSkippedDuringCommit = false;
     /// Split lookups: monitorOverview's tile picks one by the assignment
     /// winner's engine mode (snapping layout vs tiling algorithm), so a

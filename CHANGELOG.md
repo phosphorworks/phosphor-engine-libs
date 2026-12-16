@@ -375,8 +375,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   A stop before the debounced save no longer leaves new ids beside records in the old numbering.
 - `phosphor-placement-settings`: an unsaved edit on the Rules page stays with its desktop when the desktops are
   renumbered. The page moves its rules as the daemon moved the saved rules. When the daemon held the window rules
-  (while dynamic workspaces run), the page holds them too. Before, a save wrote the old desktop numbers. The daemon's
-  own move of the saved rules no longer leaves the notice that the rules changed while you were editing.
+  (while dynamic workspaces run), the page holds them too. Before, a save wrote the old desktop numbers. When the
+  daemon moves the saved rules, the notice that the rules changed while you were editing can show. It goes when the
+  page finds that the daemon's rules match its own. A save can be in progress when a renumber moves a desktop that a
+  rule in the save names. The page then sends the moved rules again. When the desktops change again during that second
+  push, the save fails with a message.
 - `phosphor-placement-settings`: an assignment that the Overview page stages for a desktop stays with that desktop when
   the desktops are renumbered before Apply. Before, Apply wrote it to the desktop that had the old number. The staged
   edit of a removed desktop goes.
