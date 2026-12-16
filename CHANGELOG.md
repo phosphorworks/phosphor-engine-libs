@@ -345,6 +345,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   carry the maximize to an own workspace or to another placement mode. Before, a tab of a maximized column read as
   maximized. With the option that gives a maximized window its own workspace, the tab went to a new workspace,
   arrived there not maximized and came back at once. The loop added a desktop on each pass until the desktop limit.
+- `phosphor-engine-runtime`: a floating window that the user maximizes keeps its maximized frame on its own workspace.
+  The move there releases the window, and its open on the own workspace takes its floating record. The free spot of
+  that record moved the window back to its floating frame, while the compositor still reported it maximized. The
+  restore of a free spot or a free size now leaves a maximized window (also on one axis) or a fullscreen window
+  alone, for every engine.
 - `phosphor-scroll-engine`, `phosphor-engine`: a window that the scrolling engine floated by its own verdict no longer
   makes the next window of its app open floating. The engine floats a window that no column can hold. It also floats a
   window for a float rule, for the sticky handling, or when the strip refuses it. The close capture recorded such a

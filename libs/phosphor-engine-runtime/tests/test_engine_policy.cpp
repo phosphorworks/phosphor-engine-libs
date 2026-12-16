@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorCompositor/IPlacementTransport.h>
+#include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/MatchFields.h>
@@ -1705,6 +1706,97 @@ private Q_SLOTS:
         QTest::qWait(50);
         QVERIFY(!tracker->isWindowFloating(closingWin));
         QVERIFY(!tracker->service()->isSuspensionFloat(closingWin));
+    }
+
+    /// A window that opens maximized keeps the frame of its maximize: the
+    /// floating record that it opens with floats it, but its free spot and its
+    /// free size do not move it. A floating window that the user maximized
+    /// opened again this way on its own workspace, and the free spot moved it
+    /// off the output while the compositor still reported it maximized.
+    void floatRestoreSkipsMaximizedWindow()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        runtime->settings()->setAutotileEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+
+        const QString appId = QStringLiteral("org.example.maxfloat");
+        const QRect freeSpot(150, 160, 840, 620);
+        const auto recordFloat = [&](const QString& windowId) {
+            PhosphorEngine::WindowPlacement placement;
+            placement.windowId = windowId;
+            placement.appId = appId;
+            placement.screenId = kScreenA;
+            placement.virtualDesktop = 1;
+            PhosphorEngine::EngineSlot slot;
+            slot.state = PhosphorEngine::WindowPlacement::stateFloating();
+            placement.engines.insert(PhosphorEngine::WindowPlacement::autotileEngineId(), slot);
+            placement.freeGeometryByScreen.insert(kScreenA, freeSpot);
+            tracker->service()->placementStore().record(placement);
+        };
+        const auto openWith = [&](const QString& instanceId, const QRect& frame, bool maximized) {
+            QVariantMap extended;
+            extended.insert(QString(MetaKey::IsMaximized), maximized);
+            extended.insert(QStringLiteral("isResizable"), true);
+            extended.insert(QStringLiteral("isMovable"), true);
+            pushWindow(*runtime, instanceId, appId, instanceId, frame, 1, WindowType::Normal, extended);
+            runtime->tilingService()->windowOpened(QStringLiteral("%1|%2").arg(appId, instanceId), kScreenA, 0, 0);
+            QCoreApplication::processEvents();
+        };
+        const auto movedTo = [](const QSignalSpy& spy, const QString& windowId, const QRect& rect) {
+            for (const QList<QVariant>& args : spy) {
+                if (args.at(0).toString() == windowId
+                    && QRect(args.at(1).toInt(), args.at(2).toInt(), args.at(3).toInt(), args.at(4).toInt()) == rect) {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        // The control: a window that opens as it was floats back to its free spot.
+        const QString plain = QStringLiteral("%1|mfPlain").arg(appId);
+        recordFloat(plain);
+        QSignalSpy plainSpy(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested);
+        openWith(QStringLiteral("mfPlain"), QRect(600, 300, 500, 400), /*maximized=*/false);
+        QVERIFY(tracker->isWindowFloating(plain));
+        QVERIFY(movedTo(plainSpy, plain, freeSpot));
+
+        // The same record under a maximized window: it floats, and no restore moves it.
+        const QString maxed = QStringLiteral("%1|mfMaxed").arg(appId);
+        recordFloat(maxed);
+        QSignalSpy maxedSpy(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested);
+        openWith(QStringLiteral("mfMaxed"), QRect(0, 0, 2560, 1440), /*maximized=*/true);
+        QVERIFY(tracker->isWindowFloating(maxed));
+        for (const QList<QVariant>& args : std::as_const(maxedSpy)) {
+            QVERIFY2(args.at(0).toString() != maxed, "a restore moved the maximized window");
+        }
+
+        // The free size, the other half of a restore, follows the same rule. The
+        // engine asks for it when it moves the window nowhere.
+        PhosphorEngine::PlacementEngineBase* autotile = runtime->autotileEngine();
+        QVERIFY(autotile);
+        const QSize freeSize(700, 500);
+        QSignalSpy sizeSpy(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested);
+        Q_EMIT autotile->sizeRestoreRequested(plain, freeSize, kScreenA);
+        QCOMPARE(sizeSpy.count(), 1);
+        QCOMPARE(sizeSpy.at(0).at(0).toString(), plain);
+        QCOMPARE(QSize(sizeSpy.at(0).at(3).toInt(), sizeSpy.at(0).at(4).toInt()), freeSize);
+        QVERIFY(sizeSpy.at(0).at(7).toBool());
+        sizeSpy.clear();
+        Q_EMIT autotile->sizeRestoreRequested(maxed, freeSize, kScreenA);
+        QCOMPARE(sizeSpy.count(), 0);
     }
 
     void windowContextEditSingleOperation()
