@@ -462,17 +462,20 @@ PhosphorProtocol::NamedZoneGeometryList ZoneQueryService::getAllZoneGeometries(c
     if (resolvedScreenId.isEmpty()) {
         resolvedScreenId = PhosphorScreens::ScreenIdentity::identifierFor(screen);
     }
-    for (auto* zone : layout->zones()) {
-        // Use geometry with gaps (matches snap behavior), auto-resolving virtual screen geometry
-        QRect snapped = GeometryUtils::getZoneGeometryForScreen(m_screenManager, zone, screen, resolvedScreenId, layout,
-                                                                m_settings, m_layoutManager);
+    const GeometryUtils::EffectiveGaps gaps =
+        GeometryUtils::resolveEffectiveGaps(layout, m_settings, m_layoutManager, resolvedScreenId);
+    const auto zones = layout->zones();
+    result.reserve(zones.size());
+    for (auto* zone : zones) {
+        const QRect snapped = ::PhosphorZones::GeometryUtils::getZoneGeometryForScreen(
+            m_screenManager, zone, screen, resolvedScreenId, layout, gaps.innerGap, gaps.outerGaps);
         PhosphorProtocol::NamedZoneGeometry entry;
         entry.zoneId = zone->id().toString();
         entry.x = snapped.x();
         entry.y = snapped.y();
         entry.width = snapped.width();
         entry.height = snapped.height();
-        result.append(entry);
+        result.append(std::move(entry));
     }
 
     return result;

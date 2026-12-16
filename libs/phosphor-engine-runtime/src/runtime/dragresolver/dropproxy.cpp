@@ -89,11 +89,12 @@ std::optional<DropProxy> DropProxyRegistry::parse(const QString& json)
 
 QHash<QString, DropProxy>::const_iterator DropProxyRegistry::find(const QString& screenId) const
 {
-    if (screenId.isEmpty()) {
+    if (screenId.isEmpty() || m_proxies.isEmpty()) {
         return m_proxies.constEnd();
     }
-    // A handful of screens at most, so a screensMatch walk costs less than
-    // a normalized key would and keeps the equivalence rule in one place.
+    if (const auto exact = m_proxies.constFind(screenId); exact != m_proxies.constEnd()) {
+        return exact;
+    }
     for (auto it = m_proxies.constBegin(); it != m_proxies.constEnd(); ++it) {
         if (PhosphorScreens::ScreenIdentity::screensMatch(it.key(), screenId)) {
             return it;

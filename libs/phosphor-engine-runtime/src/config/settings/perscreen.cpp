@@ -76,31 +76,6 @@ const QLatin1String kPerScreenAutotileKeys[] = {
     QLatin1String(PerScreenAutotileKey::OuterGapRight),
 };
 
-// Three disjoint sub-domains split kPerScreenAutotileKeys so each settings card's
-// scope chip reports its override dot and clears its reset against ONLY its own
-// keys; a shared whole-domain clear would wipe another card's per-monitor
-// overrides (data loss on reset):
-//   1. kPerScreenAutotileGapsKeys (SmartGaps) — the Tiling → Window smart-gaps row.
-//   2. kPerScreenGapDimensionKeys (inner/outer gap dimensions) — the Windows
-//      appearance page's Gaps card, config-backed per monitor.
-//   3. Everything else (algorithm + behavior + Animation* keys) — the Tiling
-//      Algorithm card, classified BY COMPLEMENT (isPerScreenAutotileAlgorithmKey).
-//      The Animation* keys have no card of their own yet, so they ride the
-//      Algorithm card's scope chip and reset until an animations card exists.
-const QLatin1String kPerScreenAutotileGapsKeys[] = {
-    QLatin1String(PerScreenAutotileKey::SmartGaps),
-};
-
-// The inner/outer gap dimensions sub-domain (the Windows appearance page Gaps
-// card). Kept DISJOINT from kPerScreenAutotileGapsKeys (SmartGaps) so the two
-// cards' scope chips never clear each other's per-monitor overrides.
-const QLatin1String kPerScreenGapDimensionKeys[] = {
-    QLatin1String(PerScreenAutotileKey::InnerGap),           QLatin1String(PerScreenAutotileKey::OuterGap),
-    QLatin1String(PerScreenAutotileKey::UsePerSideOuterGap), QLatin1String(PerScreenAutotileKey::OuterGapTop),
-    QLatin1String(PerScreenAutotileKey::OuterGapBottom),     QLatin1String(PerScreenAutotileKey::OuterGapLeft),
-    QLatin1String(PerScreenAutotileKey::OuterGapRight),
-};
-
 // The "Autotile" prefix distinguishing the prefixed disk form of autotile
 // per-screen keys ("AutotileInnerGap") from the short in-memory form QML uses
 // ("InnerGap"). Centralized so the strip/expand sites can't desync on the
@@ -266,6 +241,11 @@ QVariant readPerScreenScrollingEntry(PhosphorConfig::IGroup& group, const QStrin
     return QVariant();
 }
 
+QStringView stripAutotilePrefixView(QStringView key) noexcept
+{
+    return key.startsWith(kAutotilePrefix) ? key.sliced(kAutotilePrefix.size()) : key;
+}
+
 // Strip the "Autotile" prefix to the short in-memory key form, returning the
 // key unchanged when it carries no prefix (e.g. the unprefixed Animation keys).
 QString stripAutotilePrefix(const QString& key)
@@ -275,34 +255,17 @@ QString stripAutotilePrefix(const QString& key)
 
 bool isPerScreenAutotileGapsKey(const QString& key)
 {
-    // In-memory per-screen autotile keys are short form (the setter and
-    // normalizeAutotileKeys strip the "Autotile" prefix), while
-    // kPerScreenAutotileGapsKeys holds the prefixed disk form — compare on the
-    // short form so e.g. stored "InnerGap" matches "AutotileInnerGap". The short
-    // gaps-key set is a compile-time constant, so strip it once into a static
-    // set rather than re-allocating a QString per disk-form key on every call.
-    static const QSet<QString> shortGapsKeys = []() {
-        QSet<QString> keys;
-        for (const QLatin1String& k : kPerScreenAutotileGapsKeys)
-            keys.insert(stripAutotilePrefix(QString(k)));
-        return keys;
-    }();
-    return shortGapsKeys.contains(stripAutotilePrefix(key));
+    const QStringView shortKey = stripAutotilePrefixView(key);
+    return shortKey == PerScreenKeys::SmartGaps;
 }
 
-// True for the inner/outer gap dimension keys (the Windows appearance Gaps
-// card's sub-domain). Compares on the short in-memory form, mirroring
-// isPerScreenAutotileGapsKey — kPerScreenGapDimensionKeys holds the prefixed disk
-// form, so strip both sides.
 bool isPerScreenGapDimensionKey(const QString& key)
 {
-    static const QSet<QString> shortGapDimensionKeys = []() {
-        QSet<QString> keys;
-        for (const QLatin1String& k : kPerScreenGapDimensionKeys)
-            keys.insert(stripAutotilePrefix(QString(k)));
-        return keys;
-    }();
-    return shortGapDimensionKeys.contains(stripAutotilePrefix(key));
+    const QStringView shortKey = stripAutotilePrefixView(key);
+    return shortKey == PerScreenKeys::InnerGap || shortKey == PerScreenKeys::OuterGap
+        || shortKey == PerScreenKeys::UsePerSideOuterGap || shortKey == PerScreenKeys::OuterGapTop
+        || shortKey == PerScreenKeys::OuterGapBottom || shortKey == PerScreenKeys::OuterGapLeft
+        || shortKey == PerScreenKeys::OuterGapRight;
 }
 
 // The Algorithm card's sub-domain is the COMPLEMENT of the two gap sub-domains:
@@ -652,33 +615,21 @@ QString PerScreenDetail::canonicalWriteKey(const QString& screenIdOrName)
     return Settings::canonicalPerScreenKey(screenIdOrName);
 }
 
-// Ordered, de-duplicated storage-key forms an entry could be keyed under: the
-// queried form first, then its connector ↔ EDID-id translation (with the
-// virtual "/vs:N" suffix preserved). Lets a lookup find an entry stored under
-// the alternate form regardless of which one was written. Declared in
-// perscreen_detail.h and defined here, next to canonicalPerScreenKey, which it
-// must stay in lockstep with.
-QStringList PerScreenDetail::perScreenKeyVariants(const QString& screenIdOrName)
+QString PerScreenDetail::alternatePerScreenKey(const QString& screenIdOrName)
 {
     namespace VS = PhosphorIdentity::VirtualScreenId;
     namespace SI = PhosphorScreens::ScreenIdentity;
-    QStringList variants;
-    if (screenIdOrName.isEmpty())
-        return variants;
-    variants.append(screenIdOrName);
-
+    if (screenIdOrName.isEmpty()) {
+        return {};
+    }
     const QString physical = VS::extractPhysicalId(screenIdOrName);
     const int vsIndex = VS::extractIndex(screenIdOrName);
-    // Translate the physical part to its alternate form and re-attach the
-    // virtual suffix (connector→id when queried by connector, id→connector
-    // otherwise) so reads match writes across both keying conventions.
     const QString altPhysical = SI::isConnectorName(physical) ? SI::idForName(physical) : SI::nameForId(physical);
-    if (!altPhysical.isEmpty() && altPhysical != physical) {
-        const QString form = vsIndex >= 0 ? VS::make(altPhysical, vsIndex) : altPhysical;
-        if (!form.isEmpty() && !variants.contains(form))
-            variants.append(form);
+    if (altPhysical.isEmpty() || altPhysical == physical) {
+        return {};
     }
-    return variants;
+    const QString form = vsIndex >= 0 ? VS::make(altPhysical, vsIndex) : altPhysical;
+    return (!form.isEmpty() && form != screenIdOrName) ? form : QString();
 }
 
 using PerScreenDetail::applyPerScreenSetting;

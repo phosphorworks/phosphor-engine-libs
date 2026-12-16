@@ -88,16 +88,22 @@ quint64 hashLabelsTextureInputs(const QVariantList& patched, const QSize& size, 
     mix(::qHash(static_cast<uint>(lfs.fontItalic)));
     mix(::qHash(static_cast<uint>(lfs.fontUnderline)));
     mix(::qHash(static_cast<uint>(lfs.fontStrikeout)));
+    static const QString kZoneNumber = QString(::PhosphorZones::ZoneJsonKeys::ZoneNumber);
+    static const QString kX = QString(::PhosphorZones::ZoneJsonKeys::X);
+    static const QString kY = QString(::PhosphorZones::ZoneJsonKeys::Y);
+    static const QString kWidth = QString(::PhosphorZones::ZoneJsonKeys::Width);
+    static const QString kHeight = QString(::PhosphorZones::ZoneJsonKeys::Height);
     for (const QVariant& zoneVar : patched) {
-        const QVariantMap z = zoneVar.toMap();
-        mix(::qHash(z.value(::PhosphorZones::ZoneJsonKeys::ZoneNumber).toInt()));
-        // PhosphorZones::Zone rects in the overlay use qreal; hash the full bit pattern so
-        // sub-pixel geometry changes still produce a distinct key.
+        QVariantMap fallbackMap;
+        const QVariantMap& z = zoneVar.typeId() == QMetaType::QVariantMap
+            ? *static_cast<const QVariantMap*>(zoneVar.constData())
+            : (fallbackMap = zoneVar.toMap());
+        mix(::qHash(z.value(kZoneNumber).toInt()));
         const double fields[4] = {
-            z.value(::PhosphorZones::ZoneJsonKeys::X).toDouble(),
-            z.value(::PhosphorZones::ZoneJsonKeys::Y).toDouble(),
-            z.value(::PhosphorZones::ZoneJsonKeys::Width).toDouble(),
-            z.value(::PhosphorZones::ZoneJsonKeys::Height).toDouble(),
+            z.value(kX).toDouble(),
+            z.value(kY).toDouble(),
+            z.value(kWidth).toDouble(),
+            z.value(kHeight).toDouble(),
         };
         for (double f : fields) {
             quint64 bits = 0;
@@ -108,6 +114,142 @@ quint64 hashLabelsTextureInputs(const QVariantList& patched, const QSize& size, 
     // Never return 0 - it's the sentinel for "cache invalid". Collapse the
     // zero-hash corner case to a fixed non-zero value.
     return h ? static_cast<quint64>(h) : 1ULL;
+}
+QVariantMap buildZoneVariantMap(PhosphorScreens::ScreenManager* screenManager, ISettings* settings,
+                                PhosphorZones::Zone* zone, const QString& screenId, QScreen* physScreen,
+                                const QRect& overlayGeometry, PhosphorZones::Layout* layout,
+                                const PhosphorZones::ContextOverlayOverride& overlayOverride,
+                                const QRectF& fixedReference, qreal fixedScale,
+                                const GeometryUtils::EffectiveGaps& gaps, bool isVirtual)
+{
+    QVariantMap map;
+    if (!zone) {
+        qCWarning(lcOverlay) << "Zone is null";
+        return map;
+    }
+
+    static const QString kId = QString(::PhosphorZones::ZoneJsonKeys::Id);
+    static const QString kX = QString(::PhosphorZones::ZoneJsonKeys::X);
+    static const QString kY = QString(::PhosphorZones::ZoneJsonKeys::Y);
+    static const QString kWidth = QString(::PhosphorZones::ZoneJsonKeys::Width);
+    static const QString kHeight = QString(::PhosphorZones::ZoneJsonKeys::Height);
+    static const QString kZoneNumber = QString(::PhosphorZones::ZoneJsonKeys::ZoneNumber);
+    static const QString kName = QString(::PhosphorZones::ZoneJsonKeys::Name);
+    static const QString kIsHighlighted = QString(::PhosphorZones::ZoneJsonKeys::IsHighlighted);
+    static const QString kUseCustomColors = QString(::PhosphorZones::ZoneJsonKeys::UseCustomColors);
+    static const QString kHighlightColor = QString(::PhosphorZones::ZoneJsonKeys::HighlightColor);
+    static const QString kInactiveColor = QString(::PhosphorZones::ZoneJsonKeys::InactiveColor);
+    static const QString kBorderColor = QString(::PhosphorZones::ZoneJsonKeys::BorderColor);
+    static const QString kActiveOpacity = QString(::PhosphorZones::ZoneJsonKeys::ActiveOpacity);
+    static const QString kInactiveOpacity = QString(::PhosphorZones::ZoneJsonKeys::InactiveOpacity);
+    static const QString kBorderWidth = QString(::PhosphorZones::ZoneJsonKeys::BorderWidth);
+    static const QString kBorderRadius = QString(::PhosphorZones::ZoneJsonKeys::BorderRadius);
+    static const QString kOverlayDisplayMode = QString(::PhosphorZones::ZoneJsonKeys::OverlayDisplayMode);
+    static const QString kRelativeGeometry = QString(::PhosphorZones::ZoneJsonKeys::RelativeGeometry);
+    static const QString kNormalizedX = QString(NormalizedX);
+    static const QString kNormalizedY = QString(NormalizedY);
+    static const QString kNormalizedWidth = QString(NormalizedWidth);
+    static const QString kNormalizedHeight = QString(NormalizedHeight);
+    static const QString kFillR = QString(FillR);
+    static const QString kFillG = QString(FillG);
+    static const QString kFillB = QString(FillB);
+    static const QString kFillA = QString(FillA);
+    static const QString kBorderR = QString(BorderR);
+    static const QString kBorderG = QString(BorderG);
+    static const QString kBorderB = QString(BorderB);
+    static const QString kBorderA = QString(BorderA);
+    static const QString kShaderBorderRadius = QString(ShaderBorderRadius);
+    static const QString kShaderBorderWidth = QString(ShaderBorderWidth);
+
+    const QRectF geom = ::PhosphorZones::GeometryUtils::getZoneGeometryForScreenF(
+        screenManager, zone, physScreen, screenId, layout, gaps.innerGap, gaps.outerGaps);
+    const QRectF overlayGeom = isVirtual ? GeometryUtils::availableAreaToOverlayCoordinates(geom, overlayGeometry)
+                                         : GeometryUtils::availableAreaToOverlayCoordinates(geom, physScreen);
+
+    map.insert(kId, zone->id().toString());
+    map.insert(kX, overlayGeom.x());
+    map.insert(kY, overlayGeom.y());
+    map.insert(kWidth, overlayGeom.width());
+    map.insert(kHeight, overlayGeom.height());
+    map.insert(kZoneNumber, zone->zoneNumber());
+    map.insert(kName, zone->name());
+    map.insert(kIsHighlighted, zone->isHighlighted());
+
+    const bool useCustom = zone->useCustomColors();
+    map.insert(kUseCustomColors, useCustom);
+    map.insert(kHighlightColor, zone->highlightColor().name(QColor::HexArgb));
+    map.insert(kInactiveColor, zone->inactiveColor().name(QColor::HexArgb));
+    map.insert(kBorderColor, zone->borderColor().name(QColor::HexArgb));
+    map.insert(kActiveOpacity, zone->activeOpacity());
+    map.insert(kInactiveOpacity, zone->inactiveOpacity());
+    map.insert(kBorderWidth, qBound(0, zone->borderWidth(), ConfigDefaults::borderWidthMax()));
+    map.insert(kBorderRadius, qBound(0, zone->borderRadius(), ConfigDefaults::borderRadiusMax()));
+
+    int resolvedDisplayMode = ConfigDefaults::overlayDisplayMode();
+    if (zone->overlayDisplayMode() >= 0) {
+        resolvedDisplayMode = zone->overlayDisplayMode();
+    } else if (overlayOverride.style) {
+        resolvedDisplayMode = *overlayOverride.style;
+    } else if (layout && layout->overlayDisplayMode() >= 0) {
+        resolvedDisplayMode = layout->overlayDisplayMode();
+    } else if (settings) {
+        resolvedDisplayMode = static_cast<int>(settings->overlayDisplayMode());
+    }
+    map.insert(kOverlayDisplayMode, resolvedDisplayMode);
+
+    QRectF relGeo = zone->relativeGeometry();
+    if (zone->isFixedGeometry() && fixedReference.isValid()) {
+        relGeo = zone->normalizedGeometry(fixedReference, fixedScale);
+    }
+    QVariantMap relGeoMap;
+    relGeoMap.insert(kX, relGeo.x());
+    relGeoMap.insert(kY, relGeo.y());
+    relGeoMap.insert(kWidth, relGeo.width());
+    relGeoMap.insert(kHeight, relGeo.height());
+    map.insert(kRelativeGeometry, std::move(relGeoMap));
+
+    const qreal ow = overlayGeometry.width() > 0 ? static_cast<qreal>(overlayGeometry.width()) : 1.0;
+    const qreal oh = overlayGeometry.height() > 0 ? static_cast<qreal>(overlayGeometry.height()) : 1.0;
+    map.insert(kNormalizedX, overlayGeom.x() / ow);
+    map.insert(kNormalizedY, overlayGeom.y() / oh);
+    map.insert(kNormalizedWidth, overlayGeom.width() / ow);
+    map.insert(kNormalizedHeight, overlayGeom.height() / oh);
+
+    const QColor fillColor = useCustom
+        ? zone->highlightColor()
+        : overlayOverride.highlightColor.value_or(settings ? settings->highlightColor()
+                                                           : ConfigDefaults::highlightFallbackColor());
+    const qreal alpha = useCustom ? zone->activeOpacity()
+                                  : overlayOverride.activeOpacity.value_or(settings ? settings->activeOpacity()
+                                                                                    : ConfigDefaults::activeOpacity());
+    map.insert(kFillR, fillColor.redF() * alpha);
+    map.insert(kFillG, fillColor.greenF() * alpha);
+    map.insert(kFillB, fillColor.blueF() * alpha);
+    map.insert(kFillA, alpha);
+
+    const QColor borderClr = useCustom
+        ? zone->borderColor()
+        : overlayOverride.borderColor.value_or(settings ? settings->borderColor()
+                                                        : ConfigDefaults::borderFallbackColor());
+    map.insert(kBorderR, borderClr.redF());
+    map.insert(kBorderG, borderClr.greenF());
+    map.insert(kBorderB, borderClr.blueF());
+    map.insert(kBorderA, borderClr.alphaF());
+
+    map.insert(kShaderBorderRadius,
+               qBound(0,
+                      useCustom ? zone->borderRadius()
+                                : overlayOverride.borderRadius.value_or(settings ? settings->borderRadius()
+                                                                                 : ConfigDefaults::borderRadius()),
+                      ConfigDefaults::borderRadiusMax()));
+    map.insert(kShaderBorderWidth,
+               qBound(0,
+                      useCustom ? zone->borderWidth()
+                                : overlayOverride.borderWidth.value_or(settings ? settings->borderWidth()
+                                                                                : ConfigDefaults::borderWidth()),
+                      ConfigDefaults::borderWidthMax()));
+
+    return map;
 }
 } // namespace
 
@@ -237,10 +379,17 @@ QVariantList OverlayService::buildZonesList(const QString& screenId, QScreen* ph
     // which every fixed zone of the layout normalizes against.
     const QRectF fixedReference = GeometryUtils::effectiveScreenGeometry(m_screenManager, screenLayout, screenId);
     const qreal fixedScale = PhosphorZones::GeometryUtils::screenScale(m_screenManager, screenId, physScreen);
-    for (auto* zone : screenLayout->zones()) {
+    const GeometryUtils::EffectiveGaps gaps =
+        GeometryUtils::resolveEffectiveGaps(screenLayout, m_settings, m_layoutManager, screenId);
+    const bool isVirtual = PhosphorIdentity::VirtualScreenId::isVirtual(screenId);
+    const auto zones = screenLayout->zones();
+    zonesList.reserve(zones.size());
+
+    for (auto* zone : zones) {
         if (zone) {
-            zonesList.append(zoneToVariantMap(zone, screenId, physScreen, overlayGeom, screenLayout, overlayOverride,
-                                              fixedReference, fixedScale));
+            zonesList.append(buildZoneVariantMap(m_screenManager, m_settings, zone, screenId, physScreen, overlayGeom,
+                                                 screenLayout, overlayOverride, fixedReference, fixedScale, gaps,
+                                                 isVirtual));
         }
     }
 
@@ -252,155 +401,11 @@ QVariantMap OverlayService::zoneToVariantMap(PhosphorZones::Zone* zone, const QS
                                              const PhosphorZones::ContextOverlayOverride& overlayOverride,
                                              const QRectF& fixedReference, qreal fixedScale) const
 {
-    QVariantMap map;
-
-    // Null check to prevent SIGSEGV
-    if (!zone) {
-        qCWarning(lcOverlay) << "Zone is null";
-        return map;
-    }
-
-    // Calculate zone geometry with gaps applied (matches snap geometry).
-    // Uses the layout's geometry preference: available area (excluding panels/taskbars)
-    // or full screen geometry depending on useFullScreenGeometry setting.
-    // Calculate zone geometry with gaps, auto-resolving virtual screen geometry
-    QRectF geom = GeometryUtils::getZoneGeometryForScreenF(m_screenManager, zone, physScreen, screenId, layout,
-                                                           m_settings, m_layoutManager);
-
-    // Convert to overlay-local coordinates: virtual screens use the overlay rect origin,
-    // physical screens use the QScreen origin
+    const GeometryUtils::EffectiveGaps gaps =
+        GeometryUtils::resolveEffectiveGaps(layout, m_settings, m_layoutManager, screenId);
     const bool isVirtual = PhosphorIdentity::VirtualScreenId::isVirtual(screenId);
-    QRectF overlayGeom = isVirtual ? GeometryUtils::availableAreaToOverlayCoordinates(geom, overlayGeometry)
-                                   : GeometryUtils::availableAreaToOverlayCoordinates(geom, physScreen);
-
-    map[::PhosphorZones::ZoneJsonKeys::Id] = zone->id().toString(); // Include zone ID for stable selection
-    map[::PhosphorZones::ZoneJsonKeys::X] = overlayGeom.x();
-    map[::PhosphorZones::ZoneJsonKeys::Y] = overlayGeom.y();
-    map[::PhosphorZones::ZoneJsonKeys::Width] = overlayGeom.width();
-    map[::PhosphorZones::ZoneJsonKeys::Height] = overlayGeom.height();
-    map[::PhosphorZones::ZoneJsonKeys::ZoneNumber] = zone->zoneNumber();
-    map[::PhosphorZones::ZoneJsonKeys::Name] = zone->name();
-    map[::PhosphorZones::ZoneJsonKeys::IsHighlighted] = zone->isHighlighted();
-
-    // Always include useCustomColors flag so QML can check it
-    map[::PhosphorZones::ZoneJsonKeys::UseCustomColors] = zone->useCustomColors();
-
-    // Always include zone colors as hex strings (ARGB format) so QML can use them
-    // when useCustomColors is true. QML expects color strings, not QColor objects.
-    // This allows QML to always have access to zone colors and decide whether to use them.
-    map[::PhosphorZones::ZoneJsonKeys::HighlightColor] = zone->highlightColor().name(QColor::HexArgb);
-    map[::PhosphorZones::ZoneJsonKeys::InactiveColor] = zone->inactiveColor().name(QColor::HexArgb);
-    map[::PhosphorZones::ZoneJsonKeys::BorderColor] = zone->borderColor().name(QColor::HexArgb);
-
-    // Always include appearance properties so QML can use them when useCustomColors is true
-    map[::PhosphorZones::ZoneJsonKeys::ActiveOpacity] = zone->activeOpacity();
-    map[::PhosphorZones::ZoneJsonKeys::InactiveOpacity] = zone->inactiveOpacity();
-    // Bounded like the shader keys further down. Zone::fromJson deliberately
-    // does not clamp, so a legacy layout can hold a per-zone border wider than
-    // any surface now offers; without this the Rectangle-based overlays and
-    // snap assist would draw it while the shader overlay and the settings
-    // preview drew the clamped value.
-    map[::PhosphorZones::ZoneJsonKeys::BorderWidth] = qBound(0, zone->borderWidth(), ConfigDefaults::borderWidthMax());
-    map[::PhosphorZones::ZoneJsonKeys::BorderRadius] =
-        qBound(0, zone->borderRadius(), ConfigDefaults::borderRadiusMax());
-
-    // ═══════════════════════════════════════════════════════════════════════════════
-    // Overlay display mode cascade: zone → context rule → layout → global
-    // ═══════════════════════════════════════════════════════════════════════════════
-    // A context overlay-style rule slots between the per-zone override and the
-    // layout value, mirroring the precedence useShaderForScreen applies. The override
-    // is screen-invariant across zones, so the caller resolves it once and passes it
-    // in rather than re-resolving (and re-deriving the cache key) per zone.
-    int resolvedDisplayMode = ConfigDefaults::overlayDisplayMode();
-    if (zone->overlayDisplayMode() >= 0) {
-        resolvedDisplayMode = zone->overlayDisplayMode();
-    } else if (overlayOverride.style) {
-        resolvedDisplayMode = *overlayOverride.style;
-    } else if (layout && layout->overlayDisplayMode() >= 0) {
-        resolvedDisplayMode = layout->overlayDisplayMode();
-    } else if (m_settings) {
-        resolvedDisplayMode = static_cast<int>(m_settings->overlayDisplayMode());
-    }
-    map[::PhosphorZones::ZoneJsonKeys::OverlayDisplayMode] = resolvedDisplayMode;
-
-    // Relative geometry for LayoutPreview rendering (miniature zone thumbnail).
-    // The stored relative rect is exact for a relative zone. A fixed zone's is
-    // only the hint written when the layout was saved, so it is normalized
-    // against the rect it is laid out in on this screen, at this output's
-    // scale: a layout counting device pixels moves with the scale. The
-    // caller resolves both once for the screen (fixedReference, fixedScale).
-    QRectF relGeo = zone->relativeGeometry();
-    if (zone->isFixedGeometry() && fixedReference.isValid()) {
-        relGeo = zone->normalizedGeometry(fixedReference, fixedScale);
-    }
-    QVariantMap relGeoMap;
-    relGeoMap[::PhosphorZones::ZoneJsonKeys::X] = relGeo.x();
-    relGeoMap[::PhosphorZones::ZoneJsonKeys::Y] = relGeo.y();
-    relGeoMap[::PhosphorZones::ZoneJsonKeys::Width] = relGeo.width();
-    relGeoMap[::PhosphorZones::ZoneJsonKeys::Height] = relGeo.height();
-    map[::PhosphorZones::ZoneJsonKeys::RelativeGeometry] = relGeoMap;
-
-    // ═══════════════════════════════════════════════════════════════════════════════
-    // Shader-specific data (ZoneDataProvider texture)
-    // ═══════════════════════════════════════════════════════════════════════════════
-
-    // Normalized coordinates 0-1 over the overlay window. For virtual screens,
-    // the overlay covers the virtual screen geometry (not the full physical screen),
-    // so normalize against the overlay geometry.
-    const QRectF normGeom = QRectF(overlayGeometry);
-    const qreal ow = normGeom.width() > 0 ? normGeom.width() : 1.0;
-    const qreal oh = normGeom.height() > 0 ? normGeom.height() : 1.0;
-    map[NormalizedX] = overlayGeom.x() / ow;
-    map[NormalizedY] = overlayGeom.y() / oh;
-    map[NormalizedWidth] = overlayGeom.width() / ow;
-    map[NormalizedHeight] = overlayGeom.height() / oh;
-
-    // Fill / border reads cascade zone-custom → context rule → global config.
-    // A per-zone custom value wins outright; otherwise the context overlay rule
-    // (overlayOverride, resolved above) overrides the global setting. Only the
-    // fill RGB is used (premultiplied by the separate opacity), so the color's
-    // own alpha is stripped here — no double-apply.
-    QColor fillColor = zone->useCustomColors()
-        ? zone->highlightColor()
-        : overlayOverride.highlightColor.value_or(m_settings ? m_settings->highlightColor()
-                                                             : ConfigDefaults::highlightFallbackColor());
-    qreal alpha = zone->useCustomColors()
-        ? zone->activeOpacity()
-        : overlayOverride.activeOpacity.value_or(m_settings ? m_settings->activeOpacity()
-                                                            : ConfigDefaults::activeOpacity());
-    map[FillR] = fillColor.redF() * alpha;
-    map[FillG] = fillColor.greenF() * alpha;
-    map[FillB] = fillColor.blueF() * alpha;
-    map[FillA] = alpha;
-
-    // Border color (RGBA) for shader
-    QColor borderClr = zone->useCustomColors()
-        ? zone->borderColor()
-        : overlayOverride.borderColor.value_or(m_settings ? m_settings->borderColor()
-                                                          : ConfigDefaults::borderFallbackColor());
-    map[BorderR] = borderClr.redF();
-    map[BorderG] = borderClr.greenF();
-    map[BorderB] = borderClr.blueF();
-    map[BorderA] = borderClr.alphaF();
-
-    // Shader params: borderRadius, borderWidth (zone → context rule → global).
-    // Bounded on the way out whichever tier won: the per-zone value comes from
-    // a layout file that is never rewritten on load, so a hand-edited or
-    // legacy-wide value reaches here unclamped and would otherwise be drawn.
-    map[ShaderBorderRadius] =
-        qBound(0,
-               zone->useCustomColors() ? zone->borderRadius()
-                                       : overlayOverride.borderRadius.value_or(
-                                             m_settings ? m_settings->borderRadius() : ConfigDefaults::borderRadius()),
-               ConfigDefaults::borderRadiusMax());
-    map[ShaderBorderWidth] =
-        qBound(0,
-               zone->useCustomColors() ? zone->borderWidth()
-                                       : overlayOverride.borderWidth.value_or(
-                                             m_settings ? m_settings->borderWidth() : ConfigDefaults::borderWidth()),
-               ConfigDefaults::borderWidthMax());
-
-    return map;
+    return buildZoneVariantMap(m_screenManager, m_settings, zone, screenId, physScreen, overlayGeometry, layout,
+                               overlayOverride, fixedReference, fixedScale, gaps, isVirtual);
 }
 
 void OverlayService::updateZonesForAllWindows()
@@ -434,9 +439,13 @@ void OverlayService::updateZonesForAllWindows()
         QVariantList zones = buildZonesList(screenId, physScreen);
         QVariantList patched = patchZonesWithHighlight(zones, slot);
 
+        static const QString kIsHighlighted = QString(::PhosphorZones::ZoneJsonKeys::IsHighlighted);
         int highlightedCount = 0;
         for (const QVariant& z : patched) {
-            if (z.toMap().value(::PhosphorZones::ZoneJsonKeys::IsHighlighted).toBool()) {
+            const bool hi = z.typeId() == QMetaType::QVariantMap
+                ? static_cast<const QVariantMap*>(z.constData())->value(kIsHighlighted).toBool()
+                : z.toMap().value(kIsHighlighted).toBool();
+            if (hi) {
                 ++highlightedCount;
             }
         }

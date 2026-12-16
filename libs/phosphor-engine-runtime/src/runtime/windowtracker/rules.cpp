@@ -96,14 +96,20 @@ QString modeMatchToken(PhosphorZones::AssignmentEntry::Mode mode)
 /// invalid color rather than falling back to the theme; the descriptors
 /// already enforce hex-only, so this only catches a payload that reached
 /// the store without passing them.
-void readHexColorSlot(const PhosphorRules::ResolvedActions& resolved, QLatin1StringView slot, const QString& key,
+const QString& paramKeyValue()
+{
+    static const QString k = QString(PhosphorEngineRules::ActionParam::Value);
+    return k;
+}
+
+void readHexColorSlot(const PhosphorRules::ResolvedActions& resolved, const QString& slot, const QString& key,
                       QVariantMap& out)
 {
-    const auto action = resolved.slot(QString(slot));
+    const auto action = resolved.slot(slot);
     if (!action) {
         return;
     }
-    const QString value = action->params.value(QString(PhosphorEngineRules::ActionParam::Value)).toString();
+    const QString value = action->params.value(paramKeyValue()).toString();
     if (isHexColorString(value)) {
         out.insert(key, value);
     }
@@ -207,7 +213,7 @@ bool WindowTracker::shouldRestoreFloatedPosition(const QString& windowId, Phosph
                                                                   : m_settings->snappingRestoreFloatedWindowsOnLogin();
 
     // No rule store / metadata → the global setting is the whole policy.
-    if (!m_ruleStore) {
+    if (!m_ruleStore || m_ruleStore->ruleSet().isEmpty()) {
         return globalDefault;
     }
     const std::optional<PhosphorRules::WindowQuery> query =
@@ -263,18 +269,22 @@ bool WindowTracker::shouldRestoreFloatedPosition(const QString& windowId, Phosph
         stampScreenContext(hinted, screenIdHint.isEmpty() ? resolveScreenForWindow(windowId) : screenIdHint);
         const PhosphorRules::ResolvedActions freshResolved =
             m_ruleEvaluator->resolveFiltered(hinted, admitWith(admissionForStamped(hinted), hinted));
-        if (const std::optional<PhosphorRules::RuleAction> action =
-                freshResolved.slot(QString(PhosphorEngineRules::ActionSlot::RestorePosition))) {
-            return action->params.value(QString(PhosphorEngineRules::ActionParam::Value)).toBool();
+        if (const std::optional<PhosphorRules::RuleAction> action = freshResolved.slot([]() -> const QString& {
+                static const QString k = QString(PhosphorEngineRules::ActionSlot::RestorePosition);
+                return k;
+            }())) {
+            return action->params.value(paramKeyValue()).toBool();
         }
         return globalDefault;
     }
     const PhosphorRules::ResolvedActions resolved =
         m_ruleEvaluator->resolveCachedFiltered(windowId, *query, admitWith(&admitScreenStamped, *query));
-    if (const std::optional<PhosphorRules::RuleAction> action =
-            resolved.slot(QString(PhosphorEngineRules::ActionSlot::RestorePosition))) {
+    if (const std::optional<PhosphorRules::RuleAction> action = resolved.slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::RestorePosition);
+            return k;
+        }())) {
         // A matched RestorePosition rule overrides the global setting.
-        return action->params.value(QString(PhosphorEngineRules::ActionParam::Value)).toBool();
+        return action->params.value(paramKeyValue()).toBool();
     }
     return globalDefault;
 }
@@ -284,7 +294,7 @@ bool WindowTracker::shouldRestoreToZoneOnLogin(const QString& windowId)
     // Mirror shouldRestoreFloatedPosition for the snapped-to-zone policy: a matched
     // SetRestoreToZoneOnLogin rule wins, otherwise the global setting decides.
     const bool globalDefault = m_settings->restoreWindowsToZonesOnLogin();
-    if (!m_ruleStore) {
+    if (!m_ruleStore || m_ruleStore->ruleSet().isEmpty()) {
         return globalDefault;
     }
     const std::optional<PhosphorRules::WindowQuery> query =
@@ -295,9 +305,11 @@ bool WindowTracker::shouldRestoreToZoneOnLogin(const QString& windowId)
     ensureRuleEvaluator();
     const PhosphorRules::ResolvedActions resolved =
         m_ruleEvaluator->resolveCachedFiltered(windowId, *query, admitWith(&admitScreenStamped, *query));
-    if (const std::optional<PhosphorRules::RuleAction> action =
-            resolved.slot(QString(PhosphorEngineRules::ActionSlot::RestoreToZoneOnLogin))) {
-        return action->params.value(QString(PhosphorEngineRules::ActionParam::Value)).toBool();
+    if (const std::optional<PhosphorRules::RuleAction> action = resolved.slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::RestoreToZoneOnLogin);
+            return k;
+        }())) {
+        return action->params.value(paramKeyValue()).toBool();
     }
     return globalDefault;
 }
@@ -306,7 +318,7 @@ bool WindowTracker::shouldRestoreSizeOnUnsnap(const QString& windowId)
 {
     // A matched SetRestoreSizeOnUnsnap rule wins, otherwise the global setting decides.
     const bool globalDefault = m_settings->restoreOriginalSizeOnUnsnap();
-    if (!m_ruleStore) {
+    if (!m_ruleStore || m_ruleStore->ruleSet().isEmpty()) {
         return globalDefault;
     }
     std::optional<PhosphorRules::WindowQuery> query = buildRuleQueryForWindow(m_windowRegistry, windowId, m_settings);
@@ -339,16 +351,18 @@ bool WindowTracker::shouldRestoreSizeOnUnsnap(const QString& windowId)
     // reference an unstamped field inverts negated leaves — see the helper).
     const PhosphorRules::ResolvedActions resolved =
         m_ruleEvaluator->resolveFiltered(*query, admitWith(admissionForStamped(*query), *query));
-    if (const std::optional<PhosphorRules::RuleAction> action =
-            resolved.slot(QString(PhosphorEngineRules::ActionSlot::RestoreSizeOnUnsnap))) {
-        return action->params.value(QString(PhosphorEngineRules::ActionParam::Value)).toBool();
+    if (const std::optional<PhosphorRules::RuleAction> action = resolved.slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::RestoreSizeOnUnsnap);
+            return k;
+        }())) {
+        return action->params.value(paramKeyValue()).toBool();
     }
     return globalDefault;
 }
 
 bool WindowTracker::refusesOwnWorkspace(const QString& windowId)
 {
-    if (!m_ruleStore) {
+    if (!m_ruleStore || m_ruleStore->ruleSet().isEmpty()) {
         return false;
     }
     std::optional<PhosphorRules::WindowQuery> query = buildRuleQueryForWindow(m_windowRegistry, windowId, m_settings);
@@ -363,7 +377,12 @@ bool WindowTracker::refusesOwnWorkspace(const QString& windowId)
     ensureRuleEvaluator();
     const PhosphorRules::ResolvedActions resolved =
         m_ruleEvaluator->resolveFiltered(*query, admitWith(admissionForStamped(*query), *query));
-    return resolved.slot(QString(PhosphorEngineRules::ActionSlot::OwnWorkspace)).has_value();
+    return resolved
+        .slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::OwnWorkspace);
+            return k;
+        }())
+        .has_value();
 }
 
 bool WindowTracker::shouldUnfloatFallbackToZone(const QString& windowId, const QString& screenId)
@@ -372,7 +391,7 @@ bool WindowTracker::shouldUnfloatFallbackToZone(const QString& windowId, const Q
     // setting decides — the rule ?? config layering the SnapEngine's
     // UnfloatFallbackPredicate contract names.
     const bool globalDefault = m_settings->snapUnfloatFallbackToZone();
-    if (!m_ruleStore) {
+    if (!m_ruleStore || m_ruleStore->ruleSet().isEmpty()) {
         return globalDefault;
     }
     std::optional<PhosphorRules::WindowQuery> query = buildRuleQueryForWindow(m_windowRegistry, windowId, m_settings);
@@ -390,9 +409,11 @@ bool WindowTracker::shouldUnfloatFallbackToZone(const QString& windowId, const Q
     // verbatim (resolveCached would return the open-time verdict).
     const PhosphorRules::ResolvedActions resolved =
         m_ruleEvaluator->resolveFiltered(*query, admitWith(admissionForStamped(*query), *query));
-    if (const std::optional<PhosphorRules::RuleAction> action =
-            resolved.slot(QString(PhosphorEngineRules::ActionSlot::UnfloatFallbackToZone))) {
-        return action->params.value(QString(PhosphorEngineRules::ActionParam::Value)).toBool();
+    if (const std::optional<PhosphorRules::RuleAction> action = resolved.slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::UnfloatFallbackToZone);
+            return k;
+        }())) {
+        return action->params.value(paramKeyValue()).toBool();
     }
     return globalDefault;
 }
@@ -474,7 +495,7 @@ bool WindowTracker::shouldFloatByRule(const QString& windowId, const QString& sc
 {
     // Float is purely rule-driven: there is no global "float on open" setting, so
     // absent a matching rule the answer is "do not float".
-    if (!m_ruleStore) {
+    if (!m_ruleStore || m_ruleStore->ruleSet().isEmpty()) {
         return false;
     }
     std::optional<PhosphorRules::WindowQuery> query = buildRuleQueryForWindow(m_windowRegistry, windowId, m_settings);
@@ -501,12 +522,17 @@ bool WindowTracker::shouldFloatByRule(const QString& windowId, const QString& sc
         m_ruleEvaluator->resolveFiltered(*query, admitWith(admissionForStamped(*query), *query));
     // The Float action carries free-form params (no Value key), so the verdict is
     // the PRESENCE of the filled slot, not a bool payload.
-    return resolved.slot(QString(PhosphorEngineRules::ActionSlot::Float)).has_value();
+    return resolved
+        .slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::Float);
+            return k;
+        }())
+        .has_value();
 }
 
 QVariantMap WindowTracker::tabColorRuleParams(const QString& windowId)
 {
-    if (!m_ruleStore) {
+    if (!m_ruleStore || m_ruleStore->ruleSet().isEmpty()) {
         return {};
     }
     std::optional<PhosphorRules::WindowQuery> query = buildRuleQueryForWindow(m_windowRegistry, windowId, m_settings);
@@ -607,16 +633,18 @@ QVariantMap WindowTracker::tabColorsFromResolved(const PhosphorRules::ResolvedAc
     QVariantMap out;
     // readHexColorSlot (shared with the drop-indicator builder) carries the
     // empty-means-no-override and shape-check rationale.
-    readHexColorSlot(resolved, PhosphorEngineRules::ActionSlot::TabColorActive, WindowColorKeys::activeColor(), out);
-    readHexColorSlot(resolved, PhosphorEngineRules::ActionSlot::TabColorInactive, WindowColorKeys::inactiveColor(),
-                     out);
-    readHexColorSlot(resolved, PhosphorEngineRules::ActionSlot::TabColorUrgent, WindowColorKeys::urgentColor(), out);
+    static const QString kTabActive = QString(PhosphorEngineRules::ActionSlot::TabColorActive);
+    readHexColorSlot(resolved, kTabActive, WindowColorKeys::activeColor(), out);
+    static const QString kTabInactive = QString(PhosphorEngineRules::ActionSlot::TabColorInactive);
+    readHexColorSlot(resolved, kTabInactive, WindowColorKeys::inactiveColor(), out);
+    static const QString kTabUrgent = QString(PhosphorEngineRules::ActionSlot::TabColorUrgent);
+    readHexColorSlot(resolved, kTabUrgent, WindowColorKeys::urgentColor(), out);
     return out;
 }
 
 QVariantMap WindowTracker::dropIndicatorRuleParams(const QString& windowId)
 {
-    if (!m_ruleStore) {
+    if (!m_ruleStore || m_ruleStore->ruleSet().isEmpty()) {
         return {};
     }
     std::optional<PhosphorRules::WindowQuery> query = buildRuleQueryForWindow(m_windowRegistry, windowId, m_settings);
@@ -641,17 +669,17 @@ QVariantMap WindowTracker::dropIndicatorRuleParams(const QString& windowId)
     // Keyed by the QML property names the drop-indicator slot reads, so the
     // overlay's layering is one lookup per property; readHexColorSlot
     // carries the shape-check rationale.
-    readHexColorSlot(resolved, PhosphorEngineRules::ActionSlot::DragDropIndicatorColor,
-                     WindowColorKeys::indicatorColor(), out);
-    readHexColorSlot(resolved, PhosphorEngineRules::ActionSlot::DragDropIndicatorBorderColor,
-                     WindowColorKeys::indicatorBorderColor(), out);
+    static const QString kIndColor = QString(PhosphorEngineRules::ActionSlot::DragDropIndicatorColor);
+    readHexColorSlot(resolved, kIndColor, WindowColorKeys::indicatorColor(), out);
+    static const QString kIndBorder = QString(PhosphorEngineRules::ActionSlot::DragDropIndicatorBorderColor);
+    readHexColorSlot(resolved, kIndBorder, WindowColorKeys::indicatorBorderColor(), out);
     return out;
 }
 
 QVariantMap WindowTracker::scrollOpenRuleParams(const QString& windowId, const QString& screenId)
 {
     QVariantMap out;
-    if (!m_ruleStore) {
+    if (!m_ruleStore || m_ruleStore->ruleSet().isEmpty()) {
         return out;
     }
     std::optional<PhosphorRules::WindowQuery> query = buildRuleQueryForWindow(m_windowRegistry, windowId, m_settings);
@@ -689,52 +717,69 @@ QVariantMap WindowTracker::scrollOpenRuleParams(const QString& windowId, const Q
     // of that one open so no tile is asked twice.
     const PhosphorRules::ResolvedActions resolved =
         m_ruleEvaluator->resolveFiltered(*query, admitWith(&admitScreenAndModeStamped, *query));
-    if (const auto action = resolved.slot(QString(PhosphorEngineRules::ActionSlot::OpenColumnWidth))) {
+    if (const auto action = resolved.slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::OpenColumnWidth);
+            return k;
+        }())) {
         // Only forward a genuinely numeric fraction inside the SHARED
         // column-width bounds (PhosphorRules::Min/MaxColumnWidthRatio, the
         // same pair the descriptor validator and the context resolver
         // clamp against): a missing or malformed Value would toDouble() to
         // 0.0, and an out-of-range hand-edit (say 50.0) must fall back to
         // the configured default, not saturate a clamp.
-        const auto value = action->params.value(QString(PhosphorEngineRules::ActionParam::Value));
+        const auto value = action->params.value(paramKeyValue());
         const double fraction = value.toDouble(0.0);
         if (value.isDouble() && fraction >= PhosphorEngineRules::MinColumnWidthRatio
             && fraction <= PhosphorEngineRules::MaxColumnWidthRatio) {
             out.insert(ScrollOpenKeys::widthFraction(), fraction);
         }
     }
-    if (const auto action = resolved.slot(QString(PhosphorEngineRules::ActionSlot::OpenWindowHeight))) {
+    if (const auto action = resolved.slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::OpenWindowHeight);
+            return k;
+        }())) {
         // Same reject-not-clamp policy as the width slot above; the height
         // fraction shares the width pair's bounds.
-        const auto value = action->params.value(QString(PhosphorEngineRules::ActionParam::Value));
+        const auto value = action->params.value(paramKeyValue());
         const double fraction = value.toDouble(0.0);
         if (value.isDouble() && fraction >= PhosphorEngineRules::MinColumnWidthRatio
             && fraction <= PhosphorEngineRules::MaxColumnWidthRatio) {
             out.insert(ScrollOpenKeys::heightFraction(), fraction);
         }
     }
-    if (const auto action = resolved.slot(QString(PhosphorEngineRules::ActionSlot::OpenTabbed))) {
-        out.insert(ScrollOpenKeys::tabbed(),
-                   action->params.value(QString(PhosphorEngineRules::ActionParam::Value)).toBool());
+    if (const auto action = resolved.slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::OpenTabbed);
+            return k;
+        }())) {
+        out.insert(ScrollOpenKeys::tabbed(), action->params.value(paramKeyValue()).toBool());
     }
-    if (const auto action = resolved.slot(QString(PhosphorEngineRules::ActionSlot::OpenColumnPlacement))) {
-        const QString token = action->params.value(QString(PhosphorEngineRules::ActionParam::Value)).toString();
+    if (const auto action = resolved.slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::OpenColumnPlacement);
+            return k;
+        }())) {
+        const QString token = action->params.value(paramKeyValue()).toString();
         out.insert(ScrollOpenKeys::consume(),
                    token == QLatin1String(PhosphorEngineRules::ColumnPlacementToken::Consume));
     }
-    if (const auto action = resolved.slot(QString(PhosphorEngineRules::ActionSlot::OpenMaximized))) {
-        out.insert(ScrollOpenKeys::maximized(),
-                   action->params.value(QString(PhosphorEngineRules::ActionParam::Value)).toBool());
+    if (const auto action = resolved.slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::OpenMaximized);
+            return k;
+        }())) {
+        out.insert(ScrollOpenKeys::maximized(), action->params.value(paramKeyValue()).toBool());
     }
-    if (const auto action = resolved.slot(QString(PhosphorEngineRules::ActionSlot::OpenFocused))) {
-        out.insert(ScrollOpenKeys::focused(),
-                   action->params.value(QString(PhosphorEngineRules::ActionParam::Value)).toBool());
+    if (const auto action = resolved.slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::OpenFocused);
+            return k;
+        }())) {
+        out.insert(ScrollOpenKeys::focused(), action->params.value(paramKeyValue()).toBool());
     }
-    if (const auto action = resolved.slot(QString(PhosphorEngineRules::ActionSlot::OpenTabGroup))) {
+    if (const auto action = resolved.slot([]() -> const QString& {
+            static const QString k = QString(PhosphorEngineRules::ActionSlot::OpenTabGroup);
+            return k;
+        }())) {
         // Trimmed, so two rules that spell the same name with stray spaces
         // still land in one group; the descriptor rejects an empty result.
-        const QString name =
-            action->params.value(QString(PhosphorEngineRules::ActionParam::Value)).toString().trimmed();
+        const QString name = action->params.value(paramKeyValue()).toString().trimmed();
         if (!name.isEmpty()) {
             out.insert(ScrollOpenKeys::tabGroup(), name);
         }

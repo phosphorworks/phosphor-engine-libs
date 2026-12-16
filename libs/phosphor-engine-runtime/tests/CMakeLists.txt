@@ -125,3 +125,36 @@ phosphorengineruntime_add_test(test_rules_golden)
 target_link_libraries(test_rules_golden PRIVATE PhosphorRules::PhosphorRules)
 target_compile_definitions(test_rules_golden
     PRIVATE "PHOSPHOR_RULES_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/data/rules-golden\"")
+
+phosphorengineruntime_add_test(test_engineruntime_dod)
+target_link_libraries(test_engineruntime_dod
+    PRIVATE
+        PhosphorAnimation::PhosphorAnimation
+        PhosphorEngine::PhosphorEngine
+        PhosphorEngineRules::PhosphorEngineRules
+        PhosphorLayer::PhosphorLayer
+        PhosphorLayoutApi::PhosphorLayoutApi
+        PhosphorPaths::PhosphorPaths
+        PhosphorRules::PhosphorRules
+        PhosphorScreens::PhosphorScreens
+        PhosphorScrollEngine::PhosphorScrollEngine
+        PhosphorZones::PhosphorZones
+        Qt6::Quick
+)
+
+phosphorengineruntime_add_test(test_engineruntime_benchmark)
+target_link_libraries(test_engineruntime_benchmark
+    PRIVATE
+        PhosphorAnimation::PhosphorAnimation
+        PhosphorEngine::PhosphorEngine
+        PhosphorEngineRules::PhosphorEngineRules
+        PhosphorLayer::PhosphorLayer
+        PhosphorLayoutApi::PhosphorLayoutApi
+        PhosphorPaths::PhosphorPaths
+        PhosphorRules::PhosphorRules
+        PhosphorScreens::PhosphorScreens
+        PhosphorScrollEngine::PhosphorScrollEngine
+        PhosphorZones::PhosphorZones
+        Qt6::Quick
+)
+set_property(TEST test_engineruntime_benchmark APPEND PROPERTY LABELS "benchmark")

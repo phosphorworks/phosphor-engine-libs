@@ -4,15 +4,12 @@
 #include <PhosphorEngineRuntime/StripCardSerialize.h>
 #include <QVariantMap>
 
+#include <utility>
+
 namespace PhosphorEngineRuntime {
 
 namespace {
 
-// ─── Keys ─────────────────────────────────────────────────────────────────
-// QLatin1String instances referenced from every insert so there is exactly
-// one place each wire spelling lives — same shape as layoutpreviewserialize.
-// These keys are read BY NAME in ZoneSelectorStripCard.qml, so a typo here
-// is a silent runtime miss, not a compile error.
 namespace K {
 constexpr QLatin1String X{"x"};
 constexpr QLatin1String Y{"y"};
@@ -25,20 +22,40 @@ constexpr QLatin1String WidthFraction{"widthFraction"};
 constexpr QLatin1String Tiles{"tiles"};
 } // namespace K
 
+const QString& keyWidthFraction()
+{
+    static const QString k = QString(K::WidthFraction);
+    return k;
+}
+
 } // namespace
 
 QList<qreal> stripFractionsFromColumns(const QVariantList& columns)
 {
     QList<qreal> fractions;
     fractions.reserve(columns.size());
+    const QString& widthFractionKey = keyWidthFraction();
     for (const QVariant& column : columns) {
-        fractions.append(column.toMap().value(K::WidthFraction).toReal());
+        const qreal frac = column.typeId() == QMetaType::QVariantMap
+            ? static_cast<const QVariantMap*>(column.constData())->value(widthFractionKey).toReal()
+            : column.toMap().value(widthFractionKey).toReal();
+        fractions.append(frac);
     }
     return fractions;
 }
 
 QVariantList stripColumnsToVariantList(const PhosphorScrollEngine::ScrollStripSnapshot& snapshot)
 {
+    static const QString kX = QString(K::X);
+    static const QString kY = QString(K::Y);
+    static const QString kWidth = QString(K::Width);
+    static const QString kHeight = QString(K::Height);
+    static const QString kActiveTab = QString(K::ActiveTab);
+    static const QString kTabbed = QString(K::Tabbed);
+    static const QString kActive = QString(K::Active);
+    static const QString kTiles = QString(K::Tiles);
+    const QString& kWidthFraction = keyWidthFraction();
+
     QVariantList columns;
     columns.reserve(snapshot.columns.size());
     for (int ci = 0; ci < snapshot.columns.size(); ++ci) {
@@ -47,19 +64,19 @@ QVariantList stripColumnsToVariantList(const PhosphorScrollEngine::ScrollStripSn
         tiles.reserve(column.tiles.size());
         for (const PhosphorScrollEngine::ScrollStripSnapshotTile& tile : column.tiles) {
             QVariantMap tileMap;
-            tileMap.insert(K::X, tile.relRect.x());
-            tileMap.insert(K::Y, tile.relRect.y());
-            tileMap.insert(K::Width, tile.relRect.width());
-            tileMap.insert(K::Height, tile.relRect.height());
-            tileMap.insert(K::ActiveTab, tile.activeTab);
-            tiles.append(tileMap);
+            tileMap.insert(kX, tile.relRect.x());
+            tileMap.insert(kY, tile.relRect.y());
+            tileMap.insert(kWidth, tile.relRect.width());
+            tileMap.insert(kHeight, tile.relRect.height());
+            tileMap.insert(kActiveTab, tile.activeTab);
+            tiles.append(std::move(tileMap));
         }
         QVariantMap columnMap;
-        columnMap.insert(K::Tabbed, column.tabbed);
-        columnMap.insert(K::Active, ci == snapshot.activeColumnIndex);
-        columnMap.insert(K::WidthFraction, column.widthFraction);
-        columnMap.insert(K::Tiles, tiles);
-        columns.append(columnMap);
+        columnMap.insert(kTabbed, column.tabbed);
+        columnMap.insert(kActive, ci == snapshot.activeColumnIndex);
+        columnMap.insert(kWidthFraction, column.widthFraction);
+        columnMap.insert(kTiles, std::move(tiles));
+        columns.append(std::move(columnMap));
     }
     return columns;
 }

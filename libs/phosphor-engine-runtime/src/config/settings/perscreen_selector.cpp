@@ -118,34 +118,51 @@ QVariant validateStripSelectorValue(const QString& key, const QVariant& value)
 
 namespace {
 
-using PerScreenDetail::validateZoneSelectorValue;
-
 void applyPerScreenOverrides(ZoneSelectorConfig& config, const QVariantMap& overrides)
 {
+    if (overrides.isEmpty()) {
+        return;
+    }
     namespace K = ZoneSelectorConfigKey;
-    auto applyInt = [&](const char* key, int& field) {
-        auto it = overrides.constFind(QLatin1String(key));
-        if (it != overrides.constEnd()) {
-            QVariant v = validateZoneSelectorValue(QLatin1String(key), it.value());
-            if (v.isValid()) {
+    static const QString kPosition = QString::fromLatin1(K::Position);
+    static const QString kLayoutMode = QString::fromLatin1(K::LayoutMode);
+    static const QString kSizeMode = QString::fromLatin1(K::SizeMode);
+    static const QString kMaxRows = QString::fromLatin1(K::MaxRows);
+    static const QString kPreviewWidth = QString::fromLatin1(K::PreviewWidth);
+    static const QString kPreviewHeight = QString::fromLatin1(K::PreviewHeight);
+    static const QString kGridColumns = QString::fromLatin1(K::GridColumns);
+    static const QString kTriggerDistance = QString::fromLatin1(K::TriggerDistance);
+    static const QString kPreviewLockAspect = QString::fromLatin1(K::PreviewLockAspect);
+
+    const auto applyEnum = [&](const QString& key, int maxVal, int& field) {
+        if (const auto it = overrides.constFind(key); it != overrides.constEnd()) {
+            if (const QVariant v = PerScreenDetail::enumInRange(it.value(), maxVal); v.isValid()) {
                 field = v.toInt();
             }
         }
     };
-    applyInt(K::Position, config.position);
-    applyInt(K::LayoutMode, config.layoutMode);
-    applyInt(K::SizeMode, config.sizeMode);
-    applyInt(K::MaxRows, config.maxRows);
-    applyInt(K::PreviewWidth, config.previewWidth);
-    applyInt(K::PreviewHeight, config.previewHeight);
-    applyInt(K::GridColumns, config.gridColumns);
-    applyInt(K::TriggerDistance, config.triggerDistance);
-    auto lockIt = overrides.constFind(QLatin1String(K::PreviewLockAspect));
-    if (lockIt != overrides.constEnd()) {
-        QVariant v = validateZoneSelectorValue(QLatin1String(K::PreviewLockAspect), lockIt.value());
-        if (v.isValid()) {
-            config.previewLockAspect = v.toBool();
+    const auto applyBounded = [&](const QString& key, int minVal, int maxVal, int& field) {
+        if (const auto it = overrides.constFind(key); it != overrides.constEnd()) {
+            if (const QVariant v = PerScreenDetail::boundedInt(it.value(), minVal, maxVal); v.isValid()) {
+                field = v.toInt();
+            }
         }
+    };
+
+    applyEnum(kPosition, static_cast<int>(ZoneSelectorPosition::BottomRight), config.position);
+    applyEnum(kLayoutMode, static_cast<int>(ZoneSelectorLayoutMode::Vertical), config.layoutMode);
+    applyEnum(kSizeMode, static_cast<int>(ZoneSelectorSizeMode::Manual), config.sizeMode);
+    applyBounded(kMaxRows, ConfigDefaults::maxRowsMin(), ConfigDefaults::maxRowsMax(), config.maxRows);
+    applyBounded(kPreviewWidth, ConfigDefaults::previewWidthMin(), ConfigDefaults::previewWidthMax(),
+                 config.previewWidth);
+    applyBounded(kPreviewHeight, ConfigDefaults::previewHeightMin(), ConfigDefaults::previewHeightMax(),
+                 config.previewHeight);
+    applyBounded(kGridColumns, ConfigDefaults::gridColumnsMin(), ConfigDefaults::gridColumnsMax(), config.gridColumns);
+    applyBounded(kTriggerDistance, ConfigDefaults::triggerDistanceMin(), ConfigDefaults::triggerDistanceMax(),
+                 config.triggerDistance);
+    if (const auto lockIt = overrides.constFind(kPreviewLockAspect);
+        lockIt != overrides.constEnd() && lockIt.value().typeId() == QMetaType::Bool) {
+        config.previewLockAspect = lockIt.value().toBool();
     }
 }
 

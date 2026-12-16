@@ -147,6 +147,21 @@ buildUnifiedLayoutList(PhosphorZones::IZoneLayoutRegistry* layoutManager,
  * (the order and the previews both use the braced-UUID string), unlike the
  * tiling arm.
  */
+/**
+ * @brief Count layouts visible in the given context without building previews.
+ *
+ * Uses the same visibility, allow-list, aspect-ratio, and active-layout rules as
+ * buildUnifiedLayoutList so callers that only need the row count avoid preview
+ * construction, translation lookups, and sorting.
+ */
+PHOSPHORENGINERUNTIME_EXPORT int
+countUnifiedLayouts(PhosphorZones::IZoneLayoutRegistry* layoutManager,
+                    PhosphorTiles::ITileAlgorithmRegistry* algorithmRegistry, const QString& screenId,
+                    int virtualDesktop, const QString& activity, bool includeManual = true, bool includeAutotile = true,
+                    qreal screenAspectRatio = 0.0, bool filterByAspectRatio = false,
+                    PhosphorLayout::ILayoutSource* autotileSource = nullptr, bool includeScrollingTemplates = false,
+                    PhosphorZones::ScrollingTemplateStore* templateStore = nullptr, bool includeNoneRow = false);
+
 PHOSPHORENGINERUNTIME_EXPORT QStringList buildCustomOrder(const IOrderingSettings* settings, bool includeManual,
                                                           bool includeAutotile, bool includeScrollingTemplates = false);
 

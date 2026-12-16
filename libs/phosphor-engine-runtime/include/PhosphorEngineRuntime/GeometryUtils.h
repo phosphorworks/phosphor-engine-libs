@@ -132,6 +132,35 @@ PHOSPHORENGINERUNTIME_EXPORT ::PhosphorLayout::EdgeGaps
 getEffectiveOuterGaps(PhosphorZones::Layout* layout, ISettings* settings, const QVariantMap& ruleGapOverride = {});
 
 /**
+ * @brief Resolved inner and per-side outer gaps for one screen and layout.
+ */
+struct EffectiveGaps
+{
+    int innerGap = 0;
+    ::PhosphorLayout::EdgeGaps outerGaps;
+};
+
+/**
+ * @brief Resolve both inner and outer gaps once for a screen and layout.
+ *
+ * Avoids building intermediate override maps when no overrides exist, and lets
+ * multi-zone loops resolve gaps once per screen rather than once per zone.
+ */
+PHOSPHORENGINERUNTIME_EXPORT EffectiveGaps resolveEffectiveGaps(PhosphorZones::Layout* layout, ISettings* settings,
+                                                                PhosphorZones::IZoneLayoutRegistry* layoutRegistry,
+                                                                const QString& screenId);
+
+/**
+ * @brief Resolve effective inner and outer gaps from a pre-resolved context-rule override.
+ *
+ * Avoids building an intermediate QVariantMap when the caller already ran
+ * resolveContextGaps with custom desktop/activity providers.
+ */
+PHOSPHORENGINERUNTIME_EXPORT EffectiveGaps resolveEffectiveGaps(PhosphorZones::Layout* layout, ISettings* settings,
+                                                                const PhosphorZones::ContextGapOverride& ruleGaps,
+                                                                const QString& screenId);
+
+/**
  * @brief Convert a resolved ContextGapOverride into the PerScreenKeys-shaped
  *        QVariantMap consumed by getEffectiveInnerGap / getEffectiveOuterGaps as
  *        the `ruleGapOverride` argument. Only the override's set (engaged) fields

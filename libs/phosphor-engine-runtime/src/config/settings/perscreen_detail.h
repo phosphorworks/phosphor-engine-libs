@@ -29,14 +29,9 @@ class Settings;
 
 namespace PerScreenDetail {
 
-/// READ-side variant list: the ordered, de-duplicated storage-key forms an
-/// entry could be keyed under — the queried form FIRST, uncanonicalized,
-/// then the connector/EDID alternate. Never key a write off this list (that
-/// is canonicalWriteKey's job, and mixing them recreates the duplicate-entry
-/// bug canonicalization exists to prevent). Defined in perscreen.cpp
-/// alongside Settings::canonicalPerScreenKey, which it must stay in lockstep
-/// with.
-QStringList perScreenKeyVariants(const QString& screenIdOrName);
+/// Return the connector/EDID alternate form of @p screenIdOrName, or an empty
+/// string when no alternate exists. Never key a write off this helper.
+QString alternatePerScreenKey(const QString& screenIdOrName);
 
 /// Canonical write-side key. A thin forwarder to Settings::canonicalPerScreenKey
 /// so this header need not pull in settings.h.
@@ -81,36 +76,41 @@ template<typename T>
 typename QHash<QString, T>::const_iterator findPerScreenEntry(const QHash<QString, T>& hash,
                                                               const QString& screenIdOrName)
 {
-    for (const QString& key : perScreenKeyVariants(screenIdOrName)) {
-        auto it = hash.constFind(key);
-        if (it != hash.constEnd())
-            return it;
+    if (hash.isEmpty() || screenIdOrName.isEmpty()) {
+        return hash.constEnd();
     }
-    return hash.constEnd();
+    if (auto direct = hash.constFind(screenIdOrName); direct != hash.constEnd()) {
+        return direct;
+    }
+    const QString alt = alternatePerScreenKey(screenIdOrName);
+    return alt.isEmpty() ? hash.constEnd() : hash.constFind(alt);
 }
 
 template<typename T>
 bool removePerScreenEntry(QHash<QString, T>& hash, const QString& screenIdOrName)
 {
-    for (const QString& key : perScreenKeyVariants(screenIdOrName)) {
-        if (hash.remove(key))
-            return true;
+    if (hash.isEmpty() || screenIdOrName.isEmpty()) {
+        return false;
     }
-    return false;
+    if (hash.remove(screenIdOrName)) {
+        return true;
+    }
+    const QString alt = alternatePerScreenKey(screenIdOrName);
+    return !alt.isEmpty() && hash.remove(alt);
 }
 
-/// Mutable sibling of findPerScreenEntry — same id/connector resolution, used
-/// by the per-screen setter (applyPerScreenSetting) and the gaps/algorithm
-/// sub-domain partial-clears.
+/// Mutable sibling of findPerScreenEntry.
 template<typename T>
 typename QHash<QString, T>::iterator findPerScreenEntryMutable(QHash<QString, T>& hash, const QString& screenIdOrName)
 {
-    for (const QString& key : perScreenKeyVariants(screenIdOrName)) {
-        auto it = hash.find(key);
-        if (it != hash.end())
-            return it;
+    if (hash.isEmpty() || screenIdOrName.isEmpty()) {
+        return hash.end();
     }
-    return hash.end();
+    if (auto direct = hash.find(screenIdOrName); direct != hash.end()) {
+        return direct;
+    }
+    const QString alt = alternatePerScreenKey(screenIdOrName);
+    return alt.isEmpty() ? hash.end() : hash.find(alt);
 }
 
 /// Store a single validated per-screen override under @p key. Matches any
