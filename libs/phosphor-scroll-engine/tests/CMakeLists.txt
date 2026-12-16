@@ -199,7 +199,7 @@ pse_add_test(test_scrollengine_focusreport test_scrollengine_focusreport.cpp)
 # Column maximize at the engine layer: what the published maximizedToEdges
 # flag means, which column the window-scoped verbs act on, and what survives
 # the transitions that discard the pre-maximize slot.
-pse_add_test(test_scrollengine_maximize test_scrollengine_maximize.cpp)
+pse_add_test(test_scrollengine_maximize test_scrollengine_maximize.cpp scrollstubsettings.h)
 # The compositor's fullscreen hold: a strip tile held out for its own
 # fullscreen with a passive announcement, and what returns it.
 pse_add_test(test_scrollengine_fullscreenfloat test_scrollengine_fullscreenfloat.cpp scrollstubsettings.h)
