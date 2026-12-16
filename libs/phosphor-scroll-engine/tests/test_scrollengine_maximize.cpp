@@ -33,6 +33,7 @@
 #include <PhosphorScrollEngine/ScrollState.h>
 
 #include "scrollstriptestutils.h"
+#include "scrollstubsettings.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -43,6 +44,7 @@
 using namespace PhosphorScrollEngine;
 
 using ScrollTestUtils::makeProviderEngine;
+using ScrollTestUtils::StubScrollSettings;
 
 namespace {
 
@@ -243,6 +245,10 @@ private Q_SLOTS:
     void aStackedColumnsActiveTileIsExpelledToo();
     void anAlreadyMaximizedTabGroupIsUnmaximizedWhole();
     void theFocusedColumnShortcutStillMaximizesAWholeTabGroup();
+    void aSameAppWindowOpensBesideAMaximizedColumn();
+    void aNamedTabGroupStillJoinsAMaximizedColumn();
+    void noTileOfAMaximizedSharedColumnIsMaximizedItself_data();
+    void noTileOfAMaximizedSharedColumnIsMaximizedItself();
     void closingTheExpelledTabLeavesTheLauncherUnmaximized();
     void theFrontTabOfANonActiveColumnIsExpelledWithoutTakingTheFocus();
     void verbReportsWhetherTheStripActuallyChanged();
@@ -517,6 +523,107 @@ void TestScrollEngineMaximize::theFocusedColumnShortcutStillMaximizesAWholeTabGr
     QCoreApplication::processEvents();
 
     QCOMPARE(maximizedInBatch(tiled), (QSet<QString>{QStringLiteral("app|a"), QStringLiteral("app|b")}));
+}
+
+// A window of the same app as a maximized column opens in a column of its own,
+// not as a tab of that column (tab grouping). The maximize belongs to the
+// window that the user maximized. As a tab, the new window shared the column's
+// maximize, and a trip to an own workspace does not carry a shared maximize
+// (holdForOwnWorkspace). So the own-workspace option sent the tab to a new
+// workspace, where it arrived unmaximized. The daemon then sent it back into
+// the maximized column, and the loop added a desktop on each pass until the
+// desktop limit.
+void TestScrollEngineMaximize::aSameAppWindowOpensBesideAMaximizedColumn()
+{
+    QObject owner;
+    auto* settings = new StubScrollSettings(&owner);
+    settings->groupSameAppAsTabs = true;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+    engine->setEngineSettings(settings);
+    engine->refreshConfigFromSettings();
+    const QString s1 = QStringLiteral("S1");
+    engine->windowOpened(QStringLiteral("zen|a"), s1, 0, 0);
+    QVERIFY(engine->toggleMaximizeToEdges(s1, QStringLiteral("zen|a")));
+    QCoreApplication::processEvents();
+    QVERIFY(engine->isMaximizedToEdges(QStringLiteral("zen|a")));
+
+    engine->windowOpened(QStringLiteral("zen|b"), s1, 0, 0);
+    QCoreApplication::processEvents();
+    ScrollState* state = stateFor(engine, s1);
+    QVERIFY(state);
+    QCOMPARE(columnCountOn(engine), 2);
+    QVERIFY(state->strip().columnOfWindow(QStringLiteral("zen|b"))
+            != state->strip().columnOfWindow(QStringLiteral("zen|a")));
+    QVERIFY(engine->isMaximizedToEdges(QStringLiteral("zen|a")));
+    QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("zen|b")));
+
+    // Without the maximize, the same app groups again.
+    QVERIFY(engine->toggleMaximizeToEdges(s1, QStringLiteral("zen|a")));
+    engine->windowFocused(QStringLiteral("zen|a"), s1);
+    engine->windowOpened(QStringLiteral("zen|c"), s1, 0, 0);
+    QCoreApplication::processEvents();
+    QCOMPARE(state->strip().columnOfWindow(QStringLiteral("zen|c")),
+             state->strip().columnOfWindow(QStringLiteral("zen|a")));
+}
+
+// A group that a rule names still joins a maximized column: the user asked for
+// that column. The joiner shares the maximize, so neither window reads as
+// maximized, and the joiner takes no own workspace.
+void TestScrollEngineMaximize::aNamedTabGroupStillJoinsAMaximizedColumn()
+{
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+    engine->setOpenParamsResolver([](const QString&, const QString&) {
+        ScrollOpenParams params;
+        params.tabGroup = QStringLiteral("work");
+        return params;
+    });
+    const QString s1 = QStringLiteral("S1");
+    engine->windowOpened(QStringLiteral("kate|a"), s1, 0, 0);
+    QVERIFY(engine->toggleMaximizeToEdges(s1, QStringLiteral("kate|a")));
+    QCoreApplication::processEvents();
+    engine->windowOpened(QStringLiteral("konsole|b"), s1, 0, 0);
+    QCoreApplication::processEvents();
+    ScrollState* state = stateFor(engine, s1);
+    QVERIFY(state);
+    QCOMPARE(columnCountOn(engine), 1);
+    QVERIFY(columnFlagged(engine, QStringLiteral("konsole|b")));
+    QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("kate|a")));
+    QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("konsole|b")));
+}
+
+// A tab or a stacked tile of a maximized column shares the column's maximize,
+// but the maximize is not its own: a trip to an own workspace does not carry it
+// (holdForOwnWorkspace). So no such window reads as maximized, and none takes an
+// own workspace that it would come back from at once.
+void TestScrollEngineMaximize::noTileOfAMaximizedSharedColumnIsMaximizedItself_data()
+{
+    QTest::addColumn<bool>("tabbed");
+    QTest::newRow("tabs") << true;
+    QTest::newRow("stack") << false;
+}
+
+void TestScrollEngineMaximize::noTileOfAMaximizedSharedColumnIsMaximizedItself()
+{
+    QFETCH(bool, tabbed);
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+    const QString s1 = QStringLiteral("S1");
+    engine->windowOpened(QStringLiteral("app|a"), s1, 0, 0);
+    engine->windowOpened(QStringLiteral("app|b"), s1, 0, 0);
+    engine->windowFocused(QStringLiteral("app|a"), s1);
+    engine->consumeWindowIntoColumn(s1);
+    if (tabbed) {
+        engine->toggleColumnTabbed(s1);
+    }
+    QCoreApplication::processEvents();
+    QVERIFY(engine->toggleMaximizeToEdges(s1));
+    QCoreApplication::processEvents();
+    QCOMPARE(columnCountOn(engine), 1);
+    QVERIFY(columnFlagged(engine, QStringLiteral("app|a")));
+
+    QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("app|a")));
+    QVERIFY(!engine->isMaximizedToEdges(QStringLiteral("app|b")));
 }
 
 // The headline symptom: the launcher must not inherit the maximize when the
