@@ -1912,6 +1912,10 @@ private:
     /// RestorePosition rules that decide the move back to the old position.
     void relaySizeRestore(PhosphorZones::AssignmentEntry::Mode mode, const QString& windowId, const QSize& size,
                           const QString& screenId);
+    /// Whether @p windowId is maximized (also on one axis) or fullscreen now,
+    /// which declines an engine's restore of its free spot or free size
+    /// (@p what names the restore in the log).
+    bool fillsOutputForRestore(const QString& windowId, const char* what) const;
     /// Whether moveWindowToWorkspaceVerb refuses @p windowId (a canonical id) outright: a sticky window or the
     /// window being dragged. The scroll stash helpers apply the same gate, so a record names only windows that move.
     bool refusesWorkspaceMove(const QString& windowId) const;
