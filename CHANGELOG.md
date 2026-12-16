@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-16
+
 ### Added
 
 - `phosphor-engine`: `EngineSlot::engineDecided` marks a scrolling float that the engine set by its own verdict, and
@@ -40,8 +42,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   registry. `OverlayService` loses a member, and `EngineRuntime` and `LayoutService` gain one each. The classes change
   size, so this breaks the ABI. Rebuild a host against the new headers. `SOVERSION` stays 0. The owner chose a patch
   release of the branch `v0.2` for this fix, because the one app that ships these libraries builds them from its pin.
-- `phosphor-engine-runtime`: `EngineRuntime` and `RuleService` gain a member each, so this breaks the ABI. Rebuild a
-  host against the new headers.
+- `phosphor-engine-runtime`: `EngineRuntime`, `RuleService` and `WorkspaceController` gain a member each, so this
+  breaks the ABI. Rebuild a host against the new headers.
 - `phosphor-engine-runtime`: every desktop move goes out as `windowWorkspaceMoveRequested` with the desktop's stable
   id, which the daemon resolves when it decides the move. The signal also carries the number, which the compositor uses
   when the runtime has no id for the desktop. `WindowTracker` and `WindowLifecycleRelay` change, so this breaks the ABI
@@ -94,8 +96,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine`, `phosphor-placement`: a placement record or a buffered resnap row of a removed desktop takes
   the desktop that KWin moves the windows to (`DesktopRemap::successor`). `WindowRegistry` already does this.
   Before, it took 0, which a record reads as all desktops and a resnap row reads as the current desktop of the screen.
-  The zones of the removed desktop still go. When only the removed number is known (`renumberDesktopZones`), a record or a row on
-  it keeps that number. That is the successor unless the removed desktop was the last.
+  The zones of the removed desktop still go. When only the removed number is known (`renumberDesktopZones`), a record
+  or a row on it keeps that number. That is the successor unless the removed desktop was the last.
 - `phosphor-engine-runtime`: a removed virtual desktop no longer moves layout state to the wrong desktop. A session
   layout switch follows its desktop when the desktops after a removed one are renumbered. The renumber's own rule write
   no longer drops it. The switch of the removed desktop goes. The allowed desktops of a layout move with their
@@ -505,7 +507,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 The first release. It has 11 libraries: `phosphor-context-resolver`, `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-placement`, `phosphor-scroll-engine`, `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-tiles`, `phosphor-workspaces`, `phosphor-zone-rendering`, `phosphor-zones`. The tag `v0.1.0` is commit `bc9c772c`, which PlasmaZones pins.
 
-[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.3...HEAD
+[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.0...v0.2.1
