@@ -76,6 +76,7 @@ public:
     P_CONFIG_GROUP(shortcutsTilingGroup, "Shortcuts.Tiling")
     P_CONFIG_GROUP(shortcutsScrollingGroup, "Shortcuts.Scrolling")
     P_CONFIG_GROUP(orderingGroup, "Ordering")
+    P_CONFIG_GROUP(gesturesGroup, "Gestures")
 
     // Window decoration appearance (tiled/snapped window border + title bar).
     // Mode-neutral top-level group — the values apply to both the snapping and
@@ -825,6 +826,19 @@ public:
     P_CONFIG_GROUP(autotileScreenGroupPrefix, P_PER_SCREEN_PREFIX_AUTOTILE ":")
     P_CONFIG_GROUP(scrollingScreenGroupPrefix, P_PER_SCREEN_PREFIX_SCROLLING ":")
     P_CONFIG_GROUP(scrollingZoneSelectorGroupPrefix, P_PER_SCREEN_PREFIX_SCROLLING_ZONE_SELECTOR ":")
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // Config Keys — Touchpad Gestures (Gestures group)
+    //
+    // Mode-neutral across Snapping, Tiling and Scrolling. Reuses enabledKey
+    // for its master toggle.
+    // ═══════════════════════════════════════════════════════════════════════════
+    P_CONFIG_KEY(gesturesNaturalScrollKey, "NaturalScroll")
+    P_CONFIG_KEY(gesturesSwipeThresholdKey, "SwipeThreshold")
+    P_CONFIG_KEY(gesturesPinchThresholdKey, "PinchThreshold")
+    P_CONFIG_KEY(gesturesAxisLockDeadzoneKey, "AxisLockDeadzone")
+    P_CONFIG_KEY(gesturesPanSensitivityKey, "PanSensitivity")
+    P_CONFIG_KEY(gesturesBindingsKey, "Bindings")
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Settings-app session keys

@@ -233,9 +233,8 @@ private Q_SLOTS:
         // the daemon or the open editor. They are found by prefix, so an
         // Editor group added later is swept without editing this list.
         QStringList sweptGroups = {
-            ConfigDefaults::decorationsPerformanceGroup(),
-            ConfigDefaults::snappingBehaviorGroup(),
-            ConfigDefaults::snappingBehaviorZoneSpanGroup(),
+            ConfigDefaults::decorationsPerformanceGroup(), ConfigDefaults::gesturesGroup(),
+            ConfigDefaults::snappingBehaviorGroup(),       ConfigDefaults::snappingBehaviorZoneSpanGroup(),
             ConfigDefaults::tilingBehaviorGroup(),
         };
 #ifndef PLACEMENT_TEST_HOST_NO_WORKSPACES

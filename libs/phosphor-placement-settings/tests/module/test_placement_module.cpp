@@ -99,7 +99,7 @@ private Q_SLOTS:
         const QSet<QString> groups = localSet(h.groups());
         const QSet<QString> bound = localSet(h.host->boundPages(ModuleHarness::moduleId()));
         const QSet<QString> omitted = localSet(h.host->omittedPages(ModuleHarness::moduleId()));
-        QCOMPARE(declared.size(), 76);
+        QCOMPARE(declared.size(), 77);
 
         for (const QString& id : declared) {
             const int kinds = int(bound.contains(id)) + int(groups.contains(id)) + int(omitted.contains(id));
@@ -175,7 +175,7 @@ private Q_SLOTS:
         const auto metadata = h.host->metadata(ModuleHarness::moduleId());
         QVERIFY(metadata.has_value());
         QCOMPARE(metadata->search.size(), source.value(QLatin1String("Search")).toArray().size());
-        QCOMPARE(metadata->search.size(), 416);
+        QCOMPARE(metadata->search.size(), 426);
         // A named extension point for the rows of a host on the Focused card.
         QCOMPARE(metadata->extensionPoints.size(), 1);
         QCOMPARE(metadata->extensionPoints.first().page, QStringLiteral("animations-windows"));

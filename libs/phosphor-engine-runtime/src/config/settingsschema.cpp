@@ -103,6 +103,7 @@ PhosphorConfig::Schema buildSettingsSchema()
     appendWorkspacesSchema(s);
     appendGapsSchema(s);
     appendDecorationsSchema(s);
+    appendGesturesSchema(s);
 
     // Last, so the host may extend an engine group as well as add its own.
     if (const auto append = hostSettingsExtension().appendSchema) {

@@ -140,6 +140,7 @@ private:
     [[nodiscard]] PhosphorCompositor::TransportReply dispatchOverlay(const QString& method, const QVariantList& args);
     [[nodiscard]] PhosphorCompositor::TransportReply dispatchLayoutRegistry(const QString& method,
                                                                             const QVariantList& args);
+    [[nodiscard]] PhosphorCompositor::TransportReply dispatchControl(const QString& method, const QVariantList& args);
 
     QPointer<EngineRuntime> m_runtime;
     bool m_detached = false;

@@ -213,7 +213,8 @@ public Q_SLOTS:
     /**
      * @brief Get metadata for a single setting
      * @param key Setting key name
-     * @return JSON: {key, type} — type is "bool"|"int"|"double"|"string"|"color"|"themeColor"|"stringlist"|"map"
+     * @return JSON: {key, type} — type is
+     * "bool"|"int"|"double"|"string"|"color"|"themeColor"|"stringlist"|"map"|"maplist"
      */
     QString getSettingSchema(const QString& key);
 
@@ -323,7 +324,7 @@ private:
     /// registerHostSetting's names → their (group, key), for a batch's replay.
     QHash<QString, std::pair<QString, QString>> m_hostSettingKeys;
     QHash<QString, QString>
-        m_schemas; // key -> type ("bool"|"int"|"double"|"string"|"color"|"themeColor"|"stringlist"|"map")
+        m_schemas; // key -> type ("bool"|"int"|"double"|"string"|"color"|"themeColor"|"stringlist"|"map"|"maplist")
 
     // Debounced save timer (performance optimization)
     QTimer* m_saveTimer = nullptr;

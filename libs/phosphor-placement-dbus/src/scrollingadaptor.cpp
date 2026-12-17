@@ -83,6 +83,13 @@ void ScrollingAdaptor::scrollViewByPx(const QString& screenId, int px)
     }
 }
 
+void ScrollingAdaptor::commitScrollPan(const QString& screenId, double deltaPx, double velocityPxPerSec)
+{
+    if (m_service) {
+        m_service->commitScrollPan(screenId, deltaPx, velocityPxPerSec);
+    }
+}
+
 void ScrollingAdaptor::setColumnWidthProportion(const QString& screenId, double proportion)
 {
     if (m_service) {

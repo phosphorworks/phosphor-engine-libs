@@ -12,6 +12,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine`, `phosphor-scroll-engine`, `phosphor-engine-runtime`, `phosphor-placement-dbus`,
+  `phosphor-placement-settings`: add configurable touchpad gestures across Scrolling, Autotiling, and Snapping modes.
+  `PhosphorEngine::TouchpadGestures` provides the compositor-independent gesture state machine, default bindings,
+  conflict detection, and velocity-preserving column landing math. `ScrollStrip::commitPan`,
+  `ScrollEngine::commitScrollPan`, `ScrollingService::commitScrollPan`, `ScrollingAdaptor::commitScrollPan`, and
+  `EnginePlacementTransport` commit interactive scrolling strip pans. `ControlService::triggerGestureAction` and
+  `ControlAdaptor::triggerGestureAction` dispatch discrete gesture actions through `EngineRuntime`. The `Gestures`
+  settings group and Gestures settings page configure global thresholds, natural scroll polarity, and per-mode bindings.
 - `phosphor-scroll-engine`, `phosphor-engine`, `phosphor-engine-rules`, `phosphor-zones`, `phosphor-engine-runtime`,
   `phosphor-placement-dbus`, `phosphor-placement-settings`: add linked columns in scrolling mode. Adjacent columns
   with the same non-zero `linkId` act as one unit along the strip axis for centering, viewport fit, no-scroll focus

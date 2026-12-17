@@ -128,4 +128,8 @@ const QList<PhosphorControl::ConfigEntry>& animationsGeneralPageEntries();
 /// of a key listed here (animationPageConfigKeys()), not pageOwnedConfigKeys.
 const QList<PhosphorControl::ConfigEntry>& animationsWindowsPageEntries();
 
+/// Placement > Gestures (GesturesPage.qml): global touchpad gesture thresholds
+/// and per-mode bindings.
+const QList<PhosphorControl::ConfigEntry>& gesturesPageEntries();
+
 } // namespace PhosphorPlacementSettings

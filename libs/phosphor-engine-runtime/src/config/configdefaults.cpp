@@ -4,9 +4,11 @@
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 
 #include <PhosphorEngineRuntime/ConfigKeys.h>
+#include <PhosphorEngineRuntime/SettingsSchema.h>
 
 #include <PhosphorAnimation/CurveRegistry.h>
 #include <PhosphorAnimation/Profile.h>
+#include <PhosphorEngine/TouchpadGestures.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 
 #include <QDir>
@@ -137,6 +139,13 @@ QVariantMap ConfigDefaults::animationProfile(const PhosphorAnimation::CurveRegis
     p.sequenceMode = static_cast<PhosphorAnimation::SequenceMode>(animationSequenceMode());
     p.staggerInterval = animationStaggerInterval();
     return p.toJson().toVariantMap();
+}
+
+QVariantList ConfigDefaults::gesturesBindings()
+{
+    return canonicalGestureBindings(QVariant(PhosphorEngine::TouchpadGestures::bindingsToVariantList(
+                                        PhosphorEngine::TouchpadGestures::defaultBindings())))
+        .toList();
 }
 
 } // namespace PhosphorEngineRuntime

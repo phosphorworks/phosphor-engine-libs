@@ -1230,6 +1230,10 @@ void EngineRuntime::initEnginesAndWiring()
     m_controlService->setModeToggleHandler([this](const QString& screenId) {
         toggleScreenMode(screenId, true);
     });
+    // Control.triggerGestureAction dispatches discrete touchpad gestures across all modes.
+    m_controlService->setGestureActionHandler([this](const QString& screenId, int mode, int action, int direction) {
+        dispatchGestureAction(screenId, mode, action, direction);
+    });
     // Control.getShortcutsJson's catalog, read through the member (it outlives adaptor rebuilds).
     m_controlService->setShortcutCatalogProvider([this]() -> QVariantList {
         return m_shortcutManager ? m_shortcutManager->shortcutCatalog() : QVariantList();

@@ -120,6 +120,48 @@ void ScrollEngine::focusColumnByDelta(int delta, const QString& screenId)
     focusInDirectionResolved(token, PhosphorEngine::NavigationContext{QString(), screen}, screen, state, params);
 }
 
+void ScrollEngine::moveColumnByDelta(int delta, const QString& screenId)
+{
+    if (delta == 0) {
+        return;
+    }
+    const QString screen = resolveOperationScreen(screenId);
+    const StripAxis axis = stripAxisForScreen(screen.isEmpty() ? screenId : screen);
+    const QString token = Detail::physicalTokenForMain(delta, axis);
+    if (token.isEmpty()) {
+        return;
+    }
+    moveFocusedInDirection(token, PhosphorEngine::NavigationContext{QString(), screen});
+}
+
+void ScrollEngine::swapColumnByDelta(int delta, const QString& screenId)
+{
+    if (delta == 0) {
+        return;
+    }
+    const QString screen = resolveOperationScreen(screenId);
+    const StripAxis axis = stripAxisForScreen(screen.isEmpty() ? screenId : screen);
+    const QString token = Detail::physicalTokenForMain(delta, axis);
+    if (token.isEmpty()) {
+        return;
+    }
+    swapFocusedInDirection(token, PhosphorEngine::NavigationContext{QString(), screen});
+}
+
+void ScrollEngine::focusWindowByCrossDelta(int delta, const QString& screenId)
+{
+    if (delta == 0) {
+        return;
+    }
+    const QString screen = resolveOperationScreen(screenId);
+    const StripAxis axis = stripAxisForScreen(screen.isEmpty() ? screenId : screen);
+    const QString token = Detail::physicalTokenForCross(delta, axis);
+    if (token.isEmpty()) {
+        return;
+    }
+    focusInDirection(token, PhosphorEngine::NavigationContext{QString(), screen});
+}
+
 void ScrollEngine::focusInDirection(const QString& direction, const PhosphorEngine::NavigationContext& ctx)
 {
     P_SCROLL_RESOLVE(ctx.screenId);

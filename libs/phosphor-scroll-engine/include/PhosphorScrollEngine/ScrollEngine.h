@@ -504,6 +504,10 @@ public:
     /// the percent verb and the D-Bus adaptor use; that only trims a pan the
     /// strip would clamp at its end anyway.
     void scrollViewByPx(int px, const QString& screenId);
+    /// Commit an interactive touchpad pan on @p screenId using release velocity
+    /// and snap to the nearest column alignment without changing focus or
+    /// raising the navigation OSD.
+    void commitScrollPan(double deltaPx, double velocityPxPerSec, const QString& screenId);
     /// Focus the column at strip index @p index (ScrollStrip::focusColumn),
     /// re-anchoring the view under the same centering policy every other
     /// focus verb applies, then activating the column's active window. An
@@ -582,6 +586,14 @@ public:
     /// wheel's documented contract is that a notch at the edge crosses onto
     /// the adjacent output.
     void focusColumnByDelta(int delta, const QString& screenId);
+    /// Strip-axis-relative column move: resolves @p delta (-1/+1) against the
+    /// target screen's strip axis so horizontal and vertical strips move the
+    /// column along the strip.
+    void moveColumnByDelta(int delta, const QString& screenId);
+    /// Strip-axis-relative column swap along the target screen's strip axis.
+    void swapColumnByDelta(int delta, const QString& screenId);
+    /// Strip-axis-relative tile focus across the target screen's stack axis.
+    void focusWindowByCrossDelta(int delta, const QString& screenId);
 
     // ═══════════════════════════════════════════════════════════════════════
     // State access / ordering / tracking

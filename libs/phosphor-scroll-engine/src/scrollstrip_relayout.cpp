@@ -3,10 +3,14 @@
 
 #include <PhosphorScrollEngine/ScrollStrip.h>
 
+#include <PhosphorEngine/TouchpadGestures.h>
+
 #include "scrollengine/scrollenginelogging.h"
 
 #include <QVarLengthArray>
 #include <QtGlobal>
+
+#include <cmath>
 
 namespace PhosphorScrollEngine {
 
@@ -1241,6 +1245,61 @@ bool ScrollStrip::scrollViewBy(int delta, const ScrollLayoutParams& params)
     // detachment section lists what does). Set only on a real move: a refusal at either end must not
     // detach a view the policy still owns, or holding a scroll key against the
     // strip's end would silently change what the next layout pass does.
+    m_viewDetached = true;
+    return true;
+}
+
+bool ScrollStrip::commitPan(double deltaPx, double velocityPxPerSec, const ScrollLayoutParams& params)
+{
+    if (m_activeColumnIdx < 0 || m_columns.isEmpty() || !std::isfinite(deltaPx) || !std::isfinite(velocityPxPerSec)) {
+        return false;
+    }
+    if (deltaPx == 0.0 && velocityPxPerSec == 0.0) {
+        return false;
+    }
+    const int viewMain = mainExtent(params);
+    if (viewMain <= 0) {
+        return false;
+    }
+    const int activeMainPos = columnStripPos(m_activeColumnIdx, params);
+    const int maxViewOffset = qMax(0, stripExtentPx(params) - viewMain);
+    const int viewOffset = activeMainPos - m_viewAnchor;
+
+    QVector<int> snapOffsets;
+    snapOffsets.reserve(m_columns.size() + 1);
+    const bool alwaysCenter = (params.centerFocusedColumn == CenterFocusedColumn::Always);
+    int colPos = 0;
+    for (int i = 0; i < m_columns.size(); ++i) {
+        const int extent = columnExtentPx(m_columns.at(i), params);
+        if (extent <= 0) {
+            continue;
+        }
+        const int snap = alwaysCenter ? (colPos - (viewMain - extent) / 2) : qBound(0, colPos, maxViewOffset);
+        if (snapOffsets.isEmpty() || snapOffsets.last() != snap) {
+            snapOffsets.append(snap);
+        }
+        colPos += extent + params.gap;
+    }
+    if (!alwaysCenter && (snapOffsets.isEmpty() || snapOffsets.last() < maxViewOffset)) {
+        snapOffsets.append(maxViewOffset);
+    }
+    if (snapOffsets.isEmpty()) {
+        return false;
+    }
+
+    const int minBound = alwaysCenter ? snapOffsets.first() : 0;
+    const int maxBound = alwaysCenter ? snapOffsets.last() : maxViewOffset;
+    if (minBound == maxBound && viewOffset == minBound) {
+        return false;
+    }
+
+    const int landingOffset = PhosphorEngine::TouchpadGestures::computeScrollPanLanding(
+        double(viewOffset), deltaPx, velocityPxPerSec, snapOffsets, minBound, maxBound);
+    const int anchor = activeMainPos - landingOffset;
+    if (anchor == m_viewAnchor) {
+        return false;
+    }
+    m_viewAnchor = anchor;
     m_viewDetached = true;
     return true;
 }

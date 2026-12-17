@@ -74,6 +74,28 @@ void ControlService::setModeToggleHandler(std::function<void(const QString& scre
     m_modeToggle = std::move(handler);
 }
 
+void ControlService::triggerGestureAction(const QString& screenId, int mode, int action, int direction)
+{
+    if (!m_gestureAction) {
+        return;
+    }
+    QString target = screenId;
+    if (!screenId.isEmpty() && m_wta) {
+        target = m_wta->resolveBusScreen(screenId);
+        if (target.isEmpty()) {
+            qCWarning(lcDbusWindow) << "triggerGestureAction: unknown screen" << screenId;
+            return;
+        }
+    }
+    m_gestureAction(target, mode, action, direction);
+}
+
+void ControlService::setGestureActionHandler(
+    std::function<void(const QString& screenId, int mode, int action, int direction)> handler)
+{
+    m_gestureAction = std::move(handler);
+}
+
 QString ControlService::getFullState()
 {
     QJsonObject state;
@@ -134,6 +156,7 @@ void ControlService::detach()
     m_autotileEngine = nullptr;
     m_shortcutCatalog = nullptr;
     m_modeToggle = nullptr;
+    m_gestureAction = nullptr;
 }
 
 } // namespace PhosphorEngineRuntime

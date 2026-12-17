@@ -121,6 +121,8 @@ set(phosphorplacementsettings_SRCS
     src/pages/fontstyles.h
     src/pages/generalpagecontroller.cpp
     src/pages/generalpagecontroller.h
+    src/pages/gesturebindingspart.cpp
+    src/pages/gesturebindingspart.h
     src/pages/layoutlibrary.cpp
     src/pages/layoutlibrary.h
     src/pages/monitorscope.cpp
@@ -422,6 +424,7 @@ set(phosphorplacementsettings_QML
     qml/pages/decoration/DecorationWindowsPage.qml
     qml/pages/decoration/OsdCard.qml
     qml/pages/decoration/WindowAppearancePage.qml
+    qml/pages/gestures/GesturesPage.qml
     qml/pages/layouts/AspectRatioLabels.qml
     qml/pages/layouts/GapsSettingsCard.qml
     qml/pages/layouts/LayoutBrowserPage.qml

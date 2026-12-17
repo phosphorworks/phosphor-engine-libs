@@ -180,9 +180,10 @@ const QHash<QString, QSet<QString>>& pageGroupChildren()
             {QStringLiteral("tiling"), kTilingAllLeaves},
             {QStringLiteral("scrolling"), kScrollingAllLeaves},
             // "placement" is the inline-collapsible parent of the three placement
-            // modes; when collapsed its dirty badge must light if any snapping,
-            // tiling, or scrolling leaf is dirty, so its leaf set is their union.
-            {QStringLiteral("placement"), kSnappingAllLeaves + kTilingAllLeaves + kScrollingAllLeaves},
+            // modes and the shared Gestures leaf. When collapsed its dirty badge
+            // must light if any child leaf is dirty.
+            {QStringLiteral("placement"),
+             kSnappingAllLeaves + kTilingAllLeaves + kScrollingAllLeaves + QSet<QString>{QStringLiteral("gestures")}},
             {QStringLiteral("snapping-config-cat"), kSnappingConfigChildren},
             {QStringLiteral("tiling-config-cat"), kTilingConfigChildren},
             {QStringLiteral("scrolling-config-cat"), kScrollingConfigChildren},
@@ -330,6 +331,7 @@ const QHash<QString, Settings::ConfigKeyList>& pageOwnedConfigKeys()
             {QStringLiteral("window-appearance"), PhosphorControl::configKeys(windowAppearancePageEntries())},
             // The keys of a ConfigPage come from its page data.
             {QStringLiteral("editor"), PhosphorControl::configKeys(editorPageEntries())},
+            {QStringLiteral("gestures"), PhosphorControl::configKeys(gesturesPageEntries())},
         };
         // The dynamic-workspaces pages exist only where the host has the
         // feature. Their schema rows stay declared for every host, but no
@@ -488,6 +490,7 @@ const QSet<QString>& validPageNames()
             QStringLiteral("snapping-ordering"),
             QStringLiteral("tiling-ordering"),
             QStringLiteral("scrolling-ordering"),
+            QStringLiteral("gestures"),
             QStringLiteral("window-appearance"),
             QStringLiteral("decorations-windows"),
             QStringLiteral("decorations-osds"),

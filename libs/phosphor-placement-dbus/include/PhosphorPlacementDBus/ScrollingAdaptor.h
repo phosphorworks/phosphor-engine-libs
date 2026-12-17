@@ -57,6 +57,7 @@ public Q_SLOTS:
     void focusColumnAt(const QString& screenId, int index);
     void moveColumnTo(const QString& screenId, int from, int to);
     void scrollViewByPx(const QString& screenId, int px);
+    void commitScrollPan(const QString& screenId, double deltaPx, double velocityPxPerSec);
     void setColumnWidthProportion(const QString& screenId, double proportion);
     void setColumnWidthPixels(const QString& screenId, int px);
     void setWindowHeightProportion(const QString& screenId, double proportion);

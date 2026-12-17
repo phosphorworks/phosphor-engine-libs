@@ -199,5 +199,7 @@ PHOSPHORENGINERUNTIME_EXPORT void appendWorkspacesSchema(PhosphorConfig::Schema&
 PHOSPHORENGINERUNTIME_EXPORT void appendWorkspacesShortcutKeys(QVector<PhosphorConfig::KeyDef>& globals);
 PHOSPHORENGINERUNTIME_EXPORT void appendGapsSchema(PhosphorConfig::Schema& schema);
 PHOSPHORENGINERUNTIME_EXPORT void appendDecorationsSchema(PhosphorConfig::Schema& schema);
+PHOSPHORENGINERUNTIME_EXPORT void appendGesturesSchema(PhosphorConfig::Schema& schema);
+PHOSPHORENGINERUNTIME_EXPORT QVariant canonicalGestureBindings(const QVariant& value);
 
 } // namespace PhosphorEngineRuntime

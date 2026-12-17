@@ -63,6 +63,13 @@ void ControlAdaptor::toggleAutotileForScreen(const QString& screenId)
     }
 }
 
+void ControlAdaptor::triggerGestureAction(const QString& screenId, int mode, int action, int direction)
+{
+    if (m_service) {
+        m_service->triggerGestureAction(screenId, mode, action, direction);
+    }
+}
+
 QString ControlAdaptor::getFullState()
 {
     return m_service ? m_service->getFullState() : QString();

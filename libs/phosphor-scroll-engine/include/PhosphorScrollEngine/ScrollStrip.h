@@ -1034,6 +1034,12 @@ public:
     /// @p delta may be any int: the clamp is computed wide.
     bool scrollViewBy(int delta, const ScrollLayoutParams& params);
 
+    /// Commit an interactive touchpad pan with release velocity and snap to
+    /// the nearest column alignment offset along the strip. Detaches the view
+    /// on movement without changing focus, matching scrollViewBy. Returns true
+    /// when the anchor moved.
+    bool commitPan(double deltaPx, double velocityPxPerSec, const ScrollLayoutParams& params);
+
     /// How far the view WOULD move, in pixels along the strip, if column
     /// @p columnIndex became the active one right now. A pure query: it runs
     /// the same centering policy reanchorAfterFocusChange runs and compares

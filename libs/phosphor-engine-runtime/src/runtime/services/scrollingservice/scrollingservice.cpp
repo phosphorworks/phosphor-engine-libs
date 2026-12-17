@@ -7,6 +7,7 @@
 #include <PhosphorEngineRuntime/Logging.h>
 
 #include <algorithm>
+#include <cmath>
 
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorProtocol/ServiceConstants.h>
@@ -339,6 +340,17 @@ void ScrollingService::scrollViewByPx(const QString& screenId, int px)
     // bound of the interface rather than an overflow guard.
     constexpr int kMaxPanPx = 1000000;
     m_engine->scrollViewByPx(qBound(-kMaxPanPx, px, kMaxPanPx), screenId);
+}
+
+void ScrollingService::commitScrollPan(const QString& screenId, double deltaPx, double velocityPxPerSec)
+{
+    if (!std::isfinite(deltaPx) || !std::isfinite(velocityPxPerSec) || refusesScreenVerb(screenId)) {
+        return;
+    }
+    constexpr double kMaxPanPx = 1000000.0;
+    constexpr double kMaxVelocityPxPerSec = 100000.0;
+    m_engine->commitScrollPan(qBound(-kMaxPanPx, deltaPx, kMaxPanPx),
+                              qBound(-kMaxVelocityPxPerSec, velocityPxPerSec, kMaxVelocityPxPerSec), screenId);
 }
 
 void ScrollingService::setColumnWidthProportion(const QString& screenId, double proportion)

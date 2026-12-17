@@ -904,6 +904,33 @@ void SettingsService::initializeRegistry()
                                  setWorkspaceMoveSlot9Shortcut)
     }
 
+    // Touchpad gestures (Gestures group, mode-neutral across placement modes)
+    REGISTER_BOOL_SETTING("gesturesEnabled", gesturesEnabled, setGesturesEnabled)
+    REGISTER_BOOL_SETTING("gesturesNaturalScroll", gesturesNaturalScroll, setGesturesNaturalScroll)
+    REGISTER_DOUBLE_SETTING("gesturesSwipeThreshold", gesturesSwipeThreshold, setGesturesSwipeThreshold)
+    REGISTER_DOUBLE_SETTING("gesturesPinchThreshold", gesturesPinchThreshold, setGesturesPinchThreshold)
+    REGISTER_DOUBLE_SETTING("gesturesAxisLockDeadzone", gesturesAxisLockDeadzone, setGesturesAxisLockDeadzone)
+    REGISTER_DOUBLE_SETTING("gesturesPanSensitivity", gesturesPanSensitivity, setGesturesPanSensitivity)
+    m_getters[QStringLiteral("gesturesBindings")] = [this]() {
+        return QVariant(m_settings->gesturesBindings());
+    };
+    m_setters[QStringLiteral("gesturesBindings")] = [this](const QVariant& v) {
+        if (v.typeId() != QMetaType::QVariantList) {
+            return false;
+        }
+        const QVariantList raw = v.toList();
+        if (raw.size() > ConfigDefaults::gesturesMaxBindings()) {
+            return false;
+        }
+        const QVariantList canonical = canonicalGestureBindings(v).toList();
+        if (canonical.size() != raw.size()) {
+            return false;
+        }
+        m_settings->setGesturesBindings(canonical);
+        return true;
+    };
+    m_schemas[QStringLiteral("gesturesBindings")] = QStringLiteral("maplist");
+
 // Clean up macros (local scope)
 #undef REGISTER_STRING_SETTING
 #undef REGISTER_VALIDATED_STRING_SETTING
