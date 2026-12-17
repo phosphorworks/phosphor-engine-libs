@@ -126,6 +126,19 @@ target_link_libraries(test_rules_golden PRIVATE PhosphorRules::PhosphorRules)
 target_compile_definitions(test_rules_golden
     PRIVATE "PHOSPHOR_RULES_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/data/rules-golden\"")
 
+phosphorengineruntime_add_test(test_gestures_settings)
+target_link_libraries(test_gestures_settings
+    PRIVATE
+        PhosphorCompositor::PhosphorCompositor
+        PhosphorConfig::PhosphorConfig
+        PhosphorEngine::PhosphorEngine
+        PhosphorLayer::PhosphorLayer
+        PhosphorPaths::PhosphorPaths
+        PhosphorProtocol::PhosphorProtocol
+        PhosphorScreens::PhosphorScreens
+        PhosphorScrollEngine::PhosphorScrollEngine
+)
+
 phosphorengineruntime_add_test(test_engineruntime_dod)
 target_link_libraries(test_engineruntime_dod
     PRIVATE

@@ -775,4 +775,24 @@ const QList<PhosphorControl::ConfigEntry>& animationsWindowsPageEntries()
     return entries;
 }
 
+const QList<PhosphorControl::ConfigEntry>& gesturesPageEntries()
+{
+    using CD = ConfigDefaults;
+    static const Entries entries = [] {
+        const QString group = CD::gesturesGroup();
+        const QString general = QStringLiteral("gesturesGeneral");
+        return Entries{
+            {QStringLiteral("gesturesEnabled"), group, CD::enabledKey(), general},
+            {QStringLiteral("gesturesNaturalScroll"), group, CD::gesturesNaturalScrollKey(), general},
+            {QStringLiteral("gesturesSwipeThreshold"), group, CD::gesturesSwipeThresholdKey(), general},
+            {QStringLiteral("gesturesPinchThreshold"), group, CD::gesturesPinchThresholdKey(), general},
+            {QStringLiteral("gesturesAxisLockDeadzone"), group, CD::gesturesAxisLockDeadzoneKey(), general},
+            {QStringLiteral("gesturesPanSensitivity"), group, CD::gesturesPanSensitivityKey(), general},
+            // The binding list is edited through the gestures part (GestureBindingsPart).
+            {QStringLiteral("gesturesBindings"), group, CD::gesturesBindingsKey()},
+        };
+    }();
+    return entries;
+}
+
 } // namespace PhosphorPlacementSettings

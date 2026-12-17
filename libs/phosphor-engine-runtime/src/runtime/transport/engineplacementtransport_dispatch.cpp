@@ -10,6 +10,7 @@
 #include <PhosphorEngineRuntime/DragResolver.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
+#include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/OverlayControlService.h>
 #include <PhosphorEngineRuntime/OverlayService.h>
 #include <PhosphorEngineRuntime/RuleService.h>
@@ -100,6 +101,9 @@ EnginePlacementTransport::dispatchCall(const QString& interface, const QString& 
     }
     if (interface == Interface::LayoutRegistry) {
         return dispatchLayoutRegistry(method, args);
+    }
+    if (interface == Interface::Control) {
+        return dispatchControl(method, args);
     }
 
     return makeUnknownMethod(interface, method);
@@ -1302,6 +1306,17 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchScrolling(c
         svc->scrollViewByPx(screenId, px);
         return makeOk();
     }
+    if (method == QLatin1String("commitScrollPan")) {
+        QString screenId;
+        double deltaPx = 0.0;
+        double velocityPxPerSec = 0.0;
+        if (!checkArity(args, 3) || !readArg(args, 0, screenId) || !readArg(args, 1, deltaPx)
+            || !readArg(args, 2, velocityPxPerSec)) {
+            return makeInvalidArgs(QString(Interface::Scrolling), method);
+        }
+        svc->commitScrollPan(screenId, deltaPx, velocityPxPerSec);
+        return makeOk();
+    }
     if (method == QLatin1String("toggleMaximizeColumn")) {
         QString screenId;
         QString windowId;
@@ -1602,6 +1617,28 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchLayoutRegis
     }
 
     return makeUnknownMethod(QString(Interface::LayoutRegistry), method);
+}
+
+PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchControl(const QString& method,
+                                                                             const QVariantList& args)
+{
+    ControlService* svc = m_runtime->controlService();
+    if (!svc) {
+        return makeUnavailable(QStringLiteral("ControlService is not initialized"));
+    }
+    if (method == QLatin1String("triggerGestureAction")) {
+        QString screenId;
+        int mode = 0;
+        int action = 0;
+        int direction = 0;
+        if (!checkArity(args, 4) || !readArg(args, 0, screenId) || !readArg(args, 1, mode) || !readArg(args, 2, action)
+            || !readArg(args, 3, direction)) {
+            return makeInvalidArgs(QString(Interface::Control), method);
+        }
+        svc->triggerGestureAction(screenId, mode, action, direction);
+        return makeOk();
+    }
+    return makeUnknownMethod(QString(Interface::Control), method);
 }
 
 } // namespace PhosphorEngineRuntime

@@ -93,6 +93,7 @@ add_library(PhosphorEngine SHARED
     include/PhosphorEngine/SnapAssistSizing.h
     include/PhosphorEngine/ScreenContextTracker.h
     include/PhosphorEngine/ScreenRename.h
+    include/PhosphorEngine/TouchpadGestures.h
     include/PhosphorEngine/WindowMetadata.h
     include/PhosphorEngine/WindowPlacement.h
     include/PhosphorEngine/WindowPlacementStore.h
@@ -102,6 +103,7 @@ add_library(PhosphorEngine SHARED
     src/LayerFocusSwitch.cpp
     src/PlacementEngineBase.cpp
     src/ScreenContextTracker.cpp
+    src/TouchpadGestures.cpp
     src/WindowPlacementStore.cpp
     src/WindowPlacementStore_serialize.cpp
     src/WindowPlacementStore_claims.cpp

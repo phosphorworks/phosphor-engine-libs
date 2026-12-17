@@ -54,6 +54,7 @@ public:
 public Q_SLOTS:
     void snapWindowToZone(const QString& windowId, int zoneNumber, const QString& screenId);
     void toggleAutotileForScreen(const QString& screenId);
+    void triggerGestureAction(const QString& screenId, int mode, int action, int direction);
     QString getFullState();
     QString getShortcutsJson();
     QString generateSupportReport(int sinceMinutes, const QDBusMessage& message);

@@ -392,6 +392,21 @@ public:
     Q_PROPERTY(int scrollingDragInsertGraceMs READ scrollingDragInsertGraceMs WRITE setScrollingDragInsertGraceMs NOTIFY
                    scrollingDragInsertGraceMsChanged)
 
+    // Touchpad Gestures Settings (Gestures group, mode-neutral)
+    Q_PROPERTY(bool gesturesEnabled READ gesturesEnabled WRITE setGesturesEnabled NOTIFY gesturesEnabledChanged)
+    Q_PROPERTY(bool gesturesNaturalScroll READ gesturesNaturalScroll WRITE setGesturesNaturalScroll NOTIFY
+                   gesturesNaturalScrollChanged)
+    Q_PROPERTY(qreal gesturesSwipeThreshold READ gesturesSwipeThreshold WRITE setGesturesSwipeThreshold NOTIFY
+                   gesturesSwipeThresholdChanged)
+    Q_PROPERTY(qreal gesturesPinchThreshold READ gesturesPinchThreshold WRITE setGesturesPinchThreshold NOTIFY
+                   gesturesPinchThresholdChanged)
+    Q_PROPERTY(qreal gesturesAxisLockDeadzone READ gesturesAxisLockDeadzone WRITE setGesturesAxisLockDeadzone NOTIFY
+                   gesturesAxisLockDeadzoneChanged)
+    Q_PROPERTY(qreal gesturesPanSensitivity READ gesturesPanSensitivity WRITE setGesturesPanSensitivity NOTIFY
+                   gesturesPanSensitivityChanged)
+    Q_PROPERTY(
+        QVariantList gesturesBindings READ gesturesBindings WRITE setGesturesBindings NOTIFY gesturesBindingsChanged)
+
     // Workspaces Settings (Workspaces.* and their Shortcuts.Global chord leaves),
     // dynamic per-monitor workspaces.
     Q_PROPERTY(bool workspacesEnabled READ workspacesEnabled WRITE setWorkspacesEnabled NOTIFY workspacesEnabledChanged)
@@ -1505,6 +1520,24 @@ public:
     void setScrollingDragInsertToggle(bool enable) override;
     int scrollingDragInsertGraceMs() const override;
     void setScrollingDragInsertGraceMs(int ms) override;
+
+    // ═══════════════════════════════════════════════════════════════════════════
+    // Touchpad Gestures Settings (Gestures group)
+    // ═══════════════════════════════════════════════════════════════════════════
+    bool gesturesEnabled() const override;
+    void setGesturesEnabled(bool enabled) override;
+    bool gesturesNaturalScroll() const override;
+    void setGesturesNaturalScroll(bool enabled) override;
+    qreal gesturesSwipeThreshold() const override;
+    void setGesturesSwipeThreshold(qreal value) override;
+    qreal gesturesPinchThreshold() const override;
+    void setGesturesPinchThreshold(qreal value) override;
+    qreal gesturesAxisLockDeadzone() const override;
+    void setGesturesAxisLockDeadzone(qreal value) override;
+    qreal gesturesPanSensitivity() const override;
+    void setGesturesPanSensitivity(qreal value) override;
+    QVariantList gesturesBindings() const override;
+    void setGesturesBindings(const QVariantList& bindings) override;
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Workspaces Settings (Workspaces.* + the Shortcuts.Global chord leaves)

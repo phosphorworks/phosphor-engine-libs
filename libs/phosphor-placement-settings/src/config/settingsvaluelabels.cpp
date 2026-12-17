@@ -372,6 +372,12 @@ const QHash<QString, ValueDescriptor>& descriptorTable()
         t.insert(pairKey(CD::scrollingDropIndicatorGroup(), CD::widthKey()), number(px));
         t.insert(pairKey(CD::scrollingDropIndicatorGroup(), CD::radiusKey()), number(px));
 
+        // ── Touchpad gestures ────────────────────────────────────────────────
+        t.insert(pairKey(CD::gesturesGroup(), CD::gesturesSwipeThresholdKey()), number(px));
+        t.insert(pairKey(CD::gesturesGroup(), CD::gesturesAxisLockDeadzoneKey()), number(px));
+        t.insert(pairKey(CD::gesturesGroup(), CD::gesturesPinchThresholdKey()), number(pct, 100.0));
+        t.insert(pairKey(CD::gesturesGroup(), CD::gesturesPanSensitivityKey()), number(pct, 100.0));
+
         // ── Ids resolved against live runtime data ──────────────────────────
         t.insert(pairKey(CD::snappingBehaviorWindowHandlingGroup(), CD::defaultLayoutIdKey()),
                  idKind(ValueKind::LayoutId));

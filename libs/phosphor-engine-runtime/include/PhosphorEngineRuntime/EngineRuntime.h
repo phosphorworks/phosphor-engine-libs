@@ -730,6 +730,9 @@ private:
     /** @brief Handle cycle-layout shortcut (previous or next) */
     void handleCycleLayout(const QString& screenId, bool forward);
 
+    /** @brief Dispatch a discrete touchpad gesture action on a screen */
+    void dispatchGestureAction(const QString& screenId, int mode, int action, int direction);
+
     // Start-up sub-methods, split by concern: start.cpp (screen, desktop and activity wiring),
     // desktop_renumber.cpp (desktop and activity edits), signals.cpp (controller, layout and
     // overlay wiring), shortcuts_wiring.cpp, autotile_init.cpp, scrolling_init.cpp and
@@ -2152,6 +2155,9 @@ private:
     // already-snapped windows on save instead of having to re-snap each one
     // (discussion #661). Coalesces a batch of per-side edits into one pass.
     QTimer m_gapResnapTimer;
+
+    // Remembers the previous autotile algorithm per screen while monocle is toggled on via gesture.
+    QHash<QString, QString> m_preMonocleAlgorithm;
 };
 
 } // namespace PhosphorEngineRuntime

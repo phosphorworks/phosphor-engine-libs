@@ -85,6 +85,15 @@ public Q_SLOTS:
     void toggleAutotileForScreen(const QString& screenId);
 
     /**
+     * @brief Execute a discrete touchpad gesture action on a screen
+     * @param screenId Target screen id or connector name. Empty resolves the active screen.
+     * @param mode PlacementMode enum value
+     * @param action GestureAction enum value
+     * @param direction GestureDirection enum value
+     */
+    void triggerGestureAction(const QString& screenId, int mode, int action, int direction);
+
+    /**
      * @brief Get a complete state snapshot
      * @return JSON object: the layouts, the active layout, the tracked windows and the autotile state
      */
@@ -118,6 +127,9 @@ public:
     /// daemon's toggleScreenMode, which this library cannot name. Cleared by
     /// detach().
     void setModeToggleHandler(std::function<void(const QString& screenId)> handler);
+    /// Handler invoked by triggerGestureAction. Cleared by detach().
+    void
+    setGestureActionHandler(std::function<void(const QString& screenId, int mode, int action, int direction)> handler);
     /// Relay for ShortcutManager::cheatsheetModelChanged: emits
     /// shortcutsChanged on the bus. Not a slot on purpose, so it is not a
     /// D-Bus method.
@@ -130,6 +142,7 @@ private:
     PhosphorEngine::IPlacementEngine* m_autotileEngine;
     std::function<QVariantList()> m_shortcutCatalog;
     std::function<void(const QString& screenId)> m_modeToggle;
+    std::function<void(const QString& screenId, int mode, int action, int direction)> m_gestureAction;
 };
 
 } // namespace PhosphorEngineRuntime

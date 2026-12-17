@@ -272,6 +272,71 @@ public:
         return QString();
     }
 
+    // Touchpad gestures (Gestures group, mode-neutral across placement modes)
+    static constexpr bool GesturesEnabledDefault = true;
+    static constexpr bool GesturesNaturalScrollDefault = true;
+    static constexpr double GesturesSwipeThresholdDefault = 80.0;
+    static constexpr double GesturesPinchThresholdDefault = 0.25;
+    static constexpr double GesturesAxisLockDeadzoneDefault = 12.0;
+    static constexpr double GesturesPanSensitivityDefault = 1.0;
+
+    virtual bool gesturesEnabled() const
+    {
+        return GesturesEnabledDefault;
+    }
+    virtual void setGesturesEnabled(bool enabled)
+    {
+        Q_UNUSED(enabled);
+    }
+    virtual bool gesturesNaturalScroll() const
+    {
+        return GesturesNaturalScrollDefault;
+    }
+    virtual void setGesturesNaturalScroll(bool enabled)
+    {
+        Q_UNUSED(enabled);
+    }
+    virtual qreal gesturesSwipeThreshold() const
+    {
+        return GesturesSwipeThresholdDefault;
+    }
+    virtual void setGesturesSwipeThreshold(qreal value)
+    {
+        Q_UNUSED(value);
+    }
+    virtual qreal gesturesPinchThreshold() const
+    {
+        return GesturesPinchThresholdDefault;
+    }
+    virtual void setGesturesPinchThreshold(qreal value)
+    {
+        Q_UNUSED(value);
+    }
+    virtual qreal gesturesAxisLockDeadzone() const
+    {
+        return GesturesAxisLockDeadzoneDefault;
+    }
+    virtual void setGesturesAxisLockDeadzone(qreal value)
+    {
+        Q_UNUSED(value);
+    }
+    virtual qreal gesturesPanSensitivity() const
+    {
+        return GesturesPanSensitivityDefault;
+    }
+    virtual void setGesturesPanSensitivity(qreal value)
+    {
+        Q_UNUSED(value);
+    }
+    virtual QVariantList gesturesBindings() const
+    {
+        return {};
+    }
+    virtual void setGesturesBindings(const QVariantList& bindings)
+    {
+        Q_UNUSED(bindings);
+    }
+
     // Snapping behavior triggers (dragActivation, zoneSpan, snapAssist)
     // are declared by the IZoneActivationSettings / IZoneSelectorSettings
     // sub-interfaces ISettings inherits from — see settings_interfaces.h.
@@ -1235,6 +1300,15 @@ Q_SIGNALS:
     void scrollingUnlinkColumnShortcutChanged();
     void scrollingDissolveColumnGroupShortcutChanged();
     void scrollingEqualizeGroupColumnWidthsShortcutChanged();
+
+    // Touchpad gestures
+    void gesturesEnabledChanged();
+    void gesturesNaturalScrollChanged();
+    void gesturesSwipeThresholdChanged();
+    void gesturesPinchThresholdChanged();
+    void gesturesAxisLockDeadzoneChanged();
+    void gesturesPanSensitivityChanged();
+    void gesturesBindingsChanged();
 
     // ── Environment signals ─────────────────────────────────────────────────
     // Not setting NOTIFYs: nothing in the config schema fires these, no

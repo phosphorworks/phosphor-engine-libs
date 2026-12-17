@@ -273,6 +273,7 @@ set(phosphorengineruntime_SRCS
     src/config/settings.cpp
     src/config/settings/animationprofile.cpp
     src/config/settings/disable.cpp
+    src/config/settings/gestures.cpp
     src/config/settings/loadsave.cpp
     src/config/settings/perscreen.cpp
     src/config/settings/perscreen_detail.h
@@ -289,6 +290,7 @@ set(phosphorengineruntime_SRCS
     src/config/settings/workspaces.cpp
     src/config/settingsconfigstore.cpp
     src/config/settingsschema.cpp
+    src/config/settingsschema_gestures.cpp
     src/config/settingsschema_overlayshaders.cpp
     src/config/settingsschema_p.h
     src/config/settingsschema_scrolling.cpp
@@ -339,6 +341,7 @@ set(phosphorengineruntime_SRCS
     src/runtime/engine/enginerouting.cpp
     src/runtime/engine/engineruntime.cpp
     src/runtime/engine/evacuees.cpp
+    src/runtime/engine/gestures.cpp
     src/runtime/engine/helpers.h
     src/runtime/engine/idle.cpp
     src/runtime/engine/init_adaptors.cpp

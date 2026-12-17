@@ -201,6 +201,7 @@ void EngineRuntime::stop()
     // id ever seen; sweep them all here so a stop() leaves no pending
     // strip-preview fire and no per-screen residue.
     reapScrollingOsdSettleTimers();
+    m_preMonocleAlgorithm.clear();
 
     // Null the drag adaptor's borrowed pointers ABOVE the m_running gate, for the same
     // reason as the provider lambdas and QML statics below: both are wired from init()

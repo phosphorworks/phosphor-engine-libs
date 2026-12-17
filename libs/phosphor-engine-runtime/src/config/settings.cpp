@@ -927,6 +927,7 @@ QStringList Settings::managedGroupNames()
         ConfigDefaults::decorationsGroup(), // "Decorations" — per-surface decoration tree (DecorationProfileTree blob)
                                             // + WindowFiltering + Performance sub-groups
         ConfigDefaults::overlaysGroup(), // "Overlays" — per-layout zone-overlay shader tree (OverlayShaderTree blob)
+        ConfigDefaults::gesturesGroup(), // "Gestures" — touchpad gesture thresholds and per-mode bindings
     };
     // The host's own groups (HostSettingsExtension), unless a group above
     // already covers one as itself or its parent.

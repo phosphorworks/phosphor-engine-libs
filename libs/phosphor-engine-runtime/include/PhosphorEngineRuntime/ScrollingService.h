@@ -283,8 +283,8 @@ public Q_SLOTS:
      * raises the navigation OSD, the already-active column answers with the
      * no-target one, and an owned screen with an empty strip with no_windows.
      *
-     * @param screenId Screen whose strip should move; an empty string is
-     *                 ignored
+     * @param screenId Screen whose strip should move. An empty string is
+     *                 ignored.
      * @param index Strip index of the column, as stripModelJson numbers them
      */
     void focusColumnAt(const QString& screenId, int index);
@@ -325,12 +325,24 @@ public Q_SLOTS:
      * yet is not a pan. A distance past a million pixels either way is
      * clamped to that bound here, the same band the engine bounds the verb to.
      *
-     * @param screenId Screen whose strip should move; an empty string is
-     *                 ignored
+     * @param screenId Screen whose strip should move. An empty string is
+     *                 ignored.
      * @param px Signed distance along the strip's own axis, positive toward
      *           the strip's end
      */
     void scrollViewByPx(const QString& screenId, int px);
+
+    /**
+     * @brief Commit an interactive touchpad pan with release velocity and snap
+     *        to the nearest column alignment without moving focus
+     *
+     * @param screenId Screen whose strip should move. An empty string is
+     *                 ignored.
+     * @param deltaPx Total signed pan distance along the strip axis
+     * @param velocityPxPerSec Signed release velocity in logical pixels per
+     *                         second along the strip axis
+     */
+    void commitScrollPan(const QString& screenId, double deltaPx, double velocityPxPerSec);
 
     /**
      * @brief Absolute width/height intents for the focused column and window

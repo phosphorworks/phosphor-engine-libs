@@ -65,6 +65,7 @@ private Q_SLOTS:
     void predictedFocusScrollMatchesTheScrollAFocusActuallyCosts();
     void predictedFocusScrollIsZeroForEveryFailOpenInput();
     void linkedGroupCenteringNoScrollAndEqualize();
+    void commitPanSnapsToNearestColumnAndRespectsVelocity();
 };
 
 void TestScrollStripView::scrollViewByDetachesTheViewFromTheCenteringPolicy()
@@ -1328,6 +1329,34 @@ void TestScrollStripView::linkedGroupCenteringNoScrollAndEqualize()
     const int expectedShare = (ScrollTestUtils::kMainExtent - singleParams.gap) / 2;
     QCOMPARE(Ax::mainLen(rectOf(eq, QStringLiteral("x"))), expectedShare);
     QCOMPARE(Ax::mainLen(rectOf(eq, QStringLiteral("y"))), expectedShare);
+}
+
+void TestScrollStripView::commitPanSnapsToNearestColumnAndRespectsVelocity()
+{
+    auto params = defaultParams();
+    params.centerFocusedColumn = CenterFocusedColumn::Never;
+    ScrollStrip strip;
+    for (const char* id : {"a", "b", "c", "d"}) {
+        QVERIFY(
+            strip.insertWindow(QString::fromLatin1(id), ColumnWidth::makeFixed(600), ColumnDisplay::Normal, params));
+    }
+    QVERIFY(strip.focusColumn(0, params));
+    QCOMPARE(strip.viewOffsetFor(params), 0);
+
+    // Non-finite inputs are refused cleanly without mutating anchor or detaching view.
+    QVERIFY(!strip.commitPan(std::numeric_limits<double>::quiet_NaN(), 0.0, params));
+    QVERIFY(!strip.commitPan(0.0, std::numeric_limits<double>::infinity(), params));
+    QVERIFY(!strip.viewDetached());
+
+    // A short drag with high forward velocity snaps forward to column 1 (600 + 10 = 610).
+    QVERIFY(strip.commitPan(120.0, 2200.0, params));
+    QVERIFY(strip.viewDetached());
+    QCOMPARE(strip.viewOffsetFor(params), 610);
+
+    // A drag past the end clamps cleanly to maxViewOffset (4*600 + 3*10 - viewport).
+    const int maxOffset = qMax(0, 4 * 600 + 3 * params.gap - ScrollTestUtils::kMainExtent);
+    QVERIFY(strip.commitPan(5000.0, 1000.0, params));
+    QCOMPARE(strip.viewOffsetFor(params), maxOffset);
 }
 
 QTEST_APPLESS_MAIN(TestScrollStripView)

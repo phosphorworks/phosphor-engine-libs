@@ -1220,6 +1220,72 @@ public:
         return QLatin1Char('/') + pointerSubdir();
     }
 
+    // ═══════════════════════════════════════════════════════════════════════════
+    // Touchpad Gesture Settings (Gestures group)
+    // ═══════════════════════════════════════════════════════════════════════════
+
+    static constexpr bool gesturesEnabled()
+    {
+        return true;
+    }
+    static constexpr bool gesturesNaturalScroll()
+    {
+        return true;
+    }
+    static constexpr double gesturesSwipeThreshold()
+    {
+        return 80.0;
+    }
+    static constexpr double gesturesSwipeThresholdMin()
+    {
+        return 20.0;
+    }
+    static constexpr double gesturesSwipeThresholdMax()
+    {
+        return 400.0;
+    }
+    static constexpr double gesturesPinchThreshold()
+    {
+        return 0.25;
+    }
+    static constexpr double gesturesPinchThresholdMin()
+    {
+        return 0.08;
+    }
+    static constexpr double gesturesPinchThresholdMax()
+    {
+        return 0.80;
+    }
+    static constexpr double gesturesAxisLockDeadzone()
+    {
+        return 12.0;
+    }
+    static constexpr double gesturesAxisLockDeadzoneMin()
+    {
+        return 2.0;
+    }
+    static constexpr double gesturesAxisLockDeadzoneMax()
+    {
+        return 60.0;
+    }
+    static constexpr double gesturesPanSensitivity()
+    {
+        return 1.0;
+    }
+    static constexpr double gesturesPanSensitivityMin()
+    {
+        return 0.2;
+    }
+    static constexpr double gesturesPanSensitivityMax()
+    {
+        return 4.0;
+    }
+    static constexpr int gesturesMaxBindings()
+    {
+        return 64;
+    }
+    PHOSPHORENGINERUNTIME_EXPORT static QVariantList gesturesBindings();
+
 private:
     // Non-instantiable
     ConfigDefaults() = delete;
@@ -1308,5 +1374,17 @@ static_assert(ConfigDefaults::scrollingZoneSelectorPreviewWidth() >= ConfigDefau
 static_assert(ConfigDefaults::scrollingZoneSelectorPreviewHeight() >= ConfigDefaults::previewHeightMin()
                   && ConfigDefaults::scrollingZoneSelectorPreviewHeight() <= ConfigDefaults::previewHeightMax(),
               "ConfigDefaults::scrollingZoneSelectorPreviewHeight() outside declared [min, max] range");
+static_assert(ConfigDefaults::gesturesSwipeThreshold() >= ConfigDefaults::gesturesSwipeThresholdMin()
+                  && ConfigDefaults::gesturesSwipeThreshold() <= ConfigDefaults::gesturesSwipeThresholdMax(),
+              "ConfigDefaults::gesturesSwipeThreshold() outside declared [min, max] range");
+static_assert(ConfigDefaults::gesturesPinchThreshold() >= ConfigDefaults::gesturesPinchThresholdMin()
+                  && ConfigDefaults::gesturesPinchThreshold() <= ConfigDefaults::gesturesPinchThresholdMax(),
+              "ConfigDefaults::gesturesPinchThreshold() outside declared [min, max] range");
+static_assert(ConfigDefaults::gesturesAxisLockDeadzone() >= ConfigDefaults::gesturesAxisLockDeadzoneMin()
+                  && ConfigDefaults::gesturesAxisLockDeadzone() <= ConfigDefaults::gesturesAxisLockDeadzoneMax(),
+              "ConfigDefaults::gesturesAxisLockDeadzone() outside declared [min, max] range");
+static_assert(ConfigDefaults::gesturesPanSensitivity() >= ConfigDefaults::gesturesPanSensitivityMin()
+                  && ConfigDefaults::gesturesPanSensitivity() <= ConfigDefaults::gesturesPanSensitivityMax(),
+              "ConfigDefaults::gesturesPanSensitivity() outside declared [min, max] range");
 
 } // namespace PhosphorEngineRuntime

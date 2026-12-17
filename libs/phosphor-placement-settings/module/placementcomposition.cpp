@@ -22,6 +22,7 @@
 #include "pages/decorationpagecontroller.h"
 #include "pages/fontstyles.h"
 #include "pages/generalpagecontroller.h"
+#include "pages/gesturebindingspart.h"
 #include "pages/layoutlibrary.h"
 #include "pages/monitorscope.h"
 #include "pages/namedworkspaces.h"
@@ -721,6 +722,9 @@ void PlacementComposition::buildPages()
          tilingAlgorithmPageEntries(), tilingAlgorithmParts);
 
     auto* scrollingTriggers = new ScrollingTriggers(settings, parts);
+    auto* gestureBindings = new GestureBindingsPart(settings, parts);
+    page(QStringLiteral("gestures"), QStringLiteral("pages/gestures/GesturesPage.qml"), gesturesPageEntries(),
+         {{QStringLiteral("gestures"), part(gestureBindings)}});
     page(QStringLiteral("scrolling-window"), QStringLiteral("pages/scrolling/ScrollingWindowPage.qml"),
          scrollingWindowPageEntries(),
          {{QStringLiteral("triggers"), part(scrollingTriggers)},

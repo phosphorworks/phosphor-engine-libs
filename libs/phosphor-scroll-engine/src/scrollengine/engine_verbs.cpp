@@ -749,6 +749,25 @@ void ScrollEngine::scrollViewByPx(int px, const QString& screenId)
     scrollViewResolved(qBound(-kMaxScrollViewPx, px, kMaxScrollViewPx), screen, state, params, /*announce=*/false);
 }
 
+void ScrollEngine::commitScrollPan(double deltaPx, double velocityPxPerSec, const QString& screenId)
+{
+    if (!std::isfinite(deltaPx) || !std::isfinite(velocityPxPerSec)) {
+        return;
+    }
+    P_SCROLL_RESOLVE(screenId);
+    if (!state || state->strip().isEmpty()) {
+        return;
+    }
+    constexpr double kMaxPanDelta = kMaxScrollViewPx;
+    constexpr double kMaxPanVelocity = 100000.0;
+    const double clampedDelta = qBound(-kMaxPanDelta, deltaPx, kMaxPanDelta);
+    const double clampedVelocity = qBound(-kMaxPanVelocity, velocityPxPerSec, kMaxPanVelocity);
+    if (state->strip().commitPan(clampedDelta, clampedVelocity, params)) {
+        applyLayout(screen, false);
+        Q_EMIT placementChanged(screen);
+    }
+}
+
 void ScrollEngine::scrollViewResolved(int deltaPx, const QString& screen, ScrollState* state,
                                       const ScrollLayoutParams& params, bool announce)
 {
