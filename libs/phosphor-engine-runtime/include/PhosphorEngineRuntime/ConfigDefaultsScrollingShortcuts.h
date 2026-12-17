@@ -370,6 +370,27 @@ public:
         // Space on the width axis.
         return QStringLiteral("Meta+Ctrl+Alt+Shift+E");
     }
+    static QString scrollingLinkColumnPreviousShortcut()
+    {
+        // Unbound by default: linked-column verbs ship with no default chords.
+        return QString();
+    }
+    static QString scrollingLinkColumnNextShortcut()
+    {
+        return QString();
+    }
+    static QString scrollingUnlinkColumnShortcut()
+    {
+        return QString();
+    }
+    static QString scrollingDissolveColumnGroupShortcut()
+    {
+        return QString();
+    }
+    static QString scrollingEqualizeGroupColumnWidthsShortcut()
+    {
+        return QString();
+    }
 };
 
 } // namespace PhosphorEngineRuntime

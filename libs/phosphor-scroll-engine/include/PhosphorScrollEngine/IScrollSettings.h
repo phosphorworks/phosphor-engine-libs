@@ -86,6 +86,14 @@ public:
     {
         return true;
     }
+    /// Whether dropping a window on a column's inner side band links the new
+    /// column with that column instead of opening a standalone column.
+    /// Defaulted to true. Pinned to ConfigDefaults by a static_assert in
+    /// settings/scrolling.cpp.
+    virtual bool scrollingDropSideLinks() const
+    {
+        return true;
+    }
     /// Which way the strip runs: 0 auto (from the work area), 1 horizontal,
     /// 2 vertical. DEFAULTED: auto is
     /// the answer for every implementor that has not heard of the option,

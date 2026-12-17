@@ -186,6 +186,15 @@ void ScrollEngine::renameScreen(const QString& oldPhysicalId, const QString& new
     m_lastTabStripPayload.removeIf([&renamedScreen](const auto& entry) {
         return !renamedScreen(entry.key()).isEmpty();
     });
+    const QSet<QString> groupScreens = m_screensWithColumnGroups;
+    for (const QString& screenId : groupScreens) {
+        if (!renamedScreen(screenId).isEmpty()) {
+            clearColumnGroupsForScreen(screenId);
+        }
+    }
+    m_lastColumnGroupPayload.removeIf([&renamedScreen](const auto& entry) {
+        return !renamedScreen(entry.key()).isEmpty();
+    });
     m_announcedStripEpoch.removeIf([&renamedScreen](const auto& entry) {
         return !renamedScreen(entry.key()).isEmpty();
     });

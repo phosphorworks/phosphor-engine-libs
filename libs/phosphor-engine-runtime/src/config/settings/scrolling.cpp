@@ -60,6 +60,10 @@ static_assert(ConfigDefaults::scrollingGroupSameAppAsTabs() == ISettings::Scroll
               "ConfigDefaults and ISettings disagree on the same-app tab grouping default");
 static_assert(!ConfigDefaults::scrollingGroupSameAppAsTabs(),
               "IScrollSettings::scrollingGroupSameAppAsTabs defaults to false — update it with this default");
+static_assert(ConfigDefaults::scrollingDropSideLinks() == ISettings::ScrollingDropSideLinksDefault,
+              "ConfigDefaults and ISettings disagree on the side-drop linking default");
+static_assert(ConfigDefaults::scrollingDropSideLinks(),
+              "IScrollSettings::scrollingDropSideLinks defaults to true — update it with this default");
 // The strip-axis tri-state gets the identical pin: IScrollSettings'
 // defaulted getter answers 0 (Auto), and an implementor that has not heard
 // of the option must resolve the axis from its work area, never force one.
@@ -600,6 +604,9 @@ P_STORE_GET(bool, scrollingGroupSameAppAsTabs, scrollingBehaviorGroup, groupSame
 P_STORE_SET_BOOL(setScrollingGroupSameAppAsTabs, scrollingBehaviorGroup, groupSameAppAsTabsKey,
                  scrollingGroupSameAppAsTabsChanged)
 
+P_STORE_GET(bool, scrollingDropSideLinks, scrollingBehaviorGroup, dropSideLinksKey, bool)
+P_STORE_SET_BOOL(setScrollingDropSideLinks, scrollingBehaviorGroup, dropSideLinksKey, scrollingDropSideLinksChanged)
+
 P_STORE_GET(bool, scrollingFocusFollowsMouse, scrollingBehaviorGroup, focusFollowsMouseKey, bool)
 P_STORE_SET_BOOL(setScrollingFocusFollowsMouse, scrollingBehaviorGroup, focusFollowsMouseKey,
                  scrollingFocusFollowsMouseChanged)
@@ -860,5 +867,21 @@ P_STORE_SET_STRING(setScrollingEqualizeWindowHeightsShortcut, shortcutsScrolling
 P_STORE_GET(QString, scrollingMinimizeWindowHeightShortcut, shortcutsScrollingGroup, minimizeWindowHeightKey, QString)
 P_STORE_SET_STRING(setScrollingMinimizeWindowHeightShortcut, shortcutsScrollingGroup, minimizeWindowHeightKey,
                    scrollingMinimizeWindowHeightShortcutChanged)
+P_STORE_GET(QString, scrollingLinkColumnPreviousShortcut, shortcutsScrollingGroup, linkColumnPreviousKey, QString)
+P_STORE_SET_STRING(setScrollingLinkColumnPreviousShortcut, shortcutsScrollingGroup, linkColumnPreviousKey,
+                   scrollingLinkColumnPreviousShortcutChanged)
+P_STORE_GET(QString, scrollingLinkColumnNextShortcut, shortcutsScrollingGroup, linkColumnNextKey, QString)
+P_STORE_SET_STRING(setScrollingLinkColumnNextShortcut, shortcutsScrollingGroup, linkColumnNextKey,
+                   scrollingLinkColumnNextShortcutChanged)
+P_STORE_GET(QString, scrollingUnlinkColumnShortcut, shortcutsScrollingGroup, unlinkColumnKey, QString)
+P_STORE_SET_STRING(setScrollingUnlinkColumnShortcut, shortcutsScrollingGroup, unlinkColumnKey,
+                   scrollingUnlinkColumnShortcutChanged)
+P_STORE_GET(QString, scrollingDissolveColumnGroupShortcut, shortcutsScrollingGroup, dissolveColumnGroupKey, QString)
+P_STORE_SET_STRING(setScrollingDissolveColumnGroupShortcut, shortcutsScrollingGroup, dissolveColumnGroupKey,
+                   scrollingDissolveColumnGroupShortcutChanged)
+P_STORE_GET(QString, scrollingEqualizeGroupColumnWidthsShortcut, shortcutsScrollingGroup, equalizeGroupColumnWidthsKey,
+            QString)
+P_STORE_SET_STRING(setScrollingEqualizeGroupColumnWidthsShortcut, shortcutsScrollingGroup, equalizeGroupColumnWidthsKey,
+                   scrollingEqualizeGroupColumnWidthsShortcutChanged)
 
 } // namespace PhosphorEngineRuntime

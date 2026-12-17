@@ -604,6 +604,34 @@ const StaticEntry kStaticEntries[] = {
      [](ShortcutManager* sm) {
          Q_EMIT sm->scrollMinimizeWindowHeightRequested();
      }},
+    {kIdScrollLinkColumnPrevious, &ConfigDefaults::scrollingLinkColumnPreviousShortcut,
+     &Settings::scrollingLinkColumnPreviousShortcut,
+     QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Link with Previous Column"),
+     [](ShortcutManager* sm) {
+         Q_EMIT sm->scrollLinkColumnRequested(-1);
+     }},
+    {kIdScrollLinkColumnNext, &ConfigDefaults::scrollingLinkColumnNextShortcut,
+     &Settings::scrollingLinkColumnNextShortcut, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Link with Next Column"),
+     [](ShortcutManager* sm) {
+         Q_EMIT sm->scrollLinkColumnRequested(1);
+     }},
+    {kIdScrollUnlinkColumn, &ConfigDefaults::scrollingUnlinkColumnShortcut, &Settings::scrollingUnlinkColumnShortcut,
+     QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Leave Linked Column Group"),
+     [](ShortcutManager* sm) {
+         Q_EMIT sm->scrollUnlinkColumnRequested();
+     }},
+    {kIdScrollDissolveColumnGroup, &ConfigDefaults::scrollingDissolveColumnGroupShortcut,
+     &Settings::scrollingDissolveColumnGroupShortcut,
+     QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Dissolve Linked Column Group"),
+     [](ShortcutManager* sm) {
+         Q_EMIT sm->scrollDissolveColumnGroupRequested();
+     }},
+    {kIdScrollEqualizeGroupColumnWidths, &ConfigDefaults::scrollingEqualizeGroupColumnWidthsShortcut,
+     &Settings::scrollingEqualizeGroupColumnWidthsShortcut,
+     QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Equalize Linked Column Widths"),
+     [](ShortcutManager* sm) {
+         Q_EMIT sm->scrollEqualizeGroupColumnWidthsRequested();
+     }},
 
     // ─── Cheatsheet ────────────────────────────────────────────────────────
     {kIdToggleCheatsheet, &ConfigDefaults::toggleCheatsheetShortcut, &Settings::toggleCheatsheetShortcut,

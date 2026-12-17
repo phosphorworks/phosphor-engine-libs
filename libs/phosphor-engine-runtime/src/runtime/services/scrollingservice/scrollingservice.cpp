@@ -123,6 +123,19 @@ ScrollingService::ScrollingService(PhosphorScrollEngine::ScrollEngine* engine, Q
         }
         Q_EMIT stripChanged(screenId);
     });
+    connect(m_engine, &PhosphorScrollEngine::ScrollEngine::columnGroupsChanged, this,
+            [this](const QString& screenId, const QString& groupsJson) {
+                if (screenId.isEmpty()) {
+                    return;
+                }
+                const bool retracts = groupsJson.isEmpty() || groupsJson == QLatin1String("[]");
+                if (retracts) {
+                    m_lastScrollColumnGroups.remove(screenId);
+                } else {
+                    m_lastScrollColumnGroups.insert(screenId, groupsJson);
+                }
+                Q_EMIT scrollColumnGroupsChanged(screenId, retracts ? QStringLiteral("[]") : groupsJson);
+            });
 }
 
 QStringList ScrollingService::scrollingScreens() const
@@ -447,6 +460,47 @@ bool ScrollingService::toggleMaximizeToEdges(const QString& screenId, const QStr
     return m_engine->toggleMaximizeToEdges(screenId, windowId);
 }
 
+bool ScrollingService::linkColumn(const QString& windowId, int delta)
+{
+    if (!m_engine || (delta != -1 && delta != 1)) {
+        return false;
+    }
+    QString targetScreen = windowId.isEmpty() ? m_engine->activeScreen() : m_engine->screenForTrackedWindow(windowId);
+    if (windowId.isEmpty() && (targetScreen.isEmpty() || !m_engine->isActiveOnScreen(targetScreen))) {
+        const QStringList active = scrollingScreens();
+        targetScreen = active.isEmpty() ? QString() : active.constFirst();
+    }
+    if (refusesScreenVerb(targetScreen)) {
+        return false;
+    }
+    return m_engine->linkColumnForWindow(windowId, delta, targetScreen);
+}
+
+bool ScrollingService::unlinkColumn(const QString& windowId)
+{
+    if (!m_engine) {
+        return false;
+    }
+    QString targetScreen = windowId.isEmpty() ? m_engine->activeScreen() : m_engine->screenForTrackedWindow(windowId);
+    if (windowId.isEmpty() && (targetScreen.isEmpty() || !m_engine->isActiveOnScreen(targetScreen))) {
+        const QStringList active = scrollingScreens();
+        targetScreen = active.isEmpty() ? QString() : active.constFirst();
+    }
+    if (refusesScreenVerb(targetScreen)) {
+        return false;
+    }
+    return m_engine->unlinkColumnForWindow(windowId, targetScreen);
+}
+
+QVariantMap ScrollingService::scrollColumnGroups() const
+{
+    QVariantMap out;
+    for (auto it = m_lastScrollColumnGroups.constBegin(); it != m_lastScrollColumnGroups.constEnd(); ++it) {
+        out.insert(it.key(), it.value());
+    }
+    return out;
+}
+
 void ScrollingService::clearWindowedFullscreen(const QString& windowId)
 {
     // Malformed input is a silent no-op and the engine's own lookup rejects an
@@ -574,6 +628,9 @@ QString ScrollingService::visibleStripJson(const QString& screenId) const
                 static_cast<int>(entry.tile.tabIndicatorPosition);
             obj[PhosphorProtocol::Service::StripPreviewKey::TabLength] = entry.tile.tabLengthProportion;
         }
+        if (entry.tile.linkId > 0) {
+            obj[PhosphorProtocol::Service::StripPreviewKey::Link] = entry.tile.linkId;
+        }
         arr.append(obj);
     }
     return QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact));
@@ -607,6 +664,7 @@ QString ScrollingService::stripModelJson(const QString& screenId) const
         col[Key::Display] = static_cast<int>(column.display);
         col[Key::ActiveTile] = column.activeTile;
         col[Key::Maximized] = column.maximized;
+        col[Key::Link] = column.linkId;
         QJsonArray tiles;
         for (const PhosphorScrollEngine::ScrollStripModelTile& tile : column.tiles) {
             QJsonObject t;
@@ -675,6 +733,7 @@ void ScrollingService::clearEngine()
         // connection inert rather than fatal.
         disconnect(m_engine, &PhosphorScrollEngine::ScrollEngine::stripContextChanged, this, nullptr);
         disconnect(m_engine, &PhosphorEngine::PlacementEngineBase::placementChanged, this, nullptr);
+        disconnect(m_engine, &PhosphorScrollEngine::ScrollEngine::columnGroupsChanged, this, nullptr);
         m_engine = nullptr;
     }
     // Object-state consistency, NOT gate correctness. clearEngine is terminal
@@ -684,6 +743,7 @@ void ScrollingService::clearEngine()
     // would just mean a detached adaptor whose "last broadcast" memory
     // contradicts every other slot it answers.
     m_lastBroadcastScreens.clear();
+    m_lastScrollColumnGroups.clear();
     // The autotile resolver IS cleared, unlike the two providers below,
     // because nulling the engine does not fence it the way it fences them:
     // its one reader is the screen-set relay, whose lambda tests no engine

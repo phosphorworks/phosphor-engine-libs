@@ -598,6 +598,7 @@ const QList<PhosphorControl::ConfigEntry>& scrollingWindowPageEntries()
             {QStringLiteral("scrollingHoldToReinsert"), behavior, CD::triggersKey(), triggers},
             {QStringLiteral("scrollingTriggersToggleMode"), behavior, CD::toggleActivationKey(), triggers},
             {QStringLiteral("scrollingReleaseGracePeriod"), behavior, CD::releaseGraceMsKey(), triggers},
+            {QStringLiteral("scrollingDropSideLinks"), behavior, CD::dropSideLinksKey(), triggers},
             // The toggle of each of the next two cards is a setting, so its
             // anchor is the anchor of the card.
             {dragScroll, CD::scrollingDragScrollGroup(), CD::enabledKey(), dragScroll},

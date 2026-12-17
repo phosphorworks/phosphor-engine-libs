@@ -159,7 +159,9 @@ QString actionDescription(const QString& type)
             "tabbed.");
     }
     if (type == ActionType::OpenColumnPlacement) {
-        return PlacementI18n::tr("Chooses whether a matching window opens its own column or joins the focused one.");
+        return PlacementI18n::tr(
+            "Chooses whether a matching window opens a standalone column, joins the focused column, or opens linked "
+            "with the focused column.");
     }
     if (type == ActionType::OpenMaximized) {
         return PlacementI18n::tr(
@@ -388,6 +390,11 @@ QString actionDescription(const QString& type)
         return PlacementI18n::tr(
             "Removes the outer gaps on the matched context while a single column is on the strip. The column "
             "keeps its own width, so it sits against one screen edge instead of growing to fill the screen.");
+    }
+    if (type == ActionType::SetScrollDropSideLinks) {
+        return PlacementI18n::tr(
+            "Links a dragged window dropped in a column's inner side band with that column on the matched "
+            "context. When off, side-band drops outside an existing linked column group create a standalone column.");
     }
     if (type == ActionType::SetScrollFocusFollowsMouse) {
         return PlacementI18n::tr(

@@ -570,6 +570,7 @@ bool DragResolver::settleDragInsertPreviewAt(int cursorX, int cursorY, const QSt
         popupTarget.primary = strip.columnIndex;
         popupTarget.secondary = strip.tileIndex;
         popupTarget.newSlot = strip.newColumn;
+        popupTarget.link = strip.link;
         popupOwns = popupTarget.isValid();
     }
 

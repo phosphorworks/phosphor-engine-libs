@@ -524,6 +524,9 @@ QString enumOptionLabel(const QString& type, const QString& key, const QString& 
         if (wireValue == PhosphorEngineRules::ColumnPlacementToken::Consume) {
             return PlacementI18n::tr("Consume into focused column");
         }
+        if (wireValue == PhosphorEngineRules::ColumnPlacementToken::Link) {
+            return PlacementI18n::tr("Link with focused column");
+        }
     }
     if (type == ActionType::SetScrollInsertPosition && key == ActionParam::Value) {
         if (wireValue == PhosphorEngineRules::ScrollInsertPositionToken::RightOfActive) {

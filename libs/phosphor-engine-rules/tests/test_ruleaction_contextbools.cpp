@@ -98,6 +98,11 @@ private Q_SLOTS:
         QVERIFY(action.has_value());
         QVERIFY(ActionRegistry::instance().slotFor(*action) != QString(ActionSlot::OsdEnabled));
     }
+
+    void testSetScrollDropSideLinks_fromJsonRoundTrip()
+    {
+        runContextBoolRoundTrip(ActionType::SetScrollDropSideLinks, QString(ActionSlot::ScrollDropSideLinks));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestRuleActionContextBools)

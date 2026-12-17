@@ -511,6 +511,7 @@ public:
     P_CONFIG_KEY(viewScrollStepPercentKey, "ViewScrollStepPercent")
     P_CONFIG_KEY(focusFollowsMouseMaxScrollKey, "FocusFollowsMouseMaxScroll")
     P_CONFIG_KEY(groupSameAppAsTabsKey, "GroupSameAppAsTabs")
+    P_CONFIG_KEY(dropSideLinksKey, "DropSideLinks")
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Config Keys — Scrolling.Behavior.DragScroll

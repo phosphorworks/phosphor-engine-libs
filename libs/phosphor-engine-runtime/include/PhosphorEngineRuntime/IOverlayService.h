@@ -108,6 +108,13 @@ public:
     // the declared type, so a caller holding the concrete service would
     // silently get a different one.
     virtual void updateScrollDropIndicator(const QString& screenId, const QRect& rect, bool animate) = 0;
+    /// Mark whether the scrolling drop indicator on @p screenId previews a
+    /// linked-column drop so the overlay draws a distinct cue.
+    virtual void setScrollDropIndicatorLinked(const QString& screenId, bool linked)
+    {
+        Q_UNUSED(screenId)
+        Q_UNUSED(linked)
+    }
 
     // Per-DRAG drop-indicator color overrides, resolved from the dragged
     // window's rules at drag start and cleared with an empty map when the drag
@@ -205,6 +212,7 @@ public:
         int columnIndex = -1;
         int tileIndex = -1;
         bool newColumn = false;
+        bool link = false;
 
         bool isValid() const
         {

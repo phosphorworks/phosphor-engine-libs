@@ -408,6 +408,9 @@ inline constexpr QLatin1StringView SetScrollFocusNewWindows{"setScrollFocusNewWi
 /// (the gap model is shared), but the rule slot is scrolling-only — a tiling
 /// screen keeps reading its own config.
 inline constexpr QLatin1StringView SetScrollSmartGaps{"setScrollSmartGaps"};
+/// Whether dropping a window on a column's inner side band links it with that
+/// column instead of opening a standalone column. Boolean `ActionParam::Value`.
+inline constexpr QLatin1StringView SetScrollDropSideLinks{"setScrollDropSideLinks"};
 /// Whether moving the pointer over a column focuses it on the matched
 /// context. Boolean `ActionParam::Value`. EFFECT-consumed: focus-follows-mouse
 /// lives entirely in the compositor, so the daemon resolves this per screen

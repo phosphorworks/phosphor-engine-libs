@@ -239,6 +239,18 @@ void EngineRuntime::connectScrollingShortcuts()
     wire(&ShortcutManager::scrollMinimizeColumnWidthRequested, plainVerb([](Scroll* s, const QString& id) {
         s->minimizeColumnWidth(id);
     }));
+    wire(&ShortcutManager::scrollLinkColumnRequested, intVerb([](Scroll* s, const QString& id, int delta) {
+        s->linkActiveColumn(delta, id);
+    }));
+    wire(&ShortcutManager::scrollUnlinkColumnRequested, plainVerb([](Scroll* s, const QString& id) {
+        s->unlinkActiveColumn(id);
+    }));
+    wire(&ShortcutManager::scrollDissolveColumnGroupRequested, plainVerb([](Scroll* s, const QString& id) {
+        s->dissolveActiveColumnGroup(id);
+    }));
+    wire(&ShortcutManager::scrollEqualizeGroupColumnWidthsRequested, plainVerb([](Scroll* s, const QString& id) {
+        s->equalizeGroupColumnWidths(id);
+    }));
 }
 
 } // namespace PhosphorEngineRuntime

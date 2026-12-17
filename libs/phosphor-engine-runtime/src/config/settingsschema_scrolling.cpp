@@ -444,6 +444,9 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
         {CD::groupSameAppAsTabsKey(), CD::scrollingGroupSameAppAsTabs(), QMetaType::Bool,
          QStringLiteral("Open a window as a tab of a column that already holds a window of the same application, "
                         "instead of giving it a column of its own.")},
+        {CD::dropSideLinksKey(), CD::scrollingDropSideLinks(), QMetaType::Bool,
+         QStringLiteral("Link a window dropped in a column's inner side band with that column. When off, side-band "
+                        "drops outside an existing linked column group create a standalone column.")},
         {CD::triggersKey(), CD::scrollingDragInsertTriggers(), QMetaType::QVariantList,
          QStringLiteral("Modifier and mouse-button combinations that insert a dragged window into the strip under the "
                         "cursor. It becomes a new column, or stacks into the column it lands on. Each entry is a "
@@ -719,6 +722,16 @@ void appendScrollingShortcutsSchema(PhosphorConfig::Schema& schema)
          QStringLiteral("Gives every window in the focused column an equal share of it.")},
         {CD::minimizeWindowHeightKey(), CD::scrollingMinimizeWindowHeightShortcut(), QMetaType::QString,
          QStringLiteral("Shrinks the focused window to the smallest size preset.")},
+        {CD::linkColumnPreviousKey(), CD::scrollingLinkColumnPreviousShortcut(), QMetaType::QString,
+         QStringLiteral("Links the focused column with the previous column along the strip.")},
+        {CD::linkColumnNextKey(), CD::scrollingLinkColumnNextShortcut(), QMetaType::QString,
+         QStringLiteral("Links the focused column with the next column along the strip.")},
+        {CD::unlinkColumnKey(), CD::scrollingUnlinkColumnShortcut(), QMetaType::QString,
+         QStringLiteral("Removes the focused column from its linked column group.")},
+        {CD::dissolveColumnGroupKey(), CD::scrollingDissolveColumnGroupShortcut(), QMetaType::QString,
+         QStringLiteral("Unlinks every column in the focused linked column group.")},
+        {CD::equalizeGroupColumnWidthsKey(), CD::scrollingEqualizeGroupColumnWidthsShortcut(), QMetaType::QString,
+         QStringLiteral("Gives every column in the focused linked column group an equal share of the screen.")},
     };
 }
 

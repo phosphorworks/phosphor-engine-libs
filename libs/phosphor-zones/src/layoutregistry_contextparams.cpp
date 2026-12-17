@@ -273,6 +273,7 @@ ContextScrollingParams LayoutRegistry::resolveContextScrollingParams(const QStri
         QString(PhosphorEngineRules::ActionSlot::ScrollCropStraddlers),
         QString(PhosphorEngineRules::ActionSlot::ScrollFocusNewWindows),
         QString(PhosphorEngineRules::ActionSlot::ScrollSmartGaps),
+        QString(PhosphorEngineRules::ActionSlot::ScrollDropSideLinks),
         QString(PhosphorEngineRules::ActionSlot::ScrollFocusFollowsMouse),
         QString(PhosphorEngineRules::ActionSlot::ScrollFocusFollowsMouseMaxScroll),
         QString(PhosphorEngineRules::ActionSlot::ScrollStickyWindowHandling),
@@ -504,6 +505,7 @@ ContextScrollingParams LayoutRegistry::resolveContextScrollingParams(const QStri
     readBool(PhosphorEngineRules::ActionSlot::ScrollCropStraddlers, params.cropStraddlers);
     readBool(PhosphorEngineRules::ActionSlot::ScrollFocusNewWindows, params.focusNewWindows);
     readBool(PhosphorEngineRules::ActionSlot::ScrollSmartGaps, params.smartGaps);
+    readBool(PhosphorEngineRules::ActionSlot::ScrollDropSideLinks, params.dropSideLinks);
     readBool(PhosphorEngineRules::ActionSlot::ScrollFocusFollowsMouse, params.focusFollowsMouse);
     readFraction(PhosphorEngineRules::ActionSlot::ScrollFocusFollowsMouseMaxScroll, params.focusFollowsMouseMaxScroll,
                  PhosphorEngineRules::MinFocusFollowsMouseMaxScrollRatio,

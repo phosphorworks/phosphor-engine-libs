@@ -42,8 +42,49 @@ namespace {
 /// usable join-as-tile middle.
 constexpr int kEdgeBandMaxPx = 96;
 constexpr int kEdgeBandDivisor = 4;
+/// Outer sub-band next to a column boundary (D5): opens a standalone column.
+/// The remaining inner part of the side band links when drop-side-links is on.
+constexpr int kOuterEdgeBandMaxPx = 24;
+constexpr int kOuterEdgeBandDivisor = 8;
 
 using DropTarget = PhosphorEngine::IPlacementEngine::DragInsertTarget;
+
+/// Insert a new column for @p target (handling optional @c target.link).
+/// Shared between commitDragInsertPreview and dragInsertIndicatorRect so the
+/// indicator probe and the commit always produce identical strip structure.
+bool insertDropNewColumn(ScrollStrip& strip, const DropTarget& target, const QString& windowId,
+                         const FloatRestore& intents, const ScrollLayoutParams& params)
+{
+    const int preCount = strip.columnCount();
+    const int insertCol = std::clamp(target.primary, 0, preCount);
+    int seedLinkId = 0;
+    int linkNeighborBefore = -1;
+    if (target.link && preCount > 0) {
+        if (target.secondary >= 0 && target.secondary < preCount) {
+            linkNeighborBefore = target.secondary;
+        } else if (insertCol > 0 && insertCol < preCount && strip.columns().at(insertCol - 1).linkId > 0
+                   && strip.columns().at(insertCol - 1).linkId == strip.columns().at(insertCol).linkId) {
+            linkNeighborBefore = insertCol - 1;
+        } else {
+            linkNeighborBefore = insertCol < preCount ? insertCol : (insertCol - 1);
+        }
+        if (insertCol > 0 && insertCol < preCount) {
+            const int leftLink = strip.columns().at(insertCol - 1).linkId;
+            const int rightLink = strip.columns().at(insertCol).linkId;
+            if (leftLink > 0 && leftLink == rightLink) {
+                seedLinkId = leftLink;
+            }
+        }
+    }
+    if (!strip.insertWindowAt(insertCol, windowId, intents.width, intents.display, params, seedLinkId)) {
+        return false;
+    }
+    if (target.link && linkNeighborBefore >= 0) {
+        const int neighborAfter = linkNeighborBefore >= insertCol ? (linkNeighborBefore + 1) : linkNeighborBefore;
+        strip.linkColumns(insertCol, neighborAfter);
+    }
+    return true;
+}
 
 /// The target that a drop on @p target lands on in @p strip. A join of a
 /// column that cannot hold the dragged window (ScrollStrip::columnHoldsArrival,
@@ -64,9 +105,12 @@ DropTarget heldDropTarget(const ScrollStrip& strip, DropTarget target, const QSi
         return target;
     }
     target.primary = joinColumn + 1;
-    target.secondary = -1;
+    // D9: a forced split from a grouped target joins that group.
+    const bool targetGrouped = strip.isGrouped(joinColumn);
+    target.secondary = targetGrouped ? joinColumn : -1;
     target.newSlot = true;
     target.leadingEdge = false;
+    target.link = targetGrouped;
     return target;
 }
 
@@ -138,6 +182,14 @@ FloatRestore ScrollEngine::captureDragSlot(const ScrollStrip& strip, const QStri
     if (column.tiles.size() > 1) {
         slot.tileIndex = tileIdx;
         slot.stackAnchor = column.anchorSiblingFor(slot.tileIndex);
+    } else if (strip.isGrouped(columnIdx)) {
+        const ScrollStrip::ColumnGroupRange range = strip.groupRange(columnIdx);
+        if (columnIdx > range.first && !strip.columns().at(columnIdx - 1).tiles.isEmpty()) {
+            slot.linkLeftAnchor = strip.columns().at(columnIdx - 1).tiles.first().windowId;
+        }
+        if (columnIdx < range.last && !strip.columns().at(columnIdx + 1).tiles.isEmpty()) {
+            slot.linkRightAnchor = strip.columns().at(columnIdx + 1).tiles.first().windowId;
+        }
     }
     return slot;
 }
@@ -158,7 +210,38 @@ bool ScrollEngine::dragPreviewRestoreSlot(ScrollState* state, const QString& win
         }
     }
     if (!inserted && slot.column >= 0) {
-        inserted = strip.insertWindowAt(slot.column, windowId, slot.width, slot.display, params);
+        int insertCol = slot.column;
+        const int leftAnchorCol = slot.linkLeftAnchor.isEmpty() ? -1 : strip.columnOfWindow(slot.linkLeftAnchor);
+        const int rightAnchorCol = slot.linkRightAnchor.isEmpty() ? -1 : strip.columnOfWindow(slot.linkRightAnchor);
+        if (leftAnchorCol >= 0) {
+            insertCol = leftAnchorCol + 1;
+        } else if (rightAnchorCol >= 0) {
+            insertCol = rightAnchorCol;
+        }
+        int seedLinkId = 0;
+        const bool anchorAdjacent = (leftAnchorCol >= 0 && insertCol == leftAnchorCol + 1)
+            || (rightAnchorCol >= 0 && insertCol == rightAnchorCol);
+        if (anchorAdjacent && insertCol > 0 && insertCol < strip.columnCount()) {
+            const int leftLink = strip.columns().at(insertCol - 1).linkId;
+            const int rightLink = strip.columns().at(insertCol).linkId;
+            if (leftLink > 0 && leftLink == rightLink) {
+                seedLinkId = leftLink;
+            }
+        }
+        inserted = strip.insertWindowAt(insertCol, windowId, slot.width, slot.display, params, seedLinkId);
+        if (inserted) {
+            const int placedCol = strip.columnOfWindow(windowId);
+            if (placedCol >= 0) {
+                if (!slot.linkLeftAnchor.isEmpty() && placedCol > 0
+                    && strip.columnOfWindow(slot.linkLeftAnchor) == placedCol - 1) {
+                    strip.linkColumns(placedCol - 1, placedCol);
+                }
+                if (!slot.linkRightAnchor.isEmpty() && placedCol + 1 < strip.columnCount()
+                    && strip.columnOfWindow(slot.linkRightAnchor) == placedCol + 1) {
+                    strip.linkColumns(placedCol, placedCol + 1);
+                }
+            }
+        }
     }
     if (!inserted) {
         inserted = strip.insertWindow(windowId, params.defaultColumnWidth, effectiveDefaultColumnDisplay(screenId),
@@ -563,8 +646,7 @@ void ScrollEngine::commitDragInsertPreview()
     bool joinedColumn = false;
     if (dropTarget.isValid()) {
         if (dropTarget.newSlot || strip.isEmpty()) {
-            inserted = strip.insertWindowAt(std::clamp(dropTarget.primary, 0, strip.columnCount()), p.windowId,
-                                            dropIntents.width, dropIntents.display, params);
+            inserted = insertDropNewColumn(strip, dropTarget, p.windowId, dropIntents, params);
             createdColumn = inserted;
         } else {
             const int joinColumn = std::clamp(dropTarget.primary, 0, strip.columnCount() - 1);
@@ -616,6 +698,8 @@ void ScrollEngine::commitDragInsertPreview()
             carried.column = -1;
             carried.tileIndex = -1;
             carried.stackAnchor.clear();
+            carried.linkLeftAnchor.clear();
+            carried.linkRightAnchor.clear();
             carried.leaveSequence = 0;
         }
         // The float capture's exclusivity invariant (ScrollStashTypes.h):
@@ -1031,6 +1115,8 @@ ScrollEngine::computeDragInsertTargetAtPoint(const QString& screenId, const QPoi
     // column, and the within-column stack's direction picks the tile slot.
     // Reading x and y directly would ask a vertical strip's columns to be
     // ordered by x, which they are not.
+    const QString effectiveScreen = previewOwnsScreen ? m_dragInsertPreview->targetScreenId : screenId;
+    const bool sideLinks = effectiveDropSideLinks(overridesForScreen(effectiveScreen));
     const int cursorMain = params.axis.mainPos(cursorPos);
     const int cursorCross = params.axis.crossPos(cursorPos);
     for (int vi = 0; vi < visibleColumns.size(); ++vi) {
@@ -1038,53 +1124,61 @@ ScrollEngine::computeDragInsertTargetAtPoint(const QString& screenId, const QPoi
         const bool isFirstVisible = vi == 0;
         const bool isLastVisible = vi == visibleColumns.size() - 1;
         // Cursor before this visible column's main-axis span: the gap ahead
-        // of it (or the strip's visible leading edge) → a new column at its
-        // index. From the leading edge that is "insert ahead of everything I
-        // can see", rendered as a past-the-edge hint.
+        // of it (or the strip's visible leading edge) -> a new column at its
+        // index. Inside a linked group, every interior boundary links (D5).
         if (cursorMain < params.axis.mainLow(column.rect)) {
+            const bool insideGroup = column.linkId > 0 && column.columnIndex > 0
+                && state->strip().columns().at(column.columnIndex - 1).linkId == column.linkId;
             target.primary = column.columnIndex;
             target.newSlot = true;
-            target.leadingEdge = isFirstVisible;
+            target.leadingEdge = isFirstVisible && !insideGroup;
+            target.link = insideGroup;
+            target.secondary = insideGroup ? (column.columnIndex - 1) : -1;
             return target;
         }
         if (cursorMain > params.axis.mainHigh(column.rect)) {
             continue;
         }
-        // Inside this column's main-axis span: the two end bands open a new
-        // column at THIS column's spot (the column steps aside and the
-        // indicator covers it), the middle joins it as a tile at the
-        // cross-resolved slot. Symmetric by construction: each boundary
-        // belongs to exactly one band — the trailing neighbor's leading band
-        // — and only the view's two extremes differ, hinting past their
-        // screen edge instead (the first visible column's leading band and
-        // the last one's trailing band).
-        // Floor of 1 so integer division on a degenerate sliver still
-        // leaves bands.
-        const int band = std::clamp(params.axis.mainSize(column.rect) / kEdgeBandDivisor, 1, kEdgeBandMaxPx);
-        // The middle band joins only a column that can hold the dragged
-        // window beside its tiles. A stack that cannot fit its minimums lays
-        // its trailing tiles out past the work area. There they are parked off
-        // the screen, and the window is gone from view. For such a column the
-        // leading half answers as the leading band and the trailing half as
-        // the trailing band, so every drop on it opens a column. The dragged
-        // window's minimum is the one that the preview carries.
-        // windowMinSizeUpdated keeps it current through the drag.
+        // D5: split each side band into an outer standalone sub-band (1/8 of
+        // column, 24 px max) and an inner linking sub-band. Inside a linked
+        // group, every interior boundary links regardless of the setting.
+        const int colMain = params.axis.mainSize(column.rect);
+        const int band = std::clamp(colMain / kEdgeBandDivisor, 1, kEdgeBandMaxPx);
+        const int outerBand = std::min(band, std::clamp(colMain / kOuterEdgeBandDivisor, 1, kOuterEdgeBandMaxPx));
         const QSize draggedMin = m_dragInsertPreview
             ? QSize(m_dragInsertPreview->carried.minWidth, m_dragInsertPreview->carried.minHeight)
             : QSize(0, 0);
         const bool joinFits =
             state->strip().columnHoldsArrival(column.columnIndex, params.axis.crossSize(draggedMin), params);
-        const int leadingBandEnd = joinFits ? params.axis.mainLow(column.rect) + band
-                                            : params.axis.mainLow(column.rect) + params.axis.mainSize(column.rect) / 2;
+        const bool leadInsideGroup = column.linkId > 0 && column.columnIndex > 0
+            && state->strip().columns().at(column.columnIndex - 1).linkId == column.linkId;
+        const bool trailInsideGroup = column.linkId > 0 && column.columnIndex + 1 < state->strip().columnCount()
+            && state->strip().columns().at(column.columnIndex + 1).linkId == column.linkId;
+        const int leadingBandEnd =
+            joinFits ? params.axis.mainLow(column.rect) + band : params.axis.mainLow(column.rect) + colMain / 2;
         if (cursorMain < leadingBandEnd) {
+            const bool inOuter = cursorMain < params.axis.mainLow(column.rect) + outerBand;
+            const bool wantLink = leadInsideGroup || (!inOuter && (sideLinks || (!joinFits && column.linkId > 0)));
             target.primary = column.columnIndex;
             target.newSlot = true;
-            target.leadingEdge = isFirstVisible;
+            target.leadingEdge = isFirstVisible && !wantLink;
+            target.link = wantLink;
+            target.secondary = wantLink ? column.columnIndex : -1;
             return target;
         }
         if (!joinFits || cursorMain > params.axis.mainHigh(column.rect) - band) {
-            target.primary = isLastVisible ? column.columnIndex + 1 : column.columnIndex;
-            target.newSlot = true;
+            const bool inOuter = cursorMain > params.axis.mainHigh(column.rect) - outerBand;
+            const bool wantLink = trailInsideGroup || (!inOuter && (sideLinks || (!joinFits && column.linkId > 0)));
+            if (wantLink) {
+                target.primary = column.columnIndex + 1;
+                target.newSlot = true;
+                target.leadingEdge = false;
+                target.link = true;
+                target.secondary = column.columnIndex;
+            } else {
+                target.primary = isLastVisible ? column.columnIndex + 1 : column.columnIndex;
+                target.newSlot = true;
+            }
             return target;
         }
         target.primary = column.columnIndex;
@@ -1220,8 +1314,7 @@ QRect ScrollEngine::dragInsertIndicatorRect(const QString& screenId) const
     // commit's createdColumn, for the maximize-to-edges stamp below.
     const bool createsColumn = target.newSlot || probe.isEmpty();
     if (createsColumn) {
-        inserted = probe.insertWindowAt(std::clamp(target.primary, 0, probe.columnCount()), p.windowId,
-                                        dropIntents.width, dropIntents.display, params);
+        inserted = insertDropNewColumn(probe, target, p.windowId, dropIntents, params);
     } else {
         const int joinColumn = std::clamp(target.primary, 0, probe.columnCount() - 1);
         const int tileIndex =
@@ -1345,6 +1438,26 @@ QRect ScrollEngine::dragInsertIndicatorRect(const QString& screenId) const
     // Resolved away (every column zero-width on a degenerate work area, or the
     // tile hidden behind an active tab). Nothing truthful to paint.
     return {};
+}
+
+bool ScrollEngine::dragInsertTargetIsLinked(const QString& screenId) const
+{
+    if (!m_dragInsertPreview
+        || !PhosphorScreens::ScreenIdentity::screensMatch(m_dragInsertPreview->targetScreenId, screenId)) {
+        return false;
+    }
+    if (!m_dragInsertPreview->lastTarget.isValid()) {
+        return false;
+    }
+    const ScrollState* state = m_states.stateForKey(m_dragInsertPreview->targetKey);
+    if (!state) {
+        return false;
+    }
+    const DragInsertPreview& p = *m_dragInsertPreview;
+    const DragInsertTarget target =
+        heldDropTarget(state->strip(), p.lastTarget, QSize(p.carried.minWidth, p.carried.minHeight),
+                       layoutParamsForScreen(p.targetScreenId));
+    return target.newSlot && target.link;
 }
 
 void ScrollEngine::setInteractiveDragWindow(const QString& windowId)

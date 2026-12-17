@@ -545,6 +545,56 @@ bool ScrollStrip::expandActiveColumnToAvailableWidth(const ScrollLayoutParams& p
     if (current >= workW) {
         return reattachViewIf(clearedEdges);
     }
+    // When the active column belongs to a linked group with at least two
+    // visible members, expand the active column to fill the leftover space of
+    // the group (or of the fully visible span containing the group) so sibling
+    // members stay on screen instead of being pushed out by a single-column
+    // maximize.
+    if (isGrouped(m_activeColumnIdx)) {
+        const ColumnGroupRange range = groupRange(m_activeColumnIdx);
+        QVector<int> groupMembers;
+        for (int i = range.first; i <= range.last; ++i) {
+            if (columnExtentPx(m_columns.at(i), params) > 0) {
+                groupMembers.append(i);
+            }
+        }
+        if (groupMembers.size() >= 2) {
+            const GroupSpanPx span = groupSpanPx(m_activeColumnIdx, params);
+            int leadIdx = groupMembers.first();
+            int taken = span.extent;
+            if (!isCenteringActiveColumn(params)) {
+                const QVector<int> visible = fullyVisibleColumnIndices(params);
+                bool allGroupVisible = true;
+                for (const int idx : groupMembers) {
+                    if (!visible.contains(idx)) {
+                        allGroupVisible = false;
+                        break;
+                    }
+                }
+                if (allGroupVisible && !visible.isEmpty()) {
+                    leadIdx = visible.first();
+                    taken = params.gap * (visible.size() - 1);
+                    for (const int idx : visible) {
+                        taken += columnExtentPx(m_columns.at(idx), params);
+                    }
+                }
+            }
+            const int leftover = workW - taken;
+            if (leftover <= 0) {
+                return reattachViewIf(clearedEdges);
+            }
+            const int target = qMin(workW, current + leftover);
+            if (target == current) {
+                return reattachViewIf(clearedEdges);
+            }
+            col->width = ColumnWidth::makeFixed(target);
+            if (m_preMaximizeColumnIdx == m_activeColumnIdx) {
+                m_preMaximizeColumnIdx = -1;
+            }
+            m_viewAnchor = columnStripPos(m_activeColumnIdx, params) - columnStripPos(leadIdx, params);
+            return reattachViewIf(true);
+        }
+    }
     // A centering policy pins the active column to the middle of the
     // viewport, so its position after the resize is not ours to choose and
     // "fill what is left" has no stable answer. niri takes the simple way out
@@ -608,30 +658,45 @@ bool ScrollStrip::expandActiveColumnToAvailableWidth(const ScrollLayoutParams& p
 
 bool ScrollStrip::equalizeVisibleColumnWidths(const ScrollLayoutParams& params)
 {
+    if (m_activeColumnIdx >= 0 && isGrouped(m_activeColumnIdx)) {
+        const ColumnGroupRange range = groupRange(m_activeColumnIdx);
+        QVector<int> members;
+        for (int i = range.first; i <= range.last; ++i) {
+            if (!m_columns.at(i).isEmpty() && !m_columns.at(i).isFullyMinimized()) {
+                members.append(i);
+            }
+        }
+        if (members.size() >= 2) {
+            return equalizeColumnSubset(members, params);
+        }
+    }
+    return equalizeColumnSubset({}, params);
+}
+
+bool ScrollStrip::equalizeGroupColumnWidths(const ScrollLayoutParams& params)
+{
+    if (m_activeColumnIdx < 0 || !isGrouped(m_activeColumnIdx)) {
+        return false;
+    }
+    const ColumnGroupRange range = groupRange(m_activeColumnIdx);
+    QVector<int> members;
+    for (int i = range.first; i <= range.last; ++i) {
+        if (!m_columns.at(i).isEmpty() && !m_columns.at(i).isFullyMinimized()) {
+            members.append(i);
+        }
+    }
+    if (members.size() < 2) {
+        return false;
+    }
+    return equalizeColumnSubset(members, params);
+}
+
+bool ScrollStrip::equalizeColumnSubset(const QVector<int>& indices, const ScrollLayoutParams& params)
+{
     const int workW = params.axis.mainSize(params.workArea);
     if (workW <= 0) {
         return false; // degenerate area, the sibling width verbs' bail
     }
-    // Drop the ACTIVE column's maximize-to-edges override BEFORE measuring —
-    // expandActiveColumnToAvailableWidth's drop-then-measure order. A
-    // maximized active column measures at the RAW main extent, which pushes
-    // the neighbors it is drawn over along the strip and out of the group,
-    // and those neighbors are exactly what the user asked to share the
-    // screen with. The drop is itself the change, the rule
-    // setActiveColumnWidth states.
-    //
-    // The other members are measured AS DRAWN, override and all, and their
-    // overrides drop in the write loop below. Two rules, deliberately: the
-    // active column's override is the one this verb is asked to undo, while
-    // a maximized neighbor that is drawn at the raw extent is a column the
-    // user sees at that size, and the view it covers is the view the group is
-    // taken from.
-    //
-    // It is PROVISIONAL until the verb commits, though, because the measure it
-    // enables can still land on a bail: a lone column or an off-screen active
-    // one refuses, and refusing while having silently un-maximized the column
-    // would be a change the user asked equalize for and did not get. Every
-    // bail puts it back.
     Column* active = activeColumnMutable();
     const bool clearedEdges = active && active->maximizedToEdges;
     if (clearedEdges) {
@@ -643,20 +708,7 @@ bool ScrollStrip::equalizeVisibleColumnWidths(const ScrollLayoutParams& params)
         }
         return false;
     };
-    // Every column whose strip span intersects the viewport, clipped ones
-    // included. Counting only the fully visible ones left the verb dead after
-    // the commonest way columns become unequal, a hand resize that widens one
-    // and pushes its neighbor part way past the edge, since one fully
-    // visible column has nothing to equalize against. The re-anchor below
-    // lands the group's lead column at the lead edge, so a clipped column
-    // taken in ends up whole on screen.
-    //
-    // Intersection is the strip model's answer, not the compositor's: under
-    // the default edge clamp the engine PARKS a straddler whose sliver is
-    // under its peek floor (resolveTilePlacement), so a member can be one
-    // nothing currently draws. It joins all the same and comes back as a full
-    // share, which is the point of pressing the key with a column pushed off.
-    const QVector<int> visible = visibleColumnIndices(params);
+    const QVector<int> visible = indices.isEmpty() ? visibleColumnIndices(params) : indices;
     // One column has nothing to equalize against; "equal" would mean "full
     // width", which is maximize's job.
     const int n = visible.size();

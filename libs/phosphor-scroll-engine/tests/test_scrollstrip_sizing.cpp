@@ -82,6 +82,7 @@ private Q_SLOTS:
     void centeringMeasuresFromTheWorkAreasCrossOriginNotTheScreens();
     void centeringMovesOnlyTheShortColumnAndNotItsFullHeightNeighbour();
     void centeringYieldsNoOffsetWhenTheStackOverflowsTheCrossExtent();
+    void linkedGroupSpanAndFloorDecideFitAndMaximizeFallback();
 };
 
 // The client half of the height floor, which the engine-minimum slots in the
@@ -1069,6 +1070,43 @@ void TestScrollStripSizing::centeringYieldsNoOffsetWhenTheStackOverflowsTheCross
     const QRect first = rectOf(resolved, QStringLiteral("a"));
     QVERIFY(Ax::crossLen(first) >= floorPx);
     QCOMPARE(Ax::crossPos(first), 0);
+}
+
+void TestScrollStripSizing::linkedGroupSpanAndFloorDecideFitAndMaximizeFallback()
+{
+    ScrollLayoutParams params = defaultParams();
+    params.centerFocusedColumn = CenterFocusedColumn::Always;
+    ScrollStrip strip;
+    QVERIFY(strip.insertWindow(QStringLiteral("a"), ColumnWidth::makeFixed(400), ColumnDisplay::Normal, params));
+    QVERIFY(strip.insertWindow(QStringLiteral("b"), ColumnWidth::makeFixed(400), ColumnDisplay::Normal, params));
+    QVERIFY(strip.linkColumns(0, 1));
+
+    // Group span includes both columns plus the inner gap.
+    const ScrollStrip::GroupSpanPx span = strip.groupSpanPx(0, params);
+    QCOMPARE(span.pos, 0);
+    QCOMPARE(span.extent, 400 + params.gap + 400);
+
+    // Group minimum floor sums member floors plus inner gap.
+    const QSize min700 = Ax::t(QSize(700, 100));
+    QVERIFY(strip.setWindowMinimumSize(QStringLiteral("a"), min700.width(), min700.height()));
+    QVERIFY(strip.setWindowMinimumSize(QStringLiteral("b"), min700.width(), min700.height()));
+    QCOMPARE(strip.groupMinExtentPx(0, params), 700 + params.gap + 700);
+    // Because group floor (1410) exceeds viewport (1200), centering falls back to the focused member.
+    QVERIFY(strip.focusColumn(0, params));
+    const ResolvedStrip overflowed = strip.relayout(params);
+    const QRect rectA = rectOf(overflowed, QStringLiteral("a"));
+    QCOMPARE(Ax::mainPos(rectA), (ScrollTestUtils::kMainExtent - Ax::mainLen(rectA)) / 2);
+
+    // D8: Maximizing a member keeps the link intact while centering falls back to the maximized member.
+    QVERIFY(strip.setWindowMinimumSize(QStringLiteral("a"), 0, 0));
+    QVERIFY(strip.setWindowMinimumSize(QStringLiteral("b"), 0, 0));
+    QVERIFY(strip.toggleMaximizeActiveColumn(params));
+    strip.updateViewForFocus(params);
+    QVERIFY(strip.isGrouped(0));
+    QVERIFY(strip.isGrouped(1));
+    const QRect maxA = rectOf(strip.relayout(params), QStringLiteral("a"));
+    QCOMPARE(Ax::mainLen(maxA), ScrollTestUtils::kMainExtent);
+    QCOMPARE(Ax::mainPos(maxA), 0);
 }
 
 QTEST_APPLESS_MAIN(TestScrollStripSizing)

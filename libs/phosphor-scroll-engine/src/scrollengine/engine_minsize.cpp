@@ -30,8 +30,21 @@ constexpr int kFrameEdgeRoundingPx = 1;
 /// to resize symmetrically under it, so the two cannot disagree.
 bool relayoutCentersResizedColumn(const ScrollStrip& strip, int colIdx, const ScrollLayoutParams& params)
 {
-    return colIdx >= 0 && colIdx == strip.activeColumnIndex() && strip.isCenteringActiveColumn(params)
-        && !strip.viewDetached();
+    if (colIdx < 0 || !strip.isCenteringActiveColumn(params) || strip.viewDetached()) {
+        return false;
+    }
+    if (colIdx == strip.activeColumnIndex()) {
+        return true;
+    }
+    if (strip.isGrouped(colIdx)) {
+        const ScrollStrip::ColumnGroupRange range = strip.groupRange(colIdx);
+        const int workMain = params.axis.mainSize(params.workArea);
+        if (strip.activeColumnIndex() >= range.first && strip.activeColumnIndex() <= range.last && workMain > 0) {
+            const ScrollStrip::GroupSpanPx span = strip.groupSpanPx(colIdx, params);
+            return span.extent > 0 && span.extent <= workMain && strip.groupMinExtentPx(colIdx, params) <= workMain;
+        }
+    }
+    return false;
 }
 
 } // namespace
@@ -81,9 +94,42 @@ PhosphorEngine::CenteredResize::Span ScrollEngine::centeredResizeSpan(const QStr
     const int reservation = ScrollStrip::tabbedMainReservationPx(column, params);
     const TabIndicatorPosition indicator = params.tabIndicator.position;
     const bool reservedOnLowSide = indicator == TabIndicatorPosition::Left || indicator == TabIndicatorPosition::Top;
+    const int workMain = params.axis.mainSize(params.workArea);
+    int earlierExtent = 0;
+    int laterExtent = 0;
+    if (strip.isGrouped(colIdx)) {
+        const ScrollStrip::GroupSpanPx groupSpan = strip.groupSpanPx(colIdx, params);
+        if (groupSpan.extent > 0 && groupSpan.extent <= workMain
+            && strip.groupMinExtentPx(colIdx, params) <= workMain) {
+            const ScrollStrip::ColumnGroupRange range = strip.groupRange(colIdx);
+            for (int i = range.first; i < colIdx; ++i) {
+                const Column& member = strip.columns().at(i);
+                if (member.isEmpty() || member.isFullyMinimized()) {
+                    continue;
+                }
+                const int w = strip.windowColumnMainExtentPx(member.tiles.first().windowId, params);
+                if (w > 0) {
+                    earlierExtent += w + params.gap;
+                }
+            }
+            for (int i = colIdx + 1; i <= range.last; ++i) {
+                const Column& member = strip.columns().at(i);
+                if (member.isEmpty() || member.isFullyMinimized()) {
+                    continue;
+                }
+                const int w = strip.windowColumnMainExtentPx(member.tiles.first().windowId, params);
+                if (w > 0) {
+                    laterExtent += params.gap + w;
+                }
+            }
+        }
+    }
     PhosphorEngine::CenteredResize::Span span;
-    span.low = params.axis.mainLow(params.workArea) + (reservedOnLowSide ? reservation : 0);
-    span.extent = params.axis.mainSize(params.workArea) - reservation;
+    span.low = params.axis.mainLow(params.workArea) + earlierExtent + (reservedOnLowSide ? reservation : 0);
+    span.extent = workMain - (earlierExtent + laterExtent) - reservation;
+    if (span.extent <= 0) {
+        return {};
+    }
     // The column's floor holds every tile of it, so a stacked sibling with a
     // larger minimum stops the drag where the release would stop it. Only the
     // declared minimums count: the release drops the committed floors of the

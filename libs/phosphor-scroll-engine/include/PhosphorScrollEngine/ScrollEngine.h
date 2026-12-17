@@ -422,6 +422,26 @@ public:
     /// ones included (Karousel equalize; ScrollStrip carries the contract).
     /// Refuses with fewer than two.
     void equalizeVisibleColumnWidths(const QString& screenId);
+    /// Equalize the widths of the active column's linked group across the
+    /// viewport.
+    void equalizeGroupColumnWidths(const QString& screenId);
+    /// Link the active column's group with the adjacent column or group in
+    /// @p delta direction (-1 previous, +1 next).
+    void linkActiveColumn(int delta, const QString& screenId);
+    /// Remove the active column from its linked group.
+    void unlinkActiveColumn(const QString& screenId);
+    /// Dissolve the linked group containing the active column.
+    void dissolveActiveColumnGroup(const QString& screenId);
+    /// Script and D-Bus entry point: link the column holding @p windowId (or
+    /// the active column when @p windowId is empty) with its neighbor in
+    /// @p delta direction (-1 or +1). Returns true when the strip changed.
+    bool linkColumnForWindow(const QString& windowId, int delta, const QString& screenId = QString());
+    /// Script and D-Bus entry point: unlink the column holding @p windowId (or
+    /// the active column when @p windowId is empty) from its group. Returns
+    /// true when the strip changed.
+    bool unlinkColumnForWindow(const QString& windowId, const QString& screenId = QString());
+    /// Number of linked-column groups currently active on @p screenId.
+    int linkedGroupCount(const QString& screenId) const;
     /// The focused column at the smallest preset (Karousel minimize-width).
     /// The strip falls back to the engine floor when the vocabulary is
     /// empty, an arm only a test or an embedder handing the strip bare
@@ -996,6 +1016,7 @@ public:
     /// on a parked column reports where it truly lands, and the overlay
     /// clips.
     QRect dragInsertIndicatorRect(const QString& screenId) const override;
+    bool dragInsertTargetIsLinked(const QString& screenId) const override;
     /// While set, applyLayout never emits this window's rect,
     /// onWindowResized never reconciles its acks, reportCommittedSize learns
     /// nothing from its commits, and a grouped open never joins its column as
@@ -1309,6 +1330,10 @@ Q_SIGNALS:
     /// compositor enriches the window ids with titles and urgency and paints
     /// the pills itself.
     void tabStripsChanged(const QString& screenId, const QString& stripsJson);
+    /// Linked-column group geometry payload for @p screenId (D10), encoded as a
+    /// compact JSON array using PhosphorProtocol::Service::ScrollColumnGroupKey.
+    /// An empty array ("[]") clears the screen's groups.
+    void columnGroupsChanged(const QString& screenId, const QString& groupsJson);
 
 private:
     // engine_core.cpp
@@ -1356,6 +1381,9 @@ private:
     /// Latch-guarded tab-strip clear: emits the "[]" payload once for a
     /// screen that had a strip showing, no-op otherwise.
     void clearTabStripsForScreen(const QString& screenId);
+    /// Latch-guarded linked-column group clear: emits "[]" once for a screen
+    /// that previously reported non-empty groups.
+    void clearColumnGroupsForScreen(const QString& screenId);
     // engine_context.cpp
     /// Tear down one context state: appends its windows to
     /// @p releasedWindows, drops the per-window memories that tie a window to
@@ -2080,6 +2108,10 @@ private:
         /// A sibling of a shared column and the window's tile index in it.
         /// Empty when the window had the column to itself.
         QString stackAnchor;
+        /// Neighboring window ids from the same linked-column group when the
+        /// window left its origin strip for an own workspace (D4).
+        QString linkLeftAnchor;
+        QString linkRightAnchor;
         int tileIndex = -1;
         ColumnWidth width;
         ColumnDisplay display = ColumnDisplay::Normal;
@@ -2263,6 +2295,8 @@ private:
     /// emit-on-change gate for tabStripsChanged (the empty case latches via
     /// m_screensWithTabStrips instead). Swept with the screen's state.
     QHash<QString, QString> m_lastTabStripPayload;
+    QSet<QString> m_screensWithColumnGroups;
+    QHash<QString, QString> m_lastColumnGroupPayload;
 
     // engine_overrides.cpp
     /// Effective per-screen values: the rule override when present, else the
@@ -2294,6 +2328,9 @@ private:
     /// loop: it is a per-SCREEN verdict, so re-resolving it per tile would
     /// rebuild the override map once per window on the relayout path.
     bool effectiveCropStraddlers(const QVariantMap& overrides) const;
+    /// Live or rule-overridden drop-side-links verdict (D5): true when
+    /// dropping on a column's inner side band links the new column with it.
+    bool effectiveDropSideLinks(const QVariantMap& overrides) const;
     /// Falls back to the LIVE IScrollSettings read rather than a cached
     /// member: focus-new-windows is one of the two behaviors the engine
     /// never caches (groupSameAppAsTabs below is the other), and reading it

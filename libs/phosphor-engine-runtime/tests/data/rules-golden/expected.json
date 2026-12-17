@@ -213,7 +213,8 @@
                 {
                     "enum": [
                         "newColumn",
-                        "consume"
+                        "consume",
+                        "link"
                     ],
                     "key": "value",
                     "kind": "enum"
@@ -1607,6 +1608,26 @@
                     "max": 100,
                     "min": 5,
                     "scale": 0.01
+                }
+            ],
+            "tags": [
+                "layoutEngine"
+            ],
+            "terminal": false,
+            "userAuthorable": true
+        },
+        "setScrollDropSideLinks": {
+            "allowedKeys": [
+                "value"
+            ],
+            "category": "layoutEngine",
+            "displayOrder": 40,
+            "domain": "context",
+            "params": [
+                {
+                    "defaultDisplay": 1,
+                    "key": "value",
+                    "kind": "bool"
                 }
             ],
             "tags": [

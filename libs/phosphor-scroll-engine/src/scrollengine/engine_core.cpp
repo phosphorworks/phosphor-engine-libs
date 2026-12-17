@@ -279,6 +279,7 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
         // re-anchors a view the user has since moved, several transitions later.
         m_pendingInitialFocus.remove(screenId);
         clearTabStripsForScreen(screenId);
+        clearColumnGroupsForScreen(screenId);
     }
     if (!releasedWindows.isEmpty()) {
         // A released window leaves this engine on the screen it is on, so
@@ -441,6 +442,7 @@ ScrollEngine::buildStashFromState(const ScrollState* state,
         sc.width = col.width;
         sc.display = col.display;
         sc.maximizedToEdges = col.maximizedToEdges;
+        sc.linkId = col.linkId;
         // Rides with the display it belongs to; see StashedColumn.
         sc.heightOwnerId = col.heightOwnerId;
         // Clamped, not value(): an out-of-range activeTileIdx would record an
@@ -586,6 +588,20 @@ void ScrollEngine::stashStripStructure(const PhosphorEngine::PlacementStateKey& 
                 }
                 hostTiles.insert(qBound(0, insertAt, int(hostTiles.size())), tile);
                 ++insertAt;
+            }
+        }
+        int maxLinkId = 0;
+        for (const StashedColumn& col : std::as_const(stash.columns)) {
+            maxLinkId = qMax(maxLinkId, col.linkId);
+        }
+        QHash<int, int> remappedLinks;
+        for (StashedColumn& col : unjoined) {
+            if (col.linkId > 0) {
+                auto mapIt = remappedLinks.constFind(col.linkId);
+                if (mapIt == remappedLinks.cend()) {
+                    mapIt = remappedLinks.insert(col.linkId, ++maxLinkId);
+                }
+                col.linkId = *mapIt;
             }
         }
         stash.columns.append(unjoined);
@@ -900,9 +916,50 @@ bool ScrollEngine::restoreFromStripStash(ScrollState* state, const PhosphorEngin
                     }
                 }
             }
-            inserted = state->strip().insertWindowAt(colAt, windowId, sc.width, sc.display, params);
+            // Check whether adjacent live columns came from stashed columns
+            // sharing sc.linkId, so partial or out-of-order arrivals rejoin
+            // their linked group without splitting an already-linked pair.
+            int leftLinkLive = -1;
+            int rightLinkLive = -1;
+            int seedLinkId = 0;
+            if (sc.linkId > 0) {
+                const auto liveColMatchesStashLink = [&](int liveIdx) {
+                    if (liveIdx < 0 || liveIdx >= state->strip().columnCount()) {
+                        return false;
+                    }
+                    const Column& live = state->strip().columns().at(liveIdx);
+                    for (int si = 0; si < stash.size(); ++si) {
+                        if (si == colIdx || stash.at(si).linkId != sc.linkId) {
+                            continue;
+                        }
+                        for (const StashedTile& st : stash.at(si).tiles) {
+                            if (live.indexOfWindow(st.windowId) >= 0) {
+                                return true;
+                            }
+                        }
+                    }
+                    return false;
+                };
+                if (colAt > 0 && liveColMatchesStashLink(colAt - 1)) {
+                    leftLinkLive = colAt - 1;
+                    seedLinkId = state->strip().columns().at(leftLinkLive).linkId;
+                }
+                if (colAt < state->strip().columnCount() && liveColMatchesStashLink(colAt)) {
+                    rightLinkLive = colAt;
+                    if (seedLinkId <= 0) {
+                        seedLinkId = state->strip().columns().at(rightLinkLive).linkId;
+                    }
+                }
+            }
+            inserted = state->strip().insertWindowAt(colAt, windowId, sc.width, sc.display, params, seedLinkId);
             if (inserted) {
                 state->strip().setWindowMinimumSize(windowId, minWidth, minHeight);
+                if (leftLinkLive >= 0) {
+                    state->strip().linkColumns(leftLinkLive, colAt);
+                }
+                if (rightLinkLive >= 0) {
+                    state->strip().linkColumns(colAt, colAt + 1);
+                }
             }
         }
         if (inserted) {
@@ -1105,6 +1162,14 @@ void ScrollEngine::clearTabStripsForScreen(const QString& screenId)
     m_lastTabStripPayload.remove(screenId);
     if (m_screensWithTabStrips.remove(screenId)) {
         Q_EMIT tabStripsChanged(screenId, QStringLiteral("[]"));
+    }
+}
+
+void ScrollEngine::clearColumnGroupsForScreen(const QString& screenId)
+{
+    m_lastColumnGroupPayload.remove(screenId);
+    if (m_screensWithColumnGroups.remove(screenId)) {
+        Q_EMIT columnGroupsChanged(screenId, QStringLiteral("[]"));
     }
 }
 

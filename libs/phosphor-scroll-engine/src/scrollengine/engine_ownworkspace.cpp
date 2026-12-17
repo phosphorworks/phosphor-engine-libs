@@ -38,12 +38,35 @@ bool ScrollEngine::insertAtOwnWorkspaceSlot(ScrollStrip& strip, const QString& w
     if (!hold.leftAnchor.isEmpty() && leftColumn < 0) {
         return false;
     }
-    if (!strip.insertWindowAt(hold.leftAnchor.isEmpty() ? 0 : leftColumn + 1, windowId, hold.width, hold.display,
-                              params)) {
+    const int insertAt = hold.leftAnchor.isEmpty() ? 0 : leftColumn + 1;
+    const int linkLeftCol = hold.linkLeftAnchor.isEmpty() ? -1 : strip.columnOfWindow(hold.linkLeftAnchor);
+    const int linkRightCol = hold.linkRightAnchor.isEmpty() ? -1 : strip.columnOfWindow(hold.linkRightAnchor);
+    int seedLinkId = 0;
+    const bool anchorAdjacent =
+        (linkLeftCol >= 0 && linkLeftCol == insertAt - 1) || (linkRightCol >= 0 && linkRightCol == insertAt);
+    if (anchorAdjacent && insertAt > 0 && insertAt < strip.columnCount()) {
+        const int leftLink = strip.columns().at(insertAt - 1).linkId;
+        const int rightLink = strip.columns().at(insertAt).linkId;
+        if (leftLink > 0 && leftLink == rightLink) {
+            seedLinkId = leftLink;
+        }
+    }
+    if (!strip.insertWindowAt(insertAt, windowId, hold.width, hold.display, params, seedLinkId)) {
         return false;
     }
     // insertWindowAt leaves the minimum to its caller.
     strip.setWindowMinimumSize(windowId, minWidth, minHeight);
+    const int placedCol = strip.columnOfWindow(windowId);
+    if (placedCol >= 0) {
+        if (!hold.linkLeftAnchor.isEmpty() && placedCol > 0
+            && strip.columnOfWindow(hold.linkLeftAnchor) == placedCol - 1) {
+            strip.linkColumns(placedCol - 1, placedCol);
+        }
+        if (!hold.linkRightAnchor.isEmpty() && placedCol + 1 < strip.columnCount()
+            && strip.columnOfWindow(hold.linkRightAnchor) == placedCol + 1) {
+            strip.linkColumns(placedCol, placedCol + 1);
+        }
+    }
     return true;
 }
 

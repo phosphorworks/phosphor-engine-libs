@@ -181,8 +181,11 @@ void OverlayService::updateStripSelectorHit(QQuickItem* slot, int localX, int lo
         // un-laid-out delegate must be unhittable rather than guessed at).
         QVector<QRectF> cardRects(stripColumns.size());
         QVector<bool> tabbed(stripColumns.size(), false);
+        QVector<int> linkIds(stripColumns.size(), 0);
         for (int i = 0; i < stripColumns.size(); ++i) {
-            tabbed[i] = stripColumns.at(i).toMap().value(QStringLiteral("tabbed")).toBool();
+            const QVariantMap colMap = stripColumns.at(i).toMap();
+            tabbed[i] = colMap.value(QStringLiteral("tabbed")).toBool();
+            linkIds[i] = colMap.value(QStringLiteral("link")).toInt();
         }
         QVector<QQuickItem*> cardItems;
         collectQmlItemsByName(slot, QStringLiteral("stripColumnCard"), cardItems);
@@ -211,7 +214,7 @@ void OverlayService::updateStripSelectorHit(QQuickItem* slot, int localX, int lo
         // work area and gap cascade for one bool — the cost
         // m_stripCardFractionsCache exists to avoid.
         const bool verticalAxis = slot->property("stripVerticalAxis").toBool();
-        hit = classifyStripSelectorPoint(cardRects, tabbed, pos, spacing * 0.75, verticalAxis);
+        hit = classifyStripSelectorPoint(cardRects, tabbed, pos, spacing * 0.75, verticalAxis, linkIds);
     }
 
     SelectorStripTarget target;
@@ -220,7 +223,9 @@ void OverlayService::updateStripSelectorHit(QQuickItem* slot, int localX, int lo
     int qmlHalf = -1;
     if (hit.gapIndex >= 0) {
         target.columnIndex = hit.gapIndex;
+        target.tileIndex = hit.link ? hit.linkNeighbor : -1;
         target.newColumn = true;
+        target.link = hit.link;
         qmlGap = hit.gapIndex;
     } else if (hit.columnIndex >= 0) {
         target.columnIndex = hit.columnIndex;
@@ -251,6 +256,7 @@ void OverlayService::updateStripSelectorHit(QQuickItem* slot, int localX, int lo
 
     const bool changed = target.columnIndex != m_selectedStripTarget.columnIndex
         || target.tileIndex != m_selectedStripTarget.tileIndex || target.newColumn != m_selectedStripTarget.newColumn
+        || target.link != m_selectedStripTarget.link
         || (target.isValid() && !PhosphorScreens::ScreenIdentity::screensMatch(m_selectedStripScreenId, screenId));
     if (!changed) {
         return;

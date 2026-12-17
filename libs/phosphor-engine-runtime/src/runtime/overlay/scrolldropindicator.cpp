@@ -85,6 +85,18 @@ void OverlayService::setScrollDropIndicatorWindowOverrides(const QVariantMap& ov
     m_scrollDropIndicatorWindowOverrides = overrides;
 }
 
+void OverlayService::setScrollDropIndicatorLinked(const QString& screenId, bool linked)
+{
+    if (screenId.isEmpty()) {
+        return;
+    }
+    if (linked) {
+        m_scrollDropIndicatorLinked.insert(screenId, true);
+    } else {
+        m_scrollDropIndicatorLinked.remove(screenId);
+    }
+}
+
 void OverlayService::updateScrollDropIndicator(const QString& screenId, const QRect& rect, bool animate)
 {
     if (screenId.isEmpty()) {
@@ -117,6 +129,8 @@ void OverlayService::updateScrollDropIndicator(const QString& screenId, const QR
     const QRect cachedLocal = hadIndicator ? cachedIt.value() : QRect();
 
     if (!wantsIndicator) {
+        m_scrollDropIndicatorLinked.remove(screenId);
+        m_lastScrollDropIndicatorLinked.remove(screenId);
         if (!hadIndicator) {
             return; // already clear — do not manufacture a shell to hide nothing
         }
@@ -205,7 +219,9 @@ void OverlayService::updateScrollDropIndicator(const QString& screenId, const QR
     // painting at its pre-move position. Gating here also means a repeat tick
     // never reaches ensurePassiveShellFor below, which re-asserts the SHELL's
     // click-through flag as a side effect.
-    if (hadIndicator && cachedLocal == local) {
+    const bool linked = m_scrollDropIndicatorLinked.value(screenId, false);
+    const bool cachedLinked = m_lastScrollDropIndicatorLinked.value(screenId, false);
+    if (hadIndicator && cachedLocal == local && cachedLinked == linked) {
         return;
     }
 
@@ -220,6 +236,7 @@ void OverlayService::updateScrollDropIndicator(const QString& screenId, const QR
     // nothing was, so every later identical push compared equal, early-returned
     // at the gate, and the indicator never appeared again for that drag.
     m_lastScrollDropIndicatorRect.insert(screenId, local);
+    m_lastScrollDropIndicatorLinked.insert(screenId, linked);
 
     // Invalidate a pending hide only once this update is committed to running
     // the show choreography below. Bumping before the bails above would leave
@@ -238,6 +255,7 @@ void OverlayService::updateScrollDropIndicator(const QString& screenId, const QR
     // snaps rather than tweening in from the previous drag's stale rect —
     // hadIndicator is exactly "the slot is already showing a rect".
     writeQmlProperty(slot, QStringLiteral("animateMoves"), animate && hadIndicator);
+    writeQmlProperty(slot, QStringLiteral("indicatorLinked"), linked);
     writeQmlProperty(slot, QStringLiteral("indicatorRect"), local);
 
     // Paint settings, pushed on every RECT CHANGE rather than only on the

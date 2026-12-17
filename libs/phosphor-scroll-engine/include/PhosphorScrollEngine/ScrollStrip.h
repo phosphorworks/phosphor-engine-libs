@@ -83,6 +83,16 @@ struct ScrollInteractiveResizeTable;
 /// position while dropping the detachment hands the view straight back to the
 /// policy that would move it.
 ///
+/// ## Linked columns
+///
+/// Adjacent columns with the same non-zero `Column::linkId` form a linked
+/// column group. Each group is a contiguous run of at least two columns with
+/// a strip-unique id. `normalizeLinks()` runs after every structural change,
+/// splitting non-contiguous runs and clearing any run of one. When a group
+/// fits the viewport, centering and fit checks use the group span. Focus
+/// moves inside a fitting group do not scroll the view, and column moves keep
+/// the group together.
+///
 /// ## Naming exemption
 ///
 /// The public verbs below keep their physical width/height spellings
@@ -191,7 +201,7 @@ public:
     /// column, and an unclamped anchor can strand the view past the strip
     /// end — the mode-transition seed bug).
     bool insertWindowAt(int columnIndex, const QString& windowId, const ColumnWidth& width, ColumnDisplay display,
-                        const ScrollLayoutParams& params);
+                        const ScrollLayoutParams& params, int linkId = 0);
     /// Re-insert @p windowId as a TILE of the existing column at
     /// @p columnIndex (float/minimize round-trip of a stacked tile), at
     /// @p tileIndex clamped into the stack. Fails when the column index is
@@ -319,6 +329,75 @@ public:
     /// (ScrollLayoutParams::committedFloor and committedCrossFloor), and
     /// neither this nor removeWindow touches them.
     bool takeWindow(const QString& windowId, const ScrollLayoutParams& params);
+
+    // ── Linked columns ───────────────────────────────────────────────────────
+    /// Inclusive strip index range [first, last] of a linked-column group, or
+    /// [col, col] for a standalone column, or [-1, -1] when out of range.
+    struct ColumnGroupRange
+    {
+        int first = -1;
+        int last = -1;
+        int count() const
+        {
+            return first >= 0 && last >= first ? (last - first + 1) : 0;
+        }
+        bool isValid() const
+        {
+            return first >= 0 && last >= first;
+        }
+        bool isMulti() const
+        {
+            return count() >= 2;
+        }
+        bool operator==(const ColumnGroupRange&) const = default;
+    };
+
+    /// Strip-coordinate leading edge and main-axis extent of a linked group
+    /// (or standalone column), skipping zero-extent columns.
+    struct GroupSpanPx
+    {
+        int pos = 0;
+        int extent = 0;
+        bool isValid() const
+        {
+            return extent > 0;
+        }
+        bool operator==(const GroupSpanPx&) const = default;
+    };
+
+    /// Maximal contiguous range sharing @p columnIndex's non-zero linkId, or
+    /// {columnIndex, columnIndex} when standalone, or {-1, -1} if out of range.
+    ColumnGroupRange groupRange(int columnIndex) const;
+    /// True when @p columnIndex belongs to a linked-column group of at least two
+    /// adjacent columns.
+    bool isGrouped(int columnIndex) const;
+    /// Strip-coordinate start and total main-axis extent of @p columnIndex's
+    /// group, skipping zero-extent (fully minimized) columns and including gaps.
+    GroupSpanPx groupSpanPx(int columnIndex, const ScrollLayoutParams& params) const;
+    /// Sum of member main-axis floors (columnMinExtentPx) plus gaps between
+    /// non-zero-extent members of @p columnIndex's group.
+    int groupMinExtentPx(int columnIndex, const ScrollLayoutParams& params) const;
+    /// Number of distinct linked-column groups (runs of >= 2) in this strip.
+    int groupCount() const;
+    /// Enforce linked-column invariants: assign fresh ids to disconnected runs
+    /// that share a linkId, and clear any run of length 1 to 0.
+    void normalizeLinks();
+    /// Assign a raw @p linkId to @p columnIndex without normalizing (for batch
+    /// restore callers that call normalizeLinks() once finished).
+    bool setColumnLinkId(int columnIndex, int linkId);
+    /// Link two adjacent columns (or merge two adjacent linked groups) into one
+    /// group and normalize. Returns false when out of range, already linked
+    /// together, or not adjacent.
+    bool linkColumns(int a, int b);
+    /// Link the active column's group with the adjacent column/group in @p delta
+    /// direction (-1 or +1), normalize, and update the view anchor.
+    bool linkActiveColumn(int delta, const ScrollLayoutParams& params);
+    /// Remove @p columnIndex from its linked group, normalize (splitting or
+    /// dissolving remaining runs), and update the view anchor when needed.
+    bool unlinkColumn(int columnIndex, const ScrollLayoutParams& params);
+    /// Clear the link id of every column in @p columnIndex's group, normalize,
+    /// and update the view anchor when needed.
+    bool dissolveGroup(int columnIndex, const ScrollLayoutParams& params);
 
     // ── Sizing ───────────────────────────────────────────────────────────────
     /// Set the active column's width intent, verbatim, dropping a
@@ -456,6 +535,10 @@ public:
     /// when every extent is already what it would become and the group is
     /// already flush.
     bool equalizeVisibleColumnWidths(const ScrollLayoutParams& params);
+    /// Equalize the widths of the active column's linked group across the
+    /// viewport. Returns false when the active column is not grouped or fewer
+    /// than two group members are non-minimized.
+    bool equalizeGroupColumnWidths(const ScrollLayoutParams& params);
     /// The active column at its narrowest: the smallest preset, or
     /// MinColumnWidthFraction when the preset list is empty (Karousel
     /// minimize-width; the empty-list arm is reachable only from a test or an
@@ -1095,6 +1178,9 @@ private:
     Tile* activeTileMutable();
     void clampActiveIndices();
     void removeColumnAt(int columnIndex);
+    int allocateLinkId();
+    void rotateColumnBlock(int first, int middle, int last);
+    bool equalizeColumnSubset(const QVector<int>& indices, const ScrollLayoutParams& params);
     /// Shared body of removeWindow/takeWindow: drop the tile, close up an
     /// emptied column, fix every index, and keep the view anchored. When
     /// @p refocus is true the niri close-focus policy picks the new focus.
@@ -1141,6 +1227,10 @@ private:
     static int tabbedColumnCrossPx(const Column& c, const ScrollLayoutParams& params);
     /// Strip-coordinate LEADING edge of @p columnIndex under @p params.
     int columnStripPos(int columnIndex, const ScrollLayoutParams& params) const;
+    /// Focus unit for @p columnIndex. Returns the group span when
+    /// @p columnIndex is grouped and the group span and floor fit the viewport.
+    /// Otherwise returns the single column's strip position and extent.
+    GroupSpanPx focusUnitFor(int columnIndex, const ScrollLayoutParams& params) const;
     /// Total strip MAIN extent under @p params.
     int stripExtentPx(const ScrollLayoutParams& params) const;
     /// Anchor value that centers column @p columnIndex in the viewport.
@@ -1227,6 +1317,7 @@ private:
     /// all of that bookkeeping along with this pair.
     ColumnWidth m_preMaximizeWidth;
     int m_preMaximizeColumnIdx = -1;
+    int m_nextLinkId = 1;
 };
 
 } // namespace PhosphorScrollEngine

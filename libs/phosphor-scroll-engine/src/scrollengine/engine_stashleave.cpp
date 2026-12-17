@@ -308,7 +308,22 @@ StashedStrip& ScrollEngine::mergeMovedColumnsIntoStash(const PlacementStateKey& 
             m_stripStashConsumed.erase(consumedIt);
         }
     }
-    entry.columns.append(columns);
+    int maxLinkId = 0;
+    for (const StashedColumn& existingCol : std::as_const(entry.columns)) {
+        maxLinkId = qMax(maxLinkId, existingCol.linkId);
+    }
+    QHash<int, int> remappedLinks;
+    QVector<StashedColumn> movedColumns = columns;
+    for (StashedColumn& col : movedColumns) {
+        if (col.linkId > 0) {
+            auto mapIt = remappedLinks.constFind(col.linkId);
+            if (mapIt == remappedLinks.cend()) {
+                mapIt = remappedLinks.insert(col.linkId, ++maxLinkId);
+            }
+            col.linkId = *mapIt;
+        }
+    }
+    entry.columns.append(movedColumns);
     // Newest entry for these windows, by serializeStripState's recency rule.
     entry.sequence = ++m_stashSequence;
     return entry;
@@ -365,6 +380,7 @@ bool ScrollEngine::stashStripForOutputMove(const QString& sourceStripScreenId, c
         column.width = source.width;
         column.display = source.display;
         column.maximizedToEdges = source.maximizedToEdges;
+        column.linkId = source.linkId;
         const auto kept = [&column](const QString& windowId) {
             return !windowId.isEmpty()
                 && std::any_of(column.tiles.cbegin(), column.tiles.cend(), [&windowId](const StashedTile& tile) {

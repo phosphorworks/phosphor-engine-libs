@@ -83,8 +83,10 @@ Item {
     // Inactive card border alpha, the strip twin of LayoutCard's named
     // style constants.
     readonly property real inactiveBorderAlpha: 0.2
+    readonly property real linkedBorderAlpha: 0.55
     readonly property bool isTabbed: modelData.tabbed === true
     readonly property bool isActiveColumn: modelData.active === true
+    readonly property bool isLinkedColumn: (modelData.link || 0) > 0
     readonly property var tiles: modelData.tiles || []
     // Real on-screen share of the work-area width, (0, 1] from the snapshot.
     // 0 (column resolved no rect) or a missing key falls back to a full-width
@@ -117,8 +119,8 @@ Item {
         anchors.fill: parent
         radius: Kirigami.Units.largeSpacing
         color: card.backgroundColor
-        border.width: card.isActiveColumn ? 2 : 1
-        border.color: card.isActiveColumn ? card.highlightColor : Qt.rgba(card.textColor.r, card.textColor.g, card.textColor.b, card.inactiveBorderAlpha)
+        border.width: (card.isActiveColumn || card.isLinkedColumn) ? 2 : 1
+        border.color: card.isActiveColumn ? card.highlightColor : (card.isLinkedColumn ? Qt.rgba(card.highlightColor.r, card.highlightColor.g, card.highlightColor.b, card.highlightColor.a * card.linkedBorderAlpha) : Qt.rgba(card.textColor.r, card.textColor.g, card.textColor.b, card.inactiveBorderAlpha))
     }
 
     Item {

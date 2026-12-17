@@ -515,6 +515,7 @@ struct ContextScrollingParams
     std::optional<bool> cropStraddlers;
     std::optional<bool> focusNewWindows;
     std::optional<bool> smartGaps;
+    std::optional<bool> dropSideLinks;
     /// EFFECT-consumed, unlike its neighbors: the daemon collects the
     /// resolved per-screen verdict into a set and pushes it to the KWin
     /// effect, which owns focus-follows-mouse entirely.
@@ -611,7 +612,7 @@ struct ContextScrollingParams
     bool hasBehaviourOverrides() const
     {
         return alwaysCenterSingleColumn || centerShortColumns || respectMinimumSize || cropStraddlers || focusNewWindows
-            || smartGaps || stickyWindowHandling || focusFollowsMouse || focusFollowsMouseMaxScroll;
+            || smartGaps || dropSideLinks || stickyWindowHandling || focusFollowsMouse || focusFollowsMouseMaxScroll;
     }
 
     bool isEmpty() const

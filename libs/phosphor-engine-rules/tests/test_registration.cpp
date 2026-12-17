@@ -129,7 +129,7 @@ private Q_SLOTS:
         QCOMPARE(QSet<QString>(placement).intersect(appearance), shared);
         QCOMPARE(QSet<QString>(context).intersect(appearance), shared);
         QCOMPARE(QSet<QString>(placement).unite(context).unite(appearance), all);
-        QCOMPARE(all.size(), 116);
+        QCOMPARE(all.size(), 117);
     }
 
     /// Each scope resolves exactly the actions of its evaluator: the

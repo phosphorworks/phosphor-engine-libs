@@ -116,6 +116,7 @@ private Q_SLOTS:
     void anUnfloatReclaimsTheColumnAfterItsHeirClosed();
     void zeroMotionCommitOfADefensivelyDetachedWindowReturnsItToItsSlot();
     void aMinimumChangedMidHoldIsAppliedAtTheDrop();
+    void linkedSideBandSubBandsCommitAndEscapeCancel();
 
 private:
     static ScrollState* stateFor(ScrollEngine* engine, const QString& screenId)
@@ -2553,6 +2554,104 @@ void TestScrollEngineDragInsert::aMinimumChangedMidHoldIsAppliedAtTheDrop()
                  commit ? "the commit tiles b" : "the cancel tiles b");
         QCOMPARE(engine->windowMinimumSize(QStringLiteral("b")), min);
     }
+}
+
+void TestScrollEngineDragInsert::linkedSideBandSubBandsCommitAndEscapeCancel()
+{
+    QObject owner;
+    auto* settings = new ScrollTestUtils::StubScrollSettings(&owner);
+    settings->widthKind = static_cast<int>(DefaultWidthKind::Fixed);
+    settings->widthValue = 360.0;
+    settings->dropSideLinks = true;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+    engine->setEngineSettings(settings);
+    engine->refreshConfigFromSettings();
+
+    openWindows(engine, QStringLiteral("S1"), {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")});
+    QCoreApplication::processEvents();
+    ScrollState* state = stateFor(engine, QStringLiteral("S1"));
+    QVERIFY(state);
+
+    // Begin dragging c. Column a sits at [0, 360) along the main axis.
+    QVERIFY(engine->beginDragInsertPreview(QStringLiteral("c"), QStringLiteral("S1")));
+    const QRect rectA = tileRectOn(engine, QStringLiteral("S1"), QStringLiteral("a"));
+    QCOMPARE(Ax::mainLen(rectA), 360);
+    const int crossMid = Ax::crossPos(rectA) + Ax::crossLen(rectA) / 2;
+    const auto ptAt = [crossMid](int mainCoord) {
+        return Ax::vertical() ? QPoint(crossMid, mainCoord) : QPoint(mainCoord, crossMid);
+    };
+
+    // Outer edge sub-band (+4px from leading edge): standalone new column (link == false).
+    const DragTarget outerLead =
+        engine->computeDragInsertTargetAtPoint(QStringLiteral("S1"), ptAt(Ax::mainPos(rectA) + 4));
+    QVERIFY(outerLead.isValid());
+    QVERIFY(outerLead.newSlot);
+    QCOMPARE(outerLead.primary, 0);
+    QVERIFY(!outerLead.link);
+
+    // Inner side sub-band (+40px from leading edge, inside band = 90px but past outerBand = 24px): linked!
+    const DragTarget innerLead =
+        engine->computeDragInsertTargetAtPoint(QStringLiteral("S1"), ptAt(Ax::mainPos(rectA) + 40));
+    QVERIFY(innerLead.isValid());
+    QVERIFY(innerLead.newSlot);
+    QCOMPARE(innerLead.primary, 0);
+    QCOMPARE(innerLead.secondary, 0);
+    QVERIFY(innerLead.link);
+
+    // Updating preview with innerLead marks dragInsertTargetIsLinked true and yields a valid indicator rect.
+    engine->updateDragInsertPreview(innerLead);
+    QVERIFY(engine->dragInsertTargetIsLinked(QStringLiteral("S1")));
+    QVERIFY(!engine->dragInsertIndicatorRect(QStringLiteral("S1")).isEmpty());
+
+    // Committing links c with a.
+    engine->commitDragInsertPreview();
+    QCoreApplication::processEvents();
+    QCOMPARE(state->strip().windowsInOrder(),
+             (QStringList{QStringLiteral("c"), QStringLiteral("a"), QStringLiteral("b")}));
+    QCOMPARE(state->strip().columnCount(), 3);
+    QVERIFY(state->strip().isGrouped(0));
+    QVERIFY(state->strip().isGrouped(1));
+    QCOMPARE(state->strip().columns().at(0).linkId, state->strip().columns().at(1).linkId);
+    QCOMPARE(state->strip().columns().at(2).linkId, 0);
+
+    // Dragging a out of the [c, a] group and canceling with Escape restores exact membership.
+    QVERIFY(engine->beginDragInsertPreview(QStringLiteral("a"), QStringLiteral("S1")));
+    QVERIFY(!state->strip().isGrouped(0));
+    engine->cancelDragInsertPreview();
+    QCoreApplication::processEvents();
+    QCOMPARE(state->strip().windowsInOrder(),
+             (QStringList{QStringLiteral("c"), QStringLiteral("a"), QStringLiteral("b")}));
+    QCOMPARE(state->strip().columnCount(), 3);
+    QVERIFY(state->strip().isGrouped(0));
+    QVERIFY(state->strip().isGrouped(1));
+    QCOMPARE(state->strip().columns().at(0).linkId, state->strip().columns().at(1).linkId);
+
+    // Turning dropSideLinks off disables inner side-band linking on exterior group and standalone boundaries.
+    settings->dropSideLinks = false;
+    engine->refreshConfigFromSettings();
+    QVERIFY(engine->beginDragInsertPreview(QStringLiteral("b"), QStringLiteral("S1")));
+    const QRect rectC = tileRectOn(engine, QStringLiteral("S1"), QStringLiteral("c"));
+    const DragTarget disabledInner =
+        engine->computeDragInsertTargetAtPoint(QStringLiteral("S1"), ptAt(Ax::mainPos(rectC) + 40));
+    QVERIFY(disabledInner.isValid());
+    QVERIFY(disabledInner.newSlot);
+    QVERIFY(!disabledInner.link);
+    engine->cancelDragInsertPreview();
+
+    // Outer edge sub-band of an exterior group boundary stays standalone even when stacking does not fit.
+    settings->respectMinimumSize = true;
+    engine->refreshConfigFromSettings();
+    const QSize bigCross = Ax::t(QSize(100, ScrollTestUtils::kCrossExtent * 2 / 3));
+    engine->windowMinSizeUpdated(QStringLiteral("c"), bigCross.width(), bigCross.height());
+    engine->windowMinSizeUpdated(QStringLiteral("b"), bigCross.width(), bigCross.height());
+    QVERIFY(engine->beginDragInsertPreview(QStringLiteral("b"), QStringLiteral("S1")));
+    const QRect rectC2 = tileRectOn(engine, QStringLiteral("S1"), QStringLiteral("c"));
+    const DragTarget outerNoFit =
+        engine->computeDragInsertTargetAtPoint(QStringLiteral("S1"), ptAt(Ax::mainPos(rectC2) + 4));
+    QVERIFY(outerNoFit.isValid());
+    QVERIFY(outerNoFit.newSlot);
+    QVERIFY(!outerNoFit.link);
+    engine->cancelDragInsertPreview();
 }
 
 QTEST_GUILESS_MAIN(TestScrollEngineDragInsert)

@@ -271,7 +271,53 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
                 column.tiles.append(tile);
                 column.width = hold->width;
                 column.display = hold->display;
-                columns.insert(leftIndex + 1, column);
+                const int insertPos = leftIndex + 1;
+                const auto stashColContains = [](const StashedColumn& col, const QString& id) {
+                    return !id.isEmpty()
+                        && std::any_of(col.tiles.cbegin(), col.tiles.cend(), [&id](const StashedTile& st) {
+                               return st.windowId == id;
+                           });
+                };
+                const bool matchLeft =
+                    insertPos > 0 && stashColContains(columns.at(insertPos - 1), hold->linkLeftAnchor);
+                const bool matchRight =
+                    insertPos < columns.size() && stashColContains(columns.at(insertPos), hold->linkRightAnchor);
+                if (matchLeft || matchRight) {
+                    const int leftLink = matchLeft ? columns.at(insertPos - 1).linkId : 0;
+                    const int rightLink = matchRight ? columns.at(insertPos).linkId : 0;
+                    int targetLink = leftLink > 0 ? leftLink : rightLink;
+                    if (targetLink <= 0) {
+                        int maxLink = 0;
+                        for (const StashedColumn& existingCol : std::as_const(columns)) {
+                            maxLink = qMax(maxLink, existingCol.linkId);
+                        }
+                        targetLink = maxLink + 1;
+                    }
+                    column.linkId = targetLink;
+                    if (matchLeft) {
+                        if (leftLink <= 0) {
+                            columns[insertPos - 1].linkId = targetLink;
+                        } else if (leftLink != targetLink) {
+                            for (StashedColumn& c : columns) {
+                                if (c.linkId == leftLink) {
+                                    c.linkId = targetLink;
+                                }
+                            }
+                        }
+                    }
+                    if (matchRight) {
+                        if (rightLink <= 0) {
+                            columns[insertPos].linkId = targetLink;
+                        } else if (rightLink != targetLink) {
+                            for (StashedColumn& c : columns) {
+                                if (c.linkId == rightLink) {
+                                    c.linkId = targetLink;
+                                }
+                            }
+                        }
+                    }
+                }
+                columns.insert(insertPos, column);
                 m_ownWorkspaceHolds.remove(windowId);
             }
         }
@@ -351,6 +397,8 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     if (!inserted && openParams.consume && *openParams.consume && !state->strip().isEmpty() && !activeColumnHeld) {
         const std::optional<ColumnDisplay> displayOverride =
             openParams.tabbed ? std::optional<ColumnDisplay>(display) : std::nullopt;
+        const int targetColBeforeSplit = state->strip().activeColumnIndex();
+        const bool targetWasGrouped = state->strip().isGrouped(targetColBeforeSplit);
         if (state->strip().insertWindowIntoActiveColumn(windowId,
                                                         widthFor(displayOverride.value_or(ColumnDisplay::Normal)),
                                                         displayOverride, params, minWidth, minHeight)) {
@@ -366,9 +414,32 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
             // (ScrollStrip::columnHoldsArrival). It opens next to that column,
             // where its config twin below opens it too, rather than at the
             // position a mode-transition seed or a blueprint names.
+            // D9: a forced split from a grouped target joins that group.
+            if (targetWasGrouped) {
+                const int newCol = state->strip().activeColumnIndex();
+                if (state->strip().linkColumns(targetColBeforeSplit, newCol)) {
+                    state->strip().updateViewForFocus(params);
+                }
+            }
             consumePendingInitialOrder(screenId, windowId);
             inserted = true;
             insertArm = "consume-rule-no-room";
+        }
+    }
+
+    // OpenColumnPlacement "link" rule token (Section M): open as a new column
+    // linked with the currently focused column.
+    if (!inserted && openParams.link && *openParams.link && !state->strip().isEmpty()) {
+        const int targetCol = state->strip().activeColumnIndex();
+        if (state->strip().insertWindow(windowId, widthFor(display), display, params, minWidth, minHeight,
+                                        ScrollInsertPosition::RightOfActive)) {
+            const int newCol = state->strip().activeColumnIndex();
+            if (state->strip().linkColumns(targetCol, newCol)) {
+                state->strip().updateViewForFocus(params);
+            }
+            consumePendingInitialOrder(screenId, windowId);
+            inserted = true;
+            insertArm = "link-rule";
         }
     }
 
@@ -518,7 +589,11 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
             }
         }
         const ScrollInsertPosition insertPos = effectiveInsertPosition(screenOverrides);
+        int intoActiveColBeforeSplit = -1;
+        bool intoActiveWasGrouped = false;
         if (insertPos == ScrollInsertPosition::IntoActiveColumn && !state->strip().isEmpty() && !activeColumnHeld) {
+            intoActiveColBeforeSplit = state->strip().activeColumnIndex();
+            intoActiveWasGrouped = state->strip().isGrouped(intoActiveColBeforeSplit);
             // The same ENGAGED-ONLY optional the openColumnPlacement=consume
             // arm above builds, not a bare nullopt. The two arms are the rule
             // and config spellings of one intent, and this one silently
@@ -539,6 +614,14 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
             inserted = state->strip().insertWindow(
                 windowId, widthFor(display), display, params, minWidth, minHeight,
                 insertPos == ScrollInsertPosition::IntoActiveColumn ? ScrollInsertPosition::RightOfActive : insertPos);
+            if (inserted && insertPos == ScrollInsertPosition::IntoActiveColumn && intoActiveWasGrouped
+                && intoActiveColBeforeSplit >= 0) {
+                const int newCol = state->strip().activeColumnIndex();
+                if (newCol >= 0 && newCol != intoActiveColBeforeSplit) {
+                    state->strip().linkColumns(intoActiveColBeforeSplit, newCol);
+                    state->strip().updateViewForFocus(params);
+                }
+            }
             // The entry is spent HERE and nowhere else: this is the only arm
             // that creates a column out of the blueprint. The
             // IntoActiveColumn arm just above appends to a column that

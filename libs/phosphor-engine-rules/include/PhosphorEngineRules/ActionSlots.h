@@ -165,6 +165,7 @@ inline constexpr QLatin1StringView ScrollRespectMinimumSize{"scroll-respect-mini
 inline constexpr QLatin1StringView ScrollCropStraddlers{"scroll-crop-straddlers"};
 inline constexpr QLatin1StringView ScrollFocusNewWindows{"scroll-focus-new-windows"};
 inline constexpr QLatin1StringView ScrollSmartGaps{"scroll-smart-gaps"};
+inline constexpr QLatin1StringView ScrollDropSideLinks{"scroll-drop-side-links"};
 /// Effect-consumed, unlike the six neighbors above it: the daemon resolves
 /// it per screen and pushes the resolved set to the compositor.
 inline constexpr QLatin1StringView ScrollFocusFollowsMouse{"scroll-focus-follows-mouse"};

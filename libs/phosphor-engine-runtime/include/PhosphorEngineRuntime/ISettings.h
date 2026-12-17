@@ -403,6 +403,7 @@ public:
     static constexpr bool ScrollingRestoreFloatedWindowsOnLoginDefault = true;
     static constexpr bool ScrollingKeepFloatingAboveDefault = false;
     static constexpr bool ScrollingGroupSameAppAsTabsDefault = false;
+    static constexpr bool ScrollingDropSideLinksDefault = true;
 
     /// Tab indicator alongside tabbed scrolling columns. Virtual with an
     /// always-on default because two readers reach it through this interface
@@ -649,6 +650,17 @@ public:
     /// Writer for the toggle above, same no-op-default rationale as
     /// setScrollingRestoreFloatedWindowsOnLogin.
     virtual void setScrollingGroupSameAppAsTabs(bool /*group*/)
+    {
+    }
+
+    /// Link a window dropped in a column's inner side band with that column
+    /// (Scrolling.Behavior.DropSideLinks).
+    virtual bool scrollingDropSideLinks() const
+    {
+        return ScrollingDropSideLinksDefault;
+    }
+
+    virtual void setScrollingDropSideLinks(bool /*link*/)
     {
     }
 
@@ -1163,6 +1175,7 @@ Q_SIGNALS:
     void scrollingInsertPositionChanged();
     void scrollingFocusNewWindowsChanged();
     void scrollingGroupSameAppAsTabsChanged();
+    void scrollingDropSideLinksChanged();
     void scrollingFocusFollowsMouseChanged();
     void scrollingFocusFollowsMouseMaxScrollChanged();
     void scrollingStickyWindowHandlingChanged();
@@ -1217,6 +1230,11 @@ Q_SIGNALS:
     void scrollingMinimizeColumnWidthShortcutChanged();
     void scrollingEqualizeWindowHeightsShortcutChanged();
     void scrollingMinimizeWindowHeightShortcutChanged();
+    void scrollingLinkColumnPreviousShortcutChanged();
+    void scrollingLinkColumnNextShortcutChanged();
+    void scrollingUnlinkColumnShortcutChanged();
+    void scrollingDissolveColumnGroupShortcutChanged();
+    void scrollingEqualizeGroupColumnWidthsShortcutChanged();
 
     // ── Environment signals ─────────────────────────────────────────────────
     // Not setting NOTIFYs: nothing in the config schema fires these, no

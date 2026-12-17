@@ -393,7 +393,8 @@ QVector<ScrollEngine::VisibleTile> ScrollEngine::visibleTiles(const QString& scr
                                        .tabCount = tabCount,
                                        .activeTabIndex = activeTabIndex,
                                        .tabIndicatorPosition = column.tabIndicatorPosition,
-                                       .tabLengthProportion = tabLengthProportion});
+                                       .tabLengthProportion = tabLengthProportion,
+                                       .linkId = column.linkId});
             }
         }
     }

@@ -420,6 +420,7 @@ Item {
         property real indicatorOpacity: 0.25
         property int indicatorBorderWidth: 2
         property int indicatorBorderRadius: 8
+        property bool indicatorLinked: false
         // Whether the content should tween a rect change: false for the
         // FIRST rect of a (re)show so it snaps into place instead of
         // stretching in from the stale rect of the previous drag, true for
@@ -457,6 +458,7 @@ Item {
                 indicatorOpacity: scrollDropIndicatorSlot.indicatorOpacity
                 indicatorBorderWidth: scrollDropIndicatorSlot.indicatorBorderWidth
                 indicatorBorderRadius: scrollDropIndicatorSlot.indicatorBorderRadius
+                indicatorLinked: scrollDropIndicatorSlot.indicatorLinked
                 animateMoves: scrollDropIndicatorSlot.animateMoves
             }
         }

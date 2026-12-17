@@ -123,6 +123,13 @@ inline QString smartGaps()
 {
     return QStringLiteral("SmartGaps");
 }
+/// RULE channel (SetScrollDropSideLinks): whether dropping on a column's inner
+/// side band links the new column with that column instead of opening a
+/// standalone column. Absent key falls back to the global setting.
+inline QString dropSideLinks()
+{
+    return QStringLiteral("DropSideLinks");
+}
 /// StickyWindowHandling ints (treatAsNormal 0 / restoreOnly 1 / ignoreAll 2).
 inline QString stickyWindowHandling()
 {
@@ -894,6 +901,10 @@ struct Column
     /// the effect mirrors onto KWin's maximize
     /// bit; toggleMaximizeColumn is a pure width verb with no mirror.
     bool maximizedToEdges = false;
+    /// Non-zero linked-column group id within this strip, or 0 when standalone.
+    /// A group is a maximal contiguous run of at least two columns sharing the
+    /// same non-zero id. Maintained by ScrollStrip::normalizeLinks().
+    int linkId = 0;
 
     bool isEmpty() const
     {
@@ -1143,6 +1154,9 @@ struct ResolvedColumn
     /// state instead of measuring the rect (measuring is exactly what the
     /// extentPinnedByMinimum note above warns against).
     bool maximizedToEdges = false;
+    /// Non-zero linked-column group id copied from Column::linkId, or 0 when
+    /// standalone.
+    int linkId = 0;
     QVector<ResolvedTile> tiles;
 };
 
