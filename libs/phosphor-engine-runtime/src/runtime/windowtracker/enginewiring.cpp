@@ -585,6 +585,9 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
                     if (const auto it = raw.constFind(ScrollOpenKeys::consume()); it != raw.constEnd()) {
                         params.consume = it->toBool();
                     }
+                    if (const auto it = raw.constFind(ScrollOpenKeys::link()); it != raw.constEnd()) {
+                        params.link = it->toBool();
+                    }
                     if (const auto it = raw.constFind(ScrollOpenKeys::maximized()); it != raw.constEnd()) {
                         params.maximized = it->toBool();
                     }

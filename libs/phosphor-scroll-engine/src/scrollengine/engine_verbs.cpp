@@ -1087,6 +1087,30 @@ void ScrollEngine::switchFocusBetweenFloatingAndTiling(const QString& screenId)
     announceLayerSwitch(result, action, screen);
 }
 
+void ScrollEngine::equalizeGroupColumnWidths(const QString& screenId)
+{
+    P_SCROLL_VERB(screenId, state->strip().equalizeGroupColumnWidths(params), "equalize_group", false,
+                  QStringLiteral("group"));
+}
+
+void ScrollEngine::linkActiveColumn(int delta, const QString& screenId)
+{
+    P_SCROLL_COLUMN_VERB(screenId, state->strip().linkActiveColumn(delta, params), "link", false,
+                         delta < 0 ? QStringLiteral("previous") : QStringLiteral("next"));
+}
+
+void ScrollEngine::unlinkActiveColumn(const QString& screenId)
+{
+    P_SCROLL_COLUMN_VERB(screenId, state->strip().unlinkColumn(state->strip().activeColumnIndex(), params), "unlink",
+                         false, QStringLiteral("column"));
+}
+
+void ScrollEngine::dissolveActiveColumnGroup(const QString& screenId)
+{
+    P_SCROLL_COLUMN_VERB(screenId, state->strip().dissolveGroup(state->strip().activeColumnIndex(), params),
+                         "dissolve_group", false, QStringLiteral("group"));
+}
+
 #undef P_SCROLL_VERB
 #undef P_SCROLL_COLUMN_VERB
 #undef P_SCROLL_VERB_BODY
@@ -1226,6 +1250,102 @@ void ScrollEngine::reapplyWindowGeometry(const QString& windowId)
     if (!key.screenId.isEmpty() && key == currentKeyForScreen(key.screenId)) {
         applyLayout(key.screenId, false);
     }
+}
+
+bool ScrollEngine::linkColumnForWindow(const QString& windowId, int delta, const QString& screenId)
+{
+    if (delta != -1 && delta != 1) {
+        return false;
+    }
+    const QString canonical = windowId.isEmpty() ? QString() : canonicalizeForLookup(windowId);
+    PhosphorEngine::PlacementStateKey key;
+    ScrollState* state = nullptr;
+    QString targetScreen;
+    int colIdx = -1;
+    if (!canonical.isEmpty()) {
+        state = stateForWindow(canonical, &key);
+        if (!state || state->isFloating(canonical)) {
+            return false;
+        }
+        targetScreen = key.screenId;
+        colIdx = state->strip().columnOfWindow(canonical);
+    } else {
+        targetScreen = resolveOperationScreen(screenId);
+        if (targetScreen.isEmpty()) {
+            return false;
+        }
+        key = currentKeyForScreen(targetScreen);
+        state = m_states.stateForKey(key);
+        if (!state || state->strip().isEmpty()) {
+            return false;
+        }
+        colIdx = state->strip().activeColumnIndex();
+    }
+    if (colIdx < 0) {
+        return false;
+    }
+    const ScrollLayoutParams params = layoutParamsForKey(key);
+    const ScrollStrip::ColumnGroupRange range = state->strip().groupRange(colIdx);
+    const int neighborIdx = delta < 0 ? (range.first - 1) : (range.last + 1);
+    if (!state->strip().linkColumns(colIdx, neighborIdx)) {
+        return false;
+    }
+    const ScrollStrip::ColumnGroupRange merged = state->strip().groupRange(colIdx);
+    const int activeIdx = state->strip().activeColumnIndex();
+    if (activeIdx >= merged.first && activeIdx <= merged.last) {
+        state->strip().updateViewForFocus(params);
+    }
+    if (key == currentKeyForScreen(targetScreen)) {
+        applyLayout(targetScreen, false);
+    }
+    Q_EMIT placementChanged(targetScreen);
+    return true;
+}
+
+bool ScrollEngine::unlinkColumnForWindow(const QString& windowId, const QString& screenId)
+{
+    const QString canonical = windowId.isEmpty() ? QString() : canonicalizeForLookup(windowId);
+    PhosphorEngine::PlacementStateKey key;
+    ScrollState* state = nullptr;
+    QString targetScreen;
+    int colIdx = -1;
+    if (!canonical.isEmpty()) {
+        state = stateForWindow(canonical, &key);
+        if (!state || state->isFloating(canonical)) {
+            return false;
+        }
+        targetScreen = key.screenId;
+        colIdx = state->strip().columnOfWindow(canonical);
+    } else {
+        targetScreen = resolveOperationScreen(screenId);
+        if (targetScreen.isEmpty()) {
+            return false;
+        }
+        key = currentKeyForScreen(targetScreen);
+        state = m_states.stateForKey(key);
+        if (!state || state->strip().isEmpty()) {
+            return false;
+        }
+        colIdx = state->strip().activeColumnIndex();
+    }
+    if (colIdx < 0) {
+        return false;
+    }
+    const ScrollLayoutParams params = layoutParamsForKey(key);
+    if (!state->strip().unlinkColumn(colIdx, params)) {
+        return false;
+    }
+    if (key == currentKeyForScreen(targetScreen)) {
+        applyLayout(targetScreen, false);
+    }
+    Q_EMIT placementChanged(targetScreen);
+    return true;
+}
+
+int ScrollEngine::linkedGroupCount(const QString& screenId) const
+{
+    const ScrollState* state = m_states.stateForKey(currentKeyForScreen(screenId));
+    return state ? state->strip().groupCount() : 0;
 }
 
 } // namespace PhosphorScrollEngine

@@ -105,5 +105,19 @@ SettingsCard {
             enabled: !insertToggleSwitch.checked
             controller: root.controller
         }
+
+        SettingsSeparator {}
+
+        SettingsRow {
+            title: PlacementI18n.i18n("Link columns on side drop")
+            searchAnchor: "scrollingDropSideLinks"
+            description: PlacementI18n.i18n("Dropping a window in a column's inner side band links it with that column so they center and move together. Turn this off to create a standalone column unless you drop inside an existing linked group.")
+
+            ConfigSwitch {
+                accessibleName: PlacementI18n.i18n("Link columns on side drop")
+                controller: root.controller
+                anchor: "scrollingDropSideLinks"
+            }
+        }
     }
 }

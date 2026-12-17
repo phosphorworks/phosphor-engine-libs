@@ -480,6 +480,7 @@ inline constexpr QLatin1StringView Bottom{"bottom"}; ///< (3)
 namespace ColumnPlacementToken {
 inline constexpr QLatin1StringView NewColumn{"newColumn"}; ///< open in a column of its own
 inline constexpr QLatin1StringView Consume{"consume"}; ///< consume into the focused column
+inline constexpr QLatin1StringView Link{"link"}; ///< open in a new column linked with the focused column
 } // namespace ColumnPlacementToken
 
 /// Wire tokens for SetScrollInsertPosition's `value` param — where a fresh

@@ -116,6 +116,7 @@ private Q_SLOTS:
     void centerVisibleColumnsCentersTheSpanAndFallsBack();
     void focusTileAtEndSeeksEndsAndSkipsMinimized();
     void scrollViewByClampsTheDeltaNotThePosition();
+    void linkedColumnsInvariantsMovesAndExpel();
 };
 
 void TestScrollStripOps::consumePullsNextColumnsWindow()
@@ -2038,6 +2039,95 @@ void TestScrollStripOps::joinsRefuseAStackTheMinimumsCannotFit()
         loose.respectMinimumSize = false;
         QVERIFY(twoColumns(min420, min420).columnHoldsArrival(0, 420, loose));
     }
+}
+
+void TestScrollStripOps::linkedColumnsInvariantsMovesAndExpel()
+{
+    const auto params = defaultParams();
+    ScrollStrip strip;
+    for (const char* id : {"a", "b", "c", "d"}) {
+        QVERIFY(
+            strip.insertWindow(QString::fromLatin1(id), ColumnWidth::makeFixed(300), ColumnDisplay::Normal, params));
+    }
+    QVERIFY(strip.focusColumn(1, params)); // b
+    QVERIFY(strip.linkActiveColumn(1, params)); // link b + c
+    QCOMPARE(strip.groupCount(), 1);
+    QVERIFY(strip.isGrouped(1));
+    QVERIFY(strip.isGrouped(2));
+    QCOMPARE(strip.columns().at(1).linkId, strip.columns().at(2).linkId);
+    QCOMPARE(strip.columns().at(0).linkId, 0);
+    QCOMPARE(strip.columns().at(3).linkId, 0);
+
+    // Section F: LeftOfActive / RightOfActive insert outside the group without splitting it.
+    QVERIFY(strip.insertWindow(QStringLiteral("r"), ColumnWidth::makeFixed(250), ColumnDisplay::Normal, params, 0, 0,
+                               ScrollInsertPosition::RightOfActive));
+    QCOMPARE(strip.windowsInOrder(),
+             (QStringList{QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("r"),
+                          QStringLiteral("d")}));
+    QVERIFY(strip.isGrouped(1));
+    QVERIFY(strip.isGrouped(2));
+    QCOMPARE(strip.columns().at(1).linkId, strip.columns().at(2).linkId);
+    QCOMPARE(strip.columns().at(3).linkId, 0);
+    QVERIFY(strip.removeWindow(QStringLiteral("r"), params));
+
+    // D3: Moving a grouped column moves the whole group as a contiguous block.
+    QVERIFY(strip.focusColumn(1, params)); // b
+    QVERIFY(strip.moveActiveColumn(-1, params)); // move [b, c] before a
+    QCOMPARE(strip.windowsInOrder(),
+             (QStringList{QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("a"), QStringLiteral("d")}));
+    QCOMPARE(strip.activeColumnIndex(), 0);
+    QVERIFY(strip.isGrouped(0));
+    QVERIFY(strip.isGrouped(1));
+    QCOMPARE(strip.columns().at(0).linkId, strip.columns().at(1).linkId);
+
+    // moveActiveColumnToLast moves [b, c] to the end.
+    QVERIFY(strip.moveActiveColumnToLast(params));
+    QCOMPARE(strip.windowsInOrder(),
+             (QStringList{QStringLiteral("a"), QStringLiteral("d"), QStringLiteral("b"), QStringLiteral("c")}));
+    QVERIFY(strip.isGrouped(2));
+    QVERIFY(strip.isGrouped(3));
+    QCOMPARE(strip.columns().at(2).linkId, strip.columns().at(3).linkId);
+
+    // D9: Expelling a window from a grouped column joins the same group.
+    QVERIFY(strip.insertWindowIntoColumnAt(2, 1, QStringLiteral("b2"), params));
+    QCOMPARE(strip.activeWindowId(), QStringLiteral("b2"));
+    QVERIFY(strip.expelWindowFromColumn(params));
+    QCOMPARE(strip.columnCount(), 5);
+    QCOMPARE(strip.columns().at(2).linkId, strip.columns().at(3).linkId);
+    QCOMPARE(strip.columns().at(3).linkId, strip.columns().at(4).linkId);
+
+    // Unlinking the middle member leaves two runs of one, which both dissolve.
+    QVERIFY(strip.unlinkColumn(3, params));
+    QCOMPARE(strip.groupCount(), 0);
+    for (const Column& col : strip.columns()) {
+        QCOMPARE(col.linkId, 0);
+    }
+
+    // Re-link [b, b2, c] and verify moveColumnTo inside the group leaves focus and view untouched.
+    QVERIFY(strip.linkColumns(2, 3));
+    QVERIFY(strip.linkColumns(3, 4));
+    QCOMPARE(strip.groupCount(), 1);
+    QCOMPARE(strip.groupRange(2).first, 2);
+    QCOMPARE(strip.groupRange(2).last, 4);
+    QVERIFY(strip.focusColumn(0, params));
+    const int anchorBeforeNoopMove = strip.viewAnchor();
+    QVERIFY(!strip.moveColumnTo(2, 4, params));
+    QCOMPARE(strip.activeColumnIndex(), 0);
+    QCOMPARE(strip.viewAnchor(), anchorBeforeNoopMove);
+    QVERIFY(strip.dissolveGroup(3, params));
+    QCOMPARE(strip.groupCount(), 0);
+
+    // alwaysCenterSingleColumn does not center a lone group that overflows the viewport.
+    ScrollLayoutParams loneOverflow = params;
+    loneOverflow.centerFocusedColumn = CenterFocusedColumn::Never;
+    loneOverflow.alwaysCenterSingleColumn = true;
+    ScrollStrip widePair;
+    QVERIFY(
+        widePair.insertWindow(QStringLiteral("w1"), ColumnWidth::makeFixed(700), ColumnDisplay::Normal, loneOverflow));
+    QVERIFY(
+        widePair.insertWindow(QStringLiteral("w2"), ColumnWidth::makeFixed(700), ColumnDisplay::Normal, loneOverflow));
+    QVERIFY(widePair.linkColumns(0, 1));
+    QVERIFY(!widePair.isCenteringActiveColumn(loneOverflow));
 }
 
 QTEST_APPLESS_MAIN(TestScrollStripOps)

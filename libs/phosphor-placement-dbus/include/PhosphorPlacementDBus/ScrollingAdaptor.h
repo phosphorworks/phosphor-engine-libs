@@ -63,6 +63,9 @@ public Q_SLOTS:
     void setWindowHeightPixels(const QString& screenId, int px);
     bool toggleMaximizeColumn(const QString& screenId, const QString& windowId);
     bool toggleMaximizeToEdges(const QString& screenId, const QString& windowId);
+    bool linkColumn(const QString& windowId, int delta);
+    bool unlinkColumn(const QString& windowId);
+    QVariantMap scrollColumnGroups() const;
     void clearWindowedFullscreen(const QString& windowId);
     void reapplyWindowGeometry(const QString& windowId);
     void reportCommittedSize(const QString& windowId, int offeredWidth, int offeredHeight, int committedWidth,
@@ -81,6 +84,7 @@ Q_SIGNALS:
     void scrollEffectBehaviourChanged(const QVariantMap& behaviour);
     void scrollFocusScrollBlockedWindowsChanged(const QStringList& windowIds);
     void stripChanged(const QString& screenId);
+    void scrollColumnGroupsChanged(const QString& screenId, const QString& groupsJson);
 
 private:
     QPointer<PhosphorEngineRuntime::ScrollingService> m_service;

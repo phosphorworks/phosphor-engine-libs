@@ -12,6 +12,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-scroll-engine`, `phosphor-engine`, `phosphor-engine-rules`, `phosphor-zones`, `phosphor-engine-runtime`,
+  `phosphor-placement-dbus`, `phosphor-placement-settings`: add linked columns in scrolling mode. Adjacent columns
+  with the same non-zero `linkId` act as one unit along the strip axis for centering, viewport fit, no-scroll focus
+  changes and block moves. Centered interactive resize, persistence, stash restore and float or own-workspace rejoin
+  preserve linked column groups. `DragInsertTarget::link` and inner side-band hit testing link dropped columns,
+  controlled by `DropSideLinks` and `SetScrollDropSideLinks`. `OpenColumnPlacement` adds `"link"`. `ScrollingService`,
+  `ScrollingAdaptor` and `EnginePlacementTransport` expose `linkColumn`, `unlinkColumn`, `scrollColumnGroups`,
+  `scrollColumnGroupsChanged` and `link` fields on strip JSON payloads. Five unbound scrolling shortcuts link, leave,
+  dissolve and equalize linked column groups.
 - `phosphor-engine-runtime`: `GeometryUtils::resolveEffectiveGaps` resolves effective inner and outer gaps once per
   screen without intermediate `QVariantMap` allocations. `LayoutUtils::countUnifiedLayouts` counts visible selector
   layouts directly without constructing or sorting `LayoutPreview` records.
@@ -209,6 +218,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine`, `phosphor-scroll-engine`, `phosphor-engine-runtime` (ABI break): adding `DragInsertTarget::link`,
+  `IPlacementEngine::dragInsertTargetIsLinked`, `IScrollSettings::scrollingDropSideLinks`, `ScrollStrip::m_nextLinkId`,
+  `ISettings::scrollingDropSideLinks`, `ISettings::setScrollingDropSideLinks` and
+  `ScrollingService::m_lastScrollColumnGroups` changes exported struct layouts and vtables. Rebuild consumers against
+  the new headers.
 - `phosphor-engine-runtime`: `Settings` per-screen lookups and `PerScreenPathResolver` avoid temporary string and list
   allocations. `GeometryUtils`, `DaemonGeometryResolver`, `OverlayService`, `DragResolver`, and `ZoneQueryService`
   hoist per-screen gap resolution out of per-zone loops. `classifyStripSelectorPoint` transposes vertical strip

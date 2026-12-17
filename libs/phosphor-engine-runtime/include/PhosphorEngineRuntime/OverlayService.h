@@ -657,6 +657,7 @@ public:
     /// applies structure at drop, because restructuring live slid the strip out from
     /// under a stationary cursor. So the target is painted rather than enacted.
     void updateScrollDropIndicator(const QString& screenId, const QRect& rect, bool animate) override;
+    void setScrollDropIndicatorLinked(const QString& screenId, bool linked) override;
 
     /// Per-screen drop-indicator PAINT overrides from context rules, keyed by the QML
     /// property names the slot reads so the layering is one value() per property. An
@@ -1053,6 +1054,8 @@ private:
     /// flag and re-run a surface sync. An entry is written only once the update
     /// has passed every bail, so it records what is genuinely on screen.
     QHash<QString, QRect> m_lastScrollDropIndicatorRect;
+    QHash<QString, bool> m_scrollDropIndicatorLinked;
+    QHash<QString, bool> m_lastScrollDropIndicatorLinked;
 
     QPointer<PhosphorZones::Layout> m_layout;
     QPointer<ISettings> m_settings;

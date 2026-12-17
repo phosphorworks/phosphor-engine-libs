@@ -1084,7 +1084,7 @@ private:
     /// every ~16 ms against a ~100 ms transition, so animating them
     /// retargets the rect six times before it can settle and it stretches
     /// instead of sliding.
-    void pushScrollDropIndicator(const QString& screenId, const QRect& rect, bool animate = true);
+    void pushScrollDropIndicator(const QString& screenId, const QRect& rect, bool animate = true, bool linked = false);
     /// Preview-end teardown for the drop indicator. Safe to call with none
     /// showing.
     ///

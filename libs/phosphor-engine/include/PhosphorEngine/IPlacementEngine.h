@@ -533,6 +533,9 @@ public:
         int secondary = -1;
         bool newSlot = false;
         bool leadingEdge = false;
+        /// With @c newSlot, link the newly created column with its adjacent
+        /// target column (@c secondary when >= 0, else inferred from @c primary).
+        bool link = false;
 
         bool isValid() const
         {
@@ -705,6 +708,13 @@ public:
     {
         Q_UNUSED(screenId)
         return {};
+    }
+    /// True when the active drag-insert preview on @p screenId targets a
+    /// linked-column drop so the drop indicator can render a distinct cue.
+    virtual bool dragInsertTargetIsLinked(const QString& screenId) const
+    {
+        Q_UNUSED(screenId)
+        return false;
     }
 
     /// The window currently under a compositor interactive move (the whole

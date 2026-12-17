@@ -93,6 +93,7 @@ private Q_SLOTS:
     void focusOntoAForeignModeNeighbourDefersToTheDaemon();
     void windowedFullscreenRefusesWhileTheFloatLayerHoldsFocus();
     void columnVerbsRefuseWhileTheFloatLayerHoldsFocus();
+    void linkedColumnVerbsAndGroupSignal();
 
 private:
     /// Bare engine: NO geometry providers and NO auto-echo. Only for tests
@@ -1449,6 +1450,62 @@ void TestScrollEngineVerbs::columnVerbsRefuseWhileTheFloatLayerHoldsFocus()
     engine->moveColumnToFirst(QStringLiteral("S1"));
     QCOMPARE(feedback.count(), 1);
     QCOMPARE(feedback.last().at(0).toBool(), true);
+}
+
+void TestScrollEngineVerbs::linkedColumnVerbsAndGroupSignal()
+{
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+    QSignalSpy groupSpy(engine, &ScrollEngine::columnGroupsChanged);
+
+    engine->windowOpened(QStringLiteral("app|a"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(QStringLiteral("app|c"), QStringLiteral("S1"), 0, 0);
+    QCoreApplication::processEvents();
+    QCOMPARE(engine->linkedGroupCount(QStringLiteral("S1")), 0);
+
+    // Link active column (c) with previous column (b).
+    groupSpy.clear();
+    engine->linkActiveColumn(-1, QStringLiteral("S1"));
+    QCOMPARE(engine->linkedGroupCount(QStringLiteral("S1")), 1);
+    QVERIFY(!groupSpy.isEmpty());
+    const QJsonArray arr = QJsonDocument::fromJson(groupSpy.last().at(1).toString().toUtf8()).array();
+    QCOMPARE(arr.size(), 1);
+    const QJsonObject entry = arr.first().toObject();
+    QVERIFY(entry.value(QLatin1String("link")).toInt() > 0);
+    QCOMPARE(entry.value(QLatin1String("windows")).toArray().size(), 2);
+
+    // Link a into the group via linkColumnForWindow.
+    QVERIFY(engine->linkColumnForWindow(QStringLiteral("app|a"), 1, QStringLiteral("S1")));
+    QCOMPARE(engine->linkedGroupCount(QStringLiteral("S1")), 1);
+
+    // Equalize group column widths so all 3 members fit on screen and appear in columnGroupsChanged.
+    groupSpy.clear();
+    engine->equalizeGroupColumnWidths(QStringLiteral("S1"));
+    QCOMPARE(engine->linkedGroupCount(QStringLiteral("S1")), 1);
+    QVERIFY(!groupSpy.isEmpty());
+    const QJsonArray arr3 = QJsonDocument::fromJson(groupSpy.last().at(1).toString().toUtf8()).array();
+    QCOMPARE(arr3.size(), 1);
+    QCOMPARE(arr3.first().toObject().value(QLatin1String("windows")).toArray().size(), 3);
+
+    // Unlink a via unlinkColumnForWindow -> b and c remain linked.
+    QVERIFY(engine->unlinkColumnForWindow(QStringLiteral("app|a"), QStringLiteral("S1")));
+    QCOMPARE(engine->linkedGroupCount(QStringLiteral("S1")), 1);
+
+    // A single visible stacked column of a 2-column group does not emit a connector payload.
+    engine->windowFocused(QStringLiteral("app|c"), QStringLiteral("S1"));
+    engine->setColumnWidth(ColumnWidth::makeProportion(1.0), QStringLiteral("S1"));
+    engine->windowOpened(QStringLiteral("app|c2"), QStringLiteral("S1"), 0, 0);
+    engine->windowFocused(QStringLiteral("app|c"), QStringLiteral("S1"));
+    engine->consumeWindowIntoColumn(QStringLiteral("S1"));
+    QCoreApplication::processEvents();
+    QCOMPARE(engine->linkedGroupCount(QStringLiteral("S1")), 1);
+    QVERIFY(!groupSpy.isEmpty());
+    QCOMPARE(groupSpy.last().at(1).toString(), QStringLiteral("[]"));
+
+    // Dissolve the remaining group.
+    engine->dissolveActiveColumnGroup(QStringLiteral("S1"));
+    QCOMPARE(engine->linkedGroupCount(QStringLiteral("S1")), 0);
 }
 
 QTEST_GUILESS_MAIN(TestScrollEngineVerbs)

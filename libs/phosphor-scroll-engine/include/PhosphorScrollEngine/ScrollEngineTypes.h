@@ -43,6 +43,9 @@ struct ScrollOpenParams
     std::optional<bool> tabbed;
     /// True: join the focused column instead of opening a new one.
     std::optional<bool> consume;
+    /// True: open as a new column linked with the focused column
+    /// (OpenColumnPlacement "link" token).
+    std::optional<bool> link;
     /// True: the new column opens at the full work-area width (openMaximized
     /// rule). Outranks widthFraction and the template blueprint — a maximized
     /// open IS a width verdict, the stronger one.
@@ -133,6 +136,8 @@ struct ScrollVisibleTile
     /// something legible and a true value would only invite one of them to
     /// draw an invisible indicator faithfully.
     qreal tabLengthProportion = 0.0;
+    /// Non-zero linked-column group id for the owning column, or 0 when standalone.
+    int linkId = 0;
 };
 
 /// A tile paired with its screen-normalized rect, from ONE strip walk (see
@@ -189,6 +194,8 @@ struct ScrollStripSnapshotColumn
     /// clamped to (0, 1]. 0 when the column resolves no rect (fully
     /// minimized) — renderers fall back to a full-extent preview there.
     qreal widthFraction = 0.0;
+    /// Non-zero linked-column group id for this column, or 0 when standalone.
+    int linkId = 0;
     /// MODEL tile order, minimized tiles included.
     QVector<ScrollStripSnapshotTile> tiles;
 };
@@ -258,6 +265,8 @@ struct ScrollStripModelColumn
     /// onto the maximize bit. The width-only maximize (toggleMaximizeColumn)
     /// is not a flag on the model at all and is not reported here.
     bool maximized = false;
+    /// Non-zero linked-column group id for this column, or 0 when standalone.
+    int linkId = 0;
     QVector<ScrollStripModelTile> tiles;
 };
 

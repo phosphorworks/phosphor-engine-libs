@@ -67,6 +67,11 @@ public:
     P_CONFIG_KEY(minimizeColumnWidthKey, "MinimizeColumnWidth")
     P_CONFIG_KEY(equalizeWindowHeightsKey, "EqualizeWindowHeights")
     P_CONFIG_KEY(minimizeWindowHeightKey, "MinimizeWindowHeight")
+    P_CONFIG_KEY(linkColumnPreviousKey, "LinkColumnPrevious")
+    P_CONFIG_KEY(linkColumnNextKey, "LinkColumnNext")
+    P_CONFIG_KEY(unlinkColumnKey, "UnlinkColumn")
+    P_CONFIG_KEY(dissolveColumnGroupKey, "DissolveColumnGroup")
+    P_CONFIG_KEY(equalizeGroupColumnWidthsKey, "EqualizeGroupColumnWidths")
 };
 
 } // namespace PhosphorEngineRuntime

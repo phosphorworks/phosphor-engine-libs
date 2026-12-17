@@ -15,6 +15,10 @@ change width, and what float, maximize and fullscreen do.
 The engine keeps one rule at all times. A new window adds a column and changes the size of no other column. Only the
 view moves.
 
+Adjacent columns can link into a group that acts as one unit along the scroll axis. Centering and viewport-fit checks
+operate on the group span when the group fits the viewport. Focus changes between members of a fitting group do not
+scroll the view, and column moves keep the group together.
+
 A floated window leaves the strip and its column closes. An unfloat puts the window back where it was: the same
 stack, column, width and display. Only when nothing of that place is left does the window get a new column beside
 the focused one.

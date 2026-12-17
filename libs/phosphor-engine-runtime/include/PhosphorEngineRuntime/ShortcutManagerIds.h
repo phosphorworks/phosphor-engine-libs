@@ -158,6 +158,11 @@ inline constexpr auto kIdScrollEqualizeColumnWidths = "scroll_equalize_column_wi
 inline constexpr auto kIdScrollMinimizeColumnWidth = "scroll_minimize_column_width";
 inline constexpr auto kIdScrollEqualizeWindowHeights = "scroll_equalize_window_heights";
 inline constexpr auto kIdScrollMinimizeWindowHeight = "scroll_minimize_window_height";
+inline constexpr auto kIdScrollLinkColumnPrevious = "scroll_link_column_previous";
+inline constexpr auto kIdScrollLinkColumnNext = "scroll_link_column_next";
+inline constexpr auto kIdScrollUnlinkColumn = "scroll_unlink_column";
+inline constexpr auto kIdScrollDissolveColumnGroup = "scroll_dissolve_column_group";
+inline constexpr auto kIdScrollEqualizeGroupColumnWidths = "scroll_equalize_group_column_widths";
 
 // Prefixes of the indexed slot families whose builders follow. The workspace
 // slot prefixes sit with their builders further up. Exported so the id

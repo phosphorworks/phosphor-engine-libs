@@ -4,6 +4,11 @@
 #include <PhosphorScrollEngine/ScrollStrip.h>
 
 #include "scrollengine/enginelimits.h"
+#include "scrollengine/scrollenginelogging.h"
+
+#include <QSet>
+
+#include <algorithm>
 
 namespace PhosphorScrollEngine {
 
@@ -209,11 +214,11 @@ bool ScrollStrip::insertWindow(const QString& windowId, const ColumnWidth& width
             insertAt = m_columns.size();
             break;
         case ScrollInsertPosition::LeftOfActive:
-            insertAt = m_activeColumnIdx;
+            insertAt = groupRange(m_activeColumnIdx).first;
             break;
         case ScrollInsertPosition::RightOfActive:
         case ScrollInsertPosition::IntoActiveColumn: // engine-routed; degrade
-            insertAt = m_activeColumnIdx + 1;
+            insertAt = groupRange(m_activeColumnIdx).last + 1;
             break;
         }
     }
@@ -235,6 +240,7 @@ bool ScrollStrip::insertWindow(const QString& windowId, const ColumnWidth& width
         ++shiftedPrevIdx;
     }
     m_activeColumnIdx = insertAt;
+    normalizeLinks();
     reanchorAfterFocusChange(shiftedPrevIdx, oldViewOffset, params);
     return true;
 }
@@ -318,6 +324,7 @@ bool ScrollStrip::insertWindowIntoColumnAt(int columnIndex, int tileIndex, const
     col.tiles.insert(at, tile);
     col.activeTileIdx = at;
     m_activeColumnIdx = columnIndex;
+    normalizeLinks();
     // The anchor is active-relative: reassigning the active column without
     // re-deriving it would reinterpret the stored anchor against a
     // different column's stripX (a viewport jump on unfloat of a stacked
@@ -328,7 +335,7 @@ bool ScrollStrip::insertWindowIntoColumnAt(int columnIndex, int tileIndex, const
 }
 
 bool ScrollStrip::insertWindowAt(int columnIndex, const QString& windowId, const ColumnWidth& width,
-                                 ColumnDisplay display, const ScrollLayoutParams& params)
+                                 ColumnDisplay display, const ScrollLayoutParams& params, int linkId)
 {
     if (windowId.isEmpty() || containsWindow(windowId)) {
         return false;
@@ -336,6 +343,7 @@ bool ScrollStrip::insertWindowAt(int columnIndex, const QString& windowId, const
     Column col;
     col.width = width;
     col.display = display;
+    col.linkId = linkId > 0 ? linkId : 0;
     // A column opening straight into tabbed presentation has exactly one tab,
     // so it owns the extent by construction. Named rather than left to the
     // resolver's fallback scan, so the ownership is stated wherever a tabbed
@@ -365,6 +373,7 @@ bool ScrollStrip::insertWindowAt(int columnIndex, const QString& windowId, const
         // strip that emptied would pin this one's view before anyone panned.
         noteActiveColumnChanged();
     }
+    normalizeLinks();
     // The anchor is active-relative, so the active column stays visually
     // stationary through positional inserts — but it must be re-clamped:
     // a mode-transition seed inserts every earlier window to the LEFT of
@@ -390,6 +399,7 @@ void ScrollStrip::removeColumnAt(int columnIndex)
     } else if (m_preMaximizeColumnIdx > columnIndex) {
         --m_preMaximizeColumnIdx;
     }
+    normalizeLinks();
 }
 
 bool ScrollStrip::removeWindowInternal(const QString& windowId, const ScrollLayoutParams& params, bool refocus)
@@ -507,13 +517,14 @@ bool ScrollStrip::removeWindowInternal(const QString& windowId, const ScrollLayo
 
     if (refocus) {
         const int viewMain = params.axis.mainSize(params.workArea);
-        const int colMain = columnExtentPx(m_columns.at(m_activeColumnIdx), params);
+        const GroupSpanPx unit = focusUnitFor(m_activeColumnIdx, params);
+        const int unitScreenPos = unit.pos - viewOffsetFor(params);
         if (isCenteringActiveColumn(params)) {
             // The policy took the view (keepOrRecenterAnchor's reason), so a
             // pan latched before the removal is over.
             m_viewAnchor = centeredAnchorFor(m_activeColumnIdx, params);
             noteActiveColumnChanged();
-        } else if (!m_viewDetached && (m_viewAnchor < 0 || m_viewAnchor + colMain > viewMain)) {
+        } else if (!m_viewDetached && (unitScreenPos < 0 || unitScreenPos + unit.extent > viewMain)) {
             // The active column is (partly) out of view — scroll it in per
             // the centering policy. A fully visible column stays put even if
             // that leaves empty strip on the right; the next focus change
@@ -657,6 +668,234 @@ bool ScrollStrip::setWindowMinimumSize(const QString& windowId, int minWidth, in
     return true;
 }
 
+// ── Linked columns ──────────────────────────────────────────────────────────
+
+int ScrollStrip::allocateLinkId()
+{
+    int maxUsed = 0;
+    for (const Column& col : m_columns) {
+        if (col.linkId > maxUsed) {
+            maxUsed = col.linkId;
+        }
+    }
+    if (m_nextLinkId <= maxUsed) {
+        m_nextLinkId = maxUsed + 1;
+    }
+    return m_nextLinkId++;
+}
+
+ScrollStrip::ColumnGroupRange ScrollStrip::groupRange(int columnIndex) const
+{
+    if (columnIndex < 0 || columnIndex >= m_columns.size()) {
+        return {};
+    }
+    const int id = m_columns.at(columnIndex).linkId;
+    if (id <= 0) {
+        return {columnIndex, columnIndex};
+    }
+    int first = columnIndex;
+    while (first > 0 && m_columns.at(first - 1).linkId == id) {
+        --first;
+    }
+    int last = columnIndex;
+    while (last + 1 < m_columns.size() && m_columns.at(last + 1).linkId == id) {
+        ++last;
+    }
+    return {first, last};
+}
+
+bool ScrollStrip::isGrouped(int columnIndex) const
+{
+    if (columnIndex < 0 || columnIndex >= m_columns.size() || m_columns.at(columnIndex).linkId <= 0) {
+        return false;
+    }
+    return groupRange(columnIndex).isMulti();
+}
+
+int ScrollStrip::groupCount() const
+{
+    int groups = 0;
+    int i = 0;
+    const int n = m_columns.size();
+    while (i < n) {
+        const int id = m_columns.at(i).linkId;
+        if (id <= 0) {
+            ++i;
+            continue;
+        }
+        int j = i + 1;
+        while (j < n && m_columns.at(j).linkId == id) {
+            ++j;
+        }
+        if (j - i >= 2) {
+            ++groups;
+        }
+        i = j;
+    }
+    return groups;
+}
+
+void ScrollStrip::normalizeLinks()
+{
+    QSet<int> seenIds;
+    bool changed = false;
+    int i = 0;
+    const int n = m_columns.size();
+    while (i < n) {
+        const int id = m_columns.at(i).linkId;
+        if (id <= 0) {
+            if (id < 0) {
+                m_columns[i].linkId = 0;
+                changed = true;
+            }
+            ++i;
+            continue;
+        }
+        int j = i + 1;
+        while (j < n && m_columns.at(j).linkId == id) {
+            ++j;
+        }
+        const int runLen = j - i;
+        if (runLen < 2) {
+            m_columns[i].linkId = 0;
+            changed = true;
+        } else if (seenIds.contains(id)) {
+            const int fresh = allocateLinkId();
+            for (int k = i; k < j; ++k) {
+                m_columns[k].linkId = fresh;
+            }
+            seenIds.insert(fresh);
+            changed = true;
+        } else {
+            seenIds.insert(id);
+            if (m_nextLinkId <= id) {
+                m_nextLinkId = id + 1;
+            }
+        }
+        i = j;
+    }
+    if (changed) {
+        qCDebug(lcScrollEngine) << "normalizeLinks: updated column links, groups=" << groupCount()
+                                << "columns=" << m_columns.size();
+    }
+}
+
+bool ScrollStrip::setColumnLinkId(int columnIndex, int linkId)
+{
+    if (columnIndex < 0 || columnIndex >= m_columns.size()) {
+        return false;
+    }
+    const int normalized = linkId > 0 ? linkId : 0;
+    if (m_columns.at(columnIndex).linkId == normalized) {
+        return false;
+    }
+    m_columns[columnIndex].linkId = normalized;
+    if (normalized >= m_nextLinkId) {
+        m_nextLinkId = normalized + 1;
+    }
+    return true;
+}
+
+bool ScrollStrip::linkColumns(int a, int b)
+{
+    if (a < 0 || a >= m_columns.size() || b < 0 || b >= m_columns.size() || a == b) {
+        return false;
+    }
+    const ColumnGroupRange ra = groupRange(a);
+    const ColumnGroupRange rb = groupRange(b);
+    if (ra == rb) {
+        return false;
+    }
+    const bool adjacent = (ra.last + 1 == rb.first) || (rb.last + 1 == ra.first);
+    if (!adjacent) {
+        return false;
+    }
+    const int first = qMin(ra.first, rb.first);
+    const int last = qMax(ra.last, rb.last);
+    int targetId = m_columns.at(first).linkId;
+    if (targetId <= 0) {
+        targetId = m_columns.at(last).linkId;
+    }
+    if (targetId <= 0) {
+        targetId = allocateLinkId();
+    }
+    for (int i = first; i <= last; ++i) {
+        m_columns[i].linkId = targetId;
+    }
+    normalizeLinks();
+    return true;
+}
+
+bool ScrollStrip::linkActiveColumn(int delta, const ScrollLayoutParams& params)
+{
+    if (m_activeColumnIdx < 0 || (delta != -1 && delta != 1)) {
+        return false;
+    }
+    const ColumnGroupRange activeRange = groupRange(m_activeColumnIdx);
+    const int neighborIdx = delta < 0 ? (activeRange.first - 1) : (activeRange.last + 1);
+    if (neighborIdx < 0 || neighborIdx >= m_columns.size()) {
+        return false;
+    }
+    const int oldViewOffset = viewOffsetFor(params);
+    if (!linkColumns(m_activeColumnIdx, neighborIdx)) {
+        return false;
+    }
+    reanchorAfterFocusChange(-1, oldViewOffset, params);
+    return true;
+}
+
+bool ScrollStrip::unlinkColumn(int columnIndex, const ScrollLayoutParams& params)
+{
+    if (columnIndex < 0 || columnIndex >= m_columns.size() || !isGrouped(columnIndex)) {
+        return false;
+    }
+    const ColumnGroupRange beforeRange = groupRange(columnIndex);
+    const bool affectsActive = m_activeColumnIdx >= beforeRange.first && m_activeColumnIdx <= beforeRange.last;
+    const int oldViewOffset = viewOffsetFor(params);
+    m_columns[columnIndex].linkId = 0;
+    normalizeLinks();
+    if (affectsActive) {
+        m_viewAnchor = keepOrRecenterAnchor(oldViewOffset, params);
+    }
+    return true;
+}
+
+bool ScrollStrip::dissolveGroup(int columnIndex, const ScrollLayoutParams& params)
+{
+    if (columnIndex < 0 || columnIndex >= m_columns.size() || !isGrouped(columnIndex)) {
+        return false;
+    }
+    const ColumnGroupRange beforeRange = groupRange(columnIndex);
+    const bool affectsActive = m_activeColumnIdx >= beforeRange.first && m_activeColumnIdx <= beforeRange.last;
+    const int oldViewOffset = viewOffsetFor(params);
+    for (int i = beforeRange.first; i <= beforeRange.last; ++i) {
+        m_columns[i].linkId = 0;
+    }
+    normalizeLinks();
+    if (affectsActive) {
+        m_viewAnchor = keepOrRecenterAnchor(oldViewOffset, params);
+    }
+    return true;
+}
+
+void ScrollStrip::rotateColumnBlock(int first, int middle, int last)
+{
+    std::rotate(m_columns.begin() + first, m_columns.begin() + middle, m_columns.begin() + last);
+    const auto remap = [first, middle, last](int idx) {
+        if (idx < first || idx >= last) {
+            return idx;
+        }
+        if (idx < middle) {
+            return idx + (last - middle);
+        }
+        return idx - (middle - first);
+    };
+    m_activeColumnIdx = remap(m_activeColumnIdx);
+    if (m_preMaximizeColumnIdx >= 0) {
+        m_preMaximizeColumnIdx = remap(m_preMaximizeColumnIdx);
+    }
+}
+
 // ── Move / consume / expel ──────────────────────────────────────────────────
 
 bool ScrollStrip::moveActiveColumn(int delta, const ScrollLayoutParams& params)
@@ -667,18 +906,22 @@ bool ScrollStrip::moveActiveColumn(int delta, const ScrollLayoutParams& params)
     if (delta != -1 && delta != 1) {
         return false;
     }
-    const int target = m_activeColumnIdx + delta;
-    if (m_activeColumnIdx < 0 || target < 0 || target >= m_columns.size()) {
+    if (m_activeColumnIdx < 0) {
         return false;
     }
-    const int oldViewOffset = viewOffsetFor(params);
-    m_columns.swapItemsAt(m_activeColumnIdx, target);
-    if (m_preMaximizeColumnIdx == m_activeColumnIdx) {
-        m_preMaximizeColumnIdx = target;
-    } else if (m_preMaximizeColumnIdx == target) {
-        m_preMaximizeColumnIdx = m_activeColumnIdx;
+    const ColumnGroupRange src = groupRange(m_activeColumnIdx);
+    const int neighborIdx = delta < 0 ? (src.first - 1) : (src.last + 1);
+    if (neighborIdx < 0 || neighborIdx >= m_columns.size()) {
+        return false;
     }
-    m_activeColumnIdx = target;
+    const ColumnGroupRange dst = groupRange(neighborIdx);
+    const int oldViewOffset = viewOffsetFor(params);
+    if (delta < 0) {
+        rotateColumnBlock(dst.first, src.first, src.last + 1);
+    } else {
+        rotateColumnBlock(src.first, dst.first, dst.last + 1);
+    }
+    normalizeLinks();
     // prevIdx = -1: the move shifted indices, so the saved index names a
     // DIFFERENT column now (the stale-prevIdx hazard removeWindowInternal
     // documents) — and a move does not change WHICH window is focused, so
@@ -689,22 +932,21 @@ bool ScrollStrip::moveActiveColumn(int delta, const ScrollLayoutParams& params)
 
 bool ScrollStrip::moveActiveColumnTo(int target, const ScrollLayoutParams& params)
 {
-    if (m_activeColumnIdx < 0 || target < 0 || target >= m_columns.size() || target == m_activeColumnIdx) {
+    if (m_activeColumnIdx < 0 || target < 0 || target >= m_columns.size()) {
         return false;
     }
-    const int oldViewOffset = viewOffsetFor(params);
-    m_columns.move(m_activeColumnIdx, target);
-    // Pre-maximize slot follows the same element move.
-    if (m_preMaximizeColumnIdx == m_activeColumnIdx) {
-        m_preMaximizeColumnIdx = target;
-    } else if (m_preMaximizeColumnIdx >= 0) {
-        if (m_activeColumnIdx < m_preMaximizeColumnIdx && m_preMaximizeColumnIdx <= target) {
-            --m_preMaximizeColumnIdx;
-        } else if (target <= m_preMaximizeColumnIdx && m_preMaximizeColumnIdx < m_activeColumnIdx) {
-            ++m_preMaximizeColumnIdx;
-        }
+    const ColumnGroupRange src = groupRange(m_activeColumnIdx);
+    if (target >= src.first && target <= src.last) {
+        return false;
     }
-    m_activeColumnIdx = target;
+    const ColumnGroupRange dst = groupRange(target);
+    const int oldViewOffset = viewOffsetFor(params);
+    if (target < src.first) {
+        rotateColumnBlock(dst.first, src.first, src.last + 1);
+    } else {
+        rotateColumnBlock(src.first, src.last + 1, dst.last + 1);
+    }
+    normalizeLinks();
     // prevIdx = -1: same rationale as moveActiveColumn.
     reanchorAfterFocusChange(-1, oldViewOffset, params);
     return true;
@@ -713,6 +955,10 @@ bool ScrollStrip::moveActiveColumnTo(int target, const ScrollLayoutParams& param
 bool ScrollStrip::moveColumnTo(int from, int to, const ScrollLayoutParams& params)
 {
     if (from < 0 || from >= m_columns.size() || to < 0 || to >= m_columns.size() || from == to) {
+        return false;
+    }
+    const ColumnGroupRange src = groupRange(from);
+    if (to >= src.first && to <= src.last) {
         return false;
     }
     // Focus first, then reuse the active-column move: the moved column ends
@@ -726,39 +972,19 @@ bool ScrollStrip::moveColumnTo(int from, int to, const ScrollLayoutParams& param
 
 bool ScrollStrip::moveActiveColumnToFirst(const ScrollLayoutParams& params)
 {
-    if (m_activeColumnIdx <= 0) {
+    if (m_activeColumnIdx < 0 || groupRange(m_activeColumnIdx).first <= 0) {
         return false;
     }
-    const int oldViewOffset = viewOffsetFor(params);
-    m_columns.move(m_activeColumnIdx, 0);
-    if (m_preMaximizeColumnIdx == m_activeColumnIdx) {
-        m_preMaximizeColumnIdx = 0;
-    } else if (m_preMaximizeColumnIdx < m_activeColumnIdx && m_preMaximizeColumnIdx >= 0) {
-        ++m_preMaximizeColumnIdx;
-    }
-    m_activeColumnIdx = 0;
-    // prevIdx = -1: same rationale as moveActiveColumn.
-    reanchorAfterFocusChange(-1, oldViewOffset, params);
-    return true;
+    return moveActiveColumnTo(0, params);
 }
 
 bool ScrollStrip::moveActiveColumnToLast(const ScrollLayoutParams& params)
 {
     const int last = m_columns.size() - 1;
-    if (m_activeColumnIdx < 0 || m_activeColumnIdx >= last) {
+    if (m_activeColumnIdx < 0 || groupRange(m_activeColumnIdx).last >= last) {
         return false;
     }
-    const int oldViewOffset = viewOffsetFor(params);
-    m_columns.move(m_activeColumnIdx, last);
-    if (m_preMaximizeColumnIdx == m_activeColumnIdx) {
-        m_preMaximizeColumnIdx = last;
-    } else if (m_preMaximizeColumnIdx > m_activeColumnIdx) {
-        --m_preMaximizeColumnIdx;
-    }
-    m_activeColumnIdx = last;
-    // prevIdx = -1: same rationale as moveActiveColumn.
-    reanchorAfterFocusChange(-1, oldViewOffset, params);
-    return true;
+    return moveActiveColumnTo(last, params);
 }
 
 bool ScrollStrip::moveActiveTile(int delta)
@@ -872,6 +1098,7 @@ bool ScrollStrip::expelWindowFromColumn(const ScrollLayoutParams& params)
     Column newCol;
     newCol.width = expelledColumnWidth(*col, params);
     newCol.display = ColumnDisplay::Normal;
+    newCol.linkId = col->linkId;
     newCol.tiles.append(expelled);
     const int insertAt = m_activeColumnIdx + 1;
     m_columns.insert(insertAt, newCol);
@@ -879,6 +1106,7 @@ bool ScrollStrip::expelWindowFromColumn(const ScrollLayoutParams& params)
         ++m_preMaximizeColumnIdx;
     }
     m_activeColumnIdx = insertAt;
+    normalizeLinks();
     reanchorAfterFocusChange(prevIdx, oldViewOffset, params);
     return true;
 }
@@ -910,6 +1138,7 @@ bool ScrollStrip::expelTileFromColumn(const QString& windowId, const ScrollLayou
     Column newCol;
     newCol.width = expelledColumnWidth(source, params);
     newCol.display = ColumnDisplay::Normal;
+    newCol.linkId = source.linkId;
     newCol.tiles.append(expelled);
     const int insertAt = sourceIdx + 1;
     // A column inserted left of the active one moves the active column along
@@ -923,6 +1152,7 @@ bool ScrollStrip::expelTileFromColumn(const QString& windowId, const ScrollLayou
     if (m_activeColumnIdx >= insertAt) {
         ++m_activeColumnIdx;
     }
+    normalizeLinks();
     // The focus does not move, so the view keeps the active column where it
     // was on screen (keepOrRecenterAnchor, which also lets the centering
     // policy take the view).
@@ -955,6 +1185,7 @@ bool ScrollStrip::consumeOrExpel(int delta, const ScrollLayoutParams& params)
         // Explicit, matching the consume twin: a single expelled tile is a
         // Normal column regardless of the host's (possibly Tabbed) display.
         newCol.display = ColumnDisplay::Normal;
+        newCol.linkId = col->linkId;
         newCol.tiles.append(expelled);
         const int insertAt = delta > 0 ? m_activeColumnIdx + 1 : m_activeColumnIdx;
         m_columns.insert(insertAt, newCol);
@@ -971,6 +1202,7 @@ bool ScrollStrip::consumeOrExpel(int delta, const ScrollLayoutParams& params)
             ++shiftedPrevIdx;
         }
         m_activeColumnIdx = insertAt;
+        normalizeLinks();
         reanchorAfterFocusChange(shiftedPrevIdx, oldViewOffset, params);
         return true;
     }
@@ -1057,8 +1289,22 @@ QVector<int> ScrollStrip::fullyVisibleColumnIndices(const ScrollLayoutParams& pa
 
 bool ScrollStrip::isCenteringActiveColumn(const ScrollLayoutParams& params) const
 {
-    return (params.alwaysCenterSingleColumn && m_columns.size() == 1)
-        || params.centerFocusedColumn == CenterFocusedColumn::Always;
+    if (params.centerFocusedColumn == CenterFocusedColumn::Always) {
+        return true;
+    }
+    if (!params.alwaysCenterSingleColumn || m_columns.isEmpty()) {
+        return false;
+    }
+    if (m_columns.size() == 1) {
+        return true;
+    }
+    const ColumnGroupRange range = groupRange(0);
+    if (m_columns.at(0).linkId <= 0 || range.first != 0 || range.last != m_columns.size() - 1) {
+        return false;
+    }
+    const int viewMain = params.axis.mainSize(params.workArea);
+    const GroupSpanPx span = groupSpanPx(0, params);
+    return viewMain > 0 && span.extent > 0 && span.extent <= viewMain && groupMinExtentPx(0, params) <= viewMain;
 }
 
 int ScrollStrip::rotateVisibleColumns(bool clockwise, const ScrollLayoutParams& params)
@@ -1159,6 +1405,7 @@ int ScrollStrip::rotateVisibleColumns(bool clockwise, const ScrollLayoutParams& 
     if (params.workArea.isValid() && stripExtentPx(params) < extentBefore) {
         m_viewAnchor = clampedAnchor(m_viewAnchor, params);
     }
+    normalizeLinks();
     return rotated;
 }
 

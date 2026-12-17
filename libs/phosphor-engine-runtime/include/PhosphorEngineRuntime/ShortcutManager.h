@@ -393,6 +393,11 @@ Q_SIGNALS:
     void scrollMinimizeColumnWidthRequested();
     void scrollEqualizeWindowHeightsRequested();
     void scrollMinimizeWindowHeightRequested();
+    /// Link the focused column with the adjacent column (-1 = previous, +1 = next).
+    void scrollLinkColumnRequested(int delta);
+    void scrollUnlinkColumnRequested();
+    void scrollDissolveColumnGroupRequested();
+    void scrollEqualizeGroupColumnWidthsRequested();
 
 private:
     struct Entry

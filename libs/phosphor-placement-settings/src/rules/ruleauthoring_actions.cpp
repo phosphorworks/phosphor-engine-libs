@@ -125,7 +125,8 @@ PickerCategory actionCategory(const QString& type, const QString& cat)
             || type == ActionType::SetScrollRespectMinimumSize || type == ActionType::SetScrollCropStraddlers
             || type == ActionType::SetScrollFocusNewWindows || type == ActionType::SetScrollSmartGaps
             || type == ActionType::SetScrollFocusFollowsMouse || type == ActionType::SetScrollFocusFollowsMouseMaxScroll
-            || type == ActionType::SetScrollStickyWindowHandling || type == ActionType::SetScrollStripAxis) {
+            || type == ActionType::SetScrollStickyWindowHandling || type == ActionType::SetScrollStripAxis
+            || type == ActionType::SetScrollDropSideLinks) {
             return {PlacementI18n::tr("Scrolling", "tiling mode name"), kOrderScrolling};
         }
         // The per-app open actions are WINDOW-domain, so they belong to the
@@ -286,6 +287,9 @@ QString actionTypeLabelImpl(const QString& type)
     }
     if (type == ActionType::SetScrollCropStraddlers) {
         return PlacementI18n::tr("Crop columns at the screen edge");
+    }
+    if (type == ActionType::SetScrollDropSideLinks) {
+        return PlacementI18n::tr("Link columns on side drop");
     }
     if (type == ActionType::SetScrollFocusNewWindows) {
         return PlacementI18n::tr("Focus new windows");
@@ -700,6 +704,10 @@ QString boolActionStateLabel(const QString& type, bool on)
     }
     if (type == ActionType::SetScrollFocusFollowsMouse) {
         return on ? PlacementI18n::tr("Focus follows the mouse") : PlacementI18n::tr("Focus stays until you click");
+    }
+    if (type == ActionType::SetScrollDropSideLinks) {
+        return on ? PlacementI18n::tr("Link columns on inner side drop")
+                  : PlacementI18n::tr("Create a standalone column on side drop");
     }
     if (type == ActionType::OpenFocused) {
         // Both polarities are live: on forces focus past a focus-new-windows

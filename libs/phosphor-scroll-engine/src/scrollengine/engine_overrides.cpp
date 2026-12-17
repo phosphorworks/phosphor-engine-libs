@@ -247,6 +247,15 @@ bool ScrollEngine::effectiveSmartGaps(const QVariantMap& overrides) const
     return effectiveBoolOverride(overrides, ScrollPerScreenKeys::smartGaps(), m_smartGaps);
 }
 
+bool ScrollEngine::effectiveDropSideLinks(const QVariantMap& overrides) const
+{
+    bool fallback = true;
+    if (auto* settings = qobject_cast<PhosphorEngine::IScrollSettings*>(engineSettings())) {
+        fallback = settings->scrollingDropSideLinks();
+    }
+    return effectiveBoolOverride(overrides, ScrollPerScreenKeys::dropSideLinks(), fallback);
+}
+
 PhosphorEngine::StickyWindowHandling ScrollEngine::effectiveStickyWindowHandling(const QString& screenId) const
 {
     return effectiveStickyWindowHandling(overridesForScreen(screenId));

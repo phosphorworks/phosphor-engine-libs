@@ -1637,6 +1637,18 @@ public:
         Q_EMIT scrollingGroupSameAppAsTabsChanged();
         Q_EMIT settingsChanged();
     }
+    bool scrollingDropSideLinks() const override
+    {
+        return m_scrollingDropSideLinks;
+    }
+    void setScrollingDropSideLinks(bool value) override
+    {
+        if (m_scrollingDropSideLinks == value)
+            return;
+        m_scrollingDropSideLinks = value;
+        Q_EMIT scrollingDropSideLinksChanged();
+        Q_EMIT settingsChanged();
+    }
     // The scrolling tab-indicator family: all twelve pairs are DEFAULTED
     // virtuals on ISettings that answer frozen constants, which makes any
     // consumer predicate untestable through an unoverridden stub. That is the same
@@ -3088,6 +3100,7 @@ private:
     bool m_autotileKeepFloatingAbove = ConfigDefaults::autotileKeepFloatingAbove();
     bool m_scrollingKeepFloatingAbove = ConfigDefaults::scrollingKeepFloatingAbove();
     bool m_scrollingGroupSameAppAsTabs = ConfigDefaults::scrollingGroupSameAppAsTabs();
+    bool m_scrollingDropSideLinks = ConfigDefaults::scrollingDropSideLinks();
     bool m_scrollingTabIndicatorEnabled = ConfigDefaults::scrollingTabIndicatorEnabled();
     int m_scrollingTabIndicatorStyle = ConfigDefaults::scrollingTabIndicatorStyle();
     int m_scrollingTabIndicatorGapsBetweenTabs = ConfigDefaults::scrollingTabIndicatorGapsBetweenTabs();

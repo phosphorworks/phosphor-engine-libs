@@ -19,6 +19,7 @@ constexpr QLatin1String ActiveTab{"activeTab"};
 constexpr QLatin1String Tabbed{"tabbed"};
 constexpr QLatin1String Active{"active"};
 constexpr QLatin1String WidthFraction{"widthFraction"};
+constexpr QLatin1String Link{"link"};
 constexpr QLatin1String Tiles{"tiles"};
 } // namespace K
 
@@ -53,6 +54,7 @@ QVariantList stripColumnsToVariantList(const PhosphorScrollEngine::ScrollStripSn
     static const QString kActiveTab = QString(K::ActiveTab);
     static const QString kTabbed = QString(K::Tabbed);
     static const QString kActive = QString(K::Active);
+    static const QString kLink = QString(K::Link);
     static const QString kTiles = QString(K::Tiles);
     const QString& kWidthFraction = keyWidthFraction();
 
@@ -75,6 +77,7 @@ QVariantList stripColumnsToVariantList(const PhosphorScrollEngine::ScrollStripSn
         columnMap.insert(kTabbed, column.tabbed);
         columnMap.insert(kActive, ci == snapshot.activeColumnIndex);
         columnMap.insert(kWidthFraction, column.widthFraction);
+        columnMap.insert(kLink, column.linkId);
         columnMap.insert(kTiles, std::move(tiles));
         columns.append(std::move(columnMap));
     }

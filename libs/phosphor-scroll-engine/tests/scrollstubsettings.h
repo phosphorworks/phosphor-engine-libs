@@ -46,6 +46,7 @@ public:
     // asserting the OVERRIDE and not the global.
     bool focusNewWindows = true;
     bool groupSameAppAsTabs = false;
+    bool dropSideLinks = true;
     /// The GLOBAL strip-axis intent (config tri-state: 0 auto / 1 horizontal /
     /// 2 vertical — deliberately NOT the protocol enum's numbering). Seeded to
     /// Auto so the harness's transposed work area decides the axis, which is
@@ -112,6 +113,10 @@ public:
     bool scrollingGroupSameAppAsTabs() const override
     {
         return groupSameAppAsTabs;
+    }
+    bool scrollingDropSideLinks() const override
+    {
+        return dropSideLinks;
     }
     int scrollingStripAxis() const override
     {

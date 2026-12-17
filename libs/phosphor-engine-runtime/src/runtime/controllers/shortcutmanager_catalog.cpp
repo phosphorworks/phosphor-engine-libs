@@ -457,6 +457,20 @@ CatalogMeta catalogMetaForId(const QString& id)
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Splits the focused window out of a shared column toward the end of the strip. "
                               "A window alone in its column merges into the next column instead."));
+        add(kIdScrollLinkColumnPrevious, kScrollColumnsCategory.label.source, kScrollColumnsCategory.order, "scrolling",
+            kScrollColumnsCategory.label.comment, nullptr,
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
+                              "Links the focused column with the previous column so they center and move together."));
+        add(kIdScrollLinkColumnNext, kScrollColumnsCategory.label.source, kScrollColumnsCategory.order, "scrolling",
+            kScrollColumnsCategory.label.comment, nullptr,
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
+                              "Links the focused column with the next column so they center and move together."));
+        add(kIdScrollUnlinkColumn, kScrollColumnsCategory.label.source, kScrollColumnsCategory.order, "scrolling",
+            kScrollColumnsCategory.label.comment, nullptr,
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Removes the focused column from its linked column group."));
+        add(kIdScrollDissolveColumnGroup, kScrollColumnsCategory.label.source, kScrollColumnsCategory.order,
+            "scrolling", kScrollColumnsCategory.label.comment, nullptr,
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Unlinks every column in the focused linked column group."));
         add(kIdScrollToggleColumnTabbed, kScrollTabsCategory.label.source, kScrollTabsCategory.order, "scrolling",
             kScrollTabsCategory.label.comment, nullptr,
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
@@ -528,6 +542,10 @@ CatalogMeta catalogMetaForId(const QString& id)
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Gives every column on screen an equal share of the screen. A column "
                               "clipped at an edge comes fully into view."));
+        add(kIdScrollEqualizeGroupColumnWidths, kScrollColumnWidthCategory.label.source,
+            kScrollColumnWidthCategory.order, "scrolling", kScrollColumnWidthCategory.label.comment, nullptr,
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
+                              "Gives every column in the focused linked column group an equal share of the screen."));
         // ── Window height ──
         add(kIdScrollIncreaseWindowHeight, kScrollWindowHeightCategory.label.source, kScrollWindowHeightCategory.order,
             "scrolling", kScrollWindowHeightCategory.label.comment, nullptr,

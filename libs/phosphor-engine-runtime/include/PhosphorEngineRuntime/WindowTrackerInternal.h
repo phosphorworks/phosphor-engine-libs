@@ -430,6 +430,10 @@ inline QString consume()
 {
     return QStringLiteral("consume");
 }
+inline QString link()
+{
+    return QStringLiteral("link");
+}
 inline QString heightFraction()
 {
     return QStringLiteral("heightFraction");

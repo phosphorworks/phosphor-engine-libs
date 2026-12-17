@@ -820,6 +820,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
                         target.primary = strip.columnIndex;
                         target.secondary = strip.tileIndex;
                         target.newSlot = strip.newColumn;
+                        target.link = strip.link;
                     } else {
                         target = insertEngine->computeDragInsertTargetAtPoint(insertScreenId, QPoint(cursorX, cursorY));
                     }
@@ -842,7 +843,8 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
                 // settled, which stretches the indicator instead of sliding
                 // it. That is the case the animate flag was added for.
                 pushScrollDropIndicator(insertScreenId, insertEngine->dragInsertIndicatorRect(insertScreenId),
-                                        /*animate=*/!insertEngine->dragAutoScrollActive());
+                                        /*animate=*/!insertEngine->dragAutoScrollActive(),
+                                        insertEngine->dragInsertTargetIsLinked(insertScreenId));
                 // The early return below starves the activation and
                 // zone-span rising-edge latches for as long as the preview
                 // lives; keep them fed here so a release→press performed

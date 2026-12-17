@@ -92,6 +92,7 @@ ScrollStripSnapshot ScrollEngine::stripSnapshot(const QString& screenId, const Q
         const Column& modelColumn = modelColumns.at(ci);
         ScrollStripSnapshotColumn outColumn;
         outColumn.tabbed = modelColumn.display == ColumnDisplay::Tabbed;
+        outColumn.linkId = modelColumn.linkId;
 
         const ResolvedColumn* resolvedColumn = resolvedByIndex.value(ci, nullptr);
         const QRect columnRect = resolvedColumn ? resolvedColumn->rect : QRect();
@@ -216,6 +217,24 @@ ScrollStripSnapshot ScrollEngine::stripSnapshot(const QString& screenId, const Q
     // count is not known at the point the drop happens.
     if (activeColumnDroppedAt >= 0 && !snap.columns.isEmpty()) {
         snap.activeColumnIndex = qMin(activeColumnDroppedAt, static_cast<int>(snap.columns.size()) - 1);
+    }
+    // Clear any single-column link run left after excluding the dragged window.
+    int si = 0;
+    const int sn = snap.columns.size();
+    while (si < sn) {
+        const int id = snap.columns.at(si).linkId;
+        if (id <= 0) {
+            ++si;
+            continue;
+        }
+        int sj = si + 1;
+        while (sj < sn && snap.columns.at(sj).linkId == id) {
+            ++sj;
+        }
+        if (sj - si < 2) {
+            snap.columns[si].linkId = 0;
+        }
+        si = sj;
     }
     return snap;
 }

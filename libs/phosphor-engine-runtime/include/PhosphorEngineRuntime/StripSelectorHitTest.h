@@ -50,6 +50,10 @@ struct StripSelectorHit
     int gapIndex = -1;
     /// 0 top half, 1 bottom half, 2 whole card; -1 when no card is hit.
     int half = -1;
+    /// True when an interior gap sits between two cards in the same linked group.
+    bool link = false;
+    /// Pre-insert neighbor column index to link with when @c link is true.
+    int linkNeighbor = -1;
 
     bool isValid() const
     {
@@ -81,7 +85,8 @@ struct StripSelectorHit
 /// future caller should do the same: a wrong axis is silent, so guessing it
 /// from the rects is not an option this function offers.
 inline StripSelectorHit classifyStripSelectorPoint(const QVector<QRectF>& cardRects, const QVector<bool>& tabbed,
-                                                   const QPointF& pos, qreal gapInflate, bool verticalAxis = false)
+                                                   const QPointF& pos, qreal gapInflate, bool verticalAxis = false,
+                                                   const QVector<int>& linkIds = {})
 {
     // The popup is a MINIATURE of the strip, so it must mirror the axis. If
     // the strip runs vertically and this row stayed horizontal, half 0/1 would
@@ -129,6 +134,10 @@ inline StripSelectorHit classifyStripSelectorPoint(const QVector<QRectF>& cardRe
                           std::max(left.bottom(), right.bottom()) - top);
         if (band.contains(p)) {
             hit.gapIndex = i;
+            if (i < linkIds.size() && linkIds.at(i - 1) > 0 && linkIds.at(i - 1) == linkIds.at(i)) {
+                hit.link = true;
+                hit.linkNeighbor = i - 1;
+            }
             return hit;
         }
     }

@@ -44,7 +44,7 @@ SettingsCard {
         SettingsRow {
             title: PlacementI18n.i18n("Center the focused column")
             searchAnchor: "centerFocusedColumn"
-            description: PlacementI18n.i18nc("the words Never, Always, and On overflow must match the option labels shown in the picker beside this text", "With Never, the strip stays still until the focused column would leave the screen. With Always, the focused column parks in the middle. With On overflow, it centers only once the strip runs past the edge of the screen.")
+            description: PlacementI18n.i18nc("the words Never, Always, and On overflow must match the option labels shown in the picker beside this text", "With Never, the strip stays still until the focused column or its linked group would leave the screen. With Always, the focused column or its fitting linked group parks in the middle. With On overflow, it centers only once the strip runs past the edge of the screen.")
 
             ConfigComboBox {
                 Accessible.name: PlacementI18n.i18n("Center the focused column")
@@ -58,7 +58,7 @@ SettingsCard {
         SettingsRow {
             title: PlacementI18n.i18n("Center a lone column")
             searchAnchor: "alwaysCenterSingleColumn"
-            description: PlacementI18n.i18nc("the quoted phrase Center the focused column and the word Never must match the sibling row's title and option label", "When the strip holds a single column, center it even when Center the focused column is set to Never.")
+            description: PlacementI18n.i18nc("the quoted phrase Center the focused column and the word Never must match the sibling row's title and option label", "When the strip holds a single column or one linked group that fits, center it even when Center the focused column is set to Never.")
 
             ConfigSwitch {
                 accessibleName: PlacementI18n.i18n("Center a lone column")

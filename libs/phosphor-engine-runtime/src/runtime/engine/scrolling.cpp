@@ -293,6 +293,9 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
         if (params.smartGaps) {
             overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::smartGaps(), *params.smartGaps);
         }
+        if (params.dropSideLinks) {
+            overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::dropSideLinks(), *params.dropSideLinks);
+        }
         if (params.stickyWindowHandling) {
             overrides.insert(PhosphorScrollEngine::ScrollPerScreenKeys::stickyWindowHandling(),
                              *params.stickyWindowHandling);

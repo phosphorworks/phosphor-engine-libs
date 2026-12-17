@@ -126,6 +126,10 @@ inline QLatin1String kArrivesAsMove()
 {
     return QLatin1String("arrivesAsMove");
 }
+inline QLatin1String kLink()
+{
+    return QLatin1String("link");
+}
 inline QLatin1String kWindowId()
 {
     return QLatin1String("windowId");
@@ -305,6 +309,9 @@ QJsonObject ScrollEngine::serializeStripState() const
             }
             if (col.arrivesAsMove) {
                 c.insert(kArrivesAsMove(), true);
+            }
+            if (col.linkId > 0) {
+                c.insert(kLink(), col.linkId);
             }
             columns.append(c);
         }
@@ -580,6 +587,8 @@ void ScrollEngine::restoreStripState(const QJsonObject& state)
             col.maximizedToEdges = colObj.value(kMaximizedToEdges()).toBool(false);
             // Additive key: an older blob reads false.
             col.arrivesAsMove = colObj.value(kArrivesAsMove()).toBool(false);
+            // Additive key: an older blob reads 0 (standalone).
+            col.linkId = qMax(0, colObj.value(kLink()).toInt(0));
             const QJsonArray tiles = colObj.value(kTiles()).toArray();
             for (const QJsonValue& tileVal : tiles) {
                 if (col.tiles.size() >= kMaxRestoredTilesPerColumn) {
@@ -640,6 +649,28 @@ void ScrollEngine::restoreStripState(const QJsonObject& state)
         }
         if (stash.isEmpty()) {
             continue;
+        }
+        // Renumber and normalize restored column links: runs of 1 dissolve to 0,
+        // and each contiguous run of >= 2 gets a compact sequential id.
+        int nextLink = 1;
+        int li = 0;
+        const int ln = stash.columns.size();
+        while (li < ln) {
+            const int id = stash.columns.at(li).linkId;
+            if (id <= 0) {
+                stash.columns[li].linkId = 0;
+                ++li;
+                continue;
+            }
+            int lj = li + 1;
+            while (lj < ln && stash.columns.at(lj).linkId == id) {
+                ++lj;
+            }
+            const int assigned = (lj - li >= 2) ? nextLink++ : 0;
+            for (int lk = li; lk < lj; ++lk) {
+                stash.columns[lk].linkId = assigned;
+            }
+            li = lj;
         }
         // The focus is read from JSON before the tiles are filtered, and the
         // cross-key duplicate claim above can drop the very tile it names. A
@@ -705,6 +736,12 @@ QJsonObject ScrollEngine::ownWorkspaceHoldJson(const QString& rawWindowId) const
     obj[QLatin1String("activity")] = it->origin.activity;
     obj[QLatin1String("leftAnchor")] = it->leftAnchor;
     obj[QLatin1String("stackAnchor")] = it->stackAnchor;
+    if (!it->linkLeftAnchor.isEmpty()) {
+        obj[QLatin1String("linkLeftAnchor")] = it->linkLeftAnchor;
+    }
+    if (!it->linkRightAnchor.isEmpty()) {
+        obj[QLatin1String("linkRightAnchor")] = it->linkRightAnchor;
+    }
     obj[QLatin1String("tileIndex")] = it->tileIndex;
     obj[kWidth()] = widthToJson(it->width);
     obj[QLatin1String("display")] = static_cast<int>(it->display);
@@ -724,6 +761,8 @@ void ScrollEngine::restoreOwnWorkspaceHold(const QString& rawWindowId, const QJs
         PhosphorEngine::PlacementStateKey{screen, desktop, hold.value(QLatin1String("activity")).toString()};
     restored.leftAnchor = hold.value(QLatin1String("leftAnchor")).toString();
     restored.stackAnchor = hold.value(QLatin1String("stackAnchor")).toString();
+    restored.linkLeftAnchor = hold.value(QLatin1String("linkLeftAnchor")).toString();
+    restored.linkRightAnchor = hold.value(QLatin1String("linkRightAnchor")).toString();
     restored.tileIndex = hold.value(QLatin1String("tileIndex")).toInt(-1);
     restored.width = widthFromJson(hold.value(kWidth()).toObject());
     const int display = hold.value(QLatin1String("display")).toInt(0);

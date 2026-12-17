@@ -1318,6 +1318,27 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchScrolling(c
         }
         return makeOk({svc->toggleMaximizeToEdges(screenId, windowId)});
     }
+    if (method == QLatin1String("linkColumn")) {
+        QString windowId;
+        int delta = 0;
+        if (!checkArity(args, 2) || !readArg(args, 0, windowId) || !readArg(args, 1, delta)) {
+            return makeInvalidArgs(QString(Interface::Scrolling), method);
+        }
+        return makeOk({svc->linkColumn(windowId, delta)});
+    }
+    if (method == QLatin1String("unlinkColumn")) {
+        QString windowId;
+        if (!checkArity(args, 1) || !readArg(args, 0, windowId)) {
+            return makeInvalidArgs(QString(Interface::Scrolling), method);
+        }
+        return makeOk({svc->unlinkColumn(windowId)});
+    }
+    if (method == QLatin1String("scrollColumnGroups")) {
+        if (!checkArity(args, 0)) {
+            return makeInvalidArgs(QString(Interface::Scrolling), method);
+        }
+        return makeOk({svc->scrollColumnGroups()});
+    }
 
     return makeUnknownMethod(QString(Interface::Scrolling), method);
 }

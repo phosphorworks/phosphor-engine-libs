@@ -137,6 +137,9 @@ struct StashedColumn
     /// restart opens where a fresh arrival would, and is still given up by an
     /// arrival elsewhere.
     bool arrivesAsMove = false;
+    /// Non-zero linked-column group id captured from Column::linkId, or 0 when
+    /// standalone. Carried across mode round trips, moves, and serialization.
+    int linkId = 0;
 };
 
 /// One stashed strip: the structural columns plus the focus/view pair
@@ -292,6 +295,11 @@ struct FloatRestore
     /// columns close while the window floats, and a stale index would
     /// splice the window into a stranger's stack.
     QString stackAnchor;
+    /// Neighboring window ids from the same linked-column group when this
+    /// window left as a standalone column (D4). Used on unfloat or drag cancel
+    /// to rejoin the group when the anchor neighbor is still adjacent.
+    QString linkLeftAnchor;
+    QString linkRightAnchor;
     /// When the window left its shared column, from an engine-wide counter
     /// (floatWindowInternal stamps it beside tileIndex, and a drag stamps the
     /// slot it takes the window out of, which a drop that degrades to a float

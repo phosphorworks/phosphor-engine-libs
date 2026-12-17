@@ -110,6 +110,7 @@ private Q_SLOTS:
     void tabIndicatorRejectsAGarbagePositionOverride();
     void tabIndicatorRectIsNullForAZeroExtentColumn();
     void aHandoffOntoABackgroundDesktopTakesThatDesktopsDisplay();
+    void perScreenDropSideLinksOverrideGatesSideBandLinking();
 
 private:
     /// A headless engine active on the three screens, with @p settings
@@ -1218,6 +1219,44 @@ void TestScrollEnginePerScreen::aHandoffOntoABackgroundDesktopTakesThatDesktopsD
 
     engine->setCurrentDesktopForScreen(kS1, 2);
     QVERIFY(displayOf(QStringLiteral("app|arrival")) == ColumnDisplay::Tabbed);
+}
+
+void TestScrollEnginePerScreen::perScreenDropSideLinksOverrideGatesSideBandLinking()
+{
+    QObject owner;
+    auto* settings = new StubScrollSettings(&owner);
+    settings->widthKind = static_cast<int>(DefaultWidthKind::Fixed);
+    settings->widthValue = 360.0;
+    settings->dropSideLinks = true;
+    ScrollEngine* engine = makeEngine(&owner, settings);
+
+    // Positive baseline on kS2 where global dropSideLinks = true still applies.
+    engine->windowOpened(QStringLiteral("app|x"), kS2, 0, 0);
+    engine->windowOpened(QStringLiteral("app|y"), kS2, 0, 0);
+    QCoreApplication::processEvents();
+    QVERIFY(engine->beginDragInsertPreview(QStringLiteral("app|y"), kS2));
+    const QPoint pt = Ax::vertical() ? QPoint(100, 40) : QPoint(40, 100);
+    const auto baseline = engine->computeDragInsertTargetAtPoint(kS2, pt);
+    QVERIFY(baseline.isValid());
+    QVERIFY(baseline.newSlot);
+    QVERIFY(baseline.link);
+    engine->cancelDragInsertPreview();
+
+    // Disable side-drop linking on S1 via per-screen override while global stays true.
+    QVariantMap overrides;
+    overrides.insert(ScrollPerScreenKeys::dropSideLinks(), false);
+    engine->applyPerScreenConfig(kS1, overrides);
+
+    engine->windowOpened(QStringLiteral("app|a"), kS1, 0, 0);
+    engine->windowOpened(QStringLiteral("app|b"), kS1, 0, 0);
+    QCoreApplication::processEvents();
+
+    QVERIFY(engine->beginDragInsertPreview(QStringLiteral("app|b"), kS1));
+    const auto target = engine->computeDragInsertTargetAtPoint(kS1, pt);
+    QVERIFY(target.isValid());
+    QVERIFY(target.newSlot);
+    QVERIFY(!target.link);
+    engine->cancelDragInsertPreview();
 }
 
 QTEST_GUILESS_MAIN(TestScrollEnginePerScreen)

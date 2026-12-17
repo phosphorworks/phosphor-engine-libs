@@ -554,6 +554,23 @@ private Q_SLOTS:
         }
 
         QVERIFY(!classifyStripSelectorPoint({}, {}, QPointF(0, 0), 12.0, true).isValid());
+
+        // Linked interior gap preserves group contiguity on both axes.
+        const QVector<int> linkIds = {1, 1, 0, 0, 0, 0};
+        const auto vLinked =
+            classifyStripSelectorPoint(verticalCards, tabbed, QPointF(100.0, 109.0), 12.0, true, linkIds);
+        QCOMPARE(vLinked.gapIndex, 1);
+        QVERIFY(vLinked.link);
+        QCOMPARE(vLinked.linkNeighbor, 0);
+        const auto hLinked =
+            classifyStripSelectorPoint(transposedCards, tabbed, QPointF(109.0, 100.0), 12.0, false, linkIds);
+        QCOMPARE(hLinked.gapIndex, 1);
+        QVERIFY(hLinked.link);
+        QCOMPARE(hLinked.linkNeighbor, 0);
+        const auto unlinkedGap =
+            classifyStripSelectorPoint(verticalCards, tabbed, QPointF(100.0, 219.0), 12.0, true, linkIds);
+        QCOMPARE(unlinkedGap.gapIndex, 2);
+        QVERIFY(!unlinkedGap.link);
     }
 
     void dropProxyAndOverlayHelpersParity()

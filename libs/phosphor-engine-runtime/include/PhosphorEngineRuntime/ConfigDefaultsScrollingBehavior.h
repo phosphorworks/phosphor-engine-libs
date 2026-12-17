@@ -42,6 +42,15 @@ public:
         return false;
     }
 
+    /// Link a dragged window dropped in a column's inner side band with that
+    /// column (Scrolling.Behavior.DropSideLinks). On by default. When off,
+    /// side-band drops outside an existing linked column group create a
+    /// standalone column.
+    static constexpr bool scrollingDropSideLinks()
+    {
+        return true;
+    }
+
     // ── Edge auto-scroll during a drag re-insert (Scrolling.Behavior.DragScroll) ──
     //
     // niri's dnd-edge-view-scroll defaults, verbatim. Holding a dragged

@@ -454,6 +454,31 @@ public Q_SLOTS:
     bool toggleMaximizeToEdges(const QString& screenId, const QString& windowId);
 
     /**
+     * @brief Link a window's column with an adjacent column along the strip
+     *
+     * @param windowId Window naming the column; empty targets the active column
+     * @param delta -1 links with the previous column, +1 with the next column
+     * @return true when the strip changed
+     */
+    bool linkColumn(const QString& windowId, int delta);
+
+    /**
+     * @brief Remove a window's column from its linked column group
+     *
+     * @param windowId Window naming the column; empty targets the active column
+     * @return true when the strip changed
+     */
+    bool unlinkColumn(const QString& windowId);
+
+    /**
+     * @brief Replay map of current linked-column groups per scrolling screen
+     *
+     * Maps screenId -> JSON array string (ScrollColumnGroupKey). Screens with
+     * no linked groups are omitted.
+     */
+    QVariantMap scrollColumnGroups() const;
+
+    /**
      * @brief Drop a window's windowed-fullscreen flag (compositor reconciliation)
      *
      * The KWin effect calls this when a windowed-fullscreen client leaves
@@ -767,6 +792,11 @@ Q_SIGNALS:
     /// drag or a burst of opens emits per step.
     void stripChanged(const QString& screenId);
 
+    /// Linked-column group layout changed for @p screenId. Payload is a JSON
+    /// array of ScrollColumnGroupKey objects, or "[]" when no linked groups
+    /// remain on the screen.
+    void scrollColumnGroupsChanged(const QString& screenId, const QString& groupsJson);
+
 private:
     PhosphorScrollEngine::ScrollEngine* m_engine = nullptr;
     /// scrollView's step reader (setViewScrollStepProvider).
@@ -796,6 +826,8 @@ private:
     /// gate's memory, and what makes a re-publish of the same membership a
     /// local no-op on the per-relayout path).
     QStringList m_scrollFocusScrollBlockedWindows;
+    /// Replay cache for @ref scrollColumnGroups: screenId -> non-empty JSON array.
+    QHash<QString, QString> m_lastScrollColumnGroups;
 };
 
 } // namespace PhosphorEngineRuntime

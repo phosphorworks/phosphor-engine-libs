@@ -94,6 +94,7 @@ private Q_SLOTS:
     void aCloseDuringTheHoldKeepsTheHoldAnswerUntilThePrune();
     void aReopenOfAClosedHeldWindowConsumesTheHoldAnswer();
     void aModeReleaseEndsTheHoldWithoutAFloatAnnouncement();
+    void floatAndUnfloatRejoinsLinkedGroup();
 };
 
 void TestScrollEngineFullscreenFloat::theHoldKeepsTheColumnAndMovesNoNeighbour()
@@ -405,6 +406,52 @@ void TestScrollEngineFullscreenFloat::aModeReleaseEndsTheHoldWithoutAFloatAnnoun
     QCOMPARE(passive.count(), 0);
     QVERIFY(!released.isEmpty());
     QVERIFY(released.last().at(0).toStringList().contains(kB));
+}
+
+void TestScrollEngineFullscreenFloat::floatAndUnfloatRejoinsLinkedGroup()
+{
+    QObject owner;
+    ScrollEngine* engine = threeColumns(&owner);
+    QVERIFY(engine->linkColumnForWindow(kA, 1, kScreen));
+    QVERIFY(engine->linkColumnForWindow(kB, 1, kScreen));
+    QCoreApplication::processEvents();
+    ScrollState* state = stateFor(engine);
+    QVERIFY(state);
+    QCOMPARE(state->strip().groupCount(), 1);
+
+    // Float middle member kB. kA and kC remain linked.
+    engine->toggleWindowFloat(kB, kScreen);
+    QCoreApplication::processEvents();
+    QVERIFY(state->isFloating(kB));
+    QCOMPARE(state->strip().columnCount(), 2);
+    QVERIFY(state->strip().isGrouped(0));
+    QVERIFY(state->strip().isGrouped(1));
+
+    // Unfloat kB. It rejoins between kA and kC inside the same linked group.
+    engine->setWindowFloat(kB, false, kScreen);
+    QCoreApplication::processEvents();
+    QVERIFY(!state->isFloating(kB));
+    QCOMPARE(state->strip().windowsInOrder(), (QStringList{kA, kB, kC}));
+    QCOMPARE(state->strip().columnCount(), 3);
+    QCOMPARE(state->strip().groupCount(), 1);
+    QCOMPARE(state->strip().columns().at(0).linkId, state->strip().columns().at(1).linkId);
+    QCOMPARE(state->strip().columns().at(1).linkId, state->strip().columns().at(2).linkId);
+
+    // Single-anchor rejoin into an existing group does not unlink the neighbor that linked while away.
+    QVERIFY(engine->unlinkColumnForWindow(kC, kScreen));
+    QVERIFY(state->strip().isGrouped(0));
+    QVERIFY(state->strip().isGrouped(1));
+    QCOMPARE(state->strip().columns().at(2).linkId, 0);
+    engine->toggleWindowFloat(kB, kScreen);
+    QCoreApplication::processEvents();
+    QVERIFY(engine->linkColumnForWindow(kA, 1, kScreen)); // [kA, kC] linked while kB floats
+    engine->setWindowFloat(kB, false, kScreen);
+    QCoreApplication::processEvents();
+    QCOMPARE(state->strip().windowsInOrder(), (QStringList{kA, kB, kC}));
+    QCOMPARE(state->strip().columnCount(), 3);
+    QCOMPARE(state->strip().groupCount(), 1);
+    QCOMPARE(state->strip().columns().at(0).linkId, state->strip().columns().at(1).linkId);
+    QCOMPARE(state->strip().columns().at(1).linkId, state->strip().columns().at(2).linkId);
 }
 
 QTEST_GUILESS_MAIN(TestScrollEngineFullscreenFloat)

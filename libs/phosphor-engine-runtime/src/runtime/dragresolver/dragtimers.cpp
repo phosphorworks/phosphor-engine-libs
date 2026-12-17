@@ -119,29 +119,21 @@ void DragResolver::advanceDragScroll()
     // leading/trailing new-column slot itself), so there is nothing to
     // hit-test here — only the rect that target resolves to, which moves
     // with the view.
-    pushScrollDropIndicator(screenId, engine->dragInsertIndicatorRect(screenId), /*animate=*/false);
+    pushScrollDropIndicator(screenId, engine->dragInsertIndicatorRect(screenId), /*animate=*/false,
+                            engine->dragInsertTargetIsLinked(screenId));
 }
 
-void DragResolver::pushScrollDropIndicator(const QString& screenId, const QRect& rect, bool animate)
+void DragResolver::pushScrollDropIndicator(const QString& screenId, const QRect& rect, bool animate, bool linked)
 {
     if (!m_overlayService || screenId.isEmpty()) {
         return;
     }
-    // Cross-screen drag: hide the old screen's indicator before lighting the
-    // new one. Without this the departed screen keeps painting a target the
-    // drop can no longer land in, and nothing else would clear it — the
-    // teardown paths only know the screen recorded here.
-    // screensMatch, not raw !=, defensively: the recorded id and an incoming
-    // one can spell the same output as a connector name or an EDID id, and a
-    // raw compare would read a spelling change as a screen change — pushing a
-    // hide the very next line un-hides. Every sibling comparison in
-    // dragresolver.cpp already uses it.
     if (!m_dropIndicatorScreenId.isEmpty()
         && !PhosphorScreens::ScreenIdentity::screensMatch(m_dropIndicatorScreenId, screenId)) {
-        // The departing screen's hide is never animated: there is no target
-        // to make legible, only a rectangle that must stop being painted.
+        m_overlayService->setScrollDropIndicatorLinked(m_dropIndicatorScreenId, false);
         m_overlayService->updateScrollDropIndicator(m_dropIndicatorScreenId, QRect(), /*animate=*/false);
     }
+    m_overlayService->setScrollDropIndicatorLinked(screenId, linked);
     m_overlayService->updateScrollDropIndicator(screenId, rect, animate);
     // An empty rect means the engine has no paintable target (autotile by
     // interface default, or a preview with nothing hit-tested yet). The

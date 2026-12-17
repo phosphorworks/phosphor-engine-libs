@@ -95,6 +95,7 @@ private Q_SLOTS:
             {behavior, CD::triggersKey()},
             {behavior, CD::toggleActivationKey()},
             {behavior, CD::releaseGraceMsKey()},
+            {behavior, CD::dropSideLinksKey()},
             {dragScroll, CD::enabledKey()},
             {dragScroll, CD::triggerWidthKey()},
             {dragScroll, CD::delayMsKey()},

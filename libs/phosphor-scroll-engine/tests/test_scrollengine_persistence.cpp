@@ -77,6 +77,7 @@ private Q_SLOTS:
     void restoreCapsColumnsPerKey();
     void restoreCapsKeys();
     void backgroundContextClearAndReapplySkipRelayout();
+    void linkedColumnsRoundTripAndPartialArrivalRestore();
 
 private:
     /// The state for a screen, or nullptr. QVERIFY'd at every call site: a
@@ -1636,6 +1637,55 @@ void TestScrollEnginePersistence::backgroundContextClearAndReapplySkipRelayout()
     }
     QVERIFY2(sawBg, "the window must be in the switch-back batch, or the flag compare is vacuous");
     QVERIFY(!bgFlagged);
+}
+
+void TestScrollEnginePersistence::linkedColumnsRoundTripAndPartialArrivalRestore()
+{
+    QObject owner;
+    ScrollEngine* writer = makeProviderEngine(&owner, {kS1});
+    writer->windowOpened(QStringLiteral("app|a"), kS1, 0, 0);
+    writer->windowOpened(QStringLiteral("app|b"), kS1, 0, 0);
+    writer->windowOpened(QStringLiteral("app|c"), kS1, 0, 0);
+    QVERIFY(writer->linkColumnForWindow(QStringLiteral("app|a"), 1, kS1));
+    QCoreApplication::processEvents();
+    QCOMPARE(writer->linkedGroupCount(kS1), 1);
+
+    const QJsonObject blob = writer->serializeStripState();
+
+    // Restore into a fresh engine with out-of-order arrival: b arrives first, then a, then c.
+    ScrollEngine* reader = makeProviderEngine(&owner, {kS1});
+    reader->restoreStripState(blob);
+    reader->windowOpened(QStringLiteral("app|b"), kS1, 0, 0);
+    reader->windowOpened(QStringLiteral("app|c"), kS1, 0, 0);
+    reader->windowOpened(QStringLiteral("app|a"), kS1, 0, 0);
+    QCoreApplication::processEvents();
+
+    ScrollState* state = stateFor(reader, kS1);
+    QVERIFY(state);
+    QCOMPARE(state->strip().windowsInOrder(),
+             (QStringList{QStringLiteral("app|a"), QStringLiteral("app|b"), QStringLiteral("app|c")}));
+    QCOMPARE(state->strip().columnCount(), 3);
+    QVERIFY(state->strip().isGrouped(0));
+    QVERIFY(state->strip().isGrouped(1));
+    QCOMPARE(state->strip().columns().at(0).linkId, state->strip().columns().at(1).linkId);
+    QCOMPARE(state->strip().columns().at(2).linkId, 0);
+
+    // Own-workspace return into a stashed strip re-links a 2-column group whose survivor had linkId 0.
+    reader->setCurrentDesktopForScreen(kS1, 1);
+    reader->holdForOwnWorkspace(QStringLiteral("app|b"));
+    reader->setActiveScreens({});
+    reader->setActiveScreens({kS1});
+    reader->setCurrentDesktopForScreen(kS1, 1);
+    reader->windowOpened(QStringLiteral("app|b"), kS1, 0, 0);
+    reader->windowOpened(QStringLiteral("app|a"), kS1, 0, 0);
+    reader->windowOpened(QStringLiteral("app|c"), kS1, 0, 0);
+    QCoreApplication::processEvents();
+    ScrollState* returned = stateFor(reader, kS1);
+    QVERIFY(returned);
+    QCOMPARE(returned->strip().columnCount(), 3);
+    QVERIFY(returned->strip().isGrouped(0));
+    QVERIFY(returned->strip().isGrouped(1));
+    QCOMPARE(returned->strip().columns().at(0).linkId, returned->strip().columns().at(1).linkId);
 }
 
 QTEST_GUILESS_MAIN(TestScrollEnginePersistence)

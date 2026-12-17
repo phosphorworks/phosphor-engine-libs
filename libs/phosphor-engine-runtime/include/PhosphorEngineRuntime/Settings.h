@@ -613,6 +613,8 @@ public:
                    scrollingFocusNewWindowsChanged)
     Q_PROPERTY(bool scrollingGroupSameAppAsTabs READ scrollingGroupSameAppAsTabs WRITE setScrollingGroupSameAppAsTabs
                    NOTIFY scrollingGroupSameAppAsTabsChanged)
+    Q_PROPERTY(bool scrollingDropSideLinks READ scrollingDropSideLinks WRITE setScrollingDropSideLinks NOTIFY
+                   scrollingDropSideLinksChanged)
     Q_PROPERTY(bool scrollingFocusFollowsMouse READ scrollingFocusFollowsMouse WRITE setScrollingFocusFollowsMouse
                    NOTIFY scrollingFocusFollowsMouseChanged)
     Q_PROPERTY(int scrollingFocusFollowsMouseMaxScroll READ scrollingFocusFollowsMouseMaxScroll WRITE
@@ -799,6 +801,17 @@ public:
                    setScrollingEqualizeWindowHeightsShortcut NOTIFY scrollingEqualizeWindowHeightsShortcutChanged)
     Q_PROPERTY(QString scrollingMinimizeWindowHeightShortcut READ scrollingMinimizeWindowHeightShortcut WRITE
                    setScrollingMinimizeWindowHeightShortcut NOTIFY scrollingMinimizeWindowHeightShortcutChanged)
+    Q_PROPERTY(QString scrollingLinkColumnPreviousShortcut READ scrollingLinkColumnPreviousShortcut WRITE
+                   setScrollingLinkColumnPreviousShortcut NOTIFY scrollingLinkColumnPreviousShortcutChanged)
+    Q_PROPERTY(QString scrollingLinkColumnNextShortcut READ scrollingLinkColumnNextShortcut WRITE
+                   setScrollingLinkColumnNextShortcut NOTIFY scrollingLinkColumnNextShortcutChanged)
+    Q_PROPERTY(QString scrollingUnlinkColumnShortcut READ scrollingUnlinkColumnShortcut WRITE
+                   setScrollingUnlinkColumnShortcut NOTIFY scrollingUnlinkColumnShortcutChanged)
+    Q_PROPERTY(QString scrollingDissolveColumnGroupShortcut READ scrollingDissolveColumnGroupShortcut WRITE
+                   setScrollingDissolveColumnGroupShortcut NOTIFY scrollingDissolveColumnGroupShortcutChanged)
+    Q_PROPERTY(
+        QString scrollingEqualizeGroupColumnWidthsShortcut READ scrollingEqualizeGroupColumnWidthsShortcut WRITE
+            setScrollingEqualizeGroupColumnWidthsShortcut NOTIFY scrollingEqualizeGroupColumnWidthsShortcutChanged)
 
     // Shader Effects
     Q_PROPERTY(int shaderFrameRate READ shaderFrameRate WRITE setShaderFrameRate NOTIFY shaderFrameRateChanged)
@@ -1802,6 +1815,8 @@ public:
     void setScrollingFocusNewWindows(bool focus);
     bool scrollingGroupSameAppAsTabs() const override;
     void setScrollingGroupSameAppAsTabs(bool group) override;
+    bool scrollingDropSideLinks() const override;
+    void setScrollingDropSideLinks(bool link) override;
     bool scrollingFocusFollowsMouse() const;
     void setScrollingFocusFollowsMouse(bool follows);
     int scrollingFocusFollowsMouseMaxScroll() const;
@@ -1908,6 +1923,16 @@ public:
     void setScrollingEqualizeWindowHeightsShortcut(const QString& shortcut);
     QString scrollingMinimizeWindowHeightShortcut() const;
     void setScrollingMinimizeWindowHeightShortcut(const QString& shortcut);
+    QString scrollingLinkColumnPreviousShortcut() const;
+    void setScrollingLinkColumnPreviousShortcut(const QString& shortcut);
+    QString scrollingLinkColumnNextShortcut() const;
+    void setScrollingLinkColumnNextShortcut(const QString& shortcut);
+    QString scrollingUnlinkColumnShortcut() const;
+    void setScrollingUnlinkColumnShortcut(const QString& shortcut);
+    QString scrollingDissolveColumnGroupShortcut() const;
+    void setScrollingDissolveColumnGroupShortcut(const QString& shortcut);
+    QString scrollingEqualizeGroupColumnWidthsShortcut() const;
+    void setScrollingEqualizeGroupColumnWidthsShortcut(const QString& shortcut);
 
     // Autotile Shortcuts — PhosphorConfig::Store-backed.
     QString autotileToggleShortcut() const;

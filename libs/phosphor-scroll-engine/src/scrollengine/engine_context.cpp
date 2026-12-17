@@ -545,6 +545,7 @@ void ScrollEngine::sweepStatelessScreenBookkeeping(const QSet<QString>& screenId
             // stateless screen never reaches.
             m_pendingInitialFocus.remove(screenId);
             clearTabStripsForScreen(screenId);
+            clearColumnGroupsForScreen(screenId);
         }
     }
 }
@@ -787,6 +788,15 @@ void ScrollEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
     for (auto it = m_lastTabStripPayload.begin(); it != m_lastTabStripPayload.end();) {
         it = matches(it.key()) ? m_lastTabStripPayload.erase(it) : std::next(it);
     }
+    const QSet<QString> groupScreens = m_screensWithColumnGroups;
+    for (const QString& groupScreen : groupScreens) {
+        if (matches(groupScreen)) {
+            clearColumnGroupsForScreen(groupScreen);
+        }
+    }
+    for (auto it = m_lastColumnGroupPayload.begin(); it != m_lastColumnGroupPayload.end();) {
+        it = matches(it.key()) ? m_lastColumnGroupPayload.erase(it) : std::next(it);
+    }
     // Strip identity goes with the output. setActiveScreens drops both of
     // these for a screen leaving the scrolling SET; an output being removed
     // outright bypasses that path entirely, so without this sweep a monitor
@@ -942,6 +952,17 @@ void ScrollEngine::releaseScreenState(const PhosphorEngine::PlacementStateKey& k
                 // payload genuinely changes.
                 if (!m_screensWithTabStrips.contains(screenId)) {
                     Q_EMIT tabStripsChanged(screenId, QStringLiteral("[]"));
+                }
+            },
+            Qt::QueuedConnection);
+    }
+    m_lastColumnGroupPayload.remove(screenId);
+    if (m_screensWithColumnGroups.remove(screenId)) {
+        QMetaObject::invokeMethod(
+            this,
+            [this, screenId]() {
+                if (!m_screensWithColumnGroups.contains(screenId)) {
+                    Q_EMIT columnGroupsChanged(screenId, QStringLiteral("[]"));
                 }
             },
             Qt::QueuedConnection);

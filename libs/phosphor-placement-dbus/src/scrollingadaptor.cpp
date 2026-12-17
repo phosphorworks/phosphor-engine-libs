@@ -23,6 +23,7 @@ ScrollingAdaptor::ScrollingAdaptor(ScrollingService* service, QObject* parent)
     connect(service, &ScrollingService::scrollFocusScrollBlockedWindowsChanged, this,
             &ScrollingAdaptor::scrollFocusScrollBlockedWindowsChanged);
     connect(service, &ScrollingService::stripChanged, this, &ScrollingAdaptor::stripChanged);
+    connect(service, &ScrollingService::scrollColumnGroupsChanged, this, &ScrollingAdaptor::scrollColumnGroupsChanged);
 }
 
 ScrollingAdaptor::~ScrollingAdaptor() = default;
@@ -118,6 +119,21 @@ bool ScrollingAdaptor::toggleMaximizeColumn(const QString& screenId, const QStri
 bool ScrollingAdaptor::toggleMaximizeToEdges(const QString& screenId, const QString& windowId)
 {
     return m_service ? m_service->toggleMaximizeToEdges(screenId, windowId) : bool{};
+}
+
+bool ScrollingAdaptor::linkColumn(const QString& windowId, int delta)
+{
+    return m_service ? m_service->linkColumn(windowId, delta) : bool{};
+}
+
+bool ScrollingAdaptor::unlinkColumn(const QString& windowId)
+{
+    return m_service ? m_service->unlinkColumn(windowId) : bool{};
+}
+
+QVariantMap ScrollingAdaptor::scrollColumnGroups() const
+{
+    return m_service ? m_service->scrollColumnGroups() : QVariantMap{};
 }
 
 void ScrollingAdaptor::clearWindowedFullscreen(const QString& windowId)

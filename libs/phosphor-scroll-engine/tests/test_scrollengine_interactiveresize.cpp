@@ -6,6 +6,7 @@
 #include <PhosphorScrollEngine/ScrollState.h>
 
 #include "scrollstriptestutils.h"
+#include "scrollstubsettings.h"
 
 #include <QSignalSpy>
 #include <QtTest>
@@ -224,6 +225,53 @@ private Q_SLOTS:
         // Canceled handle must be rejected.
         QVERIFY(!engine->updateInteractiveResize(*handle, roleDelta(50, 0)).valid);
         QVERIFY(!engine->commitInteractiveResize(*handle));
+    }
+
+    void linkedGroupCenteredResizeSubSpanForEachMember()
+    {
+        QObject owner;
+        auto* settings = new ScrollTestUtils::StubScrollSettings(&owner);
+        settings->centerFocused = static_cast<int>(CenterFocusedColumn::Always);
+        settings->widthKind = static_cast<int>(DefaultWidthKind::Fixed);
+        settings->widthValue = 250.0;
+        settings->innerGap = 10;
+        ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+        engine->setEngineSettings(settings);
+        engine->refreshConfigFromSettings();
+
+        const QString a = QStringLiteral("a");
+        const QString b = QStringLiteral("b");
+        const QString c = QStringLiteral("c");
+        engine->windowOpened(a, QStringLiteral("S1"));
+        engine->windowOpened(b, QStringLiteral("S1"));
+        engine->windowOpened(c, QStringLiteral("S1"));
+        QVERIFY(engine->linkColumnForWindow(a, 1, QStringLiteral("S1")));
+        QVERIFY(engine->linkColumnForWindow(b, 1, QStringLiteral("S1")));
+        QCoreApplication::processEvents();
+
+        // Work area main extent is 1200, outer gap 0, inner gap 10.
+        // Group is [a(250), b(250), c(250)].
+        // Earlier/later extents for each member:
+        //   a: earlier=0, later=250+10+250=510 -> low=0, extent=1200-(510+10)=680
+        //   b: earlier=250, later=250 -> low=250+10=260, extent=1200-(500+20)=680
+        //   c: earlier=510, later=0 -> low=510+10=520, extent=1200-(510+10)=680
+        engine->windowFocused(a, QStringLiteral("S1"));
+        const auto spanA = engine->centeredResizeSpan(a);
+        QVERIFY(spanA.isValid());
+        QCOMPARE(spanA.low, 0);
+        QCOMPARE(spanA.extent, 680);
+
+        engine->windowFocused(b, QStringLiteral("S1"));
+        const auto spanB = engine->centeredResizeSpan(b);
+        QVERIFY(spanB.isValid());
+        QCOMPARE(spanB.low, 260);
+        QCOMPARE(spanB.extent, 680);
+
+        engine->windowFocused(c, QStringLiteral("S1"));
+        const auto spanC = engine->centeredResizeSpan(c);
+        QVERIFY(spanC.isValid());
+        QCOMPARE(spanC.low, 520);
+        QCOMPARE(spanC.extent, 680);
     }
 };
 

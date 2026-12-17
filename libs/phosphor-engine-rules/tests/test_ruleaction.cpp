@@ -103,6 +103,7 @@ const QList<QLatin1StringView> kContextDomainTypes = {
     ActionType::SetScrollAlwaysCenterSingleColumn,
     ActionType::SetScrollCenterShortColumns,
     ActionType::SetScrollRespectMinimumSize,
+    ActionType::SetScrollDropSideLinks,
     ActionType::SetScrollCropStraddlers,
     ActionType::SetScrollFocusNewWindows,
     ActionType::SetScrollSmartGaps,

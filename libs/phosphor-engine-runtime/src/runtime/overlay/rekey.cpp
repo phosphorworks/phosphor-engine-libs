@@ -186,6 +186,16 @@ bool OverlayService::rekeyOverlayState(const QString& oldKey, const QString& new
         m_lastScrollDropIndicatorRect.insert(newKey, dropRectIt.value());
         m_lastScrollDropIndicatorRect.remove(oldKey);
     }
+    if (const auto dropLinkedIt = m_scrollDropIndicatorLinked.constFind(oldKey);
+        dropLinkedIt != m_scrollDropIndicatorLinked.constEnd()) {
+        m_scrollDropIndicatorLinked.insert(newKey, dropLinkedIt.value());
+        m_scrollDropIndicatorLinked.remove(oldKey);
+    }
+    if (const auto lastDropLinkedIt = m_lastScrollDropIndicatorLinked.constFind(oldKey);
+        lastDropLinkedIt != m_lastScrollDropIndicatorLinked.constEnd()) {
+        m_lastScrollDropIndicatorLinked.insert(newKey, lastDropLinkedIt.value());
+        m_lastScrollDropIndicatorLinked.remove(oldKey);
+    }
     // The drop indicator's paint overrides follow too: their only writer is a
     // context re-resolve, so an entry left under the dead key means the
     // rekeyed screen silently falls back to config colors until one happens,

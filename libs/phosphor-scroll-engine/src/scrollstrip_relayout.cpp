@@ -646,6 +646,72 @@ int ScrollStrip::columnStripPos(int columnIndex, const ScrollLayoutParams& param
     return mainPos;
 }
 
+ScrollStrip::GroupSpanPx ScrollStrip::groupSpanPx(int columnIndex, const ScrollLayoutParams& params) const
+{
+    if (columnIndex < 0 || columnIndex >= m_columns.size()) {
+        return {};
+    }
+    const ColumnGroupRange range = groupRange(columnIndex);
+    int mainPos = 0;
+    int startPos = -1;
+    int extent = 0;
+    for (int i = 0; i <= range.last; ++i) {
+        const int w = columnExtentPx(m_columns.at(i), params);
+        if (w <= 0) {
+            continue;
+        }
+        if (i >= range.first) {
+            if (startPos < 0) {
+                startPos = mainPos;
+            }
+            extent += (extent > 0 ? params.gap : 0) + w;
+        }
+        mainPos += w + params.gap;
+    }
+    if (startPos < 0) {
+        return {};
+    }
+    return {startPos, extent};
+}
+
+int ScrollStrip::groupMinExtentPx(int columnIndex, const ScrollLayoutParams& params) const
+{
+    if (columnIndex < 0 || columnIndex >= m_columns.size()) {
+        return 0;
+    }
+    const ColumnGroupRange range = groupRange(columnIndex);
+    int total = 0;
+    int visibleMembers = 0;
+    for (int i = range.first; i <= range.last; ++i) {
+        const Column& col = m_columns.at(i);
+        if (col.isEmpty() || col.isFullyMinimized()) {
+            continue;
+        }
+        const int floorPx = columnMinExtentPx(col, params);
+        if (visibleMembers > 0) {
+            total += params.gap;
+        }
+        total += floorPx;
+        ++visibleMembers;
+    }
+    return total;
+}
+
+ScrollStrip::GroupSpanPx ScrollStrip::focusUnitFor(int columnIndex, const ScrollLayoutParams& params) const
+{
+    if (columnIndex < 0 || columnIndex >= m_columns.size()) {
+        return {};
+    }
+    const int viewMain = mainExtent(params);
+    if (isGrouped(columnIndex) && viewMain > 0) {
+        const GroupSpanPx span = groupSpanPx(columnIndex, params);
+        if (span.extent > 0 && span.extent <= viewMain && groupMinExtentPx(columnIndex, params) <= viewMain) {
+            return span;
+        }
+    }
+    return {columnStripPos(columnIndex, params), columnExtentPx(m_columns.at(columnIndex), params)};
+}
+
 int ScrollStrip::stripExtentPx(const ScrollLayoutParams& params) const
 {
     int total = 0;
@@ -677,17 +743,14 @@ int ScrollStrip::centeredAnchorFor(int columnIndex, const ScrollLayoutParams& pa
         return m_viewAnchor;
     }
     const Column& col = m_columns.at(columnIndex);
-    const int colMain = columnExtentPx(col, params);
-    // A maximized-to-edges column is centered in the extent it RESOLVES
-    // against, which is the raw work area, not the gapped one. relayout
-    // already shifts such a column low by the outer gap so that an anchor of
-    // "column sits at the strip cursor" lands it on the raw area exactly, so
-    // centering it in the gapped extent here would subtract that same gap a
-    // second time and hang the column off the low edge of the output. With
-    // the flag off nothing changes: the column resolves against the gapped
-    // work area and takes no shift.
-    const int centringExtent = col.maximizedToEdges ? params.axis.mainSize(rawAreaFor(params)) : mainExtent(params);
-    return (centringExtent - colMain) / 2;
+    if (col.maximizedToEdges) {
+        const int colMain = columnExtentPx(col, params);
+        const int centringExtent = params.axis.mainSize(rawAreaFor(params));
+        return (centringExtent - colMain) / 2;
+    }
+    const GroupSpanPx unit = focusUnitFor(columnIndex, params);
+    const int activePos = columnStripPos(columnIndex, params);
+    return (mainExtent(params) - unit.extent) / 2 + (activePos - unit.pos);
 }
 
 int ScrollStrip::keepOrRecenterAnchor(int oldViewOffset, const ScrollLayoutParams& params)
@@ -809,58 +872,32 @@ int ScrollStrip::focusAnchorFor(int targetIdx, int prevIdx, int oldViewOffset, c
     }
 
     const int viewMain = mainExtent(params);
-    const int colMain = columnExtentPx(m_columns.at(targetIdx), params);
+    const GroupSpanPx unit = focusUnitFor(targetIdx, params);
     const int activeMainPos = columnStripPos(targetIdx, params);
+    const ColumnGroupRange targetRange = groupRange(targetIdx);
+    const bool targetUsesGroup = isGrouped(targetIdx) && unit.extent == groupSpanPx(targetIdx, params).extent
+        && unit.extent > 0 && unit.extent <= viewMain && groupMinExtentPx(targetIdx, params) <= viewMain;
 
     bool center = isCenteringActiveColumn(params);
 
     if (!center && params.centerFocusedColumn == CenterFocusedColumn::OnOverflow && prevIdx >= 0
         && prevIdx < m_columns.size() && prevIdx != targetIdx) {
-        // niri parity (compute_new_view_offset_for_column, the OnOverflow arm:
-        // "Always take the left or right neighbor of the target as the
-        // source"). The overflow test measures the target against the column
-        // that will sit NEXT TO IT on screen, never against the column focus
-        // happened to come from. Those are the same column for an adjacent
-        // step and different for every jump of more than one — focusFirstColumn
-        // and focusLastColumn, focusWindow onto a distant column, or focus
-        // following a window that moved. Measuring against a far-off prevIdx
-        // reads a width that has nothing to do with the resulting view, which
-        // let a jump land flush against the entering edge in exactly the cases
-        // niri centers.
-        //
-        // Zero-extent (fully minimized) columns hold no strip position, so
-        // they cannot be the neighbor that crowds the target; walk past them
-        // to the first column that actually occupies space, the same skip
-        // columnStripPos and stripExtentPx apply. niri has no such state and
-        // so no opinion here. When that side holds no such column the target
-        // has the viewport to itself and the fit arm is right, which is also
-        // what niri does when it is handed no source at all.
-        const int dir = prevIdx > targetIdx ? 1 : -1;
-        int sourceIdx = targetIdx + dir;
-        while (sourceIdx >= 0 && sourceIdx < m_columns.size() && columnExtentPx(m_columns.at(sourceIdx), params) <= 0) {
-            sourceIdx += dir;
-        }
-        if (sourceIdx >= 0 && sourceIdx < m_columns.size()) {
-            const int sourceMain = columnExtentPx(m_columns.at(sourceIdx), params);
-            const int sourcePos = columnStripPos(sourceIdx, params);
-            // Source's leading edge to the target's trailing one, or the
-            // mirror when the source is trailward, expressed through strip
-            // positions exactly as niri's total_width is.
-            //
-            // WITHOUT niri's `+ gaps * 2`, deliberately. That term is the
-            // edge padding niri keeps between the outermost column and the
-            // viewport: its working_area still contains that padding, so it
-            // has to be added to the span before the two are comparable. Ours
-            // is already gone — engine_query subtracts the outer gaps from
-            // params.workArea, and both relayout (first column flush at
-            // mainLow) and the fit arm below (pinning to viewMain - colMain)
-            // lay columns edge to edge inside what is left. viewMain IS the
-            // room the pair has, so adding the term back would compare the
-            // padding twice and center a pair that fits by up to two gaps.
-            const int span = sourcePos < activeMainPos ? activeMainPos - sourcePos + colMain
-                                                       : sourcePos - activeMainPos + sourceMain;
-            if (span > viewMain) {
-                center = true;
+        const bool sameFittingGroup = targetUsesGroup && prevIdx >= targetRange.first && prevIdx <= targetRange.last;
+        if (!sameFittingGroup) {
+            const int dir = prevIdx > targetIdx ? 1 : -1;
+            int sourceIdx =
+                targetUsesGroup ? (dir > 0 ? targetRange.last + 1 : targetRange.first - 1) : (targetIdx + dir);
+            while (sourceIdx >= 0 && sourceIdx < m_columns.size()
+                   && columnExtentPx(m_columns.at(sourceIdx), params) <= 0) {
+                sourceIdx += dir;
+            }
+            if (sourceIdx >= 0 && sourceIdx < m_columns.size()) {
+                const GroupSpanPx sourceUnit = focusUnitFor(sourceIdx, params);
+                const int spanStart = qMin(sourceUnit.pos, unit.pos);
+                const int spanEnd = qMax(sourceUnit.pos + sourceUnit.extent, unit.pos + unit.extent);
+                if (spanEnd - spanStart > viewMain) {
+                    center = true;
+                }
             }
         }
     }
@@ -870,25 +907,17 @@ int ScrollStrip::focusAnchorFor(int targetIdx, int prevIdx, int oldViewOffset, c
     }
 
     // CenterFocusedColumn::Never — scroll the minimum amount that makes the
-    // focused column fully visible, pinning it to the edge it entered from.
-    int pos = activeMainPos - oldViewOffset;
-    if (colMain >= viewMain) {
-        // Exactly the viewport's length along the strip, never longer:
-        // columnExtentPx caps every column that reaches here at the work area,
-        // so this is the equality case and both arms resolve to the same zero
-        // offset. The one kind that is NOT capped, a maximized-to-edges
-        // column, returned above rather than reaching this arm, because for it
-        // the two arms differ and the trailing-side one is wrong. Kept as a
-        // branch because the cap lives in another function and a future width
-        // kind that opted out of it would land here needing the entering-edge
-        // pin.
-        pos = (prevIdx >= 0 && targetIdx < prevIdx) ? viewMain - colMain : 0;
-    } else if (pos < 0) {
-        pos = 0;
-    } else if (pos + colMain > viewMain) {
-        pos = viewMain - colMain;
+    // focused unit (group if it fits, else column) fully visible.
+    int unitScreenPos = unit.pos - oldViewOffset;
+    if (unit.extent >= viewMain) {
+        unitScreenPos = (prevIdx >= 0 && targetIdx < prevIdx) ? viewMain - unit.extent : 0;
+    } else if (unitScreenPos < 0) {
+        unitScreenPos = 0;
+    } else if (unitScreenPos + unit.extent > viewMain) {
+        unitScreenPos = viewMain - unit.extent;
     }
-    return clampedAnchorFor(targetIdx, pos, params);
+    const int activeScreenPos = unitScreenPos + (activeMainPos - unit.pos);
+    return clampedAnchorFor(targetIdx, activeScreenPos, params);
 }
 
 int ScrollStrip::predictedFocusScrollPx(int columnIndex, const ScrollLayoutParams& params) const
@@ -982,20 +1011,16 @@ void ScrollStrip::reanchorForDropCommit(int oldViewOffset, const ScrollLayoutPar
         return;
     }
     const int viewMain = mainExtent(params);
-    const int colMain = columnExtentPx(m_columns.at(m_activeColumnIdx), params);
-    // Where the indicator promised the column: the hit-test that produced the
-    // drop target resolved against the pre-insert view, so the column's strip
-    // position minus that view offset IS the promised on-screen position. The
-    // Never fit then moves the view only as far as full visibility requires —
-    // an in-view drop stays put, an off-view one lands flush at the entering
-    // edge with the neighbor on the other side still visible.
-    int pos = columnStripPos(m_activeColumnIdx, params) - oldViewOffset;
-    if (colMain >= viewMain || pos < 0) {
-        pos = 0;
-    } else if (pos + colMain > viewMain) {
-        pos = viewMain - colMain;
+    const GroupSpanPx unit = focusUnitFor(m_activeColumnIdx, params);
+    const int activeMainPos = columnStripPos(m_activeColumnIdx, params);
+    int unitScreenPos = unit.pos - oldViewOffset;
+    if (unit.extent >= viewMain || unitScreenPos < 0) {
+        unitScreenPos = 0;
+    } else if (unitScreenPos + unit.extent > viewMain) {
+        unitScreenPos = viewMain - unit.extent;
     }
-    m_viewAnchor = clampedAnchorFor(m_activeColumnIdx, pos, params);
+    const int activeScreenPos = unitScreenPos + (activeMainPos - unit.pos);
+    m_viewAnchor = clampedAnchorFor(m_activeColumnIdx, activeScreenPos, params);
 }
 
 void ScrollStrip::clampViewIntoStrip(const ScrollLayoutParams& params)
@@ -1089,9 +1114,9 @@ void ScrollStrip::updateViewForFocus(const ScrollLayoutParams& params)
     // index clamps — so this is consistency, not a latent crash.
     if (!isCenteringActiveColumn(params) && m_activeColumnIdx >= 0 && m_activeColumnIdx < m_columns.size()) {
         const int viewMain = mainExtent(params);
-        const int colMain = columnExtentPx(m_columns.at(m_activeColumnIdx), params);
-        const int pos = columnStripPos(m_activeColumnIdx, params) - viewOffsetFor(params);
-        if (pos >= 0 && pos + colMain <= viewMain) {
+        const GroupSpanPx unit = focusUnitFor(m_activeColumnIdx, params);
+        const int pos = unit.pos - viewOffsetFor(params);
+        if (pos >= 0 && pos + unit.extent <= viewMain) {
             return;
         }
     }
@@ -1321,6 +1346,7 @@ void ScrollStrip::relayoutInto(const ScrollLayoutParams& params, ResolvedStrip& 
         const int mainStart = mainCursor - (axis.mainLow(area) - axis.mainLow(colArea));
         rc.extentPinnedByMinimum = measures[ci].pinnedByMin;
         rc.maximizedToEdges = toEdges;
+        rc.linkId = col.linkId;
         rc.rect = axis.makeRect(mainStart, axis.crossLow(colArea), colW, axis.crossSize(colArea));
 
         visible.clear();

@@ -3,6 +3,7 @@
 
 #include <PhosphorScrollEngine/ScrollEngine.h>
 
+#include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 
@@ -48,6 +49,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
         // painted. The KWin effect that paints the pills is driven solely by
         // tabStripsChanged, so this bail is its only chance to clear.
         clearTabStripsForScreen(screenId);
+        clearColumnGroupsForScreen(screenId);
         return;
     }
     const ScrollLayoutParams params = layoutParamsForScreen(screenId);
@@ -56,6 +58,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
         // stay painted, and a scheduled-retile storm must not spam a
         // warning per tick (debug level; the first clear is the signal).
         clearTabStripsForScreen(screenId);
+        clearColumnGroupsForScreen(screenId);
         qCDebug(lcScrollEngine) << "applyLayout: no valid work area for screen" << screenId;
         return;
     }
@@ -232,6 +235,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
             state->resetBlueprintCursor();
         }
         clearTabStripsForScreen(screenId);
+        clearColumnGroupsForScreen(screenId);
         if (anchorMoved) {
             Q_EMIT placementChanged(screenId);
         }
@@ -772,6 +776,7 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
         // the only window that could be activated is the one under the
         // user's drag, which already holds focus.
         clearTabStripsForScreen(screenId);
+        clearColumnGroupsForScreen(screenId);
         if (anchorMoved) {
             Q_EMIT placementChanged(screenId);
         }
@@ -948,6 +953,68 @@ void ScrollEngine::applyLayout(const QString& screenId, bool focusWindowAfter)
         }
     } else {
         clearTabStripsForScreen(screenId);
+    }
+
+    // Linked-column group connector payload (D10), built over the visible
+    // resolved columns using ScrollColumnGroupKey in absolute logical coords.
+    namespace GroupKey = PhosphorProtocol::Service::ScrollColumnGroupKey;
+    QJsonArray groups;
+    int gi = 0;
+    const int gn = resolved.columns.size();
+    while (gi < gn) {
+        const int linkId = resolved.columns.at(gi).linkId;
+        if (linkId <= 0) {
+            ++gi;
+            continue;
+        }
+        int gj = gi + 1;
+        while (gj < gn && resolved.columns.at(gj).linkId == linkId) {
+            ++gj;
+        }
+        if (gj - gi >= 2) {
+            QRect bounds;
+            QJsonArray windows;
+            int visibleColumns = 0;
+            for (int gk = gi; gk < gj; ++gk) {
+                const ResolvedColumn& rc = resolved.columns.at(gk);
+                if (!rc.rect.intersects(params.workArea)) {
+                    continue;
+                }
+                bool colHasVisibleTile = false;
+                for (const ResolvedTile& rt : rc.tiles) {
+                    if (!rt.hidden) {
+                        windows.append(rt.windowId);
+                        colHasVisibleTile = true;
+                    }
+                }
+                if (colHasVisibleTile) {
+                    bounds = bounds.isNull() ? rc.rect : bounds.united(rc.rect);
+                    ++visibleColumns;
+                }
+            }
+            if (visibleColumns >= 2 && !bounds.isNull() && windows.size() >= 2) {
+                QJsonObject g;
+                g[GroupKey::Link] = linkId;
+                g[GroupKey::Axis] = static_cast<int>(params.axis.axis());
+                g[GroupKey::X] = bounds.x();
+                g[GroupKey::Y] = bounds.y();
+                g[GroupKey::Width] = bounds.width();
+                g[GroupKey::Height] = bounds.height();
+                g[GroupKey::Windows] = windows;
+                groups.append(g);
+            }
+        }
+        gi = gj;
+    }
+    if (!groups.isEmpty()) {
+        const QString groupPayload = QString::fromUtf8(QJsonDocument(groups).toJson(QJsonDocument::Compact));
+        if (m_lastColumnGroupPayload.value(screenId) != groupPayload) {
+            m_lastColumnGroupPayload.insert(screenId, groupPayload);
+            m_screensWithColumnGroups.insert(screenId);
+            Q_EMIT columnGroupsChanged(screenId, groupPayload);
+        }
+    } else {
+        clearColumnGroupsForScreen(screenId);
     }
 
     if (focusWindowAfter) {

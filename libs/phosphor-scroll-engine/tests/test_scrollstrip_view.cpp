@@ -64,6 +64,7 @@ private Q_SLOTS:
     void resetToDefaultsClearsThePreMaximizeSlot();
     void predictedFocusScrollMatchesTheScrollAFocusActuallyCosts();
     void predictedFocusScrollIsZeroForEveryFailOpenInput();
+    void linkedGroupCenteringNoScrollAndEqualize();
 };
 
 void TestScrollStripView::scrollViewByDetachesTheViewFromTheCenteringPolicy()
@@ -1277,6 +1278,56 @@ void TestScrollStripView::predictedFocusScrollIsZeroForEveryFailOpenInput()
     ScrollStrip unfocused;
     QCOMPARE(unfocused.activeColumnIndex(), -1);
     QCOMPARE(unfocused.predictedFocusScrollPx(0, params), 0);
+}
+
+void TestScrollStripView::linkedGroupCenteringNoScrollAndEqualize()
+{
+    // Always centering centers the whole linked group when it fits, and
+    // moving focus between members of that group produces zero view scroll.
+    ScrollLayoutParams params = defaultParams();
+    params.centerFocusedColumn = CenterFocusedColumn::Always;
+    ScrollStrip strip;
+    for (const char* id : {"a", "b", "c", "d"}) {
+        QVERIFY(
+            strip.insertWindow(QString::fromLatin1(id), ColumnWidth::makeFixed(350), ColumnDisplay::Normal, params));
+    }
+    QVERIFY(strip.linkColumns(1, 2)); // b + c = 350 + 10 + 350 = 710 <= 1200
+    QVERIFY(strip.focusColumn(1, params));
+    const ResolvedStrip onB = strip.relayout(params);
+    const QRect rectB = rectOf(onB, QStringLiteral("b"));
+    const QRect rectC = rectOf(onB, QStringLiteral("c"));
+    const int groupLeft = Ax::mainPos(rectB);
+    const int groupRight = Ax::mainPos(rectC) + Ax::mainLen(rectC);
+    const int expectedLeft = (ScrollTestUtils::kMainExtent - (groupRight - groupLeft)) / 2;
+    QCOMPARE(groupLeft, expectedLeft);
+
+    // Switching focus from b to c inside the fitting group must not scroll the strip.
+    QCOMPARE(strip.predictedFocusScrollPx(2, params), 0);
+    QVERIFY(strip.focusColumn(2, params));
+    QCOMPARE(strip.relayout(params).viewOffset, onB.viewOffset);
+
+    // alwaysCenterSingleColumn centers a strip whose only columns form one fitting group.
+    ScrollLayoutParams singleParams = defaultParams();
+    singleParams.centerFocusedColumn = CenterFocusedColumn::Never;
+    singleParams.alwaysCenterSingleColumn = true;
+    ScrollStrip loneGroup;
+    QVERIFY(
+        loneGroup.insertWindow(QStringLiteral("x"), ColumnWidth::makeFixed(300), ColumnDisplay::Normal, singleParams));
+    QVERIFY(
+        loneGroup.insertWindow(QStringLiteral("y"), ColumnWidth::makeFixed(300), ColumnDisplay::Normal, singleParams));
+    QVERIFY(loneGroup.linkColumns(0, 1));
+    loneGroup.updateViewForFocus(singleParams);
+    const ResolvedStrip resolvedSingle = loneGroup.relayout(singleParams);
+    const int xPos = Ax::mainPos(rectOf(resolvedSingle, QStringLiteral("x")));
+    QCOMPARE(xPos, (ScrollTestUtils::kMainExtent - (300 + 10 + 300)) / 2);
+
+    // equalizeGroupColumnWidths gives members equal shares of the viewport.
+    QVERIFY(loneGroup.setActiveColumnWidth(ColumnWidth::makeFixed(200)));
+    QVERIFY(loneGroup.equalizeGroupColumnWidths(singleParams));
+    const ResolvedStrip eq = loneGroup.relayout(singleParams);
+    const int expectedShare = (ScrollTestUtils::kMainExtent - singleParams.gap) / 2;
+    QCOMPARE(Ax::mainLen(rectOf(eq, QStringLiteral("x"))), expectedShare);
+    QCOMPARE(Ax::mainLen(rectOf(eq, QStringLiteral("y"))), expectedShare);
 }
 
 QTEST_APPLESS_MAIN(TestScrollStripView)

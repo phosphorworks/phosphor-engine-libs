@@ -211,6 +211,6 @@ pse_add_test(test_scrollengine_floatannounce test_scrollengine_floatannounce.cpp
 # panned-view hand-back they share with focusWindowTop/Bottom. Its own file
 # rather than more of the smoke suite.
 pse_add_test(test_scrollengine_tabfocus test_scrollengine_tabfocus.cpp)
-pse_add_test(test_scrollengine_interactiveresize test_scrollengine_interactiveresize.cpp)
+pse_add_test(test_scrollengine_interactiveresize test_scrollengine_interactiveresize.cpp scrollstubsettings.h)
 pse_add_axis_free_test(test_phosphorscrollengine_benchmark test_phosphorscrollengine_benchmark.cpp)
 set_property(TEST test_phosphorscrollengine_benchmark APPEND PROPERTY LABELS "benchmark")

@@ -124,6 +124,14 @@ bool ScrollEngine::floatWindowInternal(ScrollState* state, const PhosphorEngine:
         // Anchor on a surviving sibling so the stack can be re-located even
         // after column indices shift (prefer the neighbor above, else below).
         restore.stackAnchor = sourceColumn.anchorSiblingFor(restore.tileIndex);
+    } else if (state->strip().isGrouped(restore.column)) {
+        const ScrollStrip::ColumnGroupRange range = state->strip().groupRange(restore.column);
+        if (restore.column > range.first && !state->strip().columns().at(restore.column - 1).tiles.isEmpty()) {
+            restore.linkLeftAnchor = state->strip().columns().at(restore.column - 1).tiles.first().windowId;
+        }
+        if (restore.column < range.last && !state->strip().columns().at(restore.column + 1).tiles.isEmpty()) {
+            restore.linkRightAnchor = state->strip().columns().at(restore.column + 1).tiles.first().windowId;
+        }
     }
     // The strip's active tile is the engine's focus proxy: pulling it into
     // the float layer moves focus THERE without any compositor round trip
@@ -263,7 +271,41 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
         // leftmost column and stamp the record's default width/display over
         // the configured defaults. A slotless seed falls through to the plain
         // next-to-focus insert below.
-        inserted = state->strip().insertWindowAt(restore.column, windowId, restore.width, restore.display, params);
+        int insertCol = restore.column;
+        const int leftAnchorCol =
+            restore.linkLeftAnchor.isEmpty() ? -1 : state->strip().columnOfWindow(restore.linkLeftAnchor);
+        const int rightAnchorCol =
+            restore.linkRightAnchor.isEmpty() ? -1 : state->strip().columnOfWindow(restore.linkRightAnchor);
+        if (leftAnchorCol >= 0) {
+            insertCol = leftAnchorCol + 1;
+        } else if (rightAnchorCol >= 0) {
+            insertCol = rightAnchorCol;
+        }
+        int seedLinkId = 0;
+        const bool anchorAdjacent = (leftAnchorCol >= 0 && insertCol == leftAnchorCol + 1)
+            || (rightAnchorCol >= 0 && insertCol == rightAnchorCol);
+        if (anchorAdjacent && insertCol > 0 && insertCol < state->strip().columnCount()) {
+            const int leftLink = state->strip().columns().at(insertCol - 1).linkId;
+            const int rightLink = state->strip().columns().at(insertCol).linkId;
+            if (leftLink > 0 && leftLink == rightLink) {
+                seedLinkId = leftLink;
+            }
+        }
+        inserted =
+            state->strip().insertWindowAt(insertCol, windowId, restore.width, restore.display, params, seedLinkId);
+        if (inserted) {
+            const int placedCol = state->strip().columnOfWindow(windowId);
+            if (placedCol >= 0) {
+                if (!restore.linkLeftAnchor.isEmpty() && placedCol > 0
+                    && state->strip().columnOfWindow(restore.linkLeftAnchor) == placedCol - 1) {
+                    state->strip().linkColumns(placedCol - 1, placedCol);
+                }
+                if (!restore.linkRightAnchor.isEmpty() && placedCol + 1 < state->strip().columnCount()
+                    && state->strip().columnOfWindow(restore.linkRightAnchor) == placedCol + 1) {
+                    state->strip().linkColumns(placedCol, placedCol + 1);
+                }
+            }
+        }
     }
     if (!inserted) {
         // A window that never held a tile (a seeded entry, or none) opens the
@@ -651,6 +693,15 @@ void ScrollEngine::holdForOwnWorkspace(const QString& rawWindowId)
         hold.stackAnchor = source.anchorSiblingFor(hold.tileIndex);
     } else {
         hold.maximizedToEdges = source.maximizedToEdges;
+        if (strip.isGrouped(column)) {
+            const ScrollStrip::ColumnGroupRange range = strip.groupRange(column);
+            if (column > range.first && !strip.columns().at(column - 1).tiles.isEmpty()) {
+                hold.linkLeftAnchor = strip.columns().at(column - 1).tiles.first().windowId;
+            }
+            if (column < range.last && !strip.columns().at(column + 1).tiles.isEmpty()) {
+                hold.linkRightAnchor = strip.columns().at(column + 1).tiles.first().windowId;
+            }
+        }
     }
     if (column > 0 && !strip.columns().at(column - 1).tiles.isEmpty()) {
         hold.leftAnchor = strip.columns().at(column - 1).tiles.first().windowId;

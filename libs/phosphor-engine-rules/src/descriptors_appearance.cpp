@@ -868,6 +868,7 @@ void appendAppearanceDescriptors(QList<ActionDescriptor>& out)
              ScrollBehaviourToggle{ActionType::SetScrollCropStraddlers, ActionSlot::ScrollCropStraddlers, 32, 1.0},
              ScrollBehaviourToggle{ActionType::SetScrollFocusNewWindows, ActionSlot::ScrollFocusNewWindows, 33, 0.0},
              ScrollBehaviourToggle{ActionType::SetScrollSmartGaps, ActionSlot::ScrollSmartGaps, 34, 0.0},
+             ScrollBehaviourToggle{ActionType::SetScrollDropSideLinks, ActionSlot::ScrollDropSideLinks, 40, 1.0},
              // Effect-consumed rather than engine-consumed, but structurally
              // the same context bool, so it registers with its neighbors.
              ScrollBehaviourToggle{ActionType::SetScrollFocusFollowsMouse, ActionSlot::ScrollFocusFollowsMouse, 36,
@@ -1023,15 +1024,16 @@ void appendAppearanceDescriptors(QList<ActionDescriptor>& out)
         .validate =
             [](const QJsonObject& p) {
                 const QString v = p.value(ActionParam::Value).toString();
-                return v == ColumnPlacementToken::NewColumn || v == ColumnPlacementToken::Consume;
+                return v == ColumnPlacementToken::NewColumn || v == ColumnPlacementToken::Consume
+                    || v == ColumnPlacementToken::Link;
             },
         .terminal = false,
         .allowedKeys = {QString(ActionParam::Value)},
         .domain = ActionDomain::Window,
-        .params = {P{
-            .key = QString(ActionParam::Value),
-            .kind = QStringLiteral("enum"),
-            .enumWireValues = {QString(ColumnPlacementToken::NewColumn), QString(ColumnPlacementToken::Consume)}}},
+        .params = {P{.key = QString(ActionParam::Value),
+                     .kind = QStringLiteral("enum"),
+                     .enumWireValues = {QString(ColumnPlacementToken::NewColumn),
+                                        QString(ColumnPlacementToken::Consume), QString(ColumnPlacementToken::Link)}}},
         .category = QStringLiteral("layoutEngine"),
         .displayOrder = 22,
         .tags = {QString(Tag::LayoutEngine)},

@@ -43,6 +43,8 @@ Item {
     required property real indicatorOpacity
     required property int indicatorBorderWidth
     required property int indicatorBorderRadius
+    /// True when the drop links the new column with its adjacent neighbor.
+    required property bool indicatorLinked
     /// Whether a rect change should be ANIMATED. True for a cursor-driven
     /// target change, which is what the transitions exist to make legible.
     /// False for the FIRST rect of a (re)show: x, width and height
@@ -82,6 +84,18 @@ Item {
         // floored at 1 the way a fixed hairline would be.
         border.width: root.indicatorBorderWidth
         radius: root.indicatorBorderRadius
+
+        // Distinct inner outline when a drop links columns.
+        Rectangle {
+            visible: root.indicatorLinked
+            anchors.fill: parent
+            anchors.margins: Math.max(4, root.indicatorBorderWidth + 3)
+            color: "transparent"
+            border.color: root.indicatorBorderColor
+            border.width: Math.max(1, root.indicatorBorderWidth)
+            radius: Math.max(0, root.indicatorBorderRadius - anchors.margins)
+            opacity: 0.75
+        }
 
         // Animate the move between targets rather than snapping. The rect
         // changes only when the cursor crosses into a different column or

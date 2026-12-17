@@ -103,6 +103,9 @@ inline QVariantList zoneMapsForTiles(const QString& screenId, const QVector<Visi
                 static_cast<int>(tile.tabIndicatorPosition);
             zoneMap[PhosphorProtocol::Service::StripPreviewKey::TabLength] = tile.tabLengthProportion;
         }
+        if (tile.linkId > 0) {
+            zoneMap[PhosphorProtocol::Service::StripPreviewKey::Link] = tile.linkId;
+        }
         zones.append(zoneMap);
     }
     return zones;

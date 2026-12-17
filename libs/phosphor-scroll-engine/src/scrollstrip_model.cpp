@@ -45,6 +45,7 @@ ScrollStripModel ScrollStrip::stripModel(const ScrollLayoutParams& params) const
         out.display = column.display;
         out.activeTile = column.activeTileIdx;
         out.maximized = column.maximizedToEdges;
+        out.linkId = column.linkId;
         if (out.extentPx > 0) {
             mainPos += out.extentPx + params.gap;
         }

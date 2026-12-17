@@ -326,6 +326,7 @@ void SettingsService::initializeRegistryScrolling()
     // through the interface rather than in the concrete block below with its
     // Scrolling.Behavior neighbors.
     REGISTER_BOOL_SETTING("scrollingGroupSameAppAsTabs", scrollingGroupSameAppAsTabs, setScrollingGroupSameAppAsTabs)
+    REGISTER_BOOL_SETTING("scrollingDropSideLinks", scrollingDropSideLinks, setScrollingDropSideLinks)
     REGISTER_BOOL_SETTING("scrollingTabIndicatorEnabled", scrollingTabIndicatorEnabled, setScrollingTabIndicatorEnabled)
     REGISTER_BOOL_SETTING("scrollingDropIndicatorEnabled", scrollingDropIndicatorEnabled,
                           setScrollingDropIndicatorEnabled)
@@ -844,6 +845,17 @@ void SettingsService::initializeRegistryScrolling()
                                  setScrollingEqualizeWindowHeightsShortcut)
         REGISTER_CONCRETE_STRING("scrollingMinimizeWindowHeightShortcut", scrollingMinimizeWindowHeightShortcut,
                                  setScrollingMinimizeWindowHeightShortcut)
+        REGISTER_CONCRETE_STRING("scrollingLinkColumnPreviousShortcut", scrollingLinkColumnPreviousShortcut,
+                                 setScrollingLinkColumnPreviousShortcut)
+        REGISTER_CONCRETE_STRING("scrollingLinkColumnNextShortcut", scrollingLinkColumnNextShortcut,
+                                 setScrollingLinkColumnNextShortcut)
+        REGISTER_CONCRETE_STRING("scrollingUnlinkColumnShortcut", scrollingUnlinkColumnShortcut,
+                                 setScrollingUnlinkColumnShortcut)
+        REGISTER_CONCRETE_STRING("scrollingDissolveColumnGroupShortcut", scrollingDissolveColumnGroupShortcut,
+                                 setScrollingDissolveColumnGroupShortcut)
+        REGISTER_CONCRETE_STRING("scrollingEqualizeGroupColumnWidthsShortcut",
+                                 scrollingEqualizeGroupColumnWidthsShortcut,
+                                 setScrollingEqualizeGroupColumnWidthsShortcut)
     }
 
 // Clean up macros (local scope; unity-batch hygiene)

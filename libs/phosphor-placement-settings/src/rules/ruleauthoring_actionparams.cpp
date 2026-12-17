@@ -117,7 +117,7 @@ QString paramLabel(const QString& type, const QString& key)
     if (type == ActionType::OpenColumnPlacement && key == ActionParam::Value) {
         return PlacementI18n::tr("Placement");
     }
-    // The seven scrolling behavior toggles. Each label names the ON outcome and
+    // The eight scrolling behavior toggles. Each label names the ON outcome and
     // spells out the off one, the same shape the other bool params use: these
     // override a config value, so the off position is an instruction rather
     // than an absence. Without an entry the editor falls back to the wire key,
@@ -142,6 +142,9 @@ QString paramLabel(const QString& type, const QString& key)
     }
     if (type == ActionType::SetScrollFocusFollowsMouse && key == ActionParam::Value) {
         return PlacementI18n::tr("Focus follows the mouse (off = focus stays until you click)");
+    }
+    if (type == ActionType::SetScrollDropSideLinks && key == ActionParam::Value) {
+        return PlacementI18n::tr("Link columns on inner side drop (off = create a standalone column)");
     }
     if (type == ActionType::SetScrollFocusFollowsMouseMaxScroll && key == ActionParam::Value) {
         return PlacementI18n::tr("Furthest the strip may scroll, as a share of the work area (%)");

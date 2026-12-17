@@ -760,6 +760,7 @@ QVariantMap WindowTracker::scrollOpenRuleParams(const QString& windowId, const Q
         const QString token = action->params.value(paramKeyValue()).toString();
         out.insert(ScrollOpenKeys::consume(),
                    token == QLatin1String(PhosphorEngineRules::ColumnPlacementToken::Consume));
+        out.insert(ScrollOpenKeys::link(), token == QLatin1String(PhosphorEngineRules::ColumnPlacementToken::Link));
     }
     if (const auto action = resolved.slot([]() -> const QString& {
             static const QString k = QString(PhosphorEngineRules::ActionSlot::OpenMaximized);

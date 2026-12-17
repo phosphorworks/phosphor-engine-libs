@@ -291,6 +291,8 @@ void OverlayService::unwirePassiveShellSlots(const QString& screenId)
     // and early-return, and the indicator would silently never show again.
     m_scrollDropIndicatorHidePending.remove(screenId);
     m_lastScrollDropIndicatorRect.remove(screenId);
+    m_scrollDropIndicatorLinked.remove(screenId);
+    m_lastScrollDropIndicatorLinked.remove(screenId);
     // The paint overrides go too: they belong to the torn-down shell's
     // context, and nothing else drops them.
     m_scrollDropIndicatorOverrides.remove(screenId);
