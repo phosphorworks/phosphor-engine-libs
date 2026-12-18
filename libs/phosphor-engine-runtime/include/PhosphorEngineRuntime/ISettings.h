@@ -281,7 +281,7 @@ public:
     }
 
     // Touchpad gestures (Gestures group, mode-neutral across placement modes)
-    static constexpr bool GesturesEnabledDefault = true;
+    static constexpr bool GesturesEnabledDefault = false;
     static constexpr bool GesturesNaturalScrollDefault = true;
     static constexpr double GesturesSwipeThresholdDefault = 80.0;
     static constexpr double GesturesPinchThresholdDefault = 0.25;

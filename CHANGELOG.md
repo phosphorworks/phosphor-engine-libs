@@ -371,6 +371,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine`, `phosphor-engine-runtime`, `phosphor-placement-settings`: touchpad gestures now default to disabled so
+  fresh installs do not intercept KWin default gestures. `defaultBindings()` keeps only Scrolling 3-finger along-axis
+  panning and leaves Autotiling and Snapping unbound by default. `hasKwinGestureConflict()` now matches KWin 6 defaults
+  for all 3-finger and 4-finger swipes and 3-finger pinches, and `GesturesPage.qml` updates its warning text.
 - `phosphor-engine-runtime`: a window that maps maximized keeps its maximize on its own workspace when an autotile
   or scrolling engine runs that workspace. `WindowTracker::moveWindowToOwnWorkspace` now hands the maximize to that
   engine even when no engine had adopted the window yet. Before, the engine adopted the window as a plain tile or

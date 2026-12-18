@@ -117,8 +117,11 @@ struct GestureConfig
     static constexpr double MinPanSensitivity = 0.2;
     static constexpr double MaxPanSensitivity = 4.0;
 
-    bool enabled = true;
-    bool naturalScroll = true;
+    static constexpr bool DefaultEnabled = false;
+    static constexpr bool DefaultNaturalScroll = true;
+
+    bool enabled = DefaultEnabled;
+    bool naturalScroll = DefaultNaturalScroll;
     double swipeThreshold = DefaultSwipeThreshold;
     double pinchThreshold = DefaultPinchThreshold;
     double axisLockDeadzone = DefaultAxisLockDeadzone;
@@ -146,8 +149,9 @@ PHOSPHORENGINE_EXPORT std::optional<GestureAction> actionFromString(const QStrin
 PHOSPHORENGINE_EXPORT bool isContinuousAction(GestureAction action) noexcept;
 PHOSPHORENGINE_EXPORT bool isActionValidForMode(PlacementMode mode, GestureAction action) noexcept;
 PHOSPHORENGINE_EXPORT bool isDirectionValidForType(GestureType type, GestureDirection direction) noexcept;
-/// True when a bound 3-finger or 4-finger swipe overlaps KWin's built-in
-/// Overview or virtual desktop switch gestures.
+/// True when a bound gesture overlaps KWin 6 built-in touchpad gestures
+/// (3-finger and 4-finger swipes for virtual desktops and Overview, and
+/// 3-finger pinches for desktop Zoom).
 PHOSPHORENGINE_EXPORT bool hasKwinGestureConflict(const GestureBinding& binding) noexcept;
 PHOSPHORENGINE_EXPORT bool hasAnyKwinGestureConflict(const QVector<GestureBinding>& bindings) noexcept;
 

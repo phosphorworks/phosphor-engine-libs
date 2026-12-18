@@ -1238,7 +1238,7 @@ public:
 
     static constexpr bool gesturesEnabled()
     {
-        return true;
+        return false;
     }
     static constexpr bool gesturesNaturalScroll()
     {

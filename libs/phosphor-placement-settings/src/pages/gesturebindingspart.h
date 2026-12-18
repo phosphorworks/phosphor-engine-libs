@@ -17,7 +17,7 @@ namespace PhosphorPlacementSettings {
 
 /// QML-facing binding editor for the Gestures settings page.
 /// Reads and writes ISettings::gesturesBindings() and exposes whether any
-/// bound 3-finger or 4-finger swipe overlaps default KWin gestures.
+/// bound gesture overlaps KWin 6 default touchpad gestures.
 class GestureBindingsPart : public QObject
 {
     Q_OBJECT

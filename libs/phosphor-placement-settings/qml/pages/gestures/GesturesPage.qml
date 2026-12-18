@@ -57,7 +57,7 @@ SettingsFlickable {
             Layout.fillWidth: true
             type: Kirigami.MessageType.Warning
             visible: root.gestures !== null && root.gestures.hasKwinConflict && Boolean(root.controller.values.gesturesEnabled)
-            text: PlacementI18n.i18n("Some bound 3-finger or 4-finger swipe gestures overlap KWin default desktop gestures such as Overview or virtual desktop switching.")
+            text: PlacementI18n.i18n("Some bound 3-finger or 4-finger swipes or 3-finger pinches overlap KWin defaults for virtual desktops, Overview, and Zoom. Bound gestures override KWin on active screens.")
         }
 
         SettingsCard {

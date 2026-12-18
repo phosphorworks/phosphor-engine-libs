@@ -36,18 +36,20 @@ private Q_SLOTS:
 
         const QString group = ConfigDefaults::gesturesGroup();
         const QString bindingsKey = ConfigDefaults::gesturesBindingsKey();
+        QVERIFY(!settings.gesturesEnabled());
         QVERIFY(!settings.isKeyModified(group, bindingsKey));
 
-        // Default bindings include 3-finger swipes (Scrolling along-axis, Tiling/Snap directional).
+        // Default bindings keep only Scrolling 3-finger along-axis pan. Tiling and Snap start unbound.
         QCOMPARE(part.actionFor(QStringLiteral("scroll"), QStringLiteral("swipe"), 3, QStringLiteral("along_axis")),
                  QStringLiteral("scroll.pan_strip"));
         QCOMPARE(
             part.actionFor(QStringLiteral("scroll"), QStringLiteral("swipe"), 3, QStringLiteral("perpendicular_axis")),
             QStringLiteral("none"));
         QCOMPARE(part.actionFor(QStringLiteral("autotile"), QStringLiteral("swipe"), 3, QStringLiteral("any")),
-                 QStringLiteral("tile.focus_direction"));
+                 QStringLiteral("none"));
         QCOMPARE(part.actionFor(QStringLiteral("snap"), QStringLiteral("swipe"), 3, QStringLiteral("any")),
-                 QStringLiteral("snap.focus_direction"));
+                 QStringLiteral("none"));
+        // The Scrolling 3-finger swipe overlaps KWin virtual desktop switching when gestures are enabled.
         QVERIFY(part.hasKwinConflict());
 
         QSignalSpy spy(&part, &GestureBindingsPart::bindingsChanged);
@@ -86,13 +88,26 @@ private Q_SLOTS:
                  QStringLiteral("none"));
         QVERIFY(!settings.isKeyModified(group, bindingsKey));
 
-        // Clear every 3-finger swipe so the conflict notice turns off.
+        // Clear the Scrolling 3-finger swipe so the conflict notice turns off.
         part.setActionFor(QStringLiteral("scroll"), QStringLiteral("swipe"), 3, QStringLiteral("along_axis"),
                           QStringLiteral("none"));
-        part.setActionFor(QStringLiteral("autotile"), QStringLiteral("swipe"), 3, QStringLiteral("any"),
+        QVERIFY(!part.hasKwinConflict());
+
+        // 3-finger pinch overlaps KWin Zoom, while 4-finger pinch and holds do not conflict.
+        part.setActionFor(QStringLiteral("scroll"), QStringLiteral("pinch"), 3, QStringLiteral("pinch_out"),
+                          QStringLiteral("scroll.cycle_width_wider"));
+        QVERIFY(part.hasKwinConflict());
+        part.setActionFor(QStringLiteral("scroll"), QStringLiteral("pinch"), 3, QStringLiteral("pinch_out"),
                           QStringLiteral("none"));
-        part.setActionFor(QStringLiteral("snap"), QStringLiteral("swipe"), 3, QStringLiteral("any"),
-                          QStringLiteral("none"));
+        part.setActionFor(QStringLiteral("scroll"), QStringLiteral("pinch"), 4, QStringLiteral("pinch_out"),
+                          QStringLiteral("scroll.cycle_width_wider"));
+        QCOMPARE(part.actionFor(QStringLiteral("scroll"), QStringLiteral("pinch"), 4, QStringLiteral("pinch_out")),
+                 QStringLiteral("scroll.cycle_width_wider"));
+        QVERIFY(!part.hasKwinConflict());
+        part.setActionFor(QStringLiteral("scroll"), QStringLiteral("hold"), 3, QStringLiteral("any"),
+                          QStringLiteral("scroll.toggle_float"));
+        QCOMPARE(part.actionFor(QStringLiteral("scroll"), QStringLiteral("hold"), 3, QStringLiteral("any")),
+                 QStringLiteral("scroll.toggle_float"));
         QVERIFY(!part.hasKwinConflict());
 
         // Reset restores defaults and re-enables the conflict flag.
@@ -102,6 +117,10 @@ private Q_SLOTS:
         QCOMPARE(part.actionFor(QStringLiteral("scroll"), QStringLiteral("swipe"), 3, QStringLiteral("along_axis")),
                  QStringLiteral("scroll.pan_strip"));
         QCOMPARE(part.actionFor(QStringLiteral("scroll"), QStringLiteral("pinch"), 3, QStringLiteral("pinch_out")),
+                 QStringLiteral("none"));
+        QCOMPARE(part.actionFor(QStringLiteral("scroll"), QStringLiteral("pinch"), 4, QStringLiteral("pinch_out")),
+                 QStringLiteral("none"));
+        QCOMPARE(part.actionFor(QStringLiteral("scroll"), QStringLiteral("hold"), 3, QStringLiteral("any")),
                  QStringLiteral("none"));
     }
 
