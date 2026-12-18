@@ -12,6 +12,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`, `phosphor-engine-runtime`, `phosphor-placement-dbus`:
+  extend `WindowDrag.registerDropProxy` across snapping, tiling, and scrolling modes and add Shift-drop scrolling column
+  tab creation. `IPlacementEngine::computeDragInsertTargetForProxyCell`, `DragInsertTarget::tabbed`,
+  `AutotileEngine::computeDragInsertTargetForProxyCell`, and `ScrollEngine::computeDragInsertTargetForProxyCell` resolve
+  placement-map proxy cells directly. `ScrollEngine::moveWindowToColumnAsTab`,
+  `ScrollingService::moveWindowToColumnAsTab`, `ScrollingAdaptor::moveWindowToColumnAsTab`, and
+  `EnginePlacementTransport` move a window into another scrolling column as a tab. `DragResolver` resolves proxy origins
+  through `ScreenManager` on outputs without a `QScreen` and promotes pending drags over registered proxies. It streams
+  cursor updates on engine-owned screens while proxies exist and cancels active proxy previews when a proxy retires or
+  `cancelSnap` runs.
 - `phosphor-engine`, `phosphor-tiles`, `phosphor-engine-rules`, `phosphor-zones`, `phosphor-tile-engine`,
   `phosphor-snap-engine`, `phosphor-engine-runtime`, `phosphor-placement-settings`: add overflow window relocation across
   screens and desktops in Autotiling and Snapping modes. `PhosphorEngine::resolveOverflowTarget`,

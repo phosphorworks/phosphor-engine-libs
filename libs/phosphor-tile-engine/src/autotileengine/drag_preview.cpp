@@ -286,6 +286,44 @@ AutotileEngine::DragInsertTarget AutotileEngine::computeDragInsertTargetAtPoint(
     return target;
 }
 
+AutotileEngine::DragInsertTarget AutotileEngine::computeDragInsertTargetForProxyCell(const QString& screenId,
+                                                                                     const QString& cellId,
+                                                                                     const QString& /*draggedWindowId*/,
+                                                                                     bool /*asTab*/) const
+{
+    DragInsertTarget target;
+    if (screenId.isEmpty() || !isAutotileScreen(screenId)) {
+        return target;
+    }
+    const auto it = m_states.states().constFind(currentKeyForScreen(screenId));
+    const PhosphorTiles::TilingState* state = (it != m_states.states().constEnd()) ? it.value() : nullptr;
+    const int tiledCount = state ? state->tiledWindowCount() : 0;
+    if (tiledCount == 0) {
+        if (cellId.isEmpty()) {
+            target.primary = 0;
+        }
+        return target;
+    }
+    if (cellId.isEmpty()) {
+        return target;
+    }
+    const QString canonicalCell = canonicalizeForLookup(cellId);
+    int idx = state->tiledWindowIndex(canonicalCell);
+    if (idx < 0 && canonicalCell != cellId) {
+        idx = state->tiledWindowIndex(cellId);
+    }
+    if (idx < 0 && m_dragInsertPreview
+        && PhosphorScreens::ScreenIdentity::screensMatch(m_dragInsertPreview->targetScreenId, screenId)
+        && !m_dragInsertPreview->evictedWindowId.isEmpty()
+        && (canonicalCell == m_dragInsertPreview->evictedWindowId || cellId == m_dragInsertPreview->evictedWindowId)) {
+        idx = tiledCount - 1;
+    }
+    if (idx >= 0) {
+        target.primary = idx;
+    }
+    return target;
+}
+
 void AutotileEngine::commitDragInsertPreview()
 {
     if (!m_dragInsertPreview) {

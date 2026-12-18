@@ -101,7 +101,9 @@ DropTarget heldDropTarget(const ScrollStrip& strip, DropTarget target, const QSi
         return target;
     }
     const int joinColumn = std::clamp(target.primary, 0, strip.columnCount() - 1);
-    if (strip.columnHoldsArrival(joinColumn, params.axis.crossSize(draggedMin), params)) {
+    const std::optional<ColumnDisplay> displayOverride =
+        target.tabbed ? std::optional<ColumnDisplay>(ColumnDisplay::Tabbed) : std::nullopt;
+    if (strip.columnHoldsArrival(joinColumn, params.axis.crossSize(draggedMin), params, displayOverride)) {
         return target;
     }
     target.primary = joinColumn + 1;
@@ -111,6 +113,7 @@ DropTarget heldDropTarget(const ScrollStrip& strip, DropTarget target, const QSi
     target.newSlot = true;
     target.leadingEdge = false;
     target.link = targetGrouped;
+    target.tabbed = false;
     return target;
 }
 
@@ -653,8 +656,10 @@ void ScrollEngine::commitDragInsertPreview()
             const int tileIndex = dropTarget.secondary >= 0
                 ? dropTarget.secondary
                 : static_cast<int>(strip.columns().at(joinColumn).tiles.size());
+            const std::optional<ColumnDisplay> displayOverride =
+                dropTarget.tabbed ? std::optional<ColumnDisplay>(ColumnDisplay::Tabbed) : std::nullopt;
             inserted = strip.insertWindowIntoColumnAt(joinColumn, tileIndex, p.windowId, params, dropIntents.minWidth,
-                                                      dropIntents.minHeight);
+                                                      dropIntents.minHeight, displayOverride);
             joinedColumn = inserted;
         }
     }
@@ -1221,6 +1226,97 @@ ScrollEngine::computeDragInsertTargetAtPoint(const QString& screenId, const QPoi
     return target;
 }
 
+ScrollEngine::DragInsertTarget ScrollEngine::computeDragInsertTargetForProxyCell(const QString& screenId,
+                                                                                 const QString& cellId,
+                                                                                 const QString& draggedWindowId,
+                                                                                 bool asTab) const
+{
+    DragInsertTarget target;
+    if (screenId.isEmpty() || !isActiveOnScreen(screenId)) {
+        return target;
+    }
+    const bool previewOwnsScreen = m_dragInsertPreview
+        && PhosphorScreens::ScreenIdentity::screensMatch(m_dragInsertPreview->targetScreenId, screenId);
+    const PhosphorEngine::PlacementStateKey key =
+        previewOwnsScreen ? m_dragInsertPreview->targetKey : currentKeyForScreen(screenId);
+    const ScrollState* state = m_states.stateForKey(key);
+    const QString canonicalCell = canonicalizeForLookup(cellId);
+    const QString canonicalDragged = canonicalizeForLookup(draggedWindowId);
+    const bool isSelfCell = !cellId.isEmpty() && !canonicalDragged.isEmpty()
+        && (canonicalCell == canonicalDragged || cellId == draggedWindowId);
+    if (isSelfCell) {
+        // Never tab a window into itself. Without Shift, keep its original slot.
+        if (asTab) {
+            return target;
+        }
+        const int columnCount = state ? state->strip().columnCount() : 0;
+        if (previewOwnsScreen && m_dragInsertPreview->hadPriorState && m_dragInsertPreview->priorSameKey
+            && !m_dragInsertPreview->priorFloating && m_dragInsertPreview->priorSlot.column >= 0) {
+            target.primary = std::clamp(m_dragInsertPreview->priorSlot.column, 0, columnCount);
+            target.secondary = -1;
+            target.newSlot = true;
+            return target;
+        }
+        if (!previewOwnsScreen && state) {
+            int col = state->strip().columnOfWindow(canonicalDragged);
+            if (col < 0 && canonicalDragged != draggedWindowId) {
+                col = state->strip().columnOfWindow(draggedWindowId);
+            }
+            if (col >= 0) {
+                target.primary = col;
+                target.secondary = -1;
+                target.newSlot = true;
+            }
+        }
+        return target;
+    }
+    if (!state || state->strip().isEmpty()) {
+        if (cellId.isEmpty()) {
+            target.primary = 0;
+            target.secondary = -1;
+            target.newSlot = true;
+            target.tabbed = false;
+        }
+        return target;
+    }
+    if (cellId.isEmpty()) {
+        return target;
+    }
+
+    const ScrollStrip& strip = state->strip();
+    int colIdx = strip.columnOfWindow(canonicalCell);
+    if (colIdx < 0 && canonicalCell != cellId) {
+        colIdx = strip.columnOfWindow(cellId);
+    }
+    if (colIdx < 0) {
+        return target;
+    }
+
+    if (asTab) {
+        target.primary = colIdx;
+        target.secondary = -1;
+        target.newSlot = false;
+        target.leadingEdge = false;
+        target.tabbed = true;
+        return target;
+    }
+
+    int insertAt = colIdx;
+    // Detaching an earlier lone-tile column shifts later columns left by one.
+    // Inserting at colIdx + 1 lands the moved column at the target slot, matching moveColumnTo.
+    if (previewOwnsScreen && m_dragInsertPreview->hadPriorState && m_dragInsertPreview->priorSameKey
+        && !m_dragInsertPreview->priorFloating && m_dragInsertPreview->priorSlot.tileIndex < 0
+        && m_dragInsertPreview->priorSlot.column >= 0 && m_dragInsertPreview->priorSlot.column <= colIdx) {
+        insertAt = colIdx + 1;
+    }
+    target.primary = insertAt;
+    target.secondary = -1;
+    target.newSlot = true;
+    target.leadingEdge = false;
+    target.tabbed = false;
+    return target;
+}
+
 QRect ScrollEngine::dragInsertIndicatorRect(const QString& screenId) const
 {
     if (!m_dragInsertPreview
@@ -1319,8 +1415,10 @@ QRect ScrollEngine::dragInsertIndicatorRect(const QString& screenId) const
         const int joinColumn = std::clamp(target.primary, 0, probe.columnCount() - 1);
         const int tileIndex =
             target.secondary >= 0 ? target.secondary : static_cast<int>(probe.columns().at(joinColumn).tiles.size());
+        const std::optional<ColumnDisplay> displayOverride =
+            target.tabbed ? std::optional<ColumnDisplay>(ColumnDisplay::Tabbed) : std::nullopt;
         inserted = probe.insertWindowIntoColumnAt(joinColumn, tileIndex, p.windowId, params, dropIntents.minWidth,
-                                                  dropIntents.minHeight);
+                                                  dropIntents.minHeight, displayOverride);
     }
     if (!inserted) {
         return {};

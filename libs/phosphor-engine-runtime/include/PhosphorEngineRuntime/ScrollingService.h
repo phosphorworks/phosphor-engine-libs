@@ -312,6 +312,20 @@ public Q_SLOTS:
     void moveColumnTo(const QString& screenId, int from, int to);
 
     /**
+     * @brief Move a window into another column as a tab (Shift-drop on the placement map)
+     *
+     * Same ownership and per-context gates as moveColumnTo. Returns true only
+     * when the strip actually changed (same-column, unknown window, and
+     * out-of-range column index return false silently).
+     *
+     * @param screenId Screen whose strip should change. Empty is ignored.
+     * @param windowId Window to move into @p targetColumn
+     * @param targetColumn Strip index of the column to join as a tab
+     * @return true when the strip changed, false otherwise
+     */
+    bool moveWindowToColumnAsTab(const QString& screenId, const QString& windowId, int targetColumn);
+
+    /**
      * @brief Scroll the view by a pixel distance without moving focus
      *
      * The pixel twin of scrollView for a caller that already holds a distance

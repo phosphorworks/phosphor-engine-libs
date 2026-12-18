@@ -94,6 +94,8 @@ private Q_SLOTS:
     void windowedFullscreenRefusesWhileTheFloatLayerHoldsFocus();
     void columnVerbsRefuseWhileTheFloatLayerHoldsFocus();
     void linkedColumnVerbsAndGroupSignal();
+    void moveWindowToColumnAsTab_joinsAndGuards();
+    void dropProxyCell_normalReorderAndShiftTab();
 
 private:
     /// Bare engine: NO geometry providers and NO auto-echo. Only for tests
@@ -1506,6 +1508,146 @@ void TestScrollEngineVerbs::linkedColumnVerbsAndGroupSignal()
     // Dissolve the remaining group.
     engine->dissolveActiveColumnGroup(QStringLiteral("S1"));
     QCOMPARE(engine->linkedGroupCount(QStringLiteral("S1")), 0);
+}
+
+void TestScrollEngineVerbs::moveWindowToColumnAsTab_joinsAndGuards()
+{
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+
+    engine->windowOpened(QStringLiteral("app|a"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(QStringLiteral("app|c"), QStringLiteral("S1"), 0, 0);
+
+    // Guards: empty id, unknown id, negative/out-of-range column, same column, wrong screen.
+    QVERIFY(!engine->moveWindowToColumnAsTab(QString(), 1, QStringLiteral("S1")));
+    QVERIFY(!engine->moveWindowToColumnAsTab(QStringLiteral("app|missing"), 1, QStringLiteral("S1")));
+    QVERIFY(!engine->moveWindowToColumnAsTab(QStringLiteral("app|a"), -1, QStringLiteral("S1")));
+    QVERIFY(!engine->moveWindowToColumnAsTab(QStringLiteral("app|a"), 3, QStringLiteral("S1")));
+    QVERIFY(!engine->moveWindowToColumnAsTab(QStringLiteral("app|a"), 0, QStringLiteral("S1")));
+    QVERIFY(!engine->moveWindowToColumnAsTab(QStringLiteral("app|a"), 1, QStringLiteral("OTHER")));
+
+    // Move column 0 ("app|a") into column 2 ("app|c") as a tab: source closes and target index shifts.
+    QVERIFY(engine->moveWindowToColumnAsTab(QStringLiteral("app|a"), 2, QStringLiteral("S1")));
+    ScrollStripModel model = engine->stripModelForScreen(QStringLiteral("S1"));
+    QCOMPARE(model.columns.size(), 2);
+    QCOMPARE(model.columns.at(0).tiles.size(), 1);
+    QCOMPARE(model.columns.at(0).tiles.at(0).windowId, QStringLiteral("app|b"));
+    QCOMPARE(model.columns.at(1).display, ColumnDisplay::Tabbed);
+    QCOMPARE(model.columns.at(1).tiles.size(), 2);
+    QCOMPARE(model.columns.at(1).tiles.at(0).windowId, QStringLiteral("app|c"));
+    QCOMPARE(model.columns.at(1).tiles.at(1).windowId, QStringLiteral("app|a"));
+    QCOMPARE(model.activeColumn, 1);
+    QCOMPARE(model.columns.at(1).activeTile, 1);
+
+    // Same-column drop on a multi-tab column stays a no-op.
+    QVERIFY(!engine->moveWindowToColumnAsTab(QStringLiteral("app|a"), 1, QStringLiteral("S1")));
+
+    // Moving one tab out of a multi-tab column into column 0 leaves the source column intact.
+    QVERIFY(engine->moveWindowToColumnAsTab(QStringLiteral("app|a"), 0, QStringLiteral("S1")));
+    model = engine->stripModelForScreen(QStringLiteral("S1"));
+    QCOMPARE(model.columns.size(), 2);
+    QCOMPARE(model.columns.at(0).display, ColumnDisplay::Tabbed);
+    QCOMPARE(model.columns.at(0).tiles.size(), 2);
+    QCOMPARE(model.columns.at(0).tiles.at(0).windowId, QStringLiteral("app|b"));
+    QCOMPARE(model.columns.at(0).tiles.at(1).windowId, QStringLiteral("app|a"));
+    QCOMPARE(model.columns.at(1).tiles.size(), 1);
+    QCOMPARE(model.columns.at(1).tiles.at(0).windowId, QStringLiteral("app|c"));
+}
+
+void TestScrollEngineVerbs::dropProxyCell_normalReorderAndShiftTab()
+{
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1")});
+
+    // Empty strip: empty cellId (inside empty miniature) adopts at column 0. Stale cellId is invalid.
+    const auto emptyAdopt =
+        engine->computeDragInsertTargetForProxyCell(QStringLiteral("S1"), QString(), QStringLiteral("app|a"), false);
+    QVERIFY(emptyAdopt.isValid());
+    QCOMPARE(emptyAdopt.primary, 0);
+    QVERIFY(emptyAdopt.newSlot);
+    QVERIFY(!emptyAdopt.tabbed);
+    QVERIFY(!engine
+                 ->computeDragInsertTargetForProxyCell(QStringLiteral("S1"), QStringLiteral("app|stale"),
+                                                       QStringLiteral("app|a"), false)
+                 .isValid());
+
+    engine->windowOpened(QStringLiteral("app|a"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(QStringLiteral("app|b"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(QStringLiteral("app|c"), QStringLiteral("S1"), 0, 0);
+
+    // Populated strip: gutter (empty cellId), stale cellId, and Shift on self are invalid.
+    // Pre-begin self-cell probe without Shift keeps the window's current column.
+    QVERIFY(
+        !engine->computeDragInsertTargetForProxyCell(QStringLiteral("S1"), QString(), QStringLiteral("app|a"), false)
+             .isValid());
+    QVERIFY(!engine
+                 ->computeDragInsertTargetForProxyCell(QStringLiteral("S1"), QStringLiteral("app|a"),
+                                                       QStringLiteral("app|a"), true)
+                 .isValid());
+    const auto preBeginSelf = engine->computeDragInsertTargetForProxyCell(QStringLiteral("S1"), QStringLiteral("app|a"),
+                                                                          QStringLiteral("app|a"), false);
+    QVERIFY(preBeginSelf.isValid());
+    QCOMPARE(preBeginSelf.primary, 0);
+    QVERIFY(preBeginSelf.newSlot);
+    QVERIFY(!preBeginSelf.tabbed);
+
+    // Normal drag of column 0 ("app|a") onto column 2 ("app|c") moves "app|a" to the end: [b, c, a].
+    QVERIFY(engine->beginDragInsertPreview(QStringLiteral("app|a"), QStringLiteral("S1")));
+    const auto reorderTarget = engine->computeDragInsertTargetForProxyCell(
+        QStringLiteral("S1"), QStringLiteral("app|c"), QStringLiteral("app|a"), false);
+    QVERIFY(reorderTarget.isValid());
+    QVERIFY(reorderTarget.newSlot);
+    QVERIFY(!reorderTarget.tabbed);
+    QCOMPARE(reorderTarget.primary, 2);
+    engine->updateDragInsertPreview(reorderTarget);
+    engine->commitDragInsertPreview();
+    ScrollStripModel model = engine->stripModelForScreen(QStringLiteral("S1"));
+    QCOMPARE(model.columns.size(), 3);
+    QCOMPARE(model.columns.at(0).tiles.at(0).windowId, QStringLiteral("app|b"));
+    QCOMPARE(model.columns.at(1).tiles.at(0).windowId, QStringLiteral("app|c"));
+    QCOMPARE(model.columns.at(2).tiles.at(0).windowId, QStringLiteral("app|a"));
+
+    // Shift-drop of "app|a" onto "app|b" joins "app|b"'s column as a tab and turns it Tabbed.
+    QVERIFY(engine->beginDragInsertPreview(QStringLiteral("app|a"), QStringLiteral("S1")));
+    const auto tabTarget = engine->computeDragInsertTargetForProxyCell(QStringLiteral("S1"), QStringLiteral("app|b"),
+                                                                       QStringLiteral("app|a"), true);
+    QVERIFY(tabTarget.isValid());
+    QVERIFY(!tabTarget.newSlot);
+    QVERIFY(tabTarget.tabbed);
+    QCOMPARE(tabTarget.primary, 0);
+    engine->updateDragInsertPreview(tabTarget);
+    QVERIFY(engine->dragInsertIndicatorRect(QStringLiteral("S1")).isValid());
+    engine->commitDragInsertPreview();
+    model = engine->stripModelForScreen(QStringLiteral("S1"));
+    QCOMPARE(model.columns.size(), 2);
+    QCOMPARE(model.columns.at(0).display, ColumnDisplay::Tabbed);
+    QCOMPARE(model.columns.at(0).tiles.size(), 2);
+    QCOMPARE(model.columns.at(0).tiles.at(0).windowId, QStringLiteral("app|b"));
+    QCOMPARE(model.columns.at(0).tiles.at(1).windowId, QStringLiteral("app|a"));
+    QCOMPARE(model.columns.at(1).tiles.at(0).windowId, QStringLiteral("app|c"));
+
+    // 1-window strip live preview: detaching the lone window empties the strip, yet self-cell without Shift stays
+    // valid.
+    QObject soloOwner;
+    ScrollEngine* soloEngine = makeProviderEngine(&soloOwner, {QStringLiteral("S2")});
+    soloEngine->windowOpened(QStringLiteral("app|solo"), QStringLiteral("S2"), 0, 0);
+    QVERIFY(soloEngine->beginDragInsertPreview(QStringLiteral("app|solo"), QStringLiteral("S2")));
+    const auto soloSelf = soloEngine->computeDragInsertTargetForProxyCell(
+        QStringLiteral("S2"), QStringLiteral("app|solo"), QStringLiteral("app|solo"), false);
+    QVERIFY(soloSelf.isValid());
+    QCOMPARE(soloSelf.primary, 0);
+    QVERIFY(soloSelf.newSlot);
+    QVERIFY(!soloSelf.tabbed);
+    QVERIFY(!soloEngine
+                 ->computeDragInsertTargetForProxyCell(QStringLiteral("S2"), QStringLiteral("app|solo"),
+                                                       QStringLiteral("app|solo"), true)
+                 .isValid());
+    soloEngine->updateDragInsertPreview(soloSelf);
+    soloEngine->commitDragInsertPreview();
+    const ScrollStripModel soloModel = soloEngine->stripModelForScreen(QStringLiteral("S2"));
+    QCOMPARE(soloModel.columns.size(), 1);
+    QCOMPARE(soloModel.columns.at(0).tiles.at(0).windowId, QStringLiteral("app|solo"));
 }
 
 QTEST_GUILESS_MAIN(TestScrollEngineVerbs)

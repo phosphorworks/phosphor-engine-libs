@@ -4,8 +4,12 @@
 #include <PhosphorCompositor/IPlacementTransport.h>
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>
+#include <PhosphorEngineRuntime/DragResolver.h>
 #include <PhosphorEngineRuntime/EnginePlacementTransport.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/LayoutService.h>
+#include <PhosphorEngineRuntime/ScrollingService.h>
+#include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorProtocol/BridgeMarshalling.h>
@@ -19,11 +23,16 @@
 #include <PhosphorScreens/Manager.h>
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRect>
 #include <QScopeGuard>
 #include <QStringList>
+#include <QTemporaryDir>
+#include <QUuid>
 #include <QtTest/QtTest>
 
 #ifdef QT_DBUS_LIB
@@ -180,12 +189,43 @@ class TestEnginePlacementTransport final : public QObject
 {
     Q_OBJECT
 
+private:
+    QTemporaryDir m_dataDir;
+    std::unique_ptr<QTemporaryDir> m_xdgDir;
+
 private Q_SLOTS:
     void initTestCase()
     {
+        QVERIFY(m_dataDir.isValid());
+        const QString algoDir = m_dataDir.path() + QStringLiteral("/phosphor-works/algorithms");
+        QVERIFY(QDir().mkpath(algoDir));
+        QVERIFY(QFile::copy(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR "/algorithms/bsp.luau"),
+                            algoDir + QStringLiteral("/bsp.luau")));
+        QVERIFY(QFile::copy(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR "/algorithms/master-stack.luau"),
+                            algoDir + QStringLiteral("/master-stack.luau")));
+        qputenv("XDG_DATA_DIRS", m_dataDir.path().toUtf8());
         PhosphorPaths::setAppDirectoryName(QStringLiteral("test-engine-placement-transport"));
         PhosphorEngineRules::registerAllActions(PhosphorRules::ActionRegistry::instance());
         PhosphorEngineRules::registerPlacementFields(PhosphorRules::FieldRegistry::instance());
+    }
+
+    void init()
+    {
+        m_xdgDir = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_xdgDir->isValid());
+        const QString root = m_xdgDir->path();
+        for (const char* sub : {"config", "data", "state", "cache"}) {
+            QVERIFY(QDir().mkpath(root + QLatin1Char('/') + QLatin1String(sub)));
+        }
+        qputenv("XDG_CONFIG_HOME", (root + QStringLiteral("/config")).toUtf8());
+        qputenv("XDG_DATA_HOME", (root + QStringLiteral("/data")).toUtf8());
+        qputenv("XDG_STATE_HOME", (root + QStringLiteral("/state")).toUtf8());
+        qputenv("XDG_CACHE_HOME", (root + QStringLiteral("/cache")).toUtf8());
+    }
+
+    void cleanup()
+    {
+        m_xdgDir.reset();
     }
 
     void bridgeRegistrationVersionGateAndOrdering()
@@ -641,6 +681,344 @@ private Q_SLOTS:
         QVERIFY(nullReplyRan);
         QVERIFY(!nullReply.ok);
         QCOMPARE(nullReply.errorName, QStringLiteral("org.freedesktop.DBus.Error.ServiceUnknown"));
+    }
+
+    void dropProxyAcrossSnappingTilingScrollingAndShiftTab()
+    {
+        auto fixture = createHeadlessRuntime();
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+
+        EnginePlacementTransport transport(fixture.runtime.get());
+        const QString screenA = QStringLiteral("Acme:DisplayA:1001");
+        const auto callSync = [&](const QString& iface, const QString& method, const QVariantList& args) {
+            TransportReply reply;
+            transport.callAsync(this, iface, method, args, [&reply](const TransportReply& r) {
+                reply = r;
+            });
+            QCoreApplication::processEvents();
+            return reply;
+        };
+        const auto makeProxyJson = [](const QRect& rect, const QVector<QPair<QString, QRect>>& cells) {
+            QJsonObject root;
+            root.insert(QStringLiteral("rect"), QJsonArray{rect.x(), rect.y(), rect.width(), rect.height()});
+            QJsonArray arr;
+            for (const auto& [id, r] : cells) {
+                arr.append(QJsonObject{{QStringLiteral("id"), id},
+                                       {QStringLiteral("rect"), QJsonArray{r.x(), r.y(), r.width(), r.height()}}});
+            }
+            root.insert(QStringLiteral("cells"), arr);
+            return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+        };
+
+        // Ensure snappy drag activation triggers do not block drop-proxy targeting.
+        fixture.runtime->settings()->setDragActivationTriggers({});
+
+        // 1. Snapping mode drop proxy
+        const QString snapLayoutId =
+            fixture.runtime->layoutService()->createLayout(QStringLiteral("ProxyTwoCol"), QStringLiteral("columns"));
+        QVERIFY(!snapLayoutId.isEmpty());
+        fixture.runtime->layoutService()->setAssignmentEntry(screenA, 1, QString(), 0, snapLayoutId, QString());
+        fixture.runtime->layoutService()->applyAssignmentChanges();
+        QCoreApplication::processEvents();
+
+        const QJsonArray snapZones =
+            QJsonDocument::fromJson(fixture.runtime->layoutService()->getLayout(snapLayoutId).toUtf8())
+                .object()
+                .value(QStringLiteral("zones"))
+                .toArray();
+        QVERIFY(snapZones.size() >= 2);
+        const QString snapZone1 = snapZones.at(0).toObject().value(QStringLiteral("id")).toString();
+        const QString snapZone2 = snapZones.at(1).toObject().value(QStringLiteral("id")).toString();
+        QVERIFY(!snapZone1.isEmpty());
+        QVERIFY(!snapZone2.isEmpty());
+        const QString snapProxyJson =
+            makeProxyJson(QRect(0, 0, 100, 50), {{snapZone1, QRect(0, 0, 45, 50)}, {snapZone2, QRect(55, 0, 45, 50)}});
+        QVERIFY(
+            callSync(QString(Interface::WindowDrag), QStringLiteral("registerDropProxy"), {screenA, snapProxyJson}).ok);
+
+        const QString runTag = QUuid::createUuid().toString(QUuid::Id128).left(8);
+        const QString snapWin = QStringLiteral("win-snap-%1").arg(runTag);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                         {snapWin, 400, 400, 600, 400, screenA, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {snapWin, 75, 25, 0, int(Qt::LeftButton)})
+                    .ok);
+        const auto snapOutcome = callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                                          {snapWin, 75, 25, 0, int(Qt::LeftButton), false})
+                                     .argAt<PhosphorProtocol::DragOutcome>(0);
+        QCOMPARE(snapOutcome.action, PhosphorProtocol::DragOutcome::ApplySnap);
+        QCOMPARE(snapOutcome.zoneId, snapZone2);
+        QVERIFY(snapOutcome.toRect().x() > 0);
+
+        // Gutter inside proxy snaps nowhere.
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                         {snapWin, 400, 400, 600, 400, screenA, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {snapWin, 50, 25, 0, int(Qt::LeftButton)})
+                    .ok);
+        const auto gutterSnap = callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                                         {snapWin, 50, 25, 0, int(Qt::LeftButton), false})
+                                    .argAt<PhosphorProtocol::DragOutcome>(0);
+        QVERIFY(gutterSnap.action != PhosphorProtocol::DragOutcome::ApplySnap);
+
+        // Unregistering withdraws the proxy.
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("unregisterDropProxy"), {screenA}).ok);
+
+        // 2. Tiling mode drop proxy
+        fixture.runtime->layoutService()->setAssignmentEntry(screenA, 1, QString(), 1, QString(),
+                                                             QStringLiteral("master-stack"));
+        fixture.runtime->layoutService()->applyAssignmentChanges();
+        QCoreApplication::processEvents();
+
+        const QString t1 = QStringLiteral("win-tile-%1-1").arg(runTag);
+        const QString t2 = QStringLiteral("win-tile-%1-2").arg(runTag);
+        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowOpened"), {t1, screenA, 0, 0}).ok);
+        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowOpened"), {t2, screenA, 0, 0}).ok);
+
+        const auto tileOrder = [&]() {
+            const auto reply = callSync(QString(Interface::Tiling), QStringLiteral("currentTilesJson"), {screenA});
+            QStringList ids;
+            const QJsonArray arr = QJsonDocument::fromJson(reply.argAt<QString>(0).toUtf8()).array();
+            for (const QJsonValue& v : arr) {
+                ids.append(v.toObject().value(QStringLiteral("windowId")).toString());
+            }
+            return ids;
+        };
+        const QStringList initialTiles = tileOrder();
+        QCOMPARE(initialTiles.size(), 2);
+        const QString firstTile = initialTiles.at(0);
+        const QString secondTile = initialTiles.at(1);
+
+        const QString tileProxyJson =
+            makeProxyJson(QRect(0, 0, 100, 50), {{firstTile, QRect(0, 0, 45, 50)}, {secondTile, QRect(55, 0, 45, 50)}});
+        QVERIFY(
+            callSync(QString(Interface::WindowDrag), QStringLiteral("registerDropProxy"), {screenA, tileProxyJson}).ok);
+
+        // Canceled drag over proxy cell restores original order.
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                         {firstTile, 100, 100, 800, 600, screenA, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {firstTile, 75, 25, 0, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                         {firstTile, 75, 25, 0, int(Qt::LeftButton), true})
+                    .ok);
+        QCOMPARE(tileOrder(), initialTiles);
+
+        // Dropping firstTile onto secondTile proxy cell reorders the tiles.
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                         {firstTile, 100, 100, 800, 600, screenA, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {firstTile, 75, 25, 0, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                         {firstTile, 75, 25, 0, int(Qt::LeftButton), false})
+                    .ok);
+        QCOMPARE(tileOrder(), (QStringList{secondTile, firstTile}));
+
+        // Gutter drop inside proxy refuses re-insert and floats the dragged window.
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                         {secondTile, 100, 100, 800, 600, screenA, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {secondTile, 50, 25, 0, int(Qt::LeftButton)})
+                    .ok);
+        const auto tileGutterOutcome = callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                                                {secondTile, 50, 25, 0, int(Qt::LeftButton), false})
+                                           .argAt<PhosphorProtocol::DragOutcome>(0);
+        QCOMPARE(tileGutterOutcome.action, PhosphorProtocol::DragOutcome::ApplyFloat);
+        QCOMPARE(tileOrder(), (QStringList{secondTile, firstTile}));
+
+        // Float secondTile (as the compositor does on ApplyFloat), then re-drop onto firstTile's proxy cell to adopt.
+        QVERIFY(callSync(QString(Interface::WindowTracking), QStringLiteral("setWindowFloatingForScreen"),
+                         {secondTile, screenA, true})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowTracking), QStringLiteral("isWindowFloating"), {secondTile})
+                    .argAt<bool>(0));
+
+        const QString tileAdoptProxy = makeProxyJson(QRect(0, 0, 100, 50), {{firstTile, QRect(0, 0, 100, 50)}});
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("registerDropProxy"), {screenA, tileAdoptProxy})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                         {secondTile, 100, 100, 800, 600, screenA, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {secondTile, 50, 25, 0, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                         {secondTile, 50, 25, 0, int(Qt::LeftButton), false})
+                    .ok);
+        QVERIFY(!callSync(QString(Interface::WindowTracking), QStringLiteral("isWindowFloating"), {secondTile})
+                     .argAt<bool>(0));
+
+        // Escape (cancelSnap) mid-drag over a proxy cell prevents endDrag(..., cancelled=false) from committing.
+        const QStringList orderBeforeCancelSnap = tileOrder();
+        QCOMPARE(orderBeforeCancelSnap.size(), 2);
+        const QString cancelTileProxy = makeProxyJson(
+            QRect(0, 0, 100, 50),
+            {{orderBeforeCancelSnap.at(0), QRect(0, 0, 45, 50)}, {orderBeforeCancelSnap.at(1), QRect(55, 0, 45, 50)}});
+        QVERIFY(
+            callSync(QString(Interface::WindowDrag), QStringLiteral("registerDropProxy"), {screenA, cancelTileProxy})
+                .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                         {orderBeforeCancelSnap.at(0), 100, 100, 800, 600, screenA, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {orderBeforeCancelSnap.at(0), 75, 25, 0, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("cancelSnap"), {}).ok);
+        const auto afterCancelSnapEnd = callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                                                 {orderBeforeCancelSnap.at(0), 75, 25, 0, int(Qt::LeftButton), false})
+                                            .argAt<PhosphorProtocol::DragOutcome>(0);
+        QCOMPARE(afterCancelSnapEnd.action, PhosphorProtocol::DragOutcome::ApplyFloat);
+        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("retile"), {screenA}).ok);
+        QCOMPARE(tileOrder(), orderBeforeCancelSnap);
+
+        // Retiring a drop proxy mid-drag cancels the active proxy preview cleanly.
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                         {orderBeforeCancelSnap.at(0), 100, 100, 800, 600, screenA, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {orderBeforeCancelSnap.at(0), 75, 25, 0, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("unregisterDropProxy"), {screenA}).ok);
+        const auto afterUnregEnd = callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                                            {orderBeforeCancelSnap.at(0), 75, 25, 0, int(Qt::LeftButton), false})
+                                       .argAt<PhosphorProtocol::DragOutcome>(0);
+        QCOMPARE(afterUnregEnd.action, PhosphorProtocol::DragOutcome::ApplyFloat);
+        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("retile"), {screenA}).ok);
+        QCOMPARE(tileOrder(), orderBeforeCancelSnap);
+
+        // Full maxWindows screen: adopting a 3rd window onto the evicted last window's proxy cell lands cleanly.
+        fixture.runtime->settings()->setAutotileMaxWindows(2);
+        const QString t3 = QStringLiteral("win-tile-%1-3").arg(runTag);
+        const QStringList fullOrder = tileOrder();
+        QCOMPARE(fullOrder.size(), 2);
+        const QString fullProxy = makeProxyJson(
+            QRect(0, 0, 100, 50), {{fullOrder.at(0), QRect(0, 0, 45, 50)}, {fullOrder.at(1), QRect(55, 0, 45, 50)}});
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("registerDropProxy"), {screenA, fullProxy}).ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                         {t3, 100, 100, 800, 600, screenA, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {t3, 75, 25, 0, int(Qt::LeftButton)})
+                    .ok);
+        // Second tick on the evicted window's cell must stay valid rather than canceling the preview.
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {t3, 76, 25, 0, int(Qt::LeftButton)})
+                    .ok);
+        const auto adoptEvictedOutcome = callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                                                  {t3, 76, 25, 0, int(Qt::LeftButton), false})
+                                             .argAt<PhosphorProtocol::DragOutcome>(0);
+        QCOMPARE(adoptEvictedOutcome.action, PhosphorProtocol::DragOutcome::NoOp);
+        QVERIFY(tileOrder().contains(t3));
+        fixture.runtime->settings()->setAutotileMaxWindows(6);
+
+        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowClosed"), {t3}).ok);
+        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowClosed"), {t1}).ok);
+        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowClosed"), {t2}).ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("unregisterDropProxy"), {screenA}).ok);
+
+        // 3. Scrolling mode drop proxy + Shift-drop tab creation + Scrolling.moveWindowToColumnAsTab
+        fixture.runtime->layoutService()->setAssignmentEntry(screenA, 1, QString(), 2, QString(), QString());
+        fixture.runtime->layoutService()->applyAssignmentChanges();
+        QCoreApplication::processEvents();
+
+        const QString s1 = QStringLiteral("win-scroll-%1-1").arg(runTag);
+        const QString s2 = QStringLiteral("win-scroll-%1-2").arg(runTag);
+        const QString s3 = QStringLiteral("win-scroll-%1-3").arg(runTag);
+        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowOpened"), {s1, screenA, 0, 0}).ok);
+        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowOpened"), {s2, screenA, 0, 0}).ok);
+        QVERIFY(callSync(QString(Interface::Tiling), QStringLiteral("windowOpened"), {s3, screenA, 0, 0}).ok);
+
+        const auto readStripColumns = [&]() {
+            const QString json = fixture.runtime->scrollingService()->stripModelJson(screenA);
+            return QJsonDocument::fromJson(json.toUtf8()).object().value(QStringLiteral("columns")).toArray();
+        };
+        const auto columnWindows = [](const QJsonObject& col) {
+            QStringList ids;
+            for (const QJsonValue& tileVal : col.value(QStringLiteral("tiles")).toArray()) {
+                ids.append(tileVal.toObject().value(QStringLiteral("windowId")).toString());
+            }
+            return ids;
+        };
+
+        QCOMPARE(readStripColumns().size(), 3);
+
+        // Non-Shift drop onto s3 reorders without tabbing.
+        const QString scrollProxy1 = makeProxyJson(
+            QRect(0, 0, 100, 50), {{s1, QRect(0, 0, 30, 50)}, {s2, QRect(35, 0, 30, 50)}, {s3, QRect(70, 0, 30, 50)}});
+        QVERIFY(
+            callSync(QString(Interface::WindowDrag), QStringLiteral("registerDropProxy"), {screenA, scrollProxy1}).ok);
+
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                         {s1, 100, 100, 800, 600, screenA, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {s1, 85, 25, 0, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                         {s1, 85, 25, 0, int(Qt::LeftButton), false})
+                    .ok);
+
+        const QJsonArray afterReorder = readStripColumns();
+        QCOMPARE(afterReorder.size(), 3);
+        QCOMPARE(columnWindows(afterReorder.at(0).toObject()), QStringList{s2});
+        QCOMPARE(columnWindows(afterReorder.at(1).toObject()), QStringList{s3});
+        QCOMPARE(columnWindows(afterReorder.at(2).toObject()), QStringList{s1});
+        QCOMPARE(afterReorder.at(2).toObject().value(QStringLiteral("display")).toInt(), 0);
+
+        // Shift-drop s1 onto s2 creates a tabbed column containing both windows.
+        const QString scrollProxy2 = makeProxyJson(
+            QRect(0, 0, 100, 50), {{s2, QRect(0, 0, 30, 50)}, {s3, QRect(35, 0, 30, 50)}, {s1, QRect(70, 0, 30, 50)}});
+        QVERIFY(
+            callSync(QString(Interface::WindowDrag), QStringLiteral("registerDropProxy"), {screenA, scrollProxy2}).ok);
+
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                         {s1, 100, 100, 800, 600, screenA, int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("updateDragCursor"),
+                         {s1, 15, 25, int(Qt::ShiftModifier), int(Qt::LeftButton)})
+                    .ok);
+        QVERIFY(callSync(QString(Interface::WindowDrag), QStringLiteral("endDrag"),
+                         {s1, 15, 25, int(Qt::ShiftModifier), int(Qt::LeftButton), false})
+                    .ok);
+
+        const QJsonArray afterShiftTab = readStripColumns();
+        QCOMPARE(afterShiftTab.size(), 2);
+        QCOMPARE(afterShiftTab.at(0).toObject().value(QStringLiteral("display")).toInt(), 1);
+        const QStringList col0Wins = columnWindows(afterShiftTab.at(0).toObject());
+        QCOMPARE(col0Wins.size(), 2);
+        QVERIFY(col0Wins.contains(s2));
+        QVERIFY(col0Wins.contains(s1));
+
+        // Direct Scrolling.moveWindowToColumnAsTab joins s3 into column 0, and rejects same-column / OOB.
+        const auto tabOk =
+            callSync(QString(Interface::Scrolling), QStringLiteral("moveWindowToColumnAsTab"), {screenA, s3, 0});
+        QVERIFY(tabOk.ok);
+        QVERIFY(tabOk.argAt<bool>(0));
+        const QJsonArray afterDirectTab = readStripColumns();
+        QCOMPARE(afterDirectTab.size(), 1);
+        QCOMPARE(afterDirectTab.at(0).toObject().value(QStringLiteral("display")).toInt(), 1);
+        QCOMPARE(columnWindows(afterDirectTab.at(0).toObject()).size(), 3);
+
+        const auto sameCol =
+            callSync(QString(Interface::Scrolling), QStringLiteral("moveWindowToColumnAsTab"), {screenA, s3, 0});
+        QVERIFY(sameCol.ok);
+        QVERIFY(!sameCol.argAt<bool>(0));
+
+        const auto oobCol =
+            callSync(QString(Interface::Scrolling), QStringLiteral("moveWindowToColumnAsTab"), {screenA, s3, 5});
+        QVERIFY(oobCol.ok);
+        QVERIFY(!oobCol.argAt<bool>(0));
     }
 };
 

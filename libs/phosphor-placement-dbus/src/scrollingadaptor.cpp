@@ -76,6 +76,11 @@ void ScrollingAdaptor::moveColumnTo(const QString& screenId, int from, int to)
     }
 }
 
+bool ScrollingAdaptor::moveWindowToColumnAsTab(const QString& screenId, const QString& windowId, int targetColumn)
+{
+    return m_service ? m_service->moveWindowToColumnAsTab(screenId, windowId, targetColumn) : false;
+}
+
 void ScrollingAdaptor::scrollViewByPx(const QString& screenId, int px)
 {
     if (m_service) {

@@ -184,10 +184,10 @@ PhosphorZones::Layout* DragResolver::prepareHandlerContext(int x, int y, QScreen
     // Resolve effective (virtual-aware) screen ID
     auto resolved = resolveScreenAt(QPointF(x, y));
     outScreen = resolved.qscreen;
-    if (!outScreen) {
+    outScreenId = resolved.screenId;
+    if (!outScreen && outScreenId.isEmpty()) {
         return nullptr;
     }
-    outScreenId = resolved.screenId;
     // Live-mode disable check — `handleFor` not `handleForMode(Snapping)`.
     // Snapping switched off entirely. This is the FOURTH bypass reason and it
     // had no gate here, unlike its three siblings below — beginDrag's bypass
@@ -286,6 +286,7 @@ PhosphorZones::Layout* DragResolver::prepareHandlerContext(int x, int y, QScreen
     }
     m_overlayService->showAtPosition(x, y);
     m_overlayShown = true;
+    m_overlayIdled = false;
 
     auto* layout = m_layoutManager->resolveLayoutForScreen(outScreenId);
     if (!layout) {
@@ -306,8 +307,11 @@ PhosphorZones::Layout* DragResolver::prepareHandlerContext(int x, int y, QScreen
             }
         }
     }
-    if (!effectiveGeom.isValid()) {
+    if (!effectiveGeom.isValid() && outScreen) {
         effectiveGeom = GeometryUtils::effectiveScreenGeometry(m_screenManager, layout, outScreen);
+    }
+    if (!effectiveGeom.isValid()) {
+        return nullptr;
     }
     PhosphorZones::LayoutComputeService::recalculateSync(
         layout, effectiveGeom, PhosphorZones::GeometryUtils::screenScale(mgr, outScreenId, outScreen));
@@ -618,7 +622,36 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
 
         PhosphorEngine::IPlacementEngine* previewEngine = dragInsertPreviewEngine();
 
-        if (insertEngine && insertHeld) {
+        DropProxyRegistry::Resolution dropProxyHit;
+        if (insertEngine && m_dropProxies.count() > 0) {
+            const ScreenResolution proxyRes = resolveScreenAt(QPointF(cursorX, cursorY));
+            dropProxyHit = resolveDropProxyAt(proxyRes.qscreen, insertScreenId, cursorX, cursorY);
+        }
+        const bool overDropProxy = dropProxyHit.hit != DropProxyRegistry::Hit::Outside;
+        const bool dropProxyAsTab = (mods & Qt::ShiftModifier) != 0;
+        const QString dropProxyCellId =
+            dropProxyHit.hit == DropProxyRegistry::Hit::Cell ? dropProxyHit.zoneId : QString();
+        bool proxyRequestsPreview = false;
+        bool proxyInvalidInside = false;
+        if (insertEngine && overDropProxy && !m_dragInsertCancelled) {
+            const bool sameCachedCell = m_dropProxyTargetActive && previewEngine == insertEngine
+                && PhosphorScreens::ScreenIdentity::screensMatch(m_dropProxyTargetScreenId, insertScreenId)
+                && m_dropProxyTargetCellId == dropProxyCellId && m_dropProxyTargetAsTab == dropProxyAsTab;
+            if (sameCachedCell) {
+                proxyRequestsPreview = true;
+            } else {
+                const auto probeTarget = insertEngine->computeDragInsertTargetForProxyCell(
+                    insertScreenId, dropProxyCellId, windowId, dropProxyAsTab);
+                if (probeTarget.isValid()) {
+                    proxyRequestsPreview = true;
+                } else {
+                    proxyInvalidInside = true;
+                }
+            }
+        }
+        const bool effectiveInsertHeld = proxyInvalidInside ? false : (insertHeld || proxyRequestsPreview);
+
+        if (insertEngine && effectiveInsertHeld) {
             // Put out the snap overlay before anything below can return early.
             // prepareHandlerContext owns this for every other path, and its
             // engine-screen arm does exactly this, but the preview branch
@@ -658,6 +691,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
                 const QString departedScreenId = previewEngine->dragInsertPreviewScreenId();
                 const bool departedStripSelector = previewEngine->providesDragInsertSelector();
                 previewEngine->cancelDragInsertPreview(/*dragStillActive=*/true);
+                clearDropProxyTargetCache();
                 if (departedStripSelector && m_overlayService && !departedScreenId.isEmpty()) {
                     m_overlayService->refreshStripSelector(departedScreenId);
                 }
@@ -752,52 +786,16 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
                 // begins. Runs BEFORE the target resolve so a hit stored
                 // this tick feeds this tick's preview.
                 const bool stripSelector = insertEngine->providesDragInsertSelector();
-                // Skipped while the auto-scroll owns the target: this is what
-                // STORES the popup's pick, and a pick stored now is a pick the
-                // drop would commit even though the branch below has stopped
-                // consuming it. Suppressing only the consumer would leave the
-                // producer quietly overwriting the target behind the edge slot
-                // the user is actually watching.
-                if (stripSelector && !insertEngine->dragAutoScrollActive()) {
+                // Skipped while the auto-scroll or a registered drop proxy owns
+                // aiming: the placement-map miniature sits on the bar at the
+                // screen edge and must not fight the edge selector or auto-scroll.
+                if (stripSelector && !overDropProxy && !insertEngine->dragAutoScrollActive()) {
                     checkZoneSelectorTrigger(cursorX, cursorY);
                 }
-                // Per-tick preview ownership: while the popup holds a valid
-                // strip target for THIS screen the popup's pick drives the
-                // preview (and the in-strip indicator paints its slot); the
-                // popup clears its target the moment the cursor leaves the
-                // cards, handing ownership straight back to the bands.
-                //
-                // Edge auto-scroll gets the cursor and a heartbeat here; the
-                // strip's own view motion runs off the timer, because motion
-                // ticks stop the instant the hand does and a PARKED cursor in
-                // the band is the whole gesture. Armed unconditionally for a
-                // live preview: the engine answers "not me" for free when it
-                // cannot scroll (autotile's interface default) or when the
-                // strip already fits the viewport.
                 m_lastDragCursorPos = QPoint(cursorX, cursorY);
-                // The strip popup and the edge bands are alternative ways to
-                // aim, and while the popup is up it is the one the user is
-                // using. They also physically overlap: the popup's bar spans
-                // most of the work area and can be anchored left or right, so
-                // its OUTERMOST cards sit inside the edge band. Arming there
-                // would take the target away from the card under the cursor
-                // and scroll the strip out from under it. Not armed while the
-                // popup is shown on this screen, and stopped if it came up
-                // after the arm. The two states cannot both hold: the popup's
-                // own trigger check is skipped while the scroll owns the
-                // target, so it cannot appear mid-scroll, and this gate stops
-                // the scroll arming under an already-visible popup. That is
-                // what makes the stop below safe — there is never an owned
-                // target here to strand.
                 const bool selectorOwnsAiming = m_zoneSelectorShown
                     && PhosphorScreens::ScreenIdentity::screensMatch(m_zoneSelectorShownOn, insertScreenId);
-                if (selectorOwnsAiming) {
-                    // The engine is disarmed as well as the timer stopped.
-                    // stopDragScrollTimer touches only daemon state, so an
-                    // armed band would keep its start-delay clock running
-                    // behind the popup and the first tick after the popup
-                    // hides would find the delay long since elapsed and lurch
-                    // the strip with no dwell at all.
+                if (overDropProxy || selectorOwnsAiming) {
                     insertEngine->cancelDragAutoScroll();
                     stopDragScrollTimer();
                 } else {
@@ -805,27 +803,48 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
                 }
 
                 PhosphorEngine::IPlacementEngine::DragInsertTarget target;
-                // While the auto-scroll is running it OWNS the target — it
-                // writes the view's leading/trailing new-column slot itself.
-                // Re-hit-testing here would undo that on the next cursor
-                // twitch and bring back the churn the first version of this
-                // feature was reverted for: columns sliding under a nearly
-                // stationary cursor re-answer on every boundary they cross,
-                // flipping the indicator between a new column and a join.
-                if (!insertEngine->dragAutoScrollActive()) {
-                    if (stripSelector && m_overlayService && m_overlayService->hasSelectedStripTarget()
-                        && PhosphorScreens::ScreenIdentity::screensMatch(
-                            m_overlayService->selectedStripTargetScreenId(), insertScreenId)) {
-                        const auto strip = m_overlayService->selectedStripTarget();
-                        target.primary = strip.columnIndex;
-                        target.secondary = strip.tileIndex;
-                        target.newSlot = strip.newColumn;
-                        target.link = strip.link;
-                    } else {
-                        target = insertEngine->computeDragInsertTargetAtPoint(insertScreenId, QPoint(cursorX, cursorY));
+                if (overDropProxy) {
+                    const bool sameCachedCell = m_dropProxyTargetActive
+                        && PhosphorScreens::ScreenIdentity::screensMatch(m_dropProxyTargetScreenId, insertScreenId)
+                        && m_dropProxyTargetCellId == dropProxyCellId && m_dropProxyTargetAsTab == dropProxyAsTab;
+                    if (!sameCachedCell) {
+                        target = insertEngine->computeDragInsertTargetForProxyCell(insertScreenId, dropProxyCellId,
+                                                                                   windowId, dropProxyAsTab);
+                        if (target.isValid()) {
+                            insertEngine->updateDragInsertPreview(target);
+                            m_dropProxyTargetActive = true;
+                            m_dropProxyTargetScreenId = insertScreenId;
+                            m_dropProxyTargetCellId = dropProxyCellId;
+                            m_dropProxyTargetAsTab = dropProxyAsTab;
+                        } else {
+                            clearDropProxyTargetCache();
+                        }
                     }
-                    if (target.isValid()) {
-                        insertEngine->updateDragInsertPreview(target);
+                } else {
+                    clearDropProxyTargetCache();
+                    // While the auto-scroll is running it OWNS the target — it
+                    // writes the view's leading/trailing new-column slot itself.
+                    // Re-hit-testing here would undo that on the next cursor
+                    // twitch and bring back the churn the first version of this
+                    // feature was reverted for: columns sliding under a nearly
+                    // stationary cursor re-answer on every boundary they cross,
+                    // flipping the indicator between a new column and a join.
+                    if (!insertEngine->dragAutoScrollActive()) {
+                        if (stripSelector && m_overlayService && m_overlayService->hasSelectedStripTarget()
+                            && PhosphorScreens::ScreenIdentity::screensMatch(
+                                m_overlayService->selectedStripTargetScreenId(), insertScreenId)) {
+                            const auto strip = m_overlayService->selectedStripTarget();
+                            target.primary = strip.columnIndex;
+                            target.secondary = strip.tileIndex;
+                            target.newSlot = strip.newColumn;
+                            target.link = strip.link;
+                        } else {
+                            target =
+                                insertEngine->computeDragInsertTargetAtPoint(insertScreenId, QPoint(cursorX, cursorY));
+                        }
+                        if (target.isValid()) {
+                            insertEngine->updateDragInsertPreview(target);
+                        }
                     }
                 }
                 // Paint the drop target. Pushed AFTER the update above so the
@@ -878,6 +897,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
             const QString cancelledScreenId = previewEngine->dragInsertPreviewScreenId();
             const bool cancelledStripSelector = previewEngine->providesDragInsertSelector();
             previewEngine->cancelDragInsertPreview(/*dragStillActive=*/true);
+            clearDropProxyTargetCache();
             clearScrollDropIndicator();
             stopDragScrollTimer();
             if (cancelledStripSelector && m_overlayService && !cancelledScreenId.isEmpty()) {
@@ -955,7 +975,17 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
     // sits on the suppressed one (the #724 wrong-screen highlight, recreated).
     // The suppression read is memoized per drag, so this costs a string
     // compare on the hot path.
-    if (activationActive && m_overlayIdled && m_overlayService && !isActiveLayoutSuppressedForScreen(cursorScreenId)) {
+    bool overSnappingDropProxy = false;
+    if (!activationActive && m_dropProxies.count() > 0 && !cursorScreenId.isEmpty()
+        && !(m_autotileEngine && m_autotileEngine->isActiveOnScreen(cursorScreenId))
+        && !(m_scrollEngine && m_scrollEngine->isActiveOnScreen(cursorScreenId))) {
+        const ScreenResolution proxyRes = resolveScreenAt(QPointF(cursorX, cursorY));
+        overSnappingDropProxy = resolveDropProxyAt(proxyRes.qscreen, cursorScreenId, cursorX, cursorY).hit
+            != DropProxyRegistry::Hit::Outside;
+    }
+
+    if ((activationActive || overSnappingDropProxy) && m_overlayIdled && m_overlayService
+        && !isActiveLayoutSuppressedForScreen(cursorScreenId)) {
         m_overlayService->refreshFromIdle();
         m_overlayIdled = false;
     }
@@ -1006,8 +1036,8 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
     // Mutual exclusion: overlay (modifier-triggered) and zone selector (edge-triggered)
     // cannot be active simultaneously. Modifier takes priority as an explicit user action.
     // Priority: zone span > proximity snap (always active) > none
-    if (activationActive) {
-        // Modifier held: overlay takes priority — dismiss zone selector if open
+    if (activationActive || overSnappingDropProxy) {
+        // Modifier or drop proxy active: overlay takes priority — dismiss zone selector if open
         if (m_zoneSelectorShown) {
             m_zoneSelectorShown = false;
             m_zoneSelectorShownOn.clear();
@@ -1015,7 +1045,7 @@ void DragResolver::dragMoved(const QString& windowId, int cursorX, int cursorY, 
             m_overlayService->clearSelectedZone();
         }
 
-        if (zoneSpanModifierHeld && m_settings->zoneSpanEnabled()) {
+        if (activationActive && zoneSpanModifierHeld && m_settings->zoneSpanEnabled()) {
             handleZoneSpanModifier(cursorX, cursorY);
         } else {
             // Transitioning away from zone span: clear painted zones

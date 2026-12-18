@@ -524,6 +524,10 @@ public:
     /// answers no_target since there is no such column to move (from is not
     /// clamped, unlike a focus index).
     void moveColumnToIndex(int from, int to, const QString& screenId);
+    /// Move @p rawWindowId into the column at strip index @p targetColumn on
+    /// @p screenId as a tab, switching that column to tabbed presentation.
+    /// Returns true only when the strip actually changed.
+    bool moveWindowToColumnAsTab(const QString& rawWindowId, int targetColumn, const QString& screenId);
     /// First/last non-minimized tile of the active column (niri
     /// focus-window-top/bottom).
     void focusWindowTop(const QString& screenId);
@@ -999,6 +1003,8 @@ public:
     /// resolves against the preview's captured context key, not the
     /// screen's current one.
     DragInsertTarget computeDragInsertTargetAtPoint(const QString& screenId, const QPoint& cursorPos) const override;
+    DragInsertTarget computeDragInsertTargetForProxyCell(const QString& screenId, const QString& cellId,
+                                                         const QString& draggedWindowId, bool asTab) const override;
     void updateDragInsertPreview(const DragInsertTarget& target) override;
     /// Edge auto-scroll (drag_autoscroll.cpp). Moves the VIEW only, which
     /// is compatible with DETACH-ONCE: the invariant is that structure and

@@ -10,6 +10,7 @@
 #include <PhosphorEngineRuntime/Interfaces.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/GeometryUtils.h>
+#include <PhosphorScreens/Manager.h>
 
 /**
  * @file
@@ -233,7 +234,7 @@ void DragResolver::clearZoneTarget()
 DropProxyRegistry::Resolution DragResolver::resolveDropProxyAt(QScreen* screen, const QString& screenId, int x,
                                                                int y) const
 {
-    if (!screen || m_dropProxies.count() == 0) {
+    if (m_dropProxies.count() == 0 || screenId.isEmpty()) {
         return {};
     }
     // Proxies are registered per physical output (the shell's bar lives on
@@ -241,7 +242,31 @@ DropProxyRegistry::Resolution DragResolver::resolveDropProxyAt(QScreen* screen, 
     // top-left. A virtual-screen id resolves to its
     // physical output, and the cursor is re-based onto the output's origin.
     const QString physicalId = PhosphorIdentity::VirtualScreenId::extractPhysicalId(screenId);
-    return m_dropProxies.resolve(physicalId, QPoint(x, y) - screen->geometry().topLeft());
+    QPoint origin;
+    bool hasOrigin = false;
+    if (m_screenManager) {
+        const QRect geom = m_screenManager->screenGeometry(physicalId);
+        if (geom.isValid()) {
+            origin = geom.topLeft();
+            hasOrigin = true;
+        }
+    }
+    if (!hasOrigin && screen) {
+        origin = screen->geometry().topLeft();
+        hasOrigin = true;
+    }
+    if (!hasOrigin) {
+        return {};
+    }
+    return m_dropProxies.resolve(physicalId, QPoint(x, y) - origin);
+}
+
+void DragResolver::clearDropProxyTargetCache()
+{
+    m_dropProxyTargetActive = false;
+    m_dropProxyTargetScreenId.clear();
+    m_dropProxyTargetCellId.clear();
+    m_dropProxyTargetAsTab = false;
 }
 
 void DragResolver::dropProxyOwnerGone(const QString& owner)
@@ -253,6 +278,12 @@ void DragResolver::dropProxyOwnerGone(const QString& owner)
     const QStringList dropped = m_dropProxies.unregisterProxiesOwnedBy(owner);
     for (const QString& screenId : dropped) {
         qCInfo(lcDbusWindow) << "drop proxy owner" << owner << "went away; retired the proxy on" << screenId;
+        if (m_dropProxyTargetActive
+            && PhosphorScreens::ScreenIdentity::belongsToPhysicalScreen(
+                m_dropProxyTargetScreenId, PhosphorIdentity::VirtualScreenId::extractPhysicalId(screenId))) {
+            clearDropProxyTargetCache();
+            cancelDragInsertPreviewsForScreen(screenId);
+        }
     }
 }
 
@@ -292,6 +323,12 @@ bool DragResolver::unregisterDropProxy(const QString& screenId, const QString& o
         return false;
     }
     m_dropProxies.unregisterProxy(screenId);
+    if (m_dropProxyTargetActive
+        && PhosphorScreens::ScreenIdentity::belongsToPhysicalScreen(
+            m_dropProxyTargetScreenId, PhosphorIdentity::VirtualScreenId::extractPhysicalId(screenId))) {
+        clearDropProxyTargetCache();
+        cancelDragInsertPreviewsForScreen(screenId);
+    }
     return true;
 }
 
