@@ -378,6 +378,7 @@ void DragResolver::cancelDragInsertIfActive()
     if (m_scrollEngine && m_scrollEngine->hasDragInsertPreview()) {
         m_scrollEngine->cancelDragInsertPreview(dragStillActive);
     }
+    clearDropProxyTargetCache();
     clearScrollDropIndicator();
 }
 
@@ -421,6 +422,7 @@ void DragResolver::cancelStaleDragInsertPreviews()
     if (m_scrollEngine && m_scrollEngine->hasDragInsertPreview()) {
         m_scrollEngine->cancelDragInsertPreview(/*dragStillActive=*/false);
     }
+    clearDropProxyTargetCache();
     clearScrollDropIndicator();
 }
 
@@ -499,62 +501,96 @@ void DragResolver::cancelDragInsertPreviewsForScreen(const QString& screenId)
     }
 }
 
-bool DragResolver::settleDragInsertPreviewAt(int cursorX, int cursorY, const QString& windowId)
+bool DragResolver::settleDragInsertPreviewAt(int cursorX, int cursorY, const QString& windowId, int modifiers)
 {
     PhosphorEngine::IPlacementEngine* engine = dragInsertPreviewEngine();
-    const QString releaseScreenId = resolveScreenAt(QPointF(cursorX, cursorY)).screenId;
+    const ScreenResolution releaseRes = resolveScreenAt(QPointF(cursorX, cursorY));
+    const QString& releaseScreenId = releaseRes.screenId;
 
-    // One last tick at the RELEASE position, before the timer stops. The
-    // engine's ownership latch is cleared by the tick, not by pointer motion,
-    // so a flick out of the band followed by a quick release could otherwise
-    // land inside the gap between the two (dragMoved is throttled to ~32 ms,
-    // the heartbeat is ~16 ms) with the latch still set — and a latched
-    // target is the edge slot, not the slot under the cursor. Ticking here
-    // runs the band test against where the button actually came up: still in
-    // the band keeps the edge promise, out of it hands the target back and
-    // repairs it. dt is zero, so this samples without advancing the scroll.
-    //
-    // Gated on the engine ALREADY owning the target. The tick is not a pure
-    // sampler: with the cursor inside a band it arms, and once the delay has
-    // elapsed it TAKES ownership and overwrites the target with an edge slot.
-    // Running it from a state that does not already own would therefore
-    // manufacture the very ownership the popup gate below honors, and the
-    // drop would land at the strip edge instead of under the cursor. Gating
-    // on the flag rather than on the timer being active closes that
-    // completely instead of narrowing it: a delay that happens to elapse
-    // between the last heartbeat and the release cannot promote here.
-    // Ownership is exactly the precondition the repair needs anyway — with
-    // nothing owned there is no edge slot to undo.
-    // The RELEASE screen's id, not the preview's: the engine's own
-    // foreign-screen guard exists to refuse hit-testing a cursor against the
-    // wrong work area, and passing the preview's id would satisfy it by
-    // construction. With the release id, a cross-screen release takes the
-    // engine's bare disarm (ownership back, no bogus re-aim) and the
-    // screen-mismatch cancel below still tears the preview down.
     if (engine && engine->dragAutoScrollActive()) {
         engine->dragAutoScrollTick(releaseScreenId, QPoint(cursorX, cursorY), 0.0);
     }
-    // The drag is over: every arm below either commits, cancels or finds
-    // nothing, and none of them wants a scroll tick landing between the
-    // decision and the structural insert. Stopped before any arm can return
-    // early, and after the settling tick above.
     stopDragScrollTimer();
 
-    // A canceled drag must stay canceled. endDrag's cancel arm relies on
-    // "the preview is gone, the settle finds nothing" — but the popup-only
-    // arm below can BEGIN a fresh preview off a stored pick, which would
-    // durably reorder the strip on a canceled gesture. Gate on
-    // m_dragExternallyCancelled ONLY: m_snapCancelled is Escape's latch, and
-    // a drag-insert preview the user began after it keeps working for the
-    // rest of the drag (drag.cpp's block-above-the-early-return note), so
-    // bailing on it here would float a legitimately previewed insert at
-    // drop.
-    // Escape itself is covered anyway: cancelSnap already cancels the
-    // previews and clears the stored pick, so neither arm below can fire.
-    if (m_dragExternallyCancelled) {
+    if (m_dragExternallyCancelled || m_dragInsertCancelled) {
         cancelDragInsertIfActive();
         return false;
     }
+
+    // A drop proxy on a tiling or scrolling screen outranks free-cursor hit-testing at release.
+    // A drop over a cell lands on that cell, and Shift joins a scrolling column as a tab.
+    // A drop in the gutter or on a stale cell cancels cleanly.
+    if (m_dropProxies.count() > 0 && !releaseScreenId.isEmpty()) {
+        const DropProxyRegistry::Resolution dropProxyHit =
+            resolveDropProxyAt(releaseRes.qscreen, releaseScreenId, cursorX, cursorY);
+        if (dropProxyHit.hit != DropProxyRegistry::Hit::Outside) {
+            PhosphorEngine::IPlacementEngine* proxyEngine = dragInsertEngineFor(releaseScreenId);
+            if (proxyEngine && m_contextResolver
+                && m_contextResolver->isDisabled(m_contextResolver->handleFor(releaseScreenId))) {
+                proxyEngine = nullptr;
+            }
+            if (!proxyEngine || windowId.isEmpty()) {
+                cancelDragInsertIfActive();
+                return false;
+            }
+            const Qt::KeyboardModifiers dropMods = resolveReportedModifiers(modifiers);
+            const bool asTab = (dropMods & Qt::ShiftModifier) != 0;
+            const QString proxyCellId =
+                dropProxyHit.hit == DropProxyRegistry::Hit::Cell ? dropProxyHit.zoneId : QString();
+
+            if (engine
+                && (engine != proxyEngine
+                    || !PhosphorScreens::ScreenIdentity::screensMatch(engine->dragInsertPreviewScreenId(),
+                                                                      releaseScreenId))) {
+                engine->cancelDragInsertPreview(/*dragStillActive=*/false);
+                clearDropProxyTargetCache();
+                engine = nullptr;
+            }
+
+            if (!engine) {
+                const bool adoptionRefused = dragClientSizeBelowMinimum() && !proxyEngine->isWindowTiled(windowId);
+                const auto preTarget =
+                    proxyEngine->computeDragInsertTargetForProxyCell(releaseScreenId, proxyCellId, windowId, asTab);
+                if (adoptionRefused || !preTarget.isValid()
+                    || !proxyEngine->beginDragInsertPreview(windowId, releaseScreenId)) {
+                    clearDropProxyTargetCache();
+                    clearScrollDropIndicator();
+                    return false;
+                }
+                engine = proxyEngine;
+            }
+
+            const bool sameCachedCell = m_dropProxyTargetActive
+                && PhosphorScreens::ScreenIdentity::screensMatch(m_dropProxyTargetScreenId, releaseScreenId)
+                && m_dropProxyTargetCellId == proxyCellId && m_dropProxyTargetAsTab == asTab;
+            if (!sameCachedCell) {
+                const auto finalTarget =
+                    engine->computeDragInsertTargetForProxyCell(releaseScreenId, proxyCellId, windowId, asTab);
+                if (!finalTarget.isValid()) {
+                    engine->cancelDragInsertPreview(/*dragStillActive=*/false);
+                    clearDropProxyTargetCache();
+                    clearScrollDropIndicator();
+                    return false;
+                }
+                engine->updateDragInsertPreview(finalTarget);
+            }
+
+            const QSize adoptedMin = dragInsertAdoptedMinSize(windowId);
+            engine->setDragInsertClientSize(dragInsertClientSize());
+            engine->commitDragInsertPreview();
+            if (adoptedMin.width() > 0 || adoptedMin.height() > 0) {
+                engine->windowMinSizeUpdated(windowId, adoptedMin.width(), adoptedMin.height());
+            }
+            if (m_overlayService) {
+                m_overlayService->clearSelectedZone();
+            }
+            clearDropProxyTargetCache();
+            clearScrollDropIndicator();
+            return true;
+        }
+    }
+
+    clearDropProxyTargetCache();
 
     // The strip popup's stored target, when it names the RELEASE screen. It
     // outranks the cursor-derived target: the popup highlight was the last
@@ -1078,6 +1114,7 @@ void DragResolver::resetDragState(bool keepEscapeShortcut)
     m_dragReorderActive = false;
     m_dragReorderAbandoned = false;
     m_dragInsertEngineTicked = false;
+    clearDropProxyTargetCache();
     m_dragInsertCancelled = false;
     m_dragInsertReleasedAfterCancel = false;
     m_dragWindowExcludedFromSelector = false;

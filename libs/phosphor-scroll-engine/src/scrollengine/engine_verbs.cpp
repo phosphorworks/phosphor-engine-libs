@@ -868,6 +868,62 @@ void ScrollEngine::moveColumnToIndex(int from, int to, const QString& screenId)
                   Detail::physicalTokenForMain(to > from ? 1 : -1, params.axis));
 }
 
+bool ScrollEngine::moveWindowToColumnAsTab(const QString& rawWindowId, int targetColumn, const QString& screenId)
+{
+    const QString windowId = canonicalizeForLookup(rawWindowId);
+    if (windowId.isEmpty() || targetColumn < 0 || screenId.isEmpty() || !isActiveOnScreen(screenId)) {
+        return false;
+    }
+    ScrollState* state = stateForKey(currentKeyForScreen(screenId), /*createIfMissing=*/false);
+    if (!state || state->strip().isEmpty()) {
+        return false;
+    }
+    ScrollStrip& strip = state->strip();
+    if (targetColumn >= strip.columnCount()) {
+        return false;
+    }
+    const int sourceColumn = strip.columnOfWindow(windowId);
+    if (sourceColumn < 0 || sourceColumn == targetColumn) {
+        return false;
+    }
+
+    const ScrollLayoutParams params = layoutParamsForScreen(screenId);
+    const FloatRestore slot = captureDragSlot(strip, windowId);
+    if (!strip.columnHoldsArrival(targetColumn, params.axis.crossSize(QSize(slot.minWidth, slot.minHeight)), params,
+                                  ColumnDisplay::Tabbed)) {
+        return false;
+    }
+
+    const bool sourceColumnCloses = strip.columns().at(sourceColumn).tiles.size() == 1;
+    const int adjustedTargetColumn =
+        (sourceColumnCloses && sourceColumn < targetColumn) ? (targetColumn - 1) : targetColumn;
+
+    if (!strip.takeWindow(windowId, params)) {
+        return false;
+    }
+
+    const int insertTileIdx = strip.columns().at(adjustedTargetColumn).tiles.size();
+    if (!strip.insertWindowIntoColumnAt(adjustedTargetColumn, insertTileIdx, windowId, params, slot.minWidth,
+                                        slot.minHeight, ColumnDisplay::Tabbed)) {
+        dragPreviewRestoreSlot(state, windowId, slot, params, screenId);
+        return false;
+    }
+
+    if (slot.minWidth > 0 || slot.minHeight > 0) {
+        strip.setWindowMinimumSize(windowId, slot.minWidth, slot.minHeight);
+    }
+    strip.restateWindowHeightIntent(windowId, slot.height);
+    if (slot.windowedFullscreen) {
+        strip.setWindowedFullscreen(windowId, true);
+    }
+
+    m_lastAppliedRect.remove(windowId);
+    m_parkedScrollEdge.remove(windowId);
+    applyLayout(screenId, true);
+    Q_EMIT placementChanged(screenId);
+    return true;
+}
+
 void ScrollEngine::focusColumnWrap(int delta, const QString& screenId)
 {
     // Same delta contract (and the same deliberate silence) as

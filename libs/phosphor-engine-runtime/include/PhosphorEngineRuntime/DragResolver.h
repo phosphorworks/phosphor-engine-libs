@@ -279,26 +279,24 @@ public Q_SLOTS:
     void updateDragCursor(const QString& windowId, int cursorX, int cursorY, int modifiers, int mouseButtons);
 
     /**
-     * @brief Register (or replace) a screen's drop proxy: a miniature of
-     *        its snapping zones that a real drag can be dropped on.
+     * @brief Register or replace a screen's drop proxy miniature.
      *
-     * The Phosphor shell registers its placement map here. While a snap-path
-     * drag has its activation trigger held and the cursor is inside the
-     * proxy's rect, the cursor is treated as being over the real zone of
-     * the cell under it (highlight through the overlay, geometry preview,
-     * endDrag snaps there); inside the rect but over no cell is no target.
-     * @p proxyJson follows PhosphorProtocol::Service::DropProxyKey, in the
-     * screen's logical coordinates; a malformed proxy is refused and any earlier one
-     * stands. One proxy per screen. On a tiling or scrolling screen the
-     * proxy is accepted and ignored, since the snap path never runs there.
-     * Any peer may register a proxy on a screen that has none (the shell is
-     * not the compositor bridge, so the compositor gate cannot admit it), but
-     * a proxy another live peer registered is refused.
+     * A shell registers its placement map miniature here. While a dragged
+     * window's cursor stays inside the proxy rect, the cell under the cursor
+     * resolves directly to its real snapping zone, autotile slot, or scrolling
+     * column without requiring an activation trigger. Holding Shift over a
+     * scrolling column cell joins that column as a tab. Drops in the proxy
+     * gutter or on a stale cell refuse placement cleanly.
      *
-     * @param owner The registering peer, empty for a caller with none (the
-     *        daemon itself, a unit test): such a proxy is unowned. The binding
-     *        that serves the call names it and calls dropProxyOwnerGone when
-     *        that peer dies.
+     * @p proxyJson follows PhosphorProtocol::Service::DropProxyKey in the
+     * screen's logical coordinates. A malformed payload is refused and any
+     * existing proxy stands. One proxy is stored per physical screen. Any peer
+     * may register on an unclaimed screen, and live owner conflicts return
+     * RefusedOwner.
+     *
+     * @param owner Registering peer name, or empty for an unowned caller.
+     *        The bus binding passes the sender name and calls
+     *        dropProxyOwnerGone when that peer disconnects.
      */
     DropProxyRegistration registerDropProxy(const QString& screenId, const QString& proxyJson,
                                             const QString& owner = QString());
@@ -724,6 +722,7 @@ private:
     // and no-zone arms of handleMultiZoneModifier, shared with the proxy
     // path so a proxied cell lights and commits exactly like a real zone.
     DropProxyRegistry::Resolution resolveDropProxyAt(QScreen* screen, const QString& screenId, int x, int y) const;
+    void clearDropProxyTargetCache();
     void applySingleZoneTarget(PhosphorZones::Zone* zone, QScreen* screen, const QString& screenId,
                                PhosphorZones::Layout* layout);
     void clearZoneTarget();
@@ -731,6 +730,12 @@ private:
     // slot as the proxy, so a retirement cannot disagree about which output
     // it describes.
     DropProxyRegistry m_dropProxies;
+    // Last tiling/scrolling drop-proxy target applied during a live preview,
+    // preventing live-restructure oscillation on autotile when hovering one cell.
+    bool m_dropProxyTargetActive = false;
+    QString m_dropProxyTargetScreenId;
+    QString m_dropProxyTargetCellId;
+    bool m_dropProxyTargetAsTab = false;
 
     IOverlayService* m_overlayService;
     PhosphorZones::IZoneDetector* m_zoneDetector;
@@ -1123,7 +1128,7 @@ private:
     /// (hold-mode trigger never held) but the popup holds a valid target,
     /// the settle runs the full begin → update → commit itself; @p windowId
     /// is only consumed by that arm.
-    bool settleDragInsertPreviewAt(int cursorX, int cursorY, const QString& windowId = QString());
+    bool settleDragInsertPreviewAt(int cursorX, int cursorY, const QString& windowId = QString(), int modifiers = 0);
 
     /// Whether the scroll engine owns @p screenId AND asks the drag popup
     /// to render its drag-insert vocabulary there (the strip-mode selector).

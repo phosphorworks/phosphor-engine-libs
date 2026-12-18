@@ -1358,6 +1358,8 @@ public:
      * DragInsertTarget::primary (invalid when the screen has no state).
      */
     DragInsertTarget computeDragInsertTargetAtPoint(const QString& screenId, const QPoint& cursorPos) const override;
+    DragInsertTarget computeDragInsertTargetForProxyCell(const QString& screenId, const QString& cellId,
+                                                         const QString& draggedWindowId, bool asTab) const override;
 
     /**
      * @brief Query whether a drag-insert preview is currently active.

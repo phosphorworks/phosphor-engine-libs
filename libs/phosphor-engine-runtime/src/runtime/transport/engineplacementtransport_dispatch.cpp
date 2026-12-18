@@ -684,6 +684,23 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchWindowDrag(
         resolver->updateDragCursor(windowId, cursorX, cursorY, modifiers, mouseButtons);
         return makeOk();
     }
+    if (method == QLatin1String("registerDropProxy")) {
+        QString screenId;
+        QString proxyJson;
+        if (!checkArity(args, 2) || !readArg(args, 0, screenId) || !readArg(args, 1, proxyJson)) {
+            return makeInvalidArgs(QString(Interface::WindowDrag), method);
+        }
+        (void)resolver->registerDropProxy(screenId, proxyJson);
+        return makeOk();
+    }
+    if (method == QLatin1String("unregisterDropProxy")) {
+        QString screenId;
+        if (!checkArity(args, 1) || !readArg(args, 0, screenId)) {
+            return makeInvalidArgs(QString(Interface::WindowDrag), method);
+        }
+        (void)resolver->unregisterDropProxy(screenId);
+        return makeOk();
+    }
     if (method == QLatin1String("selectorScrollWheel")) {
         int angleDeltaY = 0;
         if (!checkArity(args, 1) || !readArg(args, 0, angleDeltaY)) {
@@ -1296,6 +1313,16 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchScrolling(c
         }
         svc->moveColumnTo(screenId, from, to);
         return makeOk();
+    }
+    if (method == QLatin1String("moveWindowToColumnAsTab")) {
+        QString screenId;
+        QString windowId;
+        int targetColumn = -1;
+        if (!checkArity(args, 3) || !readArg(args, 0, screenId) || !readArg(args, 1, windowId)
+            || !readArg(args, 2, targetColumn)) {
+            return makeInvalidArgs(QString(Interface::Scrolling), method);
+        }
+        return makeOk({svc->moveWindowToColumnAsTab(screenId, windowId, targetColumn)});
     }
     if (method == QLatin1String("scrollViewByPx")) {
         QString screenId;

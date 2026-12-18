@@ -324,6 +324,14 @@ void ScrollingService::moveColumnTo(const QString& screenId, int from, int to)
     m_engine->moveColumnToIndex(from, to, screenId);
 }
 
+bool ScrollingService::moveWindowToColumnAsTab(const QString& screenId, const QString& windowId, int targetColumn)
+{
+    if (windowId.isEmpty() || targetColumn < 0 || refusesScreenVerb(screenId)) {
+        return false;
+    }
+    return m_engine->moveWindowToColumnAsTab(windowId, targetColumn, screenId);
+}
+
 void ScrollingService::scrollViewByPx(const QString& screenId, int px)
 {
     // Same guard as focusColumnAt. A zero distance is refused at this

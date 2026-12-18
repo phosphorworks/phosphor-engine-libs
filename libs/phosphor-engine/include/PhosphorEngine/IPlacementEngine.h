@@ -536,6 +536,9 @@ public:
         /// With @c newSlot, link the newly created column with its adjacent
         /// target column (@c secondary when >= 0, else inferred from @c primary).
         bool link = false;
+        /// With @c !newSlot on a scrolling strip, switch the joined column to
+        /// tabbed presentation so the dropped window becomes a tab of it.
+        bool tabbed = false;
 
         bool isValid() const
         {
@@ -611,6 +614,20 @@ public:
     {
         Q_UNUSED(screenId)
         Q_UNUSED(cursorPos)
+        return {};
+    }
+
+    /// Compute the drop target for a shell drop-proxy cell on a managed screen.
+    /// @p cellId names the hit cell in the registered proxy, or is empty when
+    /// the cursor is inside the miniature rect over no cell. @p asTab is true
+    /// when Shift is held to join a container as a tab.
+    virtual DragInsertTarget computeDragInsertTargetForProxyCell(const QString& screenId, const QString& cellId,
+                                                                 const QString& draggedWindowId, bool asTab) const
+    {
+        Q_UNUSED(screenId)
+        Q_UNUSED(cellId)
+        Q_UNUSED(draggedWindowId)
+        Q_UNUSED(asTab)
         return {};
     }
 

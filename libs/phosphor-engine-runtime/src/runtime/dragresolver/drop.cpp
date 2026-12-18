@@ -57,7 +57,7 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
     // finalize it: commit the reorder so the dragged window's final geometry
     // is applied on the next retile. Snapping logic is skipped entirely — the
     // window's place in the layout IS the drop.
-    if (settleDragInsertPreviewAt(cursorX, cursorY, windowId)) {
+    if (settleDragInsertPreviewAt(cursorX, cursorY, windowId, modifiers)) {
         hideOverlayAndSelector();
         resetDragState();
         return;
@@ -124,7 +124,7 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
     // wrong list whenever the live mode is anything else. This
     // mirrors the same fix applied to drag_protocol.cpp::computeDragPolicy.
     bool useOverlayZone = true;
-    if (releaseScreen && m_contextResolver
+    if (!releaseScreenId.isEmpty() && m_contextResolver
         && m_contextResolver->isDisabled(m_contextResolver->handleFor(releaseScreenId))) {
         useOverlayZone = false;
     }
@@ -132,12 +132,14 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
     // Release on an autotile screen: do not snap to manual overlay zone.
     // The autotile engine manages window placement on these screens; allowing a
     // manual drag-snap would conflict with the engine's layout.
-    if (useOverlayZone && releaseScreen && m_autotileEngine && m_autotileEngine->isActiveOnScreen(releaseScreenId)) {
+    if (useOverlayZone && !releaseScreenId.isEmpty() && m_autotileEngine
+        && m_autotileEngine->isActiveOnScreen(releaseScreenId)) {
         useOverlayZone = false;
     }
     // Same rule for a scrolling-mode release screen: the strip owns
     // placement there, a manual drag-snap would fight it.
-    if (useOverlayZone && releaseScreen && m_scrollEngine && m_scrollEngine->isActiveOnScreen(releaseScreenId)) {
+    if (useOverlayZone && !releaseScreenId.isEmpty() && m_scrollEngine
+        && m_scrollEngine->isActiveOnScreen(releaseScreenId)) {
         useOverlayZone = false;
     }
 
@@ -170,7 +172,7 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
     // Not on an externally canceled drag: KWin is putting the window back
     // where it started, so it never left its monitor (F1041), as the pending
     // arm in endDrag skips dragEndedOnScreen on a cancel.
-    if (releaseScreen && m_windowTracking && !capturedExternallyCancelled) {
+    if (!releaseScreenId.isEmpty() && m_windowTracking && !capturedExternallyCancelled) {
         auto* snapEngine = m_windowTracking->snapEngine();
         const QString snapScreen = snapEngine ? snapEngine->screenForTrackedWindow(windowId) : QString();
         const QString autotileScreen =
