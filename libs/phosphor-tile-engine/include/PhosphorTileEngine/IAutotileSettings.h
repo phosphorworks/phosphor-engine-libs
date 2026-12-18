@@ -53,6 +53,12 @@ public:
     virtual void setAutotileMaxWindows(int max) = 0;
     virtual void setAutotilePerAlgorithmSettings(const QVariantMap& settings) = 0;
     virtual void clearPerScreenAutotileSettings(const QString& screenId) = 0;
+
+    /// Appended last (installed header ABI).
+    virtual bool autotileOverflowFollowWindow() const
+    {
+        return false;
+    }
 };
 
 } // namespace PhosphorEngine

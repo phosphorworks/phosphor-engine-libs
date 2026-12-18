@@ -79,6 +79,10 @@ void AutotileEngine::renameScreen(const QString& oldPhysicalId, const QString& n
     // The per-screen bookkeeping.
     const bool screenSetChanged = PhosphorEngine::renameScreenKeys(m_autotileScreens, oldPhysicalId, newPhysicalId) > 0;
     PhosphorEngine::renameScreenIdValue(m_activeScreen, oldPhysicalId, newPhysicalId);
+    for (PendingOverflowMove& pending : m_pendingOverflowMoves) {
+        PhosphorEngine::renameScreenIdValue(pending.sourceScreenId, oldPhysicalId, newPhysicalId);
+        PhosphorEngine::renameScreenIdValue(pending.targetScreenId, oldPhysicalId, newPhysicalId);
+    }
     m_context.renameScreen(oldPhysicalId, newPhysicalId);
     m_configResolver->renameScreen(oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeys(m_pendingInitialOrders, oldPhysicalId, newPhysicalId);

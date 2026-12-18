@@ -234,6 +234,10 @@ public:
                    NOTIFY restoreOriginalSizeOnUnsnapChanged)
     Q_PROPERTY(int snappingStickyWindowHandling READ snappingStickyWindowHandlingInt WRITE
                    setSnappingStickyWindowHandlingInt NOTIFY snappingStickyWindowHandlingChanged)
+    Q_PROPERTY(int snappingOverflowBehavior READ snappingOverflowBehaviorInt WRITE setSnappingOverflowBehaviorInt NOTIFY
+                   snappingOverflowBehaviorChanged)
+    Q_PROPERTY(bool snappingOverflowFollowWindow READ snappingOverflowFollowWindow WRITE setSnappingOverflowFollowWindow
+                   NOTIFY snappingOverflowFollowWindowChanged)
     Q_PROPERTY(bool restoreWindowsToZonesOnLogin READ restoreWindowsToZonesOnLogin WRITE setRestoreWindowsToZonesOnLogin
                    NOTIFY restoreWindowsToZonesOnLoginChanged)
     Q_PROPERTY(bool snappingRestoreFloatedWindowsOnLogin READ snappingRestoreFloatedWindowsOnLogin WRITE
@@ -711,6 +715,8 @@ public:
                    autotileDragBehaviorChanged)
     Q_PROPERTY(int autotileOverflowBehavior READ autotileOverflowBehaviorInt WRITE setAutotileOverflowBehaviorInt NOTIFY
                    autotileOverflowBehaviorChanged)
+    Q_PROPERTY(bool autotileOverflowFollowWindow READ autotileOverflowFollowWindow WRITE setAutotileOverflowFollowWindow
+                   NOTIFY autotileOverflowFollowWindowChanged)
     // Autotile Shortcuts
     Q_PROPERTY(QString autotileToggleShortcut READ autotileToggleShortcut WRITE setAutotileToggleShortcut NOTIFY
                    autotileToggleShortcutChanged)
@@ -1227,6 +1233,12 @@ public:
     void setSnappingStickyWindowHandling(StickyWindowHandling handling) override;
     int snappingStickyWindowHandlingInt() const;
     void setSnappingStickyWindowHandlingInt(int handling);
+    SnappingOverflowBehavior snappingOverflowBehavior() const override;
+    void setSnappingOverflowBehavior(SnappingOverflowBehavior behavior) override;
+    int snappingOverflowBehaviorInt() const;
+    void setSnappingOverflowBehaviorInt(int behavior);
+    bool snappingOverflowFollowWindow() const override;
+    void setSnappingOverflowFollowWindow(bool follow) override;
     bool restoreWindowsToZonesOnLogin() const override;
     void setRestoreWindowsToZonesOnLogin(bool restore) override;
     bool snappingRestoreFloatedWindowsOnLogin() const override;
@@ -2115,6 +2127,8 @@ public:
     void setAutotileOverflowBehavior(AutotileOverflowBehavior behavior) override;
     int autotileOverflowBehaviorInt() const;
     void setAutotileOverflowBehaviorInt(int behavior);
+    bool autotileOverflowFollowWindow() const override;
+    void setAutotileOverflowFollowWindow(bool follow) override;
     QStringList lockedScreens() const override;
     void setLockedScreens(const QStringList& screens) override;
 

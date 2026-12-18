@@ -94,6 +94,8 @@ private Q_SLOTS:
             {handling, CD::keepOnResolutionChangeKey()},
             {handling, CD::moveNewToLastZoneKey()},
             {handling, CD::autoAssignAllLayoutsKey()},
+            {handling, CD::overflowBehaviorKey()},
+            {handling, CD::overflowFollowWindowKey()},
             {handling, CD::restoreOnUnsnapKey()},
             {handling, CD::restoreOnLoginKey()},
             {handling, CD::restoreFloatedOnLoginKey()},
@@ -187,6 +189,11 @@ private Q_SLOTS:
         const QVariantList options = window.options(QStringLiteral("stickyWindows"));
         QVERIFY(!options.isEmpty());
         QCOMPARE(options, choiceOptions(group, key, settings.schema().choicesFor(group, key)));
+
+        const QString overflowKey = ConfigDefaults::overflowBehaviorKey();
+        const QVariantList overflowOptions = window.options(QStringLiteral("snappingOverflowBehavior"));
+        QVERIFY(!overflowOptions.isEmpty());
+        QCOMPARE(overflowOptions, choiceOptions(group, overflowKey, settings.schema().choicesFor(group, overflowKey)));
     }
 
     /// Every anchor of the data is bound in the page QML or in a card that the

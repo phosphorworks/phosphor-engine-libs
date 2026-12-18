@@ -7,7 +7,10 @@
 
 #include <PhosphorEngine/ICrossSurfaceResolver.h>
 
+#include <QList>
 #include <QString>
+#include <QStringList>
+#include <functional>
 
 namespace PhosphorScreens {
 class ScreenManager;
@@ -37,10 +40,18 @@ public:
 
     QString neighborOutputInDirection(const QString& screenId, const QString& direction) const override;
     int neighborDesktopInDirection(int currentDesktop, const QString& direction) const override;
+    QStringList orderedScreens() const override;
+    QList<int> orderedDesktopsForScreen(const QString& screenId) const override;
+
+    /// Inject the active dynamic-workspaces desktop-slice lookup so
+    /// orderedDesktopsForScreen() returns a monitor's own desktop slice when
+    /// dynamic workspaces are enabled. Pass nullptr to fall back to 1..desktopCount.
+    void setWorkspaceDesktopsProvider(std::function<QList<int>(const QString&)> provider);
 
 private:
     PhosphorScreens::ScreenManager* m_screenManager = nullptr;
     PhosphorWorkspaces::VirtualDesktopManager* m_virtualDesktopManager = nullptr;
+    std::function<QList<int>(const QString&)> m_workspaceDesktopsProvider;
 };
 
 } // namespace PhosphorEngineRuntime

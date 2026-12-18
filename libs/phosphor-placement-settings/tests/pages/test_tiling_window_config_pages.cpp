@@ -68,13 +68,14 @@ private Q_SLOTS:
         using CD = ConfigDefaults;
         const QString behavior = CD::tilingBehaviorGroup();
         const KeySet expected{
-            {CD::tilingGroup(), CD::enabledKey()},     {behavior, CD::toggleActivationKey()},
-            {behavior, CD::releaseGraceMsKey()},       {behavior, CD::triggersKey()},
-            {behavior, CD::insertPositionKey()},       {behavior, CD::respectMinimumSizeKey()},
-            {behavior, CD::stickyWindowHandlingKey()}, {behavior, CD::dragBehaviorKey()},
-            {behavior, CD::overflowBehaviorKey()},     {behavior, CD::focusNewWindowsKey()},
-            {behavior, CD::focusFollowsMouseKey()},    {behavior, CD::restoreFloatedOnLoginKey()},
-            {behavior, CD::keepFloatingAboveKey()},    {CD::tilingGapsGroup(), CD::smartGapsKey()},
+            {CD::tilingGroup(), CD::enabledKey()},       {behavior, CD::toggleActivationKey()},
+            {behavior, CD::releaseGraceMsKey()},         {behavior, CD::triggersKey()},
+            {behavior, CD::insertPositionKey()},         {behavior, CD::respectMinimumSizeKey()},
+            {behavior, CD::stickyWindowHandlingKey()},   {behavior, CD::dragBehaviorKey()},
+            {behavior, CD::overflowBehaviorKey()},       {behavior, CD::overflowFollowWindowKey()},
+            {behavior, CD::focusNewWindowsKey()},        {behavior, CD::focusFollowsMouseKey()},
+            {behavior, CD::restoreFloatedOnLoginKey()},  {behavior, CD::keepFloatingAboveKey()},
+            {CD::tilingGapsGroup(), CD::smartGapsKey()},
         };
         QCOMPARE(keySet(tilingBehaviorPageEntries()), expected);
         QCOMPARE(tilingBehaviorPageEntries().size(), expected.size());

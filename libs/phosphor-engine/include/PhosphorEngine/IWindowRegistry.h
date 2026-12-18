@@ -134,6 +134,14 @@ public:
         Q_UNUSED(windowId)
         return std::nullopt;
     }
+
+    /// True when the last reported metadata marks @p windowId as transient,
+    /// modal, or fullscreen. Default reports false when unknown.
+    virtual bool isTransientOrFullscreen(const QString& windowId) const
+    {
+        Q_UNUSED(windowId)
+        return false;
+    }
 };
 
 } // namespace PhosphorEngine

@@ -68,6 +68,13 @@ target_compile_definitions(test_engine_policy
 phosphorengineruntime_add_test(test_desktop_id_moves)
 target_link_libraries(test_desktop_id_moves PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
                                                     PhosphorSnapEngine::PhosphorSnapEngine)
+phosphorengineruntime_add_test(test_overflow_move)
+target_link_libraries(test_overflow_move PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
+                                                 PhosphorSnapEngine::PhosphorSnapEngine
+                                                 PhosphorTileEngine::PhosphorTileEngine PhosphorTiles::PhosphorTiles
+                                                 PhosphorZones::PhosphorZones)
+target_compile_definitions(test_overflow_move
+    PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
 phosphorengineruntime_add_test(test_interactive_resize)
 target_link_libraries(test_interactive_resize PRIVATE PhosphorTiles::PhosphorTiles PhosphorTileEngine::PhosphorTileEngine
                                                       PhosphorScrollEngine::PhosphorScrollEngine)

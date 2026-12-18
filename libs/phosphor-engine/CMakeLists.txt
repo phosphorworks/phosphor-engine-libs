@@ -87,6 +87,7 @@ add_library(PhosphorEngine SHARED
     include/PhosphorEngine/GapResolution.h
     include/PhosphorEngine/InteractiveResize.h
     include/PhosphorEngine/LayerFocusSwitch.h
+    include/PhosphorEngine/OverflowTarget.h
     include/PhosphorEngine/OwnWorkspaceHoldLookup.h
     include/PhosphorEngine/PerScreenStates.h
     include/PhosphorEngine/PlacementDecorationPaths.h
@@ -101,6 +102,7 @@ add_library(PhosphorEngine SHARED
     include/PhosphorEngine/WindowRegistryTable.h
     src/DesktopRemap.cpp
     src/LayerFocusSwitch.cpp
+    src/OverflowTarget.cpp
     src/PlacementEngineBase.cpp
     src/ScreenContextTracker.cpp
     src/TouchpadGestures.cpp

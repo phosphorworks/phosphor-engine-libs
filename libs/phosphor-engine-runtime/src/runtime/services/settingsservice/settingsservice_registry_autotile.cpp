@@ -174,15 +174,20 @@ void SettingsService::initializeRegistryAutotile()
         return static_cast<int>(m_settings->autotileOverflowBehavior());
     };
     m_setters[QStringLiteral("autotileOverflowBehavior")] = [this](const QVariant& v) {
-        int val = v.toInt();
+        bool valOk = false;
+        const int val = v.toInt(&valOk);
+        if (!valOk) {
+            return false;
+        }
         if (val >= static_cast<int>(AutotileOverflowBehavior::Float)
-            && val <= static_cast<int>(AutotileOverflowBehavior::Unlimited)) {
+            && val <= static_cast<int>(AutotileOverflowBehavior::NextScreenThenDesktop)) {
             m_settings->setAutotileOverflowBehavior(static_cast<AutotileOverflowBehavior>(val));
             return true;
         }
         return false;
     };
     m_schemas[QStringLiteral("autotileOverflowBehavior")] = QStringLiteral("int");
+    REGISTER_BOOL_SETTING("autotileOverflowFollowWindow", autotileOverflowFollowWindow, setAutotileOverflowFollowWindow)
 
     // Autotile core settings (concrete Settings only)
     if (concrete) {

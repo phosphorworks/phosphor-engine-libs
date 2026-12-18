@@ -241,6 +241,14 @@ public:
     {
         return static_cast<int>(StickyWindowHandling::TreatAsNormal);
     }
+    static constexpr int snappingOverflowBehavior()
+    {
+        return static_cast<int>(SnappingOverflowBehavior::Leave);
+    }
+    static constexpr bool snappingOverflowFollowWindow()
+    {
+        return false;
+    }
     static bool restoreWindowsToZonesOnLogin()
     {
         return true;
@@ -732,10 +740,14 @@ public:
         // Native drag-to-float.
         return static_cast<int>(AutotileDragBehavior::Float);
     }
-    static int autotileOverflowBehavior()
+    static constexpr int autotileOverflowBehavior()
     {
         // Cap-enforcing: windows past the cap float.
         return static_cast<int>(AutotileOverflowBehavior::Float);
+    }
+    static constexpr bool autotileOverflowFollowWindow()
+    {
+        return false;
     }
     // ═══════════════════════════════════════════════════════════════════════════
     // Editor Settings

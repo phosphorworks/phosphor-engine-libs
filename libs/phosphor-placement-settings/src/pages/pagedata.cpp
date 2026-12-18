@@ -43,6 +43,8 @@ Entries snappingWindowHandlingCardEntries()
         {QStringLiteral("reSnapOnResolutionChange"), group, CD::keepOnResolutionChangeKey(), card},
         {QStringLiteral("openNewWindowsInLastUsedZone"), group, CD::moveNewToLastZoneKey(), card},
         {QStringLiteral("autoAssignNewWindowsAllLayouts"), group, CD::autoAssignAllLayoutsKey(), card},
+        {QStringLiteral("snappingOverflowBehavior"), group, CD::overflowBehaviorKey(), card},
+        {QStringLiteral("snappingOverflowFollowWindow"), group, CD::overflowFollowWindowKey(), card},
         {QStringLiteral("restoreSizeOnUnsnap"), group, CD::restoreOnUnsnapKey(), card},
         {QStringLiteral("restoreWindowsToPreviousZone"), group, CD::restoreOnLoginKey(), card},
         {QStringLiteral("restoreUnsnappedWindowsPosition"), group, CD::restoreFloatedOnLoginKey(), card},
@@ -80,6 +82,7 @@ Entries tilingWindowHandlingCardEntries()
         {QStringLiteral("stickyWindows"), group, CD::stickyWindowHandlingKey(), card},
         {QStringLiteral("dragBehavior"), group, CD::dragBehaviorKey(), card},
         {QStringLiteral("overflowBehavior"), group, CD::overflowBehaviorKey(), card},
+        {QStringLiteral("overflowFollowWindow"), group, CD::overflowFollowWindowKey(), card},
     };
 }
 

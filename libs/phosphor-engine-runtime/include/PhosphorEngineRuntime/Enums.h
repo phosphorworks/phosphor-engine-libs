@@ -4,6 +4,7 @@
 #pragma once
 
 #include <PhosphorEngine/EngineTypes.h>
+#include <PhosphorEngine/OverflowTarget.h>
 #include <PhosphorTiles/AutotileConstants.h>
 #include <PhosphorTiles/SingleWindowAspect.h>
 
@@ -101,5 +102,6 @@ using AutotileDragBehavior = PhosphorTiles::AutotileDragBehavior;
 using AutotileInsertPosition = PhosphorTiles::AutotileInsertPosition;
 using AutotileSingleWindowAspect = PhosphorTiles::AutotileSingleWindowAspect;
 using AutotileOverflowBehavior = PhosphorTiles::AutotileOverflowBehavior;
+using SnappingOverflowBehavior = PhosphorEngine::SnappingOverflowBehavior;
 
 } // namespace PhosphorEngineRuntime

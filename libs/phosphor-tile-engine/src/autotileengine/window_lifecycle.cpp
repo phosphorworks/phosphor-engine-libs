@@ -16,6 +16,8 @@
 // DwindleMemoryAlgorithm.h no longer needed — prepareTilingState() is virtual on PhosphorTiles::TilingAlgorithm
 #include <PhosphorTiles/TilingState.h>
 #include <PhosphorTiles/SplitTree.h>
+#include <PhosphorEngine/ICrossSurfaceResolver.h>
+#include <PhosphorEngine/OverflowTarget.h>
 #include <PhosphorEngine/PerScreenKeys.h>
 #include <PhosphorTiles/AutotileConstants.h>
 #include <PhosphorZones/Layout.h>
@@ -458,6 +460,8 @@ void AutotileEngine::windowClosed(const QString& rawWindowId)
     dropClosedWindowFromDragPreview(windowId);
 
     m_autotileFloatedWindows.remove(windowId);
+    m_pendingOverflowMoves.remove(windowId);
+    m_overflowMovedWindows.remove(windowId);
     m_maximizedToEdgesWindows.remove(windowId);
     m_lastAppliedMaximizedToEdges.remove(windowId);
     m_maximizedBeforeFloat.remove(windowId);
@@ -856,6 +860,32 @@ void AutotileEngine::onWindowAdded(const QString& windowId)
         return;
     }
 
+    // Complete an in-flight overflow move when the window arrives off its source surface.
+    // Ignore source-surface re-announces while the async compositor move is still in flight.
+    QString effectiveScreenId = screenId;
+    if (const auto pendingIt = m_pendingOverflowMoves.constFind(windowId);
+        pendingIt != m_pendingOverflowMoves.constEnd()) {
+        const PendingOverflowMove pending = pendingIt.value();
+        const int curDesktop = currentKeyForScreen(screenId).desktop;
+        if (screenId == pending.sourceScreenId && curDesktop == pending.sourceDesktop) {
+            sweepPhantomTracking(windowId);
+            return;
+        }
+        m_pendingOverflowMoves.remove(windowId);
+        if (pending.minSize.isValid() && !m_windowMinSizes.contains(windowId)) {
+            m_windowMinSizes.insert(windowId, pending.minSize);
+        }
+        if (!pending.isDesktopMove && PhosphorIdentity::VirtualScreenId::isVirtual(pending.targetScreenId)
+            && PhosphorIdentity::VirtualScreenId::samePhysical(screenId, pending.targetScreenId)
+            && screenId != pending.targetScreenId && isAutotileScreen(pending.targetScreenId)) {
+            m_states.removeMembership(windowId, currentKeyForScreen(screenId));
+            effectiveScreenId = pending.targetScreenId;
+            m_states.addMembership(windowId, currentKeyForScreen(effectiveScreenId));
+        }
+    } else if (!m_migrationArrival.has_value() && openFocusEligible() && tryOverflowMove(windowId, screenId)) {
+        return;
+    }
+
     // No cap gate here. The cap is enforced by applyTiling's overflow pass,
     // which floats everything past effectiveMaxWindows back out; under
     // Unlimited the only ceiling left is MaxZones, which that pass still
@@ -873,11 +903,11 @@ void AutotileEngine::onWindowAdded(const QString& windowId)
     // with it. Admitting the window and letting the overflow pass decide is the
     // behavior AutotileConfig::overflowBehavior documents, and it is what a
     // migration arrival has always done.
-    PhosphorTiles::TilingState* state = tilingStateForScreen(screenId);
-    const bool inserted = insertWindow(windowId, screenId);
+    PhosphorTiles::TilingState* state = tilingStateForScreen(effectiveScreenId);
+    const bool inserted = insertWindow(windowId, effectiveScreenId);
 
     if (inserted) {
-        emitInsertFloatStateSync(windowId, screenId);
+        emitInsertFloatStateSync(windowId, effectiveScreenId);
     }
 
     // A re-placement (a daemon-restart re-announce, a catch-scan or unminimize
@@ -891,10 +921,10 @@ void AutotileEngine::onWindowAdded(const QString& windowId)
         // Defer focus until after applyTiling emits windowsTiled. The KWin effect's
         // onComplete raises windows in tiling order; emitting focus before retile
         // causes the raise loop to bury the new window behind existing ones.
-        m_pendingFocusByScreen.insert(screenId, windowId);
+        m_pendingFocusByScreen.insert(effectiveScreenId, windowId);
         if (adoptedArrival) {
             // The adopt's own retile may already have run.
-            scheduleRetileForScreen(screenId);
+            scheduleRetileForScreen(effectiveScreenId);
         }
     }
 
@@ -906,7 +936,7 @@ void AutotileEngine::onWindowAdded(const QString& windowId)
     // the pre-restart active window without a second, competing retile.
     if (inserted && windowId == m_pendingFocusReseedWindowId) {
         m_pendingFocusReseedWindowId.clear();
-        m_activeScreen = screenId;
+        m_activeScreen = effectiveScreenId;
         if (state) {
             state->setFocusedWindow(windowId);
         }
@@ -914,8 +944,362 @@ void AutotileEngine::onWindowAdded(const QString& windowId)
 
     if (inserted) {
         // Notify algorithm via lifecycle hook before retile
-        notifyAlgorithmWindowAdded(state, screenId, windowId);
-        scheduleRetileForScreen(screenId);
+        notifyAlgorithmWindowAdded(state, effectiveScreenId, windowId);
+        scheduleRetileForScreen(effectiveScreenId);
+    }
+}
+
+bool AutotileEngine::hasPendingOverflowMove(const QString& rawWindowId) const
+{
+    return m_pendingOverflowMoves.contains(canonicalizeForLookup(rawWindowId));
+}
+
+bool AutotileEngine::tryOverflowMove(const QString& windowId, const QString& screenId)
+{
+    if (windowId.isEmpty() || screenId.isEmpty() || !m_crossSurfaceResolver) {
+        return false;
+    }
+
+    const PhosphorTiles::AutotileOverflowBehavior effectiveBehavior =
+        m_configResolver ? m_configResolver->effectiveOverflowBehavior(screenId) : m_config->overflowBehavior;
+    PhosphorEngine::OverflowMoveMode moveMode = PhosphorEngine::OverflowMoveMode::None;
+    switch (effectiveBehavior) {
+    case PhosphorTiles::AutotileOverflowBehavior::NextScreen:
+        moveMode = PhosphorEngine::OverflowMoveMode::NextScreen;
+        break;
+    case PhosphorTiles::AutotileOverflowBehavior::NextDesktop:
+        moveMode = PhosphorEngine::OverflowMoveMode::NextDesktop;
+        break;
+    case PhosphorTiles::AutotileOverflowBehavior::NextScreenThenDesktop:
+        moveMode = PhosphorEngine::OverflowMoveMode::NextScreenThenDesktop;
+        break;
+    case PhosphorTiles::AutotileOverflowBehavior::Float:
+    case PhosphorTiles::AutotileOverflowBehavior::Unlimited:
+        return false;
+    }
+
+    const TilingStateKey sourceKey = currentKeyForScreen(screenId);
+    const PhosphorTiles::TilingState* sourceState = m_states.stateForKey(sourceKey);
+    if (!sourceState || sourceState->containsWindow(windowId)) {
+        return false;
+    }
+
+    const int sourceCap = std::min(effectiveMaxWindows(screenId), PhosphorTiles::AutotileDefaults::MaxZones);
+    if (sourceState->tiledWindowCount() < sourceCap) {
+        return false;
+    }
+
+    // Windows matched by a Float rule float in place instead of moving for overflow.
+    if (insertShouldFloat(windowId, screenId)) {
+        return false;
+    }
+
+    PhosphorEngine::OverflowQuery query;
+    query.sourceScreenId = screenId;
+    query.sourceDesktop = sourceKey.desktop;
+    query.sourceActivity = sourceKey.activity;
+    query.sourceMode = PhosphorEngine::OverflowSurfaceMode::Autotile;
+    query.behavior = moveMode;
+
+    const auto deskCtx = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
+    query.sticky =
+        (m_windowTracker && m_windowTracker->isWindowSticky(windowId)) || (deskCtx && deskCtx->sticky.value_or(false));
+    query.multiDesktop = deskCtx && deskCtx->virtualDesktops.size() > 1;
+    query.transient = m_windowRegistry && m_windowRegistry->isTransientOrFullscreen(windowId);
+    query.fullscreen = query.transient;
+    query.ruleRouted = isWindowRuleRouted(windowId, screenId);
+    if (m_windowTracker) {
+        const auto& store = m_windowTracker->placementStore();
+        const bool exactRestored = placedByPreviousLineage(store, windowId);
+        // Mirror WindowPlacementStore::acceptsReopen: only a restorable floating
+        // record on this screen is consumed by takeForReopen in insertWindow().
+        // Matching stateTiled() here would suppress overflow moves for every
+        // subsequent window of an app after any tiled instance of it closed.
+        const bool fifoRestored =
+            store
+                .peekForReclaim(windowId, currentAppIdFor(windowId),
+                                [&](const PhosphorEngine::WindowPlacement& p) {
+                                    if (!p.screenId.isEmpty() && p.screenId != screenId) {
+                                        return false;
+                                    }
+                                    const auto slot = p.slotFor(PhosphorEngine::WindowPlacement::autotileEngineId());
+                                    if (slot.state != PhosphorEngine::WindowPlacement::stateFloating()) {
+                                        return false;
+                                    }
+                                    const bool sameInstance =
+                                        PhosphorIdentity::WindowId::sameWindowInstance(p.windowId, windowId);
+                                    return sameInstance || p.anyFreeGeometry().isValid();
+                                })
+                .has_value();
+        query.restored = exactRestored || fifoRestored;
+    }
+    query.alreadyMoved = m_overflowMovedWindows.contains(windowId);
+
+    const auto pendingCountFor = [&](const QString& candScreen, int candDesktop) -> int {
+        int count = 0;
+        for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
+            if (pending.targetScreenId == candScreen && pending.targetDesktop == candDesktop) {
+                ++count;
+            }
+        }
+        return count;
+    };
+
+    const auto modeFor = [&](const QString& candScreen, int candDesktop) -> PhosphorEngine::OverflowSurfaceMode {
+        const TilingStateKey candKey{candScreen, candDesktop, sourceKey.activity};
+        if (contextRunsAutotile(candKey)) {
+            return PhosphorEngine::OverflowSurfaceMode::Autotile;
+        }
+        if (m_layoutManager) {
+            const auto m = m_layoutManager->modeForScreen(candScreen, candDesktop, sourceKey.activity);
+            if (m == PhosphorZones::AssignmentEntry::Mode::Scrolling) {
+                return PhosphorEngine::OverflowSurfaceMode::Scrolling;
+            }
+            if (m == PhosphorZones::AssignmentEntry::Mode::Autotile && !m_contextModeResolver) {
+                return PhosphorEngine::OverflowSurfaceMode::Autotile;
+            }
+        }
+        return PhosphorEngine::OverflowSurfaceMode::Snapping;
+    };
+
+    const auto capForContext = [&](const QString& candScreen, int candDesktop) -> int {
+        int cap = effectiveMaxWindows(candScreen);
+        if (m_layoutManager && candDesktop != currentKeyForScreen(candScreen).desktop
+            && cap != PhosphorTiles::AutotileDefaults::UnlimitedMaxWindowsSentinel
+            && (!m_configResolver
+                || !m_configResolver->hasPerScreenOverride(candScreen, PhosphorEngine::PerScreenKeys::MaxWindows))) {
+            const QString desktopAlgo =
+                m_layoutManager->tilingAlgorithmForScreen(candScreen, candDesktop, sourceKey.activity);
+            if (!desktopAlgo.isEmpty()) {
+                if (desktopAlgo == m_algorithmId) {
+                    cap = m_config->maxWindows;
+                } else if (const auto saved = savedMaxWindowsForAlgorithm(desktopAlgo)) {
+                    cap = qBound(PhosphorTiles::AutotileDefaults::MinMaxWindows, *saved,
+                                 PhosphorTiles::AutotileDefaults::MaxMaxWindows);
+                } else if (auto* algo = algorithmRegistry() ? algorithmRegistry()->algorithm(desktopAlgo) : nullptr) {
+                    auto* globalAlgo = algorithmRegistry() ? algorithmRegistry()->algorithm(m_algorithmId) : nullptr;
+                    if (!globalAlgo || m_config->maxWindows == globalAlgo->defaultMaxWindows()) {
+                        cap = algo->defaultMaxWindows();
+                    } else {
+                        cap = m_config->maxWindows;
+                    }
+                }
+            }
+        }
+        return std::min(cap, PhosphorTiles::AutotileDefaults::MaxZones);
+    };
+
+    if (moveMode == PhosphorEngine::OverflowMoveMode::NextScreen
+        || moveMode == PhosphorEngine::OverflowMoveMode::NextScreenThenDesktop) {
+        const QStringList otherScreens =
+            PhosphorEngine::wrappedScreensAfter(m_crossSurfaceResolver->orderedScreens(), screenId);
+        query.screenCandidates.reserve(otherScreens.size());
+        for (const QString& candScreen : otherScreens) {
+            const TilingStateKey candKey = currentKeyForScreen(candScreen);
+            const PhosphorTiles::TilingState* candState = m_states.stateForKey(candKey);
+            const int candCap = capForContext(candScreen, candKey.desktop);
+            const int candCount =
+                (candState ? candState->tiledWindowCount() : 0) + pendingCountFor(candScreen, candKey.desktop);
+            query.screenCandidates.append(PhosphorEngine::OverflowCandidate{
+                .screenId = candScreen,
+                .desktop = candKey.desktop,
+                .activity = candKey.activity,
+                .mode = modeFor(candScreen, candKey.desktop),
+                .hasRoom = candCount < candCap,
+                .excluded = isOverflowTargetExcluded(windowId, candScreen, candKey.desktop, candKey.activity),
+            });
+        }
+    }
+
+    if ((moveMode == PhosphorEngine::OverflowMoveMode::NextDesktop
+         || moveMode == PhosphorEngine::OverflowMoveMode::NextScreenThenDesktop)
+        && !m_context.hasStickyPin(screenId)) {
+        const QList<int> otherDesktops = PhosphorEngine::wrappedDesktopsAfter(
+            m_crossSurfaceResolver->orderedDesktopsForScreen(screenId), sourceKey.desktop);
+        query.desktopCandidates.reserve(otherDesktops.size());
+        for (int candDesktop : otherDesktops) {
+            const TilingStateKey candKey{screenId, candDesktop, sourceKey.activity};
+            const PhosphorTiles::TilingState* candState = m_states.stateForKey(candKey);
+            const int candCap = capForContext(screenId, candDesktop);
+            const int candCount =
+                (candState ? candState->tiledWindowCount() : 0) + pendingCountFor(screenId, candDesktop);
+            query.desktopCandidates.append(PhosphorEngine::OverflowCandidate{
+                .screenId = screenId,
+                .desktop = candDesktop,
+                .activity = sourceKey.activity,
+                .mode = modeFor(screenId, candDesktop),
+                .hasRoom = candCount < candCap,
+                .excluded = isOverflowTargetExcluded(windowId, screenId, candDesktop, sourceKey.activity),
+            });
+        }
+    }
+
+    const PhosphorEngine::OverflowDecision decision = PhosphorEngine::resolveOverflowTarget(query);
+    if (!decision.shouldMove) {
+        qCInfo(PhosphorTileEngine::lcTileEngine) << "onWindowAdded: overflow move found no free target for" << windowId
+                                                 << "on" << screenId << "— floating on source";
+        return false;
+    }
+
+    // Capture minimum size before sweepPhantomTracking clears m_windowMinSizes,
+    // so same-physical virtual-screen arrivals and re-opens keep their constraint.
+    const QSize preservedMinSize = m_windowMinSizes.value(windowId);
+
+    // Remove the temporary reverse-map membership windowOpened added so the
+    // source surface stays completely untouched and OverflowManager records nothing.
+    sweepPhantomTracking(windowId);
+
+    m_pendingOverflowMoves.insert(windowId,
+                                  PendingOverflowMove{
+                                      .sourceScreenId = screenId,
+                                      .sourceDesktop = sourceKey.desktop,
+                                      .targetScreenId = decision.targetScreenId,
+                                      .targetDesktop = decision.targetDesktop,
+                                      .isDesktopMove = decision.isDesktopMove,
+                                      .minSize = preservedMinSize,
+                                  });
+    m_overflowMovedWindows.insert(windowId);
+
+    const bool followWindow = autotileSettings() ? autotileSettings()->autotileOverflowFollowWindow() : false;
+    qCInfo(PhosphorTileEngine::lcTileEngine)
+        << "onWindowAdded: overflow move" << windowId << "from" << screenId << "desktop" << sourceKey.desktop << "to"
+        << decision.targetScreenId << "desktop" << decision.targetDesktop << "desktopMove=" << decision.isDesktopMove
+        << "follow=" << followWindow;
+    Q_EMIT overflowMoveRequested(windowId, screenId, decision.targetScreenId, decision.targetDesktop,
+                                 decision.isDesktopMove, followWindow);
+    return true;
+}
+
+void AutotileEngine::clearOverflowTracking(const QString& windowId)
+{
+    if (windowId.isEmpty()) {
+        return;
+    }
+    const QString canonical = canonicalizeForLookup(windowId);
+    m_pendingOverflowMoves.remove(canonical);
+    m_overflowMovedWindows.remove(canonical);
+    m_pendingOverflowMoves.remove(windowId);
+    m_overflowMovedWindows.remove(windowId);
+}
+
+void AutotileEngine::cancelPendingOverflowMoveToFloat(const QString& windowId, const PendingOverflowMove& pending)
+{
+    if (windowId.isEmpty() || pending.sourceScreenId.isEmpty()) {
+        return;
+    }
+    const int srcDesktop =
+        pending.sourceDesktop >= 1 ? pending.sourceDesktop : currentKeyForScreen(pending.sourceScreenId).desktop;
+    const TilingStateKey srcKey{pending.sourceScreenId, srcDesktop, currentActivity()};
+    if (!contextRunsAutotile(srcKey)) {
+        return;
+    }
+    PhosphorTiles::TilingState* state = tilingStateForKey(srcKey);
+    if (!state) {
+        return;
+    }
+    m_states.addMembership(windowId, srcKey);
+    if (!state->containsWindow(windowId)) {
+        state->addWindow(windowId);
+    }
+    state->setFloating(windowId, true);
+    m_autotileFloatedWindows.insert(windowId);
+    Q_EMIT windowFloatingStateSynced(windowId, true, pending.sourceScreenId);
+}
+
+void AutotileEngine::cancelPendingOverflowMovesForRemovedScreens(const QSet<QString>& removedScreens)
+{
+    if (removedScreens.isEmpty() || m_pendingOverflowMoves.isEmpty()) {
+        return;
+    }
+    const auto matchesAny = [&removedScreens](const QString& screenId) {
+        if (removedScreens.contains(screenId)) {
+            return true;
+        }
+        for (const QString& removed : removedScreens) {
+            if (!removed.isEmpty() && !PhosphorIdentity::VirtualScreenId::isVirtual(removed)
+                && PhosphorIdentity::VirtualScreenId::samePhysical(screenId, removed)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    QList<std::pair<QString, PendingOverflowMove>> canceled;
+    for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
+        if (matchesAny(it.value().sourceScreenId)) {
+            it = m_pendingOverflowMoves.erase(it);
+        } else if (matchesAny(it.value().targetScreenId)) {
+            canceled.append({it.key(), it.value()});
+            it = m_pendingOverflowMoves.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (const auto& [wid, pending] : std::as_const(canceled)) {
+        qCInfo(PhosphorTileEngine::lcTileEngine)
+            << "cancelPendingOverflowMovesForRemovedScreens: target screen" << pending.targetScreenId
+            << "removed, floating" << wid << "on" << pending.sourceScreenId;
+        cancelPendingOverflowMoveToFloat(wid, pending);
+    }
+}
+
+void AutotileEngine::cancelPendingOverflowMovesForDesktop(int removedDesktop)
+{
+    if (removedDesktop <= 0 || m_pendingOverflowMoves.isEmpty()) {
+        return;
+    }
+    QList<std::pair<QString, PendingOverflowMove>> canceled;
+    for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
+        if (it.value().sourceDesktop == removedDesktop) {
+            it = m_pendingOverflowMoves.erase(it);
+        } else if (it.value().targetDesktop == removedDesktop) {
+            canceled.append({it.key(), it.value()});
+            it = m_pendingOverflowMoves.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (const auto& [wid, pending] : std::as_const(canceled)) {
+        qCInfo(PhosphorTileEngine::lcTileEngine)
+            << "cancelPendingOverflowMovesForDesktop: target desktop" << pending.targetDesktop << "removed, floating"
+            << wid << "on" << pending.sourceScreenId;
+        cancelPendingOverflowMoveToFloat(wid, pending);
+    }
+}
+
+void AutotileEngine::remapPendingOverflowMoves(const PhosphorEngine::DesktopRemap& remap)
+{
+    if (m_pendingOverflowMoves.isEmpty()) {
+        return;
+    }
+    QList<std::pair<QString, PendingOverflowMove>> canceled;
+    for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
+        const int mappedTarget = remap.map(it.value().targetDesktop);
+        if (mappedTarget <= 0) {
+            const int mappedSource = remap.map(it.value().sourceDesktop);
+            it.value().sourceDesktop = mappedSource > 0 ? mappedSource : remap.successor(it.value().sourceDesktop);
+            canceled.append({it.key(), it.value()});
+            it = m_pendingOverflowMoves.erase(it);
+        } else {
+            it.value().targetDesktop = mappedTarget;
+            const int mappedSource = remap.map(it.value().sourceDesktop);
+            if (mappedSource > 0) {
+                it.value().sourceDesktop = mappedSource;
+            } else {
+                const int succ = remap.successor(it.value().sourceDesktop);
+                if (succ > 0) {
+                    it.value().sourceDesktop = succ;
+                } else {
+                    it = m_pendingOverflowMoves.erase(it);
+                    continue;
+                }
+            }
+            ++it;
+        }
+    }
+    for (const auto& [wid, pending] : std::as_const(canceled)) {
+        qCInfo(PhosphorTileEngine::lcTileEngine) << "remapPendingOverflowMoves: target desktop" << pending.targetDesktop
+                                                 << "removed, floating" << wid << "on" << pending.sourceScreenId;
+        cancelPendingOverflowMoveToFloat(wid, pending);
     }
 }
 

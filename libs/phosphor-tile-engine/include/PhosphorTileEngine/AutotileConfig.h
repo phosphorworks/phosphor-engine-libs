@@ -228,20 +228,21 @@ struct PHOSPHORTILEENGINE_EXPORT AutotileConfig
      * @brief Overflow behavior when window count exceeds maxWindows
      *
      * Float (default): auto-float excess windows via OverflowManager.
-     * Unlimited: ignore the cap and tile every window — the
+     * Unlimited: ignore the cap and tile every window. The
      * `effectiveMaxWindows` path returns
      * `PhosphorTiles::AutotileDefaults::UnlimitedMaxWindowsSentinel` so the std::min clamp
      * in recalculateLayout becomes idempotent and onWindowAdded's gate is
      * always open. A per-screen MaxWindows override (if present) still wins
      * over Unlimited so users can clamp individual screens.
+     * NextScreen: move an overflowing new window to the next autotile screen with room.
+     * NextDesktop: move an overflowing new window to the next autotile desktop with room.
+     * NextScreenThenDesktop: try other autotile screens first, then other desktops.
      *
      * Serialization note: AutotileConfig (layout-attached) writes this field
-     * as a string token ("float" / "unlimited") in toJson/fromJson so the
-     * layout JSON survives schema rewrites. The user-facing Settings layer
-     * persists the same logical setting as an int under
-     * `Tiling.Behavior/OverflowBehavior` (see settings/loadsave.cpp). Both
-     * paths flow through the AutotileOverflowBehavior C++ enum, so the
-     * asymmetry is internal — but worth knowing before touching either side.
+     * as a string token ("float", "unlimited", "nextScreen", "nextDesktop",
+     * "nextScreenThenDesktop") in toJson/fromJson so the layout JSON survives
+     * schema rewrites. The user-facing Settings layer persists the same logical
+     * setting as an int under `Tiling.Behavior/OverflowBehavior`.
      */
     PhosphorTiles::AutotileOverflowBehavior overflowBehavior = PhosphorTiles::AutotileOverflowBehavior::Float;
 

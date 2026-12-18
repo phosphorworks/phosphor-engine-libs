@@ -1918,6 +1918,32 @@ public:
         Q_EMIT autoAssignAllLayoutsChanged();
         Q_EMIT settingsChanged();
     }
+    SnappingOverflowBehavior snappingOverflowBehavior() const override
+    {
+        return m_snappingOverflowBehavior;
+    }
+    void setSnappingOverflowBehavior(SnappingOverflowBehavior value) override
+    {
+        if (m_snappingOverflowBehavior == value) {
+            return;
+        }
+        m_snappingOverflowBehavior = value;
+        Q_EMIT snappingOverflowBehaviorChanged();
+        Q_EMIT settingsChanged();
+    }
+    bool snappingOverflowFollowWindow() const override
+    {
+        return m_snappingOverflowFollowWindow;
+    }
+    void setSnappingOverflowFollowWindow(bool value) override
+    {
+        if (m_snappingOverflowFollowWindow == value) {
+            return;
+        }
+        m_snappingOverflowFollowWindow = value;
+        Q_EMIT snappingOverflowFollowWindowChanged();
+        Q_EMIT settingsChanged();
+    }
     bool snapAssistFeatureEnabled() const override
     {
         return m_snapAssistFeatureEnabled;
@@ -2414,6 +2440,19 @@ public:
         }
         m_autotileOverflowBehavior = value;
         Q_EMIT autotileOverflowBehaviorChanged();
+        Q_EMIT settingsChanged();
+    }
+    bool autotileOverflowFollowWindow() const override
+    {
+        return m_autotileOverflowFollowWindow;
+    }
+    void setAutotileOverflowFollowWindow(bool value) override
+    {
+        if (m_autotileOverflowFollowWindow == value) {
+            return;
+        }
+        m_autotileOverflowFollowWindow = value;
+        Q_EMIT autotileOverflowFollowWindowChanged();
         Q_EMIT settingsChanged();
     }
     QVariantList autotileDragInsertTriggers() const override
@@ -3093,6 +3132,9 @@ private:
     bool m_snapAssistFeatureEnabled = ConfigDefaults::snapAssistFeatureEnabled();
     bool m_snapAssistEnabled = ConfigDefaults::snapAssistEnabled();
     bool m_autoAssignAllLayouts = ConfigDefaults::autoAssignAllLayouts();
+    SnappingOverflowBehavior m_snappingOverflowBehavior =
+        static_cast<SnappingOverflowBehavior>(ConfigDefaults::snappingOverflowBehavior());
+    bool m_snappingOverflowFollowWindow = ConfigDefaults::snappingOverflowFollowWindow();
     bool m_snappingRestoreFloatedWindowsOnLogin = ConfigDefaults::snappingRestoreFloatedWindowsOnLogin();
     bool m_autotileRestoreFloatedWindowsOnLogin = ConfigDefaults::autotileRestoreFloatedWindowsOnLogin();
     bool m_scrollingRestoreFloatedWindowsOnLogin = ConfigDefaults::scrollingRestoreFloatedWindowsOnLogin();
@@ -3142,6 +3184,7 @@ private:
         static_cast<AutotileDragBehavior>(ConfigDefaults::autotileDragBehavior());
     AutotileOverflowBehavior m_autotileOverflowBehavior =
         static_cast<AutotileOverflowBehavior>(ConfigDefaults::autotileOverflowBehavior());
+    bool m_autotileOverflowFollowWindow = ConfigDefaults::autotileOverflowFollowWindow();
     OsdStyle m_osdStyle = static_cast<OsdStyle>(ConfigDefaults::osdStyle());
     OverlayDisplayMode m_overlayDisplayMode = static_cast<OverlayDisplayMode>(ConfigDefaults::overlayDisplayMode());
     // Empty, matching ConfigDefaults::shaderProfileTree(), which is a QVariantMap and so

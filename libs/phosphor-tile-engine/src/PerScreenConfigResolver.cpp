@@ -705,9 +705,12 @@ PerScreenConfigResolver::effectiveOverflowBehavior(const QString& screenId) cons
 {
     // Per-screen override (config store OR a folded-in context rule) → global config.
     if (auto v = perScreenOverride(screenId, kOverflowBehavior())) {
-        const int clamped = qBound(PhosphorTiles::AutotileDefaults::MinOverflowBehavior, v->toInt(),
-                                   PhosphorTiles::AutotileDefaults::MaxOverflowBehavior);
-        return static_cast<PhosphorTiles::AutotileOverflowBehavior>(clamped);
+        const int raw = v->toInt();
+        if (raw >= PhosphorTiles::AutotileDefaults::MinOverflowBehavior
+            && raw <= PhosphorTiles::AutotileDefaults::MaxOverflowBehavior) {
+            return static_cast<PhosphorTiles::AutotileOverflowBehavior>(raw);
+        }
+        return PhosphorTiles::AutotileOverflowBehavior::Float;
     }
     return m_engine->config()->overflowBehavior;
 }

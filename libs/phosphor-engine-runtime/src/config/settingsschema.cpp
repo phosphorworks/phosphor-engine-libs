@@ -1084,6 +1084,22 @@ void appendBehaviorSchema(PhosphorConfig::Schema& schema)
         {CD::autoAssignAllLayoutsKey(), CD::autoAssignAllLayouts(), QMetaType::Bool,
          QStringLiteral("Fill the first empty zone when a new window opens. When on, this overrides each layout's "
                         "individual auto-assign toggle and applies to every layout.")},
+        {CD::overflowBehaviorKey(), CD::snappingOverflowBehavior(), QMetaType::Int,
+         QStringLiteral("Selects what happens to a new window when auto-assign is on and every zone is full. Leave on "
+                        "this screen uses the normal fallback. Move choices send it to the next screen or desktop with "
+                        "an empty zone. If no target has an empty zone, the window stays on this screen."),
+         validIntOr({static_cast<int>(SnappingOverflowBehavior::Leave),
+                     static_cast<int>(SnappingOverflowBehavior::NextScreen),
+                     static_cast<int>(SnappingOverflowBehavior::NextDesktop),
+                     static_cast<int>(SnappingOverflowBehavior::NextScreenThenDesktop)},
+                    CD::snappingOverflowBehavior()),
+         intChoices({{static_cast<int>(SnappingOverflowBehavior::Leave), "leave"_L1},
+                     {static_cast<int>(SnappingOverflowBehavior::NextScreen), "nextScreen"_L1},
+                     {static_cast<int>(SnappingOverflowBehavior::NextDesktop), "nextDesktop"_L1},
+                     {static_cast<int>(SnappingOverflowBehavior::NextScreenThenDesktop), "nextScreenThenDesktop"_L1}})},
+        {CD::overflowFollowWindowKey(), CD::snappingOverflowFollowWindow(), QMetaType::Bool,
+         QStringLiteral("When a window moves to another desktop, switch that screen to the desktop and focus the "
+                        "window.")},
         {CD::suppressDefaultLayoutAssignmentKey(), CD::suppressDefaultLayoutAssignment(), QMetaType::Bool,
          QStringLiteral("Snapping and tiling stay off until you assign a layout. A rule can re-enable the default per "
                         "monitor.")},

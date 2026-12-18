@@ -132,13 +132,23 @@ void appendAutotilingSchema(PhosphorConfig::Schema& schema)
          intChoices({{static_cast<int>(AutotileDragBehavior::Float), "float"_L1},
                      {static_cast<int>(AutotileDragBehavior::Reorder), "reorder"_L1}})},
         {CD::overflowBehaviorKey(), CD::autotileOverflowBehavior(), QMetaType::Int,
-         QStringLiteral("Float leaves windows beyond the max-windows cap floating. Unlimited tiles every window "
-                        "regardless of count."),
-         validIntOr(
-             {static_cast<int>(AutotileOverflowBehavior::Float), static_cast<int>(AutotileOverflowBehavior::Unlimited)},
-             CD::autotileOverflowBehavior()),
+         QStringLiteral("Selects what happens to a new window when the layout is full. Float excess leaves it "
+                        "floating. Unlimited tiles every window. The move choices send it to the next screen or "
+                        "desktop that has room. If none has room, the window floats."),
+         validIntOr({static_cast<int>(AutotileOverflowBehavior::Float),
+                     static_cast<int>(AutotileOverflowBehavior::Unlimited),
+                     static_cast<int>(AutotileOverflowBehavior::NextScreen),
+                     static_cast<int>(AutotileOverflowBehavior::NextDesktop),
+                     static_cast<int>(AutotileOverflowBehavior::NextScreenThenDesktop)},
+                    CD::autotileOverflowBehavior()),
          intChoices({{static_cast<int>(AutotileOverflowBehavior::Float), "float"_L1},
-                     {static_cast<int>(AutotileOverflowBehavior::Unlimited), "unlimited"_L1}})},
+                     {static_cast<int>(AutotileOverflowBehavior::Unlimited), "unlimited"_L1},
+                     {static_cast<int>(AutotileOverflowBehavior::NextScreen), "nextScreen"_L1},
+                     {static_cast<int>(AutotileOverflowBehavior::NextDesktop), "nextDesktop"_L1},
+                     {static_cast<int>(AutotileOverflowBehavior::NextScreenThenDesktop), "nextScreenThenDesktop"_L1}})},
+        {CD::overflowFollowWindowKey(), CD::autotileOverflowFollowWindow(), QMetaType::Bool,
+         QStringLiteral("When a window moves to another desktop, switch that screen to the desktop and focus the "
+                        "window.")},
         {CD::lockedScreensKey(), CD::autotileLockedScreens(), QMetaType::QString,
          QStringLiteral("Screens whose tiling layout is locked, as a comma-separated list of screen ids."),
          canonicalCommaList},

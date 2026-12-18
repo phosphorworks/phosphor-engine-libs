@@ -19,6 +19,11 @@ SettingsCard {
     /// The ConfigPage of the hosting page.
     required property QtObject controller
 
+    /// True when the selected overflow choice can move windows to another
+    /// desktop (AutotileOverflowBehavior::NextDesktop = 3 or
+    /// NextScreenThenDesktop = 4).
+    readonly property bool canMoveToDesktop: Number(root.controller.values.overflowBehavior) === 3 || Number(root.controller.values.overflowBehavior) === 4
+
     headerText: PlacementI18n.i18n("Window handling")
     searchAnchor: "windowHandling"
     collapsible: true
@@ -131,13 +136,30 @@ SettingsCard {
         SettingsRow {
             title: PlacementI18n.i18n("Overflow behavior")
             searchAnchor: "overflowBehavior"
-            description: PlacementI18n.i18n("Float leaves windows beyond the max-windows cap floating. Unlimited tiles every window regardless of count.")
+            description: PlacementI18n.i18n("Float excess leaves extra windows floating. Unlimited tiles all windows. Move choices send overflow windows to another screen or desktop, or float them.")
 
             ConfigComboBox {
                 Accessible.name: PlacementI18n.i18n("Autotile overflow behavior")
-                Accessible.description: PlacementI18n.i18n("Selects how windows beyond the max-windows cap are handled. Float leaves the excess windows floating and Unlimited tiles every window regardless of count.")
+                Accessible.description: PlacementI18n.i18n("Selects what happens to a new window when the layout is full.")
                 controller: root.controller
                 anchor: "overflowBehavior"
+            }
+        }
+
+        SettingsSeparator {
+            enabled: root.canMoveToDesktop
+        }
+
+        SettingsRow {
+            enabled: root.canMoveToDesktop
+            title: PlacementI18n.i18n("Show the moved window")
+            searchAnchor: "overflowFollowWindow"
+            description: PlacementI18n.i18n("When a window moves to another desktop, switch that screen to the desktop and focus the window.")
+
+            ConfigSwitch {
+                accessibleName: PlacementI18n.i18n("Show the moved window")
+                controller: root.controller
+                anchor: "overflowFollowWindow"
             }
         }
     }

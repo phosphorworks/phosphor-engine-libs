@@ -20,12 +20,16 @@
 #include <PhosphorEngineRuntime/WindowTracker.h>
 
 #include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngineRuntime/RuntimeI18n.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
+#include <PhosphorScreens/PhysicalScreen.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorWorkspaces/ActivityManager.h>
+#include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/ScrollingTemplateStore.h>
 
@@ -489,6 +493,42 @@ void EngineRuntime::connectOverlaySignals()
                                                   m_overlayService->hideSnapAssist();
                                               }
                                           });
+    m_restartScopedConnections << connect(
+        m_windowTracker, &WindowTracker::overflowMoveOsdRequested, this,
+        [this](const QString& sourceScreenId, const QString& targetScreenId, int targetDesktop, bool isDesktopMove) {
+            if (!navigationOsdAllowed(sourceScreenId)) {
+                return;
+            }
+            QString targetLabel;
+            if (isDesktopMove) {
+                if (m_virtualDesktopManager && targetDesktop >= 1) {
+                    const QStringList names = m_virtualDesktopManager->desktopNames();
+                    if (targetDesktop <= names.size()) {
+                        targetLabel = names.at(targetDesktop - 1).trimmed();
+                    }
+                }
+                if (targetLabel.isEmpty()) {
+                    targetLabel = RuntimeI18n::tr("Desktop %1").arg(targetDesktop);
+                }
+            } else {
+                targetLabel = targetScreenId;
+                if (m_screenManager) {
+                    const QString physicalId = PhosphorIdentity::VirtualScreenId::extractPhysicalId(targetScreenId);
+                    const PhosphorScreens::PhysicalScreen phys = m_screenManager->physicalScreenFor(physicalId);
+                    if (!phys.name.isEmpty()) {
+                        targetLabel = phys.name;
+                    }
+                }
+            }
+            const QString text = RuntimeI18n::tr("Moved to %1").arg(targetLabel);
+            if (m_settings && m_settings->osdStyle() == OsdStyle::Text) {
+                showSystemOsd(QStringLiteral("dialog-information"), text);
+                return;
+            }
+            if (m_overlayService) {
+                m_overlayService->showInfoOsd(text, sourceScreenId);
+            }
+        });
 
     // Mid-drag close cleanup: DragResolver holds transient drag state
     // (m_draggedWindowId, m_pendingSnapDragWindowId, m_snapAssistPendingWindowId,

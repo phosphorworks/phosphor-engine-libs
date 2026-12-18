@@ -604,6 +604,34 @@ void WindowTracker::setWindowLeftScreenHook(std::function<void(const QString&, c
     m_windowLeftScreenHook = std::move(hook);
 }
 
+bool WindowTracker::isWindowRuleRouted(const QString& windowId, const QString& screenId)
+{
+    if (const auto it = m_openRoutes.constFind(shadowWindowId(windowId));
+        it != m_openRoutes.constEnd() && it->matched) {
+        return true;
+    }
+    if (!m_ruleStore) {
+        return false;
+    }
+    std::optional<PhosphorRules::WindowQuery> query = buildRuleQueryForWindow(m_windowRegistry, windowId, m_settings);
+    if (!query) {
+        return false;
+    }
+    // Stamp the opening screen before evaluating, and run uncached so this
+    // read never poisons the shared (windowId, revision) cache.
+    if (!screenId.isEmpty()) {
+        stampScreenContext(*query, screenId);
+    }
+    ensureRuleEvaluator();
+    const PhosphorRules::ResolvedActions resolved =
+        m_ruleEvaluator->resolveFiltered(*query, admitWith(admissionForStamped(*query), *query));
+    static const QString kRouteScreen = QString(PhosphorEngineRules::ActionSlot::RouteScreen);
+    static const QString kRouteDesktop = QString(PhosphorEngineRules::ActionSlot::RouteDesktop);
+    static const QString kRouteWorkspace = QString(PhosphorEngineRules::ActionSlot::RouteWorkspace);
+    return resolved.slot(kRouteScreen).has_value() || resolved.slot(kRouteDesktop).has_value()
+        || resolved.slot(kRouteWorkspace).has_value();
+}
+
 bool WindowTracker::applyOpenScreenRouting(const QString& windowId, const QString& screenId,
                                            PhosphorEngine::RestoreReason reason)
 {

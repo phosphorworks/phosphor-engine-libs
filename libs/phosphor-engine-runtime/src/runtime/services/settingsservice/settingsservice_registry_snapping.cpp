@@ -153,6 +153,26 @@ void SettingsService::initializeRegistrySnapping()
     REGISTER_BOOL_SETTING("snappingKeepFloatingAbove", snappingKeepFloatingAbove, setSnappingKeepFloatingAbove)
     REGISTER_BOOL_SETTING("snapUnfloatFallbackToZone", snapUnfloatFallbackToZone, setSnapUnfloatFallbackToZone)
     REGISTER_BOOL_SETTING("autoAssignAllLayouts", autoAssignAllLayouts, setAutoAssignAllLayouts)
+    m_getters[QStringLiteral("snappingOverflowBehavior")] = [this]() {
+        return static_cast<int>(m_settings->snappingOverflowBehavior());
+    };
+    m_setters[QStringLiteral("snappingOverflowBehavior")] = [this](const QVariant& v) {
+        bool valOk = false;
+        const int val = v.toInt(&valOk);
+        if (!valOk) {
+            return false;
+        }
+        if (val == static_cast<int>(SnappingOverflowBehavior::Leave)
+            || val == static_cast<int>(SnappingOverflowBehavior::NextScreen)
+            || val == static_cast<int>(SnappingOverflowBehavior::NextDesktop)
+            || val == static_cast<int>(SnappingOverflowBehavior::NextScreenThenDesktop)) {
+            m_settings->setSnappingOverflowBehavior(static_cast<SnappingOverflowBehavior>(val));
+            return true;
+        }
+        return false;
+    };
+    m_schemas[QStringLiteral("snappingOverflowBehavior")] = QStringLiteral("int");
+    REGISTER_BOOL_SETTING("snappingOverflowFollowWindow", snappingOverflowFollowWindow, setSnappingOverflowFollowWindow)
     REGISTER_BOOL_SETTING("suppressDefaultLayoutAssignment", suppressDefaultLayoutAssignment,
                           setSuppressDefaultLayoutAssignment)
     REGISTER_BOOL_SETTING("sessionOnlyLayoutSwitches", sessionOnlyLayoutSwitches, setSessionOnlyLayoutSwitches)

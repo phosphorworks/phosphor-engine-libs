@@ -4,6 +4,7 @@
 #pragma once
 
 #include <PhosphorEngine/EngineTypes.h>
+#include <PhosphorEngine/OverflowTarget.h>
 #include <QObject>
 
 namespace PhosphorEngine {
@@ -65,6 +66,20 @@ public:
     // programmatic setWindowFloat path stays silent. Read in
     // SnapEngine::unfloatToZone.
     virtual bool unfloatFallbackToZone() const = 0;
+
+    /// Overflow behavior when auto-assign is active and all zones on the source
+    /// screen are occupied. Default Leave preserves floating/last-zone fallback.
+    virtual SnappingOverflowBehavior snappingOverflowBehavior() const
+    {
+        return SnappingOverflowBehavior::Leave;
+    }
+
+    /// When true and an overflow move targets another desktop, switch that screen
+    /// to the destination desktop and focus the moved window.
+    virtual bool snappingOverflowFollowWindow() const
+    {
+        return false;
+    }
 };
 
 } // namespace PhosphorEngine

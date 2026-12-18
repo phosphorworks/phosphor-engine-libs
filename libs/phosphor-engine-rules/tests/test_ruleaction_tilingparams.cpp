@@ -100,7 +100,9 @@ private Q_SLOTS:
             o.insert(QStringLiteral("type"), QString::fromLatin1(ActionType::SetOverflowBehavior));
             o.insert(QStringLiteral("value"), QStringLiteral("cap")); // unknown token rejected
             QVERIFY(!RuleAction::fromJson(o).has_value());
-            for (const QLatin1StringView token : {OverflowBehaviorToken::Float, OverflowBehaviorToken::Unlimited}) {
+            for (const QLatin1StringView token :
+                 {OverflowBehaviorToken::Float, OverflowBehaviorToken::Unlimited, OverflowBehaviorToken::NextScreen,
+                  OverflowBehaviorToken::NextDesktop, OverflowBehaviorToken::NextScreenThenDesktop}) {
                 o.insert(QStringLiteral("value"), QString::fromLatin1(token));
                 QVERIFY2(RuleAction::fromJson(o).has_value(), token.data());
             }

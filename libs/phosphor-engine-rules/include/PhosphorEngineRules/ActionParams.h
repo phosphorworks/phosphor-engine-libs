@@ -429,10 +429,14 @@ inline constexpr QLatin1StringView AsMaster{"asMaster"}; ///< AsMaster (2)
 } // namespace InsertPositionToken
 
 /// Wire tokens for SetOverflowBehavior's `value` param. Ints match
-/// PhosphorTiles::AutotileOverflowBehavior (Float 0 / Unlimited 1).
+/// PhosphorTiles::AutotileOverflowBehavior (Float 0 / Unlimited 1 /
+/// NextScreen 2 / NextDesktop 3 / NextScreenThenDesktop 4).
 namespace OverflowBehaviorToken {
 inline constexpr QLatin1StringView Float{"float"}; ///< AutotileOverflowBehavior::Float (0)
 inline constexpr QLatin1StringView Unlimited{"unlimited"}; ///< Unlimited (1)
+inline constexpr QLatin1StringView NextScreen{"nextScreen"}; ///< NextScreen (2)
+inline constexpr QLatin1StringView NextDesktop{"nextDesktop"}; ///< NextDesktop (3)
+inline constexpr QLatin1StringView NextScreenThenDesktop{"nextScreenThenDesktop"}; ///< NextScreenThenDesktop (4)
 } // namespace OverflowBehaviorToken
 
 /// Wire tokens for SetDragBehavior's `value` param. Ints match

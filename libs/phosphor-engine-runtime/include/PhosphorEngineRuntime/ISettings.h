@@ -156,6 +156,14 @@ public:
     virtual void setAutotileDragBehavior(AutotileDragBehavior behavior) = 0;
     virtual AutotileOverflowBehavior autotileOverflowBehavior() const = 0;
     virtual void setAutotileOverflowBehavior(AutotileOverflowBehavior behavior) = 0;
+    virtual bool autotileOverflowFollowWindow() const
+    {
+        return false;
+    }
+    virtual void setAutotileOverflowFollowWindow(bool follow)
+    {
+        Q_UNUSED(follow);
+    }
 
     // Autotile drag-insert triggers: hold-to-activate list for live
     // re-inserting a dragged window into the autotile stack.
@@ -905,6 +913,8 @@ Q_SIGNALS:
     void moveNewWindowsToLastZoneChanged();
     void restoreOriginalSizeOnUnsnapChanged();
     void snappingStickyWindowHandlingChanged();
+    void snappingOverflowBehaviorChanged();
+    void snappingOverflowFollowWindowChanged();
     void restoreWindowsToZonesOnLoginChanged();
     void snappingRestoreFloatedWindowsOnLoginChanged();
     void autotileRestoreFloatedWindowsOnLoginChanged();
@@ -1136,6 +1146,7 @@ Q_SIGNALS:
     void autotileStickyWindowHandlingChanged();
     void autotileDragBehaviorChanged();
     void autotileOverflowBehaviorChanged();
+    void autotileOverflowFollowWindowChanged();
     // Fired by setLockedScreens on a real change only. A reload, a profile
     // overlay or a per-page reset that moves the key announces through the
     // aggregate settingsChanged instead (lockedScreens carries no Q_PROPERTY).

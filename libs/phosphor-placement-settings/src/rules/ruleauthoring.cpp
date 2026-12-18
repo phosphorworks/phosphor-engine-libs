@@ -467,6 +467,15 @@ QString enumOptionLabel(const QString& type, const QString& key, const QString& 
         if (wireValue == PhosphorEngineRules::OverflowBehaviorToken::Unlimited) {
             return PlacementI18n::tr("Unlimited (no cap)");
         }
+        if (wireValue == PhosphorEngineRules::OverflowBehaviorToken::NextScreen) {
+            return PlacementI18n::tr("Move to the next screen");
+        }
+        if (wireValue == PhosphorEngineRules::OverflowBehaviorToken::NextDesktop) {
+            return PlacementI18n::tr("Move to the next desktop");
+        }
+        if (wireValue == PhosphorEngineRules::OverflowBehaviorToken::NextScreenThenDesktop) {
+            return PlacementI18n::tr("Move to the next screen, then desktop");
+        }
     }
     if (type == ActionType::SetDragBehavior && key == ActionParam::Value) {
         if (wireValue == PhosphorEngineRules::DragBehaviorToken::Float) {

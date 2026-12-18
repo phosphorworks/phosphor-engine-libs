@@ -19,6 +19,11 @@ SettingsCard {
     /// The ConfigPage of the hosting page.
     required property QtObject controller
 
+    /// True when the selected overflow choice can move windows to another
+    /// desktop (SnappingOverflowBehavior::NextDesktop = 3 or
+    /// NextScreenThenDesktop = 4).
+    readonly property bool canMoveToDesktop: Number(card.controller.values.snappingOverflowBehavior) === 3 || Number(card.controller.values.snappingOverflowBehavior) === 4
+
     headerText: PlacementI18n.i18n("Window handling")
     searchAnchor: "windowHandling"
     collapsible: true
@@ -63,6 +68,38 @@ SettingsCard {
                 accessibleName: PlacementI18n.i18n("Auto-assign new windows for all layouts")
                 controller: card.controller
                 anchor: "autoAssignNewWindowsAllLayouts"
+            }
+        }
+
+        SettingsSeparator {}
+
+        SettingsRow {
+            title: PlacementI18n.i18n("Overflow behavior")
+            searchAnchor: "snappingOverflowBehavior"
+            description: PlacementI18n.i18n("When auto-assign fills every zone, Leave on this screen uses normal fallback. Move choices send the window to another screen or desktop with an empty zone.")
+
+            ConfigComboBox {
+                Accessible.name: PlacementI18n.i18n("Snapping overflow behavior")
+                Accessible.description: PlacementI18n.i18n("Selects what happens to a new window when auto-assign is on and every zone is full.")
+                controller: card.controller
+                anchor: "snappingOverflowBehavior"
+            }
+        }
+
+        SettingsSeparator {
+            enabled: card.canMoveToDesktop
+        }
+
+        SettingsRow {
+            enabled: card.canMoveToDesktop
+            title: PlacementI18n.i18n("Show the moved window")
+            searchAnchor: "snappingOverflowFollowWindow"
+            description: PlacementI18n.i18n("When a window moves to another desktop, switch that screen to the desktop and focus the window.")
+
+            ConfigSwitch {
+                accessibleName: PlacementI18n.i18n("Show the moved window")
+                controller: card.controller
+                anchor: "snappingOverflowFollowWindow"
             }
         }
 

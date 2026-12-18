@@ -665,7 +665,9 @@ void appendAppearanceDescriptors(QList<ActionDescriptor>& out)
         .validate =
             [](const QJsonObject& p) {
                 const QString v = p.value(ActionParam::Value).toString();
-                return v == OverflowBehaviorToken::Float || v == OverflowBehaviorToken::Unlimited;
+                return v == OverflowBehaviorToken::Float || v == OverflowBehaviorToken::Unlimited
+                    || v == OverflowBehaviorToken::NextScreen || v == OverflowBehaviorToken::NextDesktop
+                    || v == OverflowBehaviorToken::NextScreenThenDesktop;
             },
         .terminal = false,
         .allowedKeys = {QString(ActionParam::Value)},
@@ -673,7 +675,9 @@ void appendAppearanceDescriptors(QList<ActionDescriptor>& out)
         .params = {P{
             .key = QString(ActionParam::Value),
             .kind = QStringLiteral("enum"),
-            .enumWireValues = {QString(OverflowBehaviorToken::Float), QString(OverflowBehaviorToken::Unlimited)}}},
+            .enumWireValues = {QString(OverflowBehaviorToken::Float), QString(OverflowBehaviorToken::Unlimited),
+                               QString(OverflowBehaviorToken::NextScreen), QString(OverflowBehaviorToken::NextDesktop),
+                               QString(OverflowBehaviorToken::NextScreenThenDesktop)}}},
         .category = QStringLiteral("layoutEngine"),
         .displayOrder = 14,
         .tags = {QString(Tag::LayoutEngine)},

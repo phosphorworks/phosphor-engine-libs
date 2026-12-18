@@ -46,6 +46,12 @@ QString overflowBehaviorToString(PhosphorTiles::AutotileOverflowBehavior behavio
     switch (behavior) {
     case PhosphorTiles::AutotileOverflowBehavior::Unlimited:
         return OverflowUnlimited;
+    case PhosphorTiles::AutotileOverflowBehavior::NextScreen:
+        return OverflowNextScreen;
+    case PhosphorTiles::AutotileOverflowBehavior::NextDesktop:
+        return OverflowNextDesktop;
+    case PhosphorTiles::AutotileOverflowBehavior::NextScreenThenDesktop:
+        return OverflowNextScreenThenDesktop;
     case PhosphorTiles::AutotileOverflowBehavior::Float:
     default:
         return OverflowFloat;
@@ -56,6 +62,15 @@ PhosphorTiles::AutotileOverflowBehavior stringToOverflowBehavior(const QString& 
 {
     if (str == OverflowUnlimited) {
         return PhosphorTiles::AutotileOverflowBehavior::Unlimited;
+    }
+    if (str == OverflowNextScreen) {
+        return PhosphorTiles::AutotileOverflowBehavior::NextScreen;
+    }
+    if (str == OverflowNextDesktop) {
+        return PhosphorTiles::AutotileOverflowBehavior::NextDesktop;
+    }
+    if (str == OverflowNextScreenThenDesktop) {
+        return PhosphorTiles::AutotileOverflowBehavior::NextScreenThenDesktop;
     }
     return PhosphorTiles::AutotileOverflowBehavior::Float;
 }

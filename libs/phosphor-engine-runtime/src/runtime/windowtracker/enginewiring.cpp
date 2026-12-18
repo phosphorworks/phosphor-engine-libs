@@ -102,11 +102,17 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
         // All three engines emit cross-mode focus; dropped like the other two
         // so a rewire cannot double-fire handleCrossModeFocus.
         disconnect(m_snapEngine, &PhosphorEngine::PlacementEngineBase::crossModeFocusRequested, this, nullptr);
+        disconnect(m_snapEngine, &PhosphorEngine::PlacementEngineBase::overflowMoveRequested, this, nullptr);
+        m_snapEngine->setRuleRoutedPredicate({});
+        m_snapEngine->setTargetExcludedPredicate({});
     }
     if (m_autotileEngine) {
         disconnect(m_autotileEngine, &PhosphorEngine::PlacementEngineBase::crossModeMoveRequested, this, nullptr);
         disconnect(m_autotileEngine, &PhosphorEngine::PlacementEngineBase::crossModeSwapRequested, this, nullptr);
         disconnect(m_autotileEngine, &PhosphorEngine::PlacementEngineBase::crossModeFocusRequested, this, nullptr);
+        disconnect(m_autotileEngine, &PhosphorEngine::PlacementEngineBase::overflowMoveRequested, this, nullptr);
+        m_autotileEngine->setRuleRoutedPredicate({});
+        m_autotileEngine->setTargetExcludedPredicate({});
     }
     // Drop the snap-specific state signals (snap-mode-only types, connected below
     // on the typed engine) from the outgoing snap engine — same rule. Uses the
@@ -426,10 +432,30 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
     if (m_autotileEngine) {
         connect(m_autotileEngine, &PhosphorEngine::PlacementEngineBase::crossModeMoveRequested, this,
                 &WindowTracker::handleCrossModeMove, Qt::DirectConnection);
+        connect(m_autotileEngine, &PhosphorEngine::PlacementEngineBase::overflowMoveRequested, this,
+                &WindowTracker::handleOverflowMove, Qt::DirectConnection);
+        m_autotileEngine->setRuleRoutedPredicate([this](const QString& windowId, const QString& screenId) -> bool {
+            return isWindowRuleRouted(windowId, screenId);
+        });
+        m_autotileEngine->setTargetExcludedPredicate(
+            [this](const QString& windowId, const QString& screenId, int desktop, const QString& activity) -> bool {
+                return isPersistedContextDisabled(screenId, desktop, activity)
+                    || isWindowExcludedAt(windowId, screenId, desktop, activity);
+            });
     }
     if (m_snapEngine) {
         connect(m_snapEngine, &PhosphorEngine::PlacementEngineBase::crossModeMoveRequested, this,
                 &WindowTracker::handleCrossModeMove, Qt::DirectConnection);
+        connect(m_snapEngine, &PhosphorEngine::PlacementEngineBase::overflowMoveRequested, this,
+                &WindowTracker::handleOverflowMove, Qt::DirectConnection);
+        m_snapEngine->setRuleRoutedPredicate([this](const QString& windowId, const QString& screenId) -> bool {
+            return isWindowRuleRouted(windowId, screenId);
+        });
+        m_snapEngine->setTargetExcludedPredicate(
+            [this](const QString& windowId, const QString& screenId, int desktop, const QString& activity) -> bool {
+                return isPersistedContextDisabled(screenId, desktop, activity)
+                    || isWindowExcludedAt(windowId, screenId, desktop, activity);
+            });
     }
 
     // Cross-MODE directional swap: like the move above, but a two-way exchange —
