@@ -15,9 +15,12 @@ private Q_SLOTS:
     void defaultConfigLeavesTwoFingerFreeAndReportsConflicts()
     {
         const GestureConfig cfg = defaultConfig();
-        QVERIFY(cfg.enabled);
+        QVERIFY(!cfg.enabled);
         QVERIFY(cfg.naturalScroll);
-        QVERIFY(!cfg.bindings.isEmpty());
+        QCOMPARE(cfg.bindings.size(), 1);
+        QCOMPARE(cfg.bindings.constFirst(),
+                 (GestureBinding{PlacementMode::Scroll, GestureType::Swipe, 3, GestureDirection::AlongAxis,
+                                 GestureAction::ScrollPanStrip}));
 
         // No 2-finger gesture is ever bound by default.
         for (const GestureBinding& b : cfg.bindings) {
@@ -79,34 +82,69 @@ private Q_SLOTS:
                                         {QStringLiteral("action"), QStringLiteral("none")}})
                      .has_value());
 
-        // Scrolling defaults are conflict-free. Autotile and Snap 3-finger directional defaults
-        // flag conflict because 3-finger vertical swipes overlap KWin Overview.
-        QVector<GestureBinding> scrollOnly;
-        for (const GestureBinding& b : cfg.bindings) {
-            if (b.mode == PlacementMode::Scroll) {
-                scrollOnly.append(b);
-            }
-        }
-        QVERIFY(!hasAnyKwinGestureConflict(scrollOnly));
+        // KWin 6 registers all 3-finger and 4-finger swipes (virtual desktop
+        // switching and Overview) plus 3-finger pinches (desktop Zoom).
         QVERIFY(hasAnyKwinGestureConflict(cfg.bindings));
 
-        // 4-finger swipes and 3-finger perpendicular swipes flag KWin conflict.
-        // 3-finger AlongAxis pan in Scrolling does not.
-        QVERIFY(!hasKwinGestureConflict({PlacementMode::Scroll, GestureType::Swipe, 3, GestureDirection::AlongAxis,
-                                         GestureAction::ScrollPanStrip}));
-        QVERIFY(hasKwinGestureConflict({PlacementMode::Scroll, GestureType::Swipe, 4, GestureDirection::AlongAxis,
-                                        GestureAction::ScrollSwapColumn}));
-        QVERIFY(hasKwinGestureConflict({PlacementMode::Scroll, GestureType::Swipe, 3,
-                                        GestureDirection::PerpendicularAxis, GestureAction::ScrollCycleTabs}));
+        for (const GestureDirection dir :
+             {GestureDirection::Any, GestureDirection::Left, GestureDirection::Right, GestureDirection::Up,
+              GestureDirection::Down, GestureDirection::AlongAxis, GestureDirection::PerpendicularAxis}) {
+            QVERIFY(hasKwinGestureConflict(
+                {PlacementMode::Scroll, GestureType::Swipe, 3, dir, GestureAction::ScrollPanStrip}));
+            QVERIFY(hasKwinGestureConflict(
+                {PlacementMode::Scroll, GestureType::Swipe, 4, dir, GestureAction::ScrollSwapColumn}));
+            QVERIFY(!hasKwinGestureConflict(
+                {PlacementMode::Scroll, GestureType::Swipe, 2, dir, GestureAction::ScrollPanStrip}));
+            QVERIFY(!hasKwinGestureConflict(
+                {PlacementMode::Scroll, GestureType::Swipe, 5, dir, GestureAction::ScrollPanStrip}));
+            QVERIFY(!hasKwinGestureConflict({PlacementMode::Scroll, GestureType::Swipe, 3, dir, GestureAction::None}));
+        }
+
+        for (const GestureDirection dir : {GestureDirection::PinchIn, GestureDirection::PinchOut}) {
+            QVERIFY(hasKwinGestureConflict(
+                {PlacementMode::Scroll, GestureType::Pinch, 3, dir, GestureAction::ScrollCycleWidthNarrower}));
+            QVERIFY(!hasKwinGestureConflict(
+                {PlacementMode::Scroll, GestureType::Pinch, 2, dir, GestureAction::ScrollCycleWidthNarrower}));
+            QVERIFY(!hasKwinGestureConflict(
+                {PlacementMode::Scroll, GestureType::Pinch, 4, dir, GestureAction::ScrollCycleWidthNarrower}));
+            QVERIFY(!hasKwinGestureConflict(
+                {PlacementMode::Scroll, GestureType::Pinch, 5, dir, GestureAction::ScrollCycleWidthNarrower}));
+            QVERIFY(!hasKwinGestureConflict({PlacementMode::Scroll, GestureType::Pinch, 3, dir, GestureAction::None}));
+        }
+
+        // Invalid mode/action pairs, invalid type/direction pairs, and hold gestures never report a KWin conflict.
+        QVERIFY(!hasKwinGestureConflict(
+            {PlacementMode::None, GestureType::Swipe, 3, GestureDirection::Left, GestureAction::ScrollPanStrip}));
+        QVERIFY(!hasKwinGestureConflict(
+            {PlacementMode::Snap, GestureType::Swipe, 3, GestureDirection::Left, GestureAction::ScrollPanStrip}));
+        QVERIFY(!hasKwinGestureConflict(
+            {PlacementMode::Scroll, GestureType::Pinch, 3, GestureDirection::Left, GestureAction::ScrollToggleFloat}));
+        for (const int fingers : {2, 3, 4, 5}) {
+            QVERIFY(!hasKwinGestureConflict({PlacementMode::Scroll, GestureType::Hold, fingers, GestureDirection::Any,
+                                             GestureAction::ScrollToggleFloat}));
+        }
     }
 
     void selectiveClaimPassesThroughTwoFingerAndUnboundAndSuppressed()
     {
+        // Default config has gestures disabled -> never claims any gesture.
         GestureStateMachine sm;
+        QVERIFY(!sm.beginSwipe(3, PlacementMode::Scroll, false));
+        QVERIFY(!sm.beginSwipe(3, PlacementMode::Autotile, false));
+        QVERIFY(!sm.beginSwipe(3, PlacementMode::Snap, false));
+
+        GestureConfig enabledCfg = defaultConfig();
+        enabledCfg.enabled = true;
+        sm.setConfig(enabledCfg);
+
         // 2-finger swipe in every mode -> never claimed.
         QVERIFY(!sm.beginSwipe(2, PlacementMode::Scroll, false));
         QVERIFY(!sm.beginSwipe(2, PlacementMode::Autotile, false));
         QVERIFY(!sm.beginSwipe(2, PlacementMode::Snap, false));
+
+        // Autotile and Snap are unbound by default -> never claimed.
+        QVERIFY(!sm.beginSwipe(3, PlacementMode::Autotile, false));
+        QVERIFY(!sm.beginSwipe(3, PlacementMode::Snap, false));
 
         // 4-finger swipe is unbound by default -> never claimed.
         QVERIFY(!sm.beginSwipe(4, PlacementMode::Scroll, false));
@@ -118,11 +156,9 @@ private Q_SLOTS:
 
         // Suppressed (lock screen, active drag, fullscreen bypass) -> never claimed.
         QVERIFY(!sm.beginSwipe(3, PlacementMode::Scroll, false, /*suppressed=*/true));
-        QVERIFY(!sm.beginSwipe(3, PlacementMode::Autotile, false, /*suppressed=*/true));
-        QVERIFY(!sm.beginSwipe(3, PlacementMode::Snap, false, /*suppressed=*/true));
 
         // Master toggle off -> never claimed.
-        GestureConfig off = defaultConfig();
+        GestureConfig off = enabledCfg;
         off.enabled = false;
         sm.setConfig(off);
         QVERIFY(!sm.beginSwipe(3, PlacementMode::Scroll, false));
@@ -130,7 +166,10 @@ private Q_SLOTS:
 
     void scrollingContinuousPanTracksAndSettlesAndCancels()
     {
+        GestureConfig cfg = defaultConfig();
+        cfg.enabled = true;
         GestureStateMachine sm;
+        sm.setConfig(cfg);
         QVERIFY(sm.beginSwipe(3, PlacementMode::Scroll, /*stripVertical=*/false));
 
         // Inside deadzone: claimed, not locked yet, 0 pan delta.
@@ -177,7 +216,15 @@ private Q_SLOTS:
 
     void discreteSwipeThresholdAndCancelAcrossAutotileAndSnap()
     {
+        GestureConfig cfg = defaultConfig();
+        cfg.enabled = true;
+        cfg.bindings.append(
+            {PlacementMode::Autotile, GestureType::Swipe, 3, GestureDirection::Any, GestureAction::TileFocusDirection});
+        cfg.bindings.append(
+            {PlacementMode::Snap, GestureType::Swipe, 3, GestureDirection::Any, GestureAction::SnapFocusDirection});
+
         GestureStateMachine sm;
+        sm.setConfig(cfg);
         // Autotile 3-finger right swipe past threshold triggers TileFocusDirection(Right).
         QVERIFY(sm.beginSwipe(3, PlacementMode::Autotile, false));
         QVERIFY(!sm.updateSwipe(20.0, 0.0, 0.016).thresholdCrossed);
@@ -202,6 +249,7 @@ private Q_SLOTS:
     void pinchBindingTriggersInAndOutAndHonorsCancel()
     {
         GestureConfig cfg = defaultConfig();
+        cfg.enabled = true;
         cfg.bindings.append({PlacementMode::Scroll, GestureType::Pinch, 3, GestureDirection::PinchIn,
                              GestureAction::ScrollCycleWidthNarrower});
         cfg.bindings.append({PlacementMode::Scroll, GestureType::Pinch, 3, GestureDirection::PinchOut,
@@ -235,7 +283,10 @@ private Q_SLOTS:
     {
         // Turning naturalScroll off inverts continuous pan sign, but discrete swipes still follow finger direction.
         GestureConfig cfg = defaultConfig();
+        cfg.enabled = true;
         cfg.naturalScroll = false;
+        cfg.bindings.append(
+            {PlacementMode::Autotile, GestureType::Swipe, 3, GestureDirection::Any, GestureAction::TileFocusDirection});
         cfg.bindings.append(
             {PlacementMode::Scroll, GestureType::Hold, 3, GestureDirection::Any, GestureAction::ScrollToggleFloat});
 
@@ -259,6 +310,7 @@ private Q_SLOTS:
 
         // Reversing onto an unbound opposite direction clears thresholdCrossed and does not fire the original action.
         GestureConfig rightOnly = defaultConfig();
+        rightOnly.enabled = true;
         rightOnly.bindings = {
             {PlacementMode::Snap, GestureType::Swipe, 3, GestureDirection::Right, GestureAction::SnapFocusDirection}};
         sm.setConfig(rightOnly);

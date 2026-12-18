@@ -110,6 +110,7 @@ private Q_SLOTS:
         auto backend = std::make_unique<PhosphorConfig::JsonBackend>(dir.filePath(QStringLiteral("config.json")));
         Settings settings(backend.get(), nullptr, nullptr, nullptr);
 
+        QVERIFY(!settings.gesturesEnabled());
         QCOMPARE(settings.gesturesEnabled(), ConfigDefaults::gesturesEnabled());
         QCOMPARE(settings.gesturesNaturalScroll(), ConfigDefaults::gesturesNaturalScroll());
         QCOMPARE(settings.gesturesSwipeThreshold(), ConfigDefaults::gesturesSwipeThreshold());
@@ -136,15 +137,21 @@ private Q_SLOTS:
         // Malformed entries and duplicate trigger keys are canonicalized cleanly.
         QVariantList raw;
         raw.append(QStringLiteral("not-a-map"));
-        raw.append(bindingToVariantMap(GestureBinding{PlacementMode::Scroll, GestureType::Swipe, 3,
-                                                      GestureDirection::AlongAxis, GestureAction::ScrollPanStrip}));
-        raw.append(bindingToVariantMap(GestureBinding{PlacementMode::Scroll, GestureType::Swipe, 3,
-                                                      GestureDirection::AlongAxis, GestureAction::ScrollFocusNext}));
+        raw.append(bindingToVariantMap(GestureBinding{PlacementMode::Snap, GestureType::Swipe, 3, GestureDirection::Any,
+                                                      GestureAction::SnapFocusDirection}));
+        raw.append(bindingToVariantMap(GestureBinding{PlacementMode::Snap, GestureType::Swipe, 3, GestureDirection::Any,
+                                                      GestureAction::SnapMoveDirection}));
         settings.setGesturesBindings(raw);
-        QCOMPARE(settings.gesturesBindings().size(), 1);
+        const QVariantList canonical = settings.gesturesBindings();
+        QCOMPARE(canonical.size(), 1);
+        QCOMPARE(canonical.constFirst().toMap().value(QStringLiteral("action")).toString(),
+                 QStringLiteral("snap.focus_direction"));
 
         // Reset restores defaults.
+        settings.setGesturesEnabled(true);
+        QVERIFY(settings.gesturesEnabled());
         settings.reset();
+        QVERIFY(!settings.gesturesEnabled());
         QCOMPARE(settings.gesturesSwipeThreshold(), ConfigDefaults::gesturesSwipeThreshold());
         QCOMPARE(settings.gesturesBindings(), ConfigDefaults::gesturesBindings());
     }
@@ -161,6 +168,8 @@ private Q_SLOTS:
             QJsonDocument::fromJson(svc.getSettingSchema(QStringLiteral("gesturesBindings")).toUtf8()).object();
         QCOMPARE(schemaObj.value(QLatin1String("type")).toString(), QStringLiteral("maplist"));
 
+        QVERIFY(svc.setSetting(QStringLiteral("gesturesEnabled"), true));
+        QCOMPARE(svc.getSetting(QStringLiteral("gesturesEnabled")).value().toBool(), true);
         QVERIFY(svc.setSetting(QStringLiteral("gesturesEnabled"), false));
         QCOMPARE(svc.getSetting(QStringLiteral("gesturesEnabled")).value().toBool(), false);
 

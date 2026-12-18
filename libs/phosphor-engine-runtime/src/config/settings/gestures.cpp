@@ -23,6 +23,10 @@ static_assert(ConfigDefaults::gesturesAxisLockDeadzone() == ISettings::GesturesA
               "ConfigDefaults and ISettings disagree on gesturesAxisLockDeadzone default");
 static_assert(ConfigDefaults::gesturesPanSensitivity() == ISettings::GesturesPanSensitivityDefault,
               "ConfigDefaults and ISettings disagree on gesturesPanSensitivity default");
+static_assert(ConfigDefaults::gesturesEnabled() == TouchpadConfig::DefaultEnabled,
+              "ConfigDefaults and TouchpadGestures disagree on enabled default");
+static_assert(ConfigDefaults::gesturesNaturalScroll() == TouchpadConfig::DefaultNaturalScroll,
+              "ConfigDefaults and TouchpadGestures disagree on naturalScroll default");
 static_assert(ConfigDefaults::gesturesSwipeThreshold() == TouchpadConfig::DefaultSwipeThreshold,
               "ConfigDefaults and TouchpadGestures disagree on swipeThreshold default");
 static_assert(ConfigDefaults::gesturesSwipeThresholdMin() == TouchpadConfig::MinSwipeThreshold

@@ -94,17 +94,12 @@ QVector<GestureBinding> defaultBindings()
 {
     // Two-finger gestures remain unbound by default so Wayland application
     // scrolling and pinch-zoom pass through untouched.
-    // 4-finger swipes and 3-finger perpendicular swipes in Scrolling remain
-    // unbound so KWin Overview and virtual desktop switching stay free.
+    // Autotiling and Snapping start unbound to avoid intercepting KWin
+    // virtual desktop swipes on non-scrolling desktops.
+    // Four-finger swipes also stay free for KWin Overview and virtual desktops.
     return {
         // Scrolling mode: 3-finger swipe along strip axis -> 1:1 continuous pan
         {PlacementMode::Scroll, GestureType::Swipe, 3, GestureDirection::AlongAxis, GestureAction::ScrollPanStrip},
-
-        // Autotiling mode: 3-finger directional swipe -> focus neighbor
-        {PlacementMode::Autotile, GestureType::Swipe, 3, GestureDirection::Any, GestureAction::TileFocusDirection},
-
-        // Snapping mode: 3-finger directional swipe -> focus adjacent zone
-        {PlacementMode::Snap, GestureType::Swipe, 3, GestureDirection::Any, GestureAction::SnapFocusDirection},
     };
 }
 
@@ -290,17 +285,19 @@ bool isDirectionValidForType(GestureType type, GestureDirection direction) noexc
 
 bool hasKwinGestureConflict(const GestureBinding& binding) noexcept
 {
-    if (binding.action == GestureAction::None || binding.type != GestureType::Swipe) {
+    if (!isActionValidForMode(binding.mode, binding.action)
+        || !isDirectionValidForType(binding.type, binding.direction)) {
         return false;
     }
-    // KWin built-ins use 4-finger swipes for virtual desktop switching and
-    // 4-finger / 3-finger vertical swipes for Overview / Desktop Grid.
-    if (binding.fingers == 4) {
-        return true;
+    // KWin 6 registers all 3-finger and 4-finger swipes.
+    // VirtualDesktopManager binds 3-finger all-direction and 4-finger horizontal swipes.
+    // OverviewEffect binds 4-finger vertical swipes.
+    // ZoomEffect binds 3-finger pinches by default.
+    if (binding.type == GestureType::Swipe) {
+        return binding.fingers == 3 || binding.fingers == 4;
     }
-    if (binding.fingers == 3) {
-        return binding.direction == GestureDirection::Up || binding.direction == GestureDirection::Down
-            || binding.direction == GestureDirection::PerpendicularAxis || binding.direction == GestureDirection::Any;
+    if (binding.type == GestureType::Pinch) {
+        return binding.fingers == 3;
     }
     return false;
 }
