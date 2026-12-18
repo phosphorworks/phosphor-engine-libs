@@ -1,0 +1,1066 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include <PhosphorEngine/OverflowTarget.h>
+#include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngineRules/ActionParams.h>
+#include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorEngineRules/MatchFields.h>
+#include <PhosphorEngineRules/Registration.h>
+#include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/RuleService.h>
+#include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorEngineRuntime/SettingsService.h>
+#include <PhosphorEngineRuntime/SnapService.h>
+#include <PhosphorEngineRuntime/TilingService.h>
+#include <PhosphorEngineRuntime/WindowTracker.h>
+#include <PhosphorLayer/ILayerShellTransport.h>
+#include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorProtocol/ServiceConstants.h>
+#include <PhosphorProtocol/WindowTypeEnum.h>
+#include <PhosphorRules/FieldRegistry.h>
+#include <PhosphorRules/MatchExpression.h>
+#include <PhosphorRules/Rule.h>
+#include <PhosphorRules/RuleAction.h>
+#include <PhosphorScreens/IPhysicalScreenSource.h>
+#include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorTileEngine/AutotileConfig.h>
+#include <PhosphorTileEngine/AutotileEngine.h>
+#include <PhosphorTiles/AutotileConstants.h>
+#include <PhosphorTiles/TilingState.h>
+#include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
+#include <PhosphorZones/Layout.h>
+#include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/Zone.h>
+
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRect>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QUuid>
+#include <QtTest/QtTest>
+
+#include <memory>
+
+namespace OverflowMoveTest {
+
+using PhosphorEngine::SnappingOverflowBehavior;
+using PhosphorEngineRuntime::EngineRuntime;
+using PhosphorEngineRuntime::Settings;
+using PhosphorEngineRuntime::SettingsService;
+using PhosphorEngineRuntime::WindowTracker;
+using PhosphorProtocol::WindowType;
+using PhosphorScreens::IPhysicalScreenSource;
+using PhosphorScreens::PhysicalScreen;
+using PhosphorTileEngine::AutotileConfig;
+using PhosphorTileEngine::AutotileEngine;
+using PhosphorTiles::AutotileOverflowBehavior;
+namespace MetaKey = PhosphorProtocol::Service::WindowMetadataKey;
+
+const QString kScreenA = QStringLiteral("Acme:DisplayA:1001");
+const QString kScreenB = QStringLiteral("Acme:DisplayB:2002");
+
+QString desktopId(int n)
+{
+    return QStringLiteral("desktop-%1").arg(n);
+}
+
+class FakePhysicalScreenSource final : public IPhysicalScreenSource
+{
+    Q_OBJECT
+public:
+    explicit FakePhysicalScreenSource(QVector<PhysicalScreen> initial, QObject* parent = nullptr)
+        : IPhysicalScreenSource(parent)
+        , m_screens(std::move(initial))
+    {
+    }
+
+    QVector<PhysicalScreen> screens() const override
+    {
+        return m_screens;
+    }
+
+    PhysicalScreen primaryScreen() const override
+    {
+        return m_screens.isEmpty() ? PhysicalScreen{} : m_screens.first();
+    }
+
+    void removeScreen(const QString& identifier)
+    {
+        for (qsizetype i = 0; i < m_screens.size(); ++i) {
+            if (m_screens.at(i).identifier == identifier) {
+                const PhysicalScreen removed = m_screens.takeAt(i);
+                Q_EMIT screenRemoved(removed);
+                return;
+            }
+        }
+    }
+
+private:
+    QVector<PhysicalScreen> m_screens;
+};
+
+class StubLayerShellTransport final : public PhosphorLayer::ILayerShellTransport
+{
+public:
+    bool isSupported() const override
+    {
+        return false;
+    }
+    std::unique_ptr<PhosphorLayer::ITransportHandle> attach(QQuickWindow*,
+                                                            const PhosphorLayer::TransportAttachArgs&) override
+    {
+        return nullptr;
+    }
+    CompositorLostCookie addCompositorLostCallback(CompositorLostCallback) override
+    {
+        return 1;
+    }
+    void removeCompositorLostCallback(CompositorLostCookie) override
+    {
+    }
+};
+
+class RemovableDesktopBackend final : public PhosphorWorkspaces::IVirtualDesktopBackend
+{
+public:
+    explicit RemovableDesktopBackend(int count)
+    {
+        for (int i = 1; i <= count; ++i) {
+            m_snapshot.desktops.append(PhosphorWorkspaces::DesktopEntry{.position = i - 1,
+                                                                        .id = desktopId(i),
+                                                                        .name = QStringLiteral("Desktop %1").arg(i)});
+        }
+        m_snapshot.currentId = desktopId(1);
+        m_snapshot.rows = 1;
+    }
+
+    bool removeDesktopNow(const QString& id)
+    {
+        qsizetype removedAt = -1;
+        for (qsizetype i = 0; i < m_snapshot.desktops.size(); ++i) {
+            if (m_snapshot.desktops.at(i).id == id) {
+                removedAt = i;
+            }
+        }
+        if (removedAt < 0) {
+            return false;
+        }
+        m_snapshot.desktops.removeAt(removedAt);
+        if (m_snapshot.currentId == id && !m_snapshot.desktops.isEmpty()) {
+            m_snapshot.currentId = m_snapshot.desktops.value(qMin(removedAt, m_snapshot.desktops.size() - 1)).id;
+        }
+        for (qsizetype i = removedAt; i < m_snapshot.desktops.size(); ++i) {
+            m_snapshot.desktops[i].position = int(i);
+            Q_EMIT desktopDataChanged(m_snapshot.desktops.at(i).id, int(i), m_snapshot.desktops.at(i).name);
+        }
+        Q_EMIT desktopRemoved(id);
+        Q_EMIT countChanged(int(m_snapshot.desktops.size()));
+        return true;
+    }
+
+    QString currentDesktopId() const
+    {
+        return m_snapshot.currentId;
+    }
+
+    bool connectToSource() override
+    {
+        return true;
+    }
+    bool isReachable() const override
+    {
+        return true;
+    }
+    void subscribe() override
+    {
+    }
+    void unsubscribe() override
+    {
+    }
+    std::optional<Snapshot> readSnapshot() override
+    {
+        return m_snapshot;
+    }
+    void readSnapshotAsync(SnapshotCallback done) override
+    {
+        if (done) {
+            done(std::optional<Snapshot>(m_snapshot));
+        }
+    }
+    void setCurrentDesktop(const QString& id) override
+    {
+        m_snapshot.currentId = id;
+        Q_EMIT currentChanged(id);
+    }
+    void createDesktop(uint, const QString&, AnswerCallback done) override
+    {
+        if (done) {
+            done(false);
+        }
+    }
+    void removeDesktop(const QString&, AnswerCallback done) override
+    {
+        if (done) {
+            done(false);
+        }
+    }
+    void setDesktopName(const QString&, const QString&) override
+    {
+    }
+
+private:
+    Snapshot m_snapshot;
+};
+
+struct World
+{
+    FakePhysicalScreenSource* screenSource = nullptr;
+    RemovableDesktopBackend* desktops = nullptr;
+    std::unique_ptr<EngineRuntime> runtime;
+    bool started = false;
+
+    explicit World(int screenCount = 2, int desktopCount = 2)
+    {
+        QVector<PhysicalScreen> screens;
+        screens.append(PhysicalScreen{
+            .name = QStringLiteral("DP-1"),
+            .identifier = kScreenA,
+            .geometry = QRect(0, 0, 2560, 1440),
+            .qscreen = nullptr,
+        });
+        if (screenCount >= 2) {
+            screens.append(PhysicalScreen{
+                .name = QStringLiteral("DP-2"),
+                .identifier = kScreenB,
+                .geometry = QRect(2560, 0, 1920, 1080),
+                .qscreen = nullptr,
+            });
+        }
+
+        EngineRuntime::Platform platform;
+        platform.layerShell = std::make_unique<StubLayerShellTransport>();
+        auto src = std::make_unique<FakePhysicalScreenSource>(screens);
+        screenSource = src.get();
+        platform.physicalScreens = std::move(src);
+
+        auto desk = std::make_unique<RemovableDesktopBackend>(desktopCount);
+        desktops = desk.get();
+        platform.desktops = std::move(desk);
+        platform.useGeometrySensors = false;
+        runtime = std::make_unique<EngineRuntime>(std::move(platform));
+    }
+
+    ~World()
+    {
+        if (started) {
+            runtime->stop();
+        }
+    }
+
+    bool start()
+    {
+        if (!runtime->init()) {
+            return false;
+        }
+        runtime->start();
+        started = true;
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        if (screenSource->screens().size() >= 2) {
+            runtime->windowTracker()->seedScreenDesktop(kScreenB, 1);
+        }
+        return runtime->ruleService()->setAllRules(QStringLiteral("{\"rules\":[]}"));
+    }
+
+    AutotileEngine* autotile() const
+    {
+        return dynamic_cast<AutotileEngine*>(runtime->autotileEngine());
+    }
+
+    PhosphorSnapEngine::SnapEngine* snap() const
+    {
+        return runtime->windowTracker()->snapEngine();
+    }
+
+    void assignAutotile(const QString& screenId, const QString& algorithmId = QStringLiteral("bsp")) const
+    {
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = algorithmId;
+        runtime->layoutManager()->setAssignmentEntryDirect(screenId, 0, QString(), entry);
+        QCoreApplication::processEvents();
+    }
+
+    PhosphorZones::Layout* assignTwoZoneSnapping(const QString& screenId, bool layoutAutoAssign = false) const
+    {
+        auto* registry = runtime->layoutManager();
+        auto* layout = new PhosphorZones::Layout(QStringLiteral("Two Halves %1").arg(screenId), registry);
+        layout->setAutoAssign(layoutAutoAssign);
+        auto* left = new PhosphorZones::Zone(layout);
+        left->setZoneNumber(1);
+        left->setRelativeGeometry(QRectF(0.0, 0.0, 0.5, 1.0));
+        layout->addZone(left);
+
+        auto* right = new PhosphorZones::Zone(layout);
+        right->setZoneNumber(2);
+        right->setRelativeGeometry(QRectF(0.5, 0.0, 0.5, 1.0));
+        layout->addZone(right);
+
+        registry->addLayout(layout);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Snapping;
+        entry.snappingLayout = layout->id().toString();
+        registry->setAssignmentEntryDirect(screenId, 0, QString(), entry);
+        QCoreApplication::processEvents();
+        return layout;
+    }
+
+    QString pushWindow(const QString& instanceId, const QString& appId, const QRect& frame, int desktop = 1,
+                       bool sticky = false) const
+    {
+        QVariantMap extended;
+        extended.insert(QString(MetaKey::Width), frame.width());
+        extended.insert(QString(MetaKey::Height), frame.height());
+        extended.insert(QString(MetaKey::PositionX), frame.x());
+        extended.insert(QString(MetaKey::PositionY), frame.y());
+        runtime->windowTracker()->setWindowMetadata(instanceId, appId, appId, instanceId, QString(), 100, desktop,
+                                                    QString(), static_cast<int>(WindowType::Normal), extended);
+        const QString wid = QStringLiteral("%1|%2").arg(appId, instanceId);
+        runtime->windowTracker()->setFrameGeometry(wid, frame.x(), frame.y(), frame.width(), frame.height());
+        if (sticky) {
+            runtime->windowTracker()->setWindowSticky(wid, true);
+        }
+        return wid;
+    }
+
+    void openAutotileWindow(const QString& wid, const QString& screenId) const
+    {
+        runtime->tilingService()->windowOpened(wid, screenId, 0, 0);
+        QCoreApplication::processEvents();
+    }
+
+    bool isAutotileFloating(const QString& screenId, const QString& wid) const
+    {
+        const auto* state = dynamic_cast<const PhosphorTiles::TilingState*>(autotile()->stateForScreen(screenId));
+        return state && state->floatingWindows().contains(wid);
+    }
+
+    void openSnapWindow(const QString& wid, const QString& screenId, bool sticky = false) const
+    {
+        int x = 0;
+        int y = 0;
+        int w = 0;
+        int h = 0;
+        bool shouldSnap = false;
+        runtime->snapService()->resolveWindowRestore(wid, screenId, sticky, 0, x, y, w, h, shouldSnap);
+        QCoreApplication::processEvents();
+    }
+};
+
+} // namespace OverflowMoveTest
+
+using namespace OverflowMoveTest;
+
+class TestOverflowMove : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_dataDir;
+    std::unique_ptr<QTemporaryDir> m_xdgDir;
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        QVERIFY(m_dataDir.isValid());
+        const QString algoDir = m_dataDir.path() + QStringLiteral("/phosphor-works/algorithms");
+        QVERIFY(QDir().mkpath(algoDir));
+        QVERIFY(QFile::copy(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR "/algorithms/bsp.luau"),
+                            algoDir + QStringLiteral("/bsp.luau")));
+        QVERIFY(QFile::copy(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR "/algorithms/master-stack.luau"),
+                            algoDir + QStringLiteral("/master-stack.luau")));
+        qputenv("XDG_DATA_DIRS", m_dataDir.path().toUtf8());
+        PhosphorPaths::setAppDirectoryName(QStringLiteral("test-overflow-move"));
+        PhosphorEngineRules::registerAllActions(PhosphorRules::ActionRegistry::instance());
+        PhosphorEngineRules::registerPlacementFields(PhosphorRules::FieldRegistry::instance());
+    }
+
+    void init()
+    {
+        m_xdgDir = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_xdgDir->isValid());
+        const QString root = m_xdgDir->path();
+        for (const char* sub : {"config", "data", "state", "cache"}) {
+            QVERIFY(QDir().mkpath(root + QLatin1Char('/') + QLatin1String(sub)));
+        }
+        qputenv("XDG_CONFIG_HOME", (root + QStringLiteral("/config")).toUtf8());
+        qputenv("XDG_DATA_HOME", (root + QStringLiteral("/data")).toUtf8());
+        qputenv("XDG_STATE_HOME", (root + QStringLiteral("/state")).toUtf8());
+        qputenv("XDG_CACHE_HOME", (root + QStringLiteral("/cache")).toUtf8());
+    }
+
+    void cleanup()
+    {
+        m_xdgDir.reset();
+    }
+
+    void settings_roundTripAndValidation()
+    {
+        World world(1, 2);
+        QVERIFY(world.start());
+        Settings* settings = world.runtime->settings();
+        SettingsService* service = world.runtime->settingsService();
+        QVERIFY(settings != nullptr);
+        QVERIFY(service != nullptr);
+
+        // Autotile overflow behavior: values 0..4 round-trip through Settings and SettingsService.
+        for (int v : {0, 1, 2, 3, 4}) {
+            QVERIFY(service->setSetting(QStringLiteral("autotileOverflowBehavior"), v));
+            QCOMPARE(static_cast<int>(settings->autotileOverflowBehavior()), v);
+            const auto readBack = service->getSetting(QStringLiteral("autotileOverflowBehavior"));
+            QVERIFY(readBack.has_value());
+            QCOMPARE(readBack->toInt(), v);
+        }
+        // Value 5 is rejected by SettingsService and falls back to Float (0) through the schema.
+        QVERIFY(!service->setSetting(QStringLiteral("autotileOverflowBehavior"), 5));
+        settings->setAutotileOverflowBehavior(static_cast<AutotileOverflowBehavior>(5));
+        QCOMPARE(settings->autotileOverflowBehavior(), AutotileOverflowBehavior::Float);
+
+        // Autotile follow window toggle round-trips.
+        QCOMPARE(settings->autotileOverflowFollowWindow(), false);
+        QVERIFY(service->setSetting(QStringLiteral("autotileOverflowFollowWindow"), true));
+        QCOMPARE(settings->autotileOverflowFollowWindow(), true);
+
+        // Snapping overflow behavior: values 0, 2, 3, 4 round-trip. Values 1 and 5 are rejected by
+        // SettingsService and fall back to Leave (0) through the schema.
+        for (int v : {0, 2, 3, 4}) {
+            QVERIFY(service->setSetting(QStringLiteral("snappingOverflowBehavior"), v));
+            QCOMPARE(static_cast<int>(settings->snappingOverflowBehavior()), v);
+            const auto readBack = service->getSetting(QStringLiteral("snappingOverflowBehavior"));
+            QVERIFY(readBack.has_value());
+            QCOMPARE(readBack->toInt(), v);
+        }
+        QVERIFY(!service->setSetting(QStringLiteral("snappingOverflowBehavior"), 1));
+        settings->setSnappingOverflowBehavior(static_cast<SnappingOverflowBehavior>(1));
+        QCOMPARE(settings->snappingOverflowBehavior(), SnappingOverflowBehavior::Leave);
+        settings->setSnappingOverflowBehavior(SnappingOverflowBehavior::NextScreen);
+        QCOMPARE(settings->snappingOverflowBehavior(), SnappingOverflowBehavior::NextScreen);
+        QVERIFY(!service->setSetting(QStringLiteral("snappingOverflowBehavior"), 5));
+        settings->setSnappingOverflowBehavior(static_cast<SnappingOverflowBehavior>(5));
+        QCOMPARE(settings->snappingOverflowBehavior(), SnappingOverflowBehavior::Leave);
+
+        // Snapping follow window toggle round-trips.
+        QCOMPARE(settings->snappingOverflowFollowWindow(), false);
+        QVERIFY(service->setSetting(QStringLiteral("snappingOverflowFollowWindow"), true));
+        QCOMPARE(settings->snappingOverflowFollowWindow(), true);
+
+        // AutotileConfig JSON round-trip for all enum values plus unknown string fallback.
+        for (auto behavior : {AutotileOverflowBehavior::Float, AutotileOverflowBehavior::Unlimited,
+                              AutotileOverflowBehavior::NextScreen, AutotileOverflowBehavior::NextDesktop,
+                              AutotileOverflowBehavior::NextScreenThenDesktop}) {
+            AutotileConfig cfg;
+            cfg.overflowBehavior = behavior;
+            const QJsonObject json = cfg.toJson();
+            const AutotileConfig restored = AutotileConfig::fromJson(json);
+            QCOMPARE(restored.overflowBehavior, behavior);
+        }
+        QJsonObject bogusJson = AutotileConfig{}.toJson();
+        bogusJson.insert(QStringLiteral("overflowBehavior"), QStringLiteral("invalidValue"));
+        QCOMPARE(AutotileConfig::fromJson(bogusJson).overflowBehavior, AutotileOverflowBehavior::Float);
+    }
+
+    void autotile_nextScreen_movesBeforeInsertWithoutTouchingTiled()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        world.assignAutotile(kScreenB);
+        QVERIFY(world.autotile()->effectiveAlgorithm(kScreenA) != nullptr);
+
+        Settings* settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileInsertPosition(PhosphorTiles::AutotileInsertPosition::AsMaster);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::NextScreen);
+        QCoreApplication::processEvents();
+
+        const QString w1 =
+            world.pushWindow(QStringLiteral("w1"), QStringLiteral("org.example.app"), QRect(100, 100, 800, 600));
+        const QString w2 =
+            world.pushWindow(QStringLiteral("w2"), QStringLiteral("org.example.app"), QRect(120, 120, 800, 600));
+        world.openAutotileWindow(w1, kScreenA);
+        world.openAutotileWindow(w2, kScreenA);
+
+        const auto* stateA =
+            dynamic_cast<const PhosphorTiles::TilingState*>(world.autotile()->stateForScreen(kScreenA));
+        QVERIFY(stateA != nullptr);
+        QCOMPARE(stateA->tiledWindowCount(), 2);
+        const QStringList orderBefore = stateA->tiledWindows();
+
+        // Screen B has no tiled windows yet.
+        const auto* stateBBefore =
+            dynamic_cast<const PhosphorTiles::TilingState*>(world.autotile()->stateForScreen(kScreenB));
+        QCOMPARE(stateBBefore ? stateBBefore->tiledWindowCount() : 0, 0);
+
+        QSignalSpy moveSpy(world.runtime->windowTracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        QSignalSpy osdSpy(world.runtime->windowTracker(), &WindowTracker::overflowMoveOsdRequested);
+
+        const QString w3 =
+            world.pushWindow(QStringLiteral("w3"), QStringLiteral("org.example.app"), QRect(140, 140, 800, 600));
+        world.openAutotileWindow(w3, kScreenA);
+
+        // Move issued to kScreenB. Screen-move OSD emitted. Source tiles remain untouched.
+        QCOMPARE(moveSpy.count(), 1);
+        QCOMPARE(moveSpy.first().at(0).toString(), w3);
+        QCOMPARE(moveSpy.first().at(3).toString(), kScreenB);
+        QCOMPARE(osdSpy.count(), 1);
+        QCOMPARE(osdSpy.first().at(1).toString(), kScreenB);
+        QCOMPARE(osdSpy.first().at(3).toBool(), false);
+
+        QCOMPARE(stateA->tiledWindows(), orderBefore);
+        QVERIFY(!stateA->containsWindow(w3));
+        // Non-creating lookup: screen B still has no windows until w3 arrives there.
+        const auto* stateBAfterMove =
+            dynamic_cast<const PhosphorTiles::TilingState*>(world.autotile()->stateForScreen(kScreenB));
+        QCOMPARE(stateBAfterMove ? stateBAfterMove->tiledWindowCount() : 0, 0);
+
+        // Simulate compositor placing w3 on screen B.
+        world.pushWindow(QStringLiteral("w3"), QStringLiteral("org.example.app"), QRect(2600, 100, 800, 600));
+        world.openAutotileWindow(w3, kScreenB);
+
+        const auto* stateB =
+            dynamic_cast<const PhosphorTiles::TilingState*>(world.autotile()->stateForScreen(kScreenB));
+        QVERIFY(stateB != nullptr);
+        QCOMPARE(stateB->tiledWindows(), QStringList{w3});
+
+        // Closing w1 on screen A must NOT pull w3 back from screen B (never entered OverflowManager).
+        moveSpy.clear();
+        world.autotile()->windowClosed(w1);
+        QCoreApplication::processEvents();
+        QCOMPARE(moveSpy.count(), 0);
+        QCOMPARE(stateA->tiledWindows(), QStringList{w2});
+        QCOMPARE(stateB->tiledWindows(), QStringList{w3});
+    }
+
+    void autotile_lowerMaxWindows_floatsOnlyNeverMoves()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        world.assignAutotile(kScreenB);
+        QVERIFY(world.autotile()->effectiveAlgorithm(kScreenA) != nullptr);
+
+        Settings* settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(3);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::NextScreen);
+        QCoreApplication::processEvents();
+
+        for (int i = 1; i <= 3; ++i) {
+            const QString id = QStringLiteral("w%1").arg(i);
+            const QString wid = world.pushWindow(id, QStringLiteral("org.example.app"), QRect(100, 100, 800, 600));
+            world.openAutotileWindow(wid, kScreenA);
+        }
+
+        const auto* stateA =
+            dynamic_cast<const PhosphorTiles::TilingState*>(world.autotile()->stateForScreen(kScreenA));
+        QVERIFY(stateA != nullptr);
+        QCOMPARE(stateA->tiledWindowCount(), 3);
+
+        QSignalSpy moveSpy(world.runtime->windowTracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        settings->setAutotileMaxWindows(2);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(moveSpy.count(), 0);
+        QCOMPARE(stateA->tiledWindowCount(), 2);
+        QCOMPARE(stateA->floatingWindows().size(), 1);
+    }
+
+    void autotile_nextDesktop_osdAndFollowWindow()
+    {
+        World world(1, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+
+        Settings* settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::NextDesktop);
+        settings->setAutotileOverflowFollowWindow(false);
+        QCoreApplication::processEvents();
+
+        const QString w1 =
+            world.pushWindow(QStringLiteral("w1"), QStringLiteral("org.example.app"), QRect(100, 100, 800, 600));
+        const QString w2 =
+            world.pushWindow(QStringLiteral("w2"), QStringLiteral("org.example.app"), QRect(120, 120, 800, 600));
+        world.openAutotileWindow(w1, kScreenA);
+        world.openAutotileWindow(w2, kScreenA);
+
+        QSignalSpy moveSpy(world.runtime->windowTracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        QSignalSpy osdSpy(world.runtime->windowTracker(), &WindowTracker::overflowMoveOsdRequested);
+        QSignalSpy activateSpy(world.runtime->windowTracker(), &WindowTracker::activateWindowRequested);
+
+        // Follow off: move to desktop 2, emit OSD, do not switch desktop or activate.
+        const QString w3 =
+            world.pushWindow(QStringLiteral("w3"), QStringLiteral("org.example.app"), QRect(140, 140, 800, 600));
+        world.openAutotileWindow(w3, kScreenA);
+
+        QCOMPARE(moveSpy.count(), 1);
+        QCOMPARE(moveSpy.first().at(0).toString(), w3);
+        QCOMPARE(moveSpy.first().at(2).toInt(), 2);
+        QCOMPARE(osdSpy.count(), 1);
+        QCOMPARE(osdSpy.first().at(2).toInt(), 2);
+        QCOMPARE(osdSpy.first().at(3).toBool(), true);
+        QCOMPARE(world.desktops->currentDesktopId(), desktopId(1));
+        QCOMPARE(activateSpy.count(), 0);
+        // Non-creating lookup: desktop 2 has no state until the window arrives there.
+        world.autotile()->setCurrentDesktopForScreen(kScreenA, 2);
+        const AutotileEngine* constEngine = world.autotile();
+        QVERIFY(constEngine->stateForScreen(kScreenA) == nullptr);
+        world.autotile()->setCurrentDesktopForScreen(kScreenA, 1);
+
+        // Follow on: move to desktop 2, switch desktop to 2 and activate window, no OSD.
+        moveSpy.clear();
+        osdSpy.clear();
+        activateSpy.clear();
+        settings->setAutotileOverflowFollowWindow(true);
+        QCoreApplication::processEvents();
+
+        const QString w4 =
+            world.pushWindow(QStringLiteral("w4"), QStringLiteral("org.example.app"), QRect(160, 160, 800, 600));
+        world.openAutotileWindow(w4, kScreenA);
+
+        QCOMPARE(moveSpy.count(), 1);
+        QCOMPARE(moveSpy.first().at(0).toString(), w4);
+        QCOMPARE(moveSpy.first().at(2).toInt(), 2);
+        QCOMPARE(osdSpy.count(), 0);
+        QCOMPARE(world.desktops->currentDesktopId(), desktopId(2));
+        QCOMPARE(activateSpy.count(), 1);
+        QCOMPARE(activateSpy.first().at(0).toString(), w4);
+    }
+
+    void autotile_exclusions_andAntiChain()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        // Screen B is in Snapping mode (cross-mode target must be skipped).
+        world.assignTwoZoneSnapping(kScreenB);
+
+        Settings* settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::NextScreen);
+        QCoreApplication::processEvents();
+
+        const QString w1 =
+            world.pushWindow(QStringLiteral("w1"), QStringLiteral("org.example.app"), QRect(100, 100, 800, 600));
+        const QString w2 =
+            world.pushWindow(QStringLiteral("w2"), QStringLiteral("org.example.app"), QRect(120, 120, 800, 600));
+        world.openAutotileWindow(w1, kScreenA);
+        world.openAutotileWindow(w2, kScreenA);
+
+        QSignalSpy moveSpy(world.runtime->windowTracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        const QString wCross =
+            world.pushWindow(QStringLiteral("wCross"), QStringLiteral("org.example.app"), QRect(140, 140, 800, 600));
+        world.openAutotileWindow(wCross, kScreenA);
+        QCOMPARE(moveSpy.count(), 0);
+        QVERIFY(world.isAutotileFloating(kScreenA, wCross));
+
+        // Now switch Screen B to Autotile too, so moves are eligible.
+        world.assignAutotile(kScreenB);
+        moveSpy.clear();
+
+        // Sticky window must not overflow-move.
+        const QString wSticky = world.pushWindow(QStringLiteral("wSticky"), QStringLiteral("org.example.app"),
+                                                 QRect(150, 150, 800, 600), 1, true);
+        world.openAutotileWindow(wSticky, kScreenA);
+        QCOMPARE(moveSpy.count(), 0);
+
+        // Rule-routed window (RouteToScreen -> kScreenA) must not overflow-move.
+        PhosphorRules::Rule routeRule;
+        routeRule.id = QUuid::createUuid();
+        routeRule.name = QStringLiteral("Pin to A");
+        routeRule.enabled = true;
+        routeRule.priority = 10;
+        routeRule.match = PhosphorRules::MatchExpression::makeLeaf(
+            PhosphorRules::Field::AppId, PhosphorRules::Operator::Equals, QStringLiteral("org.example.pinned"));
+        PhosphorRules::RuleAction action;
+        action.type = QString(PhosphorEngineRules::ActionType::RouteToScreen);
+        action.params = QJsonObject{{QString(PhosphorEngineRules::ActionParam::TargetScreenId), kScreenA}};
+        routeRule.actions.append(action);
+        QVERIFY(world.runtime->ruleService()->addRule(
+            QString::fromUtf8(QJsonDocument(routeRule.toJson()).toJson(QJsonDocument::Compact))));
+        QCoreApplication::processEvents();
+
+        QSignalSpy overflowSpy(world.autotile(), &PhosphorEngine::PlacementEngineBase::overflowMoveRequested);
+        const QString wPinned = world.pushWindow(QStringLiteral("wPinned"), QStringLiteral("org.example.pinned"),
+                                                 QRect(160, 160, 800, 600));
+        world.openAutotileWindow(wPinned, kScreenA);
+        QCOMPARE(overflowSpy.count(), 0);
+        for (const QList<QVariant>& call : std::as_const(moveSpy)) {
+            QVERIFY(call.at(3).toString() != kScreenB);
+        }
+        moveSpy.clear();
+
+        // Anti-chain: move wMove from A to B, then fill B before arrival. Arrival on full B floats without bouncing.
+        const QString wMove =
+            world.pushWindow(QStringLiteral("wMove"), QStringLiteral("org.example.app"), QRect(170, 170, 800, 600));
+        world.openAutotileWindow(wMove, kScreenA);
+        QCOMPARE(moveSpy.count(), 1);
+        QCOMPARE(moveSpy.first().at(3).toString(), kScreenB);
+
+        const QString b1 =
+            world.pushWindow(QStringLiteral("b1"), QStringLiteral("org.example.app"), QRect(2600, 100, 800, 600));
+        const QString b2 =
+            world.pushWindow(QStringLiteral("b2"), QStringLiteral("org.example.app"), QRect(2620, 120, 800, 600));
+        world.openAutotileWindow(b1, kScreenB);
+        world.openAutotileWindow(b2, kScreenB);
+
+        moveSpy.clear();
+        world.openAutotileWindow(wMove, kScreenB);
+        QCOMPARE(moveSpy.count(), 0);
+        QVERIFY(world.isAutotileFloating(kScreenB, wMove));
+    }
+
+    void autotile_targetRemovalWhilePending_cancelsAndFloats()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        world.assignAutotile(kScreenB);
+        QVERIFY(world.autotile()->effectiveAlgorithm(kScreenA) != nullptr);
+
+        Settings* settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::NextScreen);
+        QCoreApplication::processEvents();
+
+        const QString w1 =
+            world.pushWindow(QStringLiteral("w1"), QStringLiteral("org.example.app"), QRect(100, 100, 800, 600));
+        const QString w2 =
+            world.pushWindow(QStringLiteral("w2"), QStringLiteral("org.example.app"), QRect(120, 120, 800, 600));
+        world.openAutotileWindow(w1, kScreenA);
+        world.openAutotileWindow(w2, kScreenA);
+
+        QSignalSpy moveSpy(world.runtime->windowTracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        const QString w3 =
+            world.pushWindow(QStringLiteral("w3"), QStringLiteral("org.example.app"), QRect(140, 140, 800, 600));
+        world.openAutotileWindow(w3, kScreenA);
+        QCOMPARE(moveSpy.count(), 1);
+        QVERIFY(!world.isAutotileFloating(kScreenA, w3));
+
+        // Remove target screen B while move is still pending: w3 must be floated on A instead of stuck.
+        world.screenSource->removeScreen(kScreenB);
+        QCoreApplication::processEvents();
+        QVERIFY(world.isAutotileFloating(kScreenA, w3));
+
+        // Now test desktop removal while pending under NextDesktop.
+        moveSpy.clear();
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::NextDesktop);
+        QCoreApplication::processEvents();
+
+        const QString w4 =
+            world.pushWindow(QStringLiteral("w4"), QStringLiteral("org.example.app"), QRect(160, 160, 800, 600));
+        world.openAutotileWindow(w4, kScreenA);
+        QCOMPARE(moveSpy.count(), 1);
+        QVERIFY(!world.isAutotileFloating(kScreenA, w4));
+
+        QVERIFY(world.desktops->removeDesktopNow(desktopId(2)));
+        QCoreApplication::processEvents();
+        QVERIFY(world.isAutotileFloating(kScreenA, w4));
+    }
+
+    void autotile_nextScreenToUnlimited_backfillsOverflowFloats()
+    {
+        World world(1, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+
+        Settings* settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::NextScreen);
+        QCoreApplication::processEvents();
+
+        const QString w1 =
+            world.pushWindow(QStringLiteral("w1"), QStringLiteral("org.example.app"), QRect(100, 100, 800, 600));
+        const QString w2 =
+            world.pushWindow(QStringLiteral("w2"), QStringLiteral("org.example.app"), QRect(120, 120, 800, 600));
+        const QString w3 =
+            world.pushWindow(QStringLiteral("w3"), QStringLiteral("org.example.app"), QRect(140, 140, 800, 600));
+        world.openAutotileWindow(w1, kScreenA);
+        world.openAutotileWindow(w2, kScreenA);
+        world.openAutotileWindow(w3, kScreenA);
+        QVERIFY(world.isAutotileFloating(kScreenA, w3));
+
+        // Switching from a move mode to Unlimited must backfill overflow-floated windows.
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::Unlimited);
+        QCoreApplication::processEvents();
+        QVERIFY(!world.isAutotileFloating(kScreenA, w3));
+        const auto* stateA =
+            dynamic_cast<const PhosphorTiles::TilingState*>(world.autotile()->stateForScreen(kScreenA));
+        QVERIFY(stateA != nullptr);
+        QCOMPARE(stateA->tiledWindowCount(), 3);
+    }
+
+    void autotile_burstOpens_respectPendingCapacity()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        world.assignAutotile(kScreenB);
+
+        Settings* settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::NextScreenThenDesktop);
+        QCoreApplication::processEvents();
+
+        // Fill A (2/2) and put 1 window on B (1/2, leaving 1 free slot on B).
+        world.openAutotileWindow(
+            world.pushWindow(QStringLiteral("a1"), QStringLiteral("org.example.app"), QRect(100, 100, 800, 600)),
+            kScreenA);
+        world.openAutotileWindow(
+            world.pushWindow(QStringLiteral("a2"), QStringLiteral("org.example.app"), QRect(120, 120, 800, 600)),
+            kScreenA);
+        world.openAutotileWindow(
+            world.pushWindow(QStringLiteral("b1"), QStringLiteral("org.example.app"), QRect(2600, 100, 800, 600)),
+            kScreenB);
+
+        QSignalSpy moveSpy(world.runtime->windowTracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        const QString w3 =
+            world.pushWindow(QStringLiteral("w3"), QStringLiteral("org.example.app"), QRect(140, 140, 800, 600));
+        const QString w4 =
+            world.pushWindow(QStringLiteral("w4"), QStringLiteral("org.example.app"), QRect(160, 160, 800, 600));
+        world.openAutotileWindow(w3, kScreenA);
+        world.openAutotileWindow(w4, kScreenA);
+
+        // First burst window reserves screen B's last slot. Second spills to desktop 2.
+        QCOMPARE(moveSpy.count(), 2);
+        QCOMPARE(moveSpy.at(0).at(0).toString(), w3);
+        QCOMPARE(moveSpy.at(0).at(3).toString(), kScreenB);
+        QCOMPARE(moveSpy.at(1).at(0).toString(), w4);
+        QCOMPARE(moveSpy.at(1).at(2).toInt(), 2);
+    }
+
+    void autotile_closeWhilePending_doesNotResurrectOnTargetRemoval()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        world.assignAutotile(kScreenB);
+
+        Settings* settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::NextScreen);
+        QCoreApplication::processEvents();
+
+        world.openAutotileWindow(
+            world.pushWindow(QStringLiteral("w1"), QStringLiteral("org.example.app"), QRect(100, 100, 800, 600)),
+            kScreenA);
+        world.openAutotileWindow(
+            world.pushWindow(QStringLiteral("w2"), QStringLiteral("org.example.app"), QRect(120, 120, 800, 600)),
+            kScreenA);
+
+        const QString w3 =
+            world.pushWindow(QStringLiteral("w3"), QStringLiteral("org.example.app"), QRect(140, 140, 800, 600));
+        world.openAutotileWindow(w3, kScreenA);
+        QVERIFY(world.autotile()->hasPendingOverflowMove(w3));
+
+        // Closing the window while pending must drop its tracking so screen removal does not resurrect it.
+        world.runtime->windowTracker()->windowClosed(w3, kScreenA);
+        QCoreApplication::processEvents();
+        QVERIFY(!world.autotile()->hasPendingOverflowMove(w3));
+
+        world.screenSource->removeScreen(kScreenB);
+        QCoreApplication::processEvents();
+        QVERIFY(!world.isAutotileFloating(kScreenA, w3));
+    }
+
+    void autotile_candidateDesktopExclusion_skipsExcludedDesktop()
+    {
+        World world(1, 3);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+
+        Settings* settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::NextDesktop);
+        QCoreApplication::processEvents();
+
+        // Exclude org.example.app on desktop 2.
+        PhosphorRules::Rule exclRule;
+        exclRule.id = QUuid::createUuid();
+        exclRule.name = QStringLiteral("Exclude desktop 2");
+        exclRule.enabled = true;
+        exclRule.priority = 10;
+        exclRule.match = PhosphorRules::MatchExpression::makeAll({
+            PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::AppId, PhosphorRules::Operator::Equals,
+                                                     QStringLiteral("org.example.app")),
+            PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::VirtualDesktop,
+                                                     PhosphorRules::Operator::Equals, QStringLiteral("2")),
+        });
+        PhosphorRules::RuleAction exclAction;
+        exclAction.type = QString(PhosphorEngineRules::ActionType::Exclude);
+        exclRule.actions.append(exclAction);
+        QVERIFY(world.runtime->ruleService()->addRule(
+            QString::fromUtf8(QJsonDocument(exclRule.toJson()).toJson(QJsonDocument::Compact))));
+        QCoreApplication::processEvents();
+
+        world.openAutotileWindow(
+            world.pushWindow(QStringLiteral("w1"), QStringLiteral("org.example.app"), QRect(100, 100, 800, 600)),
+            kScreenA);
+        world.openAutotileWindow(
+            world.pushWindow(QStringLiteral("w2"), QStringLiteral("org.example.app"), QRect(120, 120, 800, 600)),
+            kScreenA);
+
+        QSignalSpy moveSpy(world.runtime->windowTracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        const QString w3 =
+            world.pushWindow(QStringLiteral("w3"), QStringLiteral("org.example.app"), QRect(140, 140, 800, 600));
+        world.openAutotileWindow(w3, kScreenA);
+
+        // Desktop 2 is excluded by rule so overflow move skips to desktop 3.
+        QCOMPARE(moveSpy.count(), 1);
+        QCOMPARE(moveSpy.first().at(2).toInt(), 3);
+    }
+
+    void snapping_autoAssignOnAndOff()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignTwoZoneSnapping(kScreenA, false);
+        world.assignTwoZoneSnapping(kScreenB, false);
+
+        Settings* settings = world.runtime->settings();
+        settings->setSnappingOverflowBehavior(SnappingOverflowBehavior::NextScreen);
+        settings->setAutoAssignAllLayouts(false);
+        QCoreApplication::processEvents();
+
+        // With auto-assign OFF, opening windows on A must NOT trigger overflow moves.
+        QSignalSpy moveSpy(world.runtime->windowTracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        const QString off1 =
+            world.pushWindow(QStringLiteral("off1"), QStringLiteral("org.example.app"), QRect(100, 100, 800, 600));
+        world.openSnapWindow(off1, kScreenA);
+        QCOMPARE(moveSpy.count(), 0);
+
+        // Turn auto-assign ON: w1 & w2 fill zones 1 & 2 on kScreenA, then w3 overflows to kScreenB.
+        settings->setAutoAssignAllLayouts(true);
+        QCoreApplication::processEvents();
+
+        const QString w1 =
+            world.pushWindow(QStringLiteral("w1"), QStringLiteral("org.example.app"), QRect(100, 100, 800, 600));
+        const QString w2 =
+            world.pushWindow(QStringLiteral("w2"), QStringLiteral("org.example.app"), QRect(120, 120, 800, 600));
+        world.openSnapWindow(w1, kScreenA);
+        world.openSnapWindow(w2, kScreenA);
+        QCOMPARE(moveSpy.count(), 0);
+
+        QSignalSpy osdSpy(world.runtime->windowTracker(), &WindowTracker::overflowMoveOsdRequested);
+        const QString w3 =
+            world.pushWindow(QStringLiteral("w3"), QStringLiteral("org.example.app"), QRect(140, 140, 800, 600));
+        int snapX = 0;
+        int snapY = 0;
+        int snapW = 0;
+        int snapH = 0;
+        bool shouldSnap = false;
+        world.runtime->snapService()->resolveWindowRestore(w3, kScreenA, false, 0, snapX, snapY, snapW, snapH,
+                                                           shouldSnap);
+        // Snapping screen moves return the destination screen's zone geometry directly
+        // (no separate windowWorkspaceMoveRequested leg) and emit the source-screen OSD.
+        QVERIFY(shouldSnap);
+        QVERIFY(snapX >= 2560);
+        QCOMPARE(moveSpy.count(), 0);
+        QCOMPARE(osdSpy.count(), 1);
+        QCOMPARE(osdSpy.first().at(0).toString(), kScreenA);
+        QCOMPARE(osdSpy.first().at(1).toString(), kScreenB);
+        QCOMPARE(osdSpy.first().at(3).toBool(), false);
+        QVERIFY(!world.snap()->zoneForWindow(w3).isEmpty());
+
+        // Fill screen B's remaining empty zone, switch to NextScreenThenDesktop with follow off ->
+        // w5 overflows to desktop 2 + OSD.
+        const QString b2 =
+            world.pushWindow(QStringLiteral("b2"), QStringLiteral("org.example.app"), QRect(2620, 120, 800, 600));
+        world.openSnapWindow(b2, kScreenB);
+
+        settings->setSnappingOverflowBehavior(SnappingOverflowBehavior::NextScreenThenDesktop);
+        settings->setSnappingOverflowFollowWindow(false);
+        QCoreApplication::processEvents();
+
+        moveSpy.clear();
+        osdSpy.clear();
+        const QString w5 =
+            world.pushWindow(QStringLiteral("w5"), QStringLiteral("org.example.app"), QRect(160, 160, 800, 600));
+        world.openSnapWindow(w5, kScreenA);
+        QCOMPARE(moveSpy.count(), 1);
+        QCOMPARE(moveSpy.first().at(0).toString(), w5);
+        QCOMPARE(moveSpy.first().at(2).toInt(), 2);
+        QCOMPARE(osdSpy.count(), 1);
+        QCOMPARE(osdSpy.first().at(2).toInt(), 2);
+        QCOMPARE(osdSpy.first().at(3).toBool(), true);
+
+        // Cross-mode target skipped: switch screen B to Autotile under NextScreen -> no move.
+        world.assignAutotile(kScreenB);
+        settings->setSnappingOverflowBehavior(SnappingOverflowBehavior::NextScreen);
+        QCoreApplication::processEvents();
+
+        moveSpy.clear();
+        osdSpy.clear();
+        const QString w6 =
+            world.pushWindow(QStringLiteral("w6"), QStringLiteral("org.example.app"), QRect(180, 180, 800, 600));
+        shouldSnap = false;
+        world.runtime->snapService()->resolveWindowRestore(w6, kScreenA, false, 0, snapX, snapY, snapW, snapH,
+                                                           shouldSnap);
+        QVERIFY(!shouldSnap);
+        QCOMPARE(moveSpy.count(), 0);
+        QCOMPARE(osdSpy.count(), 0);
+
+        // Removing target desktop while a snapping desktop overflow move is pending cancels and floats w5.
+        QVERIFY(!world.snap()->isFloating(w5));
+        QVERIFY(world.desktops->removeDesktopNow(desktopId(2)));
+        QCoreApplication::processEvents();
+        QVERIFY(world.snap()->isFloating(w5));
+    }
+
+    void closedTiledSameAppStillOverflowMoves()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        world.assignAutotile(kScreenB);
+
+        auto* settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileOverflowBehavior(AutotileOverflowBehavior::NextDesktop);
+        settings->setAutotileOverflowFollowWindow(false);
+        QCoreApplication::processEvents();
+
+        // Open and close a tiled window of org.example.sameapp so a stateTiled()
+        // record remains in WindowPlacementStore's app bucket.
+        const QString prior =
+            world.pushWindow(QStringLiteral("prior"), QStringLiteral("org.example.sameapp"), QRect(50, 50, 400, 300));
+        world.openAutotileWindow(prior, kScreenA);
+        world.runtime->tilingService()->windowClosed(prior);
+        world.runtime->windowTracker()->windowClosed(prior, kScreenA);
+        QCoreApplication::processEvents();
+
+        // Open 3 fresh windows of the same app: the 3rd must still overflow-move
+        // to desktop 2 (the closed tiled record is not a restorable float).
+        const QString d1 =
+            world.pushWindow(QStringLiteral("d1"), QStringLiteral("org.example.sameapp"), QRect(60, 60, 400, 300));
+        const QString d2 =
+            world.pushWindow(QStringLiteral("d2"), QStringLiteral("org.example.sameapp"), QRect(70, 70, 400, 300));
+        world.openAutotileWindow(d1, kScreenA);
+        world.openAutotileWindow(d2, kScreenA);
+
+        QSignalSpy moveSpy(world.runtime->windowTracker(), &WindowTracker::windowWorkspaceMoveRequested);
+        const QString d3 =
+            world.pushWindow(QStringLiteral("d3"), QStringLiteral("org.example.sameapp"), QRect(80, 80, 400, 300));
+        world.openAutotileWindow(d3, kScreenA);
+
+        QCOMPARE(moveSpy.count(), 1);
+        QCOMPARE(moveSpy.first().at(0).toString(), d3);
+        QCOMPARE(moveSpy.first().at(2).toInt(), 2);
+    }
+};
+
+QTEST_MAIN(TestOverflowMove)
+#include "test_overflow_move.moc"

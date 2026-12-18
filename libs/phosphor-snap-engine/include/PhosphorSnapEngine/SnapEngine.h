@@ -708,6 +708,11 @@ public:
     /// Inject the cross-surface resolver (neighbor output / desktop lookup),
     /// threaded into the navigation target resolver so a no-adjacent-zone
     /// boundary crosses into the neighboring output. Not owned.
+    /// True while @p rawWindowId has an in-flight overflow move awaiting target arrival.
+    bool hasPendingOverflowMove(const QString& rawWindowId) const;
+    /// Clear overflow move tracking when a window closes.
+    void clearOverflowTracking(const QString& rawWindowId) override;
+
     void setCrossSurfaceResolver(PhosphorEngine::ICrossSurfaceResolver* resolver) override;
 
     // ═══════════════════════════════════════════════════════════════════════════
@@ -1353,6 +1358,24 @@ private:
     // membership re-apply asks them whether such a window was shown in
     // another mode's context.
     QSet<QString> m_enteredActivities;
+
+    struct PendingOverflowMove
+    {
+        QString sourceScreenId;
+        int sourceDesktop = 0;
+        QString targetScreenId;
+        int targetDesktop = 0;
+        bool isDesktopMove = false;
+    };
+    QHash<QString, PendingOverflowMove> m_pendingOverflowMoves;
+    QSet<QString> m_overflowMovedWindows;
+
+    bool tryOverflowMove(const QString& windowId, const QString& screenId, int openDesktop, bool sticky,
+                         bool hadPriorLineage, PhosphorEngine::SnapResult& directSnapOut);
+    void cancelPendingOverflowMoveToFloat(const QString& windowId, const PendingOverflowMove& pending);
+    void cancelPendingOverflowMovesForRemovedScreen(const QString& physicalScreenId);
+    void cancelPendingOverflowMovesForDesktop(int removedDesktop);
+    void remapPendingOverflowMoves(const PhosphorEngine::DesktopRemap& remap);
 };
 
 } // namespace PhosphorSnapEngine

@@ -146,6 +146,8 @@ public:
     std::optional<bool> minimizedState(QStringView windowId) const noexcept;
     std::optional<bool> fillsOutputState(WindowHandle handle) const noexcept;
     std::optional<bool> fillsOutputState(QStringView windowId) const noexcept;
+    bool isTransientOrFullscreen(WindowHandle handle) const noexcept;
+    bool isTransientOrFullscreen(QStringView windowId) const noexcept;
 
     std::optional<WindowDesktopContext> desktopContext(WindowHandle handle) const;
     std::optional<WindowDesktopContext> desktopContext(QStringView windowId) const;

@@ -87,6 +87,7 @@ void SnapEngine::pruneStatesForDesktop(int removedDesktop)
         return matches(key);
     });
     m_context.pruneDesktop(removedDesktop);
+    cancelPendingOverflowMovesForDesktop(removedDesktop);
     // A parked context, a waiting carry's zones and an owed float-back on the
     // desktop have nowhere left to land. The renumber drops them too, but the
     // prune of a shrunk desktop count runs without one (F1020).

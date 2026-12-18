@@ -621,6 +621,14 @@ QSet<int> AutotileEngine::desktopsWithActiveState() const
     for (const auto& entry : m_scriptStateStash) {
         out.insert(entry.first.desktop);
     }
+    for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
+        if (pending.targetDesktop >= 1) {
+            out.insert(pending.targetDesktop);
+        }
+        if (pending.sourceDesktop >= 1) {
+            out.insert(pending.sourceDesktop);
+        }
+    }
     return out;
 }
 
@@ -701,6 +709,7 @@ void AutotileEngine::pruneStatesForDesktop(int removedDesktop)
     // now-deleted desktop number must drop the entry; the effect re-reports the
     // screen's true (renumbered) desktop shortly after.
     m_context.pruneDesktop(removedDesktop);
+    cancelPendingOverflowMovesForDesktop(removedDesktop);
     if (pruned > 0) {
         qCInfo(PhosphorTileEngine::lcTileEngine)
             << "Pruned" << pruned << "TilingStates for removed desktop" << removedDesktop;
@@ -807,6 +816,7 @@ void AutotileEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId
         m_activeScreen.clear();
     }
     m_context.removeScreensIf(matches);
+    cancelPendingOverflowMovesForRemovedScreens(QSet<QString>{physicalScreenId});
     if (!releasedWindows.isEmpty()) {
         Q_EMIT windowsReleased(releasedWindows, releasedScreens);
     }

@@ -96,6 +96,7 @@ public:
     /// IWindowRegistry::fillsOutputState over the reported maximize (either
     /// axis) and fullscreen fields. Accepts a bare instance id or a composite id.
     std::optional<bool> fillsOutputState(const QString& windowId) const override;
+    bool isTransientOrFullscreen(const QString& windowId) const override;
     std::optional<WindowDesktopContext> desktopContext(const QString& windowId) const override;
     /// Every instance currently recorded under @p appId, most recently indexed
     /// first. An appId change re-indexes the instance at the head, so this is

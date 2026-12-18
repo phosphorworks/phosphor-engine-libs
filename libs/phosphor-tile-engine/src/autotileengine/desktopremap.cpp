@@ -68,6 +68,10 @@ void AutotileEngine::renumberDesktopsAfterRemoval(int removedDesktop)
             }
         }
     }
+    for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
+        highest = std::max(highest, pending.targetDesktop);
+        highest = std::max(highest, pending.sourceDesktop);
+    }
     applyDesktopRemap(DesktopRemap::removal(removedDesktop, highest));
 }
 
@@ -181,6 +185,7 @@ void AutotileEngine::applyDesktopRemap(const DesktopRemap& remap)
     // The pins and the per-output desktop map index the same numbering, so they
     // move with the states or they name a position whose content moved.
     m_context.remapDesktops(remap);
+    remapPendingOverflowMoves(remap);
     // The dirty-background memo indexes it too.
     QSet<TilingStateKey> remappedDirty;
     for (const TilingStateKey& key : std::as_const(m_dirtyBackgroundContexts)) {

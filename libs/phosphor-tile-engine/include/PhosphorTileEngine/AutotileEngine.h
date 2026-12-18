@@ -334,6 +334,9 @@ public:
 
     /// Inject the cross-surface resolver (neighboring output / desktop lookup)
     /// used by directional navigation when it reaches a layout boundary.
+    /// True while @p rawWindowId has an in-flight overflow move awaiting target arrival.
+    bool hasPendingOverflowMove(const QString& rawWindowId) const;
+
     void setCrossSurfaceResolver(PhosphorEngine::ICrossSurfaceResolver* resolver) override
     {
         m_crossSurfaceResolver = resolver;
@@ -2202,6 +2205,27 @@ private:
     std::unique_ptr<TileEvacueePark> m_evacueePark;
     ContextTilesResolver m_contextModeResolver;
     std::unique_ptr<TileInteractiveResizeTable> m_interactiveResizeSessions;
+
+    struct PendingOverflowMove
+    {
+        QString sourceScreenId;
+        int sourceDesktop = 0;
+        QString targetScreenId;
+        int targetDesktop = 0;
+        bool isDesktopMove = false;
+        QSize minSize;
+    };
+    QHash<QString, PendingOverflowMove> m_pendingOverflowMoves;
+    QSet<QString> m_overflowMovedWindows;
+
+    bool tryOverflowMove(const QString& windowId, const QString& screenId);
+    void cancelPendingOverflowMoveToFloat(const QString& windowId, const PendingOverflowMove& pending);
+    void cancelPendingOverflowMovesForRemovedScreens(const QSet<QString>& removedScreens);
+    void cancelPendingOverflowMovesForDesktop(int removedDesktop);
+    void remapPendingOverflowMoves(const PhosphorEngine::DesktopRemap& remap);
+
+public:
+    void clearOverflowTracking(const QString& windowId) override;
 };
 
 } // namespace PhosphorTileEngine

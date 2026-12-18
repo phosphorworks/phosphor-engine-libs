@@ -143,6 +143,11 @@ std::optional<bool> WindowRegistry::fillsOutputState(const QString& windowId) co
     return m_table.fillsOutputState(QStringView(windowId));
 }
 
+bool WindowRegistry::isTransientOrFullscreen(const QString& windowId) const
+{
+    return m_table.isTransientOrFullscreen(QStringView(windowId));
+}
+
 std::optional<WindowDesktopContext> WindowRegistry::desktopContext(const QString& windowId) const
 {
     return m_table.desktopContext(QStringView(windowId));

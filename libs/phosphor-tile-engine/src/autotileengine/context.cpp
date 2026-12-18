@@ -405,6 +405,10 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
 
     m_autotileScreens = screens;
 
+    if (!removed.isEmpty()) {
+        cancelPendingOverflowMovesForRemovedScreens(removed);
+    }
+
     // R1 fix: Retile newly-added screens without requiring pre-existing state.
     // tilingStateForScreen() creates the PhosphorTiles::TilingState lazily, so windows that arrive
     // shortly after (via KWin effect re-notification) have a state ready.

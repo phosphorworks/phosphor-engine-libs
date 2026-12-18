@@ -7,6 +7,9 @@
 
 #include <QJsonArray>
 #include <QJsonValue>
+#include <PhosphorEngine/DesktopRemap.h>
+#include <PhosphorEngine/ICrossSurfaceResolver.h>
+#include <PhosphorEngine/OverflowTarget.h>
 #include <PhosphorSnapEngine/ISnapSettings.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/LayoutUtils.h>
@@ -814,6 +817,17 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
     // A window that left its screen takes the float default below, in place:
     // the auto-snap levels would put it into a zone the user never chose.
     // 2. Auto-assign to empty zone
+    const QString canonical = canonicalWindowId(windowId);
+    if (const auto pendingIt = m_pendingOverflowMoves.constFind(canonical);
+        pendingIt != m_pendingOverflowMoves.constEnd()) {
+        const PendingOverflowMove pending = pendingIt.value();
+        const int curDesktop = openDesktop >= 1 ? openDesktop : currentVirtualDesktopForScreen(screenId);
+        if (screenId == pending.sourceScreenId && curDesktop == pending.sourceDesktop) {
+            // Ignore source-surface re-announces while the async compositor move is in flight.
+            return SnapResult::noSnap();
+        }
+        m_pendingOverflowMoves.remove(canonical);
+    }
     if (!leftScreen) {
         SnapResult result = calculateSnapToEmptyZone(windowId, screenId, sticky);
         if (result.shouldSnap) {
@@ -821,6 +835,16 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 << "resolveWindowRestore: emptyZone matched for" << windowId << "zone=" << result.zoneId;
             return result;
         }
+    }
+
+    // 2b. Overflow move (when auto-assign is on and every zone on the source
+    // screen is occupied, on genuine window opens only).
+    const bool genuineOpen =
+        reason == PhosphorEngine::RestoreReason::Open || reason == PhosphorEngine::RestoreReason::PendingSweep;
+    SnapResult overflowSnap;
+    if (!leftScreen && !routedIntoForeignMode && genuineOpen
+        && tryOverflowMove(windowId, screenId, openDesktop, sticky, placedBefore, overflowSnap)) {
+        return overflowSnap.shouldSnap ? overflowSnap : SnapResult::noSnap();
     }
 
     // 3. Snap to last zone (final fallback)
@@ -1101,6 +1125,292 @@ std::optional<PhosphorEngine::WindowPlacement> SnapEngine::capturePlacementAtDes
     }
     p.engines.insert(engineId(), slot);
     return p;
+}
+
+bool SnapEngine::tryOverflowMove(const QString& windowId, const QString& screenId, int openDesktop, bool sticky,
+                                 bool hadPriorLineage, SnapResult& directSnapOut)
+{
+    if (windowId.isEmpty() || screenId.isEmpty() || !m_crossSurfaceResolver || !m_layoutManager || !m_windowTracker) {
+        return false;
+    }
+
+    auto* settings = snapSettings();
+    if (!settings) {
+        return false;
+    }
+
+    const PhosphorEngine::SnappingOverflowBehavior behavior = settings->snappingOverflowBehavior();
+    PhosphorEngine::OverflowMoveMode moveMode = PhosphorEngine::OverflowMoveMode::None;
+    switch (behavior) {
+    case PhosphorEngine::SnappingOverflowBehavior::NextScreen:
+        moveMode = PhosphorEngine::OverflowMoveMode::NextScreen;
+        break;
+    case PhosphorEngine::SnappingOverflowBehavior::NextDesktop:
+        moveMode = PhosphorEngine::OverflowMoveMode::NextDesktop;
+        break;
+    case PhosphorEngine::SnappingOverflowBehavior::NextScreenThenDesktop:
+        moveMode = PhosphorEngine::OverflowMoveMode::NextScreenThenDesktop;
+        break;
+    case PhosphorEngine::SnappingOverflowBehavior::Leave:
+        return false;
+    }
+
+    const QString canonical = canonicalWindowId(windowId);
+    const QString activity = currentActivity();
+    const int srcDesktop = openDesktop >= 1 ? openDesktop : currentVirtualDesktopForScreen(screenId);
+
+    // Overflow moves in Zones mode apply only when auto-assign is active on the source layout.
+    PhosphorZones::Layout* srcLayout = m_layoutManager->layoutForScreen(screenId, srcDesktop, activity);
+    if (!srcLayout) {
+        return false;
+    }
+    const bool srcAutoAssign = srcLayout->autoAssign() || settings->autoAssignAllLayouts();
+    if (!srcAutoAssign) {
+        return false;
+    }
+
+    PhosphorEngine::OverflowQuery query;
+    query.sourceScreenId = screenId;
+    query.sourceDesktop = srcDesktop;
+    query.sourceActivity = activity;
+    query.sourceMode = PhosphorEngine::OverflowSurfaceMode::Snapping;
+    query.behavior = moveMode;
+
+    const auto deskCtx = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
+    query.sticky = sticky || (deskCtx && deskCtx->sticky.value_or(false));
+    query.multiDesktop = deskCtx && deskCtx->virtualDesktops.size() > 1;
+    query.transient = m_windowRegistry && m_windowRegistry->isTransientOrFullscreen(windowId);
+    query.fullscreen = query.transient;
+    query.ruleRouted = isWindowRuleRouted(windowId, screenId);
+    query.restored = hadPriorLineage;
+    query.alreadyMoved = m_overflowMovedWindows.contains(canonical);
+
+    const auto pendingCountFor = [&](const QString& candScreen, int candDesktop) -> int {
+        int count = 0;
+        for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
+            if (pending.targetScreenId == candScreen && pending.targetDesktop == candDesktop) {
+                ++count;
+            }
+        }
+        return count;
+    };
+
+    const auto modeFor = [&](const QString& candScreen, int candDesktop) -> PhosphorEngine::OverflowSurfaceMode {
+        const auto m = m_contextModeResolver ? m_contextModeResolver(candScreen, candDesktop, activity)
+                                             : m_layoutManager->modeForScreen(candScreen, candDesktop, activity);
+        if (m == PhosphorZones::AssignmentEntry::Mode::Autotile) {
+            return PhosphorEngine::OverflowSurfaceMode::Autotile;
+        }
+        if (m == PhosphorZones::AssignmentEntry::Mode::Scrolling) {
+            return PhosphorEngine::OverflowSurfaceMode::Scrolling;
+        }
+        return PhosphorEngine::OverflowSurfaceMode::Snapping;
+    };
+
+    const auto hasFreeZone = [&](const QString& candScreen, int candDesktop) -> bool {
+        PhosphorZones::Layout* layout = m_layoutManager->layoutForScreen(candScreen, candDesktop, activity);
+        if (!layout) {
+            return false;
+        }
+        if (!(layout->autoAssign() || settings->autoAssignAllLayouts())) {
+            return false;
+        }
+        const SnapState* candState =
+            m_states.stateForKey(PhosphorEngine::PlacementStateKey{candScreen, candDesktop, activity});
+        int emptyZones = 0;
+        for (const PhosphorZones::Zone* zone : layout->zones()) {
+            if (!zone) {
+                continue;
+            }
+            if (!candState || candState->windowsInZone(zone->id().toString()).isEmpty()) {
+                ++emptyZones;
+            }
+        }
+        return emptyZones > pendingCountFor(candScreen, candDesktop);
+    };
+
+    if (moveMode == PhosphorEngine::OverflowMoveMode::NextScreen
+        || moveMode == PhosphorEngine::OverflowMoveMode::NextScreenThenDesktop) {
+        const QStringList otherScreens =
+            PhosphorEngine::wrappedScreensAfter(m_crossSurfaceResolver->orderedScreens(), screenId);
+        query.screenCandidates.reserve(otherScreens.size());
+        for (const QString& candScreen : otherScreens) {
+            const int candDesktop = currentVirtualDesktopForScreen(candScreen);
+            const auto candMode = modeFor(candScreen, candDesktop);
+            const bool room =
+                (candMode == PhosphorEngine::OverflowSurfaceMode::Snapping) && hasFreeZone(candScreen, candDesktop);
+            query.screenCandidates.append(PhosphorEngine::OverflowCandidate{
+                .screenId = candScreen,
+                .desktop = candDesktop,
+                .activity = activity,
+                .mode = candMode,
+                .hasRoom = room,
+                .excluded = isOverflowTargetExcluded(windowId, candScreen, candDesktop, activity),
+            });
+        }
+    }
+
+    if ((moveMode == PhosphorEngine::OverflowMoveMode::NextDesktop
+         || moveMode == PhosphorEngine::OverflowMoveMode::NextScreenThenDesktop)
+        && !m_context.hasStickyPin(screenId)) {
+        const QList<int> otherDesktops = PhosphorEngine::wrappedDesktopsAfter(
+            m_crossSurfaceResolver->orderedDesktopsForScreen(screenId), srcDesktop);
+        query.desktopCandidates.reserve(otherDesktops.size());
+        for (int candDesktop : otherDesktops) {
+            const auto candMode = modeFor(screenId, candDesktop);
+            const bool room =
+                (candMode == PhosphorEngine::OverflowSurfaceMode::Snapping) && hasFreeZone(screenId, candDesktop);
+            query.desktopCandidates.append(PhosphorEngine::OverflowCandidate{
+                .screenId = screenId,
+                .desktop = candDesktop,
+                .activity = activity,
+                .mode = candMode,
+                .hasRoom = room,
+                .excluded = isOverflowTargetExcluded(windowId, screenId, candDesktop, activity),
+            });
+        }
+    }
+
+    const PhosphorEngine::OverflowDecision decision = PhosphorEngine::resolveOverflowTarget(query);
+    if (!decision.shouldMove) {
+        qCInfo(PhosphorSnapEngine::lcSnapEngine)
+            << "resolveWindowRestore: overflow move found no free target for" << windowId << "on" << screenId;
+        return false;
+    }
+
+    if (!decision.isDesktopMove) {
+        // Screen moves target a screen already in view on its current desktop:
+        // resolve the destination empty zone synchronously so the compositor
+        // moves and snaps the window in one atomic geometry apply (matching
+        // cross-screen SnapToZone rules, with no intermediate windowToScreen
+        // bounce). Still emit overflowMoveRequested so WindowTracker shows the
+        // source-screen OSD.
+        SnapResult destSnap = calculateSnapToEmptyZone(windowId, decision.targetScreenId, sticky);
+        if (!destSnap.shouldSnap) {
+            return false;
+        }
+        directSnapOut = destSnap;
+        m_overflowMovedWindows.insert(canonical);
+        qCInfo(PhosphorSnapEngine::lcSnapEngine)
+            << "resolveWindowRestore: overflow move" << windowId << "from" << screenId << "desktop" << srcDesktop
+            << "to" << decision.targetScreenId << "desktop" << decision.targetDesktop << "zone=" << destSnap.zoneId
+            << "(direct screen snap)";
+        Q_EMIT overflowMoveRequested(windowId, screenId, decision.targetScreenId, decision.targetDesktop, false, false);
+        return true;
+    }
+
+    m_pendingOverflowMoves.insert(canonical,
+                                  PendingOverflowMove{
+                                      .sourceScreenId = screenId,
+                                      .sourceDesktop = srcDesktop,
+                                      .targetScreenId = decision.targetScreenId,
+                                      .targetDesktop = decision.targetDesktop,
+                                      .isDesktopMove = true,
+                                  });
+    m_overflowMovedWindows.insert(canonical);
+
+    const bool followWindow = settings->snappingOverflowFollowWindow();
+    qCInfo(PhosphorSnapEngine::lcSnapEngine) << "resolveWindowRestore: overflow move" << windowId << "from" << screenId
+                                             << "desktop" << srcDesktop << "to" << decision.targetScreenId << "desktop"
+                                             << decision.targetDesktop << "desktopMove= true follow=" << followWindow;
+    Q_EMIT overflowMoveRequested(windowId, screenId, decision.targetScreenId, decision.targetDesktop, true,
+                                 followWindow);
+    return true;
+}
+
+void SnapEngine::cancelPendingOverflowMoveToFloat(const QString& windowId, const PendingOverflowMove& pending)
+{
+    if (windowId.isEmpty() || pending.sourceScreenId.isEmpty()) {
+        return;
+    }
+    stateForWindowOnScreen(windowId, pending.sourceScreenId, pending.sourceDesktop)
+        ->setFloatingOnScreen(windowId, pending.sourceScreenId, pending.sourceDesktop);
+    Q_EMIT windowFloatingChanged(windowId, true, pending.sourceScreenId);
+}
+
+void SnapEngine::cancelPendingOverflowMovesForRemovedScreen(const QString& physicalScreenId)
+{
+    if (physicalScreenId.isEmpty() || m_pendingOverflowMoves.isEmpty()) {
+        return;
+    }
+    QList<std::pair<QString, PendingOverflowMove>> canceled;
+    for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
+        if (PhosphorIdentity::VirtualScreenId::samePhysical(it.value().sourceScreenId, physicalScreenId)) {
+            it = m_pendingOverflowMoves.erase(it);
+        } else if (PhosphorIdentity::VirtualScreenId::samePhysical(it.value().targetScreenId, physicalScreenId)) {
+            canceled.append({it.key(), it.value()});
+            it = m_pendingOverflowMoves.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (const auto& [wid, pending] : std::as_const(canceled)) {
+        qCInfo(PhosphorSnapEngine::lcSnapEngine)
+            << "cancelPendingOverflowMovesForRemovedScreen: target screen" << pending.targetScreenId
+            << "removed, floating" << wid << "on" << pending.sourceScreenId;
+        cancelPendingOverflowMoveToFloat(wid, pending);
+    }
+}
+
+void SnapEngine::cancelPendingOverflowMovesForDesktop(int removedDesktop)
+{
+    if (removedDesktop <= 0 || m_pendingOverflowMoves.isEmpty()) {
+        return;
+    }
+    QList<std::pair<QString, PendingOverflowMove>> canceled;
+    for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
+        if (it.value().sourceDesktop == removedDesktop) {
+            it = m_pendingOverflowMoves.erase(it);
+        } else if (it.value().targetDesktop == removedDesktop) {
+            canceled.append({it.key(), it.value()});
+            it = m_pendingOverflowMoves.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    for (const auto& [wid, pending] : std::as_const(canceled)) {
+        qCInfo(PhosphorSnapEngine::lcSnapEngine)
+            << "cancelPendingOverflowMovesForDesktop: target desktop" << pending.targetDesktop << "removed, floating"
+            << wid << "on" << pending.sourceScreenId;
+        cancelPendingOverflowMoveToFloat(wid, pending);
+    }
+}
+
+void SnapEngine::remapPendingOverflowMoves(const PhosphorEngine::DesktopRemap& remap)
+{
+    if (m_pendingOverflowMoves.isEmpty()) {
+        return;
+    }
+    QList<std::pair<QString, PendingOverflowMove>> canceled;
+    for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
+        const int mappedTarget = remap.map(it.value().targetDesktop);
+        if (mappedTarget <= 0) {
+            const int mappedSource = remap.map(it.value().sourceDesktop);
+            it.value().sourceDesktop = mappedSource > 0 ? mappedSource : remap.successor(it.value().sourceDesktop);
+            canceled.append({it.key(), it.value()});
+            it = m_pendingOverflowMoves.erase(it);
+        } else {
+            it.value().targetDesktop = mappedTarget;
+            const int mappedSource = remap.map(it.value().sourceDesktop);
+            if (mappedSource > 0) {
+                it.value().sourceDesktop = mappedSource;
+            } else {
+                const int succ = remap.successor(it.value().sourceDesktop);
+                if (succ > 0) {
+                    it.value().sourceDesktop = succ;
+                } else {
+                    it = m_pendingOverflowMoves.erase(it);
+                    continue;
+                }
+            }
+            ++it;
+        }
+    }
+    for (const auto& [wid, pending] : std::as_const(canceled)) {
+        qCInfo(PhosphorSnapEngine::lcSnapEngine) << "remapPendingOverflowMoves: target desktop" << pending.targetDesktop
+                                                 << "removed, floating" << wid << "on" << pending.sourceScreenId;
+        cancelPendingOverflowMoveToFloat(wid, pending);
+    }
 }
 
 } // namespace PhosphorSnapEngine

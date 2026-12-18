@@ -148,6 +148,12 @@ int AutotileEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
     for (auto it = m_ownWorkspaceHolds.begin(); it != m_ownWorkspaceHolds.end();) {
         it = aliveWindowIds.contains(it.key()) ? std::next(it) : m_ownWorkspaceHolds.erase(it);
     }
+    for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
+        it = aliveWindowIds.contains(it.key()) ? std::next(it) : m_pendingOverflowMoves.erase(it);
+    }
+    for (auto it = m_overflowMovedWindows.begin(); it != m_overflowMovedWindows.end();) {
+        it = aliveWindowIds.contains(*it) ? std::next(it) : m_overflowMovedWindows.erase(it);
+    }
     for (auto it = m_lastAppliedMaximizedToEdges.begin(); it != m_lastAppliedMaximizedToEdges.end();) {
         if (!aliveWindowIds.contains(*it)) {
             it = m_lastAppliedMaximizedToEdges.erase(it);
@@ -333,6 +339,9 @@ void AutotileEngine::connectSignals()
                     m_dirtyBackgroundContexts.removeIf([&orphanedVsIds](const TilingStateKey& key) {
                         return orphanedVsIds.contains(key.screenId);
                     });
+                    if (!orphanedVsIds.isEmpty()) {
+                        cancelPendingOverflowMovesForRemovedScreens(orphanedVsIds);
+                    }
                     if (!releasedWindows.isEmpty()) {
                         Q_EMIT windowsReleased(releasedWindows, orphanedVsIds);
                     }

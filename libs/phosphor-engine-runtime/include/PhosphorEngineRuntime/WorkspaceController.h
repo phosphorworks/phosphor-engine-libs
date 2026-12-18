@@ -130,6 +130,14 @@ public:
     /// (VirtualDesktopManager::liveScreenIdFor).
     void noteScreenDesktopReport(const QString& reportedScreenId, int desktop);
 
+    /// Ordered 1-based live desktop numbers belonging to @p screenId's
+    /// workspace slice when dynamic workspaces are adopted, or empty otherwise.
+    QList<int> orderedDesktopsForScreen(const QString& screenId) const;
+    /// Switch @p screenId to @p desktopId through the controller's SetCurrent
+    /// ledger (UserSwitch). Returns false when the controller is not adopted
+    /// or does not own @p screenId.
+    bool switchScreenToDesktopId(const QString& screenId, const QString& desktopId);
+
     // ── Verbs (Phase 2). screenId is the PHYSICAL id of the acting screen, in
     // the id space the KWin effect reports (the daemon extracts it from its
     // shortcut-screen resolution); windowId (move verbs) is the daemon-resolved

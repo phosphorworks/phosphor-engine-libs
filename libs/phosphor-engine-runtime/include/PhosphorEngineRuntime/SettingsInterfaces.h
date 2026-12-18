@@ -497,6 +497,22 @@ public:
     virtual void setRestoreOriginalSizeOnUnsnap(bool restore) = 0;
     virtual StickyWindowHandling snappingStickyWindowHandling() const = 0;
     virtual void setSnappingStickyWindowHandling(StickyWindowHandling handling) = 0;
+    virtual SnappingOverflowBehavior snappingOverflowBehavior() const
+    {
+        return SnappingOverflowBehavior::Leave;
+    }
+    virtual void setSnappingOverflowBehavior(SnappingOverflowBehavior behavior)
+    {
+        Q_UNUSED(behavior);
+    }
+    virtual bool snappingOverflowFollowWindow() const
+    {
+        return false;
+    }
+    virtual void setSnappingOverflowFollowWindow(bool follow)
+    {
+        Q_UNUSED(follow);
+    }
     virtual bool restoreWindowsToZonesOnLogin() const = 0;
     virtual void setRestoreWindowsToZonesOnLogin(bool restore) = 0;
     /// When true, the daemon restores a FLOATED window to its previous global

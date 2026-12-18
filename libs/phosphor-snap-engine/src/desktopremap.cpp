@@ -84,6 +84,10 @@ void SnapEngine::renumberDesktopsAfterRemoval(int removedDesktop)
             highest = std::max(highest, hold.origin.desktop);
         }
     }
+    for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
+        highest = std::max(highest, pending.targetDesktop);
+        highest = std::max(highest, pending.sourceDesktop);
+    }
     applyDesktopRemap(DesktopRemap::removal(removedDesktop, highest));
     // The tracker sizes its own removal map to the numbers its records hold.
     if (m_windowTracker) {
@@ -157,6 +161,7 @@ void SnapEngine::applyDesktopRemap(const DesktopRemap& remap)
     // the keys just moved, so they move together or they name a position
     // whose content moved.
     m_context.remapDesktops(remap);
+    remapPendingOverflowMoves(remap);
     // So do the desktop numbers the stores hold for each window and for their
     // last-used zone (the global holder included): left alone they name the
     // desktop that takes the old number, which the resnap stamp, the

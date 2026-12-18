@@ -19,8 +19,10 @@
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorEngine/WindowRegistry.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
+#include <PhosphorProtocol/WindowTypes.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
@@ -429,6 +431,66 @@ void WindowTracker::emitMoveLegs(const QString& windowId, int desktop, const QSt
 void WindowTracker::requestDesktopMove(const QString& windowId, int desktop)
 {
     emitMoveLegs(windowId, desktop, QString(), QString());
+}
+
+void WindowTracker::handleOverflowMove(const QString& windowId, const QString& sourceScreenId,
+                                       const QString& targetScreenId, int targetDesktop, bool isDesktopMove,
+                                       bool followWindow)
+{
+    if (windowId.isEmpty() || targetScreenId.isEmpty()) {
+        return;
+    }
+
+    if (isDesktopMove) {
+        const QString resolvedId = targetDesktop >= 1 && m_virtualDesktopManager
+            ? m_virtualDesktopManager->desktopIdAt(targetDesktop)
+            : QString();
+        emitMoveLegs(windowId, targetDesktop, resolvedId, QString());
+        if (followWindow && targetDesktop >= 1) {
+            if (m_perOutputDesktopsMode.value_or(false) && !resolvedId.isEmpty() && !sourceScreenId.isEmpty()) {
+                const QString physicalSource = PhosphorIdentity::VirtualScreenId::extractPhysicalId(sourceScreenId);
+                const bool switchedByController =
+                    m_workspaceDesktopSwitcher && m_workspaceDesktopSwitcher(physicalSource, resolvedId);
+                if (!switchedByController) {
+                    Q_EMIT setScreenDesktopRequested(
+                        physicalSource, resolvedId,
+                        static_cast<int>(PhosphorProtocol::ScreenDesktopSwitchPurpose::UserSwitch));
+                }
+            } else if (m_virtualDesktopManager) {
+                m_virtualDesktopManager->setCurrentDesktop(targetDesktop);
+            }
+            Q_EMIT activateWindowRequested(windowId);
+        } else {
+            Q_EMIT overflowMoveOsdRequested(sourceScreenId, targetScreenId, targetDesktop, true);
+        }
+        return;
+    }
+
+    QObject* const sourceObj = sender();
+
+    // Snapping screen moves return the destination screen's zone geometry
+    // directly in the resolveWindowRestore reply, so no separate compositor
+    // output-move request is needed (and issuing one would fight the apply).
+    // Only emit the source-screen OSD.
+    if (sourceObj && sourceObj == m_snapEngine.data()) {
+        Q_EMIT overflowMoveOsdRequested(sourceScreenId, targetScreenId, targetDesktop, false);
+        return;
+    }
+
+    // Autotile screen move: a sibling virtual screen on the same physical
+    // output does not change outputs at the compositor (which would ignore an
+    // output-only move as a no-op). Place it directly on targetScreenId.
+    if (!sourceScreenId.isEmpty() && PhosphorIdentity::VirtualScreenId::samePhysical(sourceScreenId, targetScreenId)) {
+        if (sourceObj && sourceObj == m_autotileEngine.data()) {
+            m_autotileEngine->windowOpened(windowId, targetScreenId, 0, 0);
+        }
+        Q_EMIT overflowMoveOsdRequested(sourceScreenId, targetScreenId, targetDesktop, false);
+        return;
+    }
+
+    // Screen move across physical outputs: relocate the window onto the target output's current desktop.
+    emitMoveLegs(windowId, 0, QString(), targetScreenId);
+    Q_EMIT overflowMoveOsdRequested(sourceScreenId, targetScreenId, targetDesktop, false);
 }
 
 void WindowTracker::crossModeMoveImpl(PhosphorEngine::PlacementEngineBase* sourceEngine, const QString& windowId,

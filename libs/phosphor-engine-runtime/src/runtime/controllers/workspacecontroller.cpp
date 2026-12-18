@@ -5,6 +5,7 @@
 
 #include <PhosphorPaths/SuiteDirectories.h>
 
+#include <PhosphorEngine/OverflowTarget.h>
 #include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
@@ -419,24 +420,52 @@ void WorkspaceController::wireScreens()
 void WorkspaceController::refreshScreenOrder()
 {
     // Slice-concatenation order (fork 5): left-to-right by geometry, ties by
-    // connector name for determinism.
-    auto screens = m_screens->screens();
-    std::sort(screens.begin(), screens.end(),
-              [](const PhosphorScreens::PhysicalScreen& a, const PhosphorScreens::PhysicalScreen& b) {
-                  if (a.geometry.x() != b.geometry.x()) {
-                      return a.geometry.x() < b.geometry.x();
-                  }
-                  if (a.geometry.y() != b.geometry.y()) {
-                      return a.geometry.y() < b.geometry.y();
-                  }
-                  return a.name < b.name;
-              });
-    QStringList order;
-    order.reserve(screens.size());
+    // connector name for determinism — shared comparator with overflow target
+    // search (PhosphorEngine::screenGeometryLess).
+    const auto screens = m_screens->screens();
+    QVector<PhosphorEngine::ScreenGeometryEntry> entries;
+    entries.reserve(screens.size());
     for (const auto& screen : screens) {
-        order.append(screenIdOf(screen));
+        entries.append(PhosphorEngine::ScreenGeometryEntry{screenIdOf(screen), screen.geometry, screen.name});
     }
-    m_reconciler.onScreenOrderChanged(order);
+    m_reconciler.onScreenOrderChanged(PhosphorEngine::orderScreensGeometrically(std::move(entries)));
+}
+
+QList<int> WorkspaceController::orderedDesktopsForScreen(const QString& screenId) const
+{
+    if (!m_adopted || !m_vdm || screenId.isEmpty()) {
+        return {};
+    }
+    const QString physical = canonicalScreenId(PhosphorIdentity::VirtualScreenId::extractPhysicalId(screenId));
+    if (!m_reconciler.map().knowsScreen(physical)) {
+        return {};
+    }
+    const QStringList liveIds = m_vdm->desktopIds();
+    const auto slice = m_reconciler.map().slice(physical);
+    QList<int> desktops;
+    desktops.reserve(slice.size());
+    for (const auto& entry : slice) {
+        const qsizetype idx = liveIds.indexOf(entry.desktopId);
+        if (idx >= 0) {
+            desktops.append(static_cast<int>(idx) + 1);
+        }
+    }
+    return desktops;
+}
+
+bool WorkspaceController::switchScreenToDesktopId(const QString& screenId, const QString& desktopId)
+{
+    if (!m_adopted || screenId.isEmpty() || desktopId.isEmpty()) {
+        return false;
+    }
+    const QString physical = canonicalScreenId(PhosphorIdentity::VirtualScreenId::extractPhysicalId(screenId));
+    if (!m_reconciler.map().knowsScreen(physical)) {
+        return false;
+    }
+    runWhenQuiet([this, physical, desktopId]() {
+        switchScreenToDesktop(physical, desktopId, PhosphorProtocol::ScreenDesktopSwitchPurpose::UserSwitch);
+    });
+    return true;
 }
 
 QString WorkspaceController::stateFilePath()

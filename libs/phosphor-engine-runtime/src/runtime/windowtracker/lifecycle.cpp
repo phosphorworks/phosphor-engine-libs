@@ -479,6 +479,12 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
 
     // The closed window's open claim goes with it.
     m_service->placementStore().releaseOpenClaim(windowId);
+    if (m_cachedSnapEngine) {
+        m_cachedSnapEngine->clearOverflowTracking(windowId);
+    }
+    if (m_autotileEngine) {
+        m_autotileEngine->clearOverflowTracking(windowId);
+    }
     // A closed window has nothing left to return to an output.
     dropEvacueeParks(windowId);
 

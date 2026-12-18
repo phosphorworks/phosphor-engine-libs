@@ -138,6 +138,48 @@ void Settings::setSnappingStickyWindowHandlingInt(int handling)
     }
 }
 
+SnappingOverflowBehavior Settings::snappingOverflowBehavior() const
+{
+    return static_cast<SnappingOverflowBehavior>(m_store->read<int>(
+        ConfigDefaults::snappingBehaviorWindowHandlingGroup(), ConfigDefaults::overflowBehaviorKey()));
+}
+int Settings::snappingOverflowBehaviorInt() const
+{
+    return static_cast<int>(snappingOverflowBehavior());
+}
+void Settings::setSnappingOverflowBehavior(SnappingOverflowBehavior behavior)
+{
+    const int before = m_store->read<int>(ConfigDefaults::snappingBehaviorWindowHandlingGroup(),
+                                          ConfigDefaults::overflowBehaviorKey());
+    m_store->write(ConfigDefaults::snappingBehaviorWindowHandlingGroup(), ConfigDefaults::overflowBehaviorKey(),
+                   static_cast<int>(behavior));
+    const int after = m_store->read<int>(ConfigDefaults::snappingBehaviorWindowHandlingGroup(),
+                                         ConfigDefaults::overflowBehaviorKey());
+    if (after == before) {
+        return;
+    }
+    Q_EMIT snappingOverflowBehaviorChanged();
+    Q_EMIT settingsChanged();
+}
+void Settings::setSnappingOverflowBehaviorInt(int behavior)
+{
+    if (behavior == static_cast<int>(SnappingOverflowBehavior::Leave)
+        || behavior == static_cast<int>(SnappingOverflowBehavior::NextScreen)
+        || behavior == static_cast<int>(SnappingOverflowBehavior::NextDesktop)
+        || behavior == static_cast<int>(SnappingOverflowBehavior::NextScreenThenDesktop)) {
+        setSnappingOverflowBehavior(static_cast<SnappingOverflowBehavior>(behavior));
+    }
+}
+
+P_STORE_GET(bool, snappingOverflowFollowWindow, snappingBehaviorWindowHandlingGroup, overflowFollowWindowKey, bool)
+P_STORE_SET_BOOL(setSnappingOverflowFollowWindow, snappingBehaviorWindowHandlingGroup, overflowFollowWindowKey,
+                 snappingOverflowFollowWindowChanged)
+
+static_assert(ConfigDefaults::snappingOverflowBehavior() == static_cast<int>(SnappingOverflowBehavior::Leave),
+              "Snapping overflow default must stay pinned to Leave");
+static_assert(ConfigDefaults::snappingOverflowFollowWindow() == false,
+              "Snapping overflow follow-window default must stay pinned to false");
+
 P_STORE_GET(bool, restoreWindowsToZonesOnLogin, snappingBehaviorWindowHandlingGroup, restoreOnLoginKey, bool)
 P_STORE_SET_BOOL(setRestoreWindowsToZonesOnLogin, snappingBehaviorWindowHandlingGroup, restoreOnLoginKey,
                  restoreWindowsToZonesOnLoginChanged)

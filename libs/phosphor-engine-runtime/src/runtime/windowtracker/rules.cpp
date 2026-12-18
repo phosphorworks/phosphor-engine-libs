@@ -491,6 +491,22 @@ void WindowTracker::stampScreenAndMode(PhosphorRules::WindowQuery& query, const 
                                   modeMatchToken(m_layoutManager->modeForScreen(screenId, desktop, activity)));
 }
 
+void WindowTracker::stampScreenAndModeAt(PhosphorRules::WindowQuery& query, const QString& screenId, int desktop,
+                                         const QString& activity) const
+{
+    stampScreenContext(query, screenId);
+    if (screenId.isEmpty() || !m_layoutManager) {
+        return;
+    }
+    const int effectiveDesktop = desktop >= 1 ? desktop : currentDesktopForScreen(screenId);
+    const QString effectiveActivity = activity.isEmpty() ? m_layoutManager->currentActivity() : activity;
+    query.registeredValues.insert(
+        PhosphorEngineRules::MatchField::ActiveLayout,
+        m_layoutManager->assignmentIdForScreen(screenId, effectiveDesktop, effectiveActivity));
+    query.registeredValues.insert(PhosphorEngineRules::MatchField::Mode,
+                                  modeMatchToken(runningModeFor(screenId, effectiveDesktop, effectiveActivity)));
+}
+
 bool WindowTracker::shouldFloatByRule(const QString& windowId, const QString& screenId)
 {
     // Float is purely rule-driven: there is no global "float on open" setting, so

@@ -446,7 +446,8 @@ struct ContextTilingParams
     /// the resolver maps the wire token to this int so the daemon stores the same
     /// value the per-screen config store uses.
     std::optional<int> insertPosition;
-    /// The AutotileOverflowBehavior int (0 = Float, 1 = Unlimited).
+    /// The AutotileOverflowBehavior int (0 = Float, 1 = Unlimited, 2 = NextScreen,
+    /// 3 = NextDesktop, 4 = NextScreenThenDesktop).
     std::optional<int> overflowBehavior;
     /// The AutotileDragBehavior int (0 = Float, 1 = Reorder). Consumed by the drag
     /// adaptor (not the tile-engine override map) unlike the other params.

@@ -423,10 +423,19 @@ void Settings::setAutotileOverflowBehavior(AutotileOverflowBehavior behavior)
 }
 void Settings::setAutotileOverflowBehaviorInt(int behavior)
 {
-    if (behavior == static_cast<int>(AutotileOverflowBehavior::Float)
-        || behavior == static_cast<int>(AutotileOverflowBehavior::Unlimited)) {
+    if (behavior >= static_cast<int>(AutotileOverflowBehavior::Float)
+        && behavior <= static_cast<int>(AutotileOverflowBehavior::NextScreenThenDesktop)) {
         setAutotileOverflowBehavior(static_cast<AutotileOverflowBehavior>(behavior));
     }
 }
+
+P_STORE_GET(bool, autotileOverflowFollowWindow, tilingBehaviorGroup, overflowFollowWindowKey, bool)
+P_STORE_SET_BOOL(setAutotileOverflowFollowWindow, tilingBehaviorGroup, overflowFollowWindowKey,
+                 autotileOverflowFollowWindowChanged)
+
+static_assert(ConfigDefaults::autotileOverflowBehavior() == static_cast<int>(AutotileOverflowBehavior::Float),
+              "Autotile overflow default must stay pinned to Float");
+static_assert(ConfigDefaults::autotileOverflowFollowWindow() == false,
+              "Autotile overflow follow-window default must stay pinned to false");
 
 } // namespace PhosphorEngineRuntime

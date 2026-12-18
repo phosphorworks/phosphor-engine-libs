@@ -468,6 +468,14 @@ QSet<int> SnapEngine::desktopsWithActiveState() const
             out.insert(hold.origin.desktop);
         }
     }
+    for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
+        if (pending.targetDesktop >= 1) {
+            out.insert(pending.targetDesktop);
+        }
+        if (pending.sourceDesktop >= 1) {
+            out.insert(pending.sourceDesktop);
+        }
+    }
     return out;
 }
 
@@ -567,6 +575,7 @@ void SnapEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
     m_context.removeScreensIf([&physicalScreenId](const QString& screenId) {
         return PhosphorIdentity::VirtualScreenId::samePhysical(screenId, physicalScreenId);
     });
+    cancelPendingOverflowMovesForRemovedScreen(physicalScreenId);
     // A carry waiting for an activity on this output has nowhere to land, nor
     // has a float-back owed to one of its desktops.
     if (m_pendingCarries) {
@@ -664,6 +673,12 @@ int SnapEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
         for (auto it = holds.begin(); it != holds.end();) {
             it = aliveWindowIds.contains(it.key()) ? std::next(it) : holds.erase(it);
         }
+    }
+    for (auto it = m_pendingOverflowMoves.begin(); it != m_pendingOverflowMoves.end();) {
+        it = aliveWindowIds.contains(it.key()) ? std::next(it) : m_pendingOverflowMoves.erase(it);
+    }
+    for (auto it = m_overflowMovedWindows.begin(); it != m_overflowMovedWindows.end();) {
+        it = aliveWindowIds.contains(*it) ? std::next(it) : m_overflowMovedWindows.erase(it);
     }
     return pruned;
 }
@@ -850,10 +865,19 @@ bool SnapEngine::isActiveOnScreen(const QString& screenId) const
 
 void SnapEngine::windowClosed(const QString& windowId)
 {
-    // Snap keeps no engine-side close state. A snap window's close runs
-    // through WindowTrackingService::windowClosed, which clears its SnapState
-    // and its snap resolver entry, so nothing in the daemon calls this.
-    Q_UNUSED(windowId)
+    clearOverflowTracking(windowId);
+}
+
+bool SnapEngine::hasPendingOverflowMove(const QString& rawWindowId) const
+{
+    return m_pendingOverflowMoves.contains(canonicalWindowId(rawWindowId));
+}
+
+void SnapEngine::clearOverflowTracking(const QString& rawWindowId)
+{
+    const QString canonical = canonicalWindowId(rawWindowId);
+    m_pendingOverflowMoves.remove(canonical);
+    m_overflowMovedWindows.remove(canonical);
 }
 
 std::optional<PhosphorEngine::PlacementStateKey> SnapEngine::heldKeyForWindow(const QString& windowId) const

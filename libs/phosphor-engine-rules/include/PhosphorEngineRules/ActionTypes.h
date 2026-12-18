@@ -342,9 +342,9 @@ inline constexpr QLatin1StringView SetMasterCount{"setMasterCount"};
 /// closed enum token (`ActionParam::Value`, InsertPositionToken). Context domain;
 /// layered onto the per-screen override map like the other tiling params.
 inline constexpr QLatin1StringView SetInsertPosition{"setInsertPosition"};
-/// How the autotile stack handles windows beyond the max: float the overflow, or
-/// go unlimited (ignore the cap). Closed enum token (OverflowBehaviorToken).
-/// Context domain; layered onto the per-screen override map like the other params.
+/// How the autotile stack handles windows beyond the max: float excess, ignore
+/// the cap, or move to the next screen or desktop with room. Closed enum token
+/// (OverflowBehaviorToken). Context domain; layered onto the per-screen override map.
 inline constexpr QLatin1StringView SetOverflowBehavior{"setOverflowBehavior"};
 /// How dragging a tiled window behaves: float it out, or reorder it within the
 /// stack (Krohnkite-style drag-to-swap). Closed enum token (DragBehaviorToken).

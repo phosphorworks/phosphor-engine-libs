@@ -17,6 +17,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 namespace PhosphorEngine {
 
 struct LayerSwitchResult;
@@ -144,6 +146,31 @@ public:
     /// context plus the durable slot), which never reaches the snap engine.
     void releaseWindowOffScreen(const QString& windowId, const QString& keepScreenId) override;
 
+    using RuleRoutedPredicate = std::function<bool(const QString& windowId, const QString& screenId)>;
+    using TargetExcludedPredicate =
+        std::function<bool(const QString& windowId, const QString& screenId, int desktop, const QString& activity)>;
+
+    /// Inject predicate reporting whether @p windowId was routed by a rule
+    /// (routeToScreen / routeToDesktop / routeToWorkspace / open on workspace).
+    void setRuleRoutedPredicate(RuleRoutedPredicate predicate)
+    {
+        m_ruleRoutedPredicate = std::move(predicate);
+    }
+
+    /// Inject predicate reporting whether @p windowId is excluded on a candidate
+    /// (screenId, desktop, activity) surface (disabled context or exclusion rules).
+    void setTargetExcludedPredicate(TargetExcludedPredicate predicate)
+    {
+        m_targetExcludedPredicate = std::move(predicate);
+    }
+
+    /// Drop any pending or completed overflow-move bookkeeping for @p windowId
+    /// (called on window close even when the window is not currently tracked).
+    virtual void clearOverflowTracking(const QString& windowId)
+    {
+        Q_UNUSED(windowId);
+    }
+
 protected:
     explicit PlacementEngineBase(QObject* parent = nullptr);
 
@@ -154,6 +181,17 @@ protected:
     bool openFocusEligible() const
     {
         return m_openFocusEligible;
+    }
+
+    bool isWindowRuleRouted(const QString& windowId, const QString& screenId) const
+    {
+        return m_ruleRoutedPredicate && m_ruleRoutedPredicate(windowId, screenId);
+    }
+
+    bool isOverflowTargetExcluded(const QString& windowId, const QString& screenId, int desktop,
+                                  const QString& activity) const
+    {
+        return m_targetExcludedPredicate && m_targetExcludedPredicate(windowId, screenId, desktop, activity);
     }
 
     /// Emit the activation + navigationFeedback pair for a resolved layer
@@ -351,6 +389,13 @@ Q_SIGNALS:
     /// Emitted when windows are released from engine management.
     void windowsReleased(const QStringList& windowIds, const QSet<QString>& releasedScreenIds);
 
+    /// Emitted when an arriving window overflows a full layout and
+    /// resolveOverflowTarget() picks a free target screen or desktop.
+    /// @p isDesktopMove is true when moving to another desktop on @p sourceScreenId
+    /// (in which case @p followWindow selects desktop switch + focus vs source OSD).
+    void overflowMoveRequested(const QString& windowId, const QString& sourceScreenId, const QString& targetScreenId,
+                               int targetDesktop, bool isDesktopMove, bool followWindow);
+
     /// Emitted when the engine writes tuning values back to the settings
     /// object and wants the daemon to persist them to disk.
     void settingsPersistRequested();
@@ -359,6 +404,8 @@ private:
     QPointer<QObject> m_engineSettings;
     /// Appended last for ABI. See openFocusEligible().
     bool m_openFocusEligible = true;
+    RuleRoutedPredicate m_ruleRoutedPredicate;
+    TargetExcludedPredicate m_targetExcludedPredicate;
 };
 
 } // namespace PhosphorEngine

@@ -1344,6 +1344,10 @@ void SnapEngine::renameScreen(const QString& oldPhysicalId, const QString& newPh
     // which navigation without a screen hint falls back to.
     m_context.renameScreen(oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenIdValue(m_lastActiveScreenId, oldPhysicalId, newPhysicalId);
+    for (PendingOverflowMove& pending : m_pendingOverflowMoves) {
+        PhosphorEngine::renameScreenIdValue(pending.sourceScreenId, oldPhysicalId, newPhysicalId);
+        PhosphorEngine::renameScreenIdValue(pending.targetScreenId, oldPhysicalId, newPhysicalId);
+    }
     if (!moves.isEmpty()) {
         qCInfo(lcSnapEngine) << "renameScreen:" << moves.size() << "membership(s) re-filed from" << oldPhysicalId
                              << "to" << newPhysicalId;

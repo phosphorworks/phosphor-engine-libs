@@ -457,17 +457,17 @@ void EngineRuntime::updateEngineScreens()
                 m_layoutManager->resolveContextTilingParams(screenId, ctxDesktop, ctxActivity);
             // Effective overflow mirrors effectiveOverflowBehavior's cascade: a
             // SetOverflowBehavior rule wins, else a per-screen config override, else
-            // global config. Clamp before the enum compare exactly as the resolver
-            // does (qBound), so a corrupt out-of-range stored value can't make the two
-            // determinations drift (which would reintroduce the injected-cap defeat).
-            const int effectiveOverflow =
-                qBound(PhosphorTiles::AutotileDefaults::MinOverflowBehavior,
-                       tilingParams.overflowBehavior.value_or(
-                           overrides.contains(PerScreenKeys::OverflowBehavior)
-                               ? overrides.value(PerScreenKeys::OverflowBehavior).toInt()
-                               : (m_settings ? m_settings->autotileOverflowBehaviorInt()
-                                             : PhosphorTiles::AutotileDefaults::MinOverflowBehavior)),
-                       PhosphorTiles::AutotileDefaults::MaxOverflowBehavior);
+            // global config. Out-of-range ints fall back to Float just as
+            // PerScreenConfigResolver::effectiveOverflowBehavior does.
+            const int rawOverflow = tilingParams.overflowBehavior.value_or(
+                overrides.contains(PerScreenKeys::OverflowBehavior)
+                    ? overrides.value(PerScreenKeys::OverflowBehavior).toInt()
+                    : (m_settings ? m_settings->autotileOverflowBehaviorInt()
+                                  : PhosphorTiles::AutotileDefaults::MinOverflowBehavior));
+            const int effectiveOverflow = (rawOverflow >= PhosphorTiles::AutotileDefaults::MinOverflowBehavior
+                                           && rawOverflow <= PhosphorTiles::AutotileDefaults::MaxOverflowBehavior)
+                ? rawOverflow
+                : static_cast<int>(PhosphorTiles::AutotileOverflowBehavior::Float);
             const bool contextUnlimited =
                 effectiveOverflow == static_cast<int>(PhosphorTiles::AutotileOverflowBehavior::Unlimited);
             // Inject algorithm from layout assignment (authoritative source)

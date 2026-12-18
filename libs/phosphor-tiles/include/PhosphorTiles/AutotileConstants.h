@@ -114,11 +114,11 @@ constexpr qint64 MaxScriptSizeBytes = 1024 * 1024;
 inline constexpr QLatin1String ScriptIdPrefix{"script:"};
 constexpr int MinInsertPosition = 0;
 constexpr int MaxInsertPosition = 2;
-// Bounds for AutotileOverflowBehavior (Float=0 .. Unlimited=1), defined below.
+// Bounds for AutotileOverflowBehavior (Float=0 .. NextScreenThenDesktop=4), defined below.
 // Kept in lockstep with that enum so a per-screen override clamp has a named
 // range like MinInsertPosition/MaxInsertPosition rather than a bare literal.
 constexpr int MinOverflowBehavior = 0;
-constexpr int MaxOverflowBehavior = 1;
+constexpr int MaxOverflowBehavior = 4;
 // Animation duration + stagger limits previously lived here for
 // historical reasons but are NOT autotile-specific — they bound every
 // animation in the system. Moved to
@@ -193,6 +193,9 @@ namespace AutotileJsonValues {
 // OverflowBehavior values
 inline constexpr QLatin1String OverflowFloat{"float"};
 inline constexpr QLatin1String OverflowUnlimited{"unlimited"};
+inline constexpr QLatin1String OverflowNextScreen{"nextScreen"};
+inline constexpr QLatin1String OverflowNextDesktop{"nextDesktop"};
+inline constexpr QLatin1String OverflowNextScreenThenDesktop{"nextScreenThenDesktop"};
 // InsertPosition values
 inline constexpr QLatin1String InsertEnd{"end"};
 inline constexpr QLatin1String InsertAfterFocused{"afterFocused"};
@@ -201,7 +204,10 @@ inline constexpr QLatin1String InsertAsMaster{"asMaster"};
 
 enum class AutotileOverflowBehavior {
     Float = 0,
-    Unlimited = 1
+    Unlimited = 1,
+    NextScreen = 2,
+    NextDesktop = 3,
+    NextScreenThenDesktop = 4
 };
 
 enum class AutotileInsertPosition {

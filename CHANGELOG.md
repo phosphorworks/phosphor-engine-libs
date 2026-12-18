@@ -12,6 +12,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine`, `phosphor-tiles`, `phosphor-engine-rules`, `phosphor-zones`, `phosphor-tile-engine`,
+  `phosphor-snap-engine`, `phosphor-engine-runtime`, `phosphor-placement-settings`: add overflow window relocation across
+  screens and desktops in Autotiling and Snapping modes. `PhosphorEngine::resolveOverflowTarget`,
+  `orderScreensGeometrically`, `wrappedScreensAfter`, and `wrappedDesktopsAfter` select the next same-mode surface with
+  room. `AutotileOverflowBehavior` adds `NextScreen`, `NextDesktop`, and `NextScreenThenDesktop`.
+  `SnappingOverflowBehavior` adds `Leave`, `NextScreen`, `NextDesktop`, and `NextScreenThenDesktop`, active when
+  auto-assign is enabled. `Tiling.Behavior/OverflowFollowWindow` and `Snapping.Behavior.WindowHandling/OverflowFollowWindow`
+  optionally switch to the destination desktop and focus the moved window. Otherwise `EngineRuntime` shows a source-screen
+  OSD. `CrossSurfaceResolver` exposes `orderedScreens` and `orderedDesktopsForScreen`, and `WorkspaceController` adds
+  `orderedDesktopsForScreen` and `switchScreenToDesktopId`.
 - `phosphor-engine`, `phosphor-scroll-engine`, `phosphor-engine-runtime`, `phosphor-placement-dbus`,
   `phosphor-placement-settings`: add configurable touchpad gestures across Scrolling, Autotiling, and Snapping modes.
   `PhosphorEngine::TouchpadGestures` provides the compositor-independent gesture state machine, default bindings,

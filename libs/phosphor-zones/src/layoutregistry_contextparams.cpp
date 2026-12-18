@@ -184,12 +184,19 @@ ContextTilingParams LayoutRegistry::resolveContextTilingParams(const QString& sc
         }
     }
     if (const auto action = resolved.slot(QString(PhosphorEngineRules::ActionSlot::OverflowBehavior))) {
-        // Wire token → AutotileOverflowBehavior int (Float 0 / Unlimited 1).
+        // Wire token → AutotileOverflowBehavior int (Float 0 / Unlimited 1 /
+        // NextScreen 2 / NextDesktop 3 / NextScreenThenDesktop 4).
         const QString token = action->params.value(PhosphorEngineRules::ActionParam::Value).toString();
         if (token == PhosphorEngineRules::OverflowBehaviorToken::Float) {
             params.overflowBehavior = 0;
         } else if (token == PhosphorEngineRules::OverflowBehaviorToken::Unlimited) {
             params.overflowBehavior = 1;
+        } else if (token == PhosphorEngineRules::OverflowBehaviorToken::NextScreen) {
+            params.overflowBehavior = 2;
+        } else if (token == PhosphorEngineRules::OverflowBehaviorToken::NextDesktop) {
+            params.overflowBehavior = 3;
+        } else if (token == PhosphorEngineRules::OverflowBehaviorToken::NextScreenThenDesktop) {
+            params.overflowBehavior = 4;
         }
     }
     if (const auto action = resolved.slot(QString(PhosphorEngineRules::ActionSlot::DragBehavior))) {

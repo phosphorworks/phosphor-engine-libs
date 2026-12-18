@@ -636,6 +636,9 @@ public Q_SLOTS:
      * against the window's reported metadata and live screen context.
      */
     bool isWindowExcluded(const QString& windowId, const QString& screenId = QString());
+    /// Evaluate placement exclusion rules against a candidate (screenId, desktop, activity)
+    /// surface rather than the window's current context.
+    bool isWindowExcludedAt(const QString& windowId, const QString& screenId, int desktop, const QString& activity);
 
     /**
      * @brief Return true when @p windowId is eligible to enter a tiling layout on @p screenId
@@ -1244,6 +1247,8 @@ public:
     /// the evaluator cache: the memo is keyed on window id and rule revision
     /// alone, so a stamped query is discarded on a hit.
     void stampScreenAndMode(PhosphorRules::WindowQuery& query, const QString& windowId, const QString& screenId) const;
+    void stampScreenAndModeAt(PhosphorRules::WindowQuery& query, const QString& screenId, int desktop,
+                              const QString& activity) const;
 
     /// Stamp the screen-derived context fields onto @p query: ScreenId, the
     /// ActiveLayout resolved for that screen's CURRENT desktop and activity
@@ -1367,6 +1372,10 @@ public:
     /// MATCHED, moved or not.
     bool applyOpenScreenRouting(const QString& windowId, const QString& screenId,
                                 PhosphorEngine::RestoreReason reason = PhosphorEngine::RestoreReason::Open);
+    /// True when any routing rule (RouteToScreen, RouteToDesktop, or RouteToWorkspace)
+    /// matches @p windowId on @p screenId, so overflow moves never override an explicit
+    /// placement rule.
+    bool isWindowRuleRouted(const QString& windowId, const QString& screenId);
     /// How a routed open reaches a tiling target's engine (TilingService wires it).
     void setRoutedOpenDispatcher(std::function<void(const PhosphorProtocol::WindowOpenedEntry&)> dispatcher);
 
@@ -1483,6 +1492,12 @@ public:
         std::function<int(const QString&, const QString&, const QString&, bool, QString*)> resolver)
     {
         m_workspaceRouteResolver = std::move(resolver);
+    }
+    /// Per-output desktop switch hook backed by WorkspaceController's SetCurrent
+    /// ledger. Returns true when the controller owns the screen and queued the switch.
+    void setWorkspaceDesktopSwitcher(std::function<bool(const QString& screenId, const QString& desktopId)> switcher)
+    {
+        m_workspaceDesktopSwitcher = std::move(switcher);
     }
 
     /**
@@ -1675,6 +1690,12 @@ Q_SIGNALS:
     /// manager, or a number past the list).
     void windowWorkspaceMoveRequested(const QString& windowId, const QString& desktopId, int desktop,
                                       const QString& targetScreenId);
+
+    /// Emitted when an overflow move relocates a window without switching the
+    /// user's view (desktop move with followWindow off, or screen move), so
+    /// EngineRuntime can show a "Moved to ..." OSD on @p sourceScreenId.
+    void overflowMoveOsdRequested(const QString& sourceScreenId, const QString& targetScreenId, int targetDesktop,
+                                  bool isDesktopMove);
     /// The placement engines started (@p held true) or stopped holding the
     /// place and the maximize of @p windowId for its own workspace. A hold
     /// starts just before the window's move to its own workspace, and the
@@ -1809,6 +1830,13 @@ private Q_SLOTS:
      */
     void handleCrossModeMove(const QString& windowId, const QString& targetScreenId, int targetDesktop,
                              const QString& direction);
+
+    /// Handles PlacementEngineBase::overflowMoveRequested from the autotile or
+    /// snap engine: issues the compositor move legs, switches desktop and focuses
+    /// when @p followWindow is true for a desktop move, or emits
+    /// overflowMoveOsdRequested otherwise.
+    void handleOverflowMove(const QString& windowId, const QString& sourceScreenId, const QString& targetScreenId,
+                            int targetDesktop, bool isDesktopMove, bool followWindow);
 
 private:
     /// How a move reaches the compositor from crossModeMoveImpl.
@@ -2401,6 +2429,8 @@ private:
     std::optional<bool> m_perOutputDesktopsMode;
     /// Named-workspace open-routing hook (see setWorkspaceRouteResolver).
     std::function<int(const QString&, const QString&, const QString&, bool, QString*)> m_workspaceRouteResolver;
+    /// Per-output desktop switch hook (see setWorkspaceDesktopSwitcher).
+    std::function<bool(const QString&, const QString&)> m_workspaceDesktopSwitcher;
     /// What one open's routing pass decided for a window, LATCHED from the
     /// first routing pass of its open until it closes (route_once): every
     /// later routing call for the same open re-publishes it instead of moving

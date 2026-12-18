@@ -486,8 +486,8 @@ void AutotileEngine::refreshConfigFromSettings()
     propagateGlobalMasterCount(masterCountDroppedTunings ? PropagateScope::AllContexts
                                                          : PropagateScope::CurrentContext);
 
-    // Float→Unlimited: backfill previously-overflowed floating windows
-    const bool overflowBackfilled = oldOverflow == PhosphorTiles::AutotileOverflowBehavior::Float
+    // Any cap-enforcing behavior -> Unlimited: backfill previously-overflowed floating windows.
+    const bool overflowBackfilled = oldOverflow != PhosphorTiles::AutotileOverflowBehavior::Unlimited
         && m_config->overflowBehavior == PhosphorTiles::AutotileOverflowBehavior::Unlimited;
     if (overflowBackfilled) {
         backfillWindows();

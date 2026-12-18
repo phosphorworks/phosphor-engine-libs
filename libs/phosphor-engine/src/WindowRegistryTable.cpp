@@ -734,6 +734,26 @@ std::optional<bool> WindowRegistryTable::fillsOutputState(QStringView windowId) 
     return std::nullopt;
 }
 
+bool WindowRegistryTable::isTransientOrFullscreen(WindowHandle handle) const noexcept
+{
+    const int32_t dense = resolveHandleToDense(handle);
+    if (dense < 0) {
+        return false;
+    }
+    const std::size_t idx = static_cast<std::size_t>(dense);
+    constexpr uint32_t kMask = FlagTransient | FlagModal | FlagFullscreen;
+    return (m_flagPresentMask[idx] & m_flagValueMask[idx] & kMask) != 0;
+}
+
+bool WindowRegistryTable::isTransientOrFullscreen(QStringView windowId) const noexcept
+{
+    const QStringView instanceView = Detail::extractInstanceView(windowId);
+    if (instanceView.isEmpty()) {
+        return false;
+    }
+    return isTransientOrFullscreen(handleForInstance(instanceView));
+}
+
 std::optional<WindowDesktopContext> WindowRegistryTable::desktopContext(WindowHandle handle) const
 {
     const int32_t dense = resolveHandleToDense(handle);

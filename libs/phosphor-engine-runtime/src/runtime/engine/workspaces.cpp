@@ -17,6 +17,7 @@
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/CrossSurfaceResolver.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 #include <PhosphorEngineRuntime/Logging.h>
@@ -209,6 +210,16 @@ void EngineRuntime::initializeWorkspaces()
     m_workspaceWiring = std::make_unique<QObject>();
     QObject* const wiring = m_workspaceWiring.get();
     WorkspaceController* const controller = m_workspaceController.get();
+    if (m_crossSurfaceResolver) {
+        m_crossSurfaceResolver->setWorkspaceDesktopsProvider([controller](const QString& screenId) {
+            return controller->orderedDesktopsForScreen(screenId);
+        });
+    }
+    if (m_windowTracker) {
+        m_windowTracker->setWorkspaceDesktopSwitcher([controller](const QString& screenId, const QString& desktopId) {
+            return controller->switchScreenToDesktopId(screenId, desktopId);
+        });
+    }
     PhosphorWorkspaces::WorkspaceReconciler* const reconciler = &controller->reconciler();
     // The rename handler of start() holds the settings signals of a screen id
     // flip and leaves their release to this one while the wiring exists.
@@ -942,6 +953,10 @@ void EngineRuntime::teardownWorkspaces()
     m_workspaceNamedShortcutIds.clear();
     if (m_windowTracker) {
         m_windowTracker->setWorkspaceRouteResolver(nullptr);
+        m_windowTracker->setWorkspaceDesktopSwitcher(nullptr);
+    }
+    if (m_crossSurfaceResolver) {
+        m_crossSurfaceResolver->setWorkspaceDesktopsProvider(nullptr);
     }
     m_workspaceController.reset();
     parkWorkspaceShortcuts(m_shortcutManager.get(), m_workspaceHost);

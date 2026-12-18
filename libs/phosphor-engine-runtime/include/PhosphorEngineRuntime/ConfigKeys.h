@@ -534,7 +534,9 @@ public:
     // (Tiling.Behavior also reuses shared leaf names declared elsewhere;
     // appendAutotilingSchema has the rows)
     P_CONFIG_KEY(dragBehaviorKey, "DragBehavior")
+    // Shared leaf names: read under both Tiling.Behavior and Snapping.Behavior.WindowHandling.
     P_CONFIG_KEY(overflowBehaviorKey, "OverflowBehavior")
+    P_CONFIG_KEY(overflowFollowWindowKey, "OverflowFollowWindow")
     P_CONFIG_KEY(lockedScreensKey, "LockedScreens")
 
     // ═══════════════════════════════════════════════════════════════════════════

@@ -121,6 +121,72 @@ bool WindowTracker::isWindowExcluded(const QString& windowId, const QString& scr
     return m_ruleEvaluator->resolveFiltered(*query, admit).isExcluded();
 }
 
+bool WindowTracker::isWindowExcludedAt(const QString& windowId, const QString& screenId, int desktop,
+                                       const QString& activity)
+{
+    if (windowId.isEmpty() || !m_ruleStore || m_ruleStore->ruleSet().isEmpty()) {
+        return false;
+    }
+    QString effectiveScreen = screenId;
+    if (!effectiveScreen.isEmpty()) {
+        const QString resolved = resolveBusScreen(effectiveScreen, windowId);
+        if (!resolved.isEmpty()) {
+            effectiveScreen = resolved;
+        }
+    } else {
+        effectiveScreen = liveScreenOrMetadataScreenForWindow(windowId);
+    }
+
+    std::optional<PhosphorRules::WindowQuery> query = buildRuleQueryForWindow(m_windowRegistry, windowId, m_settings);
+    const bool usingSparseFallback = !query.has_value();
+    if (usingSparseFallback) {
+        QString appId = m_service ? m_service->currentAppIdFor(windowId) : QString();
+        if (appId.isEmpty()) {
+            appId = PhosphorIdentity::WindowId::extractAppId(windowId);
+        }
+        if (appId.isEmpty()) {
+            return false;
+        }
+        PhosphorRules::WindowQuery fallback;
+        fallback.appId = appId;
+        query = std::move(fallback);
+    }
+    if (desktop >= 1) {
+        query->virtualDesktop = desktop;
+    }
+    if (!activity.isEmpty()) {
+        query->activity = activity;
+    }
+    if (!usingSparseFallback) {
+        if (const QRect frame = m_frameGeometry.value(shadowWindowId(windowId)); frame.isValid()) {
+            query->width = frame.width();
+            query->height = frame.height();
+            query->positionX = frame.x();
+            query->positionY = frame.y();
+        }
+    }
+    stampScreenAndModeAt(*query, effectiveScreen, desktop, activity);
+
+    ensureRuleEvaluator();
+    auto admit = admitWith(admissionForStamped(*query), *query);
+    if (usingSparseFallback) {
+        QSet<PhosphorRules::Field> unansweredContext = fallbackUnansweredContextFields();
+        if (desktop >= 1) {
+            unansweredContext.remove(PhosphorRules::Field::VirtualDesktop);
+        }
+        if (!activity.isEmpty()) {
+            unansweredContext.remove(PhosphorRules::Field::Activity);
+        }
+        QSet<PhosphorRules::Field> unansweredWindow = fallbackUnansweredWindowFields();
+        admit = [base = std::move(admit), unansweredContext = std::move(unansweredContext),
+                 unansweredWindow = std::move(unansweredWindow)](const PhosphorRules::Rule& rule) {
+            return base(rule) && !rule.match.referencesAnyField(unansweredContext)
+                && !rule.match.negatesAnyField(unansweredWindow);
+        };
+    }
+    return m_ruleEvaluator->resolveFiltered(*query, admit).isExcluded();
+}
+
 bool WindowTracker::isWindowEligibleForPlacement(const QString& windowId, const QString& screenId,
                                                  bool exemptFullscreen, bool exemptKeepAbove)
 {

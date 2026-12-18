@@ -175,7 +175,7 @@ private Q_SLOTS:
         const auto metadata = h.host->metadata(ModuleHarness::moduleId());
         QVERIFY(metadata.has_value());
         QCOMPARE(metadata->search.size(), source.value(QLatin1String("Search")).toArray().size());
-        QCOMPARE(metadata->search.size(), 426);
+        QCOMPARE(metadata->search.size(), 432);
         // A named extension point for the rows of a host on the Focused card.
         QCOMPARE(metadata->extensionPoints.size(), 1);
         QCOMPARE(metadata->extensionPoints.first().page, QStringLiteral("animations-windows"));

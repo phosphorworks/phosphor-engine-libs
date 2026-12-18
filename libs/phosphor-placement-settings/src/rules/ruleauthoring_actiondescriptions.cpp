@@ -327,7 +327,7 @@ QString actionDescription(const QString& type)
     if (type == ActionType::SetOverflowBehavior) {
         return PlacementI18n::tr(
             "Chooses what happens to windows past the cap for the matched context. They can float, "
-            "or the cap can be ignored.");
+            "ignore the cap, or move to another screen or desktop.");
     }
     if (type == ActionType::SetDragBehavior) {
         return PlacementI18n::tr(
