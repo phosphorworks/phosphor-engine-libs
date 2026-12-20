@@ -10,6 +10,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-19
+
 ### Added
 
 - `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`, `phosphor-engine-runtime`, `phosphor-placement-dbus`:
@@ -842,7 +844,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 The first release. It has 11 libraries: `phosphor-context-resolver`, `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-placement`, `phosphor-scroll-engine`, `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-tiles`, `phosphor-workspaces`, `phosphor-zone-rendering`, `phosphor-zones`. The tag `v0.1.0` is commit `bc9c772c`, which PlasmaZones pins.
 
-[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.4...HEAD
+[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.4...v0.3.0
 [0.2.4]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.3...v0.2.4
 [0.2.3]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.2...v0.2.3
 [0.2.2]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.1...v0.2.2
