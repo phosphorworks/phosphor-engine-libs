@@ -10,6 +10,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Fixed
+
+- `phosphor-engine-runtime`: the cleanup slot of `OverlayService` for a destroyed priming surface no longer casts the
+  argument of `QObject::destroyed` to `Surface`. The object is a plain `QObject` at that point, so the cast was
+  undefined behavior, which UBSan reported at shutdown. The slot takes the pointer from its capture and uses it as a
+  key only.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
