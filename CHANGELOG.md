@@ -40,6 +40,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `EnginePlacementTransport` commit interactive scrolling strip pans. `ControlService::triggerGestureAction` and
   `ControlAdaptor::triggerGestureAction` dispatch discrete gesture actions through `EngineRuntime`. The `Gestures`
   settings group and Gestures settings page configure global thresholds, natural scroll polarity, and per-mode bindings.
+  Gestures are off by default. `defaultBindings()` binds only the 3-finger pan along the strip in Scrolling mode,
+  and leaves Autotiling and Snapping unbound. `hasKwinGestureConflict()` marks a binding that a KWin 6 built-in
+  gesture also uses, such as any 3-finger or 4-finger swipe or a 3-finger pinch.
 - `phosphor-scroll-engine`, `phosphor-engine`, `phosphor-engine-rules`, `phosphor-zones`, `phosphor-engine-runtime`,
   `phosphor-placement-dbus`, `phosphor-placement-settings`: add linked columns in scrolling mode. Adjacent columns
   with the same non-zero `linkId` act as one unit along the strip axis for centering, viewport fit, no-scroll focus
@@ -52,12 +55,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: `GeometryUtils::resolveEffectiveGaps` resolves effective inner and outer gaps once per
   screen without intermediate `QVariantMap` allocations. `LayoutUtils::countUnifiedLayouts` counts visible selector
   layouts directly without constructing or sorting `LayoutPreview` records.
-- `phosphor-workspaces`: `VirtualDesktopManager::screenDesktopReported` goes out for every screen report that the
-  manager applies, changed or not, before the manager records it.
-- `phosphor-engine`: `EngineSlot::engineDecided` marks a scrolling float that the engine set by its own verdict, and
-  `session.json` keeps it as `engineDecided`. `WindowPlacementStore::takeForReopen` has an overload with
-  `fallbackUserFloatsOnly`, which gives such a float to no other window.
-- `phosphor-scroll-engine`: `FloatRestore::engineDecided` holds the same mark for a live float.
 - `phosphor-snap-engine`: `SnapStateTable`, `SnapWindowHandle`, `SnapState::table`, `SnapState::reserve`, and
   `SnapState::findHandle` add a QObject-free Structure-of-Arrays (SoA) table with generational handles and O(1)
   open-addressed `QStringView` lookup. Pre-reserved `SnapState` hot paths run without `operator new` allocations when
@@ -90,7 +87,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `WindowTracker::getValidatedPreTileGeometry` resolve screens across all placement modes, and
   `WindowTracker::getValidatedPreTileGeometryForScreen` adds screen-scoped lookup with cross-output size fallback.
   `EnginePlacementTransport`, `WindowTrackingAdaptor` and `TilingAdaptor` expose these APIs.
-
 - `phosphor-tiles`: `TilingStateStore`, `TiledWindowHandle`, `SplitNodeHandle`, `SplitTree::applyGeometryInto`,
   `SplitTree::rebuildFromOrderSpan`, `SplitTree::reserveNodes`, `TilingState::store`, and `applyFlatGeometryInto` add
   generational handle accessors and buffer-reusing geometry paths. Pre-reserved `SplitTree` and `TilingStateStore` hot
@@ -104,23 +100,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `SnapService::snapAllWindows` collects eligible unsnapped windows, commits assignments and emits
   `applyGeometriesBatch` with action `"snap_all"` in one engine call. `SnapEngine::snapAllWindowsRequested`
   routes into `SnapService::snapAllWindows` so shortcuts and bus calls use one path.
-
 - `phosphor-tiles`, `phosphor-tile-engine`, `data/algorithms`: `AutotileEngine::updateInteractiveResize` now reflows
   neighbor windows live during drags for non-tree algorithms that define `onWindowResized`. It runs the hook on a
   scratch `TilingState` without mutating live state. `HookState` exposes the last applied `zones` array. The bundled
   `bsp`, `three-column`, `centered-master`, `columns`, and `rows` algorithms now define `onWindowResized` hooks for
   live interactive resizing.
-
-- `phosphor-engine`, `phosphor-scroll-engine`, `phosphor-engine-runtime`, `phosphor-placement-dbus`:
-  `PlacementEngineBase::returnFromOwnWorkspace` tells an engine that a window moves back from its own workspace.
-  `PlacementEngineBase::prepareReveal` asks it to lay out a desktop before the daemon shows it. `ScrollEngine` sends that layout on `hiddenWindowsTiled`. `TilingService` relays it as
-  `hiddenWindowsTileRequested`, which `TilingAdaptor` puts on the D-Bus Tiling interface.
-  `WorkspaceController::setRevealHandler` injects the layout step.
-
-- `phosphor-scroll-engine`: `ScrollStrip::columnHoldsArrival` answers whether a column has room for one more tile,
-  and `ScrollStrip::tilesFitAsStack` whether tiles fit a column as a stack. `ScrollStrip::toggleActiveColumnTabbed`
-  has an overload with layout parameters that refuses to leave tabbed display when the tabs do not fit as a stack.
-  `ScrollStrip::consumeCandidateTileIndex` names the tile that a consume takes.
+- `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`, `phosphor-engine-runtime`: add
+  live interactive resize sessions. `PhosphorEngine/InteractiveResize.h` adds `ResizeEdges`, `ResizeSessionHandle` and
+  `LayoutProposal`. `IPlacementEngine::beginInteractiveResize`, `updateInteractiveResize`, `commitInteractiveResize`
+  and `cancelInteractiveResize` drive an edge drag frame by frame. An update changes no engine state until the commit,
+  and a cancel restores the saved ratios. `AutotileEngine` and `ScrollEngine` implement the session. `WindowTracker`
+  routes the same calls to the engine of the window, and `WindowTracker::resizeWindowInteractiveStep` runs one
+  keyboard resize step. `PhosphorTiles/SplitTreeResize.h` adds `FlatSplitTree` and the split ratio helpers of a resize.
 - `phosphor-engine-runtime`: `EnginePlacementTransport` (`PhosphorEngineRuntime/EnginePlacementTransport.h`) implements
   `PhosphorCompositor::IPlacementTransport` in process over `EngineRuntime` without D-Bus. It routes signals over
   queued connections and queues call replies after dispatch so signals arrive before replies. It enforces the
@@ -129,18 +120,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   (`PlacementDBusHost`, `CompositorBridgeAdaptor`, `ControlAdaptor`, `DbusHelpers`, `DBusVariantUtils`, and all
   placement service adaptors). It supports external-bridge daemons and in-process compositors. In in-process mode,
   `admitCompositorReport` refuses all external bus callers and `registerBridge` refuses external registrations.
-- `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
-  `phosphor-zones`: new functions move the state of an output to its new id. They are `AutotileEngine::renameScreen`,
-  `PerScreenConfigResolver::renameScreen`, `ScrollEngine::renameScreen`, `LayoutRegistry::renameScreen`,
-  `ScreenContextTracker::renameScreen`, `TilingState::setScreenId` and `ScrollState::setScreenId`.
-  `TilingState::screenId` is no longer `CONSTANT`, and its signal is `TilingState::screenIdChanged`.
-  `PhosphorEngineRuntime::renameScreenRules` moves the rules. `Settings::renamePerScreenSettings` moves the per-screen
-  settings and the named workspace pins. `Settings::beginScreenRename` and `Settings::endScreenRename` hold the change
-  signals of `Settings` until every store has moved. The headers are `PhosphorEngine/ScreenRename.h` and
-  `PhosphorEngineRuntime/ScreenRuleRename.h`.
-- `phosphor-engine-runtime`: `ScreenRenameRelease` (`PhosphorEngineRuntime/ScreenRenameRelease.h`) decides when the
-  held signals of `Settings` go after a screen rename. They go at the end of the rename handler, or from the workspace
-  wiring after the workspace controller has the new id.
+- `phosphor-placement-dbus`: the `org.phosphor_works.Placement.LayoutRegistry` interface has `getVirtualDesktopIds`
+  and `virtualDesktopIdsChanged`, and the `org.phosphor_works.Placement.Rules` interface has
+  `windowRulesHeldOnRenumber`. They export the functions of `LayoutService` and `RuleService` that 0.2.4 added.
+- `phosphor-engine-runtime`: a compositor that hosts `EngineRuntime` in its own process gives its outputs through
+  `EngineRuntime::Platform::physicalScreens`, a `PhosphorScreens::IPhysicalScreenSource`. With
+  `Platform::useGeometrySensors` set to false, `ScreenManager` makes no layer-shell sensor windows, and the host gives
+  the work areas. `Utils::primaryScreenId` and `Utils::resolvePhysicalScreenId` ask the `ScreenManager` before
+  `QGuiApplication`.
+- `phosphor-engine-runtime`: a compositor can render the overlays offscreen through a `QQuickRenderControl`. The root
+  of `PassiveOverlayShell.qml` is an `Item`, and `LayerSurfaceParams::windowFlags` sets the flags of the window that
+  holds it. `ISurfacePresentationHost` documents the contracts of such a host.
+  `ISurfacePresentationHost::importThumbnailTexture` imports a thumbnail from a `QRhiTexture` of the host without a
+  dma-buf. `EngineRuntime::shaderWarmupCompleted` and `EngineRuntime::isShaderWarmupComplete` tell when the first
+  shader warm-up pass is done.
 - `phosphor-engine-runtime`: `PlacementSettingsHost::settingsCreated` gives the host each `Settings` that the
   `placement` module makes. A host can bind its animation profiles to it, so that a preview plays the timing of the user.
 - `phosphor-placement-settings`: the `PlacementContext` singleton of each QML engine gives the installed `Settings` to
@@ -208,45 +201,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   words, and British spelling (such as "colour", "grey", "centre" or "randomise") in the pack name and description and
   in each parameter name, group and description. It checks the packs of every family, the overlay packs too. The
   report prints these lints and the parameter description lints under one `text` header.
-- `phosphor-engine`: `PhosphorEngine/CenteredResize.h` gives the symmetric resize of a window that an engine centers
-  after a resize. A drag of one edge moves the other edge by the same distance in the other direction, so the size
-  changes by twice the cursor distance. The size stops at the span, at the span's minimum and at the window's minimum
-  and maximum size. A window larger than the span starts at the low edge of the span.
-- `phosphor-scroll-engine`: `ScrollEngine::centeredResizeSpan` gives the span for the column that the relayout centers
-  after a resize. That is the focused column under `CenterFocusedColumn::Always`, or a lone column under
-  `alwaysCenterSingleColumn`, until the user pans the view away. The span leaves out the space that a tab indicator
-  takes along the strip. Its minimum is the largest declared minimum in the column less that space, at most the extent
-  of the span. `ScrollingService::centeredResizeSpan` gives it to a compositor. When a compositor resizes the window
-  symmetrically in the span, nothing moves at the release.
-- `phosphor-engine-rules`: the `excludeOwnWorkspace` window action keeps a matching window out of the own workspaces.
-  `phosphor-engine-runtime` reads it through `WindowTracker::refusesOwnWorkspace`, and carries the `windowTag` field
-  of the window metadata to the rule query.
 - `phosphor-placement-settings`: the rules editor shows the "Window tag" field and the "Exclude from own workspaces"
   action.
-- `phosphor-workspaces`: `WorkspaceReconciler::setKeepDesktopPredicate` lets the owner keep an empty desktop that
-  its configuration names, and `WorkspaceReconciler::onKeptDesktopsChanged` makes the reaper check the desktops again.
-- `phosphor-engine-runtime`: `PhosphorEngineRuntime/DesktopRuleRemap.h` adds `contextSettingDesktop`,
-  `isContextSettingRule` and `contextSettingsNameDesktop`. They tell which rules are context settings and which
-  desktops those rules name. `keepDesktopsThatRulesName` (`PhosphorEngineRuntime/WorkspaceRuleKeep.h`) makes a
-  reconciler keep the desktops that the rules of a `RuleStore` name.
-- `phosphor-engine-rules`: `ContextRuleBridge::contextSettingDims` is the one test of a context setting.
-  `remapContextRules`, `renameScreenRules` and `contextSettingDesktop` use it.
-- `phosphor-zones`: `LayoutRegistry::renumberDesktops` moves the session layout switches with their desktops after a
-  virtual desktop renumber and writes the renumbered rules as the registry's own write. `renumberAllowedDesktops` moves
-  the desktops that each layout is allowed on. `LayoutUtils::renumberAllowedDesktopList` moves one such list.
-- `phosphor-engine-runtime`: `DesktopLayoutRemap.h` moves the session layout switches and the allowed desktops of the
-  layouts through a `DesktopRemap`. `WindowTracker::saveStateNow` saves at once in place of the debounced save, and does
-  nothing after the shutdown save.
-- `phosphor-engine-runtime`, `phosphor-placement-dbus`: `LayoutService::getVirtualDesktopIds` and
-  `virtualDesktopIdsChanged` give the stable desktop ids on the LayoutRegistry interface, so that a client can map a
-  desktop number that it keeps through a renumber.
-- `phosphor-engine-runtime`: `DesktopRuleRemap.h` has `holdWindowRulesWhile`, the filter that holds the window rules
-  through a desktop renumber while dynamic workspaces run. `RuleService::windowRulesHeldOnRenumber` and the D-Bus
-  method `windowRulesHeldOnRenumber` of `org.phosphor_works.Placement.Rules` tell whether the last renumber held them.
 
 ### Changed
 
-- `phosphor-engine`, `phosphor-scroll-engine`, `phosphor-engine-runtime` (ABI break): adding `DragInsertTarget::link`,
+- **Breaking:** `phosphor-engine`, `phosphor-engine-runtime`, `phosphor-scroll-engine`, `phosphor-snap-engine`,
+  `phosphor-tile-engine`: interfaces have new virtual functions with default bodies. They are in `IPlacementEngine`,
+  `PlacementEngineBase`, `IWindowRegistry`, `ICrossSurfaceResolver`, `ISettings`, `IWindowBehaviorSettings`,
+  `IScrollSettings`, `ISnapSettings`, `IAutotileSettings`, `IOverlayService` and `ISurfacePresentationHost`. An
+  implementation still builds, but the vtables change, so this breaks the ABI. Rebuild each implementation against
+  the new headers.
+- **Breaking:** `phosphor-engine`, `phosphor-scroll-engine`, `phosphor-engine-runtime`: adding `DragInsertTarget::link`,
   `IPlacementEngine::dragInsertTargetIsLinked`, `IScrollSettings::scrollingDropSideLinks`, `ScrollStrip::m_nextLinkId`,
   `ISettings::scrollingDropSideLinks`, `ISettings::setScrollingDropSideLinks` and
   `ScrollingService::m_lastScrollColumnGroups` changes exported struct layouts and vtables. Rebuild consumers against
@@ -260,14 +226,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   change. `OverlayService::visibleLayoutCount` uses `countUnifiedLayouts`. `LayoutPreviewSerialize`,
   `StripCardSerialize`, and `WindowTracker` rule helpers cache static map keys and avoid heap-allocated admission
   lambdas.
-- `phosphor-placement-settings`: `MatchExpressionTreeModel` replaces its recursive `std::unique_ptr` node tree with a
-  flat breadth-first hot/cold node arena, tagged kinds, cached `roleNames()`, and cached ancestor-flag rows.
-  `RuleModel` adds an O(1) UUID index, revision-guarded hot row metadata, and cached `roleNames()`. Its match walkers
-  traverse trees iteratively on a 32-node inline stack and spill to heap storage past 32 nodes. `StagingService` stores
-  staged assignments and quick slots in flat contiguous vectors and renumbers desktops in place without string key
-  formatting. `groupObjectAtPath()` tokenizes paths through `QStringView`, and segment updates buffer up to 8 levels on
-  the stack before spilling to heap storage. `AlgorithmService` replaces regex basename checks and filename
-  slugification with single-pass character scanners.
 - `phosphor-placement-dbus`: `DBusVariantUtils::convertDbusArgument`, `SettingsAdaptor`, `TilingAdaptor`, and
   `WindowTrackingAdaptor::setWindowMetadata` unwrap D-Bus variants lazily without copying plain maps or lists.
   `DbusHelpers` resolves `PlacementDBusHost` context and bridge checks in constant time. It tracks up to 32 warned
@@ -282,87 +240,82 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `Registration.h` caches the action descriptor catalog by domain for `registerAllActions` and domain helpers, and
   `placementFieldDefinitions` returns a cached implicitly shared list. `ExclusionRules` skips empty-slice allocations
   and deduplicates up to 32 patterns linearly before spilling to a set.
-- `phosphor-engine`, `phosphor-scroll-engine`: `EngineSlot` and `FloatRestore` gain a member, so this breaks the ABI of
-  `PhosphorEngine` and `PhosphorScrollEngine`. Rebuild a host against the new headers.
-- `phosphor-engine-runtime`: `OverlayService::currentVirtualDesktopForScreen` returns 0 when the service has no layout
-  registry. `OverlayService` loses a member, and `EngineRuntime` and `LayoutService` gain one each. The classes change
-  size, so this breaks the ABI. Rebuild a host against the new headers.
-- `phosphor-engine-runtime`, `phosphor-placement-dbus`: every desktop move goes out as
-  `windowWorkspaceMoveRequested` with the desktop's stable id, which the daemon resolves when it decides the move. The
-  signal also carries the number, for a client that has no such id.
-- `phosphor-workspaces`: `WorkspaceMap` unifies screen order and slices in a contiguous vector with a direct
-  `(screenIndex, sliceIndex)` desktop index. `VirtualDesktopManager` stores per-screen desktops in parallel vectors for
-  zero-allocation `QStringView` lookups on physical and virtual screens. Both classes change size and member layout, so
-  this breaks the ABI. Rebuild consumers against the new headers.
+- **Breaking:** `phosphor-workspaces`: `WorkspaceMap` unifies screen order and slices in a contiguous vector with a
+  direct `(screenIndex, sliceIndex)` desktop index. `VirtualDesktopManager` stores per-screen desktops in parallel
+  vectors for zero-allocation `QStringView` lookups on physical and virtual screens. Both classes change size and member
+  layout, so this breaks the ABI. Rebuild consumers against the new headers.
 - `phosphor-placement`: `WindowTrackingService` reads `SnapState::table()` and `Layout::geometryTable()` directly on
   assignment, occupancy, empty-zone, resnap, frame-check, and stale-virtual-screen paths. These paths avoid
   materializing legacy `QHash` views on `SnapState`. `findEmptyZoneInLayout` tracks occupancy on the stack up to 64
   zones and falls back to a heap set above 64 zones.
-- `phosphor-zone-rendering`: `ZoneShaderItem` parses zone payloads in one pass with cached `QString` keys and
-  double-buffers its parse scratch vectors. It caches intrinsic highlight flags for zero-allocation hover moves and
+- **Breaking:** `phosphor-zone-rendering`: `ZoneShaderItem` parses zone payloads in one pass with cached `QString` keys
+  and double-buffers its parse scratch vectors. It caches intrinsic highlight flags for zero-allocation hover moves and
   reuses its sync vector in `updatePaintNode`. `ZoneLabelTextureBuilder::build` uses cached keys, hoists `QFont` and
-  `QPen` out of the zone loop, and uses stack-backed decoration bounds. `ZoneShaderItem` changes size and member
-  layout, so this breaks the ABI. Rebuild consumers against the new header.
-- `phosphor-snap-engine`: `SnapState` wraps `SnapStateTable` and lazily synchronizes legacy `QHash` views on read.
-  Internal resnap, rotation, and reapply paths read `SnapState::table()` directly. Resnap, rotation, and span paths use
-  stack-backed scratch arrays. `SnapState` changes size and member layout, so this breaks the ABI. Rebuild consumers
-  against the new header.
+  `QPen` out of the zone loop, and uses stack-backed decoration bounds. `ZoneShaderItem` changes size and member layout,
+  so this breaks the ABI. Rebuild consumers against the new header.
+- **Breaking:** `phosphor-snap-engine`: `SnapState` wraps `SnapStateTable` and lazily synchronizes legacy `QHash` views
+  on read. Internal resnap, rotation, and reapply paths read `SnapState::table()` directly. Resnap, rotation, and span
+  paths use stack-backed scratch arrays. `SnapState` changes size and member layout, so this breaks the ABI. Rebuild
+  consumers against the new header.
 - `phosphor-scroll-engine`: `ScrollStrip::relayout` measures column extents and view offset in one pass using
   stack-backed arrays. `windowTileCrossExtentPx` resolves only the target column, and `stripModel` walks resolved
   columns with a monotonic cursor. `ScrollEngine::updateInteractiveResize` reuses a per-slot scratch strip and resolved
   buffer.
-- `phosphor-engine-runtime`: `WindowTracker` adds private minimize-policy state and `TilingService` adds
-  `m_owedFreePlacementFromTiling` and `m_knownTiledWindowsPerScreen`. Both classes are larger, so this breaks the ABI.
-  Rebuild a host against the new headers.
+- **Breaking:** `phosphor-engine-runtime`: `EngineRuntime`, `EngineRuntime::Platform`, `LayerSurfaceParams`,
+  `WindowTracker` and `TilingService` have new members. `WindowTracker` keeps the state of the minimize policy, and
+  `TilingService` keeps `m_owedFreePlacementFromTiling`, `m_knownTiledWindowsPerScreen` and
+  `m_lastTiledWindowsPerScreen`. `Utils::warnDuplicateScreenIds` takes an optional `ScreenManager`, which changes its
+  symbol. The classes are larger, so this breaks the ABI. Rebuild a host against the new headers.
 - `phosphor-tile-engine`: `AutotileEngine` uses `SplitTree` generational handles for tree resize reflow and reuses
   pre-reserved scratch buffers and a persistent scratch `TilingState` during interactive resize frames.
   `recalculateLayout`, `applyTiling`, `computeDragInsertIndexAtPoint`, and `NavigationController` read
   `TilingState::store()` directly to avoid per-tick list and vector allocations.
-- `phosphor-engine`: `WindowRegistry` wraps `WindowRegistryTable`, and `WindowPlacementStore` stores placements in
-  contiguous slot-indexed arrays with open-addressed instance and app-ID indices. Both classes change size and member
-  layout, so this breaks the ABI. Rebuild consumers against the new headers.
-- `phosphor-zones`: `Layout` holds a lazily synchronized `ZoneGeometryTable` and delegates spatial and ID/number
-  queries to it, and `ZoneDetector` runs single-pass detection and intersection expansion on `Layout::geometryTable()`.
-  `Layout` changes size and member layout, so this breaks the ABI. Rebuild consumers against the new header.
-- `phosphor-tiles`: `SplitTree` and `TilingState` store hot fields in contiguous Structure-of-Arrays (SoA) slot-map
-  tables instead of recursive pointer trees and `QSet` containers, and `TilingState` delegates to `TilingStateStore`.
-  Both classes change size and member layout, so this breaks the ABI. Rebuild consumers against the new headers.
-- `phosphor-engine-runtime`: `TilingService` has a new member, `m_lastTiledWindowsPerScreen`. The class is larger, so
-  this breaks the ABI. Rebuild a host against the new header.
-- `phosphor-engine-runtime`: `WorkspaceController::setOwnWorkspaceHoldHandler` takes an `OwnWorkspaceHoldChange`
-  (`Hold`, `Return` or `Drop`) instead of a bool, so that the engines also hear of a return.
-- `phosphor-engine`: `PlacementEngineBase` has 2 new virtual functions (`returnFromOwnWorkspace`, `prepareReveal`), so
-  this breaks the ABI. Rebuild an engine against the new header.
-
-- The libraries build against phosphor-libs `68532926`, and the test suite builds Phosphor.Components from
-  phosphor-components `e699a40a`.
-- `ConfigMigrationHost` has two new members, `oldestProfileVersion` and `migrateProfile`, and `migrateHostProfile()`
-  runs the second. A settings module brings an older settings profile up to the host's schema version with them. The
-  struct is larger, so this breaks the ABI: rebuild a host against the new header.
-- `ConfigMigrationHost` has a new member, `quarantineCopies`, and `hostQuarantineCopies()` calls it. A settings
-  module lists the copies that the host made of a config file that it could not read. The struct is larger again,
-  so this breaks the ABI too.
-- `phosphor-engine`: `WindowMetadata` has a new member, `windowTag`, the xdg-toplevel tag of the window. The struct
-  is larger, so this breaks the ABI: rebuild a host against the new header.
-- `phosphor-engine-runtime`: `WorkspaceController::OwnWorkspaceWindowState` has a new member, `excludedByRule`. The
-  struct is larger, so this breaks the ABI too.
-- `ConfigMigrationHost` has three new members for an imported config file: `migrateImportedConfig` migrates it,
-  `convertLegacyConfig` converts a file in an earlier format, and `oldestImportOverRules` is the oldest version of a
-  file that can replace the config while the rule store holds rules. `migrateImportedHostConfig()` and
-  `convertLegacyHostConfig()` call the first two. The struct is larger again, so this breaks the ABI too.
-- `phosphor-placement-settings` keys its pages on local ids, and gives the host the scoped id `placement:<local id>`
-  (`scopedPageId()`, `localPageId()`). The search providers put their entries on the scoped ids, and the
-  constructor of `RuleController` takes the id of its page.
-- `phosphor-placement-settings`: the `PageRegistry` follows the mode and the current page of the
-  `ApplicationController`. It no longer sets the mode (`setAdvancedMode()` is gone), and asks the application for a
-  page that the module opens. It has no active page while the host shows a page of another module. An edit then
-  marks each page whose value moved, or keeps the module dirty until a Save or a Discard, so Apply does not lose it.
-  `setApplication()` refuses a null application and a second call.
-- `phosphor-placement-settings`: `ISettingsSession` has two new members, `refuseReset()` and `lifetimeObject()`.
+- **Breaking:** `phosphor-engine`: `WindowRegistry` wraps `WindowRegistryTable`, and `WindowPlacementStore` stores
+  placements in contiguous slot-indexed arrays with open-addressed instance and app-ID indices. Both classes change size
+  and member layout, so this breaks the ABI. Rebuild consumers against the new headers.
+- **Breaking:** `phosphor-zones`: `Layout` holds a lazily synchronized `ZoneGeometryTable` and delegates spatial and
+  ID/number queries to it, and `ZoneDetector` runs single-pass detection and intersection expansion on
+  `Layout::geometryTable()`. `Layout` changes size and member layout, so this breaks the ABI. Rebuild consumers against
+  the new header.
+- **Breaking:** `phosphor-tiles`: `SplitTree` and `TilingState` store hot fields in contiguous Structure-of-Arrays (SoA)
+  slot-map tables instead of recursive pointer trees and `QSet` containers, and `TilingState` delegates to
+  `TilingStateStore`. Both classes change size and member layout, so this breaks the ABI. Rebuild consumers against the
+  new headers.
+- **Breaking:** `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`, `phosphor-zones`,
+  `phosphor-engine-runtime`: the screen rename functions of 0.2.2 are member functions. `AutotileEngine::renameScreen`,
+  `PerScreenConfigResolver::renameScreen`, `ScrollEngine::renameScreen`, `LayoutRegistry::renameScreen`,
+  `ScreenContextTracker::renameScreen` and `TilingState::setScreenId` replace the free functions.
+  `ScrollState::setScreenId` is new. `Settings::renamePerScreenSettings`, `Settings::beginScreenRename` and
+  `Settings::endScreenRename` replace `ScreenRenameHold`. `TilingState::screenId` is no longer `CONSTANT`, and
+  `TilingState::screenIdChanged` announces a new id.
+- **Breaking:** `phosphor-engine`, `phosphor-scroll-engine`, `phosphor-tile-engine`, `phosphor-engine-runtime`:
+  `returnFromOwnWorkspace` and `prepareReveal` are virtual functions of `PlacementEngineBase`, which `ScrollEngine`
+  and `AutotileEngine` override. `WorkspaceController::setOwnWorkspaceHoldHandler` takes an `OwnWorkspaceHoldChange`
+  (`Hold`, `Return` or `Drop`) instead of a bool, so that the engines also hear of a return. Rebuild an engine and a
+  host against the new headers.
+- **Breaking:** `phosphor-engine`, `phosphor-engine-runtime`: `WindowMetadata` has a new member, `windowTag`, the
+  xdg-toplevel tag of the window. `buildRuleQueryForWindow()` copies it into the `windowTag` field of the rule query.
+  `WorkspaceController::OwnWorkspaceWindowState` has a new member, `excludedByRule`, which carries the
+  `excludeOwnWorkspace` rule. Both structs are larger, so this breaks the ABI. `WindowMetadata` is in the new header
+  `PhosphorEngine/WindowMetadata.h`, which `WindowRegistry.h` includes.
+- The libraries build against phosphor-libs `30baff1d`, and the test suite builds Phosphor.Components from
+  phosphor-components `0a7280a5`. The test suite reads the packs of phosphor-shader-packs `61fd41d9`.
+- **Breaking:** `phosphor-engine-runtime`: `ConfigMigrationHost` has two new members, `oldestProfileVersion` and
+  `migrateProfile`, and `migrateHostProfile()` runs the second. A settings module brings an older settings profile up to
+  the host's schema version with them. The struct is larger, so this breaks the ABI. Rebuild a host against the
+  new header.
+- **Breaking:** `phosphor-engine-runtime`: `ConfigMigrationHost` has a new member, `quarantineCopies`, and
+  `hostQuarantineCopies()` calls it. A settings module lists the copies that the host made of a config file that it
+  could not read. The struct is larger again, so this breaks the ABI too.
+- **Breaking:** `phosphor-engine-runtime`: `ConfigMigrationHost` has three new members for an imported config file:
+  `migrateImportedConfig` migrates it, `convertLegacyConfig` converts a file in an earlier format, and
+  `oldestImportOverRules` is the oldest version of a file that can replace the config while the rule store holds rules.
+  `migrateImportedHostConfig()` and `convertLegacyHostConfig()` call the first two. The struct is larger again, so this
+  breaks the ABI too.
 - The engine QML firewall uses phosphor-libs' `phosphor_link_firewall()`, from `cmake/PhosphorEngineFirewalls.cmake`.
   It runs at the end of the configure, so it also sees a link that an app adds to an engine library.
-- The libraries need Qt 6.11 or newer. The configure stops with an error on Qt 6.10. `QT_MIN_VERSION` is 6.11.0, and
-  each installed CMake package config asks for Qt 6.11.
+- **Breaking:** the libraries need Qt 6.11 or newer. The configure stops with an error on Qt 6.10. `QT_MIN_VERSION` is
+  6.11.0, and each installed CMake package config asks for Qt 6.11.
 - `phosphor-pack-validate` reads its list of British spellings from `tools/british-spelling.txt`.
   `workspace/tools/sync` writes that file from the one list of the suite, which the prose check of an app reads too.
 - `phosphor-pack-validate` reports more British spellings, from the extended list of the suite: the -ise verbs
@@ -370,21 +323,81 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
-- `phosphor-engine-runtime`: `OverlayService::setCurrentVirtualDesktop` and the unused `ZoneSelectorController`. The
-  overlay service reads each screen's desktop from the layout registry. Its own copy was set once at start-up and was
-  stale after the first desktop switch.
-- `phosphor-engine-runtime`: `WindowLifecycleRelay::screenDesktopReported`. Connect to
-  `VirtualDesktopManager::screenDesktopReported`.
-- `phosphor-engine-runtime`, `phosphor-placement-dbus`: `WindowTracker::windowDesktopMoveRequested` and the
-  `windowDesktopMoveRequested` signal of `WindowTrackingAdaptor`. `windowWorkspaceMoveRequested` carries every desktop
-  move.
+- **Breaking:** `phosphor-engine-runtime`: `ScreenRenameHold` and its header
+  `PhosphorEngineRuntime/ScreenRenameHold.h`, and `ScreenRenameRelease::of` and `ScreenRenameRelease::find`. Use the
+  screen rename members of `Settings`. `EngineRuntime` owns its `ScreenRenameRelease` as a member.
+- **Breaking:** `phosphor-engine-runtime`: `PhosphorEngineRuntime/WindowTags.h` with `setWindowTag()` and
+  `windowTag()`, `WorkspaceController::setOwnWorkspaceRefusal` and `WorkspaceController::setOwnWorkspaceReturnHandler`.
+  `WindowMetadata::windowTag`, `OwnWorkspaceWindowState::excludedByRule` and the `Return` change of the hold handler
+  replace them.
+- **Breaking:** `phosphor-engine-rules`: `MatchField::WindowTag`. `registerPlacementFields()` no longer registers the
+  `windowTag` field, because phosphor-rules has it now. The wire string in `rules.json` does not change.
 
 ### Fixed
 
-- `phosphor-engine`, `phosphor-engine-runtime`, `phosphor-placement-settings`: touchpad gestures now default to disabled so
-  fresh installs do not intercept KWin default gestures. `defaultBindings()` keeps only Scrolling 3-finger along-axis
-  panning and leaves Autotiling and Snapping unbound by default. `hasKwinGestureConflict()` now matches KWin 6 defaults
-  for all 3-finger and 4-finger swipes and 3-finger pinches, and `GesturesPage.qml` updates its warning text.
+- `phosphor-snap-engine`: `SnapEngine::calculateSnapAllWindowEntries` and `SnapEngine::calculateRotation` check
+  `PhysicalScreen::isValid()` instead of requiring a non-null `QScreen*`, so hosts backed by `IPhysicalScreenSource`
+  without `QScreen` objects compute snap-all and rotation assignments.
+- `phosphor-engine-runtime`: `WindowTracker::resolveBusScreen` resolves connector names through
+  `ScreenManager::physicalScreenFor` as well as `ScreenIdentity::idForName`, so connector-named screen queries work on
+  hosts backed by `IPhysicalScreenSource`.
+- `phosphor-engine-runtime`: `Settings` in a program that runs a plain `QCoreApplication` reads no palette and
+  installs no palette event filter. The color scheme stays unknown there, and the theme colors use their fallback
+  constants.
+
+## [0.2.4] - 2026-12-16
+
+### Added
+
+- `phosphor-engine`: `EngineSlot::engineDecided` marks a scrolling float that the engine set by its own verdict, and
+  `session.json` keeps it as `engineDecided`. `WindowPlacementStore::takeForReopen` has an overload with
+  `fallbackUserFloatsOnly`, which gives such a float to no other window.
+- `phosphor-scroll-engine`: `FloatRestore::engineDecided` holds the same mark for a live float.
+- `phosphor-workspaces`: `VirtualDesktopManager::screenDesktopReported` goes out for every screen report that the
+  manager applies, changed or not, before the manager records it. A report that arrives during a desktop list change
+  goes out after the next commit.
+- `phosphor-zones`: `LayoutRegistry::renumberDesktops` moves the session layout switches with their desktops after a
+  virtual desktop renumber and writes the renumbered rules as the registry's own write. `renumberAllowedDesktops` moves
+  the desktops that each layout is allowed on. `LayoutUtils::renumberAllowedDesktopList` moves one such list.
+- `phosphor-engine-runtime`: the functions of the new header `DesktopLayoutRemap.h` move the session layout switches
+  and the allowed desktops of the layouts through a `DesktopRemap`. `WindowTracker::saveStateNow` saves at once in
+  place of the debounced save, and does nothing after the shutdown save.
+- `phosphor-engine-runtime`: `LayoutService::getVirtualDesktopIds` and `virtualDesktopIdsChanged` give the stable
+  desktop ids, so that a client can map a desktop number that it keeps through a renumber. A host can export them over
+  D-Bus.
+- `phosphor-engine-runtime`: `DesktopRuleRemap.h` has `holdWindowRulesWhile`, the filter that holds the window rules
+  through a desktop renumber while dynamic workspaces run. `RuleService::windowRulesHeldOnRenumber` tells whether the
+  last renumber held them, so that a host can tell its settings client over D-Bus.
+
+### Changed
+
+- `phosphor-engine`, `phosphor-scroll-engine`: `EngineSlot` and `FloatRestore` gain a member, so this breaks the ABI of
+  `PhosphorEngine` and `PhosphorScrollEngine`. Rebuild a host against the new headers.
+- `phosphor-engine-runtime`: `OverlayService::currentVirtualDesktopForScreen` returns 0 when the service has no layout
+  registry. `OverlayService` loses a member, and `EngineRuntime` and `LayoutService` gain one each. The classes change
+  size, so this breaks the ABI. Rebuild a host against the new headers. `SOVERSION` stays 0. The owner chose a patch
+  release of the branch `v0.2` for this fix, because the one app that ships these libraries builds them from its pin.
+- `phosphor-engine-runtime`: `EngineRuntime`, `RuleService` and `WorkspaceController` gain a member each, so this
+  breaks the ABI. Rebuild a host against the new headers.
+- `phosphor-engine-runtime`: every desktop move goes out as `windowWorkspaceMoveRequested` with the desktop's stable
+  id, which the daemon resolves when it decides the move. The signal also carries the number, which the compositor uses
+  when the runtime has no id for the desktop. `WindowTracker` and `WindowLifecycleRelay` change, so this breaks the ABI
+  too.
+- `phosphor-workspaces`: `VirtualDesktopManager` gains members and changes size, so this breaks the ABI. Rebuild a host
+  against the new headers.
+
+### Removed
+
+- `phosphor-engine-runtime`: `OverlayService::setCurrentVirtualDesktop` and the unused `ZoneSelectorController`. The
+  overlay service reads each screen's desktop from the layout registry. Its own copy was set once at start-up and was
+  stale after the first desktop switch.
+- `phosphor-engine-runtime`: `WindowLifecycleRelay::screenDesktopReported`, which went out before the hold of a screen
+  report during a desktop list change. Connect to `VirtualDesktopManager::screenDesktopReported`.
+- `phosphor-engine-runtime`: `WindowTracker::windowDesktopMoveRequested`. `windowWorkspaceMoveRequested` carries every
+  desktop move.
+
+### Fixed
+
 - `phosphor-engine-runtime`: a window that maps maximized keeps its maximize on its own workspace when an autotile
   or scrolling engine runs that workspace. `WindowTracker::moveWindowToOwnWorkspace` now hands the maximize to that
   engine even when no engine had adopted the window yet. Before, the engine adopted the window as a plain tile or
@@ -409,17 +422,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   record still floats it, after a move to another output or a daemon restart.
 - `phosphor-engine-runtime`: `WorkspaceController` gives the engines the own-workspace holds from
   `own-workspaces.json` under the number that the origin desktop's id has now. After a restart, a desktop removed
-  before the origin no longer puts the window's place (its zones, tiling order or strip slot) on another desktop. The
-  holds of an origin that is gone are not restored. When the desktop list is not known at start, the holds wait for
-  the first list.
+  before the origin no longer puts the window's place (its zones, tiling order or strip slot) on another desktop.
+  `WorkspaceController` does not restore the holds of an origin that is gone. When it has no desktop list at start, it
+  keeps the holds until the first list arrives.
 - `phosphor-engine-runtime`: `WindowTracker::setKnownDesktopIds` also writes the scroll strips and the placement
   records again when the new list moves a desktop number. The saved strips and the saved desktop ids then use the
   same numbering, so the next start does not restore the strips under old numbers.
 - `phosphor-engine`, `phosphor-placement`: a placement record or a buffered resnap row of a removed desktop takes
-  the desktop that KWin moves the windows to (`DesktopRemap::successor`), as `WindowRegistry` does. Before, it took
-  0, which a record reads as all desktops and a resnap row reads as the current desktop of the screen. The zones of
-  the removed desktop still go. When only the removed number is known (`renumberDesktopZones`), a record or a row on
-  it keeps that number. That is the successor unless the removed desktop was the last.
+  the desktop that KWin moves the windows to (`DesktopRemap::successor`). `WindowRegistry` already does this.
+  Before, it took 0, which a record reads as all desktops and a resnap row reads as the current desktop of the screen.
+  The zones of the removed desktop still go. When only the removed number is known (`renumberDesktopZones`), a record
+  or a row on it keeps that number. That is the successor unless the removed desktop was the last.
 - `phosphor-engine-runtime`: a removed virtual desktop no longer moves layout state to the wrong desktop. A session
   layout switch follows its desktop when the desktops after a removed one are renumbered. The renumber's own rule write
   no longer drops it. The switch of the removed desktop goes. The allowed desktops of a layout move with their
@@ -428,19 +441,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   on every desktop again. The layout picker builds its cached list again after such a change. The known desktop ids,
   the moved placement records and the moved strips are saved when the renumber is done, not with the debounced save.
   A stop before the debounced save no longer leaves new ids beside records in the old numbering.
-- `phosphor-placement-settings`: an unsaved edit on the Rules page stays with its desktop when the desktops are
-  renumbered. The page moves its rules as the daemon moved the saved rules. When the daemon held the window rules
-  (while dynamic workspaces run), the page holds them too. Before, a save wrote the old desktop numbers. When the
-  daemon moves the saved rules, the notice that the rules changed while you were editing can show. It goes when the
-  page finds that the daemon's rules match its own. A save can be in progress when a renumber moves a desktop that a
-  rule in the save names. The page then sends the moved rules again. When the desktops change again during that second
-  push, the save fails with a message.
-- `phosphor-placement-settings`: an assignment that the Overview page stages for a desktop stays with that desktop when
-  the desktops are renumbered before Apply. Before, Apply wrote it to the desktop that had the old number. The staged
-  edit of a removed desktop goes.
 - `phosphor-engine-runtime`: a desktop move that the daemon decides carries the desktop's id. Before, a desktop removed
   before the compositor applied the move sent the window to the wrong desktop. This applies to the desktop shortcut,
-  a RouteToDesktop rule, an engine's cross-desktop crossing and the shell's move once the daemon takes it.
+  a `RouteToDesktop` rule, an engine's cross-desktop crossing and the shell's move once the daemon takes it.
 - `phosphor-engine-runtime`: the routing verdict that an open latches until the window closes follows its desktop by
   id. A re-announce after a desktop removal publishes the desktop at its new number, and the snap placement of a
   routed open uses that desktop.
@@ -449,20 +452,41 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-workspaces`: `VirtualDesktopManager` no longer moves a per-screen desktop twice when the screen reports or
   is seeded while a desktop list change is pending. It holds such a report from the start of a change until a change
   commits, also across a change that it gives up. Every number that it gives out before the commit is in the old
-  numbering. `VirtualDesktopManager::screenDesktopReported` replaces
-  `WindowLifecycleRelay::screenDesktopReported`, which went out before the hold.
-- `phosphor-snap-engine`: `SnapEngine::calculateSnapAllWindowEntries` and `SnapEngine::calculateRotation` check
-  `PhysicalScreen::isValid()` instead of requiring a non-null `QScreen*`, so hosts backed by `IPhysicalScreenSource`
-  without `QScreen` objects compute snap-all and rotation assignments.
-- `phosphor-engine-runtime`: `WindowTracker::resolveBusScreen` resolves connector names through
-  `ScreenManager::physicalScreenFor` as well as `ScreenIdentity::idForName`, so connector-named screen queries work on
-  hosts backed by `IPhysicalScreenSource`.
+  numbering.
+
+## [0.2.3] - 2026-12-14
+
+### Added
+
+- `phosphor-scroll-engine`: `ScrollStrip::columnHoldsArrival` answers whether a column has room for one more tile,
+  and `ScrollStrip::tilesFitAsStack` whether tiles fit a column as a stack. `ScrollStrip::toggleActiveColumnTabbed`
+  has an overload with layout parameters that refuses to leave tabbed display when the tabs do not fit as a stack.
+  `ScrollStrip::consumeCandidateTileIndex` names the tile that a consume takes.
+- `phosphor-workspaces`: `WorkspaceReconciler::setKeepDesktopPredicate` lets the owner keep an empty desktop that
+  its configuration names, and `WorkspaceReconciler::onKeptDesktopsChanged` makes the reaper check the desktops again.
+  `WorkspaceReconciler` keeps the predicate in a new data member. The sizes of `WorkspaceReconciler` and of
+  `WorkspaceController`, which holds one, change. This breaks the ABI of `PhosphorWorkspaces` and
+  `PhosphorEngineRuntime`, and `SOVERSION` stays 0. Code that creates either class must build against these headers.
+  The release stays a patch release of the branch `v0.2`, because each app builds these libraries from its pin.
+- `phosphor-engine-runtime`: `PhosphorEngineRuntime/DesktopRuleRemap.h` adds `contextSettingDesktop`,
+  `isContextSettingRule` and `contextSettingsNameDesktop`. They tell which rules are context settings and which
+  desktops those rules name. `keepDesktopsThatRulesName` (`PhosphorEngineRuntime/WorkspaceRuleKeep.h`) makes a
+  reconciler keep the desktops that the rules of a `RuleStore` name.
+- `phosphor-engine-rules`: `ContextRuleBridge::contextSettingDims` is the one test of a context setting.
+  `remapContextRules`, `renameScreenRules` and `contextSettingDesktop` use it.
+- `phosphor-scroll-engine`, `phosphor-tile-engine`, `phosphor-engine-runtime`: `ScrollEngine::returnFromOwnWorkspace`
+  and `AutotileEngine::returnFromOwnWorkspace` tell an engine that a window moves back from its own workspace.
+  `ScrollEngine::prepareReveal` lays out a desktop before the daemon shows it, and sends the layout on
+  `ScrollEngine::hiddenWindowsTiled`. `TilingService` relays it as `hiddenWindowsTileRequested`.
+  `WorkspaceController::setOwnWorkspaceReturnHandler` and `WorkspaceController::setRevealHandler` inject the two steps.
+  The functions and signals are new and come after the existing ones. They do not change the ABI.
+
+### Fixed
 
 - `phosphor-scroll-engine`, `phosphor-tile-engine`: a window that comes back from its own workspace takes its slot and
   the focus when the screen switches to its origin. It does this before the switch is laid out. Before, it took them
   only when the compositor announced the window there, so the view scrolled from a neighbor to the window. The scroll
   engine also lays out the hidden origin before the switch, so the desktop shows already laid out.
-
 - `phosphor-scroll-engine`, `phosphor-engine-runtime`: a window no longer goes off the screen when it joins a column
   that has no room for it. Before, a join stacked the window even when the column was too small. The minimum sizes of
   the tiles across the strip and the gaps between them did not fit. The last tile was then laid out past the work area
@@ -477,10 +501,56 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the desktop list. Before, `remapContextRules` dropped such a rule when a moved rule took its number. The rule now
   moves to the next free number past its own. Dynamic workspaces insert desktops on their own, so this loss could
   happen without a user action.
+
+## [0.2.2] - 2026-12-13
+
+### Added
+
+- `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
+  `phosphor-zones`: new free functions move the state of an output to its new id.
+  `PhosphorTileEngine::renameScreen` moves the state of `AutotileEngine` and of `PerScreenConfigResolver`.
+  `PhosphorScrollEngine::renameScreen` moves the state of `ScrollEngine`. `PhosphorZones::renameScreen` moves the
+  session layout switches and allowed screens of `LayoutRegistry`. `PhosphorEngine::renameScreen` moves the records of
+  `ScreenContextTracker`. `PhosphorTiles::setScreenId` gives a `TilingState` its new id.
+  `PhosphorEngineRuntime::renameScreenRules` moves the rules. The new type `ScreenRenameHold` moves the per-screen
+  settings and named workspace pins of `Settings`. It also holds the change signals of `Settings` until every store has
+  moved. The headers `PhosphorEngine/ScreenRename.h`, `PhosphorEngineRuntime/ScreenRuleRename.h` and
+  `PhosphorEngineRuntime/ScreenRenameHold.h` are new. The release adds functions and types only, so the ABI stays the
+  same.
+- `phosphor-engine-runtime`: `ScreenRenameRelease` (`PhosphorEngineRuntime/ScreenRenameRelease.h`) decides when the
+  held signals of `Settings` go after a screen rename. They go at the end of the rename handler, or from the workspace
+  wiring after the workspace controller has the new id. It is a new type, so the ABI stays the same.
+- `phosphor-engine`: `PhosphorEngine/CenteredResize.h` gives the symmetric resize of a window that an engine centers
+  after a resize. A drag of one edge moves the other edge by the same distance in the other direction, so the size
+  changes by twice the cursor distance. The size stops at the span, at the span's minimum and at the window's minimum
+  and maximum size. A window larger than the span starts at the low edge of the span.
+- `phosphor-scroll-engine`: `ScrollEngine::centeredResizeSpan` gives the span for the column that the relayout centers
+  after a resize. That is the focused column under `CenterFocusedColumn::Always`, or a lone column under
+  `alwaysCenterSingleColumn`, until the user pans the view away. The span leaves out the space that a tab indicator
+  takes along the strip. Its minimum is the largest declared minimum in the column less that space, at most the extent
+  of the span. `ScrollingService::centeredResizeSpan` gives it to a compositor. When a compositor resizes the window
+  symmetrically in the span, nothing moves at the release.
+- `phosphor-engine-rules`: the `excludeOwnWorkspace` window action keeps a matching window out of the own workspaces.
+  The registered window field `MatchField::WindowTag` (`windowTag`) matches the tag that an app gives a window
+  (xdg-toplevel-tag-v1).
+- `phosphor-engine-runtime`: `WindowTracker::refusesOwnWorkspace()` and `WorkspaceController::setOwnWorkspaceRefusal()`
+  let the workspace controller ask whether a rule keeps a window out of the own workspaces. `WindowTags.h` adds
+  `setWindowTag()` and `windowTag()`, which keep the tag of each window beside its metadata.
+  `buildRuleQueryForWindow()` stamps the tag, so a consumer reads it after a rebuild against these headers. The
+  release adds functions and constants only. No type changes its layout, so the ABI stays the same.
+
+### Changed
+
+- The libraries build against phosphor-libs 0.3.2, which adds the `windowTag` window metadata key and
+  `applyQmlRuntimeFixes()`. In it, a flush of `JsonBackend` writes only the changes of the backend over the file, so
+  `Settings` keeps a change that another process saved.
+
+### Fixed
+
 - `phosphor-engine-runtime`: a reload of `Settings` that keeps the unsaved edits (`reloadPreservingLocalEdits()`) now
   also reads the per-screen overrides and the virtual screens from the file, and keeps the unsaved edits of them.
   Before, it kept the old values, and the next save removed a per-screen override that another process had saved.
-  A reload that changes the virtual screens emits `virtualScreenConfigsChanged`, held until the end of a screen rename.
+  A reload that changes the virtual screens emits `virtualScreenConfigsChanged`, held while a `ScreenRenameHold` is open.
 - `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-tiles`, `phosphor-tile-engine`, `phosphor-scroll-engine`,
   `phosphor-snap-engine`, `phosphor-zones`: a second monitor of the same model that connects or disconnects flips the id
   of the first output between its bare and its connector-qualified form. The output now keeps its tiling and scrolling
@@ -488,23 +558,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   session layout switches also move to the new id. Each layout that allows the output lists the new id. The record
   of the screen that had focus last moves too, and each disable list that names the output sends its change signal.
   Before, the engines laid out only the current desktop again, and the other desktops lost the order of their windows.
-- `phosphor-placement-settings`: a long value in the match view of an open rule row, such as the application ID
-  `org.freedesktop.impl.portal.desktop.kde`, elides in a narrow window. Before, it went past the right edge of the row.
 - `phosphor-snap-engine`: a window snapped only on a desktop out of view gets its zone stated again when its output
   returns and the window is re-seated, as a window in view does. Before, only its assignment came back, so the
   compositor did not mark it snapped again and did not re-apply its zone.
-- `phosphor-placement-settings`: the action summary of a rule row on the Rules page gets narrower when the row has
-  less space, down to 6 grid units. Before, it kept a width of 18 grid units, so in a window of 940 px the buttons of
-  the row went past its right edge.
-- `phosphor-placement-settings`: the Focused card of the Windows animations page no longer shows a Focused animation
-  row that no setting backs. The card has the extension point `focused-event` for the rows of a host.
-- `phosphor-placement-settings`: the Discard of one page discards the staged edits of that page, through
-  `ConfigPage::discardPage()`. Before, it did nothing on a page of the settings session. A host shows the Reset of a
-  page only when the session can reset it (`ConfigPage::supportsReset()`). `ConfigPage::coversItsGroup()` tells a host
-  when the Reset and the Discard of a condensed simple page reach its whole group. `ConfigPage::coveredPageIds()` lists
-  the pages of that group, so the sections that a host adds to them count toward the condensed page too.
-- `phosphor-placement-settings`: the layout context menu of the three library pages (snapping, tiling and scrolling
-  layouts) works. Before, those pages did not get the `scope` and `edits` parts that the menu reads.
+- `phosphor-scroll-engine`: a maximize request that names a window in a shared column now takes only that tile out of
+  the column. This also holds for a hidden tab and for a column without the focus. Before, such a request maximized the
+  whole column, so every tab of it read as maximized. With an own-workspace option on, each tab then got a workspace of
+  its own. `ScrollStrip::expelTileFromColumn` expels a tile by its id and keeps the focus.
 - `phosphor-engine-runtime`: a window keeps its maximize when it moves to its own workspace and that workspace runs a
   placement mode that is different from the mode of the desktop it came from. A snapping own workspace takes the
   window with no zone, so its frame stays the frame of the maximize. A tiling own workspace of the other tiling engine
@@ -533,16 +593,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-tile-engine`: a window that comes back from its own workspace to an autotiling desktop is no longer
   maximized there. Before, a window restored on an own workspace that the tile engine did not run came back
   maximized, and so went to a new own workspace again and again.
-- `phosphor-scroll-engine`: a maximize request that names a window in a shared column now takes only that tile out of
-  the column. This also holds for a hidden tab and for a column without the focus. Before, such a request maximized the
-  whole column, so every tab of it read as maximized. With an own-workspace option on, each tab then got a workspace of
-  its own. `ScrollStrip::expelTileFromColumn` expels a tile by its id and keeps the focus.
 - `phosphor-engine-runtime`: a dialog, a notification or a window that keeps out of the task bar no longer gets an own
-  workspace when it goes fullscreen, is maximized or covers its screen with no frame. The visitor path already refused
-  such windows.
-- `phosphor-engine-runtime`: `Settings` in a program that runs a plain `QCoreApplication` reads no palette and
-  installs no palette event filter. The color scheme stays unknown there, and the theme colors use their fallback
-  constants.
+  workspace when it goes fullscreen, is maximized or covers its screen with no frame. A window of this kind already
+  did not follow another window to its own workspace.
 
 ## [0.2.1] - 2026-12-10
 
@@ -789,7 +842,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 The first release. It has 11 libraries: `phosphor-context-resolver`, `phosphor-engine-runtime`, `phosphor-engine`, `phosphor-placement`, `phosphor-scroll-engine`, `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-tiles`, `phosphor-workspaces`, `phosphor-zone-rendering`, `phosphor-zones`. The tag `v0.1.0` is commit `bc9c772c`, which PlasmaZones pins.
 
-[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.4...HEAD
+[0.2.4]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.3...v0.2.4
+[0.2.3]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.2...v0.2.3
+[0.2.2]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/phosphorworks/phosphor-engine-libs/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/phosphorworks/phosphor-engine-libs/releases/tag/v0.1.0
