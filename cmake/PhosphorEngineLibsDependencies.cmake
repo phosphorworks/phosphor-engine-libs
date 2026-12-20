@@ -59,10 +59,10 @@ set(PHOSPHOR_ENGINE_LIBS_DEPS phosphor-libs)
 # The phosphor-libs commit (LGPL-2.1-or-later, phosphorworks/phosphor-libs)
 # the engine libraries build against. A commit, not a release, so VERSION is the
 # commit hash.
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_VERSION "30baff1d627a35d60a6ae9ec3077060201286773")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/30baff1d627a35d60a6ae9ec3077060201286773.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-30baff1d627a35d60a6ae9ec3077060201286773.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_SHA256 "27320d4bf7bc5d770b5857f6c9c56f136b14699f440fa2ec6abfa4116a97ad00")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_VERSION "02db0cfdbe3d32a66c32aeae647ce5eed6b3085d")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_URL "${PHOSPHOR_FORGE}/phosphor-libs/archive/02db0cfdbe3d32a66c32aeae647ce5eed6b3085d.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_FILE "phosphor-libs-02db0cfdbe3d32a66c32aeae647ce5eed6b3085d.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-libs_SHA256 "bae25a594a96e0ab1f0ae01ad4f5856ec4c7a96bea89e74d0a4fad2170a7de2e")
 
 # Test dependencies: read or built by the test suite and by nothing that is
 # built or installed, so fetched only when this repository's tests are built,
@@ -74,19 +74,19 @@ set(PHOSPHOR_ENGINE_LIBS_TEST_DEPS phosphor-shader-packs phosphor-components)
 # phosphorworks/phosphor-shader-packs), whose shared contracts the
 # phosphor-pack-validate tests build their fixture packs on. A commit, not a
 # release, so VERSION is the commit hash.
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_VERSION "61fd41d94d6ccc0fbd8c4546ff91c9f53e166378")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_URL "${PHOSPHOR_FORGE}/phosphor-shader-packs/archive/61fd41d94d6ccc0fbd8c4546ff91c9f53e166378.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_FILE "phosphor-shader-packs-61fd41d94d6ccc0fbd8c4546ff91c9f53e166378.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_SHA256 "e9ab5ba0bfda17e6024d98616557b0e66f53a9d84c4bdb9012880d71296ed3ec")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_VERSION "aac7535629ba3ec84e72a2261c3ba374c84d4d21")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_URL "${PHOSPHOR_FORGE}/phosphor-shader-packs/archive/aac7535629ba3ec84e72a2261c3ba374c84d4d21.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_FILE "phosphor-shader-packs-aac7535629ba3ec84e72a2261c3ba374c84d4d21.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_SHA256 "d5fe216ff0fc36aea67097337416ba656d0133bebc9095dfea377b1ea68af4df")
 
 # The components (LGPL-2.1-or-later, phosphorworks/phosphor-components), whose
 # Phosphor.Components QML module the placement settings test builds so that it
 # compiles every page. It pins the same phosphor-libs commit as this file. A
 # commit, not a release, so VERSION is the commit hash.
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_VERSION "0a7280a5e0db3a44a5fb648c704e875bf9de2569")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/0a7280a5e0db3a44a5fb648c704e875bf9de2569.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_FILE "phosphor-components-0a7280a5e0db3a44a5fb648c704e875bf9de2569.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_SHA256 "06ab9bc8873dbbc8828a0504c06b9f96d8e2083b5684aa2e2657d975f43f9e73")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_VERSION "ce69448b2273cd195530e315af8922e66114e0ca")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/ce69448b2273cd195530e315af8922e66114e0ca.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_FILE "phosphor-components-ce69448b2273cd195530e315af8922e66114e0ca.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_SHA256 "291d3dd709f20cc96d8693601ab710e4b425d37cc48ef8709d14038fc141b9f4")
 
 # glslang's prebuilt tools, a test-time program and not a source dependency:
 # phosphor-pack-validate runs glslangValidator to compile the compositor's
