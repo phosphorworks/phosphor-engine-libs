@@ -40,12 +40,13 @@ void OverlayService::primeSurfaceRenderPipeline(PhosphorLayer::Surface* surface)
     // an earlier per-surface dynamic-property
     // gate which leaked across service instances - a fresh service
     // re-encountering the same Surface* would skip wiring its own
-    // cleanup. The slot's static_cast on `dying` is safe because the
-    // resulting pointer is only used as a hash-map key (compare-by-
-    // address); ~QObject has already run by the time destroyed fires.
+    // cleanup. The slot takes the pointer from its capture and not from
+    // the argument of the signal: destroyed() fires from ~QObject, when
+    // the object is no longer a Surface, and a downcast of that argument
+    // is undefined behavior. The pointer is a hash-map key here and is
+    // never dereferenced.
     if (!m_primingDestroyedConnections.contains(surface)) {
-        QMetaObject::Connection destroyedConn = connect(surface, &QObject::destroyed, this, [this](QObject* dying) {
-            auto* surf = static_cast<PhosphorLayer::Surface*>(dying);
+        QMetaObject::Connection destroyedConn = connect(surface, &QObject::destroyed, this, [this, surf = surface]() {
             m_primingSurfaces.remove(surf);
             m_primingFrameConnections.remove(surf);
             m_primingDestroyedConnections.remove(surf);
