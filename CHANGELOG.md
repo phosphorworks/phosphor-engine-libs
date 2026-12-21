@@ -26,6 +26,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `ScrollVisibleTile` keeps its size and member layout.
 - `phosphor-engine-runtime`: `StripZones::numberMapsForTiles` takes the column count and the places of the tiles
   (`ScrollEngine::visibleTilePlaces`) as new second and third arguments.
+- `phosphor-placement-settings`: `ScreenAssignments::layoutsInUse` gives the library cards that a screen runs. Each card
+  comes with the labels of its screens. A screen where placement is off in the mode of the page, on its monitor, its
+  current desktop or its current activity, runs no card. The library pages get the screen assignments as the
+  `assignments` part.
+- `phosphor-engine-runtime`: `getScreenStates` gives `activeScrollingTemplateId`, the template that the strip of each
+  screen runs, with the default template in force when the screen names none.
 
 ### Fixed
 
@@ -44,6 +50,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   names the moved window. A column swap names the first window of the neighbor group, which is the window that really
   traded places when a column is linked. A minimized active tile there gives way to the first shown tile of its
   column. Earlier, the target was empty, and the OSD showed only "Moved" or "Swapped".
+- `phosphor-placement-settings`: the layout pages now mark the card that a screen runs as in use, with the active card
+  look and an "In use" label. Earlier, the page highlighted the default layout or the first card, also when another
+  layout was assigned. The selection is now the border of the card, and a separate inset frame shows focus from the
+  keyboard. The corner buttons of a card take no focus, so Space on a card never toggles a flag of the layout.
 
 ## [0.3.0] - 2026-12-19
 

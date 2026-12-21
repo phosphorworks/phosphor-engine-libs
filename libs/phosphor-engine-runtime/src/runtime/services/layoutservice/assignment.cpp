@@ -482,6 +482,14 @@ QString LayoutService::getScreenStates()
             obj[QLatin1String("scrollingTemplateName")] = QString();
         }
         obj[QLatin1String("scrollingTemplateExplicit")] = !exactEntry.scrollingTemplateLayout.isEmpty();
+        // The template the strip runs: the resolved one, with the default in
+        // force when the context names none, and empty when the screen does
+        // not scroll or runs no template. The settings app marks the template
+        // in use from it, so it needs no copy of the default rule.
+        const PhosphorZones::ScrollingTemplate running = entry.mode == PhosphorZones::AssignmentEntry::Scrolling
+            ? m_layoutManager->scrollingTemplateForContext(screenId, desktop, activity)
+            : PhosphorZones::ScrollingTemplate{};
+        obj[QLatin1String("activeScrollingTemplateId")] = running.isValid() ? running.id.toString() : QString();
 
         // Tiling algorithm — use resolved algorithm (includes fallback).
         // The reserved word rides through verbatim (the resolver never
