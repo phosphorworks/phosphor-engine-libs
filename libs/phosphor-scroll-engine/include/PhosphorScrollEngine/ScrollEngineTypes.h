@@ -94,8 +94,7 @@ struct ScrollVisibleTile
     /// Strip index of the owning column. Not the zone number, and not unique
     /// across the walk — a stacked column contributes one entry per visible
     /// tile, all carrying the same index. Read by callers that need to tell
-    /// stack-mates apart from separate columns; the engine's own tests and
-    /// the D-Bus adaptor test are the only such callers today.
+    /// stack-mates apart from separate columns.
     int columnIndex = -1;
     /// The tile's 1-based zone number, stamped by the walk. THE number space:
     /// every consumer (preview labels, the OSD, the Snap-to-Zone digits)
@@ -138,6 +137,21 @@ struct ScrollVisibleTile
     qreal tabLengthProportion = 0.0;
     /// Non-zero linked-column group id for the owning column, or 0 when standalone.
     int linkId = 0;
+    /// The tile's 1-based place among the shown tiles of its column, and
+    /// the number of shown tiles in that column. A stacked column has more
+    /// than one. A tabbed column shows one tile, so both are 1. The
+    /// navigation OSD reads them to name a window inside a stacked column.
+    int tileNumber = 0;
+    int tileCount = 0;
+    /// The 1-based place of the owning column among the columns that take a
+    /// place on the strip (ScrollEngine::columnCount): parked and off-screen
+    /// columns count, and a column whose tiles are all minimized does not.
+    /// The navigation OSD names the column by it.
+    int columnNumber = 0;
+    /// The columnNumber of the first column of the owning column's linked
+    /// group, or columnNumber when the column stands alone. A column swap
+    /// moves the whole group, so the navigation OSD names the group by it.
+    int groupColumnNumber = 0;
 };
 
 /// A tile paired with its screen-normalized rect, from ONE strip walk (see

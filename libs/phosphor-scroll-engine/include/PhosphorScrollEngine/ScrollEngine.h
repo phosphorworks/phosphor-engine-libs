@@ -442,6 +442,11 @@ public:
     bool unlinkColumnForWindow(const QString& windowId, const QString& screenId = QString());
     /// Number of linked-column groups currently active on @p screenId.
     int linkedGroupCount(const QString& screenId) const;
+    /// Number of columns that take a place on the strip of @p screenId
+    /// (current context): parked and off-screen ones count, and a column whose
+    /// tiles are all minimized does not. VisibleTile::columnNumber counts up
+    /// to it.
+    int columnCount(const QString& screenId) const;
     /// The focused column at the smallest preset (Karousel minimize-width).
     /// The strip falls back to the engine floor when the vocabulary is
     /// empty, an arm only a test or an embedder handing the strip bare

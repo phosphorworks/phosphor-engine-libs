@@ -114,24 +114,12 @@ Tile* ScrollStrip::activeTileMutable()
 
 QString ScrollStrip::activeWindowId() const
 {
+    // Never name a minimized tile. A minimized id here let
+    // applyLayout(focusWindowAfter) ask the compositor to activate a window
+    // that was never laid out. Column::shownActiveWindowId follows the
+    // relayout fallback, so the two notions of "active tile" cannot disagree.
     const Column* col = activeColumn();
-    if (!col || col->activeTileIdx < 0 || col->activeTileIdx >= col->tiles.size()) {
-        return {};
-    }
-    // Never name a minimized tile. Relayout's tabbed branch falls back to the
-    // first VISIBLE tile when the stored index points at a minimized one, so
-    // returning the minimized id here let applyLayout(focusWindowAfter) ask
-    // the compositor to activate a window that was never laid out. Mirror the
-    // relayout fallback so the two notions of "active tile" cannot disagree.
-    if (!col->tiles.at(col->activeTileIdx).minimized) {
-        return col->tiles.at(col->activeTileIdx).windowId;
-    }
-    for (const Tile& tile : col->tiles) {
-        if (!tile.minimized) {
-            return tile.windowId;
-        }
-    }
-    return {};
+    return col ? col->shownActiveWindowId() : QString();
 }
 
 int ScrollStrip::columnOfWindow(const QString& windowId) const
