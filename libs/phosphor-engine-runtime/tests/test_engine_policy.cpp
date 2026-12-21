@@ -2,8 +2,13 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorCompositor/IPlacementTransport.h>
+#include <PhosphorEngine/EngineTypes.h>
+#include <PhosphorEngine/GeometryUtils.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/WindowPlacement.h>
+#include <PhosphorEngine/WindowPlacementStore.h>
 #include <PhosphorEngine/WindowRegistry.h>
+#include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>
@@ -54,6 +59,7 @@
 #include <QtTest/QtTest>
 
 #include <memory>
+#include <optional>
 #include <utility>
 
 namespace EnginePolicyTest {
@@ -783,6 +789,257 @@ private Q_SLOTS:
         QCOMPARE(screenBBatch.size(), 1);
         QCOMPARE(screenBBatch.first().windowId, QStringLiteral("org.example.gamma|b1"));
         runtime->windowTracker()->setInteractiveDragWindow(QString());
+    }
+
+    /// Every Snap verb that takes a window id resolves a bare instance id to
+    /// the canonical id, so the stores keep one entry per window. Each verb
+    /// gets a bare id here.
+    void snapBusVerbsResolveAnInstanceId()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::Layout* layout = installTwoZoneLayout(*runtime, kScreenA);
+        QCOMPARE(layout->zoneCount(), 2);
+        // snapToEmptyZone fills a zone only on a layout that auto-assigns.
+        layout->setAutoAssign(true);
+        const QString zone1 = layout->zones().at(0)->id().toString();
+        const QString zone2 = layout->zones().at(1)->id().toString();
+        pushWindow(*runtime, QStringLiteral("bare-a"), QStringLiteral("org.example.alpha"), QStringLiteral("Alpha"),
+                   QRect(100, 100, 800, 600));
+        pushWindow(*runtime, QStringLiteral("bare-b"), QStringLiteral("org.example.beta"), QStringLiteral("Beta"),
+                   QRect(200, 200, 800, 600));
+        const QString a = QStringLiteral("org.example.alpha|bare-a");
+        const QString b = QStringLiteral("org.example.beta|bare-b");
+        PhosphorEngineRuntime::SnapService* snap = runtime->snapService();
+        PhosphorSnapEngine::SnapEngine* engine = runtime->windowTracker()->snapEngine();
+        PhosphorPlacement::WindowTrackingService* const service = runtime->windowTracker()->service();
+        // The placement store keys a record by the canonical id: a bare id
+        // finds no record there, unlike the snap engine, which resolves it.
+        const QString snapId = PhosphorEngine::WindowPlacement::snapEngineId();
+        const auto snapDesktopZones = [service, &snapId](const QString& windowId) {
+            const std::optional<PhosphorEngine::WindowPlacement> record =
+                std::as_const(*service).placementStore().peekExact(windowId);
+            return record ? record->slotFor(snapId).zonesByDesktop : QHash<int, QStringList>();
+        };
+
+        const QString betaClass = QStringLiteral("org.example.beta");
+        QVERIFY(!engine->globalState()->userSnappedClasses().contains(betaClass));
+        snap->recordSnapIntent(QStringLiteral("bare-b"), true);
+        QVERIFY(engine->globalState()->userSnappedClasses().contains(betaClass));
+
+        snap->windowSnapped(QStringLiteral("bare-a"), zone1, kScreenA);
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+        snap->windowSnappedMultiZone(QStringLiteral("bare-b"), {zone2}, kScreenA);
+        QCOMPARE(engine->zoneForWindow(b), zone2);
+        snap->windowUnsnapped(QStringLiteral("bare-a"));
+        QVERIFY(engine->zoneForWindow(a).isEmpty());
+        const QRect freeFrame(150, 150, 700, 500);
+        service->recordFreeGeometry(a, kScreenA, freeFrame, true);
+        QCOMPARE(service->validatedUnmanagedGeometry(a, kScreenA), std::optional<QRect>(freeFrame));
+
+        int x = 0;
+        int y = 0;
+        int w = 0;
+        int h = 0;
+        bool shouldSnap = false;
+        snap->snapToEmptyZone(QStringLiteral("bare-a"), kScreenA, false, x, y, w, h, shouldSnap);
+        QVERIFY(shouldSnap);
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+
+        // The batch confirmation: an unsnap entry, then a snap entry. The
+        // unsnap entry also drops the free frame of the window.
+        QVERIFY(service->validatedUnmanagedGeometry(a, kScreenA).has_value());
+        snap->windowsSnappedBatch({{QStringLiteral("bare-a"), QString(), kScreenA, true}});
+        QVERIFY(engine->zoneForWindow(a).isEmpty());
+        QVERIFY(!service->validatedUnmanagedGeometry(a, kScreenA).has_value());
+        snap->windowsSnappedBatch({{QStringLiteral("bare-a"), zone1, kScreenA, false}});
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+
+        // The convenience verbs: a swap, then a move by zone id, by number
+        // and by zone id on the window's own screen.
+        snap->swapWindowsById(QStringLiteral("bare-a"), QStringLiteral("bare-b"));
+        QCOMPARE(engine->zoneForWindow(a), zone2);
+        QCOMPARE(engine->zoneForWindow(b), zone1);
+        snap->moveWindowToZoneOnScreen(QStringLiteral("bare-a"), zone1, kScreenA);
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+        snap->moveWindowToZoneNumberOnScreen(QStringLiteral("bare-b"), 2, kScreenA);
+        QCOMPARE(engine->zoneForWindow(b), zone2);
+        snap->moveWindowToZone(QStringLiteral("bare-a"), zone2);
+        QCOMPARE(engine->zoneForWindow(a), zone2);
+        snap->moveWindowToZone(QStringLiteral("bare-a"), zone1);
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+
+        // The float toggle floats the window back to the free frame that it
+        // left its zone from. With a bare id, the free frame lookup missed,
+        // and the window stayed at its zone rect. The batch unsnap above
+        // dropped the free frame, so the window gets one again first.
+        snap->windowUnsnapped(QStringLiteral("bare-a"));
+        service->recordFreeGeometry(a, kScreenA, freeFrame, true);
+        snap->windowSnapped(QStringLiteral("bare-a"), zone1, kScreenA);
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+        {
+            QSignalSpy applies(runtime->windowTracker(), &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested);
+            snap->toggleFloatForWindow(QStringLiteral("bare-a"), kScreenA);
+            QVERIFY(engine->isFloating(a));
+            QCOMPARE(applies.count(), 1);
+            QCOMPARE(applies.first().at(0).toString(), a);
+            QCOMPARE(QRect(applies.first().at(1).toInt(), applies.first().at(2).toInt(), applies.first().at(3).toInt(),
+                           applies.first().at(4).toInt()),
+                     freeFrame);
+        }
+        snap->toggleFloatForWindow(QStringLiteral("bare-a"), kScreenA);
+        QVERIFY(!engine->isFloating(a));
+
+        // The open-time verbs: the last zone of the class of the window, a
+        // desktop re-apply and a placement rule. The last zone and the rule
+        // run on an unsnapped window. The re-apply runs on the window in its
+        // zone, because it answers the zone that the window holds. The last
+        // zone is the zone of the snapped window that the user focused last
+        // (b in zone 2), and it serves only a class that the user snapped.
+        runtime->settings()->setMoveNewWindowsToLastZone(true);
+        snap->recordSnapIntent(QStringLiteral("bare-a"), true);
+        runtime->windowTracker()->windowActivated(b, kScreenA);
+        snap->windowUnsnapped(QStringLiteral("bare-a"));
+        QVERIFY(engine->zoneForWindow(a).isEmpty());
+        snap->snapToLastZone(QStringLiteral("bare-a"), kScreenA, false, x, y, w, h, shouldSnap);
+        QVERIFY(shouldSnap);
+        QCOMPARE(engine->zoneForWindow(a), zone2);
+        runtime->settings()->setMoveNewWindowsToLastZone(false);
+        // A desktop re-apply answers the zone that the window holds, which
+        // only the canonical id finds.
+        shouldSnap = false;
+        snap->resolveWindowRestore(QStringLiteral("bare-a"), kScreenA, false,
+                                   static_cast<int>(PhosphorEngine::RestoreReason::DesktopReapply), x, y, w, h,
+                                   shouldSnap);
+        QVERIFY(shouldSnap);
+        QCOMPARE(QRect(x, y, w, h), runtime->windowTracker()->service()->zoneGeometry(zone2, kScreenA));
+        snap->windowUnsnapped(QStringLiteral("bare-a"));
+
+        PhosphorRules::Rule placeRule =
+            makeExcludeRule(QStringLiteral("org.example.alpha"), PhosphorEngineRules::ActionType::SnapToZone);
+        placeRule.name = QStringLiteral("Place org.example.alpha");
+        placeRule.actions.first().params.insert(QString(PhosphorEngineRules::ActionParam::Zones), QJsonArray{2});
+        QVERIFY(installRules(*runtime, {placeRule}));
+        shouldSnap = false;
+        snap->snapToAppRule(QStringLiteral("bare-a"), kScreenA, false, x, y, w, h, shouldSnap);
+        QVERIFY(shouldSnap);
+        QCOMPARE(engine->zoneForWindow(a), zone2);
+        QVERIFY(resetRules(*runtime));
+        snap->windowSnapped(QStringLiteral("bare-a"), zone1, kScreenA);
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+
+        // The float unsnap also forgets the zone of the window on its desktop.
+        // That zone is on the record of a window that is on several desktops.
+        std::optional<PhosphorEngine::WindowPlacement> recordB = service->placementStore().peekExact(b);
+        QVERIFY(recordB.has_value());
+        recordB->engines[snapId].zonesByDesktop.insert(1, {zone2});
+        recordB->engines[snapId].zonesByDesktop.insert(2, {zone1});
+        service->placementStore().record(*recordB);
+        QVERIFY(snapDesktopZones(b).contains(1));
+        snap->windowUnsnappedForFloat(QStringLiteral("bare-b"));
+        QVERIFY(engine->zoneForWindow(b).isEmpty());
+        QVERIFY(!snapDesktopZones(b).contains(1));
+        QVERIFY(snapDesktopZones(b).contains(2));
+        runtime->snapService()->setWindowFloat(QStringLiteral("bare-b"), true);
+        QVERIFY(engine->isFloating(b));
+        const PhosphorProtocol::UnfloatRestoreResult unfloat =
+            snap->calculateUnfloatRestore(QStringLiteral("bare-b"), kScreenA);
+        QVERIFY(unfloat.found);
+        QCOMPARE(unfloat.zoneIds, QStringList{zone2});
+
+        snap->windowUnsnapped(QStringLiteral("bare-a"));
+        const PhosphorProtocol::SnapAllResultList all =
+            snap->calculateSnapAllWindows({QStringLiteral("bare-a")}, kScreenA);
+        QCOMPARE(all.size(), 1);
+        QCOMPARE(all.first().windowId, a);
+        // A window named twice, by its bare id and by its canonical id, gets
+        // one zone.
+        const PhosphorProtocol::SnapAllResultList named2 =
+            snap->calculateSnapAllWindows({QStringLiteral("bare-a"), a}, kScreenA);
+        QCOMPARE(named2.size(), 1);
+        QCOMPARE(named2.first().windowId, a);
+
+        service->recordFreeGeometry(a, kScreenA, freeFrame, true);
+        snap->windowSnapped(QStringLiteral("bare-a"), zone1, kScreenA);
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+
+        // The two resnap verbs. Each commits a batch that the compositor
+        // applies by window id, so the batch must carry the canonical ids. A
+        // bare id in the batch moved no window, and the placement store
+        // recorded a second entry under the bare id.
+        QSignalSpy batchSpy(runtime->windowTracker(), &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        const auto batchIds = [&batchSpy]() {
+            QStringList ids;
+            for (const QList<QVariant>& call : std::as_const(batchSpy)) {
+                const auto entries = call.at(0).value<PhosphorProtocol::WindowGeometryList>();
+                for (const auto& entry : entries) {
+                    ids.append(entry.windowId);
+                }
+            }
+            return ids;
+        };
+        snap->setWindowFloat(QStringLiteral("bare-b"), false);
+        snap->windowUnsnapped(QStringLiteral("bare-b"));
+        // a keeps its recorded zone, and b, with no zone on record, takes
+        // the free one.
+        snap->resnapFromAutotileOrder({QStringLiteral("bare-b"), QStringLiteral("bare-a")}, kScreenA);
+        QVERIFY(!service->placementStore().peekExact(QStringLiteral("bare-b")).has_value());
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+        QCOMPARE(engine->zoneForWindow(b), zone2);
+        QVERIFY(!batchIds().isEmpty());
+        for (const QString& id : batchIds()) {
+            QVERIFY2(id == a || id == b, qPrintable(id));
+        }
+        batchSpy.clear();
+        PhosphorEngine::ZoneAssignmentEntry moveA;
+        moveA.windowId = QStringLiteral("bare-a");
+        moveA.targetZoneId = zone2;
+        moveA.targetScreenId = kScreenA;
+        PhosphorEngine::ZoneAssignmentEntry moveB = moveA;
+        moveB.windowId = QStringLiteral("bare-b");
+        moveB.targetZoneId = zone1;
+        snap->handleBatchedResnap(PhosphorEngine::GeometryUtils::serializeZoneAssignments({moveA, moveB}));
+        QVERIFY(!service->placementStore().peekExact(QStringLiteral("bare-a")).has_value());
+        QCOMPARE(engine->zoneForWindow(a), zone2);
+        QCOMPARE(engine->zoneForWindow(b), zone1);
+        QVERIFY(!batchIds().isEmpty());
+        for (const QString& id : batchIds()) {
+            QVERIFY2(id == a || id == b, qPrintable(id));
+        }
+
+        // A caller that names one window twice, by its bare id and by its
+        // canonical id, gives it one entry, at the place of its first name.
+        // With no zone on record, the order of the windows gives the zones:
+        // the first name of a comes before b, so a takes zone 1. The last
+        // name would put a after b.
+        snap->windowUnsnapped(QStringLiteral("bare-a"));
+        snap->windowUnsnapped(QStringLiteral("bare-b"));
+        batchSpy.clear();
+        snap->resnapFromAutotileOrder({QStringLiteral("bare-a"), QStringLiteral("bare-b"), a}, kScreenA);
+        QCOMPARE(batchIds().count(a), 1);
+        QCOMPARE(batchIds().count(b), 1);
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+        QCOMPARE(engine->zoneForWindow(b), zone2);
+        batchSpy.clear();
+        PhosphorEngine::ZoneAssignmentEntry againA = moveA;
+        againA.targetZoneId = zone1;
+        PhosphorEngine::ZoneAssignmentEntry canonicalA = moveA;
+        canonicalA.windowId = a;
+        canonicalA.targetZoneId = zone2;
+        PhosphorEngine::ZoneAssignmentEntry againB = moveB;
+        againB.targetZoneId = zone2;
+        snap->handleBatchedResnap(
+            PhosphorEngine::GeometryUtils::serializeZoneAssignments({againA, canonicalA, againB}));
+        QCOMPARE(batchIds().count(a), 1);
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+        QCOMPARE(engine->zoneForWindow(b), zone2);
     }
 
     void snapAssistCandidatesFromEngine()

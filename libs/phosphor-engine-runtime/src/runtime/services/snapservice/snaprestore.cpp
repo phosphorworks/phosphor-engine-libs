@@ -61,9 +61,10 @@ bool isSnapReadyOrWarn(PhosphorPlacement::WindowTrackingService* service, const 
 // (SnapAdaptor runs DbusHelpers::admitCompositorReport, #1155). Any other caller is answered
 // with AccessDenied and nothing runs.
 
-void SnapService::snapToLastZone(const QString& windowId, const QString& windowScreenId, bool sticky, int& snapX,
+void SnapService::snapToLastZone(const QString& busId, const QString& windowScreenId, bool sticky, int& snapX,
                                  int& snapY, int& snapWidth, int& snapHeight, bool& shouldSnap)
 {
+    const QString windowId = busWindowId(busId);
     snapX = snapY = snapWidth = snapHeight = 0;
     shouldSnap = false;
 
@@ -100,9 +101,10 @@ void SnapService::snapToLastZone(const QString& windowId, const QString& windowS
     qCInfo(lcDbusWindow) << "Snapping new window" << windowId << "to last used zone" << result.zoneId;
 }
 
-void SnapService::snapToAppRule(const QString& windowId, const QString& windowScreenId, bool sticky, int& snapX,
+void SnapService::snapToAppRule(const QString& busId, const QString& windowScreenId, bool sticky, int& snapX,
                                 int& snapY, int& snapWidth, int& snapHeight, bool& shouldSnap)
 {
+    const QString windowId = busWindowId(busId);
     snapX = snapY = snapWidth = snapHeight = 0;
     shouldSnap = false;
 
@@ -133,9 +135,10 @@ void SnapService::snapToAppRule(const QString& windowId, const QString& windowSc
     qCInfo(lcDbusWindow) << "Placement rule snapping window" << windowId << "to zone" << result.zoneId;
 }
 
-void SnapService::snapToEmptyZone(const QString& windowId, const QString& windowScreenId, bool sticky, int& snapX,
+void SnapService::snapToEmptyZone(const QString& busId, const QString& windowScreenId, bool sticky, int& snapX,
                                   int& snapY, int& snapWidth, int& snapHeight, bool& shouldSnap)
 {
+    const QString windowId = busWindowId(busId);
     snapX = snapY = snapWidth = snapHeight = 0;
     shouldSnap = false;
 
@@ -172,9 +175,10 @@ void SnapService::snapToEmptyZone(const QString& windowId, const QString& window
 // unified WindowPlacementStore via resolveWindowRestore. The old D-Bus slot had
 // no remaining caller (the effect uses resolveWindowRestore).
 
-void SnapService::resolveWindowRestore(const QString& windowId, const QString& screenId, bool sticky, int restoreReason,
+void SnapService::resolveWindowRestore(const QString& busId, const QString& screenId, bool sticky, int restoreReason,
                                        int& snapX, int& snapY, int& snapWidth, int& snapHeight, bool& shouldSnap)
 {
+    const QString windowId = busWindowId(busId);
     snapX = snapY = snapWidth = snapHeight = 0;
     shouldSnap = false;
 

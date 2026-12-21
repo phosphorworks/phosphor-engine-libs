@@ -10,6 +10,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Fixed
+
+- `phosphor-engine-runtime`: the Snap bus verbs that take a window id now resolve a bare instance id or a stale id to
+  the canonical id first. Earlier, `toggleFloatForWindow` with a bare id floated a second entry and left the window at
+  its zone geometry. `resnapFromAutotileOrder` and `handleBatchedResnap` sent the bare id to the compositor, which moved
+  no window. They also stored a second placement record under that id. A window that a resnap or
+  `calculateSnapAllWindows` names twice, by its bare id and by its canonical id, now gets one entry, at the place of its
+  first name.
+
 ## [0.3.0] - 2026-12-19
 
 ### Added
