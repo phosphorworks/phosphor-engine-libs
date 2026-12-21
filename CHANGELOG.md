@@ -10,6 +10,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ## [Unreleased]
 
+### Added
+
+- `phosphor-placement`: `WindowTrackingService::resizeFreeGeometry` gives each free geometry on a window's record a new
+  size and keeps its top-left corner.
+- `phosphor-engine-runtime`, `phosphor-placement-dbus`: the compositor-only Snap verb `windowResizedItselfInZone`. The
+  compositor reports the size that the client of a window in a zone gave itself, and that size becomes the free size
+  of the window.
+
 ### Fixed
 
 - `phosphor-engine-runtime`: the Snap bus verbs that take a window id now resolve a bare instance id or a stale id to

@@ -873,6 +873,56 @@ private Q_SLOTS:
         fx.wts->setSnapState(nullptr);
     }
 
+    /// A self-resize in a zone moves each free spot to the new size at its
+    /// own top-left corner. A spot that would leave its screen keeps its
+    /// rect, and a window with no free geometry gets no record.
+    void resizeFreeGeometryKeepsTheCornerOfEachSpot()
+    {
+        TestFixture fx(/*withSyntheticScreen=*/true);
+        const QString window = QStringLiteral("app|grow");
+        PhosphorEngine::WindowPlacement rec;
+        rec.windowId = window;
+        rec.appId = QStringLiteral("app");
+        rec.screenId = QStringLiteral("DP-1");
+        rec.freeGeometryByScreen.insert(QStringLiteral("DP-1"), QRect(498, 245, 924, 590));
+        QVERIFY(fx.wts->placementStore().record(rec));
+        fx.wts->clearDirty();
+
+        QVERIFY(fx.wts->resizeFreeGeometry(window, QSize(924, 650)));
+        const auto after = fx.wts->placementStore().peekExact(window);
+        QVERIFY(after.has_value());
+        QCOMPARE(after->freeGeometryByScreen.value(QStringLiteral("DP-1")), QRect(498, 245, 924, 650));
+        QVERIFY(fx.wts->peekDirty() & WindowTrackingService::DirtyWindowPlacements);
+
+        QVERIFY(!fx.wts->resizeFreeGeometry(window, QSize(924, 650)));
+        QVERIFY(!fx.wts->resizeFreeGeometry(window, QSize()));
+        QVERIFY(!fx.wts->resizeFreeGeometry(QStringLiteral("app|none"), QSize(924, 650)));
+        QVERIFY(!fx.wts->placementStore().peekExact(QStringLiteral("app|none")).has_value());
+
+        // A spot whose resized rect would not touch its screen keeps its rect.
+        const QString offScreen = QStringLiteral("app|off");
+        PhosphorEngine::WindowPlacement off;
+        off.windowId = offScreen;
+        off.appId = QStringLiteral("app");
+        off.screenId = QStringLiteral("DP-1");
+        off.freeGeometryByScreen.insert(QStringLiteral("DP-1"), QRect(4400, 100, 60, 60));
+        QVERIFY(fx.wts->placementStore().record(off));
+        QVERIFY(!fx.wts->resizeFreeGeometry(offScreen, QSize(924, 650)));
+        QCOMPARE(fx.wts->placementStore().peekExact(offScreen)->freeGeometryByScreen.value(QStringLiteral("DP-1")),
+                 QRect(4400, 100, 60, 60));
+
+        // A resized spot that equals a managed frame is refused (M), as
+        // recordFreeGeometry refuses it.
+        const QRect managed(498, 245, 924, 700);
+        fx.wts->setManagedFramePredicate([&](const QString& wId, const QRect& r) {
+            return wId == window && r == managed;
+        });
+        QVERIFY(!fx.wts->resizeFreeGeometry(window, managed.size()));
+        QCOMPARE(fx.wts->placementStore().peekExact(window)->freeGeometryByScreen.value(QStringLiteral("DP-1")),
+                 QRect(498, 245, 924, 650));
+        fx.wts->setManagedFramePredicate({});
+    }
+
     void steadyStateZeroAllocHotPaths()
     {
         if constexpr (kSanitizerActive) {

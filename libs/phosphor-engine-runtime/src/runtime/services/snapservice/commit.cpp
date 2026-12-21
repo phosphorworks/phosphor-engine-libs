@@ -6,6 +6,7 @@
 #include <PhosphorEngineRuntime/WindowTrackerInternal.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngine/WindowPlacement.h>
+#include <PhosphorProtocol/WindowTypes.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -339,6 +340,35 @@ PhosphorProtocol::UnfloatRestoreResult SnapService::calculateUnfloatRestore(cons
         unfloat.geometry.width(),
         unfloat.geometry.height(),
     };
+}
+
+void SnapService::windowResizedItselfInZone(const QString& busId, int width, int height)
+{
+    const QString windowId = busWindowId(busId);
+    if (!validateWindowId(windowId, QStringLiteral("record a self-resize"))) {
+        return;
+    }
+    if (width <= 0 || height <= 0 || width > PhosphorProtocol::MaxWireExtent
+        || height > PhosphorProtocol::MaxWireExtent) {
+        qCWarning(lcDbusWindow) << "windowResizedItselfInZone: invalid size" << width << "x" << height << "for"
+                                << windowId;
+        return;
+    }
+    if (!m_adaptor || !m_adaptor->service()) {
+        return;
+    }
+    PhosphorPlacement::WindowTrackingService* const service = m_adaptor->service();
+    // The report is sent with no reply, so a float or a desktop switch can
+    // come first. Only a window that stands in a zone in view is on its zone
+    // rect: the inverse of the gate of recordFreeGeometry.
+    if (!service->occupiesZoneInView(windowId)) {
+        qCDebug(lcDbusWindow) << "windowResizedItselfInZone: window not in a zone in view:" << windowId;
+        return;
+    }
+    if (service->resizeFreeGeometry(windowId, QSize(width, height))) {
+        qCInfo(lcDbusWindow) << "Window" << windowId << "resized itself in its zone: free size now" << width << "x"
+                             << height;
+    }
 }
 
 void SnapService::windowUnsnappedForFloat(const QString& busId)
