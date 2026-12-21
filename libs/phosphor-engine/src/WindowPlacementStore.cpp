@@ -641,6 +641,30 @@ void WindowPlacementStore::evictForCapacity(uint32_t bucketIdx)
                 break;
             }
         }
+        // Next, the record of a closed window that holds only engine floats:
+        // it can restore only its own window, which seldom opens again.
+        if (victim < 0 && m_liveInstanceProbe) {
+            for (int i = 0; i < static_cast<int>(slots.size()); ++i) {
+                const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slots[static_cast<std::size_t>(i)]]);
+                if (m_liveInstanceProbe(m_windowIds[dense])) {
+                    continue;
+                }
+                const auto& engines = m_records[dense].engines;
+                const bool onlyEngineFloats =
+                    std::any_of(engines.cbegin(), engines.cend(),
+                                [](const EngineSlot& slot) {
+                                    return slot.engineDecided;
+                                })
+                    && std::all_of(engines.cbegin(), engines.cend(), [](const EngineSlot& slot) {
+                           return slot.isEmpty()
+                               || (slot.engineDecided && slot.state == WindowPlacement::stateFloating());
+                       });
+                if (onlyEngineFloats) {
+                    victim = i;
+                    break;
+                }
+            }
+        }
         if (victim < 0 && m_liveInstanceProbe) {
             for (int i = 0; i < static_cast<int>(slots.size()); ++i) {
                 const std::size_t dense = static_cast<std::size_t>(m_slotToDense[slots[static_cast<std::size_t>(i)]]);
@@ -717,6 +741,14 @@ bool WindowPlacementStore::collapsePureFloatSiblings(const QString& appId, const
             const uint32_t otherSlot = slots[static_cast<std::size_t>(i)];
             const std::size_t otherDense = static_cast<std::size_t>(m_slotToDense[otherSlot]);
             if ((m_flags[otherDense] & FlagIsPureFloat) == 0) {
+                continue;
+            }
+            // An engine float of a sibling floats only the sibling: none of it,
+            // slot or geometry, goes into the user's float.
+            const auto& otherEngines = m_records[otherDense].engines;
+            if (std::any_of(otherEngines.cbegin(), otherEngines.cend(), [](const EngineSlot& slot) {
+                    return slot.engineDecided;
+                })) {
                 continue;
             }
             if (m_liveInstanceProbe && m_liveInstanceProbe(m_windowIds[otherDense])) {

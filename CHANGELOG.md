@@ -32,9 +32,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `assignments` part.
 - `phosphor-engine-runtime`: `getScreenStates` gives `activeScrollingTemplateId`, the template that the strip of each
   screen runs, with the default template in force when the screen names none.
+- `phosphor-placement`: an overload of `WindowTrackingService::recordFloatingClose` that marks the float of the
+  owning engine's slot `EngineSlot::engineDecided`.
 
 ### Fixed
 
+- `phosphor-engine`, `phosphor-engine-runtime`, `phosphor-placement`, `phosphor-snap-engine`, `phosphor-tile-engine`:
+  a window that closes outside its tiling engine no longer makes the next window of its app open floating. A title
+  rule can exclude a browser pop-out, and the compositor bridge then takes it out of tiling before a save captures its
+  tile. Its close recorded a floating autotile slot at its spawn frame. The app's next window took that record through
+  the reopen's same-app fallback and opened floating at the pop-out's size. The close capture, also of a minimized
+  window, now marks such a float `EngineSlot::engineDecided`. It does the same when an exclude rule matches the window
+  at close. The autotile reopen and its overflow query refuse another window's engine float, unless a float rule
+  matches the opening window. The snap reopen and the free-size restore refuse another window's unsnapped record that
+  holds such a float. The open claim no longer pairs a window with such a float, so the app's user floats stay free to
+  it. A float of a "Float this app" rule in autotile carries the mark too. The close of a user float no longer takes
+  in a sibling's engine float, and a full app bucket drops a closed record that holds only engine floats first.
 - `phosphor-engine-runtime`: the Snap bus verbs that take a window id now resolve a bare instance id or a stale id to
   the canonical id first. Earlier, `toggleFloatForWindow` with a bare id floated a second entry and left the window at
   its zone geometry. `resnapFromAutotileOrder` and `handleBatchedResnap` sent the bare id to the compositor, which moved

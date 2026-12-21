@@ -340,8 +340,14 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
         // screen match, FIFO consumption needs a real float-back) and the two
         // reopen rules (rejected-exact WITH a slot for this engine is FINAL,
         // consumed record re-bound to the live uuid) — see the store contract.
-        const std::optional<WindowPlacement> rec =
-            m_windowTracker->placementStore().takeForReopen(engineId(), windowId, appId, currentKey.screenId);
+        // fallbackUserFloatsOnly: another window's float that the engine
+        // decided (a rule float, or a window that closed outside this engine)
+        // floats no window of the app but its own (EngineSlot::engineDecided).
+        // A window that a float rule matches may take it: the rule floats it
+        // anyway, and the record can give it the position of the app's float.
+        const bool ruleFloats = m_floatPredicate && m_floatPredicate(windowId, screenId);
+        const std::optional<WindowPlacement> rec = m_windowTracker->placementStore().takeForReopen(
+            engineId(), windowId, appId, currentKey.screenId, /*fallbackUserFloatsOnly=*/!ruleFloats);
         if (rec) {
             const PhosphorEngine::EngineSlot slot = rec->slotFor(engineId());
             const QString restoreScreen = rec->screenId.isEmpty() ? screenId : rec->screenId;
