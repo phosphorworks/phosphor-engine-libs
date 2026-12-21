@@ -11,6 +11,9 @@ endif()
 if(NOT TARGET PhosphorScreens::Runtime)
     find_package(PhosphorScreens CONFIG REQUIRED)
 endif()
+if(NOT TARGET PhosphorTileEngine::PhosphorTileEngine)
+    find_package(PhosphorTileEngine CONFIG REQUIRED)
+endif()
 
 if(PHOSPHOR_LIBS_CMAKE_DIR AND EXISTS "${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake")
     include(${PHOSPHOR_LIBS_CMAKE_DIR}/PhosphorTestIsolation.cmake)
@@ -43,6 +46,9 @@ function(pp_add_test _name)
 endfunction()
 
 pp_add_test(test_windowtrackingservice_dod test_windowtrackingservice_dod.cpp)
+
+pp_add_test(test_engine_float_reopen test_engine_float_reopen.cpp)
+target_link_libraries(test_engine_float_reopen PRIVATE PhosphorTileEngine::PhosphorTileEngine PhosphorTiles::PhosphorTiles)
 
 pp_add_test(test_phosphorplacement_benchmark test_phosphorplacement_benchmark.cpp)
 set_property(TEST test_phosphorplacement_benchmark APPEND PROPERTY LABELS "benchmark")

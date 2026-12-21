@@ -146,10 +146,18 @@ void PlacementEngineBase::restoreFreeSizeWhereItStands(IWindowTrackingService* t
         // 3. A closed same-app record, read but never consumed, so a tiled
         //    record stays as the exact-final evidence the tiling engines'
         //    reopen accept relies on. The asker's own records are excluded
-        //    explicitly: without a probe the store cannot call them live.
+        //    explicitly: without a probe the store cannot call them live. A
+        //    record with an engine float (EngineSlot::engineDecided) holds
+        //    the frame of a window that the engine floated, which sizes no
+        //    other window of the app.
         const auto source = sibling ? sibling : store.peek(windowId, appId, [&](const WindowPlacement& p) {
             return !PhosphorIdentity::WindowId::sameWindowInstance(p.windowId, windowId)
-                && !store.isLiveInstance(p.windowId) && rectOf(p).isValid();
+                && !store.isLiveInstance(p.windowId)
+                && std::none_of(p.engines.cbegin(), p.engines.cend(),
+                                [](const EngineSlot& slot) {
+                                    return slot.engineDecided;
+                                })
+                && rectOf(p).isValid();
         });
         if (!source) {
             return false;

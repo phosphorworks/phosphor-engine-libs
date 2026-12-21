@@ -413,6 +413,16 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 if (p.engines.isEmpty()) {
                     return false;
                 }
+                // Another window's unsnapped record that holds a float that a
+                // tiling engine decided restores only that window
+                // (EngineSlot::engineDecided), as in the tiling reopens. Its
+                // free geometry can be the frame of that engine float.
+                if (!PhosphorIdentity::WindowId::sameWindowInstance(p.windowId, windowId)
+                    && std::any_of(p.engines.cbegin(), p.engines.cend(), [](const PhosphorEngine::EngineSlot& slot) {
+                           return slot.engineDecided;
+                       })) {
+                    return false;
+                }
                 // A floated record is SCREEN-LOCAL: eligible only when the window
                 // opens on the monitor it was recorded on (or an unscreened record).
                 // Float restore must NEVER move a window to a different monitor —

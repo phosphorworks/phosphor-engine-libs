@@ -66,11 +66,13 @@ struct EngineSlot
     /// its maximize back with its tile. False for every other engine, which
     /// keeps its own (scrolling saves the column's flag with its strip).
     bool maximizedToEdges = false;
-    /// scrolling slot — the engine set this floating state by its own verdict
-    /// (a window that no column can hold, a float rule), not by the user's
-    /// word. The record still floats its own window. A reopen gives it to no
-    /// other window of the app. False for every other engine and every other
-    /// state.
+    /// scrolling and autotile slots — the engine set this floating state by
+    /// its own verdict (a window that no column can hold, a float rule), not
+    /// by the user's word. The close of a window outside its tiling engine
+    /// (evicted, excluded, or never adopted) sets it too. The record still
+    /// floats its own window. A reopen gives it to no other window of the app
+    /// but one that a float rule matches. False for the snap engine and every
+    /// other state.
     bool engineDecided = false;
 
     bool operator==(const EngineSlot& o) const
