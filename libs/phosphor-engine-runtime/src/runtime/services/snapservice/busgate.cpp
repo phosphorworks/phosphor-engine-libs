@@ -197,8 +197,9 @@ QString SnapService::admitBusFloat(const QString& windowId, const QString& scree
     return snapPermittedForContext(windowId, screen, 0) ? screen : QString();
 }
 
-void SnapService::moveWindowToZoneNumberOnScreen(const QString& windowId, int zoneNumber, const QString& screenHint)
+void SnapService::moveWindowToZoneNumberOnScreen(const QString& busId, int zoneNumber, const QString& screenHint)
 {
+    const QString windowId = busWindowId(busId);
     if (!m_adaptor || !m_adaptor->service() || windowId.isEmpty() || zoneNumber < 1) {
         return;
     }

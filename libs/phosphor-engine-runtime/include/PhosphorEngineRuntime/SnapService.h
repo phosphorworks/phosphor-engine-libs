@@ -131,6 +131,9 @@ public Q_SLOTS:
     // (SnapAdaptor runs DbusHelpers::admitCompositorReport, #1155): any bus
     // caller but the registered bridge is answered with AccessDenied and
     // nothing runs.
+    //
+    // Every slot that takes a window id resolves it through busWindowId first,
+    // so a bare instance id names the same window as its composite id.
 
     /**
      * @brief Confirm a single-zone snap from the KWin effect (snap assist).
@@ -138,20 +141,20 @@ public Q_SLOTS:
      *        landing desktop and the current activity, and a zone that
      *        screen's layout holds (validBusSnapTarget).
      */
-    void windowSnapped(const QString& windowId, const QString& zoneId, const QString& screenId);
+    void windowSnapped(const QString& busId, const QString& zoneId, const QString& screenId);
 
     /**
      * @brief Confirm a multi-zone snap, checked like windowSnapped. No
      *        in-tree caller; a compositor bridge's contract surface.
      */
-    void windowSnappedMultiZone(const QString& windowId, const QStringList& zoneIds, const QString& screenId);
+    void windowSnappedMultiZone(const QString& busId, const QStringList& zoneIds, const QString& screenId);
 
     /**
      * @brief Confirm an unsnap. No in-tree caller; a compositor bridge's
      *        contract surface. A window left with no zone and no float also
      *        loses its snap slot.
      */
-    void windowUnsnapped(const QString& windowId);
+    void windowUnsnapped(const QString& busId);
 
     /**
      * @brief The effect's snap-all confirmation
@@ -161,7 +164,7 @@ public Q_SLOTS:
     /**
      * @brief Record that a window class was USER-snapped (not auto-snapped)
      */
-    void recordSnapIntent(const QString& windowId, bool wasUserInitiated);
+    void recordSnapIntent(const QString& busId, bool wasUserInitiated);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Snap-restore D-Bus slots
@@ -172,20 +175,20 @@ public Q_SLOTS:
      *        effect restores through resolveWindowRestore); a compositor
      *        bridge's contract surface.
      */
-    void snapToLastZone(const QString& windowId, const QString& windowScreenId, bool sticky, int& snapX, int& snapY,
+    void snapToLastZone(const QString& busId, const QString& windowScreenId, bool sticky, int& snapX, int& snapY,
                         int& snapWidth, int& snapHeight, bool& shouldSnap);
 
     /**
      * @brief Snap a window to its SnapToZone-rule-defined zone(s). No in-tree
      *        caller; a compositor bridge's contract surface like snapToLastZone.
      */
-    void snapToAppRule(const QString& windowId, const QString& windowScreenId, bool sticky, int& snapX, int& snapY,
+    void snapToAppRule(const QString& busId, const QString& windowScreenId, bool sticky, int& snapX, int& snapY,
                        int& snapWidth, int& snapHeight, bool& shouldSnap);
 
     /**
      * @brief Snap a window to the first empty zone
      */
-    void snapToEmptyZone(const QString& windowId, const QString& windowScreenId, bool sticky, int& snapX, int& snapY,
+    void snapToEmptyZone(const QString& busId, const QString& windowScreenId, bool sticky, int& snapX, int& snapY,
                          int& snapWidth, int& snapHeight, bool& shouldSnap);
 
     /**
@@ -202,8 +205,8 @@ public Q_SLOTS:
      *                   a leaver's rule and the free-size restore of a floated
      *                   open (#1106).
      */
-    void resolveWindowRestore(const QString& windowId, const QString& screenId, bool sticky, int restoreReason,
-                              int& snapX, int& snapY, int& snapWidth, int& snapHeight, bool& shouldSnap);
+    void resolveWindowRestore(const QString& busId, const QString& screenId, bool sticky, int restoreReason, int& snapX,
+                              int& snapY, int& snapWidth, int& snapHeight, bool& shouldSnap);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Resnap / snap-all D-Bus slots
@@ -232,7 +235,7 @@ public Q_SLOTS:
      * @brief Calculate snap assignments for all provided windows. It records
      *        each candidate's free frame, so it is compositor-only.
      */
-    PhosphorProtocol::SnapAllResultList calculateSnapAllWindows(const QStringList& windowIds, const QString& screenId);
+    PhosphorProtocol::SnapAllResultList calculateSnapAllWindows(const QStringList& busIds, const QString& screenId);
 
     /**
      * @brief Snap every eligible unsnapped window on a screen into empty zones
@@ -324,10 +327,10 @@ public Q_SLOTS:
 
     /**
      * @brief Convenience: swap two specific windows by ID
-     * @param windowId1 First window
-     * @param windowId2 Second window
+     * @param busId1 First window, a composite or a bare instance id
+     * @param busId2 Second window, a composite or a bare instance id
      */
-    void swapWindowsById(const QString& windowId1, const QString& windowId2);
+    void swapWindowsById(const QString& busId1, const QString& busId2);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Snap-mode float D-Bus slots
@@ -336,28 +339,28 @@ public Q_SLOTS:
     /**
      * @brief Float toggle for snap-mode screens: the shell placement map's,
      *        gated as the keyboard toggle is (admitBusFloat)
-     * @param windowId Window identifier
+     * @param busId Window identifier, a composite or a bare instance id
      * @param screenId The screen the window is on (empty: its live screen);
      *        a screen it is not on is refused, with a log line (F1138)
      */
-    void toggleFloatForWindow(const QString& windowId, const QString& screenId);
+    void toggleFloatForWindow(const QString& busId, const QString& screenId);
 
     /**
      * @brief Set a window's floating state on its live screen (snap-mode
      *        direct, gated as the toggle is). Like calculateUnfloatRestore it
      *        has no in-tree caller and stays as external contract surface.
-     * @param windowId Window identifier
+     * @param busId Window identifier, a composite or a bare instance id
      * @param floating true to float, false to unfloat
      */
-    void setWindowFloat(const QString& windowId, bool floating);
+    void setWindowFloat(const QString& busId, bool floating);
 
     /**
      * @brief Calculate unfloat restore geometry and zone IDs in a single call
-     * @param windowId Window identifier
+     * @param busId Window identifier, a composite or a bare instance id
      * @param screenId Screen for geometry calculation
      * @return PhosphorProtocol::UnfloatRestoreResult with found, zoneIds, screenName, x, y, width, height
      */
-    PhosphorProtocol::UnfloatRestoreResult calculateUnfloatRestore(const QString& windowId, const QString& screenId);
+    PhosphorProtocol::UnfloatRestoreResult calculateUnfloatRestore(const QString& busId, const QString& screenId);
 
     /**
      * @brief First half of a two-call float: unsnap the window and keep its
@@ -365,9 +368,9 @@ public Q_SLOTS:
      *        setWindowFloat(true) follows it. Compositor-only: from another
      *        caller the gated second half could refuse and leave the window
      *        in neither state.
-     * @param windowId Window identifier
+     * @param busId Window identifier, as the bus names it
      */
-    void windowUnsnappedForFloat(const QString& windowId);
+    void windowUnsnappedForFloat(const QString& busId);
 
 public:
     // ═══════════════════════════════════════════════════════════════════════════
@@ -393,17 +396,20 @@ public:
     /// is in); empty means the window's own screen when its layout holds the
     /// zone, else the screen whose layout does. Refused unless a keyboard snap
     /// could make the same move (admitBusSnap).
-    void moveWindowToZoneOnScreen(const QString& windowId, const QString& zoneId, const QString& screenHint);
+    void moveWindowToZoneOnScreen(const QString& busId, const QString& zoneId, const QString& screenHint);
     /// The zone numbered @p zoneNumber in the layout of @p screenHint (empty: the
     /// window's own screen), for Control.snapWindowToZone. A missing number is
     /// reported as zone_not_found.
-    void moveWindowToZoneNumberOnScreen(const QString& windowId, int zoneNumber, const QString& screenHint);
+    void moveWindowToZoneNumberOnScreen(const QString& busId, int zoneNumber, const QString& screenHint);
 
 private:
     // ═══════════════════════════════════════════════════════════════════════════
     // Private helpers
     // ═══════════════════════════════════════════════════════════════════════════
 
+    /// The canonical id of the window a bus verb names by @p busId (a bare
+    /// instance id or a stale composite), or @p busId when no window has it.
+    QString busWindowId(const QString& busId) const;
     bool validateWindowId(const QString& windowId, const QString& operation) const;
 
     /**
