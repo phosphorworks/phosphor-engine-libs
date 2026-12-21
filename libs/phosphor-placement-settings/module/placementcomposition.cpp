@@ -950,8 +950,9 @@ void PlacementComposition::buildPages()
     addPage(QStringLiteral("rules"), m_rulesPage, QStringLiteral("pages/rules/RulesPage.qml"));
 
     // The three library pages: the layout list, the actions on the stores,
-    // the algorithm list and the order of their mode, and the per-monitor
-    // scope and the edit actions that the layout context menu uses. The
+    // the algorithm list and the order of their mode, the per-monitor
+    // scope and the edit actions that the layout context menu uses, and the
+    // screen states that mark the cards in use. The
     // stores write at once, so the pages have no settings and are never
     // dirty.
     const auto libraryPage = [this, &page](const QString& id, const QString& qmlFile, PlacementOrder* order) {
@@ -961,7 +962,8 @@ void PlacementComposition::buildPages()
               {QStringLiteral("algorithms"), part(m_algorithmCatalog)},
               {QStringLiteral("order"), part(order)},
               {QStringLiteral("scope"), part(m_monitorScope)},
-              {QStringLiteral("edits"), part(m_edits)}});
+              {QStringLiteral("edits"), part(m_edits)},
+              {QStringLiteral("assignments"), part(m_screenAssignments)}});
     };
     libraryPage(QStringLiteral("snapping-layouts"), QStringLiteral("pages/snapping/SnappingLayoutsPage.qml"),
                 snappingOrder);

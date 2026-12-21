@@ -14,6 +14,7 @@
 #include <PhosphorEngineRules/Registration.h>
 #include <PhosphorEngineRuntime/EnginePlacementTransport.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ShortcutManager.h>
@@ -43,6 +44,8 @@
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/ScrollingTemplate.h>
+#include <PhosphorZones/ScrollingTemplateStore.h>
 #include <PhosphorZones/Zone.h>
 
 #include <QCoreApplication>
@@ -1054,6 +1057,61 @@ private Q_SLOTS:
         QCOMPARE(batchIds().count(a), 1);
         QCOMPARE(engine->zoneForWindow(a), zone1);
         QCOMPARE(engine->zoneForWindow(b), zone2);
+    }
+
+    /// getScreenStates reports the template that each scrolling strip runs,
+    /// the default one included, and a new default changes the states. The
+    /// settings app marks the template in use from this key.
+    void screenStatesReportTheRunningTemplate()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::ScrollingTemplateStore* store = runtime->layoutManager()->scrollingTemplateStore();
+        QVERIFY(store);
+        const auto makeTemplate = [](const QString& name) {
+            PhosphorZones::ScrollingTemplate templ;
+            templ.id = QUuid::createUuid();
+            templ.name = name;
+            templ.columns = {{0.6, 0}, {0.4, 1}};
+            return templ;
+        };
+        const QUuid first = store->saveTemplate(makeTemplate(QStringLiteral("First")));
+        const QUuid second = store->saveTemplate(makeTemplate(QStringLiteral("Second")));
+        QVERIFY(!first.isNull() && !second.isNull());
+        runtime->settings()->setDefaultScrollingTemplate(first.toString());
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Scrolling;
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+        QCoreApplication::processEvents();
+
+        PhosphorEngineRuntime::LayoutService* layouts = runtime->layoutService();
+        const auto stateOf = [layouts](const QString& screenId) {
+            const QJsonArray states = QJsonDocument::fromJson(layouts->getScreenStates().toUtf8()).array();
+            for (const QJsonValue& value : states) {
+                if (value.toObject().value(QLatin1String("screenId")).toString() == screenId) {
+                    return value.toObject();
+                }
+            }
+            return QJsonObject();
+        };
+        QCOMPARE(stateOf(kScreenA).value(QLatin1String("scrollingTemplateId")).toString(), QString());
+        QCOMPARE(stateOf(kScreenA).value(QLatin1String("activeScrollingTemplateId")).toString(), first.toString());
+        // A screen that does not scroll runs no template.
+        QCOMPARE(stateOf(kScreenB).value(QLatin1String("activeScrollingTemplateId")).toString(), QString());
+
+        // Run the checks the setup queued, then change the default only.
+        layouts->scheduleScreenStatesCheck();
+        QTest::qWait(50);
+        QSignalSpy changed(layouts, &PhosphorEngineRuntime::LayoutService::screenStatesChanged);
+        runtime->settings()->setDefaultScrollingTemplate(second.toString());
+        QVERIFY(changed.wait());
+        QCOMPARE(stateOf(kScreenA).value(QLatin1String("activeScrollingTemplateId")).toString(), second.toString());
     }
 
     void snapAssistCandidatesFromEngine()

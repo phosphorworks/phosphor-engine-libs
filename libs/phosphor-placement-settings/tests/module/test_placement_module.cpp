@@ -128,9 +128,9 @@ private Q_SLOTS:
         }
     }
 
-    /// The three library pages read six parts of their page object
-    /// (LayoutBrowserPage.qml), the layout context menu the last two. Each
-    /// one is there.
+    /// The three library pages read seven parts of their page object
+    /// (LayoutBrowserPage.qml), and the layout context menu reads library,
+    /// scope and edits among them. Each one is there.
     void libraryPages_getEveryPartTheyRead()
     {
         ModuleHarness h;
@@ -140,9 +140,9 @@ private Q_SLOTS:
             QObject* const page = h.controller(id);
             QVERIFY2(page, qPrintable(id));
             const QVariantMap parts = page->property("parts").toMap();
-            for (const QString& part :
-                 {QStringLiteral("catalog"), QStringLiteral("library"), QStringLiteral("algorithms"),
-                  QStringLiteral("order"), QStringLiteral("scope"), QStringLiteral("edits")}) {
+            for (const QString& part : {QStringLiteral("catalog"), QStringLiteral("library"),
+                                        QStringLiteral("algorithms"), QStringLiteral("order"), QStringLiteral("scope"),
+                                        QStringLiteral("edits"), QStringLiteral("assignments")}) {
                 QVERIFY2(parts.value(part).value<QObject*>() != nullptr, qPrintable(id + QLatin1Char('.') + part));
             }
         }

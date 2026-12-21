@@ -138,6 +138,7 @@ phosphor_placement_settings_add_test(appstate/test_app_state.cpp)
 phosphor_placement_settings_add_test(appstate/test_settings_transfer.cpp)
 phosphor_placement_settings_add_test(components/test_accessible_expansion.cpp QML)
 phosphor_placement_settings_add_test(components/test_combo_popup_delegates.cpp QML)
+phosphor_placement_settings_add_test(components/test_layout_card_focus.cpp QML)
 phosphor_placement_settings_add_test(components/test_menu_order.cpp QML)
 phosphor_placement_settings_add_test(components/test_rule_row_width.cpp QML)
 phosphor_placement_settings_add_test(config/test_settingsvaluelabels.cpp)
@@ -240,6 +241,13 @@ target_link_libraries(test_placement_qml_pages_load
 target_link_libraries(test_placement_context PRIVATE phosphor_placement_settings_test_componentsplugin)
 target_link_libraries(test_placement_qml_module PRIVATE phosphor_placement_settings_test_componentsplugin)
 target_link_libraries(test_placement_module PRIVATE phosphor_placement_settings_test_componentsplugin)
+# The layout card shows a thumbnail, which uses the zone items and Phosphor.Components.
+target_link_libraries(test_layout_card_focus
+    PRIVATE
+        PhosphorSurfaceQuickQmlplugin
+        PhosphorZoneRenderingQmlplugin
+        phosphor_placement_settings_test_componentsplugin
+)
 phosphor_placement_settings_add_test(rules/test_rule_controller.cpp)
 phosphor_placement_settings_add_test(rules/test_rule_controller_overview.cpp)
 phosphor_placement_settings_add_test(rules/test_rule_controller_vocabulary.cpp)

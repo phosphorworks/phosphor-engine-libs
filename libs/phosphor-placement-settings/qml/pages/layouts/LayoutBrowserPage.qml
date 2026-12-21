@@ -33,9 +33,9 @@ SettingsFlickable {
     readonly property var settingsBridge: PlacementContext.settings
     // The page object (a ConfigPage with no settings) and its parts: the
     // layout list, the actions on the stores, the algorithm list, the order
-    // of this page's mode, and the per-monitor scope and the edit actions
-    // that the layout context menu uses. The composition gives every layout
-    // page all six parts.
+    // of this page's mode, the per-monitor scope and the edit actions that
+    // the layout context menu uses, and the live screen states. The
+    // composition gives every layout page all seven parts.
     required property QtObject controller
     required property ApplicationController settingsApp
     readonly property QtObject catalog: controller.parts.catalog
@@ -44,6 +44,18 @@ SettingsFlickable {
     readonly property QtObject order: controller.parts.order
     readonly property QtObject scope: controller.parts.scope
     readonly property QtObject edits: controller.parts.edits
+    readonly property QtObject assignments: controller.parts.assignments
+    // The cards of this page in use on a screen, each with the labels of its
+    // screens: built once for each change of the screen states or the screen
+    // list, and read by every card through inUseScreens().
+    // The binding reads disableListsRevision so it runs again when a list of
+    // the monitors, desktops or activities where placement is off changes.
+    readonly property var _inUseByCard: {
+        if (!root.assignments || !root.scope)
+            return {};
+        void root.assignments.disableListsRevision;
+        return root.assignments.layoutsInUse(root.assignments.screenStates, root.viewMode, root.scope.screens);
+    }
     // The layout context menu of the window of this page, shared with the
     // other layout pages of the window (LayoutMenus).
     readonly property QtObject _contextMenu: root.Window.window ? LayoutMenus.contextMenu(root.Window.window, root.library, root.scope, root.edits) : null
@@ -226,6 +238,13 @@ SettingsFlickable {
         } else {
             defaultId = root.settingsBridge.defaultLayoutId;
         }
+        // The card a screen runs comes first, so the page opens on what is in
+        // use rather than on a card that only sorts first.
+        const inUseId = root._firstCardId(mode, id => root.inUseScreens(id).length > 0);
+        if (inUseId) {
+            root.selectedLayoutId = inUseId;
+            return;
+        }
         // A configured default only wins when its card is actually in the
         // rebuilt view: a default hidden by the persisted filter state (or
         // deleted) would otherwise leave no card highlighted and a dead
@@ -238,9 +257,27 @@ SettingsFlickable {
         // Fall back to the first available layout id in the current view.
         // Without this, a fresh install with no default set leaves no card
         // highlighted and the keyboard-driven edit shortcut (Return) silently
-        // does nothing. Walk the rebuilt groups so the fallback honors the
-        // current filter state. Mirrors the snap/autotile split above so the
-        // autotile mode doesn't accidentally select a bare snap layout.
+        // does nothing.
+        const firstId = root._firstCardId(mode, () => true);
+        if (firstId)
+            root.selectedLayoutId = firstId;
+    }
+
+    // The labels of the screens that run card @p layoutId of this page, as
+    // one list of the current locale. Empty when no screen runs it, and while
+    // the daemon has not answered.
+    function inUseScreens(layoutId: string): string {
+        if (!root.assignments)
+            return "";
+
+        return root._inUseByCard[root.assignments.inUseKey(layoutId)] || "";
+    }
+
+    // The id of the first card of mode @p mode in the rebuilt view for which
+    // @p accept is true, or "". Walks the rebuilt groups so it honors the
+    // current filter state, and splits snap from autotile cards so the
+    // autotile mode does not select a bare snap layout.
+    function _firstCardId(mode, accept): string {
         const sections = root.groupsModel || [];
         for (let i = 0; i < sections.length; ++i) {
             const items = sections[i].items || [];
@@ -249,12 +286,11 @@ SettingsFlickable {
                 const itemIsAutotile = item.isAutotile === true;
                 const itemIsTemplate = item.isScrollingTemplate === true;
                 const matchesMode = mode === 2 ? itemIsTemplate : ((mode === 1) === itemIsAutotile && !itemIsTemplate);
-                if (matchesMode && item.id) {
-                    root.selectedLayoutId = String(item.id);
-                    return;
-                }
+                if (matchesMode && item.id && accept(String(item.id)))
+                    return String(item.id);
             }
         }
+        return "";
     }
 
     // Empty-string layoutId is treated as "no-op, keep current selection" so
@@ -569,6 +605,7 @@ SettingsFlickable {
                                 cellHeight: cardFlow._cardWidth * (root.cardHeight / root.minCardWidth)
                                 viewMode: root.viewMode
                                 isSelected: String(modelData.id) === root.selectedLayoutId
+                                inUseScreens: root.inUseScreens(String(modelData.id))
                                 // Without a menu (the page is not in a window yet),
                                 // suppress the right-button mask so a missing menu
                                 // does not pretend to exist.
