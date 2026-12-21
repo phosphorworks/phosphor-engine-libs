@@ -12,6 +12,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`: the Snap bus verbs that take a window id now resolve a bare instance id or a stale id to
+  the canonical id first. Earlier, `toggleFloatForWindow` with a bare id floated a second entry and left the window at
+  its zone geometry. `resnapFromAutotileOrder` and `handleBatchedResnap` sent the bare id to the compositor, which moved
+  no window. They also stored a second placement record under that id. A window that a resnap or
+  `calculateSnapAllWindows` names twice, by its bare id and by its canonical id, now gets one entry, at the place of its
+  first name.
 - `phosphor-engine-runtime`: the cleanup slot of `OverlayService` for a destroyed priming surface no longer casts the
   argument of `QObject::destroyed` to `Surface`. The object is a plain `QObject` at that point, so the cast was
   undefined behavior, which UBSan reported at shutdown. The slot takes the pointer from its capture and uses it as a

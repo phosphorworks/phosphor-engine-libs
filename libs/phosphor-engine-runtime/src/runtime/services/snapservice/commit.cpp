@@ -21,8 +21,9 @@ namespace PhosphorEngineRuntime {
 // applied, so no policy gate.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-void SnapService::windowSnapped(const QString& windowId, const QString& zoneId, const QString& screenId)
+void SnapService::windowSnapped(const QString& busId, const QString& zoneId, const QString& screenId)
 {
+    const QString windowId = busWindowId(busId);
     if (!validateWindowId(windowId, QStringLiteral("track window snap"))) {
         return;
     }
@@ -41,8 +42,9 @@ bool SnapService::confirmSnap(const QString& windowId, const QString& zoneId, co
     return true;
 }
 
-void SnapService::windowSnappedMultiZone(const QString& windowId, const QStringList& zoneIds, const QString& screenId)
+void SnapService::windowSnappedMultiZone(const QString& busId, const QStringList& zoneIds, const QString& screenId)
 {
+    const QString windowId = busWindowId(busId);
     if (!validateWindowId(windowId, QStringLiteral("track multi-zone window snap"))) {
         return;
     }
@@ -55,8 +57,9 @@ void SnapService::windowSnappedMultiZone(const QString& windowId, const QStringL
                                   target->desktop);
 }
 
-void SnapService::windowUnsnapped(const QString& windowId)
+void SnapService::windowUnsnapped(const QString& busId)
 {
+    const QString windowId = busWindowId(busId);
     if (!validateWindowId(windowId, QStringLiteral("untrack window"))) {
         return;
     }
@@ -85,31 +88,34 @@ void SnapService::windowsSnappedBatch(const PhosphorProtocol::SnapConfirmationLi
         if (entry.windowId.isEmpty()) {
             continue;
         }
+        // One id for the whole entry, like every other verb that takes one.
+        const QString windowId = busWindowId(entry.windowId);
 
         if (entry.isRestore) {
             // Unsnap a live window and drop its float-back on that screen;
             // every screen's only when the screen cannot be resolved (F366).
-            if (!m_engine || !m_adaptor || !m_adaptor->service() || !m_adaptor->isRegistryTracked(entry.windowId)) {
+            if (!m_engine || !m_adaptor || !m_adaptor->service() || !m_adaptor->isRegistryTracked(windowId)) {
                 continue;
             }
-            m_engine->uncommitSnap(entry.windowId);
-            const QString screen = m_adaptor->resolveBusScreen(entry.screenId, entry.windowId);
+            m_engine->uncommitSnap(windowId);
+            const QString screen = m_adaptor->resolveBusScreen(entry.screenId, windowId);
             if (screen.isEmpty()) {
-                m_adaptor->service()->clearFreeGeometry(entry.windowId);
+                m_adaptor->service()->clearFreeGeometry(windowId);
             } else {
-                m_adaptor->service()->clearFreeGeometry(entry.windowId, screen);
+                m_adaptor->service()->clearFreeGeometry(windowId, screen);
             }
-            releaseSnapSlotIfFree(entry.windowId);
-        } else if (confirmSnap(entry.windowId, entry.zoneId, entry.screenId)) {
+            releaseSnapSlotIfFree(windowId);
+        } else if (confirmSnap(windowId, entry.zoneId, entry.screenId)) {
             // The snap-all confirmation, a user snap like any shortcut's. A
             // refused one records no intent.
-            recordSnapIntent(entry.windowId, true);
+            recordSnapIntent(windowId, true);
         }
     }
 }
 
-void SnapService::recordSnapIntent(const QString& windowId, bool wasUserInitiated)
+void SnapService::recordSnapIntent(const QString& busId, bool wasUserInitiated)
 {
+    const QString windowId = busWindowId(busId);
     if (windowId.isEmpty()) {
         return;
     }
@@ -131,8 +137,9 @@ void SnapService::moveWindowToZone(const QString& windowId, const QString& zoneI
     moveWindowToZoneOnScreen(windowId, zoneId, QString());
 }
 
-void SnapService::moveWindowToZoneOnScreen(const QString& windowId, const QString& zoneId, const QString& screenHint)
+void SnapService::moveWindowToZoneOnScreen(const QString& busId, const QString& zoneId, const QString& screenHint)
 {
+    const QString windowId = busWindowId(busId);
     if (!validateWindowId(windowId, QStringLiteral("moveWindowToZone"))) {
         return;
     }
@@ -164,8 +171,10 @@ void SnapService::moveWindowToZoneOnScreen(const QString& windowId, const QStrin
     qCInfo(lcDbusWindow) << "moveWindowToZone:" << windowId << "-> zone" << zoneId << "on screen" << screenId;
 }
 
-void SnapService::swapWindowsById(const QString& windowId1, const QString& windowId2)
+void SnapService::swapWindowsById(const QString& busId1, const QString& busId2)
 {
+    const QString windowId1 = busWindowId(busId1);
+    const QString windowId2 = busWindowId(busId2);
     if (!validateWindowId(windowId1, QStringLiteral("swapWindowsById (window1)"))) {
         return;
     }
@@ -262,8 +271,9 @@ void SnapService::swapWindowsById(const QString& windowId1, const QString& windo
 // whichever engine owns the screen.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-void SnapService::toggleFloatForWindow(const QString& windowId, const QString& screenId)
+void SnapService::toggleFloatForWindow(const QString& busId, const QString& screenId)
 {
+    const QString windowId = busWindowId(busId);
     qCInfo(lcDbusWindow) << "toggleFloatForWindow: windowId=" << windowId << "screen=" << screenId;
 
     if (!validateWindowId(windowId, QStringLiteral("toggle float"))) {
@@ -280,8 +290,9 @@ void SnapService::toggleFloatForWindow(const QString& windowId, const QString& s
     }
 }
 
-void SnapService::setWindowFloat(const QString& windowId, bool floating)
+void SnapService::setWindowFloat(const QString& busId, bool floating)
 {
+    const QString windowId = busWindowId(busId);
     if (!validateWindowId(windowId, QStringLiteral("set snap float"))) {
         return;
     }
@@ -293,9 +304,10 @@ void SnapService::setWindowFloat(const QString& windowId, bool floating)
     }
 }
 
-PhosphorProtocol::UnfloatRestoreResult SnapService::calculateUnfloatRestore(const QString& windowId,
+PhosphorProtocol::UnfloatRestoreResult SnapService::calculateUnfloatRestore(const QString& busId,
                                                                             const QString& screenId)
 {
+    const QString windowId = busWindowId(busId);
     if (windowId.isEmpty()) {
         return PhosphorProtocol::UnfloatRestoreResult{};
     }
@@ -329,8 +341,9 @@ PhosphorProtocol::UnfloatRestoreResult SnapService::calculateUnfloatRestore(cons
     };
 }
 
-void SnapService::windowUnsnappedForFloat(const QString& windowId)
+void SnapService::windowUnsnappedForFloat(const QString& busId)
 {
+    const QString windowId = busWindowId(busId);
     if (!validateWindowId(windowId, QStringLiteral("prepare float"))) {
         return;
     }
@@ -355,6 +368,18 @@ void SnapService::windowUnsnappedForFloat(const QString& windowId)
 // ═══════════════════════════════════════════════════════════════════════════════
 // Private helpers
 // ═══════════════════════════════════════════════════════════════════════════════
+
+QString SnapService::busWindowId(const QString& busId) const
+{
+    // A bus caller may name a window by its bare instance id, or by an id
+    // whose app class has changed since. The stores key the canonical id, so
+    // a raw one finds the float bit but misses the free frame and the zones
+    // (toggleFloatForWindow left the window at its zone rect).
+    if (m_adaptor && m_adaptor->service()) {
+        return m_adaptor->service()->canonicalizeForLookup(busId);
+    }
+    return busId;
+}
 
 bool SnapService::validateWindowId(const QString& windowId, const QString& operation) const
 {

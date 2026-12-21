@@ -262,8 +262,16 @@ void SnapService::resnapFromAutotileOrder(const QStringList& autotileWindowOrder
         qCInfo(lcDbusWindow) << "Bus resnap from autotile order refused on" << screenId;
         return;
     }
+    // A caller can name one window twice, by its bare id and by its canonical
+    // id. The window takes its first place only, so it gets one zone.
     QStringList order;
-    for (const QString& windowId : autotileWindowOrder) {
+    QSet<QString> seen;
+    for (const QString& busId : autotileWindowOrder) {
+        const QString windowId = busWindowId(busId);
+        if (seen.contains(windowId)) {
+            continue;
+        }
+        seen.insert(windowId);
         if (m_adaptor->isRegistryTracked(windowId) && !m_engine->isWindowExcluded(windowId, screen)) {
             order.append(windowId);
         }
@@ -301,12 +309,25 @@ void SnapService::resnapForVirtualScreenReconfigure(const QString& physicalScree
     commitBatch(entries, QStringLiteral("vs_reconfigure"));
 }
 
-PhosphorProtocol::SnapAllResultList SnapService::calculateSnapAllWindows(const QStringList& windowIds,
+PhosphorProtocol::SnapAllResultList SnapService::calculateSnapAllWindows(const QStringList& busIds,
                                                                          const QString& screenId)
 {
-    qCDebug(lcDbusWindow) << "calculateSnapAllWindows: count=" << windowIds.size() << "screen=" << screenId;
+    qCDebug(lcDbusWindow) << "calculateSnapAllWindows: count=" << busIds.size() << "screen=" << screenId;
     if (!m_engine) {
         return {};
+    }
+    QStringList windowIds;
+    windowIds.reserve(busIds.size());
+    // A window named twice, by its bare id and by its canonical id, gets one
+    // zone, at the place of its first name.
+    QSet<QString> seen;
+    for (const QString& busId : busIds) {
+        const QString windowId = busWindowId(busId);
+        if (seen.contains(windowId)) {
+            continue;
+        }
+        seen.insert(windowId);
+        windowIds.append(windowId);
     }
     const PhosphorProtocol::SnapAllResultList results = m_engine->calculateSnapAllWindows(windowIds, screenId);
     // Each candidate's free frame, while the shadow still holds it: the effect
@@ -456,7 +477,18 @@ void SnapService::handleBatchedResnap(const QString& resnapData, bool restoresAd
     // which restoresAdmitted says, and only on a screen snapping runs.
     const int desktops = m_adaptor->desktopCount();
     QVector<ZoneAssignmentEntry> admitted;
+    // The windows already named. A window named twice, by its bare id and by
+    // its canonical id, keeps its first entry only, even when that entry is
+    // refused.
+    QSet<QString> seen;
     for (ZoneAssignmentEntry entry : entries) {
+        // The compositor applies the batch by canonical id, and the stores
+        // key it, so a bare instance id is resolved first.
+        entry.windowId = busWindowId(entry.windowId);
+        if (seen.contains(entry.windowId)) {
+            continue;
+        }
+        seen.insert(entry.windowId);
         if (!m_adaptor->isRegistryTracked(entry.windowId) || (desktops > 0 && entry.virtualDesktop > desktops)) {
             continue;
         }
