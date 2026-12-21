@@ -80,8 +80,26 @@ Item {
 
         return -1;
     }
+    // The 1-based column of the target on a scrolling strip and the number of
+    // columns, both 0 on a zone layout. The copy on a strip names the column,
+    // not the zone number: the zone number is the visible slot, which stays
+    // the same while the view follows the window along the strip.
+    readonly property int targetColumnNumber: highlightedZoneIds && highlightedZoneIds.length > 0 ? getColumnNumber(highlightedZoneIds[0]) : 0
+    readonly property int targetColumnCount: highlightedZoneIds && highlightedZoneIds.length > 0 ? getColumnCount(highlightedZoneIds[0]) : 0
+    // The 1-based place of the target among the shown tiles of its column,
+    // and the number of those tiles. Both 0 on a zone layout. A count above 1
+    // is a stacked column, where the column alone does not name the window.
+    readonly property int targetTileNumber: highlightedZoneIds && highlightedZoneIds.length > 0 ? getTileNumber(highlightedZoneIds[0]) : 0
+    readonly property int targetTileCount: highlightedZoneIds && highlightedZoneIds.length > 0 ? getTileCount(highlightedZoneIds[0]) : 0
     // Get source zone number
     readonly property int sourceZoneNumber: getZoneNumber(sourceZoneId)
+    // The columns of the source on a scrolling strip, 0 on a zone layout. A
+    // column swap moves the whole linked group of the source. The copy that
+    // names both sides gives the first column of that group. The copy that
+    // names the source alone gives its own column, as the move copy does.
+    readonly property int sourceColumnNumber: getColumnNumber(sourceZoneId)
+    readonly property int sourceGroupColumnNumber: getGroupColumnNumber(sourceZoneId)
+    readonly property int sourceColumnCount: getColumnCount(sourceZoneId)
     // Computed message text. The action/reason vocabulary is large enough
     // that the failure and success halves are separate functions; this
     // property only picks between them.
@@ -467,6 +485,9 @@ Item {
                 return glyphed(arrow, qsTr("Rotated"));
         } else if (action === "move") {
             const moveArrow = directionArrow(reason);
+            if (targetColumnNumber > 0)
+                return glyphed(moveArrow, qsTr("Column %1 of %2", "@info:status the window moved to a column of the scrolling strip").arg(targetColumnNumber).arg(targetColumnCount));
+
             if (targetZoneNumber > 0)
                 return glyphed(moveArrow, qsTr("Zone %1").arg(targetZoneNumber));
 
@@ -501,12 +522,28 @@ Item {
                 return qsTr("Focus on the tab", "@info:status focus moved to a numbered tab");
 
             const focusArrow = directionArrow(reason);
+            if (targetColumnNumber > 0 && targetTileCount > 1)
+                return glyphed(focusArrow, qsTr("Focus on Window %1 of %2 in Column %3", "@info:status focus moved to a window of a stacked column of the scrolling strip").arg(targetTileNumber).arg(targetTileCount).arg(targetColumnNumber));
+
+            if (targetColumnNumber > 0)
+                return glyphed(focusArrow, qsTr("Focus on Column %1 of %2", "@info:status focus moved to a column of the scrolling strip").arg(targetColumnNumber).arg(targetColumnCount));
+
             if (targetZoneNumber > 0)
                 return glyphed(focusArrow, qsTr("Focus on Zone %1").arg(targetZoneNumber));
 
             return glyphed(focusArrow, qsTr("Focus", "@info:status focus moved in the pressed direction"));
         } else if (action === "swap") {
             const swapArrow = directionArrow(reason);
+            if (sourceGroupColumnNumber > 0 && targetColumnNumber > 0)
+                return glyphed(swapArrow, qsTr("Column %1 ↔ Column %2", "@info:status a column group of the scrolling strip swapped places with its neighbor. %1 is the first column of the moved group, %2 the new column of the other window").arg(sourceGroupColumnNumber).arg(targetColumnNumber));
+
+            // The engine named the traded window, but it has no entry because it
+            // is out of view. Wide columns show one at a time. The copy names the
+            // moved column only. A swap inside a stacked column names no target
+            // and keeps the direction copy.
+            if (sourceColumnNumber > 0 && highlightedZoneIds && highlightedZoneIds.length > 0)
+                return glyphed(swapArrow, qsTr("Swapped to Column %1 of %2", "@info:status the window swapped places with the neighbor column or linked group of columns and is now in this column of the scrolling strip").arg(sourceColumnNumber).arg(sourceColumnCount));
+
             if (sourceZoneNumber > 0 && targetZoneNumber > 0)
                 return glyphed(swapArrow, qsTr("Zone %1 ↔ Zone %2").arg(sourceZoneNumber).arg(targetZoneNumber));
 
@@ -646,6 +683,53 @@ Item {
             return s.substring(1, s.length - 1).toLowerCase();
 
         return s.toLowerCase();
+    }
+
+    // The strip entry of @p zoneId: the zone map with a column, or null on a
+    // zone layout and for an id the map does not hold.
+    function stripEntry(zoneId: string): var {
+        if (!zoneId || !zones || zones.length === 0)
+            return null;
+
+        const normalizedTarget = normalizeUuid(zoneId);
+        for (let i = 0; i < zones.length; i++) {
+            const zone = zones[i];
+            if (normalizeUuid(zone.zoneId || zone.id || "") !== normalizedTarget)
+                continue;
+            return zone.columnNumber > 0 && zone.columnCount >= zone.columnNumber ? zone : null;
+        }
+        return null;
+    }
+
+    // The 1-based column of @p zoneId on a scrolling strip, 0 when it has none.
+    function getColumnNumber(zoneId: string): int {
+        const entry = stripEntry(zoneId);
+        return entry ? entry.columnNumber : 0;
+    }
+
+    // The number of columns of the strip that holds @p zoneId, 0 when it has none.
+    function getColumnCount(zoneId: string): int {
+        const entry = stripEntry(zoneId);
+        return entry ? entry.columnCount : 0;
+    }
+
+    // The 1-based first column of the linked group of @p zoneId's column on a
+    // scrolling strip, its own column when it stands alone, 0 when it has none.
+    function getGroupColumnNumber(zoneId: string): int {
+        const entry = stripEntry(zoneId);
+        return entry && entry.groupColumnNumber > 0 ? entry.groupColumnNumber : (entry ? entry.columnNumber : 0);
+    }
+
+    // The 1-based place of @p zoneId among the shown tiles of its column, 0 when it has none.
+    function getTileNumber(zoneId: string): int {
+        const entry = stripEntry(zoneId);
+        return entry && entry.tileNumber > 0 ? entry.tileNumber : 0;
+    }
+
+    // The number of shown tiles in the column of @p zoneId, 0 when it has none.
+    function getTileCount(zoneId: string): int {
+        const entry = stripEntry(zoneId);
+        return entry && entry.tileCount > 0 ? entry.tileCount : 0;
     }
 
     // Helper function to get zone number from zone ID

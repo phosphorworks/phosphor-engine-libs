@@ -94,6 +94,31 @@ StackSlot stackSlotOf(const ScrollStrip& strip, const QString& windowId)
     return slot;
 }
 
+/// The window that a column swap in @p mainStep direction trades places
+/// with: the active tile of the first column of the neighbor group, read
+/// before the swap. moveActiveColumn moves whole linked groups, so the
+/// window that holds the source column after the swap can be a partner of
+/// the moved window. The first window of the neighbor group is the one that
+/// really traded places. A minimized active tile is not shown, so the first
+/// tile that is not minimized stands in (Column::shownActiveWindowId, which
+/// ScrollStrip::activeWindowId also uses). Empty when there is no neighbor or
+/// it shows no tile.
+QString tradedWindowFor(const ScrollStrip& strip, int mainStep)
+{
+    if (mainStep != -1 && mainStep != 1) {
+        return QString();
+    }
+    const ScrollStrip::ColumnGroupRange source = strip.groupRange(strip.activeColumnIndex());
+    if (!source.isValid()) {
+        return QString();
+    }
+    const ScrollStrip::ColumnGroupRange neighbor = strip.groupRange(mainStep < 0 ? source.first - 1 : source.last + 1);
+    if (!neighbor.isValid()) {
+        return QString();
+    }
+    return strip.columns().at(neighbor.first).shownActiveWindowId();
+}
+
 } // namespace
 
 void ScrollEngine::focusColumnByDelta(int delta, const QString& screenId)
@@ -338,8 +363,11 @@ void ScrollEngine::moveFocusedInDirection(const QString& direction, const Phosph
     if (moved) {
         applyLayout(screen, true);
         Q_EMIT placementChanged(screen);
-        // Direction-as-reason on success: the OSD arrow reads it.
-        Q_EMIT navigationFeedback(true, action, direction, focused, QString(), screen);
+        // Direction-as-reason on success: the OSD arrow reads it. A step
+        // along the strip names the moved window as the target too, so the
+        // OSD can name the column it landed in, as moveFocusedToPosition does.
+        // A step across the strip stays in its column and names no target.
+        Q_EMIT navigationFeedback(true, action, direction, focused, mainStep != 0 ? focused : QString(), screen);
         return;
     }
     // Boundary in any direction: the strip has no further column (or the
@@ -827,13 +855,18 @@ void ScrollEngine::swapFocusedInDirection(const QString& direction, const Phosph
     const QString focused = state->strip().activeWindowId();
     const int mainStep = mainDelta(direction, params.axis);
     const int crossStep = crossDelta(direction, params.axis);
+    // Read before the swap: the first window of the neighbor group.
+    const QString traded = tradedWindowFor(state->strip(), mainStep);
     const bool moved = (mainStep != 0) ? state->strip().moveActiveColumn(mainStep, params)
                                        : (crossStep != 0 && state->strip().moveActiveTile(crossStep));
     if (moved) {
         applyLayout(screen, true);
         Q_EMIT placementChanged(screen);
-        // Direction-as-reason on success: the OSD arrow reads it.
-        Q_EMIT navigationFeedback(true, action, direction, focused, QString(), screen);
+        // Direction-as-reason on success: the OSD arrow reads it. A column
+        // swap names the first window of the neighbor group as the target,
+        // so the OSD names the new column of each side. A tile swap stays in
+        // one column, and tradedWindowFor names no target for it.
+        Q_EMIT navigationFeedback(true, action, direction, focused, traded, screen);
         return;
     }
     QString landingScreen;

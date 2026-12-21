@@ -17,6 +17,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`, `phosphor-placement-dbus`: the compositor-only Snap verb `windowResizedItselfInZone`. The
   compositor reports the size that the client of a window in a zone gave itself, and that size becomes the free size
   of the window.
+- `phosphor-scroll-engine`: `ScrollEngine::columnCount` gives the number of columns that take a place on the strip of a
+  screen. A column whose tiles are all minimized takes none.
+- `phosphor-scroll-engine`: `ScrollEngine::visibleTilePlaces` gives a `ScrollTilePlace` for each tile of
+  `visibleTiles`, in the same order. `tileNumber` and `tileCount` give the place of the tile among the shown tiles of
+  its column, and the number of those tiles. `columnNumber` gives the place of its column among the columns that
+  `columnCount` counts, and `groupColumnNumber` gives that place for the first column of its linked group.
+  `ScrollVisibleTile` keeps its size and member layout.
+- `phosphor-engine-runtime`: `StripZones::numberMapsForTiles` takes the column count and the places of the tiles
+  (`ScrollEngine::visibleTilePlaces`) as new second and third arguments.
 
 ### Fixed
 
@@ -26,6 +35,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   no window. They also stored a second placement record under that id. A window that a resnap or
   `calculateSnapAllWindows` names twice, by its bare id and by its canonical id, now gets one entry, at the place of its
   first name.
+- `phosphor-engine-runtime`: on a scrolling strip, the navigation OSD now names the column for focus, move and swap,
+  such as "Focus on Column N of M". In a stacked column, focus also names the window, such as "Focus on Window 2 of 3
+  in Column 3". A column swap names the moved linked group by its first column. When the other window is out of
+  view, the swap names the column of the moved window only. A swap inside a stacked column names no column. Earlier,
+  the OSD showed the visible slot as "Focus on Zone 2" on each step.
+- `phosphor-scroll-engine`: the feedback of a move and a column swap along the strip now names a target window. A move
+  names the moved window. A column swap names the first window of the neighbor group, which is the window that really
+  traded places when a column is linked. A minimized active tile there gives way to the first shown tile of its
+  column. Earlier, the target was empty, and the OSD showed only "Moved" or "Swapped".
 
 ## [0.3.0] - 2026-12-19
 

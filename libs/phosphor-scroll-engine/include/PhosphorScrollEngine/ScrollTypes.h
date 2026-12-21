@@ -955,6 +955,25 @@ struct Column
         }
         return !tiles.isEmpty();
     }
+    /// The window of the active tile, as the strip shows it. A minimized
+    /// active tile is not shown. Relayout's tabbed branch then shows the first
+    /// tile that is not minimized, so this names that tile. Empty when the
+    /// index is out of range or every tile is minimized.
+    QString shownActiveWindowId() const
+    {
+        if (activeTileIdx < 0 || activeTileIdx >= tiles.size()) {
+            return QString();
+        }
+        if (!tiles.at(activeTileIdx).minimized) {
+            return tiles.at(activeTileIdx).windowId;
+        }
+        for (const Tile& t : tiles) {
+            if (!t.minimized) {
+                return t.windowId;
+            }
+        }
+        return QString();
+    }
     int indexOfWindow(const QString& windowId) const
     {
         for (int i = 0; i < tiles.size(); ++i) {

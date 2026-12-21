@@ -16,6 +16,8 @@
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QPointer>
+#include <QQmlComponent>
+#include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickRenderControl>
 #include <QQuickWindow>
@@ -244,6 +246,110 @@ private Q_SLOTS:
     void initTestCase()
     {
         PhosphorPaths::setAppDirectoryName(QStringLiteral("test-offscreen-overlay"));
+    }
+
+    /// The navigation OSD's copy for focus, move and swap. On a scrolling
+    /// strip it names the column and the count, because the zone number is
+    /// the visible slot and stays the same while the view follows the window.
+    /// On a zone layout it keeps the zone number. In a stacked column the
+    /// focus copy names the window as well. Push has no column copy, because
+    /// the scroll engine refuses a push.
+    void navigationOsdStripCopyNamesTheColumn()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine,
+                                QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/NavigationOsdContent.qml")));
+        std::unique_ptr<QObject> osd(component.create());
+        QVERIFY2(osd != nullptr, qPrintable(component.errorString()));
+        osd->setProperty("success", true);
+        osd->setProperty("action", QStringLiteral("focus"));
+        osd->setProperty("reason", QStringLiteral("right"));
+
+        const QVariantMap stripEntry{{QStringLiteral("id"), QStringLiteral("app|e")},
+                                     {QStringLiteral("zoneNumber"), 2},
+                                     {QStringLiteral("columnNumber"), 5},
+                                     {QStringLiteral("columnCount"), 6}};
+        osd->setProperty("zones", QVariantList{stripEntry});
+        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("app|e")});
+        const QString strip = osd->property("messageText").toString();
+        QVERIFY2(strip.contains(QStringLiteral("Focus on Column 5 of 6")), qPrintable(strip));
+
+        osd->setProperty("action", QStringLiteral("move"));
+        const QString moved = osd->property("messageText").toString();
+        QVERIFY2(moved.contains(QStringLiteral("Column 5 of 6")), qPrintable(moved));
+        const QVariantMap stripSource{{QStringLiteral("id"), QStringLiteral("app|d")},
+                                      {QStringLiteral("zoneNumber"), 1},
+                                      {QStringLiteral("columnNumber"), 4},
+                                      {QStringLiteral("columnCount"), 6}};
+        osd->setProperty("zones", QVariantList{stripSource, stripEntry});
+        osd->setProperty("sourceZoneId", QStringLiteral("app|d"));
+        // The OSD shows the strip after the swap. A swap to the left leaves
+        // the moved window in column 4 and the window it traded places with in
+        // column 5.
+        osd->setProperty("reason", QStringLiteral("left"));
+        osd->setProperty("action", QStringLiteral("swap"));
+        const QString swapped = osd->property("messageText").toString();
+        QVERIFY2(swapped.contains(QStringLiteral("Column 4 ↔ Column 5")), qPrintable(swapped));
+        // The source is the second column of a linked group that starts at
+        // column 3. The swap moved the whole group, so the copy names it by
+        // its first column.
+        QVariantMap groupedSource = stripSource;
+        groupedSource.insert(QStringLiteral("groupColumnNumber"), 3);
+        osd->setProperty("zones", QVariantList{groupedSource, stripEntry});
+        const QString groupSwapped = osd->property("messageText").toString();
+        QVERIFY2(groupSwapped.contains(QStringLiteral("Column 3 ↔ Column 5")), qPrintable(groupSwapped));
+        // Wide columns show one at a time, so the window the source traded
+        // places with is out of view and has no entry. The copy names the
+        // source column only.
+        osd->setProperty("zones", QVariantList{stripSource});
+        const QString swappedAlone = osd->property("messageText").toString();
+        QVERIFY2(swappedAlone.contains(QStringLiteral("Swapped to Column 4 of 6")), qPrintable(swappedAlone));
+        // That copy names the own column of the window, as the move copy
+        // does, also when the window is in a linked group.
+        osd->setProperty("zones", QVariantList{groupedSource});
+        const QString groupAlone = osd->property("messageText").toString();
+        QVERIFY2(groupAlone.contains(QStringLiteral("Swapped to Column 4 of 6")), qPrintable(groupAlone));
+        // A swap inside a stacked column names no target. The window stays in
+        // its column, so the copy names no column.
+        osd->setProperty("zones", QVariantList{stripSource});
+        osd->setProperty("highlightedZoneIds", QVariantList{});
+        const QString stackSwap = osd->property("messageText").toString();
+        QVERIFY2(!stackSwap.isEmpty() && !stackSwap.contains(QStringLiteral("Column")), qPrintable(stackSwap));
+        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("app|e")});
+        osd->setProperty("zones", QVariantList{stripSource, stripEntry});
+        osd->setProperty("sourceZoneId", QString());
+        osd->setProperty("reason", QStringLiteral("right"));
+        osd->setProperty("action", QStringLiteral("focus"));
+
+        // Up and down inside a stacked column of three: the column alone
+        // reads the same on each step, so the copy names the window too.
+        const auto stackTile = [](const QString& id, int place) {
+            return QVariantMap{{QStringLiteral("id"), id},
+                               {QStringLiteral("zoneNumber"), place},
+                               {QStringLiteral("columnNumber"), 3},
+                               {QStringLiteral("columnCount"), 5},
+                               {QStringLiteral("tileNumber"), place},
+                               {QStringLiteral("tileCount"), 3}};
+        };
+        osd->setProperty("zones",
+                         QVariantList{stackTile(QStringLiteral("app|p"), 1), stackTile(QStringLiteral("app|q"), 2),
+                                      stackTile(QStringLiteral("app|r"), 3)});
+        osd->setProperty("reason", QStringLiteral("down"));
+        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("app|r")});
+        const QString down = osd->property("messageText").toString();
+        QVERIFY2(down.contains(QStringLiteral("Focus on Window 3 of 3 in Column 3")), qPrintable(down));
+        osd->setProperty("reason", QStringLiteral("up"));
+        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("app|q")});
+        const QString up = osd->property("messageText").toString();
+        QVERIFY2(up.contains(QStringLiteral("Focus on Window 2 of 3 in Column 3")), qPrintable(up));
+        osd->setProperty("reason", QStringLiteral("right"));
+
+        const QVariantMap zoneEntry{{QStringLiteral("id"), QStringLiteral("{0c9585bc-ecae-4e87-a6b8-9d34e9b791f2}")},
+                                    {QStringLiteral("zoneNumber"), 3}};
+        osd->setProperty("zones", QVariantList{zoneEntry});
+        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("{0c9585bc-ecae-4e87-a6b8-9d34e9b791f2}")});
+        const QString layout = osd->property("messageText").toString();
+        QVERIFY2(layout.contains(QStringLiteral("Focus on Zone 3")), qPrintable(layout));
     }
 
     void offscreenPassiveShellAndCheatsheetKeyDelivery()

@@ -279,14 +279,27 @@ QVector<ScrollEngine::VisibleTile> ScrollEngine::visibleTiles(const QString& scr
     return visibleTiles(screenId, layoutParamsForScreen(screenId));
 }
 
-QVector<ScrollEngine::VisibleTile> ScrollEngine::visibleTiles(const QString& screenId,
-                                                              const ScrollLayoutParams& params) const
+namespace {
+
+/// The walk of visibleTiles over @p state. It also gives the place of each
+/// tile in @p places when that is not null, in the same order.
+QVector<ScrollEngine::VisibleTile> walkVisibleTiles(const ScrollState& state, const ScrollLayoutParams& params,
+                                                    QVector<ScrollTilePlace>* places)
 {
-    const ScrollState* state = m_states.stateForKey(m_context.currentKeyForScreen(screenId));
-    if (!state || state->strip().isEmpty() || !params.workArea.isValid()) {
-        return {};
+    using VisibleTile = ScrollEngine::VisibleTile;
+    const ResolvedStrip resolved = state.strip().relayout(params);
+    const ScrollStrip& strip = state.strip();
+    // The place of each column among the columns that take a place on the
+    // strip (columnCount): a column whose tiles are all minimized takes none.
+    QVector<int> columnNumbers(strip.columnCount(), 0);
+    for (int i = 0, number = 0; i < strip.columnCount(); ++i) {
+        if (!strip.columns().at(i).isFullyMinimized()) {
+            columnNumbers[i] = ++number;
+        }
     }
-    const ResolvedStrip resolved = state->strip().relayout(params);
+    const auto numberOf = [&columnNumbers](int columnIndex) {
+        return columnIndex >= 0 && columnIndex < columnNumbers.size() ? columnNumbers.at(columnIndex) : 0;
+    };
     QVector<VisibleTile> out;
     int resolvedTiles = 0;
     for (const ResolvedColumn& column : resolved.columns) {
@@ -375,10 +388,27 @@ QVector<ScrollEngine::VisibleTile> ScrollEngine::visibleTiles(const QString& scr
         // null together when the screen is unknown, so this cannot substitute
         // a live area for a degenerate one.
         const QRect clipArea = column.maximizedToEdges ? params.rawWorkArea : params.workArea;
+        const int shownTiles =
+            static_cast<int>(std::count_if(column.tiles.cbegin(), column.tiles.cend(), [](const ResolvedTile& t) {
+                return !t.hidden;
+            }));
+        const int columnNumber = numberOf(column.columnIndex);
+        // The first column of the group that has a place names the group.
+        int groupColumnNumber = columnNumber;
+        if (const ScrollStrip::ColumnGroupRange group = strip.groupRange(column.columnIndex); group.isValid()) {
+            for (int i = group.first; i < column.columnIndex; ++i) {
+                if (numberOf(i) > 0) {
+                    groupColumnNumber = numberOf(i);
+                    break;
+                }
+            }
+        }
+        int tileNumber = 0;
         for (const ResolvedTile& tile : column.tiles) {
             if (tile.hidden) {
                 continue;
             }
+            ++tileNumber;
             // Clip rather than drop partially-visible columns: the cut-off
             // edge is what tells the viewer the strip continues off-screen.
             const QRect clipped = tile.rect.intersected(clipArea);
@@ -395,10 +425,44 @@ QVector<ScrollEngine::VisibleTile> ScrollEngine::visibleTiles(const QString& scr
                                        .tabIndicatorPosition = column.tabIndicatorPosition,
                                        .tabLengthProportion = tabLengthProportion,
                                        .linkId = column.linkId});
+                if (places) {
+                    places->append(ScrollTilePlace{.windowId = tile.windowId,
+                                                   .tileNumber = tileNumber,
+                                                   .tileCount = shownTiles,
+                                                   .columnNumber = columnNumber,
+                                                   .groupColumnNumber = groupColumnNumber});
+                }
             }
         }
     }
     return out;
+}
+
+} // namespace
+
+QVector<ScrollEngine::VisibleTile> ScrollEngine::visibleTiles(const QString& screenId,
+                                                              const ScrollLayoutParams& params) const
+{
+    const ScrollState* state = m_states.stateForKey(m_context.currentKeyForScreen(screenId));
+    if (!state || state->strip().isEmpty() || !params.workArea.isValid()) {
+        return {};
+    }
+    return walkVisibleTiles(*state, params, nullptr);
+}
+
+QVector<ScrollTilePlace> ScrollEngine::visibleTilePlaces(const QString& screenId) const
+{
+    const ScrollState* state = m_states.stateForKey(m_context.currentKeyForScreen(screenId));
+    if (!state || state->strip().isEmpty()) {
+        return {};
+    }
+    const ScrollLayoutParams params = layoutParamsForScreen(screenId);
+    if (!params.workArea.isValid()) {
+        return {};
+    }
+    QVector<ScrollTilePlace> places;
+    walkVisibleTiles(*state, params, &places);
+    return places;
 }
 
 QStringList ScrollEngine::windowsBeyondFocusScrollLimit(const QString& screenId, int maxScrollPercent) const
