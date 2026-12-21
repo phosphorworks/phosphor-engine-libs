@@ -966,8 +966,22 @@ private Q_SLOTS:
         QCOMPARE(named2.size(), 1);
         QCOMPARE(named2.first().windowId, a);
 
+        // The self-resize report gives the free frame of the window in its
+        // zone the size that its client gave itself.
         service->recordFreeGeometry(a, kScreenA, freeFrame, true);
         snap->windowSnapped(QStringLiteral("bare-a"), zone1, kScreenA);
+        QCOMPARE(engine->zoneForWindow(a), zone1);
+        snap->windowResizedItselfInZone(QStringLiteral("bare-a"), 760, 540);
+        QCOMPARE(service->validatedUnmanagedGeometry(a, kScreenA),
+                 std::optional<QRect>(QRect(freeFrame.topLeft(), QSize(760, 540))));
+        // The report has no reply, so a float can come first. A floating
+        // window is not on its zone rect, and its report changes nothing.
+        snap->setWindowFloat(QStringLiteral("bare-a"), true);
+        QVERIFY(engine->isFloating(a));
+        snap->windowResizedItselfInZone(QStringLiteral("bare-a"), 700, 500);
+        QCOMPARE(service->validatedUnmanagedGeometry(a, kScreenA),
+                 std::optional<QRect>(QRect(freeFrame.topLeft(), QSize(760, 540))));
+        snap->setWindowFloat(QStringLiteral("bare-a"), false);
         QCOMPARE(engine->zoneForWindow(a), zone1);
 
         // The two resnap verbs. Each commits a batch that the compositor

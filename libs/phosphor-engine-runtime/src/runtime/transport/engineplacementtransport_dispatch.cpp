@@ -989,6 +989,17 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchSnap(const 
         svc->windowUnsnappedForFloat(windowId);
         return makeOk();
     }
+    if (method == QLatin1String("windowResizedItselfInZone")) {
+        QString windowId;
+        int width = 0;
+        int height = 0;
+        if (!checkArity(args, 3) || !readArg(args, 0, windowId) || !readArg(args, 1, width)
+            || !readArg(args, 2, height)) {
+            return makeInvalidArgs(QString(Interface::Snap), method);
+        }
+        svc->windowResizedItselfInZone(windowId, width, height);
+        return makeOk();
+    }
 
     return makeUnknownMethod(QString(Interface::Snap), method);
 }
