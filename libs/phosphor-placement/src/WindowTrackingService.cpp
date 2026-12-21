@@ -814,6 +814,12 @@ WindowTrackingService::mismatchedDesktopZones(const PhosphorEngine::WindowPlacem
 
 void WindowTrackingService::recordFloatingClose(const QString& windowId, const QString& screenId, const QRect& geometry)
 {
+    recordFloatingClose(windowId, screenId, geometry, /*engineDecided=*/false);
+}
+
+void WindowTrackingService::recordFloatingClose(const QString& windowId, const QString& screenId, const QRect& geometry,
+                                                bool engineDecided)
+{
     if (windowId.isEmpty() || screenId.isEmpty() || !geometry.isValid()) {
         return;
     }
@@ -892,6 +898,16 @@ void WindowTrackingService::recordFloatingClose(const QString& windowId, const Q
         PhosphorEngine::EngineSlot slot;
         slot.state = PhosphorEngine::WindowPlacement::stateFloating();
         p.engines.insert(owningEngine, slot);
+    }
+    // A float that the user did not make floats only its own window. The
+    // reopen of a tiling engine refuses it to the app's other windows, and the
+    // sibling collapse below keeps the app's older user floats.
+    // The snap engine has no float of its own verdict (EngineSlot::engineDecided).
+    if (engineDecided && owningEngine != PhosphorEngine::WindowPlacement::snapEngineId()) {
+        PhosphorEngine::EngineSlot& owningSlot = p.engines[owningEngine];
+        if (owningSlot.state == PhosphorEngine::WindowPlacement::stateFloating()) {
+            owningSlot.engineDecided = true;
+        }
     }
     if (m_placementStore.record(p)) {
         markDirty(DirtyWindowPlacements);

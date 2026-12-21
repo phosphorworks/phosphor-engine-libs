@@ -409,12 +409,32 @@ AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEn
     // capture orchestrator from the live frame, and ONLY when floating.
     //
     // A genuine float persists across mode toggles. The discriminator is the
-    // OVERFLOW set, NOT the user-float marker: a window can be floating via the
-    // float shortcut (marker set) OR via drag-to-float (marker NOT set — it emits
-    // windowFloatingStateSynced, the passive path), and BOTH are real user floats
-    // that must persist. Only an OVERFLOW float (auto-floated by the maxWindows cap)
-    // is recorded as tiled so it re-tiles — and overflows again if it still doesn't
-    // fit — on restore, rather than sticking as a phantom user float.
+    // OVERFLOW set, NOT the user-float marker: the daemon's passive float sync
+    // (windowFloatingStateSynced) sets the marker for every float, a drag float
+    // and a rule float included, and a user float must persist either way.
+    // Only an OVERFLOW float (auto-floated by the maxWindows cap) is recorded
+    // as tiled so it re-tiles — and overflows again if it still doesn't fit —
+    // on restore, rather than sticking as a phantom user float.
+    // A float that the engine decided floats only its own window
+    // (EngineSlot::engineDecided): the reopen gives it to no other window of
+    // the app that no float rule matches. The float is the engine's when a
+    // "Float this app" rule matches the window, or when the window's own
+    // record held an engine float that the open restored. The user-float
+    // marker cannot tell: the daemon's passive float sync sets it for a rule
+    // float too. A float that the user made of a window that a float rule
+    // matches thus reads as the engine's. That costs nothing, since the
+    // reopen gives it to the app's windows that the rule matches.
+    const auto engineFloat = [&]() {
+        if (m_windowTracker) {
+            if (const auto own = m_windowTracker->placementStore().peekExact(wid)) {
+                const PhosphorEngine::EngineSlot ownSlot = own->slotFor(engineId());
+                if (ownSlot.state == WindowPlacement::stateFloating() && ownSlot.engineDecided) {
+                    return true;
+                }
+            }
+        }
+        return m_floatPredicate && m_floatPredicate(wid, key.screenId);
+    };
     PhosphorEngine::EngineSlot slot;
     if (minimized) {
         // No prior autotile slot exists yet. The temporary minimize float was
@@ -428,6 +448,7 @@ AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEn
         slot.state =
             isAutotileFloated(wid) ? QString(WindowPlacement::stateFloating()) : QString(WindowPlacement::stateTiled());
         slot.order = state->windowOrder().indexOf(wid);
+        slot.engineDecided = slot.state == WindowPlacement::stateFloating() && engineFloat();
     } else if (state->isFloating(wid) && !m_overflow.isOverflowIn(wid, key)) {
         slot.state = WindowPlacement::stateFloating();
         // Retain the live order as a stable slot reference even when the
@@ -435,6 +456,7 @@ AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEn
         // captured. This preserves genuine float intent through an immediate
         // minimize/teardown without making geometry-less unmanaged residue.
         slot.order = state->windowOrder().indexOf(wid);
+        slot.engineDecided = engineFloat();
     } else {
         slot.state = WindowPlacement::stateTiled();
         // The order at capture time, recorded as context only: the reopen

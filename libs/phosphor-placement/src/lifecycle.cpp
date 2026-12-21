@@ -652,8 +652,11 @@ WindowTrackingService::claimPlacementForOpen(const QString& windowId, const QStr
                     && PhosphorEngine::loginCrossOutputSnapRestore(p, windowId, openingScreenId, connected, inMode);
             }
             // A float is screen-local: only on this very screen, and only with a
-            // free geometry the window can float back to here.
-            return slot.state == WindowPlacement::stateFloating()
+            // free geometry the window can float back to here. Another window's
+            // float that its engine decided is its own only (the reopen refuses
+            // it, fallbackUserFloatsOnly): a claim of it would hold back the
+            // user floats of the app from this window.
+            return slot.state == WindowPlacement::stateFloating() && !slot.engineDecided
                 && (p.screenId.isEmpty() || p.screenId == openingScreenId)
                 && p.freeGeometryFor(openingScreenId).isValid();
         };

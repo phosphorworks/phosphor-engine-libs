@@ -45,6 +45,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `AutotileEngine::overflowMarks()` gives read access to the marks. The engine clears a mark in one context only.
   These events each clear the mark of their own context: a float toggle, a minimize, a desktop that the window leaves,
   a focus move to another desktop and a drag to another screen.
+- `phosphor-placement`: an overload of `WindowTrackingService::recordFloatingClose` that marks the float of the
+  owning engine's slot `EngineSlot::engineDecided`.
 
 ### Changed
 
@@ -111,6 +113,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   new one. `phosphor-engine-runtime` sends a minimum to each engine that parked the window.
 - `phosphor-engine-runtime`: `TilingService::windowMinSizeUpdated` now updates an open that waits for the panel
   geometry or that a mode flip parked. Before, the engine got the minimum from the open.
+- `phosphor-engine`, `phosphor-engine-runtime`, `phosphor-placement`, `phosphor-snap-engine`, `phosphor-tile-engine`:
+  a window that closes outside its tiling engine no longer makes the next window of its app open floating. A title
+  rule can exclude a browser pop-out, and the compositor bridge then takes it out of tiling before a save captures its
+  tile. Its close recorded a floating autotile slot at its spawn frame. The app's next window took that record through
+  the reopen's same-app fallback and opened floating at the pop-out's size. The close capture, also of a minimized
+  window, now marks such a float `EngineSlot::engineDecided`. It does the same when an exclude rule matches the window
+  at close. The autotile reopen and its overflow query refuse another window's engine float, unless a float rule
+  matches the opening window. The snap reopen and the free-size restore refuse another window's unsnapped record that
+  holds such a float. The open claim no longer pairs a window with such a float, so the app's user floats stay free to
+  it. A float of a "Float this app" rule in autotile carries the mark too. The close of a user float no longer takes
+  in a sibling's engine float, and a full app bucket drops a closed record that holds only engine floats first.
 - `phosphor-engine-runtime`: the cleanup slot of `OverlayService` for a destroyed priming surface no longer casts the
   argument of `QObject::destroyed` to `Surface`. The object is a plain `QObject` at that point, so the cast was
   undefined behavior, which UBSan reported at shutdown. The slot takes the pointer from its capture and uses it as a
