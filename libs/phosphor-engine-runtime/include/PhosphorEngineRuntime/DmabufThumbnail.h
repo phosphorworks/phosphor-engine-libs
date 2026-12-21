@@ -50,4 +50,20 @@ struct DmabufThumbnailDesc
     int fenceFd = -1;
 };
 
+/// The answer to a dma-buf window thumbnail.
+enum class DmabufThumbnailResult {
+    /// The importer stored the buffer. It shows once the render of the
+    /// producer is complete.
+    Accepted,
+    /// The importer cannot take this buffer, or cannot import at all. The
+    /// producer sends raw pixels, and repeated refusals tell it that dma-buf
+    /// thumbnails do not work in this session.
+    Refused,
+    /// The importer does not know yet whether it can import, because the
+    /// graphics device of its windows is not known yet. The producer sends
+    /// raw pixels for this thumbnail only. The refusal says nothing about the
+    /// buffers of the producer.
+    NotReady,
+};
+
 } // namespace PhosphorEngineRuntime

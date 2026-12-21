@@ -1568,9 +1568,12 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchOverlay(con
         return makeOk({overlay->setSnapAssistThumbnail(compositorHandle, width, height, pixels)});
     }
     if (method == QLatin1String("setWindowThumbnailDmabuf")) {
+        // Two answers, as on D-Bus: accepted, and notReady. notReady is true
+        // when the importer does not know yet whether it can import, so the
+        // refusal says nothing about the buffers of the caller.
         OverlayService* overlay = m_runtime->overlayService();
         if (!overlay) {
-            return makeOk({false});
+            return makeOk({false, false});
         }
         QString compositorHandle;
         int width = 0;
@@ -1590,7 +1593,7 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchOverlay(con
         static constexpr int kMaxDim = PhosphorProtocol::Service::SnapAssistThumbnailMaxDimension;
         if (width <= 0 || height <= 0 || width > kMaxDim || height > kMaxDim
             || QUuid::fromString(compositorHandle).isNull() || fd < 0) {
-            return makeOk({false});
+            return makeOk({false, false});
         }
         DmabufThumbnailDesc desc;
         desc.fd = fd;
@@ -1601,7 +1604,8 @@ PhosphorCompositor::TransportReply EnginePlacementTransport::dispatchOverlay(con
         desc.modifier = modifier;
         desc.stride = stride;
         desc.offset = offset;
-        return makeOk({overlay->setWindowThumbnailDmabuf(compositorHandle, desc)});
+        const DmabufThumbnailResult result = overlay->setWindowThumbnailDmabuf(compositorHandle, desc);
+        return makeOk({result == DmabufThumbnailResult::Accepted, result == DmabufThumbnailResult::NotReady});
     }
 
     return makeUnknownMethod(QString(Interface::Overlay), method);

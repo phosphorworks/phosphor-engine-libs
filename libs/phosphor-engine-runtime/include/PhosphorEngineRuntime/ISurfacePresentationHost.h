@@ -112,6 +112,17 @@ public:
     /// shown.
     using RevealThumbnail = std::function<void(const QString& url)>;
 
+    /// Whether the host knows yet if it can import a dma-buf thumbnail. The
+    /// overlay service asks before each @ref importThumbnail. False answers
+    /// the producer with DmabufThumbnailResult::NotReady, which is no verdict
+    /// on its buffers, and the buffer is not imported. For example, a host
+    /// that imports with the graphics device of its windows does not know
+    /// that device until a window has rendered. Default: true.
+    virtual bool thumbnailImportReady()
+    {
+        return true;
+    }
+
     /// A window thumbnail arrived as a dma-buf. Returns whether the host took
     /// it: false makes the producer fall back to raw pixels. When it is taken,
     /// @p reveal runs, now or once the buffer is ready, with its URL.
