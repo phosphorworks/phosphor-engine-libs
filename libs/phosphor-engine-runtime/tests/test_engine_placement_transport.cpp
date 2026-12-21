@@ -508,6 +508,46 @@ private Q_SLOTS:
         QCOMPARE(dmabufFdReply.argAt<bool>(0, true), false);
     }
 
+    /// Snap.windowResizedItselfInZone takes a window id, a width and a height.
+    /// The in-process transport answers it, and refuses a wrong count or type
+    /// with InvalidArgs, as the bus does.
+    void windowResizedItselfInZoneDispatch()
+    {
+        auto fixture = createHeadlessRuntime();
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+        EnginePlacementTransport transport(fixture.runtime.get());
+
+        const QString method = QStringLiteral("windowResizedItselfInZone");
+        const QList<QVariantList> calls{
+            {QStringLiteral("app|w"), 400, 300},
+            {QStringLiteral("app|w"), 400},
+            {QStringLiteral("app|w"), 400, 300, 1},
+            {QStringLiteral("app|w"), QStringLiteral("400"), 300},
+        };
+        QList<TransportReply> replies(calls.size());
+        QList<bool> answered(calls.size(), false);
+        for (qsizetype n = 0; n < calls.size(); ++n) {
+            transport.callAsync(this, QString(Interface::Snap), method, calls.at(n),
+                                [&replies, &answered, n](const TransportReply& r) {
+                                    answered[n] = true;
+                                    replies[n] = r;
+                                });
+        }
+        QCoreApplication::processEvents();
+
+        QCOMPARE(answered, QList<bool>(calls.size(), true));
+        QVERIFY2(replies.at(0).ok, qPrintable(replies.at(0).errorName));
+        for (qsizetype n = 1; n < calls.size(); ++n) {
+            QVERIFY(!replies.at(n).ok);
+            QVERIFY(!replies.at(n).isUnknownMethod());
+            QCOMPARE(replies.at(n).errorName, QStringLiteral("org.freedesktop.DBus.Error.InvalidArgs"));
+        }
+    }
+
     void multiOutParamsAndScreenDispatchAndSignals()
     {
         auto fixture = createHeadlessRuntime();

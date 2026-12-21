@@ -78,6 +78,7 @@ public Q_SLOTS:
     void setWindowFloat(const QString& windowId, bool floating);
     PhosphorProtocol::UnfloatRestoreResult calculateUnfloatRestore(const QString& windowId, const QString& screenId);
     void windowUnsnappedForFloat(const QString& windowId);
+    void windowResizedItselfInZone(const QString& windowId, int width, int height);
 
 Q_SIGNALS:
 

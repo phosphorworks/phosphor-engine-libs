@@ -394,6 +394,14 @@ public:
     /// (O): the window is snapped, not floating, in the store its screen shows, on a screen snap runs.
     bool occupiesZoneInView(const QString& windowId) const;
 
+    /// Give each free geometry on @p windowId's record the size @p size and keep
+    /// its top-left corner. For a window in a zone whose client resized itself:
+    /// the free frame recorded before the snap is the one the client had then,
+    /// and a drag out of the zone must give back the size the client asks for
+    /// now. A screen whose resized rect leaves that screen keeps its rect. Only
+    /// an existing record changes. True when the record changed.
+    bool resizeFreeGeometry(const QString& windowId, const QSize& size);
+
     /// Clear a window's shared free/float geometry from the record. See
     /// IWindowTrackingService::clearFreeGeometry.
     void clearFreeGeometry(const QString& windowId) override;
