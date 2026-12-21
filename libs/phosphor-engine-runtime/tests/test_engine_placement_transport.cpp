@@ -7,6 +7,7 @@
 #include <PhosphorEngineRuntime/DragResolver.h>
 #include <PhosphorEngineRuntime/EnginePlacementTransport.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/ISurfacePresentationHost.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/ScrollingService.h>
 #include <PhosphorEngineRuntime/Settings.h>
@@ -39,14 +40,19 @@
 #include <QDBusUnixFileDescriptor>
 #endif
 
+#include <fcntl.h>
+#include <unistd.h>
+
 #include <memory>
 
 namespace EngineTransportTest {
 
 using PhosphorCompositor::IPlacementTransport;
 using PhosphorCompositor::TransportReply;
+using PhosphorEngineRuntime::DmabufThumbnailDesc;
 using PhosphorEngineRuntime::EnginePlacementTransport;
 using PhosphorEngineRuntime::EngineRuntime;
+using PhosphorEngineRuntime::ISurfacePresentationHost;
 using PhosphorScreens::IPhysicalScreenSource;
 using PhosphorScreens::PhysicalScreen;
 namespace Interface = PhosphorProtocol::Service::Interface;
@@ -152,7 +158,40 @@ struct HeadlessRuntimeFixture
     FakePhysicalScreenSource* screenSource = nullptr;
 };
 
-HeadlessRuntimeFixture createHeadlessRuntime()
+/// A presentation host that does not know yet whether it can import a
+/// dma-buf thumbnail, as a daemon before its first overlay window renders.
+class NotReadyPresentationHost final : public ISurfacePresentationHost
+{
+public:
+    int importCalls = 0;
+
+    RenderBackend renderBackend() const override
+    {
+        return {};
+    }
+    void configureQmlEngine(QQmlEngine& /*engine*/) override
+    {
+    }
+    bool thumbnailImportReady() override
+    {
+        return false;
+    }
+    bool importThumbnail(const QString& /*compositorHandle*/, const DmabufThumbnailDesc& /*desc*/,
+                         RevealThumbnail /*reveal*/) override
+    {
+        ++importCalls;
+        return true;
+    }
+    QString thumbnailUrlFor(const QString& /*compositorHandle*/) const override
+    {
+        return {};
+    }
+    void clearThumbnails() override
+    {
+    }
+};
+
+HeadlessRuntimeFixture createHeadlessRuntime(std::unique_ptr<ISurfacePresentationHost> presentation = {})
 {
     const PhysicalScreen screenA{
         .name = QStringLiteral("DP-1"),
@@ -174,6 +213,7 @@ HeadlessRuntimeFixture createHeadlessRuntime()
     platform.layerShell = std::make_unique<StubLayerShellTransport>();
     platform.physicalScreens = std::move(source);
     platform.useGeometrySensors = false;
+    platform.presentation = std::move(presentation);
 
     return HeadlessRuntimeFixture{
         .runtime = std::make_unique<EngineRuntime>(std::move(platform)),
@@ -506,6 +546,56 @@ private Q_SLOTS:
         QVERIFY(dmabufFdCalled);
         QVERIFY(dmabufFdReply.ok);
         QCOMPARE(dmabufFdReply.argAt<bool>(0, true), false);
+        // The second answer, notReady, is false: an invalid buffer is a
+        // refusal.
+        QCOMPARE(dmabufFdReply.count(), 2);
+        QCOMPARE(dmabufFdReply.argAt<bool>(1, true), false);
+    }
+
+    /// A daemon that does not know yet whether it can import answers a valid
+    /// dma-buf thumbnail with {accepted=false, notReady=true}, and imports
+    /// nothing. The transport gives both answers, as the bus does.
+    void dmabufThumbnailNotReadyDispatch()
+    {
+        auto host = std::make_unique<NotReadyPresentationHost>();
+        NotReadyPresentationHost* rawHost = host.get();
+        auto fixture = createHeadlessRuntime(std::move(host));
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+        EnginePlacementTransport transport(fixture.runtime.get());
+
+        const int fd = ::open("/dev/null", O_RDONLY | O_CLOEXEC);
+        QVERIFY(fd >= 0);
+        const auto closeGuard = qScopeGuard([fd]() {
+            ::close(fd);
+        });
+#ifdef QT_DBUS_LIB
+        const QVariant fdArg = QVariant::fromValue(QDBusUnixFileDescriptor(fd));
+        const QVariant fenceArg = QVariant::fromValue(QDBusUnixFileDescriptor());
+#else
+        const QVariant fdArg = QVariant(fd);
+        const QVariant fenceArg = QVariant(-1);
+#endif
+        TransportReply reply;
+        bool called = false;
+        transport.callAsync(this, QString(Interface::Overlay), QStringLiteral("setWindowThumbnailDmabuf"),
+                            {QStringLiteral("{33333333-3333-3333-3333-333333333333}"), 64, 64, uint{0x34325241},
+                             qulonglong{0}, uint{256}, uint{0}, fdArg, fenceArg},
+                            [&reply, &called](const TransportReply& r) {
+                                called = true;
+                                reply = r;
+                            });
+        QCoreApplication::processEvents();
+
+        QVERIFY(called);
+        QVERIFY2(reply.ok, qPrintable(reply.errorName));
+        QCOMPARE(reply.count(), 2);
+        QCOMPARE(reply.argAt<bool>(0, true), false);
+        QCOMPARE(reply.argAt<bool>(1, false), true);
+        QCOMPARE(rawHost->importCalls, 0);
     }
 
     /// Snap.windowResizedItselfInZone takes a window id, a width and a height.

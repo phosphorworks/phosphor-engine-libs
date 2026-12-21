@@ -32,6 +32,7 @@
 #include <QDBusPendingReply>
 #include <QDBusUnixFileDescriptor>
 #include <QDBusVariant>
+#include <QFile>
 #include <QPromise>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -81,6 +82,7 @@ class StubOverlayService final : public PhosphorEngineRuntime::IOverlayService
 {
 public:
     int thumbnailCalls = 0;
+    PhosphorEngineRuntime::DmabufThumbnailResult dmabufResult = PhosphorEngineRuntime::DmabufThumbnailResult::Accepted;
 
     bool isVisible() const override
     {
@@ -205,10 +207,11 @@ public:
         ++thumbnailCalls;
         return true;
     }
-    bool setWindowThumbnailDmabuf(const QString&, const PhosphorEngineRuntime::DmabufThumbnailDesc&) override
+    PhosphorEngineRuntime::DmabufThumbnailResult
+    setWindowThumbnailDmabuf(const QString&, const PhosphorEngineRuntime::DmabufThumbnailDesc&) override
     {
         ++thumbnailCalls;
-        return true;
+        return dmabufResult;
     }
     void hideLayoutPicker() override
     {
@@ -516,6 +519,53 @@ private Q_SLOTS:
         QTRY_VERIFY(snapAssistCall.isFinished());
         QCOMPARE(snapAssistCall.reply().type(), QDBusMessage::ErrorMessage);
         QCOMPARE(snapAssistCall.reply().errorName(), QStringLiteral("org.freedesktop.DBus.Error.AccessDenied"));
+    }
+
+    /// The dma-buf verb answers twice: accepted, and notReady. Only an
+    /// importer that does not know yet whether it can import sets notReady,
+    /// so the producer does not count that refusal as a capability verdict.
+    void dmabufThumbnailAnswersNotReadyApart()
+    {
+        using PhosphorEngineRuntime::DmabufThumbnailResult;
+        QTemporaryDir tmpDir;
+        QVERIFY(tmpDir.isValid());
+        StubOverlayService stubOverlay;
+        TestBusHost host;
+        PhosphorZones::ZoneDetector detector(&host);
+        PhosphorRules::RuleStore ruleStore(tmpDir.filePath(QStringLiteral("rules.json")), &host);
+        PhosphorZones::LayoutRegistry layouts(&ruleStore, QStringLiteral("test-layouts"), &host);
+        PhosphorEngineRuntime::Settings settings(&host);
+        PhosphorEngineRuntime::OverlayControlService overlayControl(&stubOverlay, &detector, &layouts, nullptr,
+                                                                    &settings, &host);
+        auto* overlay = new OverlayAdaptor(&overlayControl, &stubOverlay, &host);
+
+        QFile buffer(QStringLiteral("/dev/null"));
+        QVERIFY(buffer.open(QIODevice::ReadOnly));
+        const QDBusUnixFileDescriptor fd(buffer.handle());
+        const QDBusUnixFileDescriptor fence(buffer.handle());
+        const QString handle = QUuid::createUuid().toString();
+        const auto push = [&](bool& notReady) {
+            notReady = true;
+            return overlay->setWindowThumbnailDmabuf(handle, 64, 64, 0x34325241, 0, 256, 0, fd, fence, notReady);
+        };
+
+        bool notReady = true;
+        stubOverlay.dmabufResult = DmabufThumbnailResult::Accepted;
+        QVERIFY(push(notReady));
+        QVERIFY(!notReady);
+        stubOverlay.dmabufResult = DmabufThumbnailResult::Refused;
+        QVERIFY(!push(notReady));
+        QVERIFY(!notReady);
+        stubOverlay.dmabufResult = DmabufThumbnailResult::NotReady;
+        QVERIFY(!push(notReady));
+        QVERIFY(notReady);
+        QCOMPARE(stubOverlay.thumbnailCalls, 3);
+
+        // A buffer that the adaptor refuses itself is a refusal, never
+        // notReady, whatever the importer would answer.
+        QVERIFY(!overlay->setWindowThumbnailDmabuf(handle, 0, 64, 0x34325241, 0, 256, 0, fd, fence, notReady));
+        QVERIFY(!notReady);
+        QCOMPARE(stubOverlay.thumbnailCalls, 3);
     }
 
     void controlAdaptorCallbacksAndLifecycle()

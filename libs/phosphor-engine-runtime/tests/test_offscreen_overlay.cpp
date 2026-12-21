@@ -167,6 +167,12 @@ public:
 class NullPresentationHost final : public ISurfacePresentationHost
 {
 public:
+    /// What the host answers. A test sets these through a pointer it keeps
+    /// before the service takes the host.
+    bool ready = true;
+    bool takes = false;
+    int importCalls = 0;
+
     RenderBackend renderBackend() const override
     {
         return {};
@@ -176,10 +182,16 @@ public:
     {
     }
 
+    bool thumbnailImportReady() override
+    {
+        return ready;
+    }
+
     bool importThumbnail(const QString& /*compositorHandle*/, const DmabufThumbnailDesc& /*desc*/,
                          RevealThumbnail /*reveal*/) override
     {
-        return false;
+        ++importCalls;
+        return takes;
     }
 
     QString thumbnailUrlFor(const QString& /*compositorHandle*/) const override
@@ -350,6 +362,53 @@ private Q_SLOTS:
         osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("{0c9585bc-ecae-4e87-a6b8-9d34e9b791f2}")});
         const QString layout = osd->property("messageText").toString();
         QVERIFY2(layout.contains(QStringLiteral("Focus on Zone 3")), qPrintable(layout));
+    }
+
+    /// The answer to a dma-buf thumbnail. A host that does not know yet
+    /// whether it can import answers NotReady and imports nothing, so the
+    /// producer does not count the refusal. Only a host that knows answers
+    /// Accepted or Refused.
+    void dmabufThumbnailAnswerTellsNotReadyApart()
+    {
+        QScreen* qscreen = QGuiApplication::primaryScreen();
+        QVERIFY(qscreen != nullptr);
+        const QString screenId = QStringLiteral("DP-1");
+        const QRect screenGeom(0, 0, 1280, 720);
+        SingleScreenSource screenSource(PhysicalScreen{
+            .name = screenId,
+            .identifier = screenId,
+            .geometry = screenGeom,
+            .qscreen = qscreen,
+        });
+        ScreenManager screenManager(ScreenManager::Config{
+            .physicalScreenSource = &screenSource,
+            .useGeometrySensors = false,
+        });
+        screenManager.start();
+        ShaderRegistry shaderRegistry;
+        PhosphorAnimation::PhosphorProfileRegistry profileRegistry;
+        auto presentation = std::make_unique<NullPresentationHost>();
+        NullPresentationHost* host = presentation.get();
+        OverlayService overlayService(&screenManager, &shaderRegistry, &profileRegistry,
+                                      std::make_unique<OffscreenRenderControlTransport>(), std::move(presentation));
+
+        DmabufThumbnailDesc desc;
+        desc.width = 64;
+        desc.height = 64;
+        const QString handle = QStringLiteral("{11111111-1111-1111-1111-111111111111}");
+
+        host->ready = false;
+        host->takes = true;
+        QCOMPARE(overlayService.setWindowThumbnailDmabuf(handle, desc), DmabufThumbnailResult::NotReady);
+        QCOMPARE(host->importCalls, 0);
+
+        host->ready = true;
+        QCOMPARE(overlayService.setWindowThumbnailDmabuf(handle, desc), DmabufThumbnailResult::Accepted);
+        QCOMPARE(host->importCalls, 1);
+
+        host->takes = false;
+        QCOMPARE(overlayService.setWindowThumbnailDmabuf(handle, desc), DmabufThumbnailResult::Refused);
+        QCOMPARE(host->importCalls, 2);
     }
 
     void offscreenPassiveShellAndCheatsheetKeyDelivery()

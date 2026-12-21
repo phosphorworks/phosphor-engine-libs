@@ -30,11 +30,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   linked group.
 - `phosphor-engine-runtime`: `getScreenStates` gives `activeScrollingTemplateId`, the template that the strip of each
   screen runs, with the default template in force when the screen names none.
+- `phosphor-engine-runtime`, `phosphor-placement-dbus`: `DmabufThumbnailResult`, the answer to a dma-buf thumbnail:
+  `Accepted`, `Refused` or `NotReady`. The overlay service answers `NotReady` while
+  `ISurfacePresentationHost::thumbnailImportReady` is false, which is when the host does not know yet whether it can
+  import. That function is true by default. The Overlay verb `setWindowThumbnailDmabuf` gives `NotReady` as a second
+  answer, `notReady`. A caller that reads only the first answer sees a refusal.
 
 ### Changed
 
 - `phosphor-scroll-engine`: `ScrollVisibleTile` has four new fields. The struct changes size and member layout, so this
   breaks the ABI. Rebuild consumers against the new header.
+- `phosphor-engine-runtime`: `IOverlayService::setWindowThumbnailDmabuf` returns `DmabufThumbnailResult` instead of
+  `bool`, and `ISurfacePresentationHost` has the new virtual `thumbnailImportReady`. This breaks the API and the ABI. An
+  implementation of `IOverlayService` returns the new type. A presentation host compiles with no source change,
+  because `thumbnailImportReady` returns true by default.
 
 ### Fixed
 

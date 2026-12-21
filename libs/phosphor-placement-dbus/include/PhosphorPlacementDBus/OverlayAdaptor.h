@@ -103,9 +103,13 @@ public Q_SLOTS:
     void hideSnapAssist();
     bool isSnapAssistVisible();
     bool setSnapAssistThumbnail(const QString& compositorHandle, int width, int height, const QByteArray& pixels);
+    /// Returns whether the daemon stored the buffer. @p notReady (the second
+    /// out argument) is true when the importer does not know yet whether it
+    /// can import, so the refusal says nothing about the buffers of the
+    /// caller. A caller that reads one answer only sees a refusal.
     bool setWindowThumbnailDmabuf(const QString& compositorHandle, int width, int height, uint drmFormat,
                                   qulonglong modifier, uint stride, uint offset, const QDBusUnixFileDescriptor& fd,
-                                  const QDBusUnixFileDescriptor& fenceFd);
+                                  const QDBusUnixFileDescriptor& fenceFd, bool& notReady);
 
 Q_SIGNALS:
     void overlayVisibilityChanged(bool visible);

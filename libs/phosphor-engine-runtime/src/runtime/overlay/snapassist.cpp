@@ -463,20 +463,26 @@ bool OverlayService::setSnapAssistThumbnail(const QString& compositorHandle, int
     return accepted;
 }
 
-bool OverlayService::setWindowThumbnailDmabuf(const QString& compositorHandle, const DmabufThumbnailDesc& desc)
+DmabufThumbnailResult OverlayService::setWindowThumbnailDmabuf(const QString& compositorHandle,
+                                                               const DmabufThumbnailDesc& desc)
 {
     // The host imports the buffer (for example on the GPU, revealed once the
     // producer's render fence signals) and hands back the URL to show. Without
-    // a host that imports, false makes the producer fall back to raw pixels.
+    // a host that imports, a refusal makes the producer fall back to raw
+    // pixels.
     if (!m_presentation) {
-        return false;
+        return DmabufThumbnailResult::Refused;
     }
-    return m_presentation->importThumbnail(
+    if (!m_presentation->thumbnailImportReady()) {
+        return DmabufThumbnailResult::NotReady;
+    }
+    const bool taken = m_presentation->importThumbnail(
         compositorHandle, desc, [self = QPointer<OverlayService>(this), compositorHandle](const QString& url) {
             if (self) {
                 self->applyCandidateThumbnailUrl(compositorHandle, url);
             }
         });
+    return taken ? DmabufThumbnailResult::Accepted : DmabufThumbnailResult::Refused;
 }
 
 bool OverlayService::updateSnapAssistCandidateThumbnail(const QString& compositorHandle, QImage image)

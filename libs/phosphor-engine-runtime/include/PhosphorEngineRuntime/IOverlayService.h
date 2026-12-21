@@ -274,17 +274,18 @@ public:
     /// duration of this call. The implementation imports it into a GPU
     /// texture for display.
     ///
-    /// @return true iff the implementation accepted and stored the
-    ///         descriptor. The GPU import itself may be deferred (the
-    ///         daemon imports lazily on its render thread, after the
-    ///         render-completion fence signals), so true means "accepted,
-    ///         will display", not "already imported". False when the
-    ///         dma-buf path is unavailable (kill switch
-    ///         PHOSPHOR_DMABUF_THUMBNAILS=0, driver/RHI backend
-    ///         unsupported, or the descriptor was rejected) — the caller
-    ///         MUST then fall back to @ref setSnapAssistThumbnail so a
-    ///         preview still appears.
-    virtual bool setWindowThumbnailDmabuf(const QString& compositorHandle, const DmabufThumbnailDesc& desc) = 0;
+    /// @return Accepted when the implementation stored the descriptor. The
+    ///         GPU import itself may be deferred (the daemon imports lazily
+    ///         on its render thread, after the render-completion fence
+    ///         signals), so Accepted means "will display", not "already
+    ///         imported". Refused when the dma-buf path is unavailable (kill
+    ///         switch PHOSPHOR_DMABUF_THUMBNAILS=0, driver or RHI backend
+    ///         unsupported, or the descriptor was rejected). NotReady while
+    ///         the importer does not know yet whether it can import. On
+    ///         Refused or NotReady the caller MUST fall back to
+    ///         @ref setSnapAssistThumbnail so a preview still appears.
+    virtual DmabufThumbnailResult setWindowThumbnailDmabuf(const QString& compositorHandle,
+                                                           const DmabufThumbnailDesc& desc) = 0;
 
     // Layout picker overlay (interactive layout browser)
     virtual void hideLayoutPicker() = 0;

@@ -280,8 +280,10 @@ bool OverlayAdaptor::setSnapAssistThumbnail(const QString& compositorHandle, int
 
 bool OverlayAdaptor::setWindowThumbnailDmabuf(const QString& compositorHandle, int width, int height, uint drmFormat,
                                               qulonglong modifier, uint stride, uint offset,
-                                              const QDBusUnixFileDescriptor& fd, const QDBusUnixFileDescriptor& fenceFd)
+                                              const QDBusUnixFileDescriptor& fd, const QDBusUnixFileDescriptor& fenceFd,
+                                              bool& notReady)
 {
+    notReady = false;
     if (!m_overlayService) {
         return false;
     }
@@ -331,7 +333,10 @@ bool OverlayAdaptor::setWindowThumbnailDmabuf(const QString& compositorHandle, i
     desc.modifier = modifier;
     desc.stride = stride;
     desc.offset = offset;
-    return m_overlayService->setWindowThumbnailDmabuf(compositorHandle, desc);
+    const PhosphorEngineRuntime::DmabufThumbnailResult result =
+        m_overlayService->setWindowThumbnailDmabuf(compositorHandle, desc);
+    notReady = result == PhosphorEngineRuntime::DmabufThumbnailResult::NotReady;
+    return result == PhosphorEngineRuntime::DmabufThumbnailResult::Accepted;
 }
 
 void OverlayAdaptor::setCompositorResolverForTesting(CompositorResolver resolver)
