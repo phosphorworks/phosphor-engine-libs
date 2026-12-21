@@ -38,6 +38,21 @@ class StagingService;
 /// visibleStripJson reply, as the zone maps that LayoutThumbnail renders.
 /// A malformed element is skipped, and the tab fields are bounded.
 QVariantList stripPreviewFromRects(const QString& screenId, const QJsonArray& rects);
+/// The key of library card @p layoutId in a layoutsInUse map: the id with no
+/// braces, in lowercase, so a braced and a bare id of one card agree.
+QString inUseKey(const QString& layoutId);
+/// The cards of library page @p viewMode (0 snapping layouts, 1 tiling
+/// algorithms as "autotile:<id>", 2 scrolling templates) that a screen of
+/// @p screenStates (a getScreenStates answer) runs. A screen runs a card when
+/// its mode is the page's and the layout, algorithm or template it runs
+/// (resolved by the daemon) is the card. Each key is an inUseKey, and each
+/// value is the display labels of those screens (RuleLookups::screenLabel
+/// over @p screens), joined as a list of the current locale. A screen whose
+/// state makes @p stateDisabled true runs no card: placement is off there in
+/// the page's mode, on its monitor, its current desktop or its current
+/// activity.
+QVariantMap layoutsInUse(const QVariantList& screenStates, int viewMode, const QVariantList& screens,
+                         const std::function<bool(const QVariantMap& state)>& stateDisabled = {});
 /// Whether @p virtualDesktop can be staged: not negative, and not above the
 /// count when the count came from the daemon. 0 means every desktop.
 bool stageableDesktop(int virtualDesktop, const DesktopState& desktops);
@@ -59,6 +74,10 @@ class ScreenAssignments : public QObject
     Q_PROPERTY(bool daemonRunning READ daemonRunning NOTIFY daemonRunningChanged)
     /// The last screen states that the daemon sent, without a blocking call.
     Q_PROPERTY(QVariantList screenStates READ screenStates NOTIFY screenStatesChanged)
+    /// Goes up each time a list of the monitors, desktops or activities where
+    /// placement is off changes. A binding over layoutsInUse reads it, so the
+    /// cards follow those lists.
+    Q_PROPERTY(int disableListsRevision READ disableListsRevision NOTIFY disableListsChanged)
 
 public:
     /// The wait that folds a burst of refresh requests into one read.
@@ -71,6 +90,7 @@ public:
 
     bool daemonRunning() const;
     QVariantList screenStates() const;
+    int disableListsRevision() const;
 
     /// Stores the answer of one blocking read as the screen states, with no
     /// signal. For the first read at startup.
@@ -89,6 +109,17 @@ public:
     Q_INVOKABLE QVariantMap blueprintProgress(const QString& screenId) const;
     /// True when the scrolling strip of @p screenName runs vertically.
     Q_INVOKABLE bool stripVertical(const QString& screenName) const;
+    /// The cards of page @p viewMode in use on a screen, with the labels of
+    /// those screens (the free layoutsInUse). A screen where placement is
+    /// off in that mode, on its monitor, its current desktop or its current
+    /// activity, runs no card. The disable lists are the ones of this app,
+    /// with the edits that wait for Apply, so the cards show what the screens
+    /// will run after Apply. The states and the screens are arguments so a QML
+    /// binding follows both. The binding reads disableListsRevision too.
+    Q_INVOKABLE QVariantMap layoutsInUse(const QVariantList& screenStates, int viewMode,
+                                         const QVariantList& screens) const;
+    /// The key of card @p layoutId in a layoutsInUse map (the free inUseKey).
+    Q_INVOKABLE QString inUseKey(const QString& layoutId) const;
     /// The staged assignment of a context, with only the staged fields: an
     /// absent key is a field that is not staged. "layoutId", "algorithmId"
     /// (with no "autotile:" prefix), "scrollingTemplateId" (an empty string
@@ -115,6 +146,7 @@ public Q_SLOTS:
 Q_SIGNALS:
     void daemonRunningChanged();
     void screenStatesChanged();
+    void disableListsChanged();
     /// The daemon changed the layout of a screen.
     void screenLayoutChanged();
     /// The live strip of @p screenId moved. A wake-up, not a difference: it
@@ -139,6 +171,7 @@ private:
     const SettingsCatalog& m_catalog;
     std::function<bool()> m_daemonRunning;
     ScreenStatesCache m_states{CoalesceMs};
+    int m_disableListsRevision = 0;
 };
 
 } // namespace PhosphorPlacementSettings

@@ -4,6 +4,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import org.kde.kirigami as Kirigami
 import org.phosphor.animation
 import "../../js/SearchAnchorHelpers.js" as SearchAnchors
@@ -13,8 +14,17 @@ import org.phosphor.placementsettings
  * @brief Grid delegate for displaying a single layout card
  *
  * Single Responsibility: Render a layout card with thumbnail, info, and interaction.
+ *
+ * The root is a Control from QtQuick.Templates. It supplies visualFocus, and
+ * the style makes no item for each card. The root is a focus scope. A child
+ * with focus would keep the focus of the card, so the corner buttons set
+ * Qt.NoFocus. Only focus from the keyboard (Tab, Backtab, a shortcut) draws
+ * the focus frame. Focus from a click draws none. Focus that comes back when
+ * a menu or a dialog closes, or when the window is activated again, draws none
+ * either, even when the keyboard opened the menu or the dialog. Every Qt Quick
+ * Controls control does the same.
  */
-Item {
+T.Control {
     id: root
 
     required property var modelData
@@ -44,14 +54,25 @@ Item {
     // the root so child controls (auto-assign button, CategoryBadge) share a
     // single binding and stay consistent.
     readonly property bool globalAutoAssign: root.appSettings.autoAssignAllLayouts === true
-    // Selection state (bound by the hosting page against its selectedLayoutId)
+    // The selection cursor (the card Return edits), bound by the hosting page
+    // against its selectedLayoutId. Drawn as the card's outer border, never as
+    // the shared card's highlight, which marks the card in use.
     property bool isSelected: false
     property bool isHovered: false
+    // The labels of the screens that run this card, as one list of the
+    // current locale. Not empty marks the card in use.
+    property string inUseScreens: ""
+    readonly property bool isInUse: inUseScreens.length > 0
+    // The sentence that names those screens, built only for a card in use.
+    readonly property string inUseText: root.isInUse ? PlacementI18n.i18nc("@info:tooltip %1 is a list of screen names", "In use on %1.", root.inUseScreens) : ""
     // Inner padding of the card body (border → content). Single-sourced so the
     // corner status/toggle icons cannot drift off-corner if the body inset
     // changes. They offset back out past this inset with a negative anchor
     // margin to sit near the card corner.
     readonly property real _bodyInset: Kirigami.Units.largeSpacing
+    // Inset of the keyboard focus frame from the card border. The corner
+    // rows sit inside the frame, so the frame never runs under their icons.
+    readonly property real _frameInset: Kirigami.Units.smallSpacing
     // When false, the delegate's right-click context-menu affordance is
     // suppressed entirely (the underlying MouseArea drops RightButton
     // from `acceptedButtons`). A page with no layout context menu (the page
@@ -109,13 +130,17 @@ Item {
     }
 
     Accessible.name: modelData.displayName || (root.isTemplateCard ? PlacementI18n.i18n("Unnamed Template") : (root.viewMode === 1 ? PlacementI18n.i18n("Unnamed Algorithm") : PlacementI18n.i18n("Unnamed Layout")))
-    Accessible.description: root.isTemplateCard ? PlacementI18n.i18np("Template with %n width", "Template with %n widths", modelData.zoneCount || 0) : PlacementI18n.i18np("Layout with %n zone", "Layout with %n zones", modelData.zoneCount || 0)
+    Accessible.description: {
+        const shape = root.isTemplateCard ? PlacementI18n.i18np("Template with %n width", "Template with %n widths", modelData.zoneCount || 0) : PlacementI18n.i18np("Layout with %n zone", "Layout with %n zones", modelData.zoneCount || 0);
+        return root.isInUse ? PlacementI18n.i18nc("@info:accessible %1 describes the card, %2 is the sentence that names the screens it is in use on", "%1. %2", shape, root.inUseText) : shape;
+    }
     Accessible.role: Accessible.ListItem
     Accessible.focusable: true
     // Keyboard reachability for the Keys handlers below (matches
-    // WizardTemplateCard): without a tab stop this Item can never gain
-    // active focus inside the hosting Flow, making them dead code.
-    activeFocusOnTab: true
+    // WizardTemplateCard): without a tab stop the card can never gain
+    // active focus inside the hosting Flow, making them dead code. The click
+    // gives focus itself (the MouseArea below), with the mouse as the reason.
+    focusPolicy: Qt.TabFocus
     // Select before activating, matching the mouse path (single-click selects,
     // double-click delivers selection then activation) so keyboard activation
     // never leaves a stale selection highlight on another card.
@@ -161,9 +186,9 @@ Item {
         hoverEnabled: false
         onClicked: mouse => {
             // Move active focus to the clicked card so a previously
-            // keyboard-focused card doesn't keep the focus ring and receive
+            // keyboard-focused card doesn't keep the focus frame and receive
             // subsequent Return/Delete presses.
-            root.forceActiveFocus();
+            root.forceActiveFocus(Qt.MouseFocusReason);
             if (mouse.button === Qt.RightButton) {
                 root.selected();
                 root.contextMenuRequested(root.modelData);
@@ -185,22 +210,36 @@ Item {
         radius: Kirigami.Units.smallSpacing * 1.5
         Kirigami.Theme.colorSet: Kirigami.Theme.View
         Kirigami.Theme.inherit: false
-        // Neutral surface only. Selection/hover fills and borders are
-        // painted ONCE by the shared LayoutCard inside the thumbnail (same
-        // built-in state chrome the daemon popups use), so the delegate no
-        // longer layers its own highlight tints around it.
+        // Neutral surface only. The border below is the selection, and the
+        // shared LayoutCard inside the thumbnail paints the hover fill and
+        // the in-use highlight.
         color: Kirigami.Theme.backgroundColor
-        border.width: root.activeFocus ? 2 : 1
+        border.width: root.isSelected ? 2 : 1
         border.color: {
-            // Keyboard-focus indicator (tab stop on the root Item), kept at
-            // the delegate level with Kirigami.Theme.focusColor per the
-            // color map. LayoutCard has no keyboard-focus concept.
-            if (root.activeFocus)
+            // The selection, kept at the delegate level with
+            // Kirigami.Theme.focusColor per the color map. LayoutCard's
+            // highlight marks the card in use, and keyboard focus is the
+            // inset frame below.
+            if (root.isSelected)
                 return Kirigami.Theme.focusColor;
 
             // Framework-canonical separator mix (Kirigami.Theme has no
             // separatorColor role; this matches Kirigami.Separator).
             return Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast);
+        }
+
+        // The keyboard focus: a frame inset from the border, with a gap, so it
+        // reads apart from the solid border of the selection. A card can be
+        // selected and focused at once, and then shows both.
+        Rectangle {
+            objectName: "focusFrame"
+            anchors.fill: parent
+            anchors.margins: root._frameInset
+            radius: Math.max(0, cardBackground.radius - root._frameInset)
+            visible: root.visualFocus
+            color: "transparent"
+            border.width: 1
+            border.color: Kirigami.Theme.focusColor
         }
 
         ColumnLayout {
@@ -220,6 +259,7 @@ Item {
                 LayoutThumbnail {
                     id: layoutThumbnail
 
+                    objectName: "thumbnail"
                     anchors.centerIn: parent
                     // Fit-size the preview box to the available card area
                     // instead of scale-transforming the whole thumbnail down:
@@ -229,7 +269,7 @@ Item {
                     fitWidth: Math.max(1, parent.width)
                     fitHeight: Math.max(1, parent.height)
                     layout: root.modelData
-                    isSelected: root.isSelected
+                    isActive: root.isInUse
                     isHovered: root.isHovered
                     globalAutoAssign: root.globalAutoAssign
                     fontFamily: root.appSettings ? root.appSettings.labelFontFamily : ""
@@ -276,9 +316,9 @@ Item {
                     // The content column is inset by _bodyInset, but these corner
                     // status icons read better tucked near the card edge. Offset
                     // back out past the column inset so they sit a small padding
-                    // from the card corner, not the thumbnail's.
-                    anchors.topMargin: Kirigami.Units.smallSpacing - root._bodyInset
-                    anchors.leftMargin: Kirigami.Units.smallSpacing - root._bodyInset
+                    // inside the focus frame, not at the thumbnail's corner.
+                    anchors.topMargin: root._frameInset + Kirigami.Units.smallSpacing - root._bodyInset
+                    anchors.leftMargin: root._frameInset + Kirigami.Units.smallSpacing - root._bodyInset
                     spacing: Kirigami.Units.smallSpacing / 2
 
                     Kirigami.Icon {
@@ -384,10 +424,10 @@ Item {
                     anchors.top: parent.top
                     anchors.right: parent.right
                     // See the top-left row: offset back out past the column's
-                    // _bodyInset so the toggle buttons sit near the card corner
-                    // with a small padding.
-                    anchors.topMargin: Kirigami.Units.smallSpacing / 2 - root._bodyInset
-                    anchors.rightMargin: Kirigami.Units.smallSpacing / 2 - root._bodyInset
+                    // _bodyInset so the toggle buttons sit near the card corner,
+                    // inside the focus frame.
+                    anchors.topMargin: root._frameInset + Kirigami.Units.smallSpacing / 2 - root._bodyInset
+                    anchors.rightMargin: root._frameInset + Kirigami.Units.smallSpacing / 2 - root._bodyInset
                     spacing: 0
 
                     // Auto-assign toggle (hidden for autotile, because the tiling engine manages those).
@@ -410,6 +450,10 @@ Item {
                             return PlacementI18n.i18n("Click to auto-assign new windows to empty zones");
                         }
 
+                        // The card is a focus scope. A focusable child would keep the card's
+                        // focus, so Tab or a click on the card would land here. The context
+                        // menu (Menu key) holds both toggles for the keyboard.
+                        focusPolicy: Qt.NoFocus
                         width: Kirigami.Units.iconSizes.small + Kirigami.Units.smallSpacing
                         height: width
                         padding: 0
@@ -427,6 +471,10 @@ Item {
 
                     // Visibility toggle
                     ToolButton {
+                        // The card is a focus scope. A focusable child would keep the card's
+                        // focus, so Tab or a click on the card would land here. The context
+                        // menu (Menu key) holds both toggles for the keyboard.
+                        focusPolicy: Qt.NoFocus
                         width: Kirigami.Units.iconSizes.small + Kirigami.Units.smallSpacing
                         height: width
                         padding: 0
@@ -448,13 +496,62 @@ Item {
             // badge row the popups show), so only the zone count remains here.
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
+                Layout.maximumWidth: parent.width
                 spacing: Kirigami.Units.smallSpacing
 
                 Label {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
                     font: Kirigami.Theme.smallFont
                     color: Kirigami.Theme.disabledTextColor
                     text: root.isTemplateCard ? PlacementI18n.i18np("%n width", "%n widths", root.modelData.zoneCount || 0) : PlacementI18n.i18np("%n zone", "%n zones", root.modelData.zoneCount || 0)
+                }
+
+                Label {
+                    objectName: "inUseLabel"
+                    visible: root.isInUse
+                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    font.bold: true
+                    color: Kirigami.Theme.textColor
+                    text: PlacementI18n.i18nc("@info:status the layout card runs on a screen", "In use")
+                    // The card's accessible description already says where it
+                    // is in use, so the label is not read a second time.
+                    Accessible.ignored: true
+
+                    MouseArea {
+                        id: inUseMA
+
+                        anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.NoButton
+                    }
+
+                    // The screen labels come from the monitors (EDID) or the
+                    // daemon. The tooltip shows them as plain text, so a label
+                    // never reads as markup.
+                    ToolTip {
+                        delay: Kirigami.Units.toolTipDelay
+                        visible: inUseMA.containsMouse && parent.visible
+
+                        // The width is capped, so a long list of screens
+                        // wraps. A Label alone gives the popup its unwrapped
+                        // width.
+                        contentItem: Item {
+                            implicitWidth: Math.min(Kirigami.Units.gridUnit * 14, inUseTip.implicitWidth)
+                            implicitHeight: inUseTip.implicitHeight
+
+                            Label {
+                                id: inUseTip
+
+                                width: parent.width
+                                text: root.inUseText
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                            }
+                        }
+                    }
                 }
             }
         }

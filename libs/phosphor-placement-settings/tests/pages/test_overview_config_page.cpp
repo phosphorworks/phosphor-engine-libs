@@ -18,7 +18,9 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QList>
+#include <QLocale>
 #include <QMetaMethod>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -332,6 +334,52 @@ private Q_SLOTS:
             QVERIFY2(text.contains(QLatin1String(handler)), handler);
             QVERIFY2(hasMethod(meta, name), name);
         }
+    }
+
+    /// The member layoutsInUse, which the Layouts page calls, gates each
+    /// screen on the disable lists of the page's mode: the monitor, the
+    /// current desktop and the current activity of the screen. Each list
+    /// change raises disableListsRevision, so the page binding runs again.
+    void layoutsInUse_skipsAScreenWherePlacementIsOff()
+    {
+        Fixture f;
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        const QString grid = QStringLiteral("{0c9585bc-ecae-4e87-a6b8-9d34e9b791f2}");
+        const QString dell = QStringLiteral("Dell Inc.:DELL U2720Q:7XYZ123");
+        const QString lg = QStringLiteral("LG:27GL850:42");
+        const QString hp = QStringLiteral("HP:Z27:9");
+        const QString activity = QStringLiteral("5f1a2b3c-0000-4000-8000-000000000001");
+        const auto state = [&grid, &activity](const QString& screenId, int desktop) {
+            return QVariantMap{{QStringLiteral("screenId"), screenId},
+                               {QStringLiteral("virtualDesktop"), desktop},
+                               {QStringLiteral("activity"), activity},
+                               {QStringLiteral("mode"), 0},
+                               {QStringLiteral("layoutId"), grid}};
+        };
+        const QVariantList states{state(dell, 1), state(lg, 2), state(hp, 1)};
+        const QLocale before;
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+        const auto restore = qScopeGuard([before] {
+            QLocale::setDefault(before);
+        });
+        const QString key = f.part.inUseKey(grid);
+        QCOMPARE(f.part.layoutsInUse(states, 0, {}).value(key).toString(),
+                 QStringLiteral("%1, %2, and %3").arg(dell, lg, hp));
+        // A view mode out of range has no cards.
+        QVERIFY(f.part.layoutsInUse(states, 3, {}).isEmpty());
+        QVERIFY(f.part.layoutsInUse(states, -1, {}).isEmpty());
+
+        QSignalSpy revision(&f.part, &ScreenAssignments::disableListsChanged);
+        f.settings.setDisabledMonitors(Mode::Snapping, {dell});
+        f.settings.setDisabledDesktops(Mode::Snapping, {lg + QStringLiteral("/2")});
+        f.settings.setDisabledActivities(Mode::Snapping, {hp + QLatin1Char('/') + activity});
+        QCOMPARE(revision.count(), 3);
+        QCOMPARE(f.part.disableListsRevision(), 3);
+        QVERIFY(f.part.layoutsInUse(states, 0, {}).isEmpty());
+        // The lists of another mode do not gate this page.
+        f.settings.setDisabledMonitors(Mode::Snapping, {});
+        f.settings.setDisabledMonitors(Mode::Autotile, {dell});
+        QCOMPARE(f.part.layoutsInUse(states, 0, {}).value(key).toString(), dell);
     }
 };
 

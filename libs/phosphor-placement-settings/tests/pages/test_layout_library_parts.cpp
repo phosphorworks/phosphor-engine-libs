@@ -16,8 +16,10 @@
 
 #include <QFile>
 #include <QGuiApplication>
+#include <QLocale>
 #include <QMetaMethod>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTest>
@@ -28,6 +30,7 @@
 #include "pages/algorithmcatalog.h"
 #include "pages/layoutlibrary.h"
 #include "pages/placementorder.h"
+#include "pages/screenassignments.h"
 #include "services/algorithmservice.h"
 #include "services/layoutstore.h"
 
@@ -218,16 +221,16 @@ private Q_SLOTS:
         const QSet<QByteArray> library = memberNames(LayoutLibrary::staticMetaObject);
         const QSet<QByteArray> algorithms = memberNames(AlgorithmCatalog::staticMetaObject);
         const QSet<QByteArray> order = memberNames(PlacementOrder::staticMetaObject);
+        const QSet<QByteArray> assignments = memberNames(ScreenAssignments::staticMetaObject);
         int checked = 0;
         for (const QString& path : layoutQmlFiles()) {
             const QString text = stripComments(readSource(path));
             QVERIFY2(!text.isEmpty(), qPrintable(path));
             QVERIFY2(!text.contains(QStringLiteral("settingsController")), qPrintable(path));
             const QList<std::pair<QString, const QSet<QByteArray>*>> receivers{
-                {QStringLiteral("library"), &library},
-                {QStringLiteral("layoutLibrary"), &library},
-                {QStringLiteral("algorithms"), &algorithms},
-                {QStringLiteral("order"), &order},
+                {QStringLiteral("library"), &library},         {QStringLiteral("layoutLibrary"), &library},
+                {QStringLiteral("algorithms"), &algorithms},   {QStringLiteral("order"), &order},
+                {QStringLiteral("assignments"), &assignments},
             };
             for (const auto& [receiver, members] : receivers) {
                 for (const QString& name : namesOn(text, receiver)) {
@@ -251,13 +254,83 @@ private Q_SLOTS:
         QVERIFY2(checked >= 30, qPrintable(QString::number(checked)));
     }
 
-    /// The browser page takes its controller and reads the four parts.
+    /// The card a screen runs is in use there: its mode is the page's and its
+    /// resolved layout, algorithm or template is the card. The capture that
+    /// found this had Priority Grid assigned, and the tiling page showed its
+    /// first card, BSP, with the same highlight the popups give the layout in
+    /// use. No algorithm card is in use on a snapping screen. The map names
+    /// each screen by its label, not by its raw id.
+    void layoutsInUse_marksTheRunningCard()
+    {
+        const QString grid = QStringLiteral("{0c9585bc-ecae-4e87-a6b8-9d34e9b791f2}");
+        const QString strip = QStringLiteral("{11111111-2222-3333-4444-555555555555}");
+        // A connected monitor: the daemon names it by its stable screen id,
+        // and the screen list gives the label that the user knows.
+        const QString dell = QStringLiteral("Dell Inc.:DELL U2720Q:7XYZ123");
+        const QVariantList screens{
+            QVariantMap{{QStringLiteral("name"), QStringLiteral("DP-1")},
+                        {QStringLiteral("screenId"), dell},
+                        {QStringLiteral("displayLabel"), QStringLiteral("Dell U2720Q")}},
+            QVariantMap{{QStringLiteral("name"), QStringLiteral("HDMI-A-1")},
+                        {QStringLiteral("screenId"), QStringLiteral("LG:27GL850:42")},
+                        {QStringLiteral("displayLabel"), QStringLiteral("LG 27GL850")}},
+        };
+        const QVariantList states{
+            QVariantMap{{QStringLiteral("screenId"), dell},
+                        {QStringLiteral("mode"), 0},
+                        {QStringLiteral("layoutId"), grid},
+                        {QStringLiteral("algorithmId"), QStringLiteral("bsp")}},
+            QVariantMap{{QStringLiteral("screenId"), QStringLiteral("LG:27GL850:42")},
+                        {QStringLiteral("mode"), 0},
+                        {QStringLiteral("layoutId"), grid}},
+            QVariantMap{{QStringLiteral("screenId"), QStringLiteral("DP-2")},
+                        {QStringLiteral("mode"), 1},
+                        {QStringLiteral("algorithmId"), QStringLiteral("master-stack")}},
+            // The daemon resolves the template, the default one included, so
+            // the stored field (empty here) does not count.
+            QVariantMap{{QStringLiteral("screenId"), QStringLiteral("DP-3")},
+                        {QStringLiteral("mode"), 2},
+                        {QStringLiteral("scrollingTemplateId"), QString()},
+                        {QStringLiteral("activeScrollingTemplateId"), strip}},
+            QVariantMap{{QStringLiteral("screenId"), QStringLiteral("DP-4")},
+                        {QStringLiteral("mode"), 2},
+                        {QStringLiteral("scrollingTemplateId"), strip},
+                        {QStringLiteral("activeScrollingTemplateId"), QString()}},
+        };
+        const QLocale before;
+        QLocale::setDefault(QLocale(QLocale::English, QLocale::UnitedStates));
+        const auto restore = qScopeGuard([before] {
+            QLocale::setDefault(before);
+        });
+        const QVariantMap snapping = layoutsInUse(states, 0, screens);
+        QCOMPARE(snapping.size(), 1);
+        QCOMPARE(inUseKey(QStringLiteral("0C9585BC-ECAE-4E87-A6B8-9D34E9B791F2")), inUseKey(grid));
+        QCOMPARE(snapping.value(inUseKey(grid)).toString(), QStringLiteral("Dell U2720Q and LG 27GL850"));
+
+        const QVariantMap tiling = layoutsInUse(states, 1, screens);
+        QVERIFY(!tiling.contains(inUseKey(QStringLiteral("autotile:bsp"))));
+        // A screen the list does not name keeps its id.
+        QCOMPARE(tiling.value(inUseKey(QStringLiteral("autotile:master-stack"))).toString(), QStringLiteral("DP-2"));
+
+        const QVariantMap scrolling = layoutsInUse(states, 2, screens);
+        QCOMPARE(scrolling.size(), 1);
+        QCOMPARE(scrolling.value(inUseKey(strip)).toString(), QStringLiteral("DP-3"));
+
+        // Placement is off on the Dell monitor, so it runs no card there.
+        const QVariantMap gated = layoutsInUse(states, 0, screens, [&dell](const QVariantMap& state) {
+            return state.value(QStringLiteral("screenId")).toString() == dell;
+        });
+        QCOMPARE(gated.value(inUseKey(grid)).toString(), QStringLiteral("LG 27GL850"));
+    }
+
+    /// The browser page takes its controller and reads its parts. The page
+    /// reads all seven, and this test checks five of them by name.
     void page_readsItsParts()
     {
         const QString text = readSource(QStringLiteral("qml/pages/layouts/LayoutBrowserPage.qml"));
         QVERIFY(text.contains(QStringLiteral("required property QtObject controller")));
         QVERIFY(text.contains(QStringLiteral("required property ApplicationController settingsApp")));
-        for (const char* name : {"catalog", "library", "algorithms", "order"}) {
+        for (const char* name : {"catalog", "library", "algorithms", "order", "assignments"}) {
             QVERIFY2(text.contains(QStringLiteral("controller.parts.%1").arg(QLatin1String(name))), name);
         }
         QVERIFY(text.contains(QStringLiteral("target: root.catalog")));
