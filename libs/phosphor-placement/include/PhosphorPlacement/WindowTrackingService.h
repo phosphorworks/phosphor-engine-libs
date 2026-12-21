@@ -384,6 +384,13 @@ public:
     /// per-desktop zones, the owning engine gets a floating slot if it lacks one,
     /// and the app's pure-float siblings on the screen collapse into this record.
     void recordFloatingClose(const QString& windowId, const QString& screenId, const QRect& geometry);
+    /// The same. With @p engineDecided, the window closed outside its tiling
+    /// engine (it was evicted or excluded, or the engine never adopted it), so
+    /// the float of the owning engine's slot is not the user's. The slot then
+    /// carries EngineSlot::engineDecided: it still floats this window, and a
+    /// reopen gives it to no other window of the app.
+    void recordFloatingClose(const QString& windowId, const QString& screenId, const QRect& geometry,
+                             bool engineDecided);
     /// (M): @p frame equals a rect a snap membership of the window resolves to (its
     /// zones and pre-float zones, each on its store's screen) or one the injected
     /// predicate names (the adaptor's settled frame, the tiling engines' last

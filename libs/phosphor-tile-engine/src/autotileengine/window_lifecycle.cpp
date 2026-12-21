@@ -1028,6 +1028,11 @@ bool AutotileEngine::tryOverflowMove(const QString& windowId, const QString& scr
                                     }
                                     const bool sameInstance =
                                         PhosphorIdentity::WindowId::sameWindowInstance(p.windowId, windowId);
+                                    // insertWindow's reopen refuses another
+                                    // window's engine float (fallbackUserFloatsOnly).
+                                    if (!sameInstance && slot.engineDecided) {
+                                        return false;
+                                    }
                                     return sameInstance || p.anyFreeGeometry().isValid();
                                 })
                 .has_value();

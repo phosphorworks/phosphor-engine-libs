@@ -26,9 +26,42 @@
 #include <PhosphorRules/RuleEvaluator.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 
+#include <optional>
 #include <utility>
 
 namespace PhosphorEngineRuntime {
+
+namespace {
+
+/// Whether the close of @p windowId on @p closeScreen, which no engine tracks
+/// at that moment, leaves a float of the engine's verdict
+/// (EngineSlot::engineDecided). That holds on a tiling screen when @p record
+/// has no engine slot at all, since no engine ever captured the window (the
+/// spawn frame of a window taken out of tiling before a save). It also holds
+/// when an exclude rule matches the window now. A record with a slot keeps its
+/// own mark, so a user float stays the user's, also one that the user moved
+/// from a snapping screen. The rule query leaves out the minimum-size floor:
+/// a user float shrunk under it is still the user's.
+bool closesAsEngineFloat(const PhosphorEngine::WindowPlacement& record, const QString& owningEngine,
+                         PhosphorSnapEngine::SnapEngine* snapEngine, const QString& windowId,
+                         const QString& closeScreen)
+{
+    if (owningEngine == PhosphorEngine::WindowPlacement::snapEngineId()) {
+        return false;
+    }
+    return record.engines.isEmpty() || (snapEngine && snapEngine->isWindowExcludedByRule(windowId, closeScreen));
+}
+
+/// Mark the floating slot of @p owningEngine in @p record as the engine's.
+void markEngineFloat(PhosphorEngine::WindowPlacement& record, const QString& owningEngine)
+{
+    const auto slot = record.engines.find(owningEngine);
+    if (slot != record.engines.end() && slot->state == PhosphorEngine::WindowPlacement::stateFloating()) {
+        slot->engineDecided = true;
+    }
+}
+
+} // namespace
 
 void WindowTracker::captureWindowPlacement(const QString& windowId, const QString& authoritativeScreen,
                                            bool fromStateChange)
@@ -126,6 +159,11 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
         // preserve nothing the reopening engine can see. Also what makes
         // record()'s merge adopt the close screen for a pure-float record.
         const QString owningEngine = m_service->owningModeEngineId(windowId, authoritativeScreen);
+        // A window whose record holds no engine slot, or that an exclude rule
+        // matches, closes minimized as the engine's float, as in the fallback
+        // below.
+        const bool engineFloat =
+            closesAsEngineFloat(*preserved, owningEngine, m_cachedSnapEngine.data(), windowId, authoritativeScreen);
         // Same gate shape as recordFloatingClose: absent owning slot → add.
         // (An all-empty record is dropped by the hasRestorableContent gate
         // below either way — a bare floating slot is contentless residue.)
@@ -133,6 +171,9 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
             PhosphorEngine::EngineSlot slot;
             slot.state = PhosphorEngine::WindowPlacement::stateFloating();
             preserved->engines.insert(owningEngine, slot);
+        }
+        if (engineFloat) {
+            markEngineFloat(*preserved, owningEngine);
         }
         // Contentless residue must never enter the appId FIFO (mirrors the
         // primary capture path's gate): it would starve and evict real
@@ -350,9 +391,10 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
         // a free frame, and the app's main window opening next took it as a
         // reopen and floated instead of taking a column or a tile. The cost is
         // only that a window which never had a record does not get one.
-        if (!m_service->placementStore().peekExact(windowId)) {
-            if (m_service->owningModeEngineId(windowId, authoritativeScreen)
-                != PhosphorEngine::WindowPlacement::snapEngineId()) {
+        const QString owningEngine = m_service->owningModeEngineId(windowId, authoritativeScreen);
+        const std::optional<PhosphorEngine::WindowPlacement> own = m_service->placementStore().peekExact(windowId);
+        if (!own) {
+            if (owningEngine != PhosphorEngine::WindowPlacement::snapEngineId()) {
                 qCDebug(lcDbusWindow) << "captureWindowPlacement: no float-back for" << windowId
                                       << "— closed on a tiling screen before its engine adopted it";
                 return;
@@ -363,6 +405,17 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
                 return;
             }
         }
+        // A window with a record of its own that closes on a tiling screen
+        // outside its engine floats no other window of its app either.
+        // Take a browser pop-out that opens tiled. The compositor bridge stores
+        // its spawn frame in its record. A title rule then excludes it, and the
+        // bridge takes it out of tiling before a save captures its tile. Its
+        // record holds no slot of the engine, so the close would add a floating
+        // slot at the spawn frame for the app's next window to take. The close
+        // marks that float as the engine's (closesAsEngineFloat), so the record
+        // restores only this window.
+        const bool engineDecided =
+            own && closesAsEngineFloat(*own, owningEngine, m_cachedSnapEngine.data(), windowId, authoritativeScreen);
         const QRect frame = m_frameGeometry.value(shadowWindowId(windowId));
         // The managed-frame refusal, as in the primary capture path: a window tiled
         // by autotile, handed off, and closed
@@ -382,7 +435,7 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
         // or tile rect did not. The record keeps its prior screen and slots,
         // and a genuine free frame at the next close records normally.
         if (frame.isValid() && !m_service->isManagedFrame(windowId, frame)) {
-            m_service->recordFloatingClose(windowId, authoritativeScreen, frame);
+            m_service->recordFloatingClose(windowId, authoritativeScreen, frame, engineDecided);
         }
     }
 }
