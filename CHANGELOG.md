@@ -35,6 +35,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `ISurfacePresentationHost::thumbnailImportReady` is false, which is when the host does not know yet whether it can
   import. That function is true by default. The Overlay verb `setWindowThumbnailDmabuf` gives `NotReady` as a second
   answer, `notReady`. A caller that reads only the first answer sees a refusal.
+- `phosphor-tile-engine`: `AutotileEngine::setLiveMinSizeReports()`. A host that reports each change of a minimum size
+  at once turns it on. A window that returns to the tiles then keeps its minimum. The default drops the minimum on the
+  return, as before. `phosphor-engine-runtime` sets it from `EngineRuntime::Platform::liveMinSizeReports`.
+- `phosphor-tile-engine`: `OverflowManager` keeps the tiling contexts (`TilingStateKey`) of each overflow mark:
+  `markOverflow()` takes a context, `isOverflowIn()` and `clearOverflowIn()` work on one context, and
+  `renameScreen()`, `moveContext()` and `dropContexts()` follow the states. A mark on another screen drops the
+  contexts of the old screen, and `clearOverflowIn()` leaves a mark on another screen alone.
+  `AutotileEngine::overflowMarks()` gives read access to the marks. The engine clears a mark in one context only.
+  These events each clear the mark of their own context: a float toggle, a minimize, a desktop that the window leaves,
+  a focus move to another desktop and a drag to another screen.
 
 ### Changed
 
@@ -44,6 +54,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `bool`, and `ISurfacePresentationHost` has the new virtual `thumbnailImportReady`. This breaks the API and the ABI. An
   implementation of `IOverlayService` returns the new type. A presentation host compiles with no source change,
   because `thumbnailImportReady` returns true by default.
+- `phosphor-tile-engine`: when the minimum sizes of the tiled windows do not all fit on a screen, the layout tiles fewer
+  windows. The tail of the window order floats as overflow, as it does past `maxWindows`. Before, the min-size pass
+  squeezed every tile below its minimum, and the windows overlapped at their minimum sizes. Overflow recovery returns
+  the windows when a minimum, a close, the screen, the gaps or the algorithm settings open room. It does not return
+  them while nothing changed, so the split ratios and the last tiled focus of a memory layout stay. Each desktop and
+  activity of a screen keeps its own count. A minimum larger than the area inside the outer gaps does not push the
+  windows behind it out. A window with no minimum still keeps a tile of at least 50 px, or the size that the
+  algorithm gives it. The engine refuses an unfloat of an overflowed window while the minimums still leave no room,
+  as it refuses one past `maxWindows`.
+- `phosphor-tile-engine`: `OverflowManager::applyOverflow()` and `recoverIfRoom()` take an optional context (new default
+  parameters, an ABI change). `applyOverflow()` marks and returns every window past the tile count, also a window with
+  a mark from another context. `recoverIfRoom()` with a context returns only the marks of that context. The engine
+  logs a mark at the info level only when the mark is new.
+- `phosphor-tile-engine`, `phosphor-engine-runtime`: `OverflowManager`, `AutotileEngine`, `EngineRuntime` and
+  `EngineRuntime::Platform` have new members, so they change size and this breaks the ABI. Rebuild a host against the
+  new headers.
 
 ### Fixed
 
@@ -66,6 +92,25 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   look and an "In use" label. Earlier, the page highlighted the default layout or the first card, also when another
   layout was assigned. The selection is now the border of the card, and a separate inset frame shows focus from the
   keyboard. The corner buttons of a card take no focus, so Space on a card never toggles a flag of the layout.
+- `phosphor-tile-engine`: a drag-insert preview into a screen that the minimum sizes fill no longer floats the dragged
+  window. The window ahead of it in the order gives way.
+- `phosphor-tile-engine`: an overflow mark belongs to the desktop and activity where the window overflowed. A retile
+  on another desktop of the same screen no longer drops it, so the window returns when room opens on its own desktop.
+  This also holds when the window tiles on the other desktop, returns there, or a drag holds it on another screen.
+  A recovery returns only the marks of its own desktop. Before, a desktop could tile a window that the user floated
+  there, because the window overflowed on another desktop.
+- `phosphor-tile-engine`: every window past the tile count floats, also a window with an overflow mark from another
+  desktop. Before, such a window that arrived on a full desktop stayed tiled with no zone. A window that arrives on a
+  desktop no longer carries an overflow float from the desktop it left.
+- `phosphor-tile-engine`: a minimum that changed while the window was parked keeps to the screen cap when the window
+  is seated again on a desktop out of view.
+- `phosphor-scroll-engine`: a minimum lowered while the window is parked drops the committed floor in the park, as it
+  does for a window in a strip.
+- `phosphor-tile-engine`, `phosphor-scroll-engine`: a window parked with its output comes back with its minimum size,
+  also a minimum that changed while the output was away. The autotile park lost the minimum, and neither park took a
+  new one. `phosphor-engine-runtime` sends a minimum to each engine that parked the window.
+- `phosphor-engine-runtime`: `TilingService::windowMinSizeUpdated` now updates an open that waits for the panel
+  geometry or that a mode flip parked. Before, the engine got the minimum from the open.
 - `phosphor-engine-runtime`: the cleanup slot of `OverlayService` for a destroyed priming surface no longer casts the
   argument of `QObject::destroyed` to `Surface`. The object is a plain `QObject` at that point, so the cast was
   undefined behavior, which UBSan reported at shutdown. The slot takes the pointer from its capture and uses it as a

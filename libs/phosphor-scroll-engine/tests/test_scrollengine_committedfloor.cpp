@@ -1957,6 +1957,38 @@ private Q_SLOTS:
         QCOMPARE(extentOf(engine, kA), 450);
     }
 
+    // A minimum lowered while the window is parked drops the floor in the
+    // park, as it does for a window in a strip: the client may now take
+    // less, so the re-seat offers it the column again.
+    void aMinimumLoweredWhileParkedDropsTheParkedFloor()
+    {
+        QObject owner;
+        ScrollEngine* engine = engineWith(&owner, makeFloorSettings(&owner), {kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        const QSize min300 = roleSize(300, 0);
+        const QSize min100 = roleSize(100, 0);
+        engine->windowOpened(kA, kS1, min300.width(), min300.height());
+        engine->windowOpened(kB, kS1, 0, 0);
+        engine->retile(kS1);
+        QCoreApplication::processEvents();
+        const int offered = extentOf(engine, kA);
+        QVERIFY(offered < 450);
+        answer(engine, kA, 450);
+        QCOMPARE(extentOf(engine, kA), 450);
+
+        engine->parkOutput(kS1);
+        engine->pruneStatesForRemovedScreen(kS1);
+        QVERIFY(!engine->isWindowTracked(kA));
+        engine->windowMinSizeUpdated(kA, min100.width(), min100.height());
+        engine->setActiveScreens({kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        QCoreApplication::processEvents();
+        QVERIFY(engine->readoptParked(kA, kS1, kS1));
+        QVERIFY(engine->readoptParked(kB, kS1, kS1));
+        QCoreApplication::processEvents();
+        QCOMPARE(extentOf(engine, kA), offered);
+    }
+
     // ── Orientation ─────────────────────────────────────────────────────
 
     // A floor learned along one axis is not a floor along the other. A

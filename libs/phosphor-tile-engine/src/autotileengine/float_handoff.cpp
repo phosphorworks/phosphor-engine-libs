@@ -272,15 +272,18 @@ void AutotileEngine::performToggleFloat(PhosphorTiles::TilingState* state, const
         return;
     }
     state->setFloating(windowId, !state->isFloating(windowId));
-    m_overflow.clearOverflow(windowId); // User explicitly toggled, no longer overflow
+    // The user toggled the window in this context, so it is no longer
+    // overflow here. A mark of another desktop stays: the window still
+    // returns there when room opens.
+    const TilingStateKey toggledKey = currentKeyForScreen(screenId);
+    if (m_overflow.isOverflowIn(windowId, toggledKey)) {
+        m_overflow.clearOverflowIn(windowId, toggledKey);
+    }
 
     const bool isNowFloating = state->isFloating(windowId);
-    // Same staleness policy as setWindowFloat's unfloat arm: the window's
-    // min size may have changed while floating, and a stale entry can
-    // inflate enforceMinSizes past the user's split ratio. The effect
-    // re-reports a live one when the window is tiled again.
+    // Same staleness policy as setWindowFloat's unfloat arm.
     if (!isNowFloating) {
-        m_windowMinSizes.remove(windowId);
+        dropMinSizeOnReturnToTiles(windowId);
     }
     retileAfterOperation(screenId, true);
 
@@ -709,7 +712,7 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
             m_overflow.clearOverflow(windowId);
             // The cap may have changed while the window was floating or
             // minimized; the ordinary unfloat arm drops it for the same reason.
-            m_windowMinSizes.remove(windowId);
+            dropMinSizeOnReturnToTiles(windowId);
             // The same policy gate the membership pass adopts through: a
             // sticky window under RestoreOnly / IgnoreAll gets no tile here
             // either. The suspension float is lifted regardless, so the
@@ -836,15 +839,30 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
                 ++wouldSortAt;
             }
         }
-        if (wouldSortAt >= cap) {
+        // The minimum sizes can cap the count lower. While the inputs of the
+        // context's min-fit cap stay the same, the retile tiles no more windows
+        // than the cap, as overflow recovery assumes (see m_minFitCaps). The
+        // cap counted only the windows that tiled or carry an overflow mark of
+        // the context, so it applies only to a window with that mark. With no
+        // mark, no cap or changed inputs, the unfloat goes ahead. When the
+        // minimums then push the window out, the overflow pass marks it and
+        // records the cap, so a retry of the caller is refused here.
+        const TilingStateKey unfloatKey = m_states.keyForWindow(windowId);
+        int fitCap = cap;
+        if (const auto capIt = m_minFitCaps.constFind(unfloatKey); capIt != m_minFitCaps.cend()
+            && m_overflow.isOverflowIn(windowId, unfloatKey)
+            && capIt->inputs == minFitInputs(unfloatKey, *state, minFitSettings(unfloatScreen))) {
+            fitCap = std::min(cap, capIt->count);
+        }
+        if (wouldSortAt >= fitCap) {
             qCInfo(PhosphorTileEngine::lcTileEngine)
                 << "unfloatWindow: refusing" << windowId << "on" << unfloatScreen << "— it would land at tiled position"
-                << wouldSortAt << "with a cap of" << cap
+                << wouldSortAt << "with a cap of" << fitCap
                 << ", so the retile would re-float it; keeping it floating and queued for recovery";
             // Queue it for the recovery pass. Without this the window is
             // floating but absent from m_overflow, which is the one set
             // recoverIfRoom consults, so nothing would ever bring it back.
-            m_overflow.markOverflow(windowId, unfloatScreen);
+            m_overflow.markOverflow(windowId, m_states.keyForWindow(windowId));
             // Re-announce the state the window is ACTUALLY in. The caller asked
             // for false and is getting true, so without this it would keep
             // believing its request was lost.
@@ -854,22 +872,14 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
     }
 
     state->setFloating(windowId, shouldFloat);
-    m_overflow.clearOverflow(windowId);
+    // Only the context of the state that changed: the window's primary one.
+    const TilingStateKey floatedKey = m_states.keyForWindow(windowId);
+    if (m_overflow.isOverflowIn(windowId, floatedKey)) {
+        m_overflow.clearOverflowIn(windowId, floatedKey);
+    }
 
-    // Clear cached min-size when unfloating so the next retile starts fresh.
-    // The window's minimum size may have changed while floating/minimized
-    // (e.g. browser finished loading media, terminal resized). Stale min-sizes
-    // can override the user's split ratio by inflating enforceMinSizes
-    // constraints. The centering code in the KWin effect will re-discover and
-    // report the actual min-size if the window can't fill its assigned zone.
     if (!shouldFloat) {
-        const bool hadMinSize = m_windowMinSizes.contains(windowId);
-        const QSize clearedMinSize = m_windowMinSizes.value(windowId, QSize(0, 0));
-        m_windowMinSizes.remove(windowId);
-        if (hadMinSize) {
-            qCDebug(PhosphorTileEngine::lcTileEngine)
-                << "unfloat: cleared stale minSize=" << clearedMinSize << "for" << windowId;
-        }
+        dropMinSizeOnReturnToTiles(windowId);
     }
 
     const QString screenId = m_states.keyForWindow(windowId).screenId;

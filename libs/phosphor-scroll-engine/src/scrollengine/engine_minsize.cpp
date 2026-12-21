@@ -6,6 +6,7 @@
 #include <PhosphorEngine/IWindowTrackingService.h>
 
 #include "enginelimits.h"
+#include "evacueepark_p.h"
 #include "interactive_resize_p.h"
 #include "scrollenginelogging.h"
 
@@ -189,6 +190,12 @@ void ScrollEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWidth
     // strip tile while the window tiles, the FloatRestore entry while it
     // floats (windowMinimumSize answers both).
     QSize previousMin = windowMinimumSize(windowId);
+    // A window parked with its output has its minimum in the park.
+    if (!previousMin.isValid() && m_evacueePark) {
+        if (const auto parked = m_evacueePark->minSizes.constFind(windowId); parked != m_evacueePark->minSizes.cend()) {
+            previousMin = *parked;
+        }
+    }
     // While the window floats there is no tile to write to, and unfloat
     // re-applies the captured clamp — so without this write-through the
     // restore puts back whatever the client reported at float time.
@@ -240,6 +247,14 @@ void ScrollEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWidth
     const bool floorDropped = mayHoldFloor
         && (state->strip().windowColumnMainExtentPx(windowId, floorParams) != extentBeforeDrop
             || state->strip().windowTileCrossExtentPx(windowId, floorParams) != crossBeforeDrop);
+    // A window parked with its output takes the new minimum too. The re-seat
+    // lays it out with the parked minimum, and the host reports a minimum
+    // only when it changes.
+    if (m_evacueePark) {
+        if (const auto parked = m_evacueePark->minSizes.find(windowId); parked != m_evacueePark->minSizes.end()) {
+            *parked = QSize(clampedMinWidth, clampedMinHeight);
+        }
+    }
     if (!state) {
         return;
     }

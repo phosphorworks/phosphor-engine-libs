@@ -28,7 +28,7 @@ void AutotileEngine::renameScreen(const QString& oldPhysicalId, const QString& n
     };
 
     // The overflow buckets are keyed by screen. Each screen of the output that
-    // the engine knows is taken out and marked again under its new id.
+    // the engine knows is renamed in the marks and their contexts.
     QSet<QString> knownScreens = m_autotileScreens;
     for (auto it = m_states.states().cbegin(); it != m_states.states().cend(); ++it) {
         knownScreens.insert(it.key().screenId);
@@ -38,9 +38,10 @@ void AutotileEngine::renameScreen(const QString& oldPhysicalId, const QString& n
         if (renamed.isEmpty()) {
             continue;
         }
-        for (const QString& windowId : m_overflow.takeForScreen(screenId)) {
-            m_overflow.markOverflow(windowId, renamed);
-        }
+        m_overflow.renameScreen(screenId, renamed);
+        // The inputs of a cap name the old screen's rect and settings, so the
+        // next recalc under the new id decides again.
+        dropMinFitCapsForScreen(screenId);
     }
 
     // Every tiling state of the output, on every desktop and activity, moves

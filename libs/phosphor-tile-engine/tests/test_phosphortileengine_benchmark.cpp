@@ -331,6 +331,27 @@ private Q_SLOTS:
         }
     }
 
+    /// A retile while the minimum sizes hold windows out of the tiles: 16
+    /// windows whose minimum heights let only 7 tile (the master and 6 stack
+    /// cells of 300 px, with the gaps, on 2160 px).
+    void retile16WindowsOverflowedByMinimums()
+    {
+        EngineFixture fx(QStringLiteral("bench-hook"));
+        fx.engine.config()->respectMinimumSize = true;
+        for (int i = 0; i < 16; ++i) {
+            fx.engine.windowOpened(QStringLiteral("org.example.app|win-%1").arg(i), QStringLiteral("S1"), 200, 300);
+        }
+        fx.engine.retile(QStringLiteral("S1"));
+        const TilingState* state = fx.engine.tilingStateForScreen(QStringLiteral("S1"));
+        QVERIFY(state != nullptr);
+        QCOMPARE(state->calculatedZones().size(), 7);
+
+        QBENCHMARK {
+            fx.engine.retile(QStringLiteral("S1"));
+        }
+        QCOMPARE(state->calculatedZones().size(), 7);
+    }
+
     void dragInsertHitTest64Ticks()
     {
         EngineFixture fx(QStringLiteral("bench-tree"));

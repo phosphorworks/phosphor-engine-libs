@@ -31,6 +31,7 @@
 #include "engine_internal.h"
 
 // Qt and std
+#include <QDataStream>
 #include <QDebug>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -44,6 +45,32 @@
 #include <cstdint>
 
 namespace PhosphorTileEngine {
+
+namespace {
+
+/// True when every zone is at least as large as its window's minimum size on
+/// both axes. A window with no minimum on an axis still needs a tile there:
+/// the min-size pass can squeeze its zone down to nothing to give room to the
+/// others. So each zone also keeps the geometry floor
+/// (PhosphorGeometry::GeometryDefaults::MinRectSizePx), or the size of the
+/// algorithm's zone (@p algorithmZones) where that is smaller. Entries past
+/// the shorter of the vectors are not checked.
+bool zonesHoldMinSizes(const QVector<QRect>& zones, const QVector<QRect>& algorithmZones,
+                       const QVector<QSize>& minSizes)
+{
+    const qsizetype n = std::min({zones.size(), algorithmZones.size(), minSizes.size()});
+    constexpr int floor = PhosphorGeometry::GeometryDefaults::MinRectSizePx;
+    for (qsizetype i = 0; i < n; ++i) {
+        const int needW = std::max(minSizes[i].width(), std::min(floor, algorithmZones[i].width()));
+        const int needH = std::max(minSizes[i].height(), std::min(floor, algorithmZones[i].height()));
+        if (zones[i].width() < needW || zones[i].height() < needH) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 bool AutotileEngine::recalculateLayout(const QString& screenId)
 {
@@ -75,8 +102,9 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
     // under Unlimited overflow, where effectiveMaxWindows returns a huge
     // sentinel). Without it, >MaxZones tiled windows would fail the
     // zones.size() == windowCount check below on every retile.
-    const int windowCount =
-        std::min({tiledCount, effectiveMaxWindows(screenId), PhosphorTiles::AutotileDefaults::MaxZones});
+    // The minimum sizes can lower it further (the min-aware loop below).
+    const int maxWindowsSetting = effectiveMaxWindows(screenId);
+    int windowCount = std::min({tiledCount, maxWindowsSetting, PhosphorTiles::AutotileDefaults::MaxZones});
 
     const QRect screen = screenGeometry(screenId);
     if (!screen.isValid()) {
@@ -91,71 +119,58 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
         << "recalculateLayout: screen=" << screenId << "geometry=" << screen << "windows=" << windowCount
         << "algo=" << algoId << "splitRatio=" << state->splitRatio();
 
-    // Calculate zone geometries using the algorithm, with gap-aware zones.
-    // Algorithms apply gaps directly using their topology knowledge, eliminating
-    // the fragile post-processing step that previously guessed adjacency.
-    const bool skipGaps = effectiveSmartGaps(screenId) && windowCount == 1;
-    // One resolve for both keys: the two single-key accessors each run a full
-    // LayoutRegistry::resolveContextGaps through the provider, so calling them
-    // in sequence cost two per screen per retile.
-    const auto gaps = skipGaps ? PerScreenConfigResolver::EffectiveGaps{0, ::PhosphorLayout::EdgeGaps::uniform(0)}
-                               : m_configResolver->effectiveGaps(screenId);
-    const int innerGap = gaps.inner;
-    ::PhosphorLayout::EdgeGaps outerGaps = gaps.outer;
-
     // Canonical per-window minimum sizes (logical pixels — same units as zone/
     // screen geometry; do not divide by devicePixelRatio or we under-report).
     // Always populated regardless of effectiveRespectMinimumSize: KWin enforces
     // min sizes whether the user opted in or not, so the bounds clamp below
     // must run unconditionally. The flag only gates whether the *algorithm*
     // sees them (and therefore whether enforceMinSizes runs).
+    //
+    // A lambda, because the drag-held window can move in the order below,
+    // and the minimums follow the order.
     const PhosphorTiles::TilingStateStore& store = state->store();
-    QVector<QSize> windowMinSizes(windowCount, QSize(0, 0));
-    if (!m_windowMinSizes.isEmpty()) {
-        int tiledIdx = 0;
-        for (const uint32_t slot : store.orderSlots()) {
-            if (store.isSlotFloating(slot)) {
-                continue;
-            }
-            if (tiledIdx >= windowCount) {
-                break;
-            }
-            const auto it = m_windowMinSizes.constFind(store.slotWindowId(slot));
-            if (it != m_windowMinSizes.constEnd()) {
-                windowMinSizes[tiledIdx] = *it;
-            }
-            ++tiledIdx;
-        }
-    }
+    const int cappedCount = windowCount;
     const bool respectMin = effectiveRespectMinimumSize(screenId);
-    const QVector<QSize> minSizes = respectMin ? windowMinSizes : QVector<QSize>{};
-    if (respectMin && Q_UNLIKELY(PhosphorTileEngine::lcTileEngine().isDebugEnabled())) {
-        int tiledIdx = 0;
-        for (const uint32_t slot : store.orderSlots()) {
-            if (store.isSlotFloating(slot)) {
-                continue;
+    QVector<QSize> windowMinSizes;
+    QVector<QSize> minSizes;
+    const auto collectMinSizes = [&]() {
+        windowMinSizes = QVector<QSize>(cappedCount, QSize(0, 0));
+        if (!m_windowMinSizes.isEmpty()) {
+            int tiledIdx = 0;
+            for (const uint32_t slot : store.orderSlots()) {
+                if (store.isSlotFloating(slot)) {
+                    continue;
+                }
+                if (tiledIdx >= cappedCount) {
+                    break;
+                }
+                const auto it = m_windowMinSizes.constFind(store.slotWindowId(slot));
+                if (it != m_windowMinSizes.constEnd()) {
+                    windowMinSizes[tiledIdx] = *it;
+                }
+                ++tiledIdx;
             }
-            if (tiledIdx >= windowCount) {
-                break;
-            }
-            if (windowMinSizes[tiledIdx].width() > 0 || windowMinSizes[tiledIdx].height() > 0) {
-                qCDebug(PhosphorTileEngine::lcTileEngine)
-                    << "  minSize[" << tiledIdx << "]:" << store.slotWindowId(slot) << "=" << windowMinSizes[tiledIdx];
-            }
-            ++tiledIdx;
         }
-    }
-
-    // Build per-window metadata for algorithm context. Live class lookup
-    // via currentAppIdFor so scripted algorithms see the CURRENT app class
-    // rather than a first-seen string baked into the instance id.
-    int focusedIndex = -1;
-    QVector<PhosphorTiles::WindowInfo> windowInfos = PhosphorTiles::buildWindowInfos(
-        state, windowCount,
-        [this](const QString& wid) {
-            return currentAppIdFor(wid);
-        },
-        focusedIndex);
+        minSizes = respectMin ? windowMinSizes : QVector<QSize>{};
+        if (respectMin && Q_UNLIKELY(PhosphorTileEngine::lcTileEngine().isDebugEnabled())) {
+            int tiledIdx = 0;
+            for (const uint32_t slot : store.orderSlots()) {
+                if (store.isSlotFloating(slot)) {
+                    continue;
+                }
+                if (tiledIdx >= cappedCount) {
+                    break;
+                }
+                if (windowMinSizes[tiledIdx].width() > 0 || windowMinSizes[tiledIdx].height() > 0) {
+                    qCDebug(PhosphorTileEngine::lcTileEngine)
+                        << "  minSize[" << tiledIdx << "]:" << store.slotWindowId(slot) << "="
+                        << windowMinSizes[tiledIdx];
+                }
+                ++tiledIdx;
+            }
+        }
+    };
+    collectMinSizes();
 
     // Build screen metadata for orientation-aware algorithms
     const PhosphorTiles::TilingScreenInfo screenInfo = buildTilingScreenInfo(screenId, m_screenManager);
@@ -181,112 +196,306 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
     // before calculateZones(). Virtual dispatch avoids concrete type casts here.
     algo->prepareTilingState(state);
 
-    // Pass minSizes to algorithm so it can incorporate them directly into zone
-    // calculations using its topology knowledge (split tree, column structure, etc.)
-    PhosphorTiles::TilingParams tilingParams;
-    tilingParams.windowCount = windowCount;
-    tilingParams.screenGeometry = screen;
-    tilingParams.state = state;
-    tilingParams.innerGap = innerGap;
-    tilingParams.outerGaps = outerGaps;
-    tilingParams.minSizes = minSizes;
-    tilingParams.windowInfos = windowInfos;
-    tilingParams.focusedIndex = focusedIndex;
-    tilingParams.screenInfo = screenInfo;
-    tilingParams.customParams = customParams;
     // Previous applied zones, exposed to scripts as ctx.currentGeometries.
     // Captured before the algorithm runs (state->calculatedZones() is not
     // overwritten until setCalculatedZones below), so it is the prior layout.
-    tilingParams.currentGeometries = state->calculatedZones();
-    QVector<QRect> zones = algo->calculateZones(tilingParams);
+    const QVector<QRect> currentGeometries = state->calculatedZones();
 
-    qCInfo(PhosphorTileEngine::lcTileEngine)
-        << "recalculateLayout: screen=" << screenId << "tiledCount=" << tiledCount << "windowCount=" << windowCount
-        << "splitRatio=" << state->splitRatio() << "zones=" << zones;
+    const bool debugEnabled = Q_UNLIKELY(PhosphorTileEngine::lcTileEngine().isDebugEnabled());
+    const bool smartGaps = effectiveSmartGaps(screenId);
+    const bool enforcesMinSizes = respectMin && algo->supportsMinSizes() && !algo->producesOverlappingZones();
+    // One resolve for both keys: the two single-key accessors each run a full
+    // LayoutRegistry::resolveContextGaps through the provider, so calling them
+    // in sequence cost two per screen per retile. Once per recalc: only the
+    // smart-gaps choice below depends on the window count.
+    const PerScreenConfigResolver::EffectiveGaps resolvedGaps = m_configResolver->effectiveGaps(screenId);
 
-    // Validate algorithm returned correct number of zones
-    if (zones.size() != windowCount) {
-        qCWarning(PhosphorTileEngine::lcTileEngine) << "AutotileEngine::recalculateLayout: algorithm returned"
-                                                    << zones.size() << "zones for" << windowCount << "windows";
+    // One layout of the first @p count tiled windows: the algorithm's zones,
+    // then the min-size pass. False when the algorithm returns a wrong zone
+    // count. A @p probe is a smaller count that the min-aware loop tries, and
+    // a probe that fails is expected for an algorithm that lays out a fixed
+    // set of windows, so it logs no warning.
+    // @p algorithmZones, when given, receives the algorithm's zones before
+    // the min-size pass.
+    const auto layoutWindows = [&](int count, QVector<QRect>& zones, bool probe,
+                                   QVector<QRect>* algorithmZones = nullptr) -> bool {
+        // Calculate zone geometries using the algorithm, with gap-aware zones.
+        // Algorithms apply gaps directly using their topology knowledge, eliminating
+        // the fragile post-processing step that previously guessed adjacency.
+        // Per count: smart gaps drop the gaps of a lone window, which the
+        // min-aware loop below can reach.
+        const bool skipGaps = smartGaps && count == 1;
+        const auto gaps =
+            skipGaps ? PerScreenConfigResolver::EffectiveGaps{0, ::PhosphorLayout::EdgeGaps::uniform(0)} : resolvedGaps;
+        const int innerGap = gaps.inner;
+        const ::PhosphorLayout::EdgeGaps outerGaps = gaps.outer;
+
+        const QVector<QSize> countMinSizes = respectMin ? minSizes.mid(0, count) : QVector<QSize>{};
+
+        // Build per-window metadata for algorithm context. Live class lookup
+        // via currentAppIdFor so scripted algorithms see the CURRENT app class
+        // rather than a first-seen string baked into the instance id.
+        int focusedIndex = -1;
+        QVector<PhosphorTiles::WindowInfo> windowInfos = PhosphorTiles::buildWindowInfos(
+            state, count,
+            [this](const QString& wid) {
+                return currentAppIdFor(wid);
+            },
+            focusedIndex);
+
+        // Pass minSizes to algorithm so it can incorporate them directly into zone
+        // calculations using its topology knowledge (split tree, column structure, etc.)
+        PhosphorTiles::TilingParams tilingParams;
+        tilingParams.windowCount = count;
+        tilingParams.screenGeometry = screen;
+        tilingParams.state = state;
+        tilingParams.innerGap = innerGap;
+        tilingParams.outerGaps = outerGaps;
+        tilingParams.minSizes = countMinSizes;
+        tilingParams.windowInfos = windowInfos;
+        tilingParams.focusedIndex = focusedIndex;
+        tilingParams.screenInfo = screenInfo;
+        tilingParams.customParams = customParams;
+        tilingParams.currentGeometries = currentGeometries;
+        zones = algo->calculateZones(tilingParams);
+
+        if (probe) {
+            qCDebug(PhosphorTileEngine::lcTileEngine)
+                << "recalculateLayout: screen=" << screenId << "probe windowCount=" << count << "zones=" << zones;
+        } else {
+            qCInfo(PhosphorTileEngine::lcTileEngine)
+                << "recalculateLayout: screen=" << screenId << "tiledCount=" << tiledCount << "windowCount=" << count
+                << "splitRatio=" << state->splitRatio() << "zones=" << zones;
+        }
+
+        // Validate algorithm returned correct number of zones
+        if (zones.size() != count) {
+            if (probe) {
+                qCDebug(PhosphorTileEngine::lcTileEngine) << "recalculateLayout: algorithm returned" << zones.size()
+                                                          << "zones for a probe of" << count << "windows";
+            } else {
+                qCWarning(PhosphorTileEngine::lcTileEngine) << "AutotileEngine::recalculateLayout: algorithm returned"
+                                                            << zones.size() << "zones for" << count << "windows";
+            }
+            return false;
+        }
+
+        // A lone window the host laid out (the algorithm does not declare
+        // supportsSingleWindow, so LuauTileAlgorithm returned the whole area) takes
+        // the screen's single-window shape: at most 16:9 or 21:9 at full height,
+        // centered, on an area wider than that. An algorithm that lays out its own
+        // lone window keeps its rect. Ahead of the min-size pass, so a window whose
+        // minimum is wider than the shape still grows to it.
+        if (count == 1 && !algo->supportsSingleWindow()) {
+            zones[0] = PhosphorTiles::fitSingleWindow(zones[0], effectiveSingleWindowAspect(screenId));
+        }
+
+        // Lightweight safety net: the algorithm handles min sizes directly, but
+        // enforceMinSizes catches any residual deficits from rounding or
+        // edge cases the algorithm couldn't fully solve (e.g., unsatisfiable
+        // constraints).
+        //
+        // Two opt-outs, and both are the algorithm's own declaration:
+        //   - producesOverlappingZones() (Monocle, Cascade, Stair, Deck, Paper,
+        //     Spread, horizontal-deck and any future opt-in): zones intentionally
+        //     overlap and the implicit removeRectOverlaps inside enforceMinSizes
+        //     would destroy the intended layout. These take the grow-in-place
+        //     else-branch below instead: no stealing, no overlap removal, just
+        //     each zone grown to the min size KWin enforces anyway.
+        //   - !supportsMinSizes(): the algorithm says min sizes are not a concept
+        //     it works in. Running the pass anyway would apply the very treatment
+        //     the flag opts out of, and would silently overrule a shipped script.
+        //     Two bundled algorithms declare it: tatami and cluster (theater and
+        //     floating-center used to, until their scripts grew min-size handling
+        //     and rejoined this pass). Both resolve producesOverlappingZones to
+        //     false, so before this gate they were min-size corrected despite
+        //     opting out.
+        //
+        // countMinSizes is populated iff respectMin (see above). count is
+        // tiledCount (>= 1 past the early return at the top) capped by
+        // effectiveMaxWindows, by MaxZones and by the min-aware loop, which
+        // never goes below 1. Every source feeding the effectiveMaxWindows cap
+        // is clamped to MinMaxWindows or above (the settings-schema validator on
+        // the global setting, perAlgoFromVariantMap on per-algorithm entries,
+        // AutotileConfig::fromJson, the algorithms' defaultMaxWindows, the
+        // qBound on the per-screen MaxWindows override in
+        // PerScreenConfigResolver::effectiveMaxWindows, and the Unlimited
+        // sentinel), and MaxZones is well above 1, so a zero count is not
+        // reachable here. It is a pure backstop anyway: a zero count yields
+        // empty zones, which pass the equality check above and leave this
+        // block a no-op.
+        if (enforcesMinSizes) {
+            const int threshold =
+                (skipGaps ? resolvedGaps.inner : innerGap) + PhosphorTiles::AutotileDefaults::GapEdgeThresholdPx;
+            QVector<QRect> preEnforceZones;
+            if (debugEnabled) {
+                preEnforceZones = zones;
+            }
+            if (algorithmZones) {
+                *algorithmZones = zones;
+            }
+            PhosphorGeometry::enforceMinSizes(zones, countMinSizes, threshold, innerGap);
+            if (debugEnabled && zones != preEnforceZones) {
+                qCDebug(PhosphorTileEngine::lcTileEngine) << "enforceMinSizes: zones adjusted"
+                                                          << "before=" << preEnforceZones << "after=" << zones;
+            }
+        } else if (respectMin && algo->supportsMinSizes() && algo->producesOverlappingZones()) {
+            // Overlap layouts skip enforceMinSizes (its removeRectOverlaps would
+            // destroy the intended stack), but the compositor still forces every
+            // window up to its declared min size. Grow each undersized zone in
+            // place so the emitted rect matches what KWin will produce anyway —
+            // otherwise the engine's model (centering targets, drag-insert hit
+            // tests, lastManagedRect comparisons) disagrees with the real frame.
+            // Position is untouched here; clampZonesToScreen below shifts a grown
+            // zone back on-screen, which for edge-anchored peeks (deck cards
+            // flush against the screen edge) is exactly "grow toward the
+            // interior, keep the anchored edge".
+            for (int i = 0; i < zones.size() && i < countMinSizes.size(); ++i) {
+                if (countMinSizes[i].width() > zones[i].width()) {
+                    zones[i].setWidth(countMinSizes[i].width());
+                }
+                if (countMinSizes[i].height() > zones[i].height()) {
+                    zones[i].setHeight(countMinSizes[i].height());
+                }
+            }
+        }
+        return true;
+    };
+
+    // Min-aware split, then overflow. When the minimum sizes of the tiled
+    // windows do not all fit, enforceMinSizes can only squeeze every zone
+    // below its minimum, and the compositor then holds each window at its
+    // minimum, so the tiles overlap. Instead, the layout takes one window
+    // fewer until the minimums fit, and applyTiling's overflow pass floats the
+    // windows past the count, as it does for maxWindows. The windows that
+    // overflow are the tail of the window order, as for maxWindows, so a
+    // wide window at the front can push out two windows that would fit
+    // together. That keeps the insert position the user chose, and recovery
+    // returns the windows in the same order (OverflowManager::applyOverflow).
+    // Retiles return them when room opens (retileScreen's recovery step,
+    // capped by m_minFitCaps). The tiles never spill past the screen edge: a
+    // tile there is out of reach on a screen that does not scroll, and its
+    // center can cross to an adjacent output, which moves the window off this
+    // screen (see the bounds clamp below).
+    //
+    // Only where enforceMinSizes runs: overlap layouts and algorithms without
+    // min-size support take no min-size reflow at all, and one window never
+    // overflows (no smaller layout exists). An algorithm that cannot lay out
+    // fewer windows than the state tiles (its zone count does not follow
+    // windowCount) keeps the last layout it gave, squeezed as before.
+    //
+    // A count whose minimum areas add up to more than the screen cannot fit
+    // in any layout, so the loop skips it without running the algorithm. The
+    // sums of the widths or the heights alone prove nothing: a grid holds
+    // more width than the screen has, row by row.
+    //
+    // A minimum larger than the area inside the outer gaps fits in no layout.
+    // The fit check clamps each minimum to that area, so such a window takes
+    // what the area gives (the compositor holds it at its minimum) and does
+    // not push the windows behind it out.
+    const qint64 screenArea = static_cast<qint64>(screen.width()) * screen.height();
+    const QRect gappedArea = screen.adjusted(resolvedGaps.outer.left, resolvedGaps.outer.top, -resolvedGaps.outer.right,
+                                             -resolvedGaps.outer.bottom);
+    QVector<QSize> fitMinSizes;
+    QVector<qint64> minAreaPrefix;
+    QVector<QRect> zones;
+    QVector<QRect> algorithmZones;
+    const auto settle = [&]() -> bool {
+        windowCount = cappedCount;
+        if (!layoutWindows(windowCount, zones, /*probe=*/false, &algorithmZones)) {
+            return false;
+        }
+        if (!enforcesMinSizes) {
+            return true;
+        }
+        fitMinSizes = minSizes;
+        for (QSize& min : fitMinSizes) {
+            min = min.boundedTo(gappedArea.size().expandedTo(QSize(1, 1)));
+        }
+        minAreaPrefix.resize(fitMinSizes.size() + 1);
+        minAreaPrefix[0] = 0;
+        for (qsizetype i = 0; i < fitMinSizes.size(); ++i) {
+            minAreaPrefix[i + 1] = minAreaPrefix[i]
+                + static_cast<qint64>(fitMinSizes[i].width()) * static_cast<qint64>(fitMinSizes[i].height());
+        }
+        while (windowCount > 1 && !zonesHoldMinSizes(zones, algorithmZones, fitMinSizes)) {
+            int next = windowCount - 1;
+            while (next > 1 && next < minAreaPrefix.size() && minAreaPrefix[next] > screenArea) {
+                --next;
+            }
+            QVector<QRect> fewerZones;
+            QVector<QRect> fewerAlgorithmZones;
+            if (!layoutWindows(next, fewerZones, /*probe=*/true, &fewerAlgorithmZones)) {
+                break;
+            }
+            qCDebug(PhosphorTileEngine::lcTileEngine) << "recalculateLayout: minimum sizes of" << windowCount
+                                                      << "windows do not fit on" << screenId << "- tiling" << next;
+            windowCount = next;
+            zones = std::move(fewerZones);
+            algorithmZones = std::move(fewerAlgorithmZones);
+        }
+        return true;
+    };
+    if (!settle()) {
         return false;
     }
 
-    // A lone window the host laid out (the algorithm does not declare
-    // supportsSingleWindow, so LuauTileAlgorithm returned the whole area) takes
-    // the screen's single-window shape: at most 16:9 or 21:9 at full height,
-    // centered, on an area wider than that. An algorithm that lays out its own
-    // lone window keeps its rect. Ahead of the min-size pass, so a window whose
-    // minimum is wider than the shape still grows to it.
-    if (windowCount == 1 && !algo->supportsSingleWindow()) {
-        zones[0] = PhosphorTiles::fitSingleWindow(zones[0], effectiveSingleWindowAspect(screenId));
+    // The window in the user's hand never overflows: a drag-insert preview
+    // that the minimums push past the count would float the dragged window,
+    // and the drop would then tile a window that the state holds floating.
+    // It moves to the last tiled slot, so the window ahead of it gives way,
+    // as the preview's maxWindows eviction does. Each pass lowers the count
+    // or ends the loop, so it stops by one window at the latest.
+    if (const QString held = dragHeldWindow(screenId); !held.isEmpty() && enforcesMinSizes) {
+        while (windowCount < cappedCount) {
+            const int heldIndex = state->tiledWindowIndex(held);
+            if (heldIndex < windowCount || heldIndex >= cappedCount
+                || !state->moveToTiledPosition(held, windowCount - 1)) {
+                break;
+            }
+            if (m_dragInsertPreview && m_dragInsertPreview->windowId == held) {
+                m_dragInsertPreview->lastInsertIndex = windowCount - 1;
+            }
+            algo->prepareTilingState(state);
+            collectMinSizes();
+            if (!settle()) {
+                return false;
+            }
+        }
     }
 
-    // Lightweight safety net: the algorithm handles min sizes directly, but
-    // enforceMinSizes catches any residual deficits from rounding or
-    // edge cases the algorithm couldn't fully solve (e.g., unsatisfiable
-    // constraints).
-    //
-    // Two opt-outs, and both are the algorithm's own declaration:
-    //   - producesOverlappingZones() (Monocle, Cascade, Stair, Deck, Paper,
-    //     Spread, horizontal-deck and any future opt-in): zones intentionally
-    //     overlap and the implicit removeRectOverlaps inside enforceMinSizes
-    //     would destroy the intended layout. These take the grow-in-place
-    //     else-branch below instead: no stealing, no overlap removal, just
-    //     each zone grown to the min size KWin enforces anyway.
-    //   - !supportsMinSizes(): the algorithm says min sizes are not a concept
-    //     it works in. Running the pass anyway would apply the very treatment
-    //     the flag opts out of, and would silently overrule a shipped script.
-    //     Two bundled algorithms declare it: tatami and cluster (theater and
-    //     floating-center used to, until their scripts grew min-size handling
-    //     and rejoined this pass). Both resolve producesOverlappingZones to
-    //     false, so before this gate they were min-size corrected despite
-    //     opting out.
-    //
-    // minSizes is populated iff respectMin (see above). windowCount is
-    // tiledCount (>= 1 past the early return at the top) capped by
-    // effectiveMaxWindows and by MaxZones. Every source feeding the
-    // effectiveMaxWindows cap is clamped to MinMaxWindows or above (the
-    // settings-schema validator on the global setting, perAlgoFromVariantMap
-    // on per-algorithm entries, AutotileConfig::fromJson, the algorithms'
-    // defaultMaxWindows, the qBound on the per-screen MaxWindows override in
-    // PerScreenConfigResolver::effectiveMaxWindows, and the Unlimited
-    // sentinel), and MaxZones is well above 1, so a zero windowCount is not
-    // reachable here. It is a pure backstop anyway:
-    // a zero windowCount yields empty zones, which pass the equality check
-    // above and leave this block a no-op.
-    const bool debugEnabled = Q_UNLIKELY(PhosphorTileEngine::lcTileEngine().isDebugEnabled());
-    if (respectMin && algo->supportsMinSizes() && !algo->producesOverlappingZones()) {
-        const int threshold =
-            (skipGaps ? effectiveInnerGap(screenId) : innerGap) + PhosphorTiles::AutotileDefaults::GapEdgeThresholdPx;
-        QVector<QRect> preEnforceZones;
-        if (debugEnabled) {
-            preEnforceZones = zones;
+    // Remember the count the minimums allow, so overflow recovery does not
+    // return a window that cannot fit (see m_minFitCaps). The settings come
+    // from the values this recalc resolved, not a second resolve.
+    // A recalc after the overflow tiles every window the state still holds
+    // tiled, so it keeps the cap while the inputs stay the same.
+    const TilingStateKey capKey = currentKeyForScreen(screenId);
+    const auto capIt = m_minFitCaps.find(capKey);
+    const bool overflowed = enforcesMinSizes && windowCount < cappedCount;
+    if (overflowed || (capIt != m_minFitCaps.end() && enforcesMinSizes)) {
+        MinFitSettings settings;
+        settings.screen = screen;
+        settings.algorithmId = algoId;
+        settings.customParams = customParams;
+        settings.innerGap = resolvedGaps.inner;
+        settings.outerTop = resolvedGaps.outer.top;
+        settings.outerBottom = resolvedGaps.outer.bottom;
+        settings.outerLeft = resolvedGaps.outer.left;
+        settings.outerRight = resolvedGaps.outer.right;
+        settings.smartGaps = smartGaps;
+        settings.enforcesMinSizes = enforcesMinSizes;
+        settings.maxWindows = maxWindowsSetting;
+        QByteArray inputs = minFitInputs(capKey, *state, settings);
+        if (overflowed) {
+            m_minFitCaps.insert(capKey, MinFitCap{windowCount, std::move(inputs)});
+        } else if (capIt->inputs != inputs) {
+            m_minFitCaps.erase(capIt);
         }
-        PhosphorGeometry::enforceMinSizes(zones, minSizes, threshold, innerGap);
-        if (debugEnabled && zones != preEnforceZones) {
-            qCDebug(PhosphorTileEngine::lcTileEngine) << "enforceMinSizes: zones adjusted"
-                                                      << "before=" << preEnforceZones << "after=" << zones;
-        }
-    } else if (respectMin && algo->supportsMinSizes() && algo->producesOverlappingZones()) {
-        // Overlap layouts skip enforceMinSizes (its removeRectOverlaps would
-        // destroy the intended stack), but the compositor still forces every
-        // window up to its declared min size. Grow each undersized zone in
-        // place so the emitted rect matches what KWin will produce anyway —
-        // otherwise the engine's model (centering targets, drag-insert hit
-        // tests, lastManagedRect comparisons) disagrees with the real frame.
-        // Position is untouched here; clampZonesToScreen below shifts a grown
-        // zone back on-screen, which for edge-anchored peeks (deck cards
-        // flush against the screen edge) is exactly "grow toward the
-        // interior, keep the anchored edge".
-        for (int i = 0; i < zones.size() && i < minSizes.size(); ++i) {
-            if (minSizes[i].width() > zones[i].width()) {
-                zones[i].setWidth(minSizes[i].width());
-            }
-            if (minSizes[i].height() > zones[i].height()) {
-                zones[i].setHeight(minSizes[i].height());
-            }
-        }
+    } else if (capIt != m_minFitCaps.end()) {
+        // The min-size pass is off: nothing overflows for the minimums.
+        m_minFitCaps.erase(capIt);
     }
+    windowMinSizes.resize(windowCount);
 
     // Bounds clamp: shift zone position so the effective window rect (after
     // the compositor enforces declared min sizes) stays inside the screen.
@@ -347,11 +556,67 @@ bool AutotileEngine::recalculateLayout(const QString& screenId)
     return true;
 }
 
+AutotileEngine::MinFitSettings AutotileEngine::minFitSettings(const QString& screenId) const
+{
+    MinFitSettings settings;
+    settings.screen = screenGeometry(screenId);
+    settings.algorithmId = effectiveAlgorithmId(screenId);
+    const PhosphorTiles::TilingAlgorithm* algo = effectiveAlgorithm(screenId);
+    settings.customParams =
+        resolveAlgorithmCustomParams(screenId, settings.algorithmId, algo, m_config.get(), m_configResolver.get());
+    const PerScreenConfigResolver::EffectiveGaps gaps = m_configResolver->effectiveGaps(screenId);
+    settings.innerGap = gaps.inner;
+    settings.outerTop = gaps.outer.top;
+    settings.outerBottom = gaps.outer.bottom;
+    settings.outerLeft = gaps.outer.left;
+    settings.outerRight = gaps.outer.right;
+    settings.smartGaps = effectiveSmartGaps(screenId);
+    settings.enforcesMinSizes =
+        effectiveRespectMinimumSize(screenId) && algo && algo->supportsMinSizes() && !algo->producesOverlappingZones();
+    settings.maxWindows = effectiveMaxWindows(screenId);
+    return settings;
+}
+
+QByteArray AutotileEngine::minFitInputs(const TilingStateKey& key, const PhosphorTiles::TilingState& state,
+                                        const MinFitSettings& settings) const
+{
+    QByteArray bytes;
+    QDataStream out(&bytes, QIODevice::WriteOnly);
+    out << settings.screen << settings.algorithmId << settings.customParams << settings.innerGap << settings.outerTop
+        << settings.outerBottom << settings.outerLeft << settings.outerRight << settings.smartGaps
+        << settings.enforcesMinSizes << settings.maxWindows << state.masterCount();
+    const PhosphorTiles::TilingStateStore& store = state.store();
+    for (const uint32_t slot : store.orderSlots()) {
+        const QString& wid = store.slotWindowId(slot);
+        if (store.isSlotFloating(slot) && !m_overflow.isOverflowIn(wid, key)) {
+            continue;
+        }
+        out << wid << m_windowMinSizes.value(wid);
+    }
+    return bytes;
+}
+
+QString AutotileEngine::dragHeldWindow(const QString& screenId) const
+{
+    if (m_dragInsertPreview
+        && PhosphorIdentity::VirtualScreenId::samePhysical(m_dragInsertPreview->targetScreenId, screenId)) {
+        return m_dragInsertPreview->windowId;
+    }
+    return QString();
+}
+
+void AutotileEngine::dropMinFitCapsForScreen(const QString& screenId)
+{
+    m_minFitCaps.removeIf([&screenId](const auto& entry) {
+        return entry.key().screenId == screenId;
+    });
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Drag-insert preview
 // ═══════════════════════════════════════════════════════════════════════════
 
-void AutotileEngine::applyTiling(const QString& screenId)
+void AutotileEngine::applyTiling(const QString& screenId, const QStringList& recovered, QStringList* refloated)
 {
     PhosphorTiles::TilingState* state = tilingStateForScreen(screenId);
     if (!state) {
@@ -404,9 +669,26 @@ void AutotileEngine::applyTiling(const QString& screenId)
     // Batch: mutate state first, then collect signals for deferred emission.
     QStringList newlyOverflowed;
     if (initialTiledCount > tileCount) {
-        newlyOverflowed = m_overflow.applyOverflow(screenId, state->tiledWindows(), tileCount);
+        newlyOverflowed =
+            m_overflow.applyOverflow(screenId, state->tiledWindows(), tileCount, currentKeyForScreen(screenId));
         for (const QString& wid : std::as_const(newlyOverflowed)) {
             state->setFloating(wid, true);
+        }
+        // A window the caller's recovery step unfloated in this same pass,
+        // and that still does not fit (its minimum size, most often), ends
+        // the pass floating as it began it. Announcing the float would pair
+        // with the caller's unfloat announcement and make the compositor move
+        // the window on every retile.
+        if (!recovered.isEmpty()) {
+            newlyOverflowed.removeIf([&](const QString& wid) {
+                if (!recovered.contains(wid)) {
+                    return false;
+                }
+                if (refloated) {
+                    refloated->append(wid);
+                }
+                return true;
+            });
         }
     }
 

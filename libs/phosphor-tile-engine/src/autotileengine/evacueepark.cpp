@@ -116,7 +116,7 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
         // The marks are still live here: the prune that drains them runs after.
         const QStringList floats = state->floatingWindows();
         for (const QString& windowId : floats) {
-            if (!m_overflow.isOverflow(windowId)) {
+            if (!m_overflow.isOverflowIn(windowId, it.key())) {
                 ctx.floating.insert(windowId);
             }
         }
@@ -132,6 +132,9 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
         for (const QString& windowId : std::as_const(ctx.order)) {
             if (!windows.contains(windowId)) {
                 windows.append(windowId);
+            }
+            if (const auto min = m_windowMinSizes.constFind(windowId); min != m_windowMinSizes.cend()) {
+                ctx.minSizes.insert(windowId, *min);
             }
         }
         contexts.append(std::move(ctx));
@@ -220,6 +223,7 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
         handoff.toScreenId = screen;
         handoff.wasFloating = ctx.floating.contains(canonical);
         handoff.insertIndex = parkedInsertIndex(ctx, canonical, state);
+        handoff.minSize = ctx.minSizes.value(canonical);
         handoffReceive(handoff);
         if (!state->containsWindow(canonical)) {
             continue;
@@ -230,6 +234,7 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
     // context the window's primary) has run first. A background context: no
     // retile and no focus. The memo retiles it when it comes into view, and a
     // later announce there finds the window held and inserts nothing.
+    std::optional<QSize> parkedMin;
     for (const auto& [index, key] : std::as_const(outOfView)) {
         ParkedTileContext& ctx = contexts[index];
         PhosphorTiles::TilingState* state = tilingStateForKey(key);
@@ -246,6 +251,10 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
                                 m_userTunedSplitRatio, m_userTunedMasterCount);
             if (!state->addWindow(canonical, parkedInsertIndex(ctx, canonical, state))) {
                 continue;
+            }
+            // A window seated in view took its minimum with the handoff.
+            if (!m_states.hasWindow(canonical)) {
+                parkedMin = ctx.minSizes.value(canonical);
             }
             if (ctx.floating.contains(canonical)) {
                 state->setFloating(canonical, true);
@@ -264,6 +273,11 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
             m_dirtyBackgroundContexts.insert(key);
         }
         m_states.addMembership(canonical, key);
+        // After the membership, so the minimum is capped to the screen.
+        if (parkedMin) {
+            storeWindowMinSize(canonical, parkedMin->width(), parkedMin->height());
+            parkedMin.reset();
+        }
         seated = true;
     }
     dropEmptyContexts(m_evacueePark->byOutput);
@@ -320,6 +334,20 @@ void AutotileEngine::dropParked(const QString& windowId, const QString& physical
         }
     }
     dropEmptyContexts(m_evacueePark->byOutput);
+}
+
+void AutotileEngine::updateParkedMinSize(const QString& windowId, const QSize& minSize)
+{
+    if (!m_evacueePark) {
+        return;
+    }
+    for (QVector<ParkedTileContext>& contexts : m_evacueePark->byOutput) {
+        for (ParkedTileContext& ctx : contexts) {
+            if (ctx.pending.contains(windowId)) {
+                ctx.minSizes.insert(windowId, minSize);
+            }
+        }
+    }
 }
 
 bool AutotileEngine::hasParked(const QString& windowId, const QString& physicalScreenId) const

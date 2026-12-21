@@ -621,6 +621,9 @@ QSet<int> AutotileEngine::desktopsWithActiveState() const
     for (const auto& entry : m_scriptStateStash) {
         out.insert(entry.first.desktop);
     }
+    for (auto it = m_minFitCaps.cbegin(); it != m_minFitCaps.cend(); ++it) {
+        out.insert(it.key().desktop);
+    }
     for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
         if (pending.targetDesktop >= 1) {
             out.insert(pending.targetDesktop);
@@ -647,6 +650,10 @@ void AutotileEngine::pruneStatesForDesktop(int removedDesktop)
     // remap moves only the flags of desktops that survive (F1033).
     m_userTunedSplitRatio.removeIf(onRemovedDesktop);
     m_userTunedMasterCount.removeIf(onRemovedDesktop);
+    m_minFitCaps.removeIf([&onRemovedDesktop](const auto& entry) {
+        return onRemovedDesktop(entry.key());
+    });
+    m_overflow.dropContexts(onRemovedDesktop);
     int pruned = 0;
     QStringList releasedWindows;
     QSet<QString> releasedScreens;
@@ -836,6 +843,12 @@ void AutotileEngine::pruneStatesForActivities(const QStringList& validActivities
     }
     const QSet<QString> valid(validActivities.begin(), validActivities.end());
     m_dirtyBackgroundContexts.removeIf([&valid](const TilingStateKey& key) {
+        return !key.activity.isEmpty() && !valid.contains(key.activity);
+    });
+    m_minFitCaps.removeIf([&valid](const auto& entry) {
+        return !entry.key().activity.isEmpty() && !valid.contains(entry.key().activity);
+    });
+    m_overflow.dropContexts([&valid](const TilingStateKey& key) {
         return !key.activity.isEmpty() && !valid.contains(key.activity);
     });
     int pruned = 0;

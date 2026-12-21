@@ -372,6 +372,18 @@ void AutotileEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWid
     qCDebug(PhosphorTileEngine::lcTileEngine)
         << "windowMinSizeUpdated:" << windowId << "minSize=" << minWidth << "x" << minHeight;
 
+    // A window parked with its output takes the new minimum too. The re-seat
+    // lays it out with the parked minimum, and a live host reports a minimum
+    // only when it changes.
+    updateParkedMinSize(windowId, QSize(qMax(0, minWidth), qMax(0, minHeight)));
+
+    // A window that no state holds has no screen to cap the minimum against,
+    // and no close reaches this engine for it. The park, a handoff or an open
+    // gives the minimum when the window arrives.
+    if (!isWindowTracked(windowId)) {
+        return;
+    }
+
     if (!storeWindowMinSize(windowId, minWidth, minHeight)) {
         return; // No change
     }
@@ -381,6 +393,23 @@ void AutotileEngine::windowMinSizeUpdated(const QString& rawWindowId, int minWid
     const QString screenId = stateKey.screenId;
     if (!screenId.isEmpty() && m_states.containsKey(stateKey)) {
         scheduleRetileForScreen(screenId);
+    }
+}
+
+void AutotileEngine::dropMinSizeOnReturnToTiles(const QString& windowId)
+{
+    // The minimum can change while the window floats or is minimized (a
+    // browser loads media, a terminal resizes). A host that reports only
+    // when a window cannot fill its tile leaves a stale entry behind, and a
+    // stale entry can push the split past the user's ratio. Such a host
+    // reports the minimum again after the return. A host that reports every
+    // change at once keeps the entry current, so the entry stays.
+    if (m_liveMinSizeReports) {
+        return;
+    }
+    if (const auto it = m_windowMinSizes.constFind(windowId); it != m_windowMinSizes.constEnd()) {
+        qCDebug(PhosphorTileEngine::lcTileEngine) << "return to tiles: dropped minSize=" << *it << "for" << windowId;
+        m_windowMinSizes.erase(it);
     }
 }
 
@@ -717,7 +746,12 @@ void AutotileEngine::migrateWindowBetweenKeys(const QString& windowId, const Til
         }
     }
     oldState->removeWindow(windowId);
-    m_overflow.migrateWindow(windowId);
+    // Only the mark of the context the window left. A move to another
+    // desktop of the same screen keeps the marks of its other desktops, and
+    // a move to another screen released those contexts before this call.
+    if (m_overflow.isOverflowIn(windowId, oldKey)) {
+        m_overflow.clearOverflowIn(windowId, oldKey);
+    }
     qCInfo(PhosphorTileEngine::lcTileEngine)
         << "Window" << windowId << "moved from" << oldKey.screenId << "to" << newScreenId << "- migrating";
     // Close the hole the departing window left on the SOURCE screen — the

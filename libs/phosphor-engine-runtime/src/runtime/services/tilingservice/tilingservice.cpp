@@ -839,8 +839,27 @@ void TilingService::windowMinSizeUpdated(const QString& windowId, int minWidth, 
     }
     qCDebug(lcDbusTiling) << "windowMinSizeUpdated: windowId=" << windowId << "minSize=" << minWidth << "x"
                           << minHeight;
-    for (PhosphorEngine::IPlacementEngine* engine : enginesTrackingWindow(windowId)) {
-        engine->windowMinSizeUpdated(windowId, qMax(0, minWidth), qMax(0, minHeight));
+    // An open that waits in a queue (the panel-geometry gate, or parked while
+    // a mode flip leaves the screen unclaimed) reaches no engine yet, and the
+    // queue replays the minimum from the open. It takes the new one here.
+    for (PhosphorProtocol::WindowOpenedEntry& entry : m_pendingOpens) {
+        if (entry.windowId == windowId) {
+            entry.minWidth = minWidth;
+            entry.minHeight = minHeight;
+        }
+    }
+    for (ParkedOpen& parked : m_unclaimedOpens) {
+        if (parked.entry.windowId == windowId) {
+            parked.entry.minWidth = minWidth;
+            parked.entry.minHeight = minHeight;
+        }
+    }
+    // An engine that parked the window with its output takes the minimum
+    // too, and re-seats the window with it when the output comes back.
+    for (PhosphorEngine::IPlacementEngine* engine : m_lifecycleEngines) {
+        if (engine->isWindowTracked(windowId) || engine->hasParked(windowId, QString())) {
+            engine->windowMinSizeUpdated(windowId, qMax(0, minWidth), qMax(0, minHeight));
+        }
     }
 }
 

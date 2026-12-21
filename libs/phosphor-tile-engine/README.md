@@ -21,7 +21,7 @@ The engine manages these areas:
 | Lifecycle | When a window opens, the engine runs the active algorithm. When a window closes, it removes the entry from `TilingState` and runs the layout again. Focus events drive the cursor and focus model of the consumer. |
 | Navigation | `NavigationController` is a stateless helper that holds a back-pointer to the engine. It handles focus next, previous and master, swap, rotation, directional focus and swap, position moves, and master ratio and count changes. Stateless means that no member data separates from the engine. |
 | Per-screen overrides | `PerScreenConfigResolver` resolves the effective gap, algorithm, split ratio and master count. It falls back from the per-screen overrides to the global `AutotileConfig`. |
-| Overflow | `OverflowManager` records the windows that were auto-floated when the tiled count is more than `maxWindows`. It returns lists of windows to float and unfloat. The engine does the mutations and emits the signals, so `TilingState` stays the single mutation point. |
+| Overflow | `OverflowManager` records the windows that were auto-floated when the tiled count is more than `maxWindows`, or when the minimum sizes of the windows do not all fit on the screen. The tail of the window order floats in both cases. It returns lists of windows to float and unfloat. The engine does the mutations and emits the signals, so `TilingState` stays the single mutation point. |
 | Restore | Autotile keeps no restore queue of its own. When a window closes while autotiled, its slot goes into the shared `WindowPlacementStore` (through `capturePlacement`). When a window with the same `appId` opens again, it goes back to the same tiling slot. The store keeps 16 entries at most for each `appId`, so it cannot grow without limit. |
 | Per-algorithm settings | `AlgorithmSettings` (split ratio, master count, custom params) is saved when the user switches away from an algorithm and restored on the switch back. Thus each algorithm keeps its tuning. |
 
@@ -33,7 +33,7 @@ The engine manages these areas:
 | `PhosphorTileEngine::AutotileConfig`          | Global config: default algorithm, gaps, master count, per-algorithm `AlgorithmSettings` map |
 | `PhosphorEngine::IAutotileSettings`           | Settings contract the engine reads (declared in `PhosphorEngine`, this library ships the implementation) |
 | `PhosphorTileEngine::NavigationController`    | Stateless helper for focus, swap, rotate, split ratio and master count |
-| `PhosphorTileEngine::OverflowManager`         | Per-screen record of the windows auto-floated when `maxWindows` is exceeded |
+| `PhosphorTileEngine::OverflowManager`         | Record, for each screen and tiling context, of the windows auto-floated past `maxWindows` or past the minimum sizes |
 | `PhosphorTileEngine::PerScreenConfigResolver` | Resolves per-screen overrides over the global config |
 | `PhosphorTileEngine::AlgorithmSettings`       | Per-algorithm split ratio, master count and custom params (saved on switch-away) |
 

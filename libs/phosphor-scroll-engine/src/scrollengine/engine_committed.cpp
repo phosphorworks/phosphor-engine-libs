@@ -16,6 +16,7 @@
 #include <PhosphorScrollEngine/ScrollEngine.h>
 
 #include "enginelimits.h"
+#include "evacueepark_p.h"
 #include "scrollenginelogging.h"
 #include "scrollpark_p.h"
 
@@ -160,8 +161,19 @@ bool ScrollEngine::dropCommittedCrossForUserResize(const QString& windowId, cons
 
 void ScrollEngine::dropCommittedForLoweredMinimum(const QString& windowId, const QSize& oldMin, const QSize& newMin)
 {
-    const auto it = m_committedExtents.find(windowId);
-    if (it == m_committedExtents.end()) {
+    dropCommittedForLoweredMinimumIn(m_committedExtents, windowId, oldMin, newMin);
+    // The park's copy of a parked window answers the same way: the re-seat
+    // puts it back.
+    if (m_evacueePark) {
+        dropCommittedForLoweredMinimumIn(m_evacueePark->committed, windowId, oldMin, newMin);
+    }
+}
+
+void ScrollEngine::dropCommittedForLoweredMinimumIn(QHash<QString, CommittedExtent>& extents, const QString& windowId,
+                                                    const QSize& oldMin, const QSize& newMin)
+{
+    const auto it = extents.find(windowId);
+    if (it == extents.end()) {
         return;
     }
     // Per orientation, by the axis that is its MAIN one: a horizontal strip's
@@ -188,7 +200,7 @@ void ScrollEngine::dropCommittedForLoweredMinimum(const QString& windowId, const
         it->verticalCross = CommittedCrossExtent{};
     }
     if (it->isEmpty()) {
-        m_committedExtents.erase(it);
+        extents.erase(it);
     }
 }
 

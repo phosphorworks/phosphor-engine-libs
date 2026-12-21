@@ -120,6 +120,7 @@ void EngineRuntime::initEnginesAndWiring()
     if (!autotileEngine || !snapEngine || !scrollEngine || !engines.router) {
         qFatal("EngineRuntime::initEnginesAndWiring: createEngines violated its all-engines contract");
     }
+    autotileEngine->setLiveMinSizeReports(m_liveMinSizeReports);
     // The engines borrow the cross-surface resolver. It outlives them through
     // daemon.h's declaration order and stop()'s explicit resets, not through
     // the order of these moves.
