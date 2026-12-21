@@ -1,0 +1,1416 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+// Minimum sizes of tiled windows: a minimum that changes after the window
+// opens, and minimums that cannot all fit on the screen.
+
+#include <PhosphorEngine/InteractiveResize.h>
+#include <PhosphorScreens/IPhysicalScreenSource.h>
+#include <PhosphorScreens/Manager.h>
+#include <PhosphorTileEngine/AutotileConfig.h>
+#include <PhosphorTileEngine/AutotileEngine.h>
+#include <PhosphorTiles/AlgorithmRegistry.h>
+#include <PhosphorTiles/AutotileConstants.h>
+#include <PhosphorTiles/SplitTree.h>
+#include <PhosphorTiles/TilingAlgorithm.h>
+#include <PhosphorTiles/TilingState.h>
+
+#include <QCoreApplication>
+#include <QLoggingCategory>
+#include <QRect>
+#include <QSet>
+#include <QSignalSpy>
+#include <QString>
+#include <QStringList>
+#include <QTest>
+#include <QVector>
+
+#include <memory>
+
+using namespace PhosphorTileEngine;
+using PhosphorEngine::ResizeEdge;
+using PhosphorTiles::AlgorithmRegistry;
+using PhosphorTiles::SplitTree;
+using PhosphorTiles::TilingAlgorithm;
+using PhosphorTiles::TilingParams;
+using PhosphorTiles::TilingState;
+
+namespace {
+
+const QString kScreen = QStringLiteral("S1");
+const QString kScreen2 = QStringLiteral("S2");
+
+/// Equal columns of @p count windows, left to right, with the gaps.
+QVector<QRect> equalColumns(const TilingParams& params, int count)
+{
+    QVector<QRect> zones;
+    if (count <= 0) {
+        return zones;
+    }
+    const QRect area = params.screenGeometry.adjusted(params.outerGaps.left, params.outerGaps.top,
+                                                      -params.outerGaps.right, -params.outerGaps.bottom);
+    const int width = (area.width() - params.innerGap * (count - 1)) / count;
+    for (int i = 0; i < count; ++i) {
+        const int x = area.x() + i * (width + params.innerGap);
+        const int w = (i == count - 1) ? area.right() + 1 - x : width;
+        zones.append(QRect(x, area.y(), w, area.height()));
+    }
+    return zones;
+}
+
+/// Equal columns, left to right, with the gaps. It leaves the minimum sizes to the engine.
+/// With followsWindowCount false it lays out every tiled window of the state whatever
+/// windowCount asks, as an algorithm that cannot lay out fewer windows would.
+class TestColumnsAlgorithm final : public TilingAlgorithm
+{
+    Q_OBJECT
+
+public:
+    explicit TestColumnsAlgorithm(bool followsWindowCount, QObject* parent = nullptr)
+        : TilingAlgorithm(parent)
+        , m_followsWindowCount(followsWindowCount)
+    {
+    }
+
+    QString name() const override
+    {
+        return QStringLiteral("Test Columns");
+    }
+
+    QString description() const override
+    {
+        return QStringLiteral("Headless equal-columns test algorithm");
+    }
+
+    int defaultMaxWindows() const override
+    {
+        return 32;
+    }
+
+    QVector<QRect> calculateZones(const TilingParams& params) const override
+    {
+        const int count =
+            m_followsWindowCount ? params.windowCount : (params.state ? params.state->tiledWindowCount() : 0);
+        return equalColumns(params, count);
+    }
+
+private:
+    bool m_followsWindowCount = true;
+};
+
+/// A split tree with memory, as the bundled dwindle-memory: the tree lays out
+/// the windows when it holds exactly windowCount leaves, and equal columns
+/// lay out any other count.
+class TestMemoryAlgorithm final : public TilingAlgorithm
+{
+    Q_OBJECT
+
+public:
+    explicit TestMemoryAlgorithm(QObject* parent = nullptr)
+        : TilingAlgorithm(parent)
+    {
+    }
+
+    QString name() const override
+    {
+        return QStringLiteral("Test Memory");
+    }
+
+    QString description() const override
+    {
+        return QStringLiteral("Headless split-tree test algorithm with a columns fallback");
+    }
+
+    int defaultMaxWindows() const override
+    {
+        return 32;
+    }
+
+    bool supportsMemory() const noexcept override
+    {
+        return true;
+    }
+
+    void prepareTilingState(TilingState* state) const override
+    {
+        if (!state) {
+            return;
+        }
+        if (!state->splitTree()) {
+            state->setSplitTree(std::make_unique<SplitTree>());
+        }
+        SplitTree* tree = state->splitTree();
+        const QStringList tiled = state->tiledWindows();
+        if (tree && tree->leafOrder() != tiled) {
+            tree->rebuildFromOrder(tiled, state->splitRatio());
+        }
+    }
+
+    QVector<QRect> calculateZones(const TilingParams& params) const override
+    {
+        SplitTree* tree = params.state ? params.state->splitTree() : nullptr;
+        if (tree && params.windowCount > 0 && tree->leafCount() == params.windowCount) {
+            const QRect area = params.screenGeometry.adjusted(params.outerGaps.left, params.outerGaps.top,
+                                                              -params.outerGaps.right, -params.outerGaps.bottom);
+            return tree->applyGeometry(area, params.innerGap);
+        }
+        return equalColumns(params, params.windowCount);
+    }
+};
+
+/// A main column and a stack beside it, as the bundled focus-sidebar. It
+/// leaves the minimum sizes to the engine, and the main column spans every
+/// stack row, so the engine's pairwise fallback solves the stack.
+class TestSidebarAlgorithm final : public TilingAlgorithm
+{
+    Q_OBJECT
+
+public:
+    explicit TestSidebarAlgorithm(QObject* parent = nullptr)
+        : TilingAlgorithm(parent)
+    {
+    }
+
+    QString name() const override
+    {
+        return QStringLiteral("Test Sidebar");
+    }
+
+    QString description() const override
+    {
+        return QStringLiteral("Headless main-and-stack test algorithm");
+    }
+
+    int defaultMaxWindows() const override
+    {
+        return 32;
+    }
+
+    QVector<QRect> calculateZones(const TilingParams& params) const override
+    {
+        QVector<QRect> zones;
+        const int count = params.windowCount;
+        if (count <= 0) {
+            return zones;
+        }
+        const QRect area = params.screenGeometry;
+        if (count == 1) {
+            zones.append(area);
+            return zones;
+        }
+        const int mainWidth = area.width() * 7 / 10;
+        zones.append(QRect(area.x(), area.y(), mainWidth, area.height()));
+        const int stack = count - 1;
+        const int rowHeight = area.height() / stack;
+        for (int i = 0; i < stack; ++i) {
+            const int y = area.y() + i * rowHeight;
+            const int h = (i == stack - 1) ? area.bottom() + 1 - y : rowHeight;
+            zones.append(QRect(area.x() + mainWidth, y, area.width() - mainWidth, h));
+        }
+        return zones;
+    }
+};
+
+class TestPhysicalScreenSource final : public PhosphorScreens::IPhysicalScreenSource
+{
+    Q_OBJECT
+
+public:
+    explicit TestPhysicalScreenSource(const QRect& geometry, QObject* parent = nullptr)
+        : PhosphorScreens::IPhysicalScreenSource(parent)
+    {
+        PhosphorScreens::PhysicalScreen s;
+        s.name = kScreen;
+        s.identifier = kScreen;
+        s.geometry = geometry;
+        s.qscreen = nullptr;
+        m_screens.append(s);
+    }
+
+    /// Adds a second screen at @p geometry.
+    void addSecondScreen(const QRect& geometry)
+    {
+        PhosphorScreens::PhysicalScreen s;
+        s.name = kScreen2;
+        s.identifier = kScreen2;
+        s.geometry = geometry;
+        s.qscreen = nullptr;
+        m_screens.append(s);
+    }
+
+    QVector<PhosphorScreens::PhysicalScreen> screens() const override
+    {
+        return m_screens;
+    }
+
+    PhosphorScreens::PhysicalScreen primaryScreen() const override
+    {
+        return m_screens.isEmpty() ? PhosphorScreens::PhysicalScreen{} : m_screens.first();
+    }
+
+private:
+    QVector<PhosphorScreens::PhysicalScreen> m_screens;
+};
+
+struct EngineFixture
+{
+    TestPhysicalScreenSource screenSource;
+    PhosphorScreens::ScreenManager screenManager;
+    AlgorithmRegistry registry;
+    AutotileEngine engine;
+
+    explicit EngineFixture(const QRect& screenRect = QRect(0, 0, 2000, 1200), bool twoScreens = false)
+        : screenSource(screenRect)
+        , screenManager(PhosphorScreens::ScreenManager::Config{
+              .physicalScreenSource = &screenSource,
+              .useGeometrySensors = false,
+          })
+        , engine(nullptr, nullptr, &screenManager, &registry)
+    {
+        if (twoScreens) {
+            screenSource.addSecondScreen(screenRect.translated(screenRect.width(), 0));
+        }
+        screenManager.start();
+        registry.registerAlgorithm(QStringLiteral("test-columns"), new TestColumnsAlgorithm(true, &registry));
+        registry.registerAlgorithm(QStringLiteral("test-all-columns"), new TestColumnsAlgorithm(false, &registry));
+        registry.registerAlgorithm(QStringLiteral("test-memory"), new TestMemoryAlgorithm(&registry));
+        registry.registerAlgorithm(QStringLiteral("test-sidebar"), new TestSidebarAlgorithm(&registry));
+
+        AutotileConfig cfg;
+        cfg.algorithmId = QStringLiteral("test-columns");
+        cfg.innerGap = 0;
+        cfg.outerGap = 0;
+        cfg.maxWindows = 32;
+        cfg.respectMinimumSize = true;
+        engine.setAlgorithm(cfg.algorithmId);
+        *engine.config() = cfg;
+        engine.setCurrentDesktop(1);
+        engine.setAutotileScreens(twoScreens ? QSet<QString>{kScreen, kScreen2} : QSet<QString>{kScreen});
+    }
+
+    static QString windowId(int index)
+    {
+        return QStringLiteral("org.example.app|win-%1").arg(index);
+    }
+
+    void openWindows(const QVector<int>& minWidths)
+    {
+        for (int i = 0; i < minWidths.size(); ++i) {
+            engine.windowOpened(windowId(i), kScreen, minWidths[i], 0);
+        }
+        engine.retile(kScreen);
+        QCoreApplication::processEvents();
+    }
+
+    void openWindowsWithMins(const QVector<QSize>& minSizes)
+    {
+        for (int i = 0; i < minSizes.size(); ++i) {
+            engine.windowOpened(windowId(i), kScreen, minSizes[i].width(), minSizes[i].height());
+        }
+        engine.retile(kScreen);
+        QCoreApplication::processEvents();
+    }
+
+    void useAlgorithm(const QString& algorithmId)
+    {
+        engine.setAlgorithm(algorithmId);
+        engine.config()->algorithmId = algorithmId;
+    }
+
+    TilingState* state()
+    {
+        return engine.tilingStateForScreen(kScreen);
+    }
+
+    QVector<QRect> zones()
+    {
+        return state() ? state()->calculatedZones() : QVector<QRect>{};
+    }
+};
+
+bool zonesOverlap(const QVector<QRect>& zones)
+{
+    for (int i = 0; i < zones.size(); ++i) {
+        for (int j = i + 1; j < zones.size(); ++j) {
+            if (zones[i].intersects(zones[j])) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+class TestAutotileMinSize : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        QLoggingCategory::setFilterRules(
+            QStringLiteral("org.phosphor.tile-engine=false\norg.phosphor.tiles=false\nphosphor.screens=false"));
+    }
+
+    /// A minimum that a tiled window raises after it opens reaches the layout.
+    void raisedMinimumAfterOpenRelayouts()
+    {
+        EngineFixture fx;
+        fx.openWindows({0, 0});
+        QCOMPARE(fx.zones().size(), 2);
+        QCOMPARE(fx.zones().at(0).width(), 1000);
+
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 1400, 0);
+        QCoreApplication::processEvents();
+
+        const QVector<QRect> zones = fx.zones();
+        QCOMPARE(zones.size(), 2);
+        QVERIFY2(zones.at(0).width() >= 1400, qPrintable(QStringLiteral("width %1").arg(zones.at(0).width())));
+        QVERIFY(!zonesOverlap(zones));
+        QVERIFY(QRect(0, 0, 2000, 1200).contains(zones.at(1)));
+    }
+
+    /// Minimums that cannot all fit: the min-aware split keeps every tile at
+    /// or above its minimum, and the windows that do not fit overflow (float)
+    /// instead of a squeeze below the minimum that overlaps the tiles.
+    void minimumsThatCannotFitOverflow()
+    {
+        EngineFixture fx;
+        QSignalSpy batchFloated(&fx.engine, &AutotileEngine::windowsBatchFloated);
+        fx.openWindows({900, 900, 900});
+
+        const QVector<QRect> zones = fx.zones();
+        QCOMPARE(zones.size(), 2);
+        for (const QRect& zone : zones) {
+            QVERIFY2(zone.width() >= 900, qPrintable(QStringLiteral("width %1").arg(zone.width())));
+            QVERIFY(QRect(0, 0, 2000, 1200).contains(zone));
+        }
+        QVERIFY(!zonesOverlap(zones));
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+        QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(0)));
+        QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(1)));
+        QCOMPARE(batchFloated.count(), 1);
+        QCOMPARE(batchFloated.at(0).at(0).toStringList(), QStringList{EngineFixture::windowId(2)});
+    }
+
+    /// A tiled window that raises its minimum past what fits pushes the last
+    /// window out, and the window returns when the minimum drops again.
+    void raisedMinimumOverflowsAndReturns()
+    {
+        EngineFixture fx;
+        fx.openWindows({300, 300, 300});
+        QCOMPARE(fx.zones().size(), 3);
+
+        QSignalSpy batchFloated(&fx.engine, &AutotileEngine::windowsBatchFloated);
+        QSignalSpy synced(&fx.engine, &AutotileEngine::windowFloatingStateSynced);
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 1500, 0);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(fx.zones().size(), 2);
+        QVERIFY(fx.zones().at(0).width() >= 1500);
+        QVERIFY(fx.zones().at(1).width() >= 300);
+        QVERIFY(!zonesOverlap(fx.zones()));
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+        QCOMPARE(batchFloated.count(), 1);
+
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 300, 0);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(fx.zones().size(), 3);
+        QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(2)));
+        QCOMPARE(synced.count(), 1);
+        QCOMPARE(synced.at(0).at(0).toString(), EngineFixture::windowId(2));
+        QCOMPARE(synced.at(0).at(1).toBool(), false);
+    }
+
+    /// A retile that frees no room announces no float change for a window
+    /// that overflowed because of the minimums: the tentative return and the
+    /// second overflow in the same pass cancel out.
+    void retileWithoutRoomStaysQuiet()
+    {
+        EngineFixture fx;
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+
+        QSignalSpy batchFloated(&fx.engine, &AutotileEngine::windowsBatchFloated);
+        QSignalSpy synced(&fx.engine, &AutotileEngine::windowFloatingStateSynced);
+        QSignalSpy tiled(&fx.engine, &AutotileEngine::windowsTiled);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+        QCOMPARE(fx.zones().size(), 2);
+        QCOMPARE(batchFloated.count(), 0);
+        QCOMPARE(synced.count(), 0);
+        QVERIFY(!tiled.isEmpty());
+        QVERIFY(!tiled.last().at(0).toString().contains(EngineFixture::windowId(2)));
+    }
+
+    /// Smart gaps follow the window count the minimums leave: a lone window that
+    /// remains after the overflow fills the screen with no gaps.
+    void smartGapsFollowTheOverflowCount()
+    {
+        EngineFixture fx;
+        fx.engine.config()->innerGap = 8;
+        fx.engine.config()->outerGap = 8;
+        fx.engine.config()->smartGaps = true;
+        fx.openWindows({1300, 1300});
+
+        QCOMPARE(fx.zones().size(), 1);
+        QCOMPARE(fx.zones().at(0), QRect(0, 0, 2000, 1200));
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(1)));
+    }
+
+    /// An algorithm that cannot lay out fewer windows than the state tiles keeps
+    /// its full layout: nothing overflows, and the layout does not fail.
+    void algorithmWithoutFewerWindowsKeepsItsLayout()
+    {
+        EngineFixture fx;
+        fx.engine.setAlgorithm(QStringLiteral("test-all-columns"));
+        fx.engine.config()->algorithmId = QStringLiteral("test-all-columns");
+        fx.openWindows({900, 900, 900});
+
+        QCOMPARE(fx.zones().size(), 3);
+        QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(2)));
+    }
+
+    /// The windows that overflow are the tail of the window order, as for
+    /// maxWindows: the minimums of the windows ahead decide how many tile. A
+    /// wide window at the front can push out two windows that would fit
+    /// together.
+    void overflowFloatsTheTailOfTheOrder()
+    {
+        EngineFixture fx;
+        fx.openWindows({1500, 900, 900});
+        QCOMPARE(fx.zones().size(), 1);
+        QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(0)));
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(1)));
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+    }
+
+    /// A closed window frees room, and the window that overflowed returns.
+    void closeFreesRoomForTheOverflowedWindow()
+    {
+        EngineFixture fx;
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+
+        QSignalSpy synced(&fx.engine, &AutotileEngine::windowFloatingStateSynced);
+        fx.engine.windowClosed(EngineFixture::windowId(0));
+        QCoreApplication::processEvents();
+
+        QCOMPARE(fx.zones().size(), 2);
+        QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(2)));
+        QCOMPARE(synced.count(), 1);
+        QCOMPARE(synced.at(0).at(0).toString(), EngineFixture::windowId(2));
+        QCOMPARE(synced.at(0).at(1).toBool(), false);
+    }
+
+    /// The overflowed window that lowers its own minimum returns.
+    void loweredMinimumOfTheOverflowedWindowReturnsIt()
+    {
+        EngineFixture fx;
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(2), 100, 0);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(fx.zones().size(), 3);
+        QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(2)));
+    }
+
+    /// While a window stays out because of the minimums, a retile and an
+    /// interactive resize keep the split ratios of a memory layout and the
+    /// last tiled focus. The overflowed window does not return and leave
+    /// again on each retile, which rebuilt the split tree.
+    void memoryRatiosAndFocusHoldWhileOverflowed()
+    {
+        EngineFixture fx;
+        fx.useAlgorithm(QStringLiteral("test-memory"));
+        fx.openWindowsWithMins({QSize(1100, 700), QSize(0, 0), QSize(1100, 700)});
+        TilingState* state = fx.state();
+        QVERIFY(state);
+        QCOMPARE(fx.zones().size(), 2);
+        QVERIFY(state->isFloating(EngineFixture::windowId(2)));
+        QVERIFY(state->splitTree());
+        QCOMPARE(state->splitTree()->leafCount(), 2);
+
+        state->setFocusedWindow(EngineFixture::windowId(1));
+        state->setFocusedWindow(EngineFixture::windowId(2));
+        QCOMPARE(state->lastTiledFocus(), EngineFixture::windowId(1));
+
+        const qreal before = state->splitTree()->splitRatio(state->splitTree()->rootHandle());
+        const auto handle = fx.engine.beginInteractiveResize(EngineFixture::windowId(0), ResizeEdge::Right, kScreen);
+        QVERIFY(handle.has_value());
+        QVERIFY(fx.engine.updateInteractiveResize(*handle, QPoint(300, 0)).valid);
+        QVERIFY(fx.engine.commitInteractiveResize(*handle, {}));
+        QCoreApplication::processEvents();
+
+        QVERIFY(state->splitTree());
+        const qreal tuned = state->splitTree()->splitRatio(state->splitTree()->rootHandle());
+        QVERIFY2(tuned > before, qPrintable(QStringLiteral("ratio %1 -> %2").arg(before).arg(tuned)));
+        const int tunedWidth = fx.zones().at(0).width();
+
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(state->splitTree()->splitRatio(state->splitTree()->rootHandle()), tuned);
+        QCOMPARE(fx.zones().size(), 2);
+        QCOMPARE(fx.zones().at(0).width(), tunedWidth);
+        QVERIFY(state->isFloating(EngineFixture::windowId(2)));
+        QCOMPARE(state->lastTiledFocus(), EngineFixture::windowId(1));
+    }
+
+    /// A drag-insert preview into a screen that the minimums fill does not
+    /// float the dragged window: the window ahead of it in the order gives way.
+    void dragPreviewKeepsTheDraggedWindowTiled()
+    {
+        EngineFixture fx;
+        fx.openWindowsWithMins({QSize(1100, 0), QSize(800, 0), QSize(900, 0)});
+        const QString dragged = EngineFixture::windowId(2);
+        QVERIFY(fx.state()->isFloating(dragged));
+
+        QSignalSpy batchFloated(&fx.engine, &AutotileEngine::windowsBatchFloated);
+        QVERIFY(fx.engine.beginDragInsertPreview(dragged, kScreen));
+        QCoreApplication::processEvents();
+
+        QVERIFY(!fx.state()->isFloating(dragged));
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(1)));
+        for (const QList<QVariant>& args : std::as_const(batchFloated)) {
+            QVERIFY(!args.at(0).toStringList().contains(dragged));
+        }
+
+        fx.engine.updateDragInsertPreview(0);
+        QCOMPARE(fx.state()->tiledWindowIndex(dragged), 0);
+
+        QSignalSpy synced(&fx.engine, &AutotileEngine::windowFloatingStateSynced);
+        fx.engine.commitDragInsertPreview();
+        QCoreApplication::processEvents();
+
+        QVERIFY(!fx.state()->isFloating(dragged));
+        QCOMPARE(fx.state()->tiledWindowIndex(dragged), 0);
+        QCOMPARE(fx.zones().size(), 2);
+        QVERIFY(fx.zones().at(0).width() >= 900);
+        for (const QList<QVariant>& args : std::as_const(synced)) {
+            if (args.at(0).toString() == dragged) {
+                QCOMPARE(args.at(1).toBool(), fx.state()->isFloating(dragged));
+            }
+        }
+        for (const QList<QVariant>& args : std::as_const(batchFloated)) {
+            QVERIFY(!args.at(0).toStringList().contains(dragged));
+        }
+    }
+
+    /// Minimums that fit in a stack beside a main column tile every window:
+    /// the short stack window takes room from the window past its neighbor.
+    /// A min-size pass that could not pass room along the stack read the
+    /// layout as full and floated a window that fits.
+    void stackMinimumsThatFitDoNotOverflow()
+    {
+        EngineFixture fx;
+        fx.useAlgorithm(QStringLiteral("test-sidebar"));
+        fx.openWindowsWithMins({QSize(0, 0), QSize(0, 600), QSize(0, 300), QSize(0, 0)});
+
+        const QVector<QRect> zones = fx.zones();
+        QCOMPARE(zones.size(), 4);
+        for (int i = 0; i < 4; ++i) {
+            QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(i)));
+        }
+        QVERIFY2(zones.at(1).height() >= 600, qPrintable(QString::number(zones.at(1).height())));
+        QVERIFY2(zones.at(2).height() >= 300, qPrintable(QString::number(zones.at(2).height())));
+        QVERIFY(!zonesOverlap(zones));
+    }
+
+    /// Turning "respect minimum size" off returns the windows that the
+    /// minimums pushed out, on the next retile.
+    void respectMinimumOffReturnsTheOverflowedWindows()
+    {
+        EngineFixture fx;
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+
+        fx.engine.config()->respectMinimumSize = false;
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+
+        QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(2)));
+        QCOMPARE(fx.zones().size(), 3);
+    }
+
+    /// A screen keeps one tiling state per desktop, and each keeps what the
+    /// minimums allow. A switch to a desktop that overflows too and back
+    /// keeps the tuned split ratio of the first desktop: its overflowed window
+    /// does not return and leave again, which rebuilds the split tree.
+    void desktopSwitchKeepsTheRatiosWhileOverflowed()
+    {
+        EngineFixture fx;
+        fx.useAlgorithm(QStringLiteral("test-memory"));
+        fx.openWindowsWithMins({QSize(1100, 700), QSize(0, 0), QSize(1100, 700)});
+        TilingState* first = fx.state();
+        QVERIFY(first && first->splitTree());
+        QVERIFY(first->isFloating(EngineFixture::windowId(2)));
+        const auto handle = fx.engine.beginInteractiveResize(EngineFixture::windowId(0), ResizeEdge::Right, kScreen);
+        QVERIFY(handle.has_value());
+        QVERIFY(fx.engine.updateInteractiveResize(*handle, QPoint(300, 0)).valid);
+        QVERIFY(fx.engine.commitInteractiveResize(*handle, {}));
+        QCoreApplication::processEvents();
+        const qreal tuned = first->splitTree()->splitRatio(first->splitTree()->rootHandle());
+
+        fx.engine.setCurrentDesktop(2);
+        for (int i = 10; i < 13; ++i) {
+            const QSize min = (i == 11) ? QSize(0, 0) : QSize(1100, 700);
+            fx.engine.windowOpened(EngineFixture::windowId(i), kScreen, min.width(), min.height());
+        }
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state() != first);
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(12)));
+
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QCOMPARE(fx.state(), first);
+        QVERIFY(first->isFloating(EngineFixture::windowId(2)));
+        QVERIFY(first->splitTree());
+        QCOMPARE(first->splitTree()->splitRatio(first->splitTree()->rootHandle()), tuned);
+    }
+
+    /// A desktop renumber moves the overflow cap with the state, so the
+    /// overflowed window stays floating and the tuned ratio stays.
+    void desktopRenumberKeepsTheRatiosWhileOverflowed()
+    {
+        EngineFixture fx;
+        fx.useAlgorithm(QStringLiteral("test-memory"));
+        fx.engine.setCurrentDesktop(3);
+        fx.openWindowsWithMins({QSize(1100, 700), QSize(0, 0), QSize(1100, 700)});
+        TilingState* moved = fx.state();
+        QVERIFY(moved && moved->splitTree());
+        QVERIFY(moved->isFloating(EngineFixture::windowId(2)));
+        const auto handle = fx.engine.beginInteractiveResize(EngineFixture::windowId(0), ResizeEdge::Right, kScreen);
+        QVERIFY(handle.has_value());
+        QVERIFY(fx.engine.updateInteractiveResize(*handle, QPoint(300, 0)).valid);
+        QVERIFY(fx.engine.commitInteractiveResize(*handle, {}));
+        QCoreApplication::processEvents();
+        const qreal tuned = moved->splitTree()->splitRatio(moved->splitTree()->rootHandle());
+
+        fx.engine.pruneStatesForDesktop(2);
+        fx.engine.renumberDesktopsAfterRemoval(2);
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QCOMPARE(fx.state(), moved);
+        QVERIFY(moved->isFloating(EngineFixture::windowId(2)));
+        QVERIFY(fx.engine.overflowMarks().isOverflowIn(EngineFixture::windowId(2),
+                                                       PhosphorEngine::TilingStateKey{kScreen, 2, QString()}));
+        QVERIFY(!fx.engine.overflowMarks().isOverflowIn(EngineFixture::windowId(2),
+                                                        PhosphorEngine::TilingStateKey{kScreen, 3, QString()}));
+        QVERIFY(moved->splitTree());
+        QCOMPARE(moved->splitTree()->splitRatio(moved->splitTree()->rootHandle()), tuned);
+    }
+
+    /// A removed desktop takes its overflow marks with it, through the prune
+    /// of its states and through the renumber of the desktops. The window
+    /// stays tiled on the desktop it still has.
+    void desktopPruneDropsTheOverflowMark_data()
+    {
+        QTest::addColumn<bool>("renumber");
+        QTest::newRow("prune") << false;
+        QTest::newRow("renumber") << true;
+    }
+
+    void desktopPruneDropsTheOverflowMark()
+    {
+        QFETCH(bool, renumber);
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(2);
+        fx.openWindows({100, 100, 900});
+        QVERIFY(!fx.state()->isFloating(wid));
+        fx.engine.setCurrentDesktop(4);
+        fx.engine.windowOpened(EngineFixture::windowId(10), kScreen, 900, 0);
+        fx.engine.windowOpened(EngineFixture::windowId(11), kScreen, 900, 0);
+        fx.engine.reconcileWindowMemberships(wid, [&wid](const QString& w) {
+            PhosphorEngine::DesktopSpan s;
+            s.known = true;
+            s.desktops = w == wid ? QSet<int>{1, 4} : QSet<int>{4};
+            return s;
+        });
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+        QVERIFY(fx.engine.overflowMarks().isOverflowIn(wid, PhosphorEngine::TilingStateKey{kScreen, 4, QString()}));
+
+        fx.engine.setCurrentDesktop(1);
+        if (renumber) {
+            fx.engine.renumberDesktopsAfterRemoval(4);
+        } else {
+            fx.engine.pruneStatesForDesktop(4);
+        }
+        QVERIFY(!fx.engine.overflowMarks().isOverflow(wid));
+        QVERIFY(!fx.state()->isFloating(wid));
+    }
+
+    /// The overflow cap of a removed activity goes with its states.
+    void activityPruneDropsTheOverflowCap()
+    {
+        EngineFixture fx;
+        fx.engine.setCurrentActivity(QStringLiteral("gone"));
+        fx.engine.setCurrentDesktop(4);
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+        QVERIFY(fx.engine.desktopsWithActiveState().contains(4));
+
+        fx.engine.setCurrentActivity(QStringLiteral("kept"));
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.pruneStatesForActivities({QStringLiteral("kept")});
+        QVERIFY(!fx.engine.desktopsWithActiveState().contains(4));
+        QVERIFY(!fx.engine.overflowMarks().isOverflow(EngineFixture::windowId(2)));
+    }
+
+    /// A window that overflowed on one desktop still returns when room opens
+    /// there, after a retile on another desktop of the same screen.
+    void overflowOnAnotherDesktopReturns()
+    {
+        EngineFixture fx;
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.windowOpened(EngineFixture::windowId(10), kScreen, 0, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(2), 100, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(2)));
+        QCOMPARE(fx.zones().size(), 3);
+    }
+
+    /// A minimum larger than the area inside the outer gaps cannot fit in any
+    /// layout. The window takes what the area gives, and it does not push the
+    /// windows behind it out.
+    void minimumPastTheGappedAreaDoesNotOverflowTheRest()
+    {
+        EngineFixture fx;
+        fx.engine.config()->outerGap = 200;
+        fx.engine.config()->smartGaps = false;
+        fx.openWindowsWithMins({QSize(0, 900), QSize(0, 0), QSize(0, 0)});
+        QCOMPARE(fx.zones().size(), 3);
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(i)));
+        }
+    }
+
+    /// A window under a plain interactive move, with no drag-insert preview,
+    /// keeps its place in the order: the minimums overflow the tail, as they
+    /// do without a move.
+    void plainMoveKeepsTheOrder()
+    {
+        EngineFixture fx;
+        fx.openWindows({300, 300, 300});
+        fx.engine.setInteractiveDragWindow(EngineFixture::windowId(2));
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 1500, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+        QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(1)));
+
+        fx.engine.setInteractiveDragWindow(QString());
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 300, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(fx.zones().size(), 3);
+        QCOMPARE(fx.state()->tiledWindowIndex(EngineFixture::windowId(1)), 1);
+        QCOMPARE(fx.state()->tiledWindowIndex(EngineFixture::windowId(2)), 2);
+    }
+
+    /// A host that reports minimums live keeps the minimum of a window that
+    /// returns to the tiles, so the first layout after the return respects
+    /// it. By default the return drops it, and the host reports it again.
+    void liveMinSizeReportsKeepTheMinimumOnTheReturn_data()
+    {
+        QTest::addColumn<bool>("live");
+        QTest::newRow("default") << false;
+        QTest::newRow("live reports") << true;
+    }
+
+    void liveMinSizeReportsKeepTheMinimumOnTheReturn()
+    {
+        QFETCH(bool, live);
+        EngineFixture fx;
+        fx.engine.setLiveMinSizeReports(live);
+        fx.openWindows({1400, 0});
+        const QString wid = EngineFixture::windowId(0);
+        fx.engine.toggleWindowFloat(wid, kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+        QCOMPARE(fx.engine.windowMinimumSize(wid), QSize(1400, 0));
+        fx.engine.toggleWindowFloat(wid, kScreen);
+        QVERIFY(!fx.state()->isFloating(wid));
+        QCOMPARE(fx.engine.windowMinimumSize(wid), live ? QSize(1400, 0) : QSize(0, 0));
+        if (live) {
+            const int index = fx.state()->tiledWindowIndex(wid);
+            QVERIFY(index >= 0 && index < fx.zones().size());
+            QVERIFY2(fx.zones().at(index).width() >= 1400, qPrintable(QString::number(fx.zones().at(index).width())));
+        }
+    }
+
+    /// A window with no minimum still needs a tile. When the minimums of the
+    /// other windows take the whole screen, the min-size pass would squeeze
+    /// its zone to nothing, so the window overflows instead.
+    void unconstrainedWindowIsNotSqueezedToNothing()
+    {
+        EngineFixture fx;
+        fx.openWindows({1000, 1000, 0});
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+        QCOMPARE(fx.zones().size(), 2);
+        for (const QRect& zone : fx.zones()) {
+            QVERIFY2(zone.width() >= 1000, qPrintable(QString::number(zone.width())));
+        }
+    }
+
+    /// An unfloat into a screen that the minimums fill floats the window
+    /// again, and the overflow pass records the count the minimums allow. A
+    /// caller that retries the unfloat is then refused at once, as the
+    /// maxWindows cap refuses it: no unfloat, retile and float again.
+    void unfloatRetryIntoFullMinimumsIsRefused()
+    {
+        EngineFixture fx;
+        fx.openWindows({0, 0, 0});
+        const QString wid = EngineFixture::windowId(2);
+        fx.engine.setWindowFloat(wid, true, kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 1000, 0);
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(1), 1000, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QCOMPARE(fx.zones().size(), 2);
+
+        fx.engine.setWindowFloat(wid, false, kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+        QCOMPARE(fx.zones().size(), 2);
+
+        QSignalSpy batchFloated(&fx.engine, &AutotileEngine::windowsBatchFloated);
+        QSignalSpy synced(&fx.engine, &AutotileEngine::windowFloatingStateSynced);
+        fx.engine.setWindowFloat(wid, false, kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+        QCOMPARE(batchFloated.count(), 0);
+        QCOMPARE(synced.count(), 1);
+        QCOMPARE(synced.at(0).at(0).toString(), wid);
+        QCOMPARE(synced.at(0).at(1).toBool(), true);
+
+        // Room opens: the minimums drop, and the window returns.
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(1), 0, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+        QCOMPARE(fx.zones().size(), 3);
+    }
+
+    /// The min-fit cap counts only the windows that tiled or overflowed. A
+    /// window that floated for another reason (a minimize) is not in it, so
+    /// its unfloat goes ahead where the minimums leave room for it.
+    void unfloatOfAWindowTheCapDidNotCountTiles()
+    {
+        EngineFixture fx;
+        fx.openWindows({900, 0, 1500});
+        const QString wid = EngineFixture::windowId(1);
+        QVERIFY(!fx.state()->isFloating(wid));
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+
+        fx.engine.setWindowFloat(wid, true, kScreen);
+        QCoreApplication::processEvents();
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+        QVERIFY(fx.state()->isFloating(EngineFixture::windowId(2)));
+        QCOMPARE(fx.zones().size(), 1);
+
+        QSignalSpy batchFloated(&fx.engine, &AutotileEngine::windowsBatchFloated);
+        fx.engine.setWindowFloat(wid, false, kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+        QCOMPARE(fx.zones().size(), 2);
+        QCOMPARE(batchFloated.count(), 0);
+    }
+
+    /// A minimum reported for a window that only the park holds goes into
+    /// the park, not into the engine's minimums: no screen caps it there,
+    /// and no close of the window reaches this engine.
+    void parkedOnlyMinimumIsNotStored()
+    {
+        EngineFixture fx;
+        fx.engine.setLiveMinSizeReports(true);
+        fx.openWindows({0});
+        const QString wid = EngineFixture::windowId(0);
+        QCOMPARE(fx.engine.parkOutput(kScreen).size(), 1);
+        fx.engine.pruneStatesForRemovedScreen(kScreen);
+        QVERIFY(!fx.engine.isWindowTracked(wid));
+        QVERIFY(fx.engine.hasParked(wid, kScreen));
+
+        fx.engine.windowMinSizeUpdated(wid, 5000, 0);
+        QCOMPARE(fx.engine.windowMinimumSize(wid), QSize(0, 0));
+
+        fx.engine.setAutotileScreens(QSet<QString>{kScreen});
+        fx.engine.setCurrentDesktop(1);
+        QVERIFY(fx.engine.readoptParked(wid, kScreen, kScreen));
+        const int cap = static_cast<int>(2000 * PhosphorTiles::AutotileDefaults::MaxSplitRatio);
+        QCOMPARE(fx.engine.windowMinimumSize(wid), QSize(cap, 0));
+    }
+
+    /// A window can hold places on two desktops of a screen. Its overflow
+    /// mark stays while another desktop tiles it, and while a drag holds it on
+    /// another screen, so it returns where it overflowed when room opens.
+    void overflowMarkStaysWhileAnotherPlaceHoldsTheWindow_data()
+    {
+        QTest::addColumn<bool>("drag");
+        QTest::newRow("tiled on another desktop") << false;
+        QTest::newRow("dragged to another screen") << true;
+    }
+
+    void overflowMarkStaysWhileAnotherPlaceHoldsTheWindow()
+    {
+        QFETCH(bool, drag);
+        EngineFixture fx(QRect(0, 0, 2000, 1200), true);
+        const QString wid = EngineFixture::windowId(2);
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(wid));
+        const auto span = [&wid](const QString& w) {
+            PhosphorEngine::DesktopSpan s;
+            s.known = true;
+            s.desktops = w == wid ? QSet<int>{1, 2} : QSet<int>{1};
+            return s;
+        };
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.reconcileWindowMemberships(wid, span);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+
+        QVERIFY(!fx.state()->isFloating(wid));
+        if (drag) {
+            QVERIFY(fx.engine.beginDragInsertPreview(wid, kScreen2));
+            fx.engine.retile(kScreen);
+            QCoreApplication::processEvents();
+            fx.engine.cancelDragInsertPreview();
+            QCoreApplication::processEvents();
+        }
+
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 100, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+
+        // The window now tiles on both desktops, so its mark is gone. When the
+        // room goes again, it overflows again: a mark left behind would keep
+        // it out of the windows that the overflow floats.
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 900, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+        QCOMPARE(fx.zones().size(), 2);
+    }
+
+    /// A window that overflowed on one desktop and arrives on another desktop
+    /// at the tail of a full layout overflows there too. It does not keep a
+    /// tile with no zone.
+    void overflowedWindowOverflowsOnAnotherDesktopToo()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(2);
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(wid));
+
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.windowOpened(EngineFixture::windowId(10), kScreen, 900, 0);
+        fx.engine.windowOpened(EngineFixture::windowId(11), kScreen, 900, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        const auto span = [&wid](const QString& w) {
+            PhosphorEngine::DesktopSpan s;
+            s.known = true;
+            s.desktops = w == wid
+                ? QSet<int>{1, 2}
+                : (w.endsWith(QLatin1String("-10")) || w.endsWith(QLatin1String("-11")) ? QSet<int>{2} : QSet<int>{1});
+            return s;
+        };
+        fx.engine.reconcileWindowMemberships(wid, span);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->containsWindow(wid));
+        QCOMPARE(fx.zones().size(), 2);
+        QVERIFY(fx.state()->isFloating(wid));
+        QCOMPARE(fx.state()->tiledWindowCount(), 2);
+    }
+
+    /// The user's own float on one desktop stays when the window overflows
+    /// and returns on another desktop.
+    void userFloatOnAnotherDesktopStays()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(2);
+        fx.openWindows({900, 900, 0});
+        QVERIFY(!fx.state()->isFloating(wid));
+        const auto span = [&wid](const QString& w) {
+            PhosphorEngine::DesktopSpan s;
+            s.known = true;
+            s.desktops = w == wid ? QSet<int>{1, 2} : QSet<int>{1};
+            return s;
+        };
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.reconcileWindowMemberships(wid, span);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->containsWindow(wid));
+        fx.engine.toggleWindowFloat(wid, kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.windowMinSizeUpdated(wid, 900, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+        // The overflow mark of desktop 1 does not return the user's float.
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 100, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+    }
+
+    /// A window that overflowed on two desktops returns on each of them when
+    /// it fits there. A return on one desktop keeps the mark of the other.
+    void overflowOnTwoDesktopsReturnsOnBoth()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(2);
+        const QString w10 = EngineFixture::windowId(10);
+        const QString w11 = EngineFixture::windowId(11);
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(wid));
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.windowOpened(w10, kScreen, 900, 0);
+        fx.engine.windowOpened(w11, kScreen, 900, 0);
+        const auto span = [&](const QString& w) {
+            PhosphorEngine::DesktopSpan s;
+            s.known = true;
+            s.desktops = w == wid ? QSet<int>{1, 2} : (w == w10 || w == w11 ? QSet<int>{2} : QSet<int>{1});
+            return s;
+        };
+        fx.engine.reconcileWindowMemberships(wid, span);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 100, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.windowMinSizeUpdated(w10, 100, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+        QCOMPARE(fx.zones().size(), 3);
+    }
+
+    /// The user floats a window on one desktop after it returned there. The
+    /// overflow mark of another desktop stays, so the window returns there
+    /// when room opens: after a float toggle, and after a minimize.
+    void userFloatOnOneDesktopKeepsTheOverflowOfAnother_data()
+    {
+        QTest::addColumn<bool>("minimize");
+        QTest::newRow("float toggle") << false;
+        QTest::newRow("minimize") << true;
+    }
+
+    void userFloatOnOneDesktopKeepsTheOverflowOfAnother()
+    {
+        QFETCH(bool, minimize);
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(2);
+        const QString w10 = EngineFixture::windowId(10);
+        const QString w11 = EngineFixture::windowId(11);
+        fx.openWindows({900, 900, 900});
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.windowOpened(w10, kScreen, 900, 0);
+        fx.engine.windowOpened(w11, kScreen, 900, 0);
+        const auto span = [&](const QString& w) {
+            PhosphorEngine::DesktopSpan s;
+            s.known = true;
+            s.desktops = w == wid ? QSet<int>{1, 2} : (w == w10 || w == w11 ? QSet<int>{2} : QSet<int>{1});
+            return s;
+        };
+        fx.engine.reconcileWindowMemberships(wid, span);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 100, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+        if (minimize) {
+            fx.engine.setWindowFloat(wid, true, kScreen);
+        } else {
+            fx.engine.toggleWindowFloat(wid, kScreen);
+        }
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.windowMinSizeUpdated(w10, 100, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+        QCOMPARE(fx.zones().size(), 3);
+    }
+
+    /// A focus report on another desktop moves a window from the desktop it
+    /// left. Its overflow mark on a third desktop stays, so the window still
+    /// returns there when room opens.
+    void focusMoveKeepsTheOverflowOfAnotherDesktop()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(2);
+        const QString w10 = EngineFixture::windowId(10);
+        const QString w11 = EngineFixture::windowId(11);
+        fx.openWindows({100, 100, 900});
+        QVERIFY(!fx.state()->isFloating(wid));
+        fx.engine.setCurrentDesktop(3);
+        fx.engine.windowOpened(w10, kScreen, 900, 0);
+        fx.engine.windowOpened(w11, kScreen, 900, 0);
+        fx.engine.reconcileWindowMemberships(wid, [&](const QString& w) {
+            PhosphorEngine::DesktopSpan s;
+            s.known = true;
+            s.desktops = w == wid ? QSet<int>{1, 3} : (w == w10 || w == w11 ? QSet<int>{3} : QSet<int>{1});
+            return s;
+        });
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+        const PhosphorEngine::TilingStateKey desktop3{kScreen, 3, QString()};
+        QVERIFY(fx.engine.overflowMarks().isOverflowIn(wid, desktop3));
+
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.windowFocused(wid, kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state() && fx.state()->containsWindow(wid));
+        QVERIFY(fx.engine.overflowMarks().isOverflowIn(wid, desktop3));
+
+        fx.engine.setCurrentDesktop(3);
+        fx.engine.windowMinSizeUpdated(w10, 100, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+        QCOMPARE(fx.zones().size(), 3);
+    }
+
+    /// A focus report on another desktop moves an overflowed window from the
+    /// desktop it left. Its mark there goes with it.
+    void focusMoveDropsTheMarkOfTheDesktopItLeft()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(2);
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(wid));
+        const PhosphorEngine::TilingStateKey desktop1{kScreen, 1, QString()};
+        QVERIFY(fx.engine.overflowMarks().isOverflowIn(wid, desktop1));
+
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.windowFocused(wid, kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state() && fx.state()->containsWindow(wid));
+        QVERIFY(!fx.engine.overflowMarks().isOverflowIn(wid, desktop1));
+    }
+
+    /// A drag to another screen that commits ends the place the window had on
+    /// its old screen, and the overflow mark of that place goes at once.
+    void crossScreenDragCommitDropsTheOldMark()
+    {
+        EngineFixture fx(QRect(0, 0, 2000, 1200), true);
+        const QString wid = EngineFixture::windowId(2);
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(wid));
+        QVERIFY(fx.engine.overflowMarks().isOverflow(wid));
+        QVERIFY(fx.engine.beginDragInsertPreview(wid, kScreen2));
+        fx.engine.commitDragInsertPreview();
+        // At the commit, not at the next retile of the old screen, which
+        // purges a mark of a window that its state no longer holds.
+        QVERIFY(!fx.engine.overflowMarks().isOverflow(wid));
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.engine.overflowMarks().isOverflow(wid));
+    }
+
+    /// A drag of an overflowed window to another screen that the user cancels
+    /// puts the window back as overflow. It returns when room opens.
+    void crossScreenDragCancelKeepsTheOverflow()
+    {
+        EngineFixture fx(QRect(0, 0, 2000, 1200), true);
+        const QString wid = EngineFixture::windowId(2);
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(wid));
+        QVERIFY(fx.engine.beginDragInsertPreview(wid, kScreen2));
+        QCoreApplication::processEvents();
+        fx.engine.cancelDragInsertPreview();
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->containsWindow(wid));
+        QVERIFY(fx.state()->isFloating(wid));
+        QVERIFY(fx.engine.overflowMarks().isOverflowIn(wid, PhosphorEngine::TilingStateKey{kScreen, 1, QString()}));
+
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 100, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+    }
+
+    /// A window that leaves a desktop takes its overflow mark there with it.
+    /// When it comes back to that desktop as the user's float, room there
+    /// does not tile it.
+    void releasedDesktopDropsItsOverflowMark()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(2);
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(wid));
+        const PhosphorEngine::TilingStateKey desktop1{kScreen, 1, QString()};
+        QVERIFY(fx.engine.overflowMarks().isOverflowIn(wid, desktop1));
+        const auto spanOf = [&wid](QSet<int> desktops) {
+            return [&wid, desktops](const QString& w) {
+                PhosphorEngine::DesktopSpan s;
+                s.known = true;
+                s.desktops = w == wid ? desktops : QSet<int>{1};
+                return s;
+            };
+        };
+        fx.engine.setCurrentDesktop(2);
+        fx.engine.reconcileWindowMemberships(wid, spanOf({1, 2}));
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(!fx.state()->isFloating(wid));
+
+        fx.engine.reconcileWindowMemberships(wid, spanOf({2}));
+        QVERIFY(!fx.engine.overflowMarks().isOverflow(wid));
+        fx.engine.toggleWindowFloat(wid, kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->isFloating(wid));
+
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.reconcileWindowMemberships(wid, spanOf({1, 2}));
+        fx.engine.windowMinSizeUpdated(EngineFixture::windowId(0), 100, 0);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        QVERIFY(fx.state()->containsWindow(wid));
+        QVERIFY(fx.state()->isFloating(wid));
+    }
+
+    /// A screen rename keeps the overflow mark, in the context of the new
+    /// screen name.
+    void screenRenameKeepsTheOverflowMark()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(2);
+        fx.openWindows({900, 900, 900});
+        QVERIFY(fx.state()->isFloating(wid));
+        const QString renamed = QStringLiteral("S1-renamed");
+        fx.engine.renameScreen(kScreen, renamed);
+        QVERIFY(fx.engine.overflowMarks().isOverflowIn(wid, PhosphorEngine::TilingStateKey{renamed, 1, QString()}));
+        QVERIFY(!fx.engine.overflowMarks().isOverflowIn(wid, PhosphorEngine::TilingStateKey{kScreen, 1, QString()}));
+        QVERIFY(!fx.engine.overflowMarks().isOverflowIn(wid, PhosphorEngine::TilingStateKey{renamed, 2, QString()}));
+    }
+
+    /// A minimum that changed while the window was parked keeps to the screen
+    /// cap when the window is seated again on a desktop out of view.
+    void parkedMinimumKeepsTheScreenCapOutOfView()
+    {
+        EngineFixture fx;
+        fx.engine.setLiveMinSizeReports(true);
+        fx.engine.setCurrentDesktop(2);
+        fx.openWindows({0});
+        const QString wid = EngineFixture::windowId(0);
+        fx.engine.setCurrentDesktop(1);
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(fx.engine.parkOutput(kScreen).size(), 1);
+        fx.engine.pruneStatesForRemovedScreen(kScreen);
+        QVERIFY(!fx.engine.isWindowTracked(wid));
+        fx.engine.windowMinSizeUpdated(wid, 5000, 0);
+
+        fx.engine.setAutotileScreens(QSet<QString>{kScreen});
+        fx.engine.setCurrentDesktop(1);
+        QVERIFY(fx.engine.readoptParked(wid, kScreen, kScreen));
+        const int cap = static_cast<int>(2000 * PhosphorTiles::AutotileDefaults::MaxSplitRatio);
+        QCOMPARE(fx.engine.windowMinimumSize(wid), QSize(cap, 0));
+    }
+
+    /// The park keeps each window's minimum while its output is away, also a
+    /// minimum that changes in that time. The re-seat lays the window out
+    /// with it: a live host reports a minimum only when it changes.
+    void parkedWindowComesBackWithItsMinimum_data()
+    {
+        QTest::addColumn<bool>("changeWhileAway");
+        QTest::newRow("same minimum") << false;
+        QTest::newRow("minimum changed while away") << true;
+    }
+
+    void parkedWindowComesBackWithItsMinimum()
+    {
+        QFETCH(bool, changeWhileAway);
+        EngineFixture fx;
+        fx.engine.setLiveMinSizeReports(true);
+        fx.openWindows({1200, 0});
+        const QString wid = EngineFixture::windowId(0);
+        QCOMPARE(fx.engine.windowMinimumSize(wid), QSize(1200, 0));
+
+        QCOMPARE(fx.engine.parkOutput(kScreen).size(), 2);
+        fx.engine.pruneStatesForRemovedScreen(kScreen);
+        QVERIFY(!fx.engine.isWindowTracked(wid));
+        if (changeWhileAway) {
+            fx.engine.windowMinSizeUpdated(wid, 1300, 0);
+        }
+
+        fx.engine.setAutotileScreens(QSet<QString>{kScreen});
+        fx.engine.setCurrentDesktop(1);
+        QVERIFY(fx.engine.readoptParked(wid, kScreen, kScreen));
+        QVERIFY(fx.engine.readoptParked(EngineFixture::windowId(1), kScreen, kScreen));
+        fx.engine.retile(kScreen);
+        QCoreApplication::processEvents();
+        const int expected = changeWhileAway ? 1300 : 1200;
+        QCOMPARE(fx.engine.windowMinimumSize(wid), QSize(expected, 0));
+        const int index = fx.state()->tiledWindowIndex(wid);
+        QVERIFY(index >= 0 && index < fx.zones().size());
+        QVERIFY2(fx.zones().at(index).width() >= expected, qPrintable(QString::number(fx.zones().at(index).width())));
+    }
+
+    /// With "respect minimum size" off, the layout ignores the minimums and
+    /// nothing overflows.
+    void respectMinimumOffDoesNotOverflow()
+    {
+        EngineFixture fx;
+        fx.engine.config()->respectMinimumSize = false;
+        fx.openWindows({900, 900, 900});
+        QCOMPARE(fx.zones().size(), 3);
+        QVERIFY(!fx.state()->isFloating(EngineFixture::windowId(2)));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestAutotileMinSize)
+#include "test_autotile_minsize.moc"

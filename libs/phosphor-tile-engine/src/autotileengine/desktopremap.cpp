@@ -135,6 +135,17 @@ void AutotileEngine::applyDesktopRemap(const DesktopRemap& remap)
         }
         return taken;
     };
+    // An overflow cap with no live state has nothing to describe, so one
+    // that moves or whose desktop went is dropped, not re-filed.
+    m_minFitCaps.removeIf([&](const auto& entry) {
+        const TilingStateKey& key = entry.key();
+        return remap.map(key.desktop) <= 0 || (moves(key) && !m_states.containsKey(key));
+    });
+    // The overflow marks of a removed desktop go. The marks of a moving
+    // state move with it (migrateStateKey).
+    m_overflow.dropContexts([&](const TilingStateKey& key) {
+        return remap.map(key.desktop) <= 0 || (moves(key) && !m_states.containsKey(key));
+    });
     const QList<TilingStateKey> tunedSplit = takeStateless(m_userTunedSplitRatio);
     const QList<TilingStateKey> tunedMaster = takeStateless(m_userTunedMasterCount);
 

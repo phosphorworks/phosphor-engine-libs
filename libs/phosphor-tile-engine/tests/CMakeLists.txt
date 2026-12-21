@@ -34,6 +34,8 @@ function(pte_add_test _name)
 endfunction()
 
 pte_add_test(test_autotile_resize_dod test_autotile_resize_dod.cpp)
+pte_add_test(test_autotile_minsize test_autotile_minsize.cpp)
+pte_add_test(test_overflow_manager test_overflow_manager.cpp)
 
 pte_add_test(test_phosphortileengine_benchmark test_phosphortileengine_benchmark.cpp)
 set_property(TEST test_phosphortileengine_benchmark APPEND PROPERTY LABELS "benchmark")

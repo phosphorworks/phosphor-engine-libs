@@ -2601,6 +2601,9 @@ private:
     /// cross-axis minimum went down. Whether that moved anything is the caller's to measure
     /// (windowMinSizeUpdated compares the column's extent and the tile's cross extent across the call).
     void dropCommittedForLoweredMinimum(const QString& windowId, const QSize& oldMin, const QSize& newMin);
+    /// The same, on one map of committed extents (the live one, or the park's copy).
+    static void dropCommittedForLoweredMinimumIn(QHash<QString, CommittedExtent>& extents, const QString& windowId,
+                                                 const QSize& oldMin, const QSize& newMin);
     /// applyLayout's sweep over @p state's strip under @p params (the context at @p key): drop a floor its
     /// column can never offer (floor plus tab reservation past the work area's main extent), and a floor its
     /// column satisfies without it in EVERY context the window holds a column in (a maximized-to-edges column

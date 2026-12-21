@@ -95,26 +95,31 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
             preview.priorRawIndex = priorState->windowIndex(windowId);
             preview.priorFloating = priorState->isFloating(windowId);
         }
+        // Capture the overflow mark BEFORE the drag moves the window. Cancel
+        // re-floats it, and without the mark it would come back floating but
+        // UNMARKED, which capturePlacement then records as a phantom USER
+        // float and recoverIfRoom never auto-recovers, because that walks
+        // m_overflow only.
+        preview.priorOverflow = preview.priorFloating && m_overflow.isOverflowIn(windowId, preview.priorKey);
     }
 
     if (preview.hadPriorState && preview.priorSameScreen) {
         // Same-screen reorder: unfloat if it was floating, otherwise leave in place.
         // The first updateDragInsertPreview() call will reposition within the stack.
         if (preview.priorFloating) {
-            // Capture the overflow mark BEFORE clearing it. Cancel re-floats
-            // this window, and without the bit it would come back floating but
-            // UNMARKED — which capturePlacement then records as a phantom USER
-            // float and recoverIfRoom never auto-recovers, because that walks
-            // m_overflow only.
-            preview.priorOverflow = m_overflow.isOverflow(windowId);
             targetState->setFloating(windowId, false);
-            m_overflow.clearOverflow(windowId);
+            m_overflow.clearOverflowIn(windowId, preview.priorKey);
         }
     } else {
         // Cross-screen adoption or fresh adoption: remove from prior state (if any)
         // and append to the target state's tiled list.
         if (preview.hadPriorState && priorState) {
             priorState->removeWindow(windowId);
+            // The window leaves that context, and its mark there goes with
+            // it. A cancel puts both back.
+            if (preview.priorOverflow) {
+                m_overflow.clearOverflowIn(windowId, preview.priorKey);
+            }
         }
         if (targetState->containsWindow(windowId)) {
             // Defensive: a stale forward TilingState left the window in the target
@@ -182,7 +187,7 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
             // is never auto-recovered when a slot frees. The usual
             // backstop does not cover it either: applyOverflow is fed
             // tiledWindows(), which this window has just left.
-            m_overflow.markOverflow(victim, screenId);
+            m_overflow.markOverflow(victim, targetKey);
         }
     }
 
@@ -197,7 +202,7 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
             // the cancel path's restore: the victim is tiled again, so a
             // standing mark would misclassify it everywhere the overflow
             // KIND matters (capturePlacement, recoverIfRoom).
-            m_overflow.clearOverflow(preview.evictedWindowId);
+            m_overflow.clearOverflowIn(preview.evictedWindowId, targetKey);
         }
         if (preview.hadPriorState && preview.priorSameScreen) {
             // Same-screen: we only mutated the floating flag (if priorFloating).
@@ -209,7 +214,7 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
                 // floating-but-unmarked window reads as a user float that
                 // recoverIfRoom never auto-recovers.
                 if (preview.priorOverflow) {
-                    m_overflow.markOverflow(windowId, screenId);
+                    m_overflow.markOverflow(windowId, targetKey);
                 }
             }
         } else if (preview.hadPriorState) {
@@ -220,6 +225,9 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
                 priorState->addWindow(windowId, preview.priorRawIndex);
                 if (preview.priorFloating) {
                     priorState->setFloating(windowId, true);
+                    if (preview.priorOverflow) {
+                        m_overflow.markOverflow(windowId, preview.priorKey);
+                    }
                 }
                 m_states.migrate(windowId, targetKey, preview.priorKey);
             } else {
@@ -410,7 +418,7 @@ void AutotileEngine::cancelDragInsertPreview(bool dragStillActive)
         targetState->setFloating(p.evictedWindowId, false);
         // Paired with the markOverflow in begin's eviction block: the victim is
         // tiled again, so it is no longer overflowing.
-        m_overflow.clearOverflow(p.evictedWindowId);
+        m_overflow.clearOverflowIn(p.evictedWindowId, p.targetKey);
     }
 
     if (p.hadPriorState && p.priorSameScreen) {
@@ -425,7 +433,7 @@ void AutotileEngine::cancelDragInsertPreview(bool dragStillActive)
                 // would leave the window floating-but-unmarked, which reads as
                 // a user float everywhere it matters.
                 if (p.priorOverflow) {
-                    m_overflow.markOverflow(p.windowId, p.targetScreenId);
+                    m_overflow.markOverflow(p.windowId, p.targetKey);
                 }
             }
         }
@@ -456,6 +464,10 @@ void AutotileEngine::cancelDragInsertPreview(bool dragStillActive)
                 priorState->addWindow(p.windowId, p.priorRawIndex);
                 if (p.priorFloating) {
                     priorState->setFloating(p.windowId, true);
+                    // The kind of float too, as on the same-screen path.
+                    if (p.priorOverflow) {
+                        m_overflow.markOverflow(p.windowId, p.priorKey);
+                    }
                 }
                 // The reverse of begin's move; the window's other desktops'
                 // places were never touched.

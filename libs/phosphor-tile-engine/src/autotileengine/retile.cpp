@@ -594,9 +594,20 @@ void AutotileEngine::retileScreen(const QString& screenId)
         // a huge sentinel, but the layout never places more than MaxZones
         // zones. Recovery must not admit windows the layout can never place,
         // or applyTiling re-floats them and the next retile unfloats them
-        // again — a stable float/unfloat signal churn.
-        const int recoveryMaxWindows =
-            std::min(effectiveMaxWindows(screenId), PhosphorTiles::AutotileDefaults::MaxZones);
+        // again — a stable float/unfloat signal churn. The minimum sizes are
+        // the third cap, below.
+        int recoveryMaxWindows = std::min(effectiveMaxWindows(screenId), PhosphorTiles::AutotileDefaults::MaxZones);
+        // The same holds for the minimum sizes: while nothing that decides
+        // the fit has changed since the last recalc, a window past the count
+        // they allowed would only float again. The round trip is not free: an
+        // unfloat rebuilds the split tree, which drops the split ratios (a
+        // resize snapped back) and the last tiled focus.
+        if (const auto capIt = m_minFitCaps.constFind(currentKeyForScreen(screenId));
+            capIt != m_minFitCaps.constEnd()) {
+            if (capIt->inputs == minFitInputs(capIt.key(), *state, minFitSettings(screenId))) {
+                recoveryMaxWindows = std::min(recoveryMaxWindows, capIt->count);
+            }
+        }
         unfloated = m_overflow.recoverIfRoom(
             screenId, state->tiledWindowCount(), recoveryMaxWindows,
             [state](const QString& wid) {
@@ -610,7 +621,8 @@ void AutotileEngine::retileScreen(const QString& screenId)
             // return first — not whichever QSet hash order yields.
             [state](const QString& wid) {
                 return state->windowIndex(wid);
-            });
+            },
+            currentKeyForScreen(screenId));
         for (const QString& wid : unfloated) {
             state->setFloating(wid, false);
             // The min-size entry is deliberately KEPT: the window is
@@ -630,7 +642,14 @@ void AutotileEngine::retileScreen(const QString& screenId)
         qCWarning(PhosphorTileEngine::lcTileEngine)
             << "retileScreen: recalculateLayout failed for" << screenId << "- applying previous zone layout";
     }
-    applyTiling(screenId);
+    // A recovered window that still does not fit (the minimum sizes of the
+    // tiles, see recalculateLayout) goes back to the overflow set in
+    // applyTiling, and neither move is announced.
+    QStringList refloated;
+    applyTiling(screenId, unfloated, &refloated);
+    for (const QString& wid : std::as_const(refloated)) {
+        unfloated.removeAll(wid);
+    }
 
     // Step 4: Emit all deferred signals after state is fully consistent.
     // Recovery signals first (unfloated windows), then overflow signals

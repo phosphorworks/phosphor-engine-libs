@@ -21,6 +21,8 @@ void OverflowManager::markOverflow(const QString& windowId, const QString& scree
     // stale entry to avoid ghost references in the old screen's set.
     auto it = m_windowToScreen.find(windowId);
     if (it != m_windowToScreen.end() && it.value() != screenId) {
+        // The contexts belong to the old screen.
+        m_contexts.remove(windowId);
         auto sit = m_overflow.find(it.value());
         if (sit != m_overflow.end()) {
             sit->remove(windowId);
@@ -33,6 +35,18 @@ void OverflowManager::markOverflow(const QString& windowId, const QString& scree
     m_windowToScreen[windowId] = screenId;
 }
 
+void OverflowManager::markOverflow(const QString& windowId, const PhosphorEngine::TilingStateKey& context)
+{
+    if (windowId.isEmpty() || context.screenId.isEmpty()) {
+        return;
+    }
+    // A mark on another screen starts over (the screen mark drops the old
+    // contexts). A mark without a context, which counts for every context,
+    // narrows to this one.
+    markOverflow(windowId, context.screenId);
+    m_contexts[windowId].insert(context);
+}
+
 void OverflowManager::clearOverflow(const QString& windowId)
 {
     auto it = m_windowToScreen.find(windowId);
@@ -41,6 +55,7 @@ void OverflowManager::clearOverflow(const QString& windowId)
     }
     const QString screenId = it.value();
     m_windowToScreen.erase(it);
+    m_contexts.remove(windowId);
 
     auto sit = m_overflow.find(screenId);
     if (sit != m_overflow.end()) {
@@ -56,7 +71,81 @@ bool OverflowManager::isOverflow(const QString& windowId) const
     return m_windowToScreen.contains(windowId);
 }
 
-QStringList OverflowManager::applyOverflow(const QString& screenId, const QStringList& windows, int tileCount)
+bool OverflowManager::isOverflowIn(const QString& windowId, const PhosphorEngine::TilingStateKey& context) const
+{
+    const auto it = m_windowToScreen.constFind(windowId);
+    if (it == m_windowToScreen.constEnd() || it.value() != context.screenId) {
+        return false;
+    }
+    const auto cit = m_contexts.constFind(windowId);
+    return cit == m_contexts.constEnd() || cit->contains(context);
+}
+
+void OverflowManager::clearOverflowIn(const QString& windowId, const PhosphorEngine::TilingStateKey& context)
+{
+    // A mark on another screen is not in this context, also a mark without
+    // a context.
+    if (m_windowToScreen.value(windowId) != context.screenId) {
+        return;
+    }
+    const auto cit = m_contexts.find(windowId);
+    if (cit != m_contexts.end()) {
+        cit->remove(context);
+        if (!cit->isEmpty()) {
+            return;
+        }
+    }
+    clearOverflow(windowId);
+}
+
+void OverflowManager::renameScreen(const QString& oldScreenId, const QString& newScreenId)
+{
+    if (oldScreenId == newScreenId || newScreenId.isEmpty()) {
+        return;
+    }
+    const QSet<QString> windows = m_overflow.take(oldScreenId);
+    for (const QString& windowId : windows) {
+        m_overflow[newScreenId].insert(windowId);
+        m_windowToScreen[windowId] = newScreenId;
+        if (const auto cit = m_contexts.find(windowId); cit != m_contexts.end()) {
+            QSet<PhosphorEngine::TilingStateKey> renamed;
+            for (PhosphorEngine::TilingStateKey key : std::as_const(*cit)) {
+                key.screenId = newScreenId;
+                renamed.insert(key);
+            }
+            *cit = renamed;
+        }
+    }
+}
+
+void OverflowManager::moveContext(const PhosphorEngine::TilingStateKey& from, const PhosphorEngine::TilingStateKey& to)
+{
+    if (from == to) {
+        return;
+    }
+    for (auto cit = m_contexts.begin(); cit != m_contexts.end(); ++cit) {
+        if (cit->remove(from)) {
+            cit->insert(to);
+        }
+    }
+}
+
+void OverflowManager::dropContexts(const std::function<bool(const PhosphorEngine::TilingStateKey&)>& pred)
+{
+    QStringList emptied;
+    for (auto cit = m_contexts.begin(); cit != m_contexts.end(); ++cit) {
+        cit->removeIf(pred);
+        if (cit->isEmpty()) {
+            emptied.append(cit.key());
+        }
+    }
+    for (const QString& windowId : std::as_const(emptied)) {
+        clearOverflow(windowId);
+    }
+}
+
+QStringList OverflowManager::applyOverflow(const QString& screenId, const QStringList& windows, int tileCount,
+                                           const PhosphorEngine::TilingStateKey& context)
 {
     if (screenId.isEmpty()) {
         return {};
@@ -77,12 +166,23 @@ QStringList OverflowManager::applyOverflow(const QString& screenId, const QStrin
     // Positional also keeps recoverIfRoom an exact inverse: it unfloats by
     // ascending windowIndex, so a window evicted here is the first one back
     // when room frees up.
+    //
+    // Every window past the count tiles in this state, so every one floats,
+    // also one with a mark from another context of the screen.
     QStringList newlyOverflowed;
     for (int i = tileCount; i < windows.size(); ++i) {
         const QString& wid = windows[i];
-        if (!isOverflow(wid)) {
+        // Log a new mark only: a retile that changes nothing passes the same windows again.
+        bool isNew = false;
+        if (context.screenId == screenId) {
+            isNew = !isOverflowIn(wid, context);
+            markOverflow(wid, context);
+        } else {
+            isNew = !m_overflow.value(screenId).contains(wid);
             markOverflow(wid, screenId);
-            newlyOverflowed.append(wid);
+        }
+        newlyOverflowed.append(wid);
+        if (isNew) {
             qCInfo(PhosphorTileEngine::lcTileEngine) << "Overflow: tracking window" << wid << "on screen" << screenId;
         }
     }
@@ -92,7 +192,8 @@ QStringList OverflowManager::applyOverflow(const QString& screenId, const QStrin
 QStringList OverflowManager::recoverIfRoom(const QString& screenId, int tiledCount, int maxWindows,
                                            const std::function<bool(const QString&)>& isFloating,
                                            const std::function<bool(const QString&)>& containsWindow,
-                                           const std::function<int(const QString&)>& orderIndex)
+                                           const std::function<int(const QString&)>& orderIndex,
+                                           const PhosphorEngine::TilingStateKey& context)
 {
     if (m_overflow.isEmpty()) {
         return {};
@@ -112,11 +213,19 @@ QStringList OverflowManager::recoverIfRoom(const QString& screenId, int tiledCou
     // Also detect stale entries: overflow windows that are no longer floating
     // or no longer in the PhosphorTiles::TilingState should be purged to prevent them
     // from getting stuck in the overflow set permanently.
+    //
+    // With a context, only the marks of that context take part. A window that
+    // overflowed in another context of the screen belongs to that context's
+    // own retile, and a float here without a mark here is the user's.
+    const bool hasContext = context.screenId == screenId;
     QStringList candidates;
     QStringList stale;
     for (const QString& wid : std::as_const(*sit)) {
+        if (hasContext && !isOverflowIn(wid, context)) {
+            continue;
+        }
         if (!containsWindow(wid)) {
-            // Window removed from state entirely — stale entry
+            // Window removed from this state, so the entry is stale here.
             stale.append(wid);
         } else if (isFloating(wid)) {
             candidates.append(wid);
@@ -126,10 +235,14 @@ QStringList OverflowManager::recoverIfRoom(const QString& screenId, int tiledCou
         }
     }
 
-    // Purge stale entries
+    // Purge stale entries. clearOverflowIn() can erase the screen's set, so
+    // nothing below reads sit.
     for (const QString& wid : stale) {
-        sit->remove(wid);
-        m_windowToScreen.remove(wid);
+        if (hasContext) {
+            clearOverflowIn(wid, context);
+        } else {
+            clearOverflow(wid);
+        }
         qCDebug(PhosphorTileEngine::lcTileEngine) << "Overflow: purged stale entry" << wid << "on screen" << screenId;
     }
 
@@ -148,17 +261,18 @@ QStringList OverflowManager::recoverIfRoom(const QString& screenId, int tiledCou
         if (room <= 0) {
             break;
         }
-        sit->remove(wid);
-        m_windowToScreen.remove(wid);
+        // A window that is still an overflow float in another context of the
+        // screen keeps its mark for that context, so it returns there too.
+        if (hasContext) {
+            clearOverflowIn(wid, context);
+        } else {
+            clearOverflow(wid);
+        }
         toRecover.append(wid);
         qCInfo(PhosphorTileEngine::lcTileEngine) << "Overflow: recovering window" << wid << "on screen" << screenId;
         --room;
     }
-
-    if (sit->isEmpty()) {
-        m_overflow.erase(sit);
-    }
-
+    // clearOverflow() erased the screen's set when it emptied it.
     return toRecover;
 }
 
@@ -167,6 +281,7 @@ QSet<QString> OverflowManager::takeForScreen(const QString& screenId)
     QSet<QString> result = m_overflow.take(screenId);
     for (const QString& wid : result) {
         m_windowToScreen.remove(wid);
+        m_contexts.remove(wid);
     }
     return result;
 }
@@ -191,6 +306,7 @@ void OverflowManager::migrateWindow(const QString& windowId)
 
     // Remove from reverse index (migration clears overflow status)
     m_windowToScreen.erase(it);
+    m_contexts.remove(windowId);
 }
 
 void OverflowManager::clearForRemovedScreens(const QSet<QString>& activeScreens)

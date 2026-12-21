@@ -194,6 +194,7 @@ void AutotileEngine::clearScreenScheduling(const QString& screenId)
     m_pendingRetileScreens.remove(screenId);
     m_retileRetryScreens.remove(screenId);
     m_retileRetryCount.remove(screenId);
+    dropMinFitCapsForScreen(screenId);
     // A deferred focus request stranded by a no-op retile must not survive
     // the screen's removal: if the same screenId reconnects (re-subdivision
     // recreates vs:N ids), its first applyTiling would consume the stale
@@ -778,6 +779,17 @@ bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& ol
     } else {
         m_userTunedMasterCount.remove(newKey);
     }
+    // The overflow cap describes the migrated state, and its inputs name no
+    // desktop, so it moves with the state on the same terms.
+    if (const auto capIt = m_minFitCaps.constFind(oldKey); capIt != m_minFitCaps.cend()) {
+        const MinFitCap cap = *capIt;
+        m_minFitCaps.erase(capIt);
+        m_minFitCaps.insert(newKey, cap);
+    } else {
+        m_minFitCaps.remove(newKey);
+    }
+    // So do the overflow marks of the state's windows.
+    m_overflow.moveContext(oldKey, newKey);
     // A bag stashed under oldKey belongs to the layout that is moving, so it
     // moves too, on the same terms as the tuned flags above. Leaving it behind
     // would mean the layout and its script state part ways: restore never

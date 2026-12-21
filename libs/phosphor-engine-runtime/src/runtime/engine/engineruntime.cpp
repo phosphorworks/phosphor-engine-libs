@@ -196,6 +196,7 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     }
     m_idleSourceFactory = std::move(platform.idleSource);
     m_publishCurveRegistry = std::move(platform.publishCurveRegistry);
+    m_liveMinSizeReports = platform.liveMinSizeReports;
     // Install the layout screen-id resolver before any Daemon-owned machinery
     // starts loading layouts. First-call ensures the once-only install runs
     // exactly once across all Daemon constructions in the process; subsequent

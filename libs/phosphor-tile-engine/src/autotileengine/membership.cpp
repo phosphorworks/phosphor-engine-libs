@@ -232,11 +232,13 @@ bool AutotileEngine::adoptIntoContext(const QString& windowId, const TilingState
     // primary: with no membership in the current context the primary falls
     // back to the first-adopted desktop. The caller adopts before it
     // releases, so the context the window is leaving is still among them. A
-    // float the user made anywhere is the float they last saw.
+    // float the user made anywhere is the float they last saw. An overflow
+    // float is no choice of the user: it says only that the window did not
+    // fit there, so it carries nothing, and this context's own layout decides.
     bool wasFloating = false;
     for (const TilingStateKey& held : m_states.membershipsForWindow(windowId)) {
         if (const PhosphorTiles::TilingState* heldState = m_states.stateForKey(held);
-            heldState && heldState->isFloating(windowId)) {
+            heldState && heldState->isFloating(windowId) && !m_overflow.isOverflowIn(windowId, held)) {
             wasFloating = true;
             break;
         }
@@ -289,6 +291,12 @@ void AutotileEngine::releaseMembership(const QString& windowId, const TilingStat
         }
     }
     m_states.removeMembership(windowId, key);
+    // The overflow mark of the released context goes with it. Else a later
+    // adoption back into that context as the user's float would tile again
+    // on the next room there.
+    if (m_overflow.isOverflowIn(windowId, key)) {
+        m_overflow.clearOverflowIn(windowId, key);
+    }
     if (!mutated) {
         // A membership whose state is gone (torn down earlier in the same
         // sweep) or never held the window owes no relayout: there is nothing

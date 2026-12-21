@@ -428,7 +428,7 @@ AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEn
         slot.state =
             isAutotileFloated(wid) ? QString(WindowPlacement::stateFloating()) : QString(WindowPlacement::stateTiled());
         slot.order = state->windowOrder().indexOf(wid);
-    } else if (state->isFloating(wid) && !m_overflow.isOverflow(wid)) {
+    } else if (state->isFloating(wid) && !m_overflow.isOverflowIn(wid, key)) {
         slot.state = WindowPlacement::stateFloating();
         // Retain the live order as a stable slot reference even when the
         // frame is still on its former tile and free geometry cannot yet be

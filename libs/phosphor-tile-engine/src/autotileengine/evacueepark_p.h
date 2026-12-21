@@ -8,6 +8,7 @@
 #include <QHash>
 #include <QJsonObject>
 #include <QSet>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -36,6 +37,9 @@ struct ParkedTileContext
     std::optional<int> masterCount;
     QJsonObject scriptState;
     QString algorithmId;
+    /// Each pending window's minimum. The release forgets the minimum, and
+    /// windowMinSizeUpdated writes a new one here while the window is away.
+    QHash<QString, QSize> minSizes;
 };
 
 /// The autotile engine's evacuee park, per disconnected physical output.

@@ -14,6 +14,7 @@
 #include <PhosphorTileEngine/IAutotileSettings.h>
 #include <PhosphorTiles/SingleWindowAspect.h>
 #include <PhosphorTiles/TilingState.h>
+#include <QByteArray>
 #include <QHash>
 #include <QJsonObject>
 #include <QObject>
@@ -751,6 +752,21 @@ public:
     void setOuterGap(int gap);
     void setSmartGaps(bool enabled);
     void setFocusNewWindows(bool enabled);
+
+    /// Whether the host reports each change of a window's minimum size at
+    /// once (windowMinSizeUpdated()), also while the window floats. When
+    /// true, a window that returns to the tiles keeps the minimum the engine
+    /// holds, so the first layout after the return respects it. When false
+    /// (the default), the return drops the minimum, because it can be stale,
+    /// and the host reports it again when the window cannot fill its tile.
+    void setLiveMinSizeReports(bool live) noexcept
+    {
+        m_liveMinSizeReports = live;
+    }
+    [[nodiscard]] bool liveMinSizeReports() const noexcept
+    {
+        return m_liveMinSizeReports;
+    }
     /**
      * @brief Force retiling of windows
      *
@@ -1205,6 +1221,13 @@ public:
     void windowMinSizeUpdated(const QString& windowId, int minWidth, int minHeight) override;
     QSize windowMinimumSize(const QString& windowId) const override;
 
+    /// The overflow marks: which window floats as overflow in which context.
+    /// Read only, to inspect the marks.
+    const OverflowManager& overflowMarks() const noexcept
+    {
+        return m_overflow;
+    }
+
     /**
      * @brief Notify the engine that a window was closed
      *
@@ -1547,8 +1570,59 @@ private:
     /// pruneStaleWindows dead-window sweep.
     void dropClosedWindowFromDragPreview(const QString& windowId);
     bool storeWindowMinSize(const QString& windowId, int minWidth, int minHeight);
+    /// Write @p minSize into each parked context that still holds @p windowId.
+    void updateParkedMinSize(const QString& windowId, const QSize& minSize);
     bool recalculateLayout(const QString& screenId);
-    void applyTiling(const QString& screenId);
+    /// The settings of a screen that decide how many windows the minimum
+    /// sizes let it tile (see minFitInputs()), resolved once.
+    struct MinFitSettings
+    {
+        QRect screen;
+        QString algorithmId;
+        QVariantMap customParams;
+        int innerGap = 0;
+        int outerTop = 0;
+        int outerBottom = 0;
+        int outerLeft = 0;
+        int outerRight = 0;
+        bool smartGaps = false;
+        bool enforcesMinSizes = false;
+        int maxWindows = 0;
+    };
+    MinFitSettings minFitSettings(const QString& screenId) const;
+    /**
+     * @brief How many windows the minimum sizes let a tiling state hold
+     *        depends on these inputs, as one comparable value.
+     *
+     * The settings (the screen rect, the algorithm and its parameters, the
+     * gaps, whether the min-size pass runs, the window cap), the master count,
+     * and each window of @p state in order that is tiled or overflowed, with
+     * its minimum size. The split ratios and the focus are not in it, so that
+     * a resize or a focus change does not return an overflowed window, which
+     * rebuilds the split tree. An algorithm whose layout follows the ratios or
+     * the focus can fit more windows after such a change, and recovery then
+     * waits for the next change of these inputs.
+     */
+    QByteArray minFitInputs(const PhosphorEngine::TilingStateKey& key, const PhosphorTiles::TilingState& state,
+                            const MinFitSettings& settings) const;
+    /// The window of the drag-insert preview on @p screenId, which the
+    /// minimum sizes never overflow. Empty when there is none. A plain move
+    /// holds no window: the minimums overflow the tail of the order, as they
+    /// do without a move, and the order does not change. A commit needs no
+    /// hold either: its retile sees the order and the count that the last
+    /// preview retile settled.
+    QString dragHeldWindow(const QString& screenId) const;
+    /**
+     * @brief Emit the tiles of @p screenId and float the windows past the tile count.
+     *
+     * @param recovered Windows the caller unfloated from the overflow set just
+     *        before this pass. One that the overflow pass floats again was
+     *        floating before the pass and is floating after it, so its float
+     *        is not announced, and it goes to @p refloated.
+     * @param refloated Receives those windows, so the caller drops their
+     *        unfloat announcement too. May be null when @p recovered is empty.
+     */
+    void applyTiling(const QString& screenId, const QStringList& recovered = {}, QStringList* refloated = nullptr);
 
     /**
      * @brief Tier-A interactive-resize reflow for tree/memory algorithms.
@@ -2046,7 +2120,11 @@ private:
     /// bags this stash exists to keep.
     void dropStashedScriptStatesForAlgorithmChange(const QString& screenId, const QString& newAlgorithmId);
 
-    QHash<QString, QSize> m_windowMinSizes; // windowId -> minimum size from KWin
+    QHash<QString, QSize> m_windowMinSizes; // windowId -> minimum size from the host
+    bool m_liveMinSizeReports = false; // see setLiveMinSizeReports()
+    /// Drop the minimum of @p windowId on its return to the tiles, unless the
+    /// host reports minimums live (setLiveMinSizeReports()).
+    void dropMinSizeOnReturnToTiles(const QString& windowId);
 
     // Canonical windowId → tile rect last emitted for it by applyTiling.
     // Backs lastManagedRect(): deliberately NOT cleared when the window
@@ -2187,6 +2265,25 @@ private:
     /// counterpart to the scope-bound cancel filter above (see
     /// setInteractiveDragWindow). Empty otherwise.
     QString m_interactiveDragWindow;
+
+    /// How many windows the minimum sizes let a tiling state hold, keyed by
+    /// its context (screen, desktop, activity), and the inputs that count came
+    /// from (minFitInputs). Overflow recovery returns no window past the count
+    /// while the inputs stay the same: a return would fail and float the
+    /// window again, and the round trip rebuilds the split tree, which drops
+    /// the split ratios and the last tiled focus. Any change of the inputs (a
+    /// minimum, a close, the screen, the gaps, the algorithm or its settings)
+    /// lets recovery try again. An entry moves with its state when a desktop
+    /// is renumbered (migrateStateKey). The removal of a screen, a desktop or
+    /// an activity drops its entries.
+    struct MinFitCap
+    {
+        int count = 0;
+        QByteArray inputs;
+    };
+    QHash<PhosphorEngine::TilingStateKey, MinFitCap> m_minFitCaps;
+    /// Drop the min-fit caps of every context of @p screenId.
+    void dropMinFitCapsForScreen(const QString& screenId);
 
     /**
      * @brief Process all pending retiles (fires via QueuedConnection)

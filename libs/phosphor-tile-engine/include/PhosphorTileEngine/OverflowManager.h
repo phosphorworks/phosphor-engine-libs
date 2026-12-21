@@ -5,6 +5,7 @@
 
 // Project headers
 #include "phosphortileengine_export.h"
+#include <PhosphorEngine/EngineTypes.h>
 
 // Qt headers
 #include <QHash>
@@ -21,12 +22,18 @@ namespace PhosphorTileEngine {
  * @brief Per-screen overflow window tracking (pure tracking — no PhosphorTiles::TilingState mutation)
  *
  * Manages the bookkeeping for windows that are auto-floated when the tiled
- * window count exceeds maxWindows. Uses per-screen storage
+ * window count exceeds maxWindows, or when the minimum sizes of the tiled
+ * windows do not all fit on the screen. Uses per-screen storage
  * (QHash<screenId, QSet<windowId>>) plus a reverse index
  * (windowId -> screenId) for O(1) lookups.
  *
  * Distinguished from user-floated windows so they can be auto-unfloated
  * when room becomes available (e.g., window closed, maxWindows increased).
+ *
+ * A window can hold places on several desktops and activities of a screen,
+ * and it can overflow in one of them and tile in another. A mark therefore
+ * also records the tiling contexts in which the window is an overflow float.
+ * A mark made without a context counts for every context of its screen.
  *
  * This class does NOT mutate PhosphorTiles::TilingState. It returns lists of window IDs
  * that should be floated/unfloated and the caller performs the mutations
@@ -39,10 +46,20 @@ public:
      * @brief Mark a window as overflow on a specific screen
      *
      * If the window was previously tracked on a different screen, the old
-     * entry is cleaned up first to prevent ghost references.
-     * No-op if windowId or screenId is empty.
+     * entry and its contexts are cleaned up first to prevent ghost
+     * references. On the same screen, a mark already narrowed to some
+     * contexts stays narrowed to them. No-op if windowId or screenId is
+     * empty.
      */
     void markOverflow(const QString& windowId, const QString& screenId);
+
+    /**
+     * @brief Mark a window as an overflow float in the tiling context @p context
+     *
+     * The screen of the mark is the screen of @p context. A window that
+     * overflows in several contexts of the screen holds one entry for each.
+     */
+    void markOverflow(const QString& windowId, const PhosphorEngine::TilingStateKey& context);
 
     /**
      * @brief Clear overflow status for a window (any screen)
@@ -58,6 +75,39 @@ public:
     bool isOverflow(const QString& windowId) const;
 
     /**
+     * @brief Check if a window is an overflow float in the tiling context @p context
+     * @return true if the window has a mark for @p context, or a mark without a
+     *         context on the screen of @p context
+     */
+    bool isOverflowIn(const QString& windowId, const PhosphorEngine::TilingStateKey& context) const;
+
+    /**
+     * @brief Clear @p windowId's mark for the tiling context @p context
+     *
+     * The mark goes with its last context, or at once when it has none. A
+     * mark on another screen stays.
+     */
+    void clearOverflowIn(const QString& windowId, const PhosphorEngine::TilingStateKey& context);
+
+    /**
+     * @brief Rename a screen in every mark and context
+     */
+    void renameScreen(const QString& oldScreenId, const QString& newScreenId);
+
+    /**
+     * @brief Move the context entries of @p from to @p to (a desktop renumber)
+     */
+    void moveContext(const PhosphorEngine::TilingStateKey& from, const PhosphorEngine::TilingStateKey& to);
+
+    /**
+     * @brief Drop the context entries for which @p pred is true (a pruned
+     *        desktop or activity)
+     *
+     * A window with no context entry left loses its mark.
+     */
+    void dropContexts(const std::function<bool(const PhosphorEngine::TilingStateKey&)>& pred);
+
+    /**
      * @brief Identify windows beyond tileCount that should be auto-floated
      *
      * Marks the excess windows as overflow. Does NOT call state->setFloating();
@@ -68,9 +118,14 @@ public:
      * @param screenId Screen where overflow is being applied
      * @param windows Ordered window list from PhosphorTiles::TilingState::tiledWindows()
      * @param tileCount Number of available tile zones
-     * @return Window IDs that should be newly auto-floated (caller mutates state)
+     * @param context Optional: the tiling context of @p windows. Each window
+     *        past @p tileCount gets a mark for it.
+     * @return Every window past @p tileCount, also one with a mark from another
+     *         context: each one tiles in this state and must float (caller
+     *         mutates state)
      */
-    QStringList applyOverflow(const QString& screenId, const QStringList& windows, int tileCount);
+    QStringList applyOverflow(const QString& screenId, const QStringList& windows, int tileCount,
+                              const PhosphorEngine::TilingStateKey& context = {});
 
     /**
      * @brief Identify overflow windows that should be unfloated when room opens
@@ -89,12 +144,18 @@ public:
      *        When supplied, candidates recover front-of-order first, so which
      *        window returns when room is scarce is deterministic instead of
      *        QSet hash order.
+     * @param context Optional: the tiling context that @p isFloating and
+     *        @p containsWindow read. Only the marks of this context take part:
+     *        a mark of another context of the screen is no candidate and is not
+     *        stale here. A stale or returned window loses this context, and its
+     *        mark goes with its last context.
      * @return Window IDs that should be unfloated (caller mutates state and emits signals)
      */
     QStringList recoverIfRoom(const QString& screenId, int tiledCount, int maxWindows,
                               const std::function<bool(const QString&)>& isFloating,
                               const std::function<bool(const QString&)>& containsWindow,
-                              const std::function<int(const QString&)>& orderIndex = {});
+                              const std::function<int(const QString&)>& orderIndex = {},
+                              const PhosphorEngine::TilingStateKey& context = {});
 
     /**
      * @brief Take and remove all overflow entries for a screen
@@ -131,15 +192,13 @@ public:
 
 private:
     QHash<QString, QSet<QString>> m_overflow; // screenId -> overflow window IDs
-    /// windowId -> screenId (reverse index). ONE mark per window, not one
-    /// per context: a window present on several desktops that overflows on
-    /// one and tiles on another shares the mark, so capturePlacement's
-    /// overflow-vs-user-float discriminator answers the same for both. The
-    /// residual is a per-desktop overflow float captured as tiled on the
-    /// desktop where it tiles, which is the honest state there; the reverse
-    /// (a tile captured as overflow) cannot arise because clearOverflow runs
-    /// on every un-float.
+    /// windowId -> screenId (reverse index). One mark per window: a window
+    /// overflows on one screen at a time.
     QHash<QString, QString> m_windowToScreen;
+    /// windowId -> the tiling contexts of its screen in which it is an
+    /// overflow float. No entry: a mark made without a context, which counts
+    /// for every context of the screen.
+    QHash<QString, QSet<PhosphorEngine::TilingStateKey>> m_contexts;
 };
 
 } // namespace PhosphorTileEngine

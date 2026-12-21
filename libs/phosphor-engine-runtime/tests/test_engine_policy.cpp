@@ -35,6 +35,7 @@
 #include <PhosphorRules/MatchExpression.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleAction.h>
+#include <PhosphorScreens/IPanelSource.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/VirtualScreen.h>
@@ -232,9 +233,44 @@ private:
     Snapshot m_snapshot;
 };
 
+/// A panel source that holds the panel geometry back until release(), as a
+/// shell that has not answered yet.
+class HeldPanelSource final : public PhosphorScreens::IPanelSource
+{
+    Q_OBJECT
+
+public:
+    void start() override
+    {
+    }
+    void stop() override
+    {
+    }
+    Offsets currentOffsets(QScreen* /*screen*/) const override
+    {
+        return {};
+    }
+    bool ready() const override
+    {
+        return m_ready;
+    }
+    void requestRequery(int /*delayMs*/ = 0) override
+    {
+    }
+    void release()
+    {
+        m_ready = true;
+        Q_EMIT panelOffsetsChanged(nullptr);
+    }
+
+private:
+    bool m_ready = false;
+};
+
 std::unique_ptr<EngineRuntime> createHeadlessRuntime(FakePhysicalScreenSource** outScreenSource = nullptr,
                                                      int desktopCount = 1,
-                                                     FakeVirtualDesktopBackend** outDesktops = nullptr)
+                                                     FakeVirtualDesktopBackend** outDesktops = nullptr,
+                                                     HeldPanelSource** outPanels = nullptr)
 {
     const PhysicalScreen screenA{
         .name = QStringLiteral("DP-1"),
@@ -262,6 +298,11 @@ std::unique_ptr<EngineRuntime> createHeadlessRuntime(FakePhysicalScreenSource** 
             *outDesktops = desktops.get();
         }
         platform.desktops = std::move(desktops);
+    }
+    if (outPanels) {
+        auto panels = std::make_unique<HeldPanelSource>();
+        *outPanels = panels.get();
+        platform.panels = std::move(panels);
     }
     platform.useGeometrySensors = false;
     return std::make_unique<EngineRuntime>(std::move(platform));
@@ -680,6 +721,116 @@ private Q_SLOTS:
         runtime->tilingService()->windowOpened(QStringLiteral("org.example.legacy|leg1"), kScreenA, 0, 0);
         QCoreApplication::processEvents();
         QVERIFY(tileSpy.count() >= 1);
+    }
+
+    /// A minimum that changes while an open waits for the panel geometry
+    /// reaches the engine when the open is dispatched. The queue held the
+    /// minimum from the open, and no engine tracked the window yet to take the
+    /// update.
+    void minSizeUpdateReachesAnOpenHeldForPanelGeometry()
+    {
+        HeldPanelSource* panels = nullptr;
+        auto runtime = createHeadlessRuntime(nullptr, 1, nullptr, &panels);
+        QVERIFY(panels);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(!runtime->screenManager()->isPanelGeometryReady());
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+
+        const QString win = QStringLiteral("org.example.ok|held1");
+        pushWindow(*runtime, QStringLiteral("held1"), QStringLiteral("org.example.ok"), QStringLiteral("Held"),
+                   QRect(100, 100, 800, 600));
+        runtime->tilingService()->windowOpened(win, kScreenA, 100, 100);
+        QCOMPARE(runtime->tilingService()->pendingWindowOpensCount(), 1);
+        runtime->tilingService()->windowMinSizeUpdated(win, 640, 480);
+
+        panels->release();
+        QVERIFY(runtime->screenManager()->isPanelGeometryReady());
+        QCoreApplication::processEvents();
+        QCOMPARE(runtime->tilingService()->pendingWindowOpensCount(), 0);
+        QCOMPARE(runtime->autotileEngine()->windowMinimumSize(win), QSize(640, 480));
+    }
+
+    /// The same for an open parked while a mode flip leaves no engine that
+    /// claims the screen: the retry after the screens announce dispatches the
+    /// minimum that the window has now.
+    void minSizeUpdateReachesAnOpenParkedDuringAFlip()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+        QCoreApplication::processEvents();
+        QVERIFY(runtime->screenManager()->isPanelGeometryReady());
+
+        // Mid-flip: the screen leaves autotile and no engine claims it until
+        // it comes back, before the coalesced screens announce runs.
+        entry.mode = PhosphorZones::AssignmentEntry::Snapping;
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+
+        const QString win = QStringLiteral("org.example.ok|parked1");
+        pushWindow(*runtime, QStringLiteral("parked1"), QStringLiteral("org.example.ok"), QStringLiteral("Parked"),
+                   QRect(100, 100, 800, 600));
+        runtime->tilingService()->windowOpened(win, kScreenA, 100, 100);
+        QCOMPARE(runtime->tilingService()->pendingUnclaimedOpensCount(), 1);
+        runtime->tilingService()->windowMinSizeUpdated(win, 640, 480);
+
+        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+
+        QTRY_COMPARE(runtime->tilingService()->pendingUnclaimedOpensCount(), 0);
+        QCOMPARE(runtime->autotileEngine()->windowMinimumSize(win), QSize(640, 480));
+    }
+
+    /// A minimum that changes while the window's output is away reaches the
+    /// engine that parked the window, though no engine tracks it.
+    void minSizeUpdateReachesAParkedWindow()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+        QCoreApplication::processEvents();
+
+        const QString win = QStringLiteral("org.example.ok|away1");
+        pushWindow(*runtime, QStringLiteral("away1"), QStringLiteral("org.example.ok"), QStringLiteral("Away"),
+                   QRect(100, 100, 800, 600));
+        runtime->tilingService()->windowOpened(win, kScreenA, 300, 200);
+        QCoreApplication::processEvents();
+        auto* const engine = runtime->autotileEngine();
+        QTRY_VERIFY(engine->isWindowTracked(win));
+
+        QVERIFY(engine->parkOutput(kScreenA).contains(win));
+        engine->pruneStatesForRemovedScreen(kScreenA);
+        QVERIFY(!engine->isWindowTracked(win));
+        QVERIFY(engine->hasParked(win, kScreenA));
+        runtime->tilingService()->windowMinSizeUpdated(win, 640, 480);
+
+        QVERIFY(engine->readoptParked(win, kScreenA, kScreenA));
+        QCOMPARE(engine->windowMinimumSize(win), QSize(640, 480));
     }
 
     void snapAllWindowsExecutesInEngine()

@@ -119,6 +119,11 @@ public:
         /// overlay QML animates against, for the runtime's whole life. Null
         /// means the host loads no QML that reads named curves.
         std::function<void(PhosphorAnimation::CurveRegistry*)> publishCurveRegistry;
+        /// The host reports each change of a window's minimum size through
+        /// TilingService::windowMinSizeUpdated() at once, also while the
+        /// window floats. The tile engine then keeps the minimum when a
+        /// window returns to the tiles (AutotileEngine::setLiveMinSizeReports()).
+        bool liveMinSizeReports = false;
     };
 
     explicit EngineRuntime(Platform platform, QObject* parent = nullptr);
@@ -1870,6 +1875,8 @@ private:
     void pruneEngineOrdersForWindow(const QString& instanceId, const QString& keepScreenId = QString());
 
     bool m_running = false;
+    /// Platform::liveMinSizeReports, for the tile engine that init() makes.
+    bool m_liveMinSizeReports = false;
 
     /// Shutdown flag — set by `aboutToQuit`, `stop()`. Gates `shouldSuppressOsd()`.
     bool m_shuttingDown = false;

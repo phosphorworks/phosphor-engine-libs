@@ -98,6 +98,30 @@ private Q_SLOTS:
         QVERIFY(!engine->hasParked(ids.at(0), QString()));
     }
 
+    // The client can change its minimum while its output is away. The park
+    // takes the new minimum, and the re-seat lays the window out with it: the
+    // host reports a minimum only when it changes, so nothing reports it again.
+    void minimumChangedWhileParkedComesBack()
+    {
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        const QString id = QStringLiteral("app|grows");
+        engine->windowOpened(id, kS1, 300, 200);
+        QCoreApplication::processEvents();
+        QCOMPARE(engine->windowMinimumSize(id), QSize(300, 200));
+
+        engine->parkOutput(kS1);
+        engine->pruneStatesForRemovedScreen(kS1);
+        QVERIFY(!engine->isWindowTracked(id));
+        engine->windowMinSizeUpdated(id, 700, 500);
+        returnOutput(engine);
+
+        QVERIFY(engine->readoptParked(id, kS1, kS1));
+        QCoreApplication::processEvents();
+        QCOMPARE(engine->windowMinimumSize(id), QSize(700, 500));
+    }
+
     // A parked strip is session memory: the save leaves it out, since a
     // restart loses the park that would claim it.
     void parkedStripIsLeftOutOfTheSave()
