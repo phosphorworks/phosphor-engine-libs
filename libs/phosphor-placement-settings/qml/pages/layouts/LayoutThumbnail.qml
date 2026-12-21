@@ -30,6 +30,9 @@ Item {
     id: root
 
     required property var layout
+    // The card runs on a screen: the shared card's "active" chrome, the same
+    // one the daemon popups show for the layout in use.
+    property bool isActive: false
     property bool isSelected: false
     property bool isHovered: false
     // Mirrors the global "Auto-assign for all layouts" master toggle so the
@@ -174,6 +177,7 @@ Item {
         // so this must stay conditional.
         Accessible.ignored: root.Accessible.name !== ""
         layoutData: root._cardData
+        isActive: root.isActive
         isSelected: root.isSelected
         isHovered: root.isHovered
         globalAutoAssign: root.globalAutoAssign

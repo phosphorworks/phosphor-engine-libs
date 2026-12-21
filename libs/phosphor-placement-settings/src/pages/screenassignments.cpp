@@ -4,6 +4,7 @@
 #include "screenassignments.h"
 
 #include "pages/settingscatalog.h"
+#include "rules/rulelookups.h"
 #include "services/stagingservice.h"
 #include "utils/dbusutils.h"
 
@@ -25,6 +26,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLocale>
 #include <QScreen>
 
 #include <utility>
@@ -100,6 +102,51 @@ bool stripVerticalForScreen(const Settings& settings, const QString& screenName)
         return false;
     const QSize size = screen->geometry().size();
     return PhosphorProtocol::autoScrollAxisFor(size.width(), size.height()) == PhosphorProtocol::ScrollAxis::Vertical;
+}
+
+QString inUseKey(const QString& layoutId)
+{
+    QString key = layoutId;
+    if (key.startsWith(QLatin1Char('{')) && key.endsWith(QLatin1Char('}'))) {
+        key = key.mid(1, key.size() - 2);
+    }
+    return key.toLower();
+}
+
+QVariantMap layoutsInUse(const QVariantList& screenStates, int viewMode, const QVariantList& screens,
+                         const std::function<bool(const QVariantMap& state)>& stateDisabled)
+{
+    QHash<QString, QStringList> labels;
+    for (const QVariant& value : screenStates) {
+        const QVariantMap state = value.toMap();
+        if (state.value(QStringLiteral("mode")).toInt() != viewMode) {
+            continue;
+        }
+        if (stateDisabled && stateDisabled(state)) {
+            continue;
+        }
+        const QString screenId = state.value(QStringLiteral("screenId")).toString();
+        QString running;
+        if (viewMode == 0) {
+            running = state.value(QStringLiteral("layoutId")).toString();
+        } else if (viewMode == 1) {
+            const QString algorithm = state.value(QStringLiteral("algorithmId")).toString();
+            if (!algorithm.isEmpty() && algorithm != PhosphorZones::NoTilingAlgorithm) {
+                running = QStringLiteral("autotile:") + algorithm;
+            }
+        } else if (viewMode == 2) {
+            running = state.value(QStringLiteral("activeScrollingTemplateId")).toString();
+        }
+        if (!running.isEmpty()) {
+            labels[inUseKey(running)].append(RuleLookups::screenLabel(screens, screenId));
+        }
+    }
+    QVariantMap inUse;
+    const QLocale locale;
+    for (auto it = labels.constBegin(); it != labels.constEnd(); ++it) {
+        inUse.insert(it.key(), locale.createSeparatedList(it.value()));
+    }
+    return inUse;
 }
 
 QVariantList stripPreviewFromRects(const QString& screenId, const QJsonArray& arr)
@@ -237,6 +284,13 @@ ScreenAssignments::ScreenAssignments(const Settings& settings, StagingService& s
 {
     connect(&m_states, &ScreenStatesCache::refreshDue, this, &ScreenAssignments::refresh);
     connect(&m_states, &ScreenStatesCache::statesChanged, this, &ScreenAssignments::screenStatesChanged);
+    const auto disableListChanged = [this] {
+        ++m_disableListsRevision;
+        Q_EMIT disableListsChanged();
+    };
+    connect(&m_settings, &ISettings::disabledMonitorsChanged, this, disableListChanged);
+    connect(&m_settings, &ISettings::disabledDesktopsChanged, this, disableListChanged);
+    connect(&m_settings, &ISettings::disabledActivitiesChanged, this, disableListChanged);
     // An edit staged for a desktop stays with that desktop when the desktops
     // are renumbered before Apply, so Apply never writes it to the desktop
     // that has its old number now. The edit of a removed desktop goes, also
@@ -251,6 +305,11 @@ ScreenAssignments::ScreenAssignments(const Settings& settings, StagingService& s
             Q_EMIT stagingChanged();
         }
     });
+}
+
+int ScreenAssignments::disableListsRevision() const
+{
+    return m_disableListsRevision;
 }
 
 bool ScreenAssignments::daemonRunning() const
@@ -369,6 +428,27 @@ QVariantMap ScreenAssignments::blueprintProgress(const QString& screenId) const
         return {};
     }
     return obj.toVariantMap();
+}
+
+QVariantMap ScreenAssignments::layoutsInUse(const QVariantList& screenStates, int viewMode,
+                                            const QVariantList& screens) const
+{
+    if (viewMode < PhosphorZones::AssignmentEntry::Snapping || viewMode > PhosphorZones::AssignmentEntry::Scrolling) {
+        return {};
+    }
+    const auto mode = static_cast<PhosphorZones::AssignmentEntry::Mode>(viewMode);
+    return PhosphorPlacementSettings::layoutsInUse(
+        screenStates, viewMode, screens, [this, mode](const QVariantMap& state) {
+            return PhosphorEngineRuntime::isContextDisabled(&m_settings, mode,
+                                                            state.value(QStringLiteral("screenId")).toString(),
+                                                            state.value(QStringLiteral("virtualDesktop")).toInt(),
+                                                            state.value(QStringLiteral("activity")).toString());
+        });
+}
+
+QString ScreenAssignments::inUseKey(const QString& layoutId) const
+{
+    return PhosphorPlacementSettings::inUseKey(layoutId);
 }
 
 QVariantList ScreenAssignments::stripPreview(const QString& screenId) const
