@@ -119,7 +119,18 @@ inline QVariantList zoneMapsForTiles(const QString& screenId, const QVector<Visi
 ///
 /// The ids are the engine's CANONICAL window ids, so any lookup against this
 /// list must pass a canonical id too — a raw effect-side id silently misses.
-inline QVariantList numberMapsForTiles(const QVector<VisibleTile>& tiles)
+///
+/// With @p columnCount above zero, each entry also carries its column's
+/// 1-based place on the strip (columnNumber, VisibleTile::columnNumber) and
+/// the count (columnCount, ScrollEngine::columnCount). The focus and move copy
+/// says "Column N of M" from them: the zone number is the visible slot, and a
+/// step along the strip with the view keeps landing in the same slot, so
+/// "Zone 2" on every step tells the user nothing. Each entry also carries the
+/// tile's place in its column (tileNumber) and the number of shown tiles there
+/// (tileCount), so a step inside a stacked column can name the window as well
+/// as the column. groupColumnNumber is the first column of the linked group of
+/// the column, so the swap copy names the moved group by it.
+inline QVariantList numberMapsForTiles(const QVector<VisibleTile>& tiles, int columnCount = 0)
 {
     QVariantList zones;
     zones.reserve(tiles.size());
@@ -127,6 +138,15 @@ inline QVariantList numberMapsForTiles(const QVector<VisibleTile>& tiles)
         QVariantMap zone;
         zone[QLatin1String("id")] = tile.windowId;
         zone[QLatin1String("zoneNumber")] = tile.zoneNumber;
+        if (columnCount > 0 && tile.columnNumber >= 1 && tile.columnNumber <= columnCount) {
+            zone[QLatin1String("columnNumber")] = tile.columnNumber;
+            zone[QLatin1String("columnCount")] = columnCount;
+            zone[QLatin1String("tileNumber")] = tile.tileNumber;
+            zone[QLatin1String("tileCount")] = tile.tileCount;
+            zone[QLatin1String("groupColumnNumber")] =
+                tile.groupColumnNumber >= 1 && tile.groupColumnNumber <= tile.columnNumber ? tile.groupColumnNumber
+                                                                                           : tile.columnNumber;
+        }
         zones.append(zone);
     }
     return zones;
