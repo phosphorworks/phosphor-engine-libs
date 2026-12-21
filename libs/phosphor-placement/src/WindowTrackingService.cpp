@@ -732,6 +732,39 @@ void WindowTrackingService::recordFreeGeometry(const QString& windowId, const QS
     }
 }
 
+bool WindowTrackingService::resizeFreeGeometry(const QString& windowId, const QSize& size)
+{
+    if (windowId.isEmpty() || !size.isValid() || size.isEmpty()) {
+        return false;
+    }
+    const auto existing = m_placementStore.peekExact(windowId);
+    if (!existing) {
+        return false;
+    }
+    // A geometry-only partial, like recordFreeGeometry's: record() merges the
+    // screens it names and leaves the managed context and the other screens
+    // alone.
+    PhosphorEngine::WindowPlacement p;
+    p.windowId = windowId;
+    p.appId = existing->appId;
+    p.screenId = existing->screenId;
+    for (auto it = existing->freeGeometryByScreen.constBegin(); it != existing->freeGeometryByScreen.constEnd(); ++it) {
+        if (!it.value().isValid() || it.value().size() == size) {
+            continue;
+        }
+        const QRect resized(it.value().topLeft(), size);
+        // (M), as in recordFreeGeometry: a free frame never equals a managed one.
+        if (geometryOverlapsScreen(resized, it.key()) && !isManagedFrame(windowId, resized)) {
+            p.freeGeometryByScreen.insert(it.key(), resized);
+        }
+    }
+    if (p.freeGeometryByScreen.isEmpty() || !m_placementStore.record(p)) {
+        return false;
+    }
+    markDirty(DirtyWindowPlacements);
+    return true;
+}
+
 void WindowTrackingService::downgradeMismatchedManagedSlots(PhosphorEngine::WindowPlacement& placement,
                                                             const QString& recordedScreenId,
                                                             const QString& closeScreenId)

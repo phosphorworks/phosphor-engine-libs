@@ -273,4 +273,16 @@ void SnapAdaptor::windowUnsnappedForFloat(const QString& windowId)
     }
 }
 
+void SnapAdaptor::windowResizedItselfInZone(const QString& windowId, int width, int height)
+{
+    // Compositor-only: only the compositor sees a client commit a size of its
+    // own, and the size becomes the window's free size.
+    if (!DbusHelpers::admitCompositorReport(this, QLatin1StringView(__func__))) {
+        return;
+    }
+    if (m_service) {
+        m_service->windowResizedItselfInZone(windowId, width, height);
+    }
+}
+
 } // namespace PhosphorPlacementDBus

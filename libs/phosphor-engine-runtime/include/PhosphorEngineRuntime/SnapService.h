@@ -127,7 +127,8 @@ public Q_SLOTS:
     // ═══════════════════════════════════════════════════════════════════════════
 
     // The confirmations, recordSnapIntent, the snap-restore slots,
-    // calculateSnapAllWindows and windowUnsnappedForFloat are compositor-only
+    // calculateSnapAllWindows, windowUnsnappedForFloat and
+    // windowResizedItselfInZone are compositor-only
     // (SnapAdaptor runs DbusHelpers::admitCompositorReport, #1155): any bus
     // caller but the registered bridge is answered with AccessDenied and
     // nothing runs.
@@ -371,6 +372,17 @@ public Q_SLOTS:
      * @param busId Window identifier, as the bus names it
      */
     void windowUnsnappedForFloat(const QString& busId);
+
+    /**
+     * @brief The client of a window in a zone resized itself to
+     *        @p width x @p height (a frame size), and the compositor put the
+     *        zone back. The size becomes the window's free size, so a drag
+     *        out of the zone gives back the size the client asks for, not the
+     *        one it had when it was snapped. Compositor-only. A window in no
+     *        zone, or with no free geometry on record, changes nothing.
+     * @param busId Window identifier, as the bus names it
+     */
+    void windowResizedItselfInZone(const QString& busId, int width, int height);
 
 public:
     // ═══════════════════════════════════════════════════════════════════════════
