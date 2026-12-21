@@ -13,6 +13,7 @@
 // configure while the default build stays green.
 #include "scrollenginelogging.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace PhosphorScrollEngine {
@@ -1421,6 +1422,18 @@ int ScrollEngine::linkedGroupCount(const QString& screenId) const
 {
     const ScrollState* state = m_states.stateForKey(currentKeyForScreen(screenId));
     return state ? state->strip().groupCount() : 0;
+}
+
+int ScrollEngine::columnCount(const QString& screenId) const
+{
+    const ScrollState* state = m_states.stateForKey(currentKeyForScreen(screenId));
+    if (!state) {
+        return 0;
+    }
+    const QVector<Column>& columns = state->strip().columns();
+    return static_cast<int>(std::count_if(columns.cbegin(), columns.cend(), [](const Column& column) {
+        return !column.isFullyMinimized();
+    }));
 }
 
 } // namespace PhosphorScrollEngine

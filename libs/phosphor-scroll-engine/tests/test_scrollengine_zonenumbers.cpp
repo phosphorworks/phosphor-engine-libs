@@ -79,6 +79,12 @@ private Q_SLOTS:
     }
 
     void zoneNumbersAreViewportRelativeVisibleSlots();
+    void columnCountIncludesParkedColumns();
+    void inStripMoveAndSwapNameTheirTarget();
+    void linkedSwapNamesTheFirstWindowOfTheNeighborGroup();
+    void fullyMinimizedColumnTakesNoPlace();
+    void swapPastAMinimizedActiveTileNamesAShownWindow();
+    void stackedColumnStepsNameTheWindowPlace();
     void crossColumnDigitMovesTheWholeColumn();
     void intraColumnDigitReordersStackMate();
     void minimizedTileCarriesNoNumberAndIsSteppedOver();
@@ -222,6 +228,223 @@ void TestScrollEngineZoneNumbers::zoneNumbersAreViewportRelativeVisibleSlots()
         QVERIFY(r.left() >= 0.0 && r.top() >= 0.0);
         QVERIFY(r.right() <= 1.0 + 1e-9 && r.bottom() <= 1.0 + 1e-9);
     }
+}
+
+void TestScrollEngineZoneNumbers::columnCountIncludesParkedColumns()
+{
+    // The count that VisibleTile::columnIndex indexes into: every column of
+    // the strip, the parked one included, so "column N of M" can name a
+    // window that the view has scrolled to.
+    QObject owner;
+    ScrollEngine* engine = oneScreenEngine(&owner);
+    QCOMPARE(engine->columnCount(QStringLiteral("S1")), 0);
+    engine->windowOpened(wid("a"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(wid("b"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(wid("c"), QStringLiteral("S1"), 0, 0);
+    QCOMPARE(engine->columnCount(QStringLiteral("S1")), 3);
+    const QVector<ScrollEngine::VisibleTile> onScreen = engine->visibleTiles(QStringLiteral("S1"));
+    QCOMPARE(onScreen.size(), 2);
+    QCOMPARE(onScreen.at(0).columnIndex, 1);
+    QCOMPARE(onScreen.at(1).columnIndex, 2);
+    const QVector<ScrollTilePlace> places = engine->visibleTilePlaces(QStringLiteral("S1"));
+    QCOMPARE(places.size(), onScreen.size());
+    QCOMPARE(places.at(0).windowId, onScreen.at(0).windowId);
+    QCOMPARE(places.at(0).columnNumber, 2);
+    QCOMPARE(places.at(1).columnNumber, 3);
+    QCOMPARE(engine->columnCount(QStringLiteral("unknown")), 0);
+}
+
+void TestScrollEngineZoneNumbers::fullyMinimizedColumnTakesNoPlace()
+{
+    // A column whose tiles are all minimized takes no place on the strip,
+    // and focus steps over it. The OSD must not count it, or a step to the
+    // column after it would say "Column 3 of 3" where the user sees two.
+    QObject owner;
+    ScrollEngine* engine = oneScreenEngine(&owner);
+    engine->windowOpened(wid("a"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(wid("b"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(wid("c"), QStringLiteral("S1"), 0, 0);
+    ScrollState* state = stateFor(engine, QStringLiteral("S1"));
+    QVERIFY(state);
+    QVERIFY(state->strip().setWindowMinimized(wid("b"), true, ScrollTestUtils::engineParams()));
+    engine->retile(QStringLiteral("S1"));
+    QCOMPARE(engine->columnCount(QStringLiteral("S1")), 2);
+    const QVector<ScrollTilePlace> places = engine->visibleTilePlaces(QStringLiteral("S1"));
+    QVERIFY(!places.isEmpty());
+    for (const ScrollTilePlace& place : places) {
+        QVERIFY(place.windowId != wid("b"));
+        QCOMPARE(place.columnNumber, place.windowId == wid("a") ? 1 : 2);
+        QCOMPARE(place.groupColumnNumber, place.columnNumber);
+    }
+}
+
+void TestScrollEngineZoneNumbers::inStripMoveAndSwapNameTheirTarget()
+{
+    // The OSD names the column a move or a swap lands in from the target
+    // slot. A move names the moved window, and a column swap names the
+    // window that now holds the column the source left.
+    QObject owner;
+    ScrollEngine* engine = oneScreenEngine(&owner);
+    engine->windowOpened(wid("a"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(wid("b"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(wid("c"), QStringLiteral("S1"), 0, 0);
+    engine->windowFocused(wid("c"), QStringLiteral("S1"));
+    QSignalSpy feedback(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback);
+
+    engine->moveFocusedInDirection(Ax::navLead(), ctxFor("c"));
+    QCOMPARE(engine->managedWindowOrder(QStringLiteral("S1")), QStringList({wid("a"), wid("c"), wid("b")}));
+    QCOMPARE(feedback.count(), 1);
+    QVERIFY(feedback.last().at(0).toBool());
+    QCOMPARE(feedback.last().at(1).toString(), QStringLiteral("move"));
+    QCOMPARE(feedback.last().at(2).toString(), Ax::navLead());
+    QCOMPARE(feedback.last().at(3).toString(), wid("c"));
+    QCOMPARE(feedback.last().at(4).toString(), wid("c"));
+
+    engine->swapFocusedInDirection(Ax::navLead(), ctxFor("c"));
+    QCOMPARE(engine->managedWindowOrder(QStringLiteral("S1")), QStringList({wid("c"), wid("a"), wid("b")}));
+    QCOMPARE(feedback.count(), 2);
+    QVERIFY(feedback.last().at(0).toBool());
+    QCOMPARE(feedback.last().at(1).toString(), QStringLiteral("swap"));
+    QCOMPARE(feedback.last().at(3).toString(), wid("c"));
+    QCOMPARE(feedback.last().at(4).toString(), wid("a"));
+}
+
+void TestScrollEngineZoneNumbers::linkedSwapNamesTheFirstWindowOfTheNeighborGroup()
+{
+    // A column swap moves whole linked groups. The target is the first
+    // window of the neighbor group, so the OSD names the column each side
+    // landed in, not a partner of the moved window.
+    {
+        // [X, A+B linked]: X trades places with the group A+B.
+        QObject owner;
+        ScrollEngine* engine = oneScreenEngine(&owner);
+        engine->windowOpened(wid("x"), QStringLiteral("S1"), 0, 0);
+        engine->windowOpened(wid("a"), QStringLiteral("S1"), 0, 0);
+        engine->windowOpened(wid("b"), QStringLiteral("S1"), 0, 0);
+        QVERIFY(engine->linkColumnForWindow(wid("a"), 1, QStringLiteral("S1")));
+        engine->windowFocused(wid("x"), QStringLiteral("S1"));
+        QSignalSpy feedback(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback);
+        engine->swapFocusedInDirection(Ax::navTrail(), ctxFor("x"));
+        QCOMPARE(engine->managedWindowOrder(QStringLiteral("S1")), QStringList({wid("a"), wid("b"), wid("x")}));
+        QCOMPARE(feedback.count(), 1);
+        QVERIFY(feedback.last().at(0).toBool());
+        QCOMPARE(feedback.last().at(3).toString(), wid("x"));
+        QCOMPARE(feedback.last().at(4).toString(), wid("a"));
+    }
+    {
+        // [X+Y linked, A]: the group X+Y trades places with A. Y is
+        // focused, and the window that now holds Y's old column is X, its
+        // own partner, which is the wrong target.
+        QObject owner;
+        ScrollEngine* engine = oneScreenEngine(&owner);
+        engine->windowOpened(wid("x"), QStringLiteral("S1"), 0, 0);
+        engine->windowOpened(wid("y"), QStringLiteral("S1"), 0, 0);
+        engine->windowOpened(wid("a"), QStringLiteral("S1"), 0, 0);
+        QVERIFY(engine->linkColumnForWindow(wid("x"), 1, QStringLiteral("S1")));
+        engine->windowFocused(wid("y"), QStringLiteral("S1"));
+        QSignalSpy feedback(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback);
+        engine->swapFocusedInDirection(Ax::navTrail(), ctxFor("y"));
+        QCOMPARE(engine->managedWindowOrder(QStringLiteral("S1")), QStringList({wid("a"), wid("x"), wid("y")}));
+        QCOMPARE(feedback.count(), 1);
+        QVERIFY(feedback.last().at(0).toBool());
+        QCOMPARE(feedback.last().at(3).toString(), wid("y"));
+        QCOMPARE(feedback.last().at(4).toString(), wid("a"));
+        // Each shown tile names the first column of its linked group, so the
+        // OSD names the moved group X+Y by its first column, not by Y's.
+        const QVector<ScrollTilePlace> places = engine->visibleTilePlaces(QStringLiteral("S1"));
+        QVERIFY(!places.isEmpty());
+        for (const ScrollTilePlace& place : places) {
+            QCOMPARE(place.groupColumnNumber, place.windowId == wid("a") ? 1 : 2);
+        }
+    }
+}
+
+void TestScrollEngineZoneNumbers::swapPastAMinimizedActiveTileNamesAShownWindow()
+{
+    // The neighbor column's active tile is minimized, so it has no tile on
+    // screen and the OSD cannot name its column. The target is the first
+    // shown tile of that column, as ScrollStrip::activeWindowId answers.
+    // A close leaves the active index on a minimized tile: in the stack
+    // [p, a, b] with a minimized and b active, b closes and the index steps
+    // back onto a.
+    QObject owner;
+    ScrollEngine* engine = oneScreenEngine(&owner);
+    engine->windowOpened(wid("x"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(wid("p"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(wid("a"), QStringLiteral("S1"), 0, 0);
+    engine->consumeOrExpelWindow(-1, QStringLiteral("S1"));
+    engine->windowOpened(wid("b"), QStringLiteral("S1"), 0, 0);
+    engine->consumeOrExpelWindow(-1, QStringLiteral("S1"));
+    QCOMPARE(engine->managedWindowOrder(QStringLiteral("S1")), QStringList({wid("x"), wid("p"), wid("a"), wid("b")}));
+    ScrollState* state = stateFor(engine, QStringLiteral("S1"));
+    QVERIFY(state);
+    // Minimize is driven straight on the strip, as in
+    // minimizedTileCarriesNoNumberAndIsSteppedOver.
+    QVERIFY(state->strip().setWindowMinimized(wid("a"), true, ScrollTestUtils::engineParams()));
+    engine->windowClosed(wid("b"));
+    engine->retile(QStringLiteral("S1"));
+    const Column& stack = state->strip().columns().at(1);
+    QCOMPARE(stack.tiles.size(), 2);
+    QCOMPARE(stack.tiles.at(stack.activeTileIdx).windowId, wid("a"));
+    QVERIFY(stack.tiles.at(stack.activeTileIdx).minimized);
+
+    engine->windowFocused(wid("x"), QStringLiteral("S1"));
+    QSignalSpy feedback(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback);
+    engine->swapFocusedInDirection(Ax::navTrail(), ctxFor("x"));
+    QCOMPARE(feedback.count(), 1);
+    QVERIFY(feedback.last().at(0).toBool());
+    QCOMPARE(feedback.last().at(3).toString(), wid("x"));
+    QCOMPARE(feedback.last().at(4).toString(), wid("p"));
+}
+
+void TestScrollEngineZoneNumbers::stackedColumnStepsNameTheWindowPlace()
+{
+    // A stacked column shows one tile per window. Each visible tile carries
+    // its place in the column and the column's tile count, so the OSD can say
+    // which window of the column focus reached. A step across the strip
+    // stays in its column, so a move or a swap that way names no target.
+    QObject owner;
+    ScrollEngine* engine = oneScreenEngine(&owner);
+    engine->windowOpened(wid("a"), QStringLiteral("S1"), 0, 0);
+    engine->windowOpened(wid("x"), QStringLiteral("S1"), 0, 0);
+    engine->consumeOrExpelWindow(-1, QStringLiteral("S1"));
+    engine->windowOpened(wid("y"), QStringLiteral("S1"), 0, 0);
+    engine->consumeOrExpelWindow(-1, QStringLiteral("S1"));
+    QCOMPARE(engine->managedWindowOrder(QStringLiteral("S1")), QStringList({wid("a"), wid("x"), wid("y")}));
+    const QVector<ScrollTilePlace> places = engine->visibleTilePlaces(QStringLiteral("S1"));
+    QCOMPARE(places.size(), 3);
+    for (int place = 0; place < places.size(); ++place) {
+        QCOMPARE(places.at(place).tileNumber, place + 1);
+        QCOMPARE(places.at(place).tileCount, 3);
+    }
+
+    engine->windowFocused(wid("x"), QStringLiteral("S1"));
+    QSignalSpy feedback(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback);
+    engine->focusInDirection(Ax::crossTrail(), ctxFor("x"));
+    QCOMPARE(feedback.count(), 1);
+    QVERIFY(feedback.last().at(0).toBool());
+    QCOMPARE(feedback.last().at(4).toString(), wid("y"));
+    engine->focusInDirection(Ax::crossLead(), ctxFor("y"));
+    QCOMPARE(feedback.count(), 2);
+    QVERIFY(feedback.last().at(0).toBool());
+    QCOMPARE(feedback.last().at(4).toString(), wid("x"));
+
+    engine->moveFocusedInDirection(Ax::crossTrail(), ctxFor("x"));
+    QCOMPARE(engine->managedWindowOrder(QStringLiteral("S1")), QStringList({wid("a"), wid("y"), wid("x")}));
+    QCOMPARE(feedback.count(), 3);
+    QVERIFY(feedback.last().at(0).toBool());
+    QCOMPARE(feedback.last().at(1).toString(), QStringLiteral("move"));
+    QVERIFY(feedback.last().at(4).toString().isEmpty());
+
+    // A swap inside the column also stays in the column, so it names no
+    // target. The OSD then names no column.
+    engine->swapFocusedInDirection(Ax::crossLead(), ctxFor("x"));
+    QCOMPARE(engine->managedWindowOrder(QStringLiteral("S1")), QStringList({wid("a"), wid("x"), wid("y")}));
+    QCOMPARE(feedback.count(), 4);
+    QVERIFY(feedback.last().at(0).toBool());
+    QCOMPARE(feedback.last().at(1).toString(), QStringLiteral("swap"));
+    QCOMPARE(feedback.last().at(3).toString(), wid("x"));
+    QVERIFY(feedback.last().at(4).toString().isEmpty());
 }
 
 void TestScrollEngineZoneNumbers::crossColumnDigitMovesTheWholeColumn()

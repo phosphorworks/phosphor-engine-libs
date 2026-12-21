@@ -169,9 +169,13 @@ void EngineRuntime::initEnginesAndWiring()
     // the sequential strip-order number the previews label and the Snap-to-Zone digits drive through
     // moveFocusedToPosition. A window with no visible tile (off-screen columns, hidden tabs of a tabbed column,
     // parked columns, a tile whose work-area intersection is empty) gets no entry, and the OSD falls back to
-    // direction-only copy. This keeps "Zone %1" meaningful on scrolling screens for the arms that render zone copy
-    // (focus, cycle and digit-success, each handing the OSD a landed window id); move and swap pass an empty
-    // targetZoneId and render direction copy regardless.
+    // direction-only copy. Each entry also carries the column, the column count, the first column of its linked
+    // group and the tile's place in its column. Focus and a move along the strip hand the OSD the landed window,
+    // and the OSD says "Column N of M". Focus inside a stacked column names the window too. A column swap hands
+    // the OSD the moved window and the window it traded places with. The OSD says "Column A ↔ Column B", with A
+    // the first column of the moved group. When the traded window is out of view, the OSD names the column of the
+    // moved window only. Cycle and digit-success keep the zone copy. A move or a swap across the strip, inside a
+    // stacked column, names no target and renders direction copy.
     //
     // The number comes off the TILE (VisibleTile::zoneNumber, which ScrollEngine::visibleTiles stamps on
     // the walk the digits use), not a loop index, so this list, the strip preview card (osd.cpp's
@@ -185,7 +189,8 @@ void EngineRuntime::initEnginesAndWiring()
         if (!scroll || !scroll->isActiveOnScreen(screenId)) {
             return {};
         }
-        return StripZones::numberMapsForTiles(scroll->visibleTiles(screenId));
+        return StripZones::numberMapsForTiles(scroll->visibleTiles(screenId), scroll->columnCount(screenId),
+                                              scroll->visibleTilePlaces(screenId));
     });
 
     // Engine layout-capability resolver for the layout picker / drag popup:

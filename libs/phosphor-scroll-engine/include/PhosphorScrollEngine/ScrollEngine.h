@@ -442,6 +442,11 @@ public:
     bool unlinkColumnForWindow(const QString& windowId, const QString& screenId = QString());
     /// Number of linked-column groups currently active on @p screenId.
     int linkedGroupCount(const QString& screenId) const;
+    /// Number of columns that take a place on the strip of @p screenId
+    /// (current context): parked and off-screen ones count, and a column whose
+    /// tiles are all minimized does not. ScrollTilePlace::columnNumber
+    /// (visibleTilePlaces) counts up to it.
+    int columnCount(const QString& screenId) const;
     /// The focused column at the smallest preset (Karousel minimize-width).
     /// The strip falls back to the engine floor when the vocabulary is
     /// empty, an arm only a test or an embedder handing the strip bare
@@ -751,6 +756,10 @@ public:
     /// hop; it is self-healing (the next apply re-anchors) and reaches the
     /// settings poll, the OSD preview and a digit press landing inside it.
     QVector<VisibleTile> visibleTiles(const QString& screenId) const;
+    /// The place of each tile of visibleTiles(@p screenId), in the same
+    /// order: its place in its column and the place of its column on the
+    /// strip. The navigation OSD reads it.
+    QVector<ScrollTilePlace> visibleTilePlaces(const QString& screenId) const;
     /// The rects of visibleTiles — the plain absolute-pixel projection, in
     /// the same order. Convenience only, and with no production caller today:
     /// every consumer wants the zone number alongside the rect, so they walk

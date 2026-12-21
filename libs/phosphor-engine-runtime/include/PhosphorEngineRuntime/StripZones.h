@@ -33,6 +33,7 @@
 namespace PhosphorEngineRuntime::StripZones {
 
 using VisibleTile = PhosphorScrollEngine::ScrollEngine::VisibleTile;
+using TilePlace = PhosphorScrollEngine::ScrollTilePlace;
 
 /// The zone maps the layout-OSD renderer consumes for a LIVE strip.
 ///
@@ -119,14 +120,41 @@ inline QVariantList zoneMapsForTiles(const QString& screenId, const QVector<Visi
 ///
 /// The ids are the engine's CANONICAL window ids, so any lookup against this
 /// list must pass a canonical id too — a raw effect-side id silently misses.
-inline QVariantList numberMapsForTiles(const QVector<VisibleTile>& tiles)
+///
+/// @p places is ScrollEngine::visibleTilePlaces for the same tiles, in the
+/// same order. With @p columnCount above zero, each entry that has its place
+/// also carries its column's 1-based place on the strip (columnNumber,
+/// TilePlace::columnNumber) and the count (columnCount,
+/// ScrollEngine::columnCount). An entry whose place is missing, or names
+/// another window, carries none. The focus and move copy says "Column N of M"
+/// from them: the zone number is the visible slot, and a step along the strip
+/// with the view keeps landing in the same slot, so "Zone 2" on every step
+/// tells the user nothing. Each entry also carries the tile's place in its
+/// column (tileNumber) and the number of shown tiles there (tileCount), so a
+/// step inside a stacked column can name the window as well as the column.
+/// groupColumnNumber is the first column of the linked group of the column,
+/// so the swap copy names the moved group by it.
+inline QVariantList numberMapsForTiles(const QVector<VisibleTile>& tiles, int columnCount = 0,
+                                       const QVector<TilePlace>& places = {})
 {
     QVariantList zones;
     zones.reserve(tiles.size());
-    for (const VisibleTile& tile : tiles) {
+    for (qsizetype i = 0; i < tiles.size(); ++i) {
+        const VisibleTile& tile = tiles.at(i);
         QVariantMap zone;
         zone[QLatin1String("id")] = tile.windowId;
         zone[QLatin1String("zoneNumber")] = tile.zoneNumber;
+        const TilePlace* place = i < places.size() && places.at(i).windowId == tile.windowId ? &places.at(i) : nullptr;
+        if (place && columnCount > 0 && place->columnNumber >= 1 && place->columnNumber <= columnCount) {
+            zone[QLatin1String("columnNumber")] = place->columnNumber;
+            zone[QLatin1String("columnCount")] = columnCount;
+            zone[QLatin1String("tileNumber")] = place->tileNumber;
+            zone[QLatin1String("tileCount")] = place->tileCount;
+            zone[QLatin1String("groupColumnNumber")] =
+                place->groupColumnNumber >= 1 && place->groupColumnNumber <= place->columnNumber
+                ? place->groupColumnNumber
+                : place->columnNumber;
+        }
         zones.append(zone);
     }
     return zones;

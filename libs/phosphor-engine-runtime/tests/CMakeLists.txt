@@ -85,6 +85,7 @@ target_compile_definitions(test_interactive_resize
 phosphorengineruntime_add_test(test_known_desktops_save)
 target_link_libraries(test_known_desktops_save PRIVATE PhosphorPlacement::PhosphorPlacement PhosphorRules::PhosphorRules
                                                        PhosphorZones::PhosphorZones)
+phosphorengineruntime_add_test(test_strip_zones)
 phosphorengineruntime_add_test(test_offscreen_overlay)
 target_link_libraries(test_offscreen_overlay PRIVATE Qt6::Quick Qt6::Qml)
 if(TARGET PhosphorAnimationQmlplugin)
