@@ -364,7 +364,6 @@ set(phosphorplacementsettings_QML
     qml/components/TriggerGraceRow.qml
     qml/components/TriggerLabels.qml
     qml/components/WindowFilterCard.qml
-    qml/dialogs/DiscardChangesDialog.qml
     qml/dialogs/FontPickerDialog.qml
     qml/dialogs/PositionPicker.qml
     qml/dialogs/WindowPickerDialog.qml

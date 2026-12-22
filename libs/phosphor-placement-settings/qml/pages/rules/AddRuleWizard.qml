@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
+import org.phosphor.control
 import org.phosphor.placementsettings
 
 /**
@@ -192,6 +193,8 @@ Kirigami.Dialog {
     DiscardChangesDialog {
         id: discardConfirm
 
+        title: PlacementI18n.i18nc("@title:window", "Discard unsaved changes?")
+        subtitle: PlacementI18n.i18n("Your edits to this rule will be lost. Discard them?")
         onDiscardConfirmed: root.close()
     }
 
@@ -202,6 +205,8 @@ Kirigami.Dialog {
         // with the same destructive UX as cancel, so the same prompt copy is fine.
         // The only difference is the post-confirm action: don't close the
         // wizard, just rewind it to step 1.
+        title: PlacementI18n.i18nc("@title:window", "Discard unsaved changes?")
+        subtitle: PlacementI18n.i18n("Your edits to this rule will be lost. Discard them?")
         onDiscardConfirmed: root._goBack()
     }
 
