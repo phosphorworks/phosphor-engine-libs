@@ -20,6 +20,7 @@
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/TilingService.h>
 #include <PhosphorEngineRuntime/DragResolver.h>
+#include <PhosphorEngineRuntime/IWorkspaceHost.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngine/WindowPlacementStore.h>
@@ -88,7 +89,8 @@ std::function<bool(const PhosphorRules::Rule&)> unchangedStartupRule(const QList
 
 void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& remap)
 {
-    m_lastRenumberHeldWindowRules = m_workspaceController != nullptr;
+    m_lastRenumberHeldWindowRules =
+        m_workspaceController != nullptr || (m_workspaceHost && m_workspaceHost->runsOwnDynamicWorkspaces());
     // The rules and the layouts reach disk in the new numbering at once. The
     // desktop ids, the placement records and the strips go to disk with them
     // when the renumber is done, not with the debounced save. A stop before

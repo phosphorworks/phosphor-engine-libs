@@ -37,8 +37,8 @@ add_library(phosphor_placement_settings_test_host OBJECT helpers/TestHost.cpp he
 target_include_directories(phosphor_placement_settings_test_host PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(phosphor_placement_settings_test_host PUBLIC ${_phosphor_placement_settings_test_host_links})
 
-# The same host without dynamic workspaces, for the tests that check the
-# module for such a host.
+# The same host without dynamic workspaces and with its own window
+# decorations, for the tests that check the module for such a host.
 add_library(phosphor_placement_settings_test_host_no_workspaces OBJECT helpers/TestHost.cpp helpers/TestHost.h)
 target_compile_definitions(phosphor_placement_settings_test_host_no_workspaces
     PUBLIC PLACEMENT_TEST_HOST_NO_WORKSPACES)

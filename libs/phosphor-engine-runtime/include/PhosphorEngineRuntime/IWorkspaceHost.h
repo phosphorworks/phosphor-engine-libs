@@ -31,6 +31,17 @@ public:
     /// feature off whatever the settings say.
     virtual bool supportsDynamicWorkspaces() const = 0;
 
+    /// Whether the host itself adds and removes desktops as windows come and go,
+    /// with no controller of the runtime. A desktop number is then a position
+    /// that changes many times a session, so a renumber leaves the window rules
+    /// as they are, as it does while the runtime's own controller runs. The host
+    /// keeps a desktop in the middle of the list that a context setting names
+    /// (contextSettingDesktop), because its removal deletes the setting.
+    virtual bool runsOwnDynamicWorkspaces() const
+    {
+        return false;
+    }
+
     /// Whether the compositor is configured to switch desktops per output.
     virtual bool perOutputDesktopsConfigured() const = 0;
 

@@ -26,6 +26,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRect>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -154,6 +155,45 @@ private Q_SLOTS:
         QVERIFY(!settings.gesturesEnabled());
         QCOMPARE(settings.gesturesSwipeThreshold(), ConfigDefaults::gesturesSwipeThreshold());
         QCOMPARE(settings.gesturesBindings(), ConfigDefaults::gesturesBindings());
+    }
+
+    /// A host takes the settings that it does not apply out of the service. Each is then an unknown key, and the
+    /// value in the config stays.
+    void settingsServiceRemovesTheSettingsOfAnotherHost()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        auto backend = std::make_unique<PhosphorConfig::JsonBackend>(dir.filePath(QStringLiteral("config.json")));
+        Settings settings(backend.get(), nullptr, nullptr, nullptr);
+        SettingsService svc(&settings);
+        const QString key = QStringLiteral("hideWindowTitleBars");
+        const bool before = settings.hideWindowTitleBars();
+        QVERIFY(svc.getSettingKeys().contains(key));
+        const QString hostKey = QStringLiteral("hostOwnedSwitch");
+        bool hostValue = false;
+        svc.registerHostSetting(
+            hostKey, QStringLiteral("bool"), QStringLiteral("Host"), QStringLiteral("Switch"),
+            [&hostValue]() {
+                return QVariant(hostValue);
+            },
+            [&hostValue](const QVariant& value) {
+                hostValue = value.toBool();
+                return true;
+            });
+        QVERIFY(svc.setSetting(hostKey, true));
+
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("unknown setting.*not-a-setting")));
+        svc.removeSettings({key, hostKey, QStringLiteral("not-a-setting")});
+        QVERIFY(!svc.setSetting(hostKey, false));
+        QCOMPARE(hostValue, true);
+        QVERIFY(!svc.getAllSettings().contains(key));
+        QVERIFY(!svc.getAllSettingSchemas().contains(key));
+        QVERIFY(!svc.getSettingKeys().contains(key));
+        QVERIFY(!svc.getSetting(key).has_value());
+        QVERIFY(!svc.setSetting(key, !before));
+        QVERIFY(!svc.setSettings({{key, !before}}));
+        QCOMPARE(settings.hideWindowTitleBars(), before);
+        QVERIFY(svc.getSetting(QStringLiteral("showWindowBorder")).has_value());
     }
 
     void settingsServiceRegistryRoundTripAndValidation()

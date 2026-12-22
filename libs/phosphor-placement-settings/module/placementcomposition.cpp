@@ -828,7 +828,9 @@ void PlacementComposition::buildPages()
          windowAppearancePageEntries(),
          {{QStringLiteral("scope"), part(m_monitorScope)},
           {QStringLiteral("overrides"), part(autotileOverrides)},
-          {QStringLiteral("view"), part(m_view)}});
+          {QStringLiteral("view"), part(m_view)},
+          {QStringLiteral("appliesWindowAppearance"),
+           PhosphorEngineRuntime::placementSettingsHost().appliesWindowAppearance}});
 
     // General. The host adds its own sections through the extension slots
     // of the page (GeneralPage.qml).

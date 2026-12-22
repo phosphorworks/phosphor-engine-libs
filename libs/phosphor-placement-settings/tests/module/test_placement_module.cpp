@@ -3,8 +3,9 @@
 
 // The `placement` module plugin as a host loads it: each page that its
 // metadata declares is bound, a group or omitted.
-// Built twice, once with a host without dynamic workspaces, whose module
-// omits the workspaces pages.
+// Built twice, once with a host without dynamic workspaces and with its own
+// window decorations, whose module omits the workspaces pages and hides the
+// cards of the window appearance.
 
 #include "helpers/ModuleHarness.h"
 #include "helpers/TestHost.h"
@@ -87,6 +88,19 @@ class TestPlacementModule : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
+    /// The General page of the decorations gets the answer of the host, so
+    /// its cards for the plain window look show only where they work.
+    void windowAppearance_getsTheAnswerOfTheHost()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        const QVariant answer =
+            h.parts(QStringLiteral("window-appearance")).value(QStringLiteral("appliesWindowAppearance"));
+        QCOMPARE(answer.typeId(), int(QMetaType::Bool));
+        // The two builds of this test have the two answers.
+        QCOMPARE(answer.toBool(), workspacesShown());
+    }
+
     /// Each declared page is bound, a group, or omitted with the workspaces
     /// pages when the host has no dynamic workspaces. A group is never
     /// bound.

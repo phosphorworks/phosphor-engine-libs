@@ -23,6 +23,7 @@
 
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include "helpers/IsolatedConfigGuard.h"
 #include "pages/choiceoptions.h"
@@ -201,6 +202,28 @@ private Q_SLOTS:
         QCOMPARE(settings.getPerScreenAutotileSettings(screen).value(QStringLiteral("InnerGap")).toInt(), gap + 4);
         QCOMPARE(value("primaryGap").toInt(), gap);
         QVERIFY(settings.hasPerScreenGapOverride(screen));
+    }
+
+    /// The cards that do nothing in a host with its own window decorations follow the answer of the host, and the
+    /// cards that work there do not.
+    void appearanceCards_followTheHost()
+    {
+        const QString text = readSource(QStringLiteral("pages/decoration/WindowAppearancePage.qml"));
+        QVERIFY(!text.isEmpty());
+        QVERIFY(PhosphorEngineRuntime::PlacementSettingsHost{}.appliesWindowAppearance);
+        const QString gate = QStringLiteral("visible: root.appliesWindowAppearance");
+        QVERIFY(text.contains(gate + QStringLiteral(" && advancedMode")));
+        const QStringList cards = text.split(QStringLiteral("SettingsCard {"));
+        QStringList gated;
+        for (const QString& card : cards) {
+            const qsizetype anchor = card.indexOf(QStringLiteral("searchAnchor: \""));
+            if (anchor >= 0 && card.left(anchor).contains(gate)) {
+                gated << card.mid(anchor + 15).section(QLatin1Char('"'), 0, 0);
+            }
+        }
+        QCOMPARE(
+            gated,
+            (QStringList{QStringLiteral("borders"), QStringLiteral("opacityTint"), QStringLiteral("decorations")}));
     }
 
     /// Every anchor of the data is bound in the page QML or in a card that the

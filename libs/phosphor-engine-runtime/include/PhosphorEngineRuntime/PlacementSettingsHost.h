@@ -106,6 +106,13 @@ struct PlacementSettingsHost
     /// settings.
     void (*watchWorkspacesPrerequisite)(QObject* context, std::function<void()> changed) = nullptr;
 
+    /// The host draws the borders, the title bars, the opacity, the tint and
+    /// the focus fade of windows from the placement settings, and applies the
+    /// window filter to them. False: the host has its own window decorations,
+    /// the module hides the cards of these settings, and a new decoration
+    /// pack takes no values from them. True by default.
+    bool appliesWindowAppearance = true;
+
     /// The formats that the host imports layouts from.
     QList<LayoutImportSource> layoutImportSources;
 
