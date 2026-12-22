@@ -99,6 +99,19 @@ public:
     void registerHostSetting(const QString& name, const QString& type, const QString& group, const QString& key,
                              std::function<QVariant()> get, std::function<bool(const QVariant&)> set);
 
+    /**
+     * @brief Take the settings that the host does not apply out of the registry
+     *
+     * Each call then answers a key of @p names as an unknown key, so that a
+     * write is refused and no caller takes the value for one with an effect.
+     * The value in the config file stays. The registry is rebuilt with the
+     * service, so a host calls this again after every EngineRuntime::init().
+     *
+     * A color has a second key with the suffix Raw, which writes the same
+     * value. Name both. A name that is not registered gives a warning.
+     */
+    void removeSettings(const QStringList& names);
+
 public Q_SLOTS:
     // Settings operations
     void reloadSettings();

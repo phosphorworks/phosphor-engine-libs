@@ -187,6 +187,9 @@ PhosphorEngineRuntime::PlacementSettingsHost testPlacementSettingsHost()
     host.supportsDynamicWorkspaces = true;
     host.workspacesPrerequisiteMet = &testHostWorkspacesPrerequisiteMet;
     host.watchWorkspacesPrerequisite = &watchTestHostWorkspacesPrerequisite;
+#else
+    // This host stands for a compositor with its own window decorations too.
+    host.appliesWindowAppearance = false;
 #endif
     PhosphorEngineRuntime::LayoutImportSource source;
     source.id = layoutImportSourceId();

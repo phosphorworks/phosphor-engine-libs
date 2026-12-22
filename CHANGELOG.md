@@ -12,6 +12,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`: `SettingsService::removeSettings` takes the settings that a host does not apply out of the
+  service. A write to one of them is refused, as a write to an unknown key.
+- `phosphor-engine-runtime`, `phosphor-placement-settings`: `PlacementSettingsHost::appliesWindowAppearance`. A host that
+  draws its own window decorations sets it to false, and the General page of the decorations then hides the cards for
+  the borders, the opacity and tint, the title bars with the focus fade, and the window filter. A new decoration pack
+  then takes no values from them. It is true by default.
+- `phosphor-engine-runtime`: `IWorkspaceHost::runsOwnDynamicWorkspaces`. A host that adds and removes desktops itself
+  answers true, and a renumber then leaves the window rules as they are. It is false by default.
 - `phosphor-placement`: `WindowTrackingService::resizeFreeGeometry` gives each free geometry on a window's record a new
   size and keeps its top-left corner.
 - `phosphor-engine-runtime`, `phosphor-placement-dbus`: the compositor-only Snap verb `windowResizedItselfInZone`. The

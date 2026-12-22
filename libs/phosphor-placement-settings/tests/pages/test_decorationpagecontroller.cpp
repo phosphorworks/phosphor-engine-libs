@@ -67,6 +67,7 @@
 #include <PhosphorSurface/SurfacePackLocation.h>
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include "pages/decorationpagecontroller.h"
 #include "helpers/TreeStubSettings.h"
 #include "qmlsource.h"
@@ -780,6 +781,41 @@ private Q_SLOTS:
                                       .value(QStringLiteral("fancy-border"))
                                       .toMap();
         QCOMPARE(after.value(QStringLiteral("borderWidth")).toInt(), 4);
+    }
+
+    /// A host with its own window decorations never showed the plain border or
+    /// the plain opacity and tint, so a new pack starts from its own defaults.
+    void setChain_seedsNothingInAHostWithItsOwnDecorations()
+    {
+        QTemporaryDir tmp;
+        QVERIFY(tmp.isValid());
+        QVERIFY(writePack(tmp.path(), QStringLiteral("fancy-border"), fancyBorderMetadata()));
+        QVERIFY(writePack(tmp.path(), QStringLiteral("fade-tint"), fadeTintMetadata()));
+        PhosphorSurfaceShaders::SurfaceShaderRegistry registry;
+        registry.addSearchPaths(QStringList{tmp.path()}, PhosphorFsLoader::LiveReload::Off);
+        QVERIFY(registry.hasEffect(QStringLiteral("fancy-border")));
+        QVERIFY(registry.hasEffect(QStringLiteral("fade-tint")));
+
+        const PhosphorEngineRuntime::PlacementSettingsHost installed = PhosphorEngineRuntime::placementSettingsHost();
+        PhosphorEngineRuntime::PlacementSettingsHost ownDecorations = installed;
+        ownDecorations.appliesWindowAppearance = false;
+        const QRegularExpression lateInstall(QStringLiteral("installed after the module read it"));
+        QTest::ignoreMessage(QtWarningMsg, lateInstall);
+        PhosphorEngineRuntime::setPlacementSettingsHost(ownDecorations);
+        const auto restore = qScopeGuard([&installed, &lateInstall] {
+            QTest::ignoreMessage(QtWarningMsg, lateInstall);
+            PhosphorEngineRuntime::setPlacementSettingsHost(installed);
+        });
+
+        TreeStubSettings settings;
+        settings.setShowWindowBorder(true);
+        settings.setWindowBorderWidth(4);
+        settings.setShowWindowOpacityTint(true);
+
+        DecorationPageController c(&registry, &settings);
+        const QString path = QStringLiteral("window.tiled");
+        c.setChain(path, QStringList{QStringLiteral("fancy-border"), QStringLiteral("fade-tint")});
+        QVERIFY(c.rawProfile(path).value(QStringLiteral("parameters")).toMap().isEmpty());
     }
 
     /// A providesOpacityTint pack newly added to a chain gets opacity /

@@ -210,7 +210,11 @@ class WorkspaceHost : public PhosphorEngineRuntime::IWorkspaceHost
 public:
     bool supportsDynamicWorkspaces() const override
     {
-        return true;
+        return !ownDynamicWorkspaces;
+    }
+    bool runsOwnDynamicWorkspaces() const override
+    {
+        return ownDynamicWorkspaces;
     }
     bool perOutputDesktopsConfigured() const override
     {
@@ -237,6 +241,8 @@ public:
     void restoreStockDesktopShortcuts() override
     {
     }
+
+    bool ownDynamicWorkspaces = false;
 };
 
 /// A started headless runtime over three desktops, and the backend it owns.
@@ -418,6 +424,24 @@ private Q_SLOTS:
 
         QVERIFY(world.removeDesktop(2));
         QVERIFY(!rules->windowRulesHeldOnRenumber());
+    }
+
+    // A host with its own dynamic workspaces removes desktops as windows close.
+    // The window rules keep the desktop they name, and stay on.
+    void hostWithOwnDynamicWorkspaces_holdsTheWindowRules()
+    {
+        WorkspaceHost host;
+        host.ownDynamicWorkspaces = true;
+        World world;
+        world.runtime->setWorkspaceHost(&host);
+        QVERIFY(world.start());
+
+        QVERIFY(world.removeDesktop(1));
+        QVERIFY(world.runtime->ruleService()->windowRulesHeldOnRenumber());
+
+        host.ownDynamicWorkspaces = false;
+        QVERIFY(world.removeDesktop(2));
+        QVERIFY(!world.runtime->ruleService()->windowRulesHeldOnRenumber());
     }
 
     // The shell's move names the desktop by the id it has when the daemon

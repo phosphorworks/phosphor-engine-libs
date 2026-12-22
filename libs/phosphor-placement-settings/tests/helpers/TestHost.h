@@ -14,7 +14,8 @@
 // The host has dynamic workspaces, whose prerequisite is its consent key, and
 // a layout import source. A test registered with NO_WORKSPACES
 // (phosphor_placement_settings_add_test) links the same host built with
-// PLACEMENT_TEST_HOST_NO_WORKSPACES, a host without dynamic workspaces.
+// PLACEMENT_TEST_HOST_NO_WORKSPACES, a host without dynamic workspaces that
+// draws its own window decorations (appliesWindowAppearance is false).
 
 #include <QList>
 #include <QObject>

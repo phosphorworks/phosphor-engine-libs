@@ -29,6 +29,11 @@ SettingsFlickable {
     // The `view` slice: advanced mode, for the advancedOnly cards and rows.
     readonly property QtObject view: root.controller.parts.view
 
+    // False where the host draws its own borders, title bars, opacity and tint
+    // (PlacementSettingsHost::appliesWindowAppearance). The cards that set them
+    // would do nothing there, so they do not show.
+    readonly property bool appliesWindowAppearance: root.controller.parts.appliesWindowAppearance
+
     // The Borders and Opacity cards hide their detail rows while their master
     // toggle is off through the card's own body gate: the toggle disables the
     // body, and a disabled SettingsRow or SettingsSeparator hides itself.
@@ -119,6 +124,7 @@ SettingsFlickable {
         // =================================================================
         SettingsCard {
             Layout.fillWidth: true
+            visible: root.appliesWindowAppearance
             headerText: PlacementI18n.i18n("Borders")
             searchAnchor: "borders"
             showToggle: true
@@ -249,6 +255,7 @@ SettingsFlickable {
         // =================================================================
         SettingsCard {
             Layout.fillWidth: true
+            visible: root.appliesWindowAppearance
             headerText: PlacementI18n.i18n("Opacity and tint")
             searchAnchor: "opacityTint"
             showToggle: true
@@ -356,6 +363,7 @@ SettingsFlickable {
         // =================================================================
         SettingsCard {
             Layout.fillWidth: true
+            visible: root.appliesWindowAppearance
             headerText: PlacementI18n.i18n("Decorations")
             searchAnchor: "decorations"
             collapsible: true
@@ -440,6 +448,9 @@ SettingsFlickable {
             // Advanced-only: which windows get decorated is a power filter.
             advancedOnly: true
             advancedMode: root.view.advancedMode
+            // A binding here replaces the one of the card, so it repeats the
+            // advanced rule.
+            visible: root.appliesWindowAppearance && advancedMode
 
             excludeTransient: root.controller.values.excludeTransient
             transientDescription: PlacementI18n.i18n("Skip borders for dialogs, popups, and menus")

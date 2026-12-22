@@ -349,6 +349,18 @@ void SettingsService::registerHostSetting(const QString& name, const QString& ty
     m_hostSettingKeys.insert(name, {group, key});
 }
 
+void SettingsService::removeSettings(const QStringList& names)
+{
+    for (const QString& name : names) {
+        if (!m_getters.remove(name)) {
+            qCWarning(lcDbusSettings) << "Cannot remove the unknown setting" << name;
+        }
+        m_setters.remove(name);
+        m_schemas.remove(name);
+        m_hostSettingKeys.remove(name);
+    }
+}
+
 QString SettingsService::getSettingSchema(const QString& key)
 {
     QJsonObject result;
