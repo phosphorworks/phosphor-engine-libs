@@ -118,6 +118,9 @@ private Q_SLOTS:
         QCOMPARE(offsets.value("iWindowOpacity"), 1360);
         QCOMPARE(offsets.value("iHasSurfaceLayer"), 1364);
         QCOMPARE(offsets.value("iOutputLinearColor"), 1368);
+        // The old-content anchor that oldColor() reads, after the std140 pad.
+        QVERIFY(offsets.contains("iOldAnchorRectInTexture"));
+        QCOMPARE(offsets.value("iOldAnchorRectInTexture"), 1376);
     }
 
     void pointerBlockMatchesBaseUniforms()
