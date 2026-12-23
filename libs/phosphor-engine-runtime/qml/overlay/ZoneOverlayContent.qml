@@ -37,6 +37,8 @@ Item {
     property int borderWidth: Metrics.lineWidth
     property int borderRadius: Metrics.radiusCard
     property bool _idled: false
+    /// The zones of the picture. A zone has its place on the screen in pixels, and the picture needs the relative one.
+    readonly property var _pictureZones: (previewZones || []).map(zone => Object.assign({}, zone, zone.relativeGeometry))
 
     function flash() {
         flashAnimation.start();
@@ -151,7 +153,7 @@ Item {
                 Item {
                     id: previewContainer
 
-                    property real previewWidth: Math.min(parent.width * 0.6, 200)
+                    property real previewWidth: Math.min(parent.width * 0.6, 120)
                     property real screenAspect: (root.width > 0 && root.height > 0) ? (root.width / root.height) : (16 / 9)
                     property real previewHeight: previewWidth / screenAspect
 
@@ -160,20 +162,25 @@ Item {
                     height: previewHeight
 
                     Rectangle {
+                        objectName: "previewCard"
+                        /// True while the host draws a blur behind the card. Only the host writes it.
+                        property bool backdropBlurred: false
+
                         anchors.fill: parent
-                        anchors.margins: -Metrics.space4
+                        anchors.margins: -Metrics.space6
                         radius: Metrics.radiusControl
-                        color: Theme.desktop
+                        color: backdropBlurred ? Theme.shellSurface : Theme.surface
                         border.color: Theme.line
                         border.width: Metrics.lineWidth
                     }
 
                     Components.ZonePreview {
                         anchors.fill: parent
-                        zones: root.previewZones
-                        selectedZoneIndex: zoneIndex
+                        zones: root._pictureZones
+                        // Only the zone below the pointer has the accent color, in its own picture.
+                        selectedZoneIndex: root.isZoneHighlighted(modelData) ? zoneIndex : -1
                         showZoneNumbers: root.showNumbers
-                        zonePadding: Metrics.space2
+                        zonePadding: Metrics.space4
                         edgeGap: 0
                         minZoneSize: 8
                         activeOpacity: root.activeOpacity

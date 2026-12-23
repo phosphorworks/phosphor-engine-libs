@@ -35,7 +35,10 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <iterator>
 #include <memory>
 #include <utility>
 
@@ -712,6 +715,201 @@ private Q_SLOTS:
         }
     }
 
+    /// The cards are glass only while their host draws a blur behind them.
+    void cardsAreGlassOnlyOverABlur_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::addColumn<QVariantMap>("properties");
+        const QVariantMap zone{{QStringLiteral("id"), QStringLiteral("z")},
+                               {QStringLiteral("width"), 600},
+                               {QStringLiteral("height"), 400},
+                               {QStringLiteral("overlayDisplayMode"), 1}};
+        QTest::newRow("message") << QStringLiteral("MessageOsdContent.qml") << QVariantMap{};
+        QTest::newRow("picture of a zone")
+            << QStringLiteral("ZoneOverlayContent.qml") << QVariantMap{{QStringLiteral("zones"), QVariantList{zone}}};
+    }
+
+    void cardsAreGlassOnlyOverABlur()
+    {
+        QFETCH(QString, file);
+        QFETCH(QVariantMap, properties);
+        QQmlEngine engine;
+        const auto* const theme = engine.singletonInstance<QObject*>("Phosphor.Design", "Theme");
+        QVERIFY(theme != nullptr);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/") + file));
+        QQuickItem parent;
+        properties.insert(QStringLiteral("parent"), QVariant::fromValue(&parent));
+        const std::unique_ptr<QObject> object(component.createWithInitialProperties(properties));
+        QVERIFY2(object, qPrintable(component.errorString()));
+
+        QQuickItem* card = nullptr;
+        QList<QQuickItem*> all{qobject_cast<QQuickItem*>(object.get())};
+        for (qsizetype i = 0; i < all.size(); ++i) {
+            all += all[i]->childItems();
+            if (all[i]->metaObject()->indexOfProperty("backdropBlurred") >= 0) {
+                QVERIFY2(card == nullptr, "one card");
+                card = all[i];
+            }
+        }
+        QVERIFY(card != nullptr);
+        const auto shows = [&](const char* token) {
+            const QColor color = theme->property(token).value<QColor>();
+            return std::any_of(all.cbegin(), all.cend(), [&](const QQuickItem* item) {
+                return item->inherits("QQuickRectangle") && (item == card || card->isAncestorOf(item))
+                    && item->property("color").value<QColor>() == color;
+            });
+        };
+        QVERIFY(theme->property("shellSurface").value<QColor>().alphaF() < 1.0f);
+        QVERIFY(shows("surface"));
+        QVERIFY(!shows("shellSurface"));
+        QVERIFY(card->setProperty("backdropBlurred", true));
+        QVERIFY(shows("shellSurface"));
+        QVERIFY2(!shows("surface"), "nothing solid covers the glass");
+    }
+
+    void aModalOverlayHasTheShadeOfTheDesign_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("layout picker") << QStringLiteral("LayoutPickerContent.qml");
+        QTest::newRow("cheatsheet") << QStringLiteral("CheatsheetContent.qml");
+        QTest::newRow("snap assist") << QStringLiteral("SnapAssistContent.qml");
+    }
+
+    /// The screen behind a modal overlay has one shade, in each color mode.
+    void aModalOverlayHasTheShadeOfTheDesign()
+    {
+        QFETCH(QString, file);
+        QQmlEngine engine;
+        auto* const theme = engine.singletonInstance<QObject*>("Phosphor.Design", "Theme");
+        QVERIFY(theme != nullptr);
+        QQmlComponent component(&engine, QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/") + file));
+        QQuickItem parent;
+        parent.setSize({1600, 900});
+        const std::unique_ptr<QObject> object(
+            component.createWithInitialProperties({{QStringLiteral("parent"), QVariant::fromValue(&parent)},
+                                                   {QStringLiteral("width"), 1600},
+                                                   {QStringLiteral("height"), 900}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+
+        const auto* const overlay = qobject_cast<const QQuickItem*>(object.get());
+        QVERIFY(overlay != nullptr);
+        // A desktop that runs beside the test must not change the mode.
+        QVERIFY(theme->setProperty("followDesktop", false));
+        const std::array shades = {std::pair{QStringLiteral("dark"), QColor(QStringLiteral("#80000000"))},
+                                   std::pair{QStringLiteral("light"), QColor(QStringLiteral("#330b1730"))}};
+        for (const auto& [scheme, shade] : shades) {
+            QVERIFY(theme->setProperty("scheme", scheme));
+            // Every visible color over the whole overlay, wherever it is in the tree.
+            QList<const QQuickItem*> layers;
+            QList<const QQuickItem*> all{overlay};
+            for (qsizetype i = 0; i < all.size(); ++i) {
+                const QQuickItem* const item = all[i];
+                const auto children = item->childItems();
+                std::copy(children.cbegin(), children.cend(), std::back_inserter(all));
+                const QColor color = item->property("color").value<QColor>();
+                const QRectF area = item->mapRectToItem(overlay, item->boundingRect());
+                if (item->isVisible() && color.isValid() && color.alpha() > 0
+                    && area.contains(QRectF({0, 0}, overlay->size()))) {
+                    layers.append(item);
+                }
+            }
+            QCOMPARE(layers.size(), 1);
+            QCOMPARE(layers.first()->property("color").value<QColor>(), shade);
+            const auto opacity = [&] {
+                qreal product = 1.0;
+                for (const QQuickItem* item = layers.first(); item && item != &parent; item = item->parentItem()) {
+                    product *= item->opacity();
+                }
+                return product;
+            };
+            QTRY_COMPARE(opacity(), 1.0);
+        }
+    }
+
+    /// The fade at the edges of the scrolling list has the color of the card below it.
+    void theFadeOfTheZoneSelectorIsGlassWithItsCard()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine,
+                                QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/ZoneSelectorContent.qml")));
+        const std::unique_ptr<QObject> object(component.create());
+        QVERIFY2(object, qPrintable(component.errorString()));
+        QQuickItem* card = nullptr;
+        QList<QQuickItem*> all{qobject_cast<QQuickItem*>(object.get())};
+        for (qsizetype i = 0; i < all.size() && !card; ++i) {
+            all += all[i]->childItems();
+            card = all[i]->metaObject()->indexOfProperty("backdropBlurred") >= 0 ? all[i] : nullptr;
+        }
+        QVERIFY(card != nullptr);
+        const auto fadeIsOf = [&](const char* color) {
+            const QColor fade = object->property("fadeColor").value<QColor>();
+            const QColor body = card->property(color).value<QColor>();
+            return QColor(fade.red(), fade.green(), fade.blue()) == QColor(body.red(), body.green(), body.blue());
+        };
+        QVERIFY(card->setProperty("glassColor", QColor(200, 10, 20, 230)));
+        QVERIFY(fadeIsOf("backgroundColor"));
+        QVERIFY(card->setProperty("backdropBlurred", true));
+        QVERIFY(fadeIsOf("glassColor"));
+    }
+
+    /// The picture of the layout places each zone by its share of the screen, not by its pixels on the screen.
+    void theLayoutPictureInAZoneShowsTheLayout()
+    {
+        const auto zone = [](const QString& id, int x, qreal relativeX) {
+            return QVariantMap{{QStringLiteral("id"), id},
+                               {QStringLiteral("isHighlighted"), id == QLatin1String("b")},
+                               {QStringLiteral("x"), x},
+                               {QStringLiteral("y"), 60},
+                               {QStringLiteral("width"), 790},
+                               {QStringLiteral("height"), 830},
+                               {QStringLiteral("overlayDisplayMode"), 1},
+                               {QStringLiteral("relativeGeometry"),
+                                QVariantMap{{QStringLiteral("x"), relativeX},
+                                            {QStringLiteral("y"), 0.0},
+                                            {QStringLiteral("width"), 0.5},
+                                            {QStringLiteral("height"), 1.0}}}};
+        };
+        const QVariantList zones{zone(QStringLiteral("a"), 8, 0.0), zone(QStringLiteral("b"), 802, 0.5)};
+        QQmlEngine engine;
+        QQmlComponent component(&engine,
+                                QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/ZoneOverlayContent.qml")));
+        QQuickItem parent;
+        const std::unique_ptr<QObject> object(
+            component.createWithInitialProperties({{QStringLiteral("parent"), QVariant::fromValue(&parent)},
+                                                   {QStringLiteral("width"), 1600},
+                                                   {QStringLiteral("height"), 900},
+                                                   {QStringLiteral("zones"), zones},
+                                                   {QStringLiteral("previewZones"), zones}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+
+        QList<QQuickItem*> tiles;
+        QList<QQuickItem*> all{qobject_cast<QQuickItem*>(object.get())};
+        for (qsizetype i = 0; i < all.size(); ++i) {
+            all += all[i]->childItems();
+            if (all[i]->objectName() == QLatin1String("zonePreviewZone")) {
+                tiles.append(all[i]);
+            }
+        }
+        QCOMPARE(tiles.size(), 4);
+        for (qsizetype i = 0; i < tiles.size(); i += 2) {
+            const QQuickItem* const picture = tiles[i]->parentItem();
+            QCOMPARE(tiles[i + 1]->parentItem(), picture);
+            QCOMPARE(picture->width(), 120.0);
+            QCOMPARE(tiles[i]->x(), 0.0);
+            QCOMPARE_GE(tiles[i + 1]->x(), picture->width() / 2);
+            for (const QQuickItem* const tile : {tiles[i], tiles[i + 1]}) {
+                QCOMPARE_GT(tile->width(), picture->width() * 0.45);
+                QCOMPARE_LE(tile->x() + tile->width(), picture->width());
+                QCOMPARE(tile->height(), picture->height());
+            }
+        }
+        // Only the zone below the pointer has the accent color, in the picture that is in this zone.
+        const auto selected = [&](qsizetype i) {
+            return tiles[i]->property("isZoneSelected").toBool();
+        };
+        QVERIFY(!selected(0) && !selected(1) && !selected(2) && selected(3));
+    }
+
     void offscreenPassiveShellAndCheatsheetKeyDelivery()
     {
         QScreen* qscreen = QGuiApplication::primaryScreen();
@@ -809,6 +1007,18 @@ private Q_SLOTS:
             QQuickItem* const osdSlot = findOsdSlot(offscreenWindow->contentItem());
             QVERIFY(osdSlot != nullptr);
             QVERIFY(osdSlot->isVisible());
+            // The host draws a blur behind the card, so the theme of the overlays must give it a glass color.
+            QQuickItem* card = nullptr;
+            QList<QQuickItem*> items{osdSlot};
+            while (!items.isEmpty() && !card) {
+                QQuickItem* const item = items.takeFirst();
+                items += item->childItems();
+                card = item->metaObject()->indexOfProperty("glassColor") >= 0 ? item : nullptr;
+            }
+            QVERIFY(card != nullptr);
+            QVERIFY(card->property("glassColor").value<QColor>().alphaF() < 1.0f);
+            // The blur has the corners that the decoration gives the card.
+            QCOMPARE(card->property("backdropRadius"), osdSlot->property("cardCornerRadius"));
             QPalette control = before;
             control.setColor(QPalette::Button, QColor(90, 80, 70));
             QGuiApplication::setPalette(control);

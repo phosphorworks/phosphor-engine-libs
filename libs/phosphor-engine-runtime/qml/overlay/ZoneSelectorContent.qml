@@ -73,7 +73,7 @@ Item {
     property bool fontStrikeout: false
     property real activeOpacity: 0.3
     property real inactiveOpacity: 1
-    readonly property color fadeColor: Theme.tint(Theme.surface, 0.95)
+    readonly property color fadeColor: Theme.tint(container.backdropBlurred ? container.glassColor : Theme.surface, 0.95)
     readonly property int fadeExtent: Metrics.space16
 
     function applyScrollDelta(angleDeltaY) {

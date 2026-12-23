@@ -80,12 +80,15 @@ Item {
         width: Math.ceil(osd.implicitWidth)
         height: Math.ceil(osd.implicitHeight)
         backgroundColor: Theme.surface
+        backdropRadius: root.pictured ? Metrics.radiusSurface : Metrics.barHeight / 2
 
         Osd {
             id: osd
 
             anchors.fill: parent
             edge: false
+            // The PopupFrame draws the body, solid or glass.
+            color: "transparent"
             // The card says the same text, also when it wraps.
             Accessible.ignored: true
             iconName: root.iconName

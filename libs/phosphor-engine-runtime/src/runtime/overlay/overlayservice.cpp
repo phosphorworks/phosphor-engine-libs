@@ -194,10 +194,10 @@ OverlayService::OverlayService(PhosphorScreens::ScreenManager* screenManager, Sh
                 // The colors of the overlays: the scheme that the shell of the
                 // desktop publishes, else the palette of this process, both
                 // live. The host or its platform theme owns that palette. The
-                // bodies are opaque, because no blur is behind an overlay.
+                // material stays glass: a card uses the glass color only while
+                // the host draws a blur behind it (backdropBlurred).
                 if (auto* theme = engine.singletonInstance<QObject*>("Phosphor.Design", "Theme")) {
                     theme->setProperty("scheme", QStringLiteral("system"));
-                    theme->setProperty("material", QStringLiteral("solid"));
                 } else {
                     qCWarning(lcOverlay) << "The host does not provide the QML module Phosphor.Design";
                 }
