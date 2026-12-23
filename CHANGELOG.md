@@ -12,6 +12,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`: on a host that draws a blur behind the overlays, the shortcut sheet, the layout picker, the
+  zone selector, the on-screen displays and the picture of the layout in a zone are glass, as in the design system.
+  Such a host sets `backdropBlurred` of each card to true. On every other host they stay solid. This needs a
+  `phosphor-components` with `PopupFrame.backdropRadius`.
 - `phosphor-engine-runtime`: `SettingsService::removeSettings` takes the settings that a host does not apply out of the
   service. A write to one of them is refused, as a write to an unknown key.
 - `phosphor-engine-runtime`, `phosphor-placement-settings`: `PlacementSettingsHost::appliesWindowAppearance`. A host that
@@ -63,6 +67,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   because the resolver remembers no algorithm. `applyGlobalAlgorithmChange` takes no argument.
   `StashedScriptState` has `tuning` in place of `algorithmId`. `applyPerScreenConfig` and `clearPerScreenConfig` no
   longer make a state for a screen that has none. `AutotileDefaults::SplitRatioHysteresis` is gone. This breaks the API.
+- `phosphor-engine-runtime`: the picture of the layout in a zone has the size of the design system, 132 pixels wide, on a
+  card with the color `surface`, not `desktop`.
 - `phosphor-engine-runtime`: the names of the shortcuts and of their groups use sentence case, such as "Move window
   left". The names are the source texts of the translations. An app that translates them must change the source texts in
   its catalogs when it moves its pin, or the names show in English.
@@ -159,6 +165,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   not written to disk yet.
 - `phosphor-tile-engine`: a window limit that is saved for an algorithm stays when it equals `autotileMaxWindows` but not
   the default of the algorithm. Before, a screen that runs this algorithm beside another global one lost it.
+- `phosphor-engine-runtime`: the picture of the layout in each zone shows the zones at their places. Before, it took the
+  place of a zone in pixels for a share of the picture, so every zone was a small tile at the lower right corner. Only
+  the zone below the pointer has the accent color.
 - `phosphor-placement-settings`: the field for a new preset size shows "55%", with no gap before the sign.
 - Four texts of the overlays show at weight 500, as the design says: the number of the navigation OSD, a shader error,
   and the notes for no zones and no layouts. They set no weight, so they showed at 400.
