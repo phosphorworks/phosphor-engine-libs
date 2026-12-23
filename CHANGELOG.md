@@ -88,7 +88,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   solid tile. In a light scheme the default fill is stronger, so that a dark wallpaper does not make the names hard to
   read. In each scheme, snap assist draws the border of a zone over its fill, as the zone overlay does.
   `IZoneVisualizationSettings` has `inactiveColorRaw` and `borderColorRaw`, which breaks the API.
-- The bundled layout "BSP" has the name "Offset Grid". Its id stays the same.
+- The bundled layout "BSP" has the name "Offset Grid", and "Master + Stack" has the name "Main and Stack", also in its
+  portrait and ultrawide forms. The ids stay the same.
 - `phosphor-scroll-engine`: `ScrollVisibleTile` has four new fields. The struct changes size and member layout, so this
   breaks the ABI. Rebuild consumers against the new header.
 - `phosphor-engine-runtime`: `IOverlayService::setWindowThumbnailDmabuf` returns `DmabufThumbnailResult` instead of
