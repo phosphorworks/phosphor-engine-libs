@@ -301,6 +301,7 @@ Item {
                 color: Theme.text
                 font.family: Metrics.fontUi
                 font.pixelSize: Metrics.textBody
+                font.weight: Metrics.weightBody
                 wrapMode: Text.WordWrap
                 width: parent.width - 2 * Metrics.pad
             }

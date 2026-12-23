@@ -167,3 +167,12 @@ target_link_libraries(test_engineruntime_benchmark
         Qt6::Quick
 )
 set_property(TEST test_engineruntime_benchmark APPEND PROPERTY LABELS "benchmark")
+
+# Each text of the overlays sets a weight of the type scale. The check belongs
+# to the source tree of phosphor-components, beside the scale. A build of this
+# library alone does not have that tree.
+if(TARGET PhosphorDesignQml)
+    get_target_property(_engineruntime_design_dir PhosphorDesignQml SOURCE_DIR)
+    include("${_engineruntime_design_dir}/tests/TextWeightTest.cmake")
+    phosphor_add_text_weight_test(phosphor_engine_runtime_text_weight ${CMAKE_CURRENT_SOURCE_DIR}/../qml)
+endif()

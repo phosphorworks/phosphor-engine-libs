@@ -592,6 +592,7 @@ Item {
             color: Theme.muted
             font.family: Metrics.fontUi
             font.pixelSize: Metrics.textBody
+            font.weight: Metrics.weightBody
             visible: !root.stripMode && root.layouts.length === 0
         }
     }

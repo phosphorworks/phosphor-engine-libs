@@ -85,6 +85,7 @@ Item {
             color: Theme.muted
             font.family: Metrics.fontUi
             font.pixelSize: Metrics.textHeading
+            font.weight: Metrics.weightBody
         }
 
         Repeater {
