@@ -144,7 +144,7 @@ ExpandableRowDelegate {
             }
             elide: Text.ElideRight
             color: Kirigami.Theme.disabledTextColor
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
         }
     }
 
@@ -164,7 +164,7 @@ ExpandableRowDelegate {
         Label {
             text: row.isModified ? PlacementI18n.i18n("Modified") : PlacementI18n.i18n("Active")
             color: row.isModified ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.positiveTextColor
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
         }
     }
 

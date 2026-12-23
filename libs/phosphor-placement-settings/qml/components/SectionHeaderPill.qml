@@ -5,7 +5,6 @@ import QtQuick
 import QtQuick.Controls
 import org.kde.kirigami as Kirigami
 
-import "../js/FontUtils.js" as FontUtils
 import org.phosphor.placementsettings
 
 /**
@@ -31,13 +30,9 @@ Rectangle {
         id: pillLabel
 
         anchors.centerIn: parent
-        // One binding: a font.<sub> sibling next to a whole-group `font:` is an
-        // illegal duplicate binding that fails the whole document. FontUtils
-        // passes only the size dimension the theme font actually carries.
-        font: FontUtils.withProps(Kirigami.Theme.smallFont, {
-            bold: true,
-            capitalization: Font.AllUppercase
-        })
+        font.pointSize: SmallText.pointSize
+        font.bold: true
+        font.capitalization: Font.AllUppercase
         color: Kirigami.Theme.textColor
     }
 }

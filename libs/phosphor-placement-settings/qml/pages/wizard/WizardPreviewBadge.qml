@@ -19,7 +19,7 @@ Label {
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.margins: Kirigami.Units.smallSpacing
-    font.pixelSize: Kirigami.Theme.smallFont.pixelSize
+    font.pointSize: SmallText.pointSize
     font.weight: Font.DemiBold
     elide: Text.ElideRight
     horizontalAlignment: Text.AlignHCenter

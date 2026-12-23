@@ -390,7 +390,7 @@ SettingsFlickable {
                                         Label {
                                             text: delegateRoot.model.description || ""
                                             elide: Text.ElideRight
-                                            font: Kirigami.Theme.smallFont
+                                            font.pointSize: SmallText.pointSize
                                             color: Kirigami.Theme.disabledTextColor
                                             visible: text.length > 0
                                             Layout.fillWidth: true
@@ -412,7 +412,7 @@ SettingsFlickable {
 
                                             anchors.centerIn: parent
                                             text: root.countNoun === "width" ? PlacementI18n.i18np("%n width", "%n widths", parent.count) : PlacementI18n.i18np("%n zone", "%n zones", parent.count)
-                                            font: Kirigami.Theme.smallFont
+                                            font.pointSize: SmallText.pointSize
                                             color: Kirigami.Theme.highlightColor
                                         }
                                     }

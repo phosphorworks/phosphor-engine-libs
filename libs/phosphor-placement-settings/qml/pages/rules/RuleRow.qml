@@ -209,7 +209,7 @@ ExpandableRowDelegate {
 
             anchors.centerIn: parent
             text: row.sectionLabel
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             opacity: 0.85
         }
     }
@@ -235,7 +235,7 @@ ExpandableRowDelegate {
             // condition/action/priority badges below. Keeping them
             // consistent lets the eye read the badge cluster as a unit.
             text: PlacementI18n.i18nc("Badge shown when the rule's match is a composite expression", "Composite")
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             opacity: 0.7
         }
     }
@@ -254,7 +254,7 @@ ExpandableRowDelegate {
 
             anchors.centerIn: parent
             text: PlacementI18n.i18np("%n Condition", "%n Conditions", row.conditionCount)
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             opacity: 0.7
         }
     }
@@ -273,7 +273,7 @@ ExpandableRowDelegate {
 
             anchors.centerIn: parent
             text: PlacementI18n.i18np("%n Action", "%n Actions", row.actionCount)
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             opacity: 0.7
         }
     }
@@ -294,7 +294,7 @@ ExpandableRowDelegate {
 
             anchors.centerIn: parent
             text: row.managed ? PlacementI18n.i18nc("Priority badge for a managed baseline rule that always sorts last", "Lowest priority") : PlacementI18n.i18nc("Badge showing the rule's raw priority integer", "Priority %1", row.priority)
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             opacity: 0.7
         }
     }

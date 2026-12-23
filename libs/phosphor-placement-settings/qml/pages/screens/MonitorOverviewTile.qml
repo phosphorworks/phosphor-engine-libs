@@ -86,7 +86,7 @@ Rectangle {
                 // the primary indicator.
                 return tile.screenData.displayLabel || tile.screenData.name || (tile.tileData ? tile.tileData.screenId : "") || PlacementI18n.i18n("Unknown monitor");
             }
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             Layout.alignment: Qt.AlignHCenter
             opacity: tile.selected ? 1 : 0.5
             elide: Text.ElideRight
@@ -105,7 +105,7 @@ Rectangle {
 
                 anchors.centerIn: parent
                 text: PlacementI18n.i18n("Primary")
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
                 color: Kirigami.Theme.highlightColor
                 opacity: tile._isPrimary ? 1 : 0
                 // Opacity 0 keeps the badge in the accessibility tree, so
@@ -140,7 +140,7 @@ Rectangle {
             }
 
             Label {
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
                 opacity: 0.7
                 elide: Text.ElideRight
                 Layout.maximumWidth: Kirigami.Units.gridUnit * 13

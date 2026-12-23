@@ -6,7 +6,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.phosphor.placementsettings
-import "../../js/FontUtils.js" as FontUtils
 
 /**
  * @brief Read-only display of a rule's actions list, the "THEN" half of
@@ -651,12 +650,8 @@ ColumnLayout {
                             Layout.maximumWidth: Kirigami.Units.gridUnit * 16
                             elide: Text.ElideRight
                             text: paramRow.modelData.label
-                            // One binding: a font.<sub> sibling next to a whole-group `font:` is an
-                            // illegal duplicate binding that fails the whole document. FontUtils
-                            // passes only the size dimension the theme font actually carries.
-                            font: FontUtils.withProps(Kirigami.Theme.smallFont, {
-                                capitalization: Font.AllUppercase
-                            })
+                            font.pointSize: SmallText.pointSize
+                            font.capitalization: Font.AllUppercase
                             opacity: 0.55
                         }
 
@@ -710,7 +705,6 @@ ColumnLayout {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
                                     text: root._resolveParamValue(paramRow.modelData, actionDelegate._action)
-                                    font.family: Kirigami.Theme.smallFont.family
                                     ToolTip.text: valueLabel.text
                                     ToolTip.visible: valueHover.hovered && valueLabel.truncated
                                     ToolTip.delay: Kirigami.Units.toolTipDelay

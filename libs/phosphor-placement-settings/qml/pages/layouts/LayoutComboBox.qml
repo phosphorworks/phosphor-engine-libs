@@ -753,7 +753,7 @@ ComboBox {
                     // Hoisted to the delegate's subtitleText so the screen
                     // reader announces the same distinction the eye gets.
                     text: subtitleText
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     color: Kirigami.Theme.textColor
                     opacity: 0.7
                     elide: Text.ElideRight

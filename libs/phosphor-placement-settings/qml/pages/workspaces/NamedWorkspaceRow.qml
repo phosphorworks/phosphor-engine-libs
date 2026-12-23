@@ -262,7 +262,7 @@ ExpandableRowDelegate {
                 visible: row.nameError !== ""
                 text: row.nameError
                 wrapMode: Text.WordWrap
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
                 color: Kirigami.Theme.negativeTextColor
             }
         }

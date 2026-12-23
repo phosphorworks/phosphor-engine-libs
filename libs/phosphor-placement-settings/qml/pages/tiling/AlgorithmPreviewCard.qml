@@ -153,7 +153,7 @@ ColumnLayout {
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.WordWrap
         opacity: 0.7
-        font: Kirigami.Theme.smallFont
+        font.pointSize: SmallText.pointSize
     }
 
     // Algorithm picker, with preview thumbnails in the popup.

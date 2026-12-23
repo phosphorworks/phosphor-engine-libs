@@ -499,7 +499,7 @@ ColumnLayout {
                 Label {
                     Layout.fillWidth: true
                     text: root.summarySecondary()
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     color: Kirigami.Theme.disabledTextColor
                     elide: Text.ElideRight
                 }
@@ -525,7 +525,7 @@ ColumnLayout {
                     Label {
                         Layout.maximumWidth: implicitWidth
                         text: root.curveOverridden ? PlacementI18n.i18n("Overridden for this event") : PlacementI18n.i18n("Following the inherited value")
-                        font: Kirigami.Theme.smallFont
+                        font.pointSize: SmallText.pointSize
                         color: Kirigami.Theme.disabledTextColor
                         elide: Text.ElideRight
                     }
@@ -543,7 +543,9 @@ ColumnLayout {
                         Layout.minimumWidth: implicitWidth
                         visible: root.curveOverridden
                         text: PlacementI18n.i18n("Revert curve to inherited")
-                        font: Kirigami.Theme.smallFont
+                        font.pointSize: SmallText.pointSize
+                        font.bold: false
+                        font.underline: false
                         Accessible.name: PlacementI18n.i18n("Revert curve to inherited")
                         onClicked: root.curveRevertRequested()
                     }
@@ -683,7 +685,9 @@ ColumnLayout {
                 // side and an asymmetry here reads as an oversight.
                 Layout.minimumWidth: implicitWidth
                 text: PlacementI18n.i18n("Revert duration to inherited")
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
+                font.bold: false
+                font.underline: false
                 Accessible.name: PlacementI18n.i18n("Revert duration to inherited")
                 onClicked: root.durationRevertRequested()
             }
@@ -732,7 +736,7 @@ ColumnLayout {
 
                 return root._anyPackAvailable ? PlacementI18n.i18n("No shader pack. Set one below.") : PlacementI18n.i18n("No shader pack.");
             }
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             wrapMode: Text.WordWrap
             color: Kirigami.Theme.disabledTextColor
         }
@@ -748,7 +752,9 @@ ColumnLayout {
             Layout.minimumWidth: implicitWidth
             visible: root.showOverrideStatus && root.shaderOverrideStored
             text: PlacementI18n.i18n("Revert shader to inherited")
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
+            font.bold: false
+            font.underline: false
             Accessible.name: text
             onClicked: root.shaderRevertRequested()
         }
@@ -805,7 +811,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     visible: root.shaderDescription.length > 0 && !root.shaderSectionExpanded
                     text: root.shaderDescription
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     color: Kirigami.Theme.disabledTextColor
                     elide: Text.ElideRight
                 }
@@ -823,7 +829,7 @@ ColumnLayout {
                     // announces it twice.
                     Accessible.ignored: true
                     text: root._shaderOwnershipCaption
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     color: Kirigami.Theme.disabledTextColor
                     elide: Text.ElideRight
                 }
@@ -850,7 +856,9 @@ ColumnLayout {
                 Layout.minimumWidth: implicitWidth
                 visible: root.showOverrideStatus && root.shaderOverrideStored && !root.shaderPackRemovable
                 text: PlacementI18n.i18n("Revert shader to inherited")
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
+                font.bold: false
+                font.underline: false
                 Accessible.name: text
                 onClicked: root.shaderRevertRequested()
             }

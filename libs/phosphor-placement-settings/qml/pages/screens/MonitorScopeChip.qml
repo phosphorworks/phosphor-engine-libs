@@ -105,7 +105,7 @@ Item {
 
             Label {
                 text: chip.label
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
             }
 
             // Override marker for the current scope.

@@ -38,7 +38,7 @@ Item {
             visible: root.errorText.length > 0
             text: root.errorText
             color: Kirigami.Theme.negativeTextColor
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
         }
 
         RowLayout {

@@ -618,7 +618,7 @@ ColumnLayout {
         Layout.leftMargin: Kirigami.Units.iconSizes.small + Kirigami.Units.smallSpacing
         visible: row._paramHint.length > 0
         text: row._paramHint
-        font: Kirigami.Theme.smallFont
+        font.pointSize: SmallText.pointSize
         color: Kirigami.Theme.disabledTextColor
         wrapMode: Text.WordWrap
         textFormat: Text.PlainText

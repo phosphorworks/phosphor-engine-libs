@@ -6,7 +6,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.phosphor.placementsettings
-import "../../js/FontUtils.js" as FontUtils
 import "../../js/MatchWireValue.js" as MatchWireValue
 
 /**
@@ -561,12 +560,8 @@ ColumnLayout {
                         // strings, because font.capitalization can't selectively
                         // upper-case only the first word.
                         text: delegate.kind === "all" ? PlacementI18n.i18nc("Match-tree group where every child must match", "ALL of") : delegate.kind === "any" ? PlacementI18n.i18nc("Match-tree group where at least one child must match", "ANY of") : PlacementI18n.i18nc("Match-tree group where no child may match", "NONE of")
-                        // One binding: a font.<sub> sibling next to a whole-group `font:` is an
-                        // illegal duplicate binding that fails the whole document. FontUtils
-                        // passes only the size dimension the theme font actually carries.
-                        font: FontUtils.withProps(Kirigami.Theme.smallFont, {
-                            bold: true
-                        })
+                        font.pointSize: SmallText.pointSize
+                        font.bold: true
                         // Foreground textColor guarantees high contrast
                         // against the tinted pill fill on every theme.
                         color: Kirigami.Theme.textColor
@@ -624,12 +619,8 @@ ColumnLayout {
                         Layout.alignment: Qt.AlignVCenter
                         Layout.minimumWidth: Kirigami.Units.gridUnit * 8
                         text: root._opLabel(delegate.fieldWire, delegate.opWire)
-                        // One binding: a font.<sub> sibling next to a whole-group `font:` is an
-                        // illegal duplicate binding that fails the whole document. FontUtils
-                        // passes only the size dimension the theme font actually carries.
-                        font: FontUtils.withProps(Kirigami.Theme.smallFont, {
-                            capitalization: Font.AllUppercase
-                        })
+                        font.pointSize: SmallText.pointSize
+                        font.capitalization: Font.AllUppercase
                         opacity: 0.55
                     }
 
@@ -670,7 +661,6 @@ ColumnLayout {
                             width: Math.min(implicitWidth, parent.width - Kirigami.Units.largeSpacing * 2)
                             elide: Text.ElideRight
                             text: root._valueLabel(delegate.value, delegate.fieldWire, delegate.opWire)
-                            font.family: Kirigami.Theme.smallFont.family
                             ToolTip.text: valueLabel.text
                             ToolTip.visible: valueHover.hovered && valueLabel.truncated
                             ToolTip.delay: Kirigami.Units.toolTipDelay

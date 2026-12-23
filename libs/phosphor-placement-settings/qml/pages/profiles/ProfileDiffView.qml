@@ -6,7 +6,6 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-import "../../js/FontUtils.js" as FontUtils
 import "../../js/ProfileDiffTree.js" as DiffTree
 import org.phosphor.placementsettings
 
@@ -256,12 +255,8 @@ ColumnLayout {
                             Layout.maximumWidth: root.captionColumnWidth
                             elide: Text.ElideRight
                             text: pairRow.modelData.caption
-                            // One binding: a font.<sub> sibling next to a whole-group `font:` is an
-                            // illegal duplicate binding that fails the whole document. FontUtils
-                            // passes only the size dimension the theme font actually carries.
-                            font: FontUtils.withProps(Kirigami.Theme.smallFont, {
-                                capitalization: Font.AllUppercase
-                            })
+                            font.pointSize: SmallText.pointSize
+                            font.capitalization: Font.AllUppercase
                             opacity: 0.55
                         }
 
@@ -326,7 +321,6 @@ ColumnLayout {
                                         elide: Text.ElideRight
                                         text: pairRow.modelData.value
                                         color: pairRow.modelData.emphasis !== undefined ? pairRow.modelData.emphasis : Kirigami.Theme.textColor
-                                        font.family: Kirigami.Theme.smallFont.family
                                     }
                                 }
                             }

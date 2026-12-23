@@ -283,7 +283,7 @@ ColumnLayout {
 
                     Label {
                         text: PlacementI18n.i18n("All Monitors")
-                        font: Kirigami.Theme.smallFont
+                        font.pointSize: SmallText.pointSize
                         Layout.alignment: Qt.AlignHCenter
                         opacity: !root.isPerScreen ? 1 : 0.5
                     }
@@ -370,7 +370,7 @@ ColumnLayout {
                             // label (vendor + model) before the raw screen id so
                             // an output with no connector name still reads sanely.
                             text: tile.modelData.connectorName || tile.modelData.displayLabel || tile.modelData.name || ""
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                             opacity: tile.isSelected ? 1 : 0.7
                         }
 
@@ -390,7 +390,7 @@ ColumnLayout {
 
                                 anchors.centerIn: parent
                                 text: PlacementI18n.i18nc("@label primary monitor badge", "Primary")
-                                font: Kirigami.Theme.smallFont
+                                font.pointSize: SmallText.pointSize
                                 color: Kirigami.Theme.textColor
                             }
                         }

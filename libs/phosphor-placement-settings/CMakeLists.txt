@@ -358,6 +358,7 @@ set(phosphorplacementsettings_QML
     qml/components/ReorderableColumn.qml
     qml/components/SectionHeaderPill.qml
     qml/components/ShortcutCaptureField.qml
+    qml/components/SmallText.qml
     qml/components/StayOpenMenuItem.qml
     qml/components/ThemeFallbackColorControl.qml
     qml/components/ThemeFallbackColorRow.qml
@@ -370,7 +371,6 @@ set(phosphorplacementsettings_QML
     qml/js/AlgorithmCapabilities.js
     qml/js/EasingCurve.js
     qml/js/ExportFileName.js
-    qml/js/FontUtils.js
     qml/js/GroupSortLogic.js
     qml/js/LayoutFilterLogic.js
     qml/js/MatchWireValue.js
@@ -552,6 +552,7 @@ set(phosphorplacementsettings_QML
 # before the call.
 set_source_files_properties(
     qml/PlacementWindow.qml
+    qml/components/SmallText.qml
     qml/components/TriggerLabels.qml
     qml/pages/animations/CurvePresets.qml
     qml/pages/layouts/AspectRatioLabels.qml

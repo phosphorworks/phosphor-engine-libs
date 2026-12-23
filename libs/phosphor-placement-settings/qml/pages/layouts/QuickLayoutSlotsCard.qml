@@ -155,7 +155,7 @@ SettingsCard {
                             text: slotDelegate.shortcutText !== "" ? PlacementI18n.i18nc("%1 is a keyboard shortcut such as Meta+Alt+1", "Shortcut %1, used on monitors in this mode", slotDelegate.shortcutText) : PlacementI18n.i18n("No shortcut assigned")
                             Layout.fillWidth: true
                             elide: Text.ElideRight
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                             // Dimmed as secondary text, dimmed further when it
                             // has no shortcut to state.
                             opacity: slotDelegate.shortcutText !== "" ? slotDelegate._captionOpacity : slotDelegate._emptyCaptionOpacity

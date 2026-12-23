@@ -440,7 +440,7 @@ Item {
                 visible: root.effectiveSizeMode === 0
                 text: PlacementI18n.i18n("Preview size adjusts automatically based on your screen resolution.")
                 opacity: 0.7
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
                 horizontalAlignment: Text.AlignHCenter
             }
         }

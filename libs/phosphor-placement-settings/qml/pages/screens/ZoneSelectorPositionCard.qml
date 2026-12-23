@@ -68,7 +68,7 @@ Item {
                     anchors.topMargin: Kirigami.Units.smallSpacing
                     text: PlacementI18n.i18n("Choose where the popup appears on screen")
                     opacity: 0.7
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                 }
             }
 

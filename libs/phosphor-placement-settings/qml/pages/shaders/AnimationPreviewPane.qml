@@ -756,7 +756,7 @@ Item {
                     return PlacementI18n.i18nc("@info animation preview caption", "Previewing open, minimize, restore and close on a sample window.");
                 }
             }
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             color: Kirigami.Theme.disabledTextColor
             wrapMode: Text.Wrap
         }

@@ -10,7 +10,6 @@ import org.phosphor.zonerendering as ZoneRendering
 
 import Phosphor.Components as Components
 import org.phosphor.placementsettings
-import "../../js/FontUtils.js" as FontUtils
 
 /**
  * @brief Detail view for a single shader effect (pack-agnostic).
@@ -568,15 +567,8 @@ Kirigami.Dialog {
 
                                 anchors.centerIn: parent
                                 text: root.effect ? (root.effect.category || "") : ""
-                                // Via FontUtils: a theme small font carries
-                                // either a pixelSize or a pointSize, and the
-                                // other reads -1, so assigning pixelSize
-                                // directly sizes the chip wrong on a
-                                // pointSize theme and desyncs the pill that
-                                // measures this label.
-                                font: FontUtils.withProps(Kirigami.Theme.smallFont, {
-                                    "weight": Font.Medium
-                                })
+                                font.pointSize: SmallText.pointSize
+                                font.weight: Font.Medium
                                 color: Kirigami.Theme.highlightedTextColor
                             }
                         }
@@ -584,7 +576,7 @@ Kirigami.Dialog {
                         Label {
                             visible: root.effect && root.effect.isUserEffect
                             text: PlacementI18n.i18nc("@info shader source badge", "User")
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                             color: Kirigami.Theme.highlightColor
                         }
 
@@ -595,7 +587,7 @@ Kirigami.Dialog {
                         Label {
                             visible: root._hasParameters
                             text: PlacementI18n.i18np("%n parameter", "%n parameters", root.effect ? (root.effect.parameters || []).length : 0)
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                             color: Kirigami.Theme.disabledTextColor
                         }
                     }
@@ -627,12 +619,8 @@ Kirigami.Dialog {
                                 return parts.join(" · ");
                             }
                             color: Kirigami.Theme.disabledTextColor
-                            // One binding: a font.<sub> sibling next to a whole-group `font:` is an
-                            // illegal duplicate binding that fails the whole document. FontUtils
-                            // passes only the size dimension the theme font actually carries.
-                            font: FontUtils.withProps(Kirigami.Theme.smallFont, {
-                                italic: true
-                            })
+                            font.pointSize: SmallText.pointSize
+                            font.italic: true
                             elide: Text.ElideRight
                         }
                     }
@@ -681,7 +669,7 @@ Kirigami.Dialog {
                                 return labels.join(", ");
                             }
                             color: Kirigami.Theme.disabledTextColor
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                             wrapMode: Text.WordWrap
                         }
                     }
@@ -819,7 +807,7 @@ Kirigami.Dialog {
                                         return parts.join(" · ");
                                     }
                                     color: Kirigami.Theme.disabledTextColor
-                                    font: Kirigami.Theme.smallFont
+                                    font.pointSize: SmallText.pointSize
                                     elide: Text.ElideRight
                                 }
                             }

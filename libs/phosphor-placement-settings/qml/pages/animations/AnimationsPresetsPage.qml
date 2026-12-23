@@ -197,7 +197,7 @@ SettingsFlickable {
                             readonly property int usableDuration: root._usableDuration(modelData.duration)
                             text: usableDuration > 0 ? PlacementI18n.i18nc("curve, then duration in milliseconds", "%1 · %2 ms", modelData.curve, usableDuration) : modelData.curve
                             color: Kirigami.Theme.disabledTextColor
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                         }
 
                         Button {
@@ -249,7 +249,7 @@ SettingsFlickable {
                             // visible before the click.
                             text: root._usableDuration(modelData.duration) > 0 ? PlacementI18n.i18nc("curve, then duration in milliseconds", "%1 · %2 ms", modelData.curve || "", root._usableDuration(modelData.duration)) : (modelData.curve || "")
                             color: Kirigami.Theme.disabledTextColor
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                         }
 
                         Button {
@@ -327,7 +327,7 @@ SettingsFlickable {
                         Label {
                             text: PlacementI18n.i18n("ω=%1 · ζ=%2", modelData.omega.toFixed(1), modelData.zeta.toFixed(2))
                             color: Kirigami.Theme.disabledTextColor
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                         }
 
                         Button {
@@ -378,7 +378,7 @@ SettingsFlickable {
                         Label {
                             text: PlacementI18n.i18n("ω=%1 · ζ=%2", row._spring.omega.toFixed(1), row._spring.zeta.toFixed(2))
                             color: Kirigami.Theme.disabledTextColor
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                         }
 
                         Button {
