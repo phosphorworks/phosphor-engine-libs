@@ -861,18 +861,10 @@ void ScrollEngine::cancelInteractiveResize(PhosphorEngine::ResizeSessionHandle h
     if (!m_interactiveResizeSessions) {
         return;
     }
-    ScrollInteractiveResizeTable::Slot* slotPtr = m_interactiveResizeSessions->resolve(handle);
-    if (!slotPtr) {
-        return;
-    }
-
-    const ScrollInteractiveResizeTable::Slot slot = std::move(*slotPtr);
-    m_interactiveResizeSessions->release(handle);
-
-    PhosphorEngine::PlacementStateKey key;
-    ScrollState* state = stateForWindow(slot.windowId, &key);
-    if (state && key == slot.stateKey) {
-        state->strip() = slot.savedStrip;
+    // The updates change only the probe of the slot, so the live strip has nothing to restore. A strip from the
+    // start of the resize would lose each window that opened since then, and bring back each one that closed.
+    if (m_interactiveResizeSessions->resolve(handle)) {
+        m_interactiveResizeSessions->release(handle);
     }
 }
 

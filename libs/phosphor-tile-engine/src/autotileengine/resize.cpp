@@ -385,6 +385,21 @@ QRect applyDeltaToEdges(const QRect& initial, PhosphorEngine::ResizeEdges edges,
 
 } // namespace
 
+namespace {
+
+/// True when both trees have the same splits with the same windows. The ratios can differ.
+bool hasSameSplits(const PhosphorTiles::FlatSplitTree& a, const PhosphorTiles::FlatSplitTree& b)
+{
+    return a.leafWindowIds == b.leafWindowIds
+        && std::equal(a.nodes.cbegin(), a.nodes.cend(), b.nodes.cbegin(), b.nodes.cend(),
+                      [](const PhosphorTiles::FlatSplitNode& x, const PhosphorTiles::FlatSplitNode& y) {
+                          return x.firstChild == y.firstChild && x.secondChild == y.secondChild
+                              && x.leafIndex == y.leafIndex && x.splitHorizontal == y.splitHorizontal;
+                      });
+}
+
+} // namespace
+
 std::optional<PhosphorEngine::ResizeSessionHandle>
 AutotileEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngine::ResizeEdges edges,
                                        const QString& screenId)
@@ -478,7 +493,6 @@ AutotileEngine::beginInteractiveResize(const QString& rawWindowId, PhosphorEngin
         }
         slot.isTreeMode = true;
         slot.flatTree = PhosphorTiles::FlatSplitTree::fromTree(*tree);
-        slot.savedRatios = slot.flatTree.snapshotRatios();
 
         // Build per-leaf zones and min sizes in flatTree.leafWindowIds order.
         QVector<QRect> leafZones;
@@ -866,8 +880,14 @@ bool AutotileEngine::commitInteractiveResize(PhosphorEngine::ResizeSessionHandle
 
     if (slot.isTreeMode) {
         PhosphorTiles::SplitTree* tree = state->splitTree();
-        if (!tree || tree->leafCount() < 2) {
+        if (!tree) {
             return false;
+        }
+        // The nodes of the resize belong to the tree of its start. After a window opened, closed or moved, their
+        // indices name other splits. The tree keeps its ratios then, and the windows leave the resized frames.
+        if (!hasSameSplits(PhosphorTiles::FlatSplitTree::fromTree(*tree), slot.flatTree)) {
+            retileAfterOperation(slot.screenId, true);
+            return true;
         }
 
         QVector<PhosphorTiles::SplitRatioOverride> overrides;
@@ -905,6 +925,11 @@ bool AutotileEngine::commitInteractiveResize(PhosphorEngine::ResizeSessionHandle
     PhosphorTiles::TilingAlgorithm* algo = effectiveAlgorithm(slot.screenId);
     if (!algo || !algo->supportsResizeHook()) {
         return false;
+    }
+    // The rects of the resize belong to the windows of its start, as the splits of a tree do.
+    if (state->tiledWindows() != slot.tiledWindows) {
+        retileAfterOperation(slot.screenId, true);
+        return true;
     }
 
     QRect finalRect;
@@ -962,30 +987,10 @@ bool AutotileEngine::commitInteractiveResize(PhosphorEngine::ResizeSessionHandle
 
 void AutotileEngine::cancelInteractiveResize(PhosphorEngine::ResizeSessionHandle handle)
 {
-    if (!m_interactiveResizeSessions) {
-        return;
-    }
-    TileInteractiveResizeTable::Slot* slotPtr = m_interactiveResizeSessions->resolve(handle);
-    if (!slotPtr) {
-        return;
-    }
-
-    const TileInteractiveResizeTable::Slot slot = std::move(*slotPtr);
-    m_interactiveResizeSessions->release(handle);
-
-    QString ownerScreen;
-    PhosphorTiles::TilingState* state = stateForWindow(slot.windowId, &ownerScreen);
-    if (!state || ownerScreen != slot.screenId) {
-        return;
-    }
-
-    if (slot.isTreeMode) {
-        if (PhosphorTiles::SplitTree* tree = state->splitTree()) {
-            PhosphorTiles::applyFlatRatiosToTree(*tree, slot.savedRatios);
-        }
-    } else if (effectiveAlgorithmId(slot.screenId) == slot.algorithmId) {
-        state->setSplitRatio(slot.savedSplitRatio);
-        state->setScriptState(slot.savedScriptState);
+    // The updates change only the scratch data of the slot, so the live state has nothing to restore. The ratios
+    // from the start of the resize would also go to the wrong splits after a window opened or closed.
+    if (m_interactiveResizeSessions && m_interactiveResizeSessions->resolve(handle)) {
+        m_interactiveResizeSessions->release(handle);
     }
 }
 
