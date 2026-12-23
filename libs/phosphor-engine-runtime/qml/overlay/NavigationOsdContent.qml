@@ -97,6 +97,7 @@ OsdCard {
             color: Theme.text
             font.family: Metrics.fontMono
             font.pixelSize: Metrics.textLabel
+            font.weight: Metrics.weightBody
         },
         Chip {
             id: stateChip
