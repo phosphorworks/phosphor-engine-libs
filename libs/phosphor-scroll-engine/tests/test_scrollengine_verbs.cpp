@@ -211,6 +211,13 @@ void TestScrollEngineVerbs::stackVerbsReportNoRoom()
     engine->consumeOrExpelWindow(-1, s1); // d joins c
     QCOMPARE(state->strip().columnOfWindow(QStringLiteral("app|d")),
              state->strip().columnOfWindow(QStringLiteral("app|c")));
+    QCOMPARE(feedback.last().at(2).toString(), QString());
+    // The reason of a success is the new state.
+    feedback.clear();
+    engine->toggleColumnTabbed(s1);
+    QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("on"));
+    engine->toggleColumnTabbed(s1);
+    QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("off"));
     engine->toggleColumnTabbed(s1);
     const int tabbedColumn = state->strip().columnOfWindow(QStringLiteral("app|c"));
     QCOMPARE(state->strip().columns().at(tabbedColumn).display, ColumnDisplay::Tabbed);
