@@ -62,8 +62,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   left". The names are the source texts of the translations. An app that translates them must change the source texts in
   its catalogs when it moves its pin, or the names show in English.
 - `phosphor-engine-runtime`, `phosphor-placement-settings`: the switch `showOsd` (`ShowOsd`) turns all displays on or
-  off, in place of the setting `osdStyle` and the enum `OsdStyle`. The key `OsdStyle` in an old file has no effect.
-  `ISystemOsd` and `EngineRuntime::setSystemOsd` are gone, because every display is an overlay. This breaks the API.
+  off, in place of the setting `osdStyle` and the enum `OsdStyle`. The library does not read the key `OsdStyle` of an old
+  file. A host that has such files moves it to `ShowOsd` in its migration (`ConfigMigrationHost`). `ISystemOsd` and
+  `EngineRuntime::setSystemOsd` are gone, because every display is an overlay. This breaks the API.
 - `phosphor-engine-runtime`: the overlays use Phosphor.Design in place of Kirigami. A host links the QML modules
   Phosphor.Components and Phosphor.Design (`PhosphorDesignQmlplugin`). The colors follow the scheme that the shell of
   the desktop publishes, and else the palette of the application, both live. The zone colors of the user still apply to
