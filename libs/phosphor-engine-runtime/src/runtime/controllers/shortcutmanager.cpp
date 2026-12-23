@@ -565,7 +565,7 @@ void ShortcutManager::buildEntries()
         Entry e;
         e.id = quickLayoutId(i);
         e.defaultSeq = parseSequence(kQuickLayoutDefaults[i](), e.id);
-        e.description = RuntimeI18n::tr("Apply Layout %1").arg(i + 1);
+        e.description = RuntimeI18n::tr("Apply layout %1").arg(i + 1);
         const QString idCopy = e.id;
         e.currentSeq = [s, i, idCopy] {
             return parseSequence(s->quickLayoutShortcut(i), idCopy);
@@ -591,7 +591,7 @@ void ShortcutManager::buildEntries()
         // Shortcuts KCM, and the chord does NOT move the window to the Nth
         // workspace. It moves it to whichever named workspace the settings
         // app assigned to slot N, the quick-layout model.
-        e.description = RuntimeI18n::tr("Move Window to Workspace Slot %1", "single workspace slot number").arg(i + 1);
+        e.description = RuntimeI18n::tr("Move window to workspace slot %1", "single workspace slot number").arg(i + 1);
         const QString idCopy = e.id;
         e.currentSeq = [s, i, idCopy] {
             return parseSequence(s->workspaceMoveSlotShortcut(i), idCopy);
@@ -612,7 +612,7 @@ void ShortcutManager::buildEntries()
         e.id = workspaceFocusSlotId(i);
         e.defaultSeq = parseSequence(ConfigDefaults::workspaceFocusSlotShortcut(), e.id);
         e.workspaceGated = true;
-        e.description = RuntimeI18n::tr("Focus Workspace %1", "single workspace slot number").arg(i + 1);
+        e.description = RuntimeI18n::tr("Focus workspace %1", "single workspace slot number").arg(i + 1);
         const QString idCopy = e.id;
         e.currentSeq = [s, i, idCopy] {
             return parseSequence(s->workspaceFocusSlotShortcut(i), idCopy);
@@ -630,7 +630,7 @@ void ShortcutManager::buildEntries()
         Entry e;
         e.id = snapToZoneId(i);
         e.defaultSeq = parseSequence(kSnapToZoneDefaults[i](), e.id);
-        e.description = RuntimeI18n::tr("Snap to Zone %1").arg(i + 1);
+        e.description = RuntimeI18n::tr("Snap to zone %1").arg(i + 1);
         const QString idCopy = e.id;
         e.currentSeq = [s, i, idCopy] {
             return parseSequence(s->snapToZoneShortcut(i), idCopy);
@@ -649,7 +649,7 @@ void ShortcutManager::buildEntries()
         Entry e;
         e.id = scrollFocusTabId(i);
         e.defaultSeq = parseSequence(kScrollFocusTabDefaults[i](), e.id);
-        e.description = RuntimeI18n::tr("Focus Tab %1", "single tab ordinal").arg(i + 1);
+        e.description = RuntimeI18n::tr("Focus tab %1", "single tab ordinal").arg(i + 1);
         const QString idCopy = e.id;
         e.currentSeq = [s, i, idCopy] {
             return parseSequence(s->scrollFocusTabShortcut(i), idCopy);

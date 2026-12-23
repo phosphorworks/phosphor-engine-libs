@@ -839,7 +839,7 @@ void DragResolver::registerCancelOverlayShortcut()
         return;
     }
     m_shortcutRegistrar->registerAdhocShortcut(kCancelOverlayId, QKeySequence(Qt::Key_Escape),
-                                               RuntimeI18n::tr("Cancel Zone Overlay"), [this] {
+                                               RuntimeI18n::tr("Cancel zone overlay"), [this] {
                                                    cancelSnap();
                                                });
 }
@@ -898,24 +898,24 @@ void DragResolver::ensureLayoutPickerNavShortcutsRegistered(std::function<void(i
     // Response (see IAdhocRegistrar::registerAdhocShortcuts).
     using AdhocBinding = PhosphorShortcutsIntegration::IAdhocRegistrar::AdhocBinding;
     m_shortcutRegistrar->registerAdhocShortcuts(QVector<AdhocBinding>{
-        {kLayoutPickerLeftId, QKeySequence(Qt::Key_Left), RuntimeI18n::tr("Layout Picker: Move Left"),
+        {kLayoutPickerLeftId, QKeySequence(Qt::Key_Left), RuntimeI18n::tr("Layout picker: move left"),
          [moveCb] {
              moveCb(-1, 0);
          }},
-        {kLayoutPickerRightId, QKeySequence(Qt::Key_Right), RuntimeI18n::tr("Layout Picker: Move Right"),
+        {kLayoutPickerRightId, QKeySequence(Qt::Key_Right), RuntimeI18n::tr("Layout picker: move right"),
          [moveCb] {
              moveCb(1, 0);
          }},
-        {kLayoutPickerUpId, QKeySequence(Qt::Key_Up), RuntimeI18n::tr("Layout Picker: Move Up"),
+        {kLayoutPickerUpId, QKeySequence(Qt::Key_Up), RuntimeI18n::tr("Layout picker: move up"),
          [moveCb] {
              moveCb(0, -1);
          }},
-        {kLayoutPickerDownId, QKeySequence(Qt::Key_Down), RuntimeI18n::tr("Layout Picker: Move Down"),
+        {kLayoutPickerDownId, QKeySequence(Qt::Key_Down), RuntimeI18n::tr("Layout picker: move down"),
          [moveCb] {
              moveCb(0, 1);
          }},
-        {kLayoutPickerReturnId, QKeySequence(Qt::Key_Return), RuntimeI18n::tr("Layout Picker: Confirm"), confirmCb},
-        {kLayoutPickerEnterId, QKeySequence(Qt::Key_Enter), RuntimeI18n::tr("Layout Picker: Confirm (Numpad Enter)"),
+        {kLayoutPickerReturnId, QKeySequence(Qt::Key_Return), RuntimeI18n::tr("Layout picker: confirm"), confirmCb},
+        {kLayoutPickerEnterId, QKeySequence(Qt::Key_Enter), RuntimeI18n::tr("Layout picker: confirm (numpad Enter)"),
          confirmCb},
     });
 }

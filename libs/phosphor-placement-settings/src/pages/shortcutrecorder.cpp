@@ -38,41 +38,41 @@ bool isGlobalChordProperty(const QMetaProperty& prop)
 QString workspaceChordLabel(const QString& property)
 {
     if (property == QLatin1String("workspaceFocusUpShortcut")) {
-        return PlacementI18n::tr("Focus Workspace Above");
+        return PlacementI18n::tr("Focus workspace above");
     }
     if (property == QLatin1String("workspaceFocusDownShortcut")) {
-        return PlacementI18n::tr("Focus Workspace Below");
+        return PlacementI18n::tr("Focus workspace below");
     }
     if (property == QLatin1String("workspaceMoveWindowUpShortcut")) {
-        return PlacementI18n::tr("Move Window to Workspace Above");
+        return PlacementI18n::tr("Move window to workspace above");
     }
     if (property == QLatin1String("workspaceMoveWindowDownShortcut")) {
-        return PlacementI18n::tr("Move Window to Workspace Below");
+        return PlacementI18n::tr("Move window to workspace below");
     }
     if (property == QLatin1String("workspaceMoveColumnUpShortcut")) {
-        return PlacementI18n::tr("Move Column to Workspace Above");
+        return PlacementI18n::tr("Move column to workspace above");
     }
     if (property == QLatin1String("workspaceMoveColumnDownShortcut")) {
-        return PlacementI18n::tr("Move Column to Workspace Below");
+        return PlacementI18n::tr("Move column to workspace below");
     }
     if (property == QLatin1String("workspaceReorderUpShortcut")) {
-        return PlacementI18n::tr("Move Workspace Up");
+        return PlacementI18n::tr("Move workspace up");
     }
     if (property == QLatin1String("workspaceReorderDownShortcut")) {
-        return PlacementI18n::tr("Move Workspace Down");
+        return PlacementI18n::tr("Move workspace down");
     }
     if (property == QLatin1String("workspaceMoveToMonitorLeftShortcut")) {
-        return PlacementI18n::tr("Move Workspace to Monitor on the Left");
+        return PlacementI18n::tr("Move workspace to monitor on the left");
     }
     if (property == QLatin1String("workspaceMoveToMonitorRightShortcut")) {
-        return PlacementI18n::tr("Move Workspace to Monitor on the Right");
+        return PlacementI18n::tr("Move workspace to monitor on the right");
     }
     for (int slot = 1; slot <= ConfigDefaults::WorkspaceSlotCount; ++slot) {
         if (property == QStringLiteral("workspaceFocusSlot%1Shortcut").arg(slot)) {
-            return PlacementI18n::tr("Focus Workspace %1", "single workspace slot number").arg(slot);
+            return PlacementI18n::tr("Focus workspace %1", "single workspace slot number").arg(slot);
         }
         if (property == QStringLiteral("workspaceMoveSlot%1Shortcut").arg(slot)) {
-            return PlacementI18n::tr("Move Window to Workspace Slot %1", "single workspace slot number").arg(slot);
+            return PlacementI18n::tr("Move window to workspace slot %1", "single workspace slot number").arg(slot);
         }
     }
     return {};
@@ -159,8 +159,8 @@ QVariantMap ShortcutRecorder::conflict(const QString& chord, const QString& self
                 continue;
             }
             const QString label = field == ConfigDefaults::namedEntryFocusShortcutField()
-                ? PlacementI18n::tr("Focus Workspace \"%1\"", "named workspace shortcut").arg(name)
-                : PlacementI18n::tr("Move Window to Workspace \"%1\"", "named workspace shortcut").arg(name);
+                ? PlacementI18n::tr("Focus workspace \"%1\"", "named workspace shortcut").arg(name)
+                : PlacementI18n::tr("Move window to workspace \"%1\"", "named workspace shortcut").arg(name);
             return conflict(owner, label);
         }
     }
