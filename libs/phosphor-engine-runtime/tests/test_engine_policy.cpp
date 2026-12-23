@@ -41,6 +41,7 @@
 #include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorWorkspaces/IActivityBackend.h>
 #include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/Layout.h>
@@ -267,10 +268,64 @@ private:
     bool m_ready = false;
 };
 
-std::unique_ptr<EngineRuntime> createHeadlessRuntime(FakePhysicalScreenSource** outScreenSource = nullptr,
-                                                     int desktopCount = 1,
-                                                     FakeVirtualDesktopBackend** outDesktops = nullptr,
-                                                     HeldPanelSource** outPanels = nullptr)
+class FakeActivityBackend final : public PhosphorWorkspaces::IActivityBackend
+{
+    Q_OBJECT
+public:
+    explicit FakeActivityBackend(QStringList activities, QObject* parent = nullptr)
+        : PhosphorWorkspaces::IActivityBackend(parent)
+        , m_activities(std::move(activities))
+        , m_current(m_activities.isEmpty() ? QString() : m_activities.first())
+    {
+    }
+
+    void connectToSource() override
+    {
+    }
+
+    bool isRunning() const override
+    {
+        return true;
+    }
+
+    QString currentActivity() const override
+    {
+        return m_current;
+    }
+
+    QStringList activities() const override
+    {
+        return m_activities;
+    }
+
+    QString activityName(const QString& activityId) const override
+    {
+        return activityId;
+    }
+
+    QString activityIcon(const QString&) const override
+    {
+        return {};
+    }
+
+    void setCurrentActivityNow(const QString& activityId)
+    {
+        if (m_current == activityId) {
+            return;
+        }
+        m_current = activityId;
+        Q_EMIT currentActivityChanged(activityId);
+    }
+
+private:
+    QStringList m_activities;
+    QString m_current;
+};
+
+std::unique_ptr<EngineRuntime>
+createHeadlessRuntime(FakePhysicalScreenSource** outScreenSource = nullptr, int desktopCount = 1,
+                      FakeVirtualDesktopBackend** outDesktops = nullptr, HeldPanelSource** outPanels = nullptr,
+                      FakeActivityBackend** outActivities = nullptr, const QStringList& activityIds = {})
 {
     const PhysicalScreen screenA{
         .name = QStringLiteral("DP-1"),
@@ -303,6 +358,13 @@ std::unique_ptr<EngineRuntime> createHeadlessRuntime(FakePhysicalScreenSource** 
         auto panels = std::make_unique<HeldPanelSource>();
         *outPanels = panels.get();
         platform.panels = std::move(panels);
+    }
+    if (!activityIds.isEmpty()) {
+        auto activities = std::make_unique<FakeActivityBackend>(activityIds);
+        if (outActivities) {
+            *outActivities = activities.get();
+        }
+        platform.activities = std::move(activities);
     }
     platform.useGeometrySensors = false;
     return std::make_unique<EngineRuntime>(std::move(platform));
@@ -2699,6 +2761,639 @@ private Q_SLOTS:
         QCOMPARE(tracker->service()->peekDirty()
                      & (Service::DirtyKnownDesktops | Service::DirtyWindowPlacements | Service::DirtyScrollStrips),
                  0u);
+    }
+
+    /// Reproduces the desktop-move-with-follow race: a tiled window moves from
+    /// desktop 5 to desktop 6 and its metadata + windowOpened arrive before
+    /// screenDesktopChanged(screen, 6). Desktop 5 must not be polluted, the
+    /// eligibility API still reports false while off-context, per-output
+    /// isolation holds, and switching the window's screen to desktop 6 tiles
+    /// the window with its updated minimum size so float toggling works.
+    void windowOpenedBeforeDesktopSwitchTilesOnTargetDesktop()
+    {
+        auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/6);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        runtime->settings()->setAutotileEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+        PhosphorEngineRuntime::TilingService* tiling = runtime->tilingService();
+        tracker->seedScreenDesktop(kScreenA, 5);
+        tracker->seedScreenDesktop(kScreenB, 1);
+
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 5, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 6, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 6, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+        QVERIFY(runtime->screenManager()->isPanelGeometryReady());
+
+        const QString instanceId = QStringLiteral("move-260");
+        const QString appId = QStringLiteral("org.example.term");
+        const QString win = QStringLiteral("%1|%2").arg(appId, instanceId);
+        pushWindow(*runtime, instanceId, appId, QStringLiteral("Term"), QRect(100, 100, 800, 600), /*desktop=*/5);
+        tiling->windowOpened(win, kScreenA, 200, 150);
+        QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(win));
+        QTRY_VERIFY(tiling->currentTilesJson(kScreenA).contains(win));
+
+        // 1. Compositor moves window to desktop 6 and pushes metadata before desktop switch.
+        pushWindow(*runtime, instanceId, appId, QStringLiteral("Term"), QRect(100, 100, 800, 600), /*desktop=*/6);
+        QCoreApplication::processEvents();
+        QVERIFY(!runtime->autotileEngine()->isWindowTracked(win));
+
+        // 2. windowOpened arrives while daemon still believes screen A is on desktop 5.
+        QSignalSpy tileSpy(tiling, &PhosphorEngineRuntime::TilingService::windowsTileRequested);
+        QVERIFY(!tracker->isWindowEligibleForTiling(win, kScreenA));
+        QCOMPARE(tracker->tilingEligibilityForOpen(win, kScreenA),
+                 PhosphorEngineRuntime::WindowTracker::TilingEligibilityVerdict::OffContext);
+        tiling->windowOpened(win, kScreenA, 320, 240);
+        QCoreApplication::processEvents();
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+        QVERIFY(!runtime->autotileEngine()->isWindowTracked(win));
+        QCOMPARE(tileSpy.count(), 0);
+
+        // Minimum size updates while deferred must be preserved until dispatch.
+        tiling->windowMinSizeUpdated(win, 400, 300);
+
+        // Per-output isolation: switching screen B to desktop 6 must not flush screen A's open.
+        tracker->screenDesktopChanged(kScreenB, 6);
+        QCoreApplication::processEvents();
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+        QVERIFY(!runtime->autotileEngine()->isWindowTracked(win));
+
+        // 3. screenDesktopChanged(kScreenA, 6) arrives and switches context 5 -> 6.
+        tracker->screenDesktopChanged(kScreenA, 6);
+        QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
+        QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(win));
+        QTRY_VERIFY(tiling->currentTilesJson(kScreenA).contains(win));
+        QCOMPARE(runtime->autotileEngine()->windowMinimumSize(win), QSize(400, 300));
+
+        // Toggling float on the newly tiled window must find it in autotile state.
+        tracker->setWindowFloatingForScreen(win, kScreenA, true);
+        QTRY_VERIFY(tracker->isWindowFloating(win));
+        tracker->setWindowFloatingForScreen(win, kScreenA, false);
+        QTRY_VERIFY(!tracker->isWindowFloating(win));
+        QVERIFY(runtime->autotileEngine()->isWindowTiled(win));
+    }
+
+    /// Same race in scrolling mode and across an autotile -> scrolling desktop
+    /// switch, verifying both scrolling fullscreen exemption and target-desktop
+    /// placement exclusion rules are evaluated against the destination context.
+    void windowOpenedBeforeDesktopSwitchScrollAndCrossMode()
+    {
+        auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/6);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        runtime->settings()->setAutotileEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+        PhosphorEngineRuntime::TilingService* tiling = runtime->tilingService();
+
+        PhosphorZones::ScrollingTemplateStore* store = runtime->layoutManager()->scrollingTemplateStore();
+        QVERIFY(store != nullptr);
+        PhosphorZones::ScrollingTemplate templ;
+        templ.id = QUuid::createUuid();
+        templ.name = QStringLiteral("Test Scroll");
+        templ.columns = {{0.5, 0}, {0.5, 1}};
+        const QUuid templateId = store->saveTemplate(templ);
+        QVERIFY(!templateId.isNull());
+        runtime->settings()->setDefaultScrollingTemplate(templateId.toString());
+
+        PhosphorZones::AssignmentEntry scrollEntry;
+        scrollEntry.mode = PhosphorZones::AssignmentEntry::Scrolling;
+        scrollEntry.scrollingTemplateLayout = templateId.toString();
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+
+        // Part A: Scrolling -> Scrolling on screen A (desktops 5 -> 6).
+        tracker->seedScreenDesktop(kScreenA, 5);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 5, QString(), scrollEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 6, QString(), scrollEntry);
+        QCoreApplication::processEvents();
+
+        const QString scrollWin = QStringLiteral("org.example.scroll|sc-move");
+        pushWindow(*runtime, QStringLiteral("sc-move"), QStringLiteral("org.example.scroll"), QStringLiteral("Scroll"),
+                   QRect(100, 100, 800, 600), /*desktop=*/5);
+        tiling->windowOpened(scrollWin, kScreenA, 0, 0);
+        QTRY_VERIFY(runtime->scrollEngine()->isWindowTiled(scrollWin));
+
+        pushWindow(*runtime, QStringLiteral("sc-move"), QStringLiteral("org.example.scroll"), QStringLiteral("Scroll"),
+                   QRect(100, 100, 800, 600), /*desktop=*/6);
+        QCoreApplication::processEvents();
+        QVERIFY(!runtime->scrollEngine()->isWindowTracked(scrollWin));
+
+        tiling->windowOpened(scrollWin, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+        QVERIFY(!runtime->scrollEngine()->isWindowTracked(scrollWin));
+
+        tracker->screenDesktopChanged(kScreenA, 6);
+        QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
+        QTRY_VERIFY(runtime->scrollEngine()->isWindowTiled(scrollWin));
+        QTRY_VERIFY(tiling->currentTilesJson(kScreenA).contains(scrollWin));
+
+        // Part B: Autotile (desktop 3) -> Scrolling (desktop 4) on screen B,
+        // with a normal window, a fullscreen window (exempt in scrolling) and a
+        // window excluded by a desktop-4 rule.
+        tracker->seedScreenDesktop(kScreenB, 3);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 3, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 4, QString(), scrollEntry);
+
+        PhosphorRules::Rule desk4Exclude =
+            makeExcludeRule(QStringLiteral("org.example.d4blocked"), PhosphorEngineRules::ActionType::ExcludePlacement);
+        desk4Exclude.match = PhosphorRules::MatchExpression::makeAll({
+            desk4Exclude.match,
+            PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::VirtualDesktop,
+                                                     PhosphorRules::Operator::Equals, 4),
+        });
+        QVERIFY(installRules(*runtime, {desk4Exclude}));
+        QCoreApplication::processEvents();
+
+        const QString crossWin = QStringLiteral("org.example.cross|cross-1");
+        const QString fsWin = QStringLiteral("org.example.fs|fs-1");
+        const QString blockedWin = QStringLiteral("org.example.d4blocked|blk-1");
+
+        pushWindow(*runtime, QStringLiteral("cross-1"), QStringLiteral("org.example.cross"), QStringLiteral("Cross"),
+                   QRect(2660, 100, 800, 600), /*desktop=*/3);
+        tiling->windowOpened(crossWin, kScreenB, 0, 0);
+        QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(crossWin));
+
+        // Move all three to desktop 4 while screen B is still on autotile desktop 3.
+        pushWindow(*runtime, QStringLiteral("cross-1"), QStringLiteral("org.example.cross"), QStringLiteral("Cross"),
+                   QRect(2660, 100, 800, 600), /*desktop=*/4);
+        pushWindow(*runtime, QStringLiteral("fs-1"), QStringLiteral("org.example.fs"), QStringLiteral("FS"),
+                   QRect(2560, 0, 1920, 1080), /*desktop=*/4, WindowType::Normal,
+                   {{QString(MetaKey::IsFullscreen), true}});
+        pushWindow(*runtime, QStringLiteral("blk-1"), QStringLiteral("org.example.d4blocked"),
+                   QStringLiteral("Blocked"), QRect(2660, 100, 800, 600), /*desktop=*/4);
+        QCoreApplication::processEvents();
+
+        tiling->windowOpened(crossWin, kScreenB, 0, 0);
+        tiling->windowOpened(fsWin, kScreenB, 0, 0);
+        tiling->windowOpened(blockedWin, kScreenB, 0, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 3);
+        QVERIFY(!runtime->autotileEngine()->isWindowTracked(crossWin));
+        QVERIFY(!runtime->autotileEngine()->isWindowTracked(fsWin));
+
+        tracker->screenDesktopChanged(kScreenB, 4);
+        QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
+        QTRY_VERIFY(runtime->scrollEngine()->isWindowTiled(crossWin));
+        QTRY_VERIFY(runtime->scrollEngine()->isWindowTracked(fsWin));
+        QVERIFY(!runtime->scrollEngine()->isWindowTracked(blockedWin));
+        QVERIFY(!runtime->autotileEngine()->isWindowTracked(blockedWin));
+    }
+
+    /// Verifies non-regression of structural/minimized rejection for off-context
+    /// opens, cleanup on close/release, metadata return to the shown desktop,
+    /// multi-desktop spans and subdivided virtual screens.
+    void offContextOpenCleanupAndNonRegression()
+    {
+        auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/6);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        runtime->settings()->setAutotileEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+        PhosphorEngineRuntime::TilingService* tiling = runtime->tilingService();
+        tracker->seedScreenDesktop(kScreenA, 5);
+
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 5, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 6, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+
+        // 1. Structurally ineligible or minimized off-context windows are rejected immediately, never parked.
+        pushWindow(*runtime, QStringLiteral("off-dlg"), QStringLiteral("org.example.dlg"), QStringLiteral("Dlg"),
+                   QRect(100, 100, 800, 600), /*desktop=*/6, WindowType::Dialog);
+        pushWindow(*runtime, QStringLiteral("off-min"), QStringLiteral("org.example.min"), QStringLiteral("Min"),
+                   QRect(100, 100, 800, 600), /*desktop=*/6, WindowType::Normal,
+                   {{QString(MetaKey::IsMinimized), true}});
+        pushWindow(*runtime, QStringLiteral("off-keep"), QStringLiteral("org.example.keep"), QStringLiteral("Keep"),
+                   QRect(100, 100, 800, 600), /*desktop=*/6, WindowType::Normal, {{QString(MetaKey::KeepAbove), true}});
+
+        tiling->windowOpened(QStringLiteral("org.example.dlg|off-dlg"), kScreenA, 0, 0);
+        tiling->windowOpened(QStringLiteral("org.example.min|off-min"), kScreenA, 0, 0);
+        tiling->windowOpened(QStringLiteral("org.example.keep|off-keep"), kScreenA, 0, 0);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 0);
+
+        // 2. Closing or releasing a parked off-context open clears it so a later switch never tiles it.
+        const QString closedWin = QStringLiteral("org.example.app|off-closed");
+        const QString releasedWin = QStringLiteral("org.example.app|off-released");
+        pushWindow(*runtime, QStringLiteral("off-closed"), QStringLiteral("org.example.app"), QStringLiteral("Closed"),
+                   QRect(100, 100, 800, 600), /*desktop=*/6);
+        pushWindow(*runtime, QStringLiteral("off-released"), QStringLiteral("org.example.app"),
+                   QStringLiteral("Released"), QRect(100, 100, 800, 600), /*desktop=*/6);
+        tiling->windowOpened(closedWin, kScreenA, 0, 0);
+        tiling->windowOpened(releasedWin, kScreenA, 0, 0);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 2);
+
+        tiling->windowClosed(closedWin);
+        tiling->releaseWindowTracking(releasedWin);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 0);
+
+        // 3. A deferred open whose metadata moves back to the currently shown desktop flushes immediately.
+        const QString retWin = QStringLiteral("org.example.app|off-return");
+        pushWindow(*runtime, QStringLiteral("off-return"), QStringLiteral("org.example.app"), QStringLiteral("Ret"),
+                   QRect(100, 100, 800, 600), /*desktop=*/6);
+        tiling->windowOpened(retWin, kScreenA, 0, 0);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+        pushWindow(*runtime, QStringLiteral("off-return"), QStringLiteral("org.example.app"), QStringLiteral("Ret"),
+                   QRect(100, 100, 800, 600), /*desktop=*/5);
+        QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
+        QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(retWin));
+
+        // 4. Multi-desktop span {4, 6} arriving while on desktop 5 flushes when switching to desktop 6.
+        const QString spanWin = QStringLiteral("org.example.app|off-span");
+        pushWindow(*runtime, QStringLiteral("off-span"), QStringLiteral("org.example.app"), QStringLiteral("Span"),
+                   QRect(100, 100, 800, 600), /*desktop=*/4, WindowType::Normal,
+                   {{QString(MetaKey::VirtualDesktops), QVariantList{4, 6}}});
+        tiling->windowOpened(spanWin, kScreenA, 0, 0);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+
+        tracker->screenDesktopChanged(kScreenA, 6);
+        QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
+        QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(spanWin));
+        QVERIFY(!runtime->autotileEngine()->isWindowTracked(closedWin));
+        QVERIFY(!runtime->autotileEngine()->isWindowTracked(releasedWin));
+
+        // 5. Subdivided virtual screen flushes its deferred open when the physical output switches desktops.
+        PhosphorScreens::VirtualScreenConfig splitCfg;
+        splitCfg.physicalScreenId = kScreenA;
+        splitCfg.screens = {
+            PhosphorScreens::VirtualScreenDef{
+                .id = QStringLiteral("%1/vs:0").arg(kScreenA),
+                .physicalScreenId = kScreenA,
+                .displayName = QStringLiteral("Left"),
+                .region = QRectF(0.0, 0.0, 0.5, 1.0),
+                .index = 0,
+            },
+            PhosphorScreens::VirtualScreenDef{
+                .id = QStringLiteral("%1/vs:1").arg(kScreenA),
+                .physicalScreenId = kScreenA,
+                .displayName = QStringLiteral("Right"),
+                .region = QRectF(0.5, 0.0, 0.5, 1.0),
+                .index = 1,
+            },
+        };
+        runtime->settings()->setVirtualScreenConfig(kScreenA, splitCfg);
+        const auto clearSplitGuard = qScopeGuard([&runtime]() {
+            runtime->settings()->setVirtualScreenConfigs({});
+            runtime->settings()->save();
+        });
+        QCoreApplication::processEvents();
+        const QString vs0 = QStringLiteral("%1/vs:0").arg(kScreenA);
+        runtime->layoutManager()->setAssignmentEntryDirect(vs0, 5, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(vs0, 6, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+
+        const QString vsWin = QStringLiteral("org.example.app|off-vs");
+        pushWindow(*runtime, QStringLiteral("off-vs"), QStringLiteral("org.example.app"), QStringLiteral("VS"),
+                   QRect(100, 100, 600, 500), /*desktop=*/5);
+        tiling->windowOpened(vsWin, vs0, 0, 0);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+
+        tracker->screenDesktopChanged(kScreenA, 5);
+        QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
+        QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(vsWin));
+        QCOMPARE(runtime->autotileEngine()->screenForTrackedWindow(vsWin), vs0);
+    }
+
+    /// Verifies that parked off-context opens resolve their live effective
+    /// screen across screen moves, physical/connector opens on a split screen,
+    /// and virtual-screen split/unsplit transitions while parked.
+    void offContextOpenScreenMoveAndVirtualScreenTransitions()
+    {
+        auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/6);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        runtime->settings()->setAutotileEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+        PhosphorEngineRuntime::TilingService* tiling = runtime->tilingService();
+        tracker->seedScreenDesktop(kScreenA, 5);
+        tracker->seedScreenDesktop(kScreenB, 5);
+
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 5, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 6, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 5, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 6, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+
+        // 1. Window parked for screen A moves onto screen B while parked:
+        //    switching screen A must not flush it; switching screen B tiles it on screen B.
+        const QString movedWin = QStringLiteral("org.example.app|off-screen-move");
+        pushWindow(*runtime, QStringLiteral("off-screen-move"), QStringLiteral("org.example.app"),
+                   QStringLiteral("Moved"), QRect(100, 100, 800, 600), /*desktop=*/6);
+        tiling->windowOpened(movedWin, kScreenA, 0, 0);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+
+        // Move window geometry onto screen B (2560..4480) while still parked on desktop 6.
+        pushWindow(*runtime, QStringLiteral("off-screen-move"), QStringLiteral("org.example.app"),
+                   QStringLiteral("Moved"), QRect(2700, 100, 800, 600), /*desktop=*/6);
+        tracker->screenDesktopChanged(kScreenA, 6);
+        QCoreApplication::processEvents();
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+        QVERIFY(!runtime->autotileEngine()->isWindowTracked(movedWin));
+
+        tracker->screenDesktopChanged(kScreenB, 6);
+        QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
+        QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(movedWin));
+        QCOMPARE(runtime->autotileEngine()->screenForTrackedWindow(movedWin), kScreenB);
+
+        // 2. Window parked on unsubdivided kScreenA; monitor is split into vs:0/vs:1 while parked.
+        const QString splitWhileParkedWin = QStringLiteral("org.example.app|off-split-parked");
+        pushWindow(*runtime, QStringLiteral("off-split-parked"), QStringLiteral("org.example.app"),
+                   QStringLiteral("SplitParked"), QRect(100, 100, 600, 500), /*desktop=*/5);
+        tiling->windowOpened(splitWhileParkedWin, kScreenA, 0, 0);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+
+        const QString vs0 = QStringLiteral("%1/vs:0").arg(kScreenA);
+        const QString vs1 = QStringLiteral("%1/vs:1").arg(kScreenA);
+        PhosphorScreens::VirtualScreenConfig splitCfg;
+        splitCfg.physicalScreenId = kScreenA;
+        splitCfg.screens = {
+            PhosphorScreens::VirtualScreenDef{
+                .id = vs0,
+                .physicalScreenId = kScreenA,
+                .displayName = QStringLiteral("Left"),
+                .region = QRectF(0.0, 0.0, 0.5, 1.0),
+                .index = 0,
+            },
+            PhosphorScreens::VirtualScreenDef{
+                .id = vs1,
+                .physicalScreenId = kScreenA,
+                .displayName = QStringLiteral("Right"),
+                .region = QRectF(0.5, 0.0, 0.5, 1.0),
+                .index = 1,
+            },
+        };
+        runtime->settings()->setVirtualScreenConfig(kScreenA, splitCfg);
+        const auto clearSplitGuard = qScopeGuard([&runtime]() {
+            runtime->settings()->setVirtualScreenConfigs({});
+            runtime->settings()->save();
+        });
+        QCoreApplication::processEvents();
+        runtime->layoutManager()->setAssignmentEntryDirect(vs0, 5, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(vs0, 6, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(vs1, 5, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(vs1, 6, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+
+        // 3. Physical connector open ("DP-1") on an already-subdivided screen resolves to vs:1 by frame center.
+        const QString physOnSplitWin = QStringLiteral("org.example.app|off-phys-split");
+        pushWindow(*runtime, QStringLiteral("off-phys-split"), QStringLiteral("org.example.app"),
+                   QStringLiteral("PhysSplit"), QRect(1400, 100, 600, 500), /*desktop=*/5);
+        tiling->windowOpened(physOnSplitWin, QStringLiteral("DP-1"), 0, 0);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 2);
+
+        tracker->screenDesktopChanged(kScreenA, 5);
+        QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
+        QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(splitWhileParkedWin));
+        QCOMPARE(runtime->autotileEngine()->screenForTrackedWindow(splitWhileParkedWin), vs0);
+        QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(physOnSplitWin));
+        QCOMPARE(runtime->autotileEngine()->screenForTrackedWindow(physOnSplitWin), vs1);
+
+        // 4. Window parked with vs:0 while subdivided, then monitor un-splits back to kScreenA before flush.
+        const QString unsplitWin = QStringLiteral("org.example.app|off-unsplit");
+        pushWindow(*runtime, QStringLiteral("off-unsplit"), QStringLiteral("org.example.app"),
+                   QStringLiteral("Unsplit"), QRect(100, 100, 600, 500), /*desktop=*/6);
+        tiling->windowOpened(unsplitWin, vs0, 0, 0);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+
+        runtime->settings()->setVirtualScreenConfigs({});
+        runtime->settings()->save();
+        QCoreApplication::processEvents();
+
+        tracker->screenDesktopChanged(kScreenA, 6);
+        QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
+        QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(unsplitWin));
+        QCOMPARE(runtime->autotileEngine()->screenForTrackedWindow(unsplitWin), kScreenA);
+    }
+
+    /// Verifies cross-engine membership release preserving parked opens,
+    /// activity switch flushing off-activity opens, and desktop renumbering
+    /// suppressing premature flushes until reseed completes.
+    void offContextOpenMembershipReleaseAndActivityAndRenumber()
+    {
+        // Part A: Activity switch flushes an off-activity parked open.
+        {
+            FakeActivityBackend* activities = nullptr;
+            auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/2, nullptr, nullptr, &activities,
+                                                 {QStringLiteral("act-1"), QStringLiteral("act-2")});
+            QVERIFY(activities != nullptr);
+            QVERIFY(runtime->init());
+            runtime->start();
+            const auto stopGuard = qScopeGuard([&runtime]() {
+                runtime->stop();
+            });
+
+            runtime->settings()->setAutotileEnabled(true);
+            QVERIFY(resetRules(*runtime));
+            PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+            PhosphorEngineRuntime::TilingService* tiling = runtime->tilingService();
+            tracker->seedScreenDesktop(kScreenA, 1);
+
+            PhosphorZones::AssignmentEntry autotileEntry;
+            autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+            autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+            runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QStringLiteral("act-1"), autotileEntry);
+            runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QStringLiteral("act-2"), autotileEntry);
+            QCoreApplication::processEvents();
+
+            const QString actWin = QStringLiteral("org.example.act|off-act");
+            tracker->setWindowMetadata(QStringLiteral("off-act"), QStringLiteral("org.example.act"),
+                                       QStringLiteral("org.example.act"), QStringLiteral("Act"), QString(), 100, 1,
+                                       QStringLiteral("act-2"), static_cast<int>(WindowType::Normal),
+                                       {{QString(MetaKey::Width), 800},
+                                        {QString(MetaKey::Height), 600},
+                                        {QString(MetaKey::PositionX), 100},
+                                        {QString(MetaKey::PositionY), 100}});
+            tracker->setFrameGeometry(actWin, 100, 100, 800, 600);
+            tiling->windowOpened(actWin, kScreenA, 0, 0);
+            QCoreApplication::processEvents();
+            QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+            QVERIFY(!runtime->autotileEngine()->isWindowTracked(actWin));
+
+            activities->setCurrentActivityNow(QStringLiteral("act-2"));
+            QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
+            QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(actWin));
+        }
+
+        // Part B: Internal per-engine membership release preserves a parked open for the destination desktop,
+        // and desktop removal/renumbering flushes successor-desktop opens after reseed while keeping
+        // still-off-context opens parked.
+        {
+            FakeVirtualDesktopBackend* desktops = nullptr;
+            auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/4, &desktops);
+            QVERIFY(desktops != nullptr);
+            QVERIFY(runtime->init());
+            runtime->start();
+            const auto stopGuard = qScopeGuard([&runtime]() {
+                runtime->stop();
+            });
+            QTRY_COMPARE(runtime->virtualDesktopManager()->desktopCount(), 4);
+
+            runtime->settings()->setAutotileEnabled(true);
+            QVERIFY(resetRules(*runtime));
+            PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+            PhosphorEngineRuntime::TilingService* tiling = runtime->tilingService();
+            tracker->seedScreenDesktop(kScreenA, 1);
+
+            PhosphorZones::AssignmentEntry autotileEntry;
+            autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+            autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+            runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), autotileEntry);
+            QCoreApplication::processEvents();
+
+            // 1. Cross-context internal per-engine membership release must preserve a parked open for the
+            //    same window: winCross is held on background desktop 1 (span {1, 3}), parked as off-context
+            //    while kScreenA is on desktop 2, then shrinks to {3}. The internal release from desktop 1
+            //    (owner != nullptr) must leave the parked open intact so switching to desktop 3 tiles it.
+            const QString winCross = QStringLiteral("org.example.ren|ren-cross");
+            pushWindow(*runtime, QStringLiteral("ren-cross"), QStringLiteral("org.example.ren"),
+                       QStringLiteral("Cross"), QRect(100, 100, 800, 600), /*desktop=*/1, WindowType::Normal,
+                       {{QString(MetaKey::VirtualDesktops), QVariantList{1, 3}}});
+            tiling->windowOpened(winCross, kScreenA, 0, 0);
+            QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(winCross));
+
+            tracker->screenDesktopChanged(kScreenA, 2);
+            QCoreApplication::processEvents();
+            tiling->windowOpened(winCross, kScreenA, 0, 0);
+            QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+
+            // Shrink span {1, 3} -> {3}: reconcileWindowMembership releases winCross from desktop 1 via
+            // releaseWindowTrackingVia(winCross, autotileEngine), which must keep its parked open.
+            pushWindow(*runtime, QStringLiteral("ren-cross"), QStringLiteral("org.example.ren"),
+                       QStringLiteral("Cross"), QRect(100, 100, 800, 600), /*desktop=*/3);
+            QCoreApplication::processEvents();
+            QVERIFY(!runtime->autotileEngine()->isWindowTracked(winCross));
+            QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+
+            // 2. Desktop removal/renumbering: park winOn4 on desktop 4 while kScreenA is on desktop 2.
+            //    Removing desktop 2 makes desktop 3 (winCross) the successor desktop 2 shown on kScreenA,
+            //    and remaps desktop 4 (winOn4) to desktop 3 (still off-context).
+            const QString winOn4 = QStringLiteral("org.example.ren|ren-d4");
+            pushWindow(*runtime, QStringLiteral("ren-d4"), QStringLiteral("org.example.ren"), QStringLiteral("D4"),
+                       QRect(100, 100, 800, 600), /*desktop=*/4);
+            tiling->windowOpened(winOn4, kScreenA, 0, 0);
+            QCOMPARE(tiling->pendingOffContextOpensCount(), 2);
+
+            QSignalSpy renumbered(runtime->virtualDesktopManager(),
+                                  &PhosphorWorkspaces::VirtualDesktopManager::desktopsRenumbered);
+            desktops->removeDesktopNow(QStringLiteral("desktop-2"));
+            QTRY_COMPARE(renumbered.count(), 1);
+
+            // winCross (remapped 3 -> 2) flushes and tiles after reseed; winOn4 (remapped 4 -> 3) stays parked.
+            QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(winCross));
+            QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+            QVERIFY(!runtime->autotileEngine()->isWindowTracked(winOn4));
+
+            tracker->screenDesktopChanged(kScreenA, 3);
+            QTRY_COMPARE(tiling->pendingOffContextOpensCount(), 0);
+            QTRY_VERIFY(runtime->autotileEngine()->isWindowTiled(winOn4));
+        }
+    }
+
+    /// Verifies non-fullscreen transient rejection while off-context, capacity
+    /// eviction at kMaxPendingOpens, and cleanup via pruneStaleFloatBroadcasts,
+    /// onTrackedWindowDestroyed and clearEngine.
+    void offContextOpenTransientCapacityAndCleanupPaths()
+    {
+        auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/6);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+
+        runtime->settings()->setAutotileEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* tracker = runtime->windowTracker();
+        PhosphorEngineRuntime::TilingService* tiling = runtime->tilingService();
+        tracker->seedScreenDesktop(kScreenA, 5);
+
+        PhosphorZones::AssignmentEntry autotileEntry;
+        autotileEntry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        autotileEntry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 5, QString(), autotileEntry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 6, QString(), autotileEntry);
+        QCoreApplication::processEvents();
+
+        // 1. Non-fullscreen transient off-context window is rejected immediately as Ineligible.
+        const QString transientWin = QStringLiteral("org.example.tr|off-tr");
+        pushWindow(*runtime, QStringLiteral("off-tr"), QStringLiteral("org.example.tr"), QStringLiteral("Transient"),
+                   QRect(100, 100, 800, 600), /*desktop=*/6, WindowType::Normal,
+                   {{QString(MetaKey::IsTransient), true}});
+        QCOMPARE(tracker->tilingEligibilityForOpen(transientWin, kScreenA),
+                 PhosphorEngineRuntime::WindowTracker::TilingEligibilityVerdict::Ineligible);
+        tiling->windowOpened(transientWin, kScreenA, 0, 0);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 0);
+
+        // 2. Cleanup via onTrackedWindowDestroyed and pruneStaleFloatBroadcasts.
+        const QString destroyedWin = QStringLiteral("org.example.app|off-destroy");
+        const QString prunedWin = QStringLiteral("org.example.app|off-prune");
+        const QString keptWin = QStringLiteral("org.example.app|off-keep-alive");
+        pushWindow(*runtime, QStringLiteral("off-destroy"), QStringLiteral("org.example.app"), QStringLiteral("D"),
+                   QRect(100, 100, 800, 600), /*desktop=*/6);
+        pushWindow(*runtime, QStringLiteral("off-prune"), QStringLiteral("org.example.app"), QStringLiteral("P"),
+                   QRect(100, 100, 800, 600), /*desktop=*/6);
+        pushWindow(*runtime, QStringLiteral("off-keep-alive"), QStringLiteral("org.example.app"), QStringLiteral("K"),
+                   QRect(100, 100, 800, 600), /*desktop=*/6);
+        tiling->windowOpened(destroyedWin, kScreenA, 0, 0);
+        tiling->windowOpened(prunedWin, kScreenA, 0, 0);
+        tiling->windowOpened(keptWin, kScreenA, 0, 0);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 3);
+
+        tiling->onTrackedWindowDestroyed(destroyedWin);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 2);
+
+        tiling->pruneStaleFloatBroadcasts({QStringLiteral("off-keep-alive")});
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+        tiling->windowClosed(keptWin);
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 0);
+
+        // 3. Capacity eviction at pendingWindowOpensCapacity(): oldest entry is dropped.
+        const int cap = PhosphorEngineRuntime::TilingService::pendingWindowOpensCapacity();
+        for (int i = 0; i <= cap; ++i) {
+            const QString inst = QStringLiteral("cap-%1").arg(i);
+            const QString wid = QStringLiteral("org.example.cap|%1").arg(inst);
+            pushWindow(*runtime, inst, QStringLiteral("org.example.cap"), inst, QRect(100, 100, 800, 600),
+                       /*desktop=*/6);
+            tiling->windowOpened(wid, kScreenA, 0, 0);
+        }
+        QCOMPARE(tiling->pendingOffContextOpensCount(), cap);
+        // Pruning all except cap-0 and cap-<cap> leaves only cap-<cap>, proving cap-0 was evicted.
+        tiling->pruneStaleFloatBroadcasts({QStringLiteral("cap-0"), QStringLiteral("cap-%1").arg(cap)});
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 1);
+
+        // 4. clearEngine clears remaining deferred off-context opens.
+        tiling->clearEngine();
+        QCOMPARE(tiling->pendingOffContextOpensCount(), 0);
     }
 };
 

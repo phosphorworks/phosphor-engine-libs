@@ -1533,8 +1533,20 @@ public:
     /// Resolve a compositor-reported screen ID (connector name, EDID ID or virtual screen ID) for @p windowId.
     QString resolveScreenIdForContext(const QString& screenId, const QString& windowId = QString()) const;
 
+    /// Outcome of tiling-open eligibility checks against reported window metadata,
+    /// current screen visibility, minimum-size thresholds, and exclusion rules.
+    enum class TilingEligibilityVerdict {
+        Eligible,
+        OffContext,
+        Ineligible,
+    };
+
     /// Check tiling eligibility without comparing the window's registry desktop/activity against the screen's context.
     bool isWindowEligibleForTilingIgnoringContext(const QString& windowId, const QString& screenId);
+
+    /// Classify a window open for tiling, distinguishing off-context windows from
+    /// windows that are ineligible in the current or every context.
+    TilingEligibilityVerdict tilingEligibilityForOpen(const QString& windowId, const QString& screenId = QString());
 
 Q_SIGNALS:
     /**
@@ -2483,6 +2495,8 @@ private:
     MinimizeScreenMode minimizeModeForScreen(const QString& screenId) const;
     QString resolveScreenForMinimize(const QString& windowId) const;
     bool isWindowFloatingInMode(const QString& shadowId, const QString& screenId, MinimizeScreenMode mode) const;
+    TilingEligibilityVerdict evaluateTilingEligibility(const QString& windowId, const QString& screenId,
+                                                       bool ignoreMinimized, bool ignoreContext = false);
     bool isWindowEligibleForTilingInternal(const QString& windowId, const QString& screenId, bool ignoreMinimized,
                                            bool ignoreContext = false);
     bool isWindowManagedForMinimize(const QString& windowId, const QString& screenId, MinimizeScreenMode mode);

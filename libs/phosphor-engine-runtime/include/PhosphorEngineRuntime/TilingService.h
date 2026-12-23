@@ -199,6 +199,36 @@ public:
     /// context (the tiling engines gate on that set).
     void reconcileDesktopMemberships(const QString& screenId);
 
+    /// Suppress flushing deferred off-context opens during a multi-store
+    /// desktop renumber until engines have been re-seeded to the new desktop
+    /// numbering.
+    class OffContextFlushSuppressScope
+    {
+    public:
+        explicit OffContextFlushSuppressScope(TilingService* service)
+            : m_service(service)
+        {
+            if (m_service) {
+                ++m_service->m_offContextFlushSuppressDepth;
+            }
+        }
+        ~OffContextFlushSuppressScope()
+        {
+            if (m_service && m_service->m_offContextFlushSuppressDepth > 0) {
+                --m_service->m_offContextFlushSuppressDepth;
+            }
+        }
+        OffContextFlushSuppressScope(const OffContextFlushSuppressScope&) = delete;
+        OffContextFlushSuppressScope& operator=(const OffContextFlushSuppressScope&) = delete;
+
+    private:
+        QPointer<TilingService> m_service;
+    };
+
+    /// Flush deferred off-context opens whose live effective screen matches
+    /// @p screenId and whose context is now in view. No-op while suppressed.
+    void flushOffContextOpensForScreen(const QString& screenId);
+
     // ── Engine relay entry points ────────────────────────────────────────
     // The composition root connects every pipeline engine's signals here
     // (this adaptor makes no engine connections itself, keeping it
@@ -327,6 +357,12 @@ public:
     int pendingUnclaimedOpensCount() const
     {
         return m_unclaimedOpens.size();
+    }
+    /// Test seam: opens deferred because the window's desktop or activity was
+    /// not in view on its screen when the open arrived (m_offContextOpens).
+    int pendingOffContextOpensCount() const
+    {
+        return m_offContextOpens.size();
     }
     /// Test seam: tile batches held behind the pending screens announce
     /// (the m_tileBatchesHeldForAnnounce queue).
@@ -925,6 +961,21 @@ private:
     /// the startup panel-query window is never dispatched post-mortem at
     /// panelGeometryReady.
     void removePendingOpen(const QString& windowId);
+    /// Opens whose window's registry desktop or activity did not match the
+    /// screen's shown context at arrival (for example, when a compositor moves
+    /// a window and switches desktops in one action and delivers
+    /// setWindowMetadata + windowOpened before screenDesktopChanged). Held
+    /// without touching the outgoing desktop's layout and re-dispatched once
+    /// reconcileDesktopMemberships or reconcileWindowMembership brings the
+    /// window into view. Deduplicated per window, bounded by kMaxPendingOpens,
+    /// updated on windowMinSizeUpdated, and cleared on close, destroy, release,
+    /// prune and clearEngine.
+    PhosphorProtocol::WindowOpenedList m_offContextOpens;
+    int m_offContextFlushSuppressDepth = 0;
+    bool matchesDeferredWindow(const QString& entryWindowId, const QString& windowId) const;
+    void parkOffContextOpen(const PhosphorProtocol::WindowOpenedEntry& entry);
+    void removeOffContextOpen(const QString& windowId);
+    void flushOffContextOpensForWindow(const QString& windowId);
 
     // ── Placement map state (mapmodel.cpp) ───────────────────────────────
     /// Keep @p requests as the last batch of every screen it names, one entry list per screen.
