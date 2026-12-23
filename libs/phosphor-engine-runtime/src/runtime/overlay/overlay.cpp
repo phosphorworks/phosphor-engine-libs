@@ -446,8 +446,8 @@ void OverlayService::initializeOverlay(QScreen* cursorScreen, const QPoint& curs
     m_overlayIdled = false; // a fresh show is displaying content
 
     // Spin up the audio-visualizer capture now that the overlay is displaying
-    // (no-op if audio-viz is disabled). syncCavaState gates on isOverlayDisplaying.
-    syncCavaState();
+    // (no-op if audio-viz is disabled). syncAudioSpectrumState gates on isOverlayDisplaying.
+    syncAudioSpectrumState();
 
     if (anyScreenUsesShader()) {
         updateZonesForAllWindows(); // Push initial zone data
@@ -591,7 +591,7 @@ void OverlayService::restampZoneHighlights()
             // re-pushing an equal list activates no change signal and re-runs no dependent
             // binding (measured with a QSignalSpy for this list's exact shape, a list of maps,
             // through the same no-engine QQmlProperty ctor writeQmlProperty uses). The sibling
-            // claim in syncCavaState is the correct one. Nor is it the read-back, the patch or
+            // claim in syncAudioSpectrumState is the correct one. Nor is it the read-back, the patch or
             // the compare: those are ABOVE the branch and paid unconditionally, so they are the
             // price of the skip, not its saving. What the continue actually skips is the two
             // full-list scans below (anyZoneUsesLayoutPreview, and the highlightedCount loop on a

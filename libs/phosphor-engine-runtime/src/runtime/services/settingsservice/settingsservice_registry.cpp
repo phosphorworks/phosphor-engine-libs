@@ -21,7 +21,7 @@
 // autotile* to autotile, scrolling* to scrolling. Mode-neutral keys stay here:
 // drag activation, the navigation / swap / span / quickLayout / cycle /
 // rotate / global shortcuts, display, appearance, filtering, the animation and
-// profile trees, cava, gpu, and the per-mode disable lists, which are one
+// profile trees, audio spectrum, gpu, and the per-mode disable lists, which are one
 // shared three-mode mechanism rather than three per-mode settings.
 //
 // Same class as settingsservice.cpp, split into separate TUs without changing
@@ -501,9 +501,9 @@ void SettingsService::initializeRegistry()
     REGISTER_INT_SETTING("shaderFrameRate", shaderFrameRate, setShaderFrameRate)
     REGISTER_BOOL_SETTING("enableAudioVisualizer", enableAudioVisualizer, setEnableAudioVisualizer)
     REGISTER_INT_SETTING("audioSpectrumBarCount", audioSpectrumBarCount, setAudioSpectrumBarCount)
-    // The full CAVA analysis parameter set (Shaders.Audio): the KWin effect
-    // runs its own cava instance and pulls every knob through this map via
-    // loadSettingAsync, so each one must be registered here. An unregistered key
+    // The full audio spectrum analysis parameter set (Shaders.Audio). The compositor
+    // effect runs its own PipeWire spectrum provider and pulls every knob through this
+    // map via loadSettingAsync, so each one must be registered here. An unregistered key
     // answers with a D-Bus error, the effect's value callback never runs, and the
     // knob is stuck on the effect's own built-in default with nothing to show for it
     // but a daemon-side warning.
@@ -518,8 +518,6 @@ void SettingsService::initializeRegistry()
                                       ConfigDefaults::audioChannelModeOptions().contains(requested.toLower().trimmed()))
     REGISTER_BOOL_SETTING("audioReverse", audioReverse, setAudioReverse)
     REGISTER_INT_SETTING("audioExtraSmoothing", audioExtraSmoothing, setAudioExtraSmoothing)
-    REGISTER_VALIDATED_STRING_SETTING("audioInputMethod", audioInputMethod, setAudioInputMethod,
-                                      ConfigDefaults::audioInputMethodOptions().contains(requested.toLower().trimmed()))
     REGISTER_STRING_SETTING("audioInputSource", audioInputSource, setAudioInputSource)
 
     // Window filtering — the per-app / per-class exclusion lists

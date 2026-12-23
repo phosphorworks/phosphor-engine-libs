@@ -7,7 +7,7 @@
 #include <PhosphorAudio/IAudioSpectrumProvider.h>
 #include <PhosphorAnimation/SurfaceAnimator.h>
 #include <PhosphorRendering/ShaderCompiler.h>
-#include <PhosphorEngineRuntime/CavaOptions.h>
+#include <PhosphorEngineRuntime/AudioSpectrumOptions.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorTiles/ITileAlgorithmRegistry.h>
 #include <PhosphorZones/Layout.h>
@@ -107,38 +107,37 @@ void OverlayService::setSettings(ISettings* settings)
                 refreshVisibleWindows();
             });
 
-            connect(m_settings, &ISettings::enableAudioVisualizerChanged, this, &OverlayService::syncCavaState);
+            connect(m_settings, &ISettings::enableAudioVisualizerChanged, this,
+                    &OverlayService::syncAudioSpectrumState);
 
-            connect(m_settings, &ISettings::audioSpectrumBarCountChanged, this, &OverlayService::syncCavaState);
-            // Frame rate drives BOTH the CAVA capture rate and the shader
-            // render loop's interval. syncCavaState covers the first; the
-            // second is applied only inside startShaderAnimation, so a live
-            // overlay must restart the loop or the new rate silently waits for
-            // the next stop/start cycle. Guard on isActive(): starting the
-            // loop on a hidden or warm-idled overlay would undo the quiesce
-            // (startShaderAnimation also re-pushes the rate into a running
-            // CAVA, so ordering after syncCavaState is safe either way).
+            connect(m_settings, &ISettings::audioSpectrumBarCountChanged, this,
+                    &OverlayService::syncAudioSpectrumState);
+            // Frame rate drives both audio capture and the shader render loop.
+            // syncAudioSpectrumState updates audio capture. startShaderAnimation
+            // updates the render loop, so a running loop must restart now.
+            // Guard on isActive() so hidden or idled overlays stay quiesced.
+            // startShaderAnimation also updates a running provider, so ordering
+            // after syncAudioSpectrumState is safe.
             connect(m_settings, &ISettings::shaderFrameRateChanged, this, [this]() {
-                syncCavaState();
+                syncAudioSpectrumState();
                 if (m_shaderUpdateTimer && m_shaderUpdateTimer->isActive()) {
                     startShaderAnimation();
                 }
             });
-            // The full CAVA analysis parameter set (Shaders.Audio). Every knob
+            // The full audio spectrum analysis parameter set (Shaders.Audio). Every knob
             // routes through the same reconcile: setOptions no-ops on an
-            // unchanged set and restarts capture at most once per change.
-            connect(m_settings, &ISettings::audioAutosensChanged, this, &OverlayService::syncCavaState);
-            connect(m_settings, &ISettings::audioSensitivityChanged, this, &OverlayService::syncCavaState);
-            connect(m_settings, &ISettings::audioNoiseReductionChanged, this, &OverlayService::syncCavaState);
-            connect(m_settings, &ISettings::audioLowerCutoffHzChanged, this, &OverlayService::syncCavaState);
-            connect(m_settings, &ISettings::audioHigherCutoffHzChanged, this, &OverlayService::syncCavaState);
-            connect(m_settings, &ISettings::audioMonstercatChanged, this, &OverlayService::syncCavaState);
-            connect(m_settings, &ISettings::audioWavesChanged, this, &OverlayService::syncCavaState);
-            connect(m_settings, &ISettings::audioChannelModeChanged, this, &OverlayService::syncCavaState);
-            connect(m_settings, &ISettings::audioReverseChanged, this, &OverlayService::syncCavaState);
-            connect(m_settings, &ISettings::audioExtraSmoothingChanged, this, &OverlayService::syncCavaState);
-            connect(m_settings, &ISettings::audioInputMethodChanged, this, &OverlayService::syncCavaState);
-            connect(m_settings, &ISettings::audioInputSourceChanged, this, &OverlayService::syncCavaState);
+            // unchanged set and reconnects capture only when needed.
+            connect(m_settings, &ISettings::audioAutosensChanged, this, &OverlayService::syncAudioSpectrumState);
+            connect(m_settings, &ISettings::audioSensitivityChanged, this, &OverlayService::syncAudioSpectrumState);
+            connect(m_settings, &ISettings::audioNoiseReductionChanged, this, &OverlayService::syncAudioSpectrumState);
+            connect(m_settings, &ISettings::audioLowerCutoffHzChanged, this, &OverlayService::syncAudioSpectrumState);
+            connect(m_settings, &ISettings::audioHigherCutoffHzChanged, this, &OverlayService::syncAudioSpectrumState);
+            connect(m_settings, &ISettings::audioMonstercatChanged, this, &OverlayService::syncAudioSpectrumState);
+            connect(m_settings, &ISettings::audioWavesChanged, this, &OverlayService::syncAudioSpectrumState);
+            connect(m_settings, &ISettings::audioChannelModeChanged, this, &OverlayService::syncAudioSpectrumState);
+            connect(m_settings, &ISettings::audioReverseChanged, this, &OverlayService::syncAudioSpectrumState);
+            connect(m_settings, &ISettings::audioExtraSmoothingChanged, this, &OverlayService::syncAudioSpectrumState);
+            connect(m_settings, &ISettings::audioInputSourceChanged, this, &OverlayService::syncAudioSpectrumState);
 
             // Shader profile tree drives the per-overlay shader effect (osd.show,
             // popup.zoneSelector, etc.). Push it into the SurfaceAnimator
@@ -230,10 +229,10 @@ void OverlayService::setSettings(ISettings* settings)
                 });
             }
 
-            // Reconcile CAVA with current settings + visibility. At boot the
-            // overlay is hidden, so this no longer starts CAVA — it spins up on
-            // the first show() and stops (after a grace period) on hide().
-            syncCavaState();
+            // Reconcile audio spectrum capture with current settings and visibility. At boot the
+            // overlay is hidden, so this does not start capture until the first show() and stops
+            // it (after a grace period) on hide().
+            syncAudioSpectrumState();
         }
     }
 }
@@ -415,7 +414,7 @@ void OverlayService::refreshVisibleWindows()
     }
 }
 
-// Grace period after the overlay goes idle before the render loop + CAVA are
+// Grace period after the overlay goes idle before the render loop and audio capture are
 // actually stopped, so rapid drag thrash (modifier release/re-press, quick
 // re-trigger) keeps everything warm and avoids per-show spin-up.
 static constexpr int kIdleQuiesceGraceMs = 5000;
@@ -425,19 +424,18 @@ bool OverlayService::isOverlayDisplaying() const
     return m_visible && !m_overlayIdled;
 }
 
-void OverlayService::syncCavaState()
+void OverlayService::syncAudioSpectrumState()
 {
     if (!m_audioProvider || !m_settings) {
         return;
     }
 
-    // CAVA is a continuous audio-capture + FFT child process feeding a per-frame
-    // spectrum; running it while nothing is displayed burns CPU on capture AND
-    // on per-frame overlay repaints. Run it only while audio-viz is enabled AND
-    // something that reacts to audio is on screen: the overlay (un-idled), or a
-    // decoration surface (OSD / popup) carrying an audio-reactive pack. A plain
-    // decoration never starts audio (it declares no `audio` flag, so
-    // visibleAudioDecorationSlots() ignores it).
+    // Audio spectrum capture feeds a per-frame FFT stream via PipeWire. Running it
+    // while nothing is displayed burns CPU on capture and per-frame overlay repaints.
+    // Run it only while audio-viz is enabled AND something that reacts to audio is on
+    // screen: the overlay (un-idled), or a decoration surface (OSD / popup) carrying an
+    // audio-reactive pack. A plain decoration never starts audio (it declares no `audio`
+    // flag, so visibleAudioDecorationSlots() ignores it).
     const bool wantRun =
         m_settings->enableAudioVisualizer() && (isOverlayDisplaying() || !visibleAudioDecorationSlots().isEmpty());
 
@@ -445,7 +443,7 @@ void OverlayService::syncCavaState()
         if (m_idleQuiesceTimer) {
             m_idleQuiesceTimer->stop(); // cancel any pending grace-period quiesce
         }
-        m_audioProvider->setOptions(cavaOptionsFromSettings(m_settings));
+        m_audioProvider->setOptions(audioSpectrumOptionsFromSettings(m_settings));
         if (!m_audioProvider->isRunning()) {
             m_audioProvider->start();
         }
@@ -457,9 +455,9 @@ void OverlayService::syncCavaState()
     // timer defers the stop so a quick re-trigger keeps it warm. Either way,
     // fall through to scheduleIdleQuiesce() at the tail — the quiesce also owns
     // the render-loop stop and the idle GPU-resource release, which are
-    // independent of CAVA. This branch used to cancel a pending quiesce and
+    // independent of audio capture. This branch used to cancel a pending quiesce and
     // return, which meant any OSD/popup show inside the grace window (every
-    // such path calls syncCavaState, and snap-assist shows at exactly drag-end)
+    // such path calls syncAudioSpectrumState, and snap-assist shows at exactly drag-end)
     // silently killed the release with nothing re-arming it.
     if (!m_settings->enableAudioVisualizer()) {
         if (m_audioProvider->isRunning()) {
@@ -496,16 +494,14 @@ void OverlayService::syncCavaState()
 
 void OverlayService::scheduleIdleQuiesce()
 {
-    // Nothing to wind down if neither the render loop nor CAVA is active —
-    // and no parked animation towers are waiting on the reap. The third term
-    // is load-bearing for the OSD-only session: navigation OSDs park a tower
-    // per show without ever starting the 60 Hz shader timer or CAVA, so
-    // without it the quiesce never armed and the towers (and their FBOs)
-    // were immortal exactly on the path that creates the most of them.
+    // Return early when the render loop, audio capture, and parked animation
+    // towers are all inactive. The third term matters for OSD-only sessions.
+    // Navigation OSDs park a tower per show without starting the shader timer
+    // or audio capture, so omitting it leaves those towers and FBOs alive.
     const bool shaderTimerActive = m_shaderUpdateTimer && m_shaderUpdateTimer->isActive();
-    const bool cavaActive = m_audioProvider && m_audioProvider->isRunning();
+    const bool audioActive = m_audioProvider && m_audioProvider->isRunning();
     const bool parkedTowers = m_surfaceAnimator && m_surfaceAnimator->hasParkedShaders();
-    if (!shaderTimerActive && !cavaActive && !parkedTowers) {
+    if (!shaderTimerActive && !audioActive && !parkedTowers) {
         return;
     }
     if (!m_idleQuiesceTimer) {
@@ -516,21 +512,21 @@ void OverlayService::scheduleIdleQuiesce()
             // Re-check at fire time: a show()/refreshFromIdle() within the grace
             // window both cancels this timer and resumes, but guard anyway.
             // Nothing here hides a slot or unmaps a shell; we only pause the
-            // 60 Hz shader render loop and the CAVA capture and release idle
-            // GPU resources. Mirror syncCavaState's wantRun
-            // predicate: a visible audio decoration also keeps CAVA alive, so it
+            // 60 Hz shader render loop and the audio capture and release idle
+            // GPU resources. Mirror syncAudioSpectrumState's wantRun
+            // predicate: a visible audio decoration also keeps audio capture alive, so it
             // must veto the quiesce too. A vetoed one-shot is NOT re-armed
             // here: every path that shows or hides a decoration or overlay
-            // routes through syncCavaState (or calls scheduleIdleQuiesce
+            // routes through syncAudioSpectrumState (or calls scheduleIdleQuiesce
             // directly), so the next show or hide re-arms it. The five
             // DECORATION-HOSTING slots' hide-completion handlers (OSD, zone
             // selector, snap-assist, layout picker, cheatsheet — exactly the
             // set visibleAudioDecorationSlots walks) are the exception when
             // their slot is undecorated: they call neither. Each is covered by
             // the arm at its own next show, via applyDecoration's
-            // unconditional syncCavaState tail. The drop indicator's hide
+            // unconditional syncAudioSpectrumState tail. The drop indicator's hide
             // completion (scrolldropindicator.cpp) is NOT a sixth case: that
-            // slot hosts no decoration and never feeds CAVA, so neither its
+            // slot hosts no decoration and never feeds audio capture, so neither its
             // show nor its hide touches this timer at all. New hide paths must
             // keep that contract or parked towers strand until the next
             // show/hide cycle.
@@ -589,12 +585,12 @@ void OverlayService::scheduleIdleQuiesce()
             }
         });
     }
-    // Arm only when not already pending: the grace window measures from the
-    // FIRST idle, not from the last settings poke or OSD hide - syncCavaState
-    // funnels 15 settings signals plus every decoration show/hide through
-    // here, and restarting on each would postpone the release indefinitely.
+    // Arm only when not already pending. The grace window starts at the first
+    // idle, not at the last settings change or OSD hide.
+    // syncAudioSpectrumState funnels the audio settings signals and every
+    // decoration show or hide here, so restarting would defer release forever.
     // A genuine resume (refreshFromIdle, wantRun) stops the timer, so the next
-    // idle re-arms a fresh window.
+    // idle arms a fresh window.
     if (!m_idleQuiesceTimer->isActive()) {
         m_idleQuiesceTimer->start();
     }

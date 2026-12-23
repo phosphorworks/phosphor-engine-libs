@@ -613,7 +613,6 @@ public:
     P_CONFIG_KEY(channelModeKey, "ChannelMode")
     P_CONFIG_KEY(reverseKey, "Reverse")
     P_CONFIG_KEY(extraSmoothingKey, "ExtraSmoothing")
-    P_CONFIG_KEY(inputMethodKey, "InputMethod")
     P_CONFIG_KEY(inputSourceKey, "InputSource")
 
     // ═══════════════════════════════════════════════════════════════════════════

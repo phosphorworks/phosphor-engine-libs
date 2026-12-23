@@ -146,28 +146,6 @@ public:
         return audioChannelModeOptions().contains(normalized) ? normalized : audioChannelMode();
     }
 
-    static QString audioInputMethod()
-    {
-        return QStringLiteral("auto");
-    }
-    static const QStringList& audioInputMethodOptions()
-    {
-        // "auto" = provider detection (pipewire/pulse probe). The rest mirror
-        // the capture backends upstream cava can be built with; the settings
-        // UI offers auto/pipewire/pulse and the remainder stay valid for
-        // hand-edited configs.
-        static const QStringList opts = {QStringLiteral("auto"), QStringLiteral("pipewire"),  QStringLiteral("pulse"),
-                                         QStringLiteral("alsa"), QStringLiteral("jack"),      QStringLiteral("sndio"),
-                                         QStringLiteral("oss"),  QStringLiteral("portaudio"), QStringLiteral("fifo"),
-                                         QStringLiteral("shmem")};
-        return opts;
-    }
-    static QString normalizeAudioInputMethod(const QString& raw)
-    {
-        const QString normalized = raw.toLower().trimmed();
-        return audioInputMethodOptions().contains(normalized) ? normalized : audioInputMethod();
-    }
-
     static QString audioInputSource()
     {
         return QStringLiteral("auto");

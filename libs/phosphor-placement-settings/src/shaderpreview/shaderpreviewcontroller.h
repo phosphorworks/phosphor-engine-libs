@@ -11,7 +11,7 @@
 #include <QVector>
 
 namespace PhosphorAudio {
-class CavaSpectrumProvider;
+class PipeWireSpectrumProvider;
 }
 
 class QQuickItem;
@@ -23,7 +23,7 @@ namespace PhosphorPlacementSettings {
 /// Turns the @ref IShaderPreviewBackend's data into the maps / textures a
 /// ZoneShaderItem preview consumes (the zone geometry transform, the generated
 /// `p_<id>` preamble, translated uniform params, the zone-label texture, the
-/// wallpaper texture), and owns the optional CAVA audio-spectrum capture used by
+/// wallpaper texture), and owns the optional PipeWire audio-spectrum capture used by
 /// audio-reactive shaders. The settings-app shader browser is the only host that
 /// drives a preview through one of these today. The backend indirection is what
 /// keeps the host's data source out of the controller, so a second host would
@@ -97,8 +97,8 @@ public:
 
     QVariant audioSpectrumVariant() const;
 
-    /// Start / stop CAVA audio-spectrum capture (no-op when the visualizer is
-    /// disabled or CAVA is not installed). Drives audio-reactive preview.
+    /// Start / stop PipeWire audio-spectrum capture (no-op when the visualizer is
+    /// disabled or PipeWire is unavailable). Drives audio-reactive preview.
     Q_INVOKABLE void startAudioCapture();
     Q_INVOKABLE void stopAudioCapture();
 
@@ -125,9 +125,9 @@ private:
     // backend and owning the controller as a QObject child, and then the
     // IShaderPreviewBackend base subobject is destroyed BEFORE the child
     // controller. So this destructor must never dereference m_backend (it does
-    // not: ~ShaderPreviewController only tears down its own CAVA provider).
+    // not: ~ShaderPreviewController only tears down its own audio provider).
     IShaderPreviewBackend* m_backend;
-    PhosphorAudio::CavaSpectrumProvider* m_audioProvider = nullptr;
+    PhosphorAudio::PipeWireSpectrumProvider* m_audioProvider = nullptr;
     QVector<float> m_audioSpectrum;
     // Mutable: parameterInfos() is called from const preview accessors.
     mutable QString m_paramInfoShaderId;

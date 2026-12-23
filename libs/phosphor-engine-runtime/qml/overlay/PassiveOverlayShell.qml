@@ -232,7 +232,7 @@ Item {
         // dead dynamic property and every needsBackdrop pack on the daemon
         // silently took its no-backdrop fallback.
         property var backdropTexture: null
-        // Live CAVA audio spectrum, forwarded to the SurfaceDecoration below.
+        // Live audio spectrum, forwarded to the SurfaceDecoration below.
         // Same declare-and-forward contract as decorationChain: C++ writes it
         // with setProperty, so an undeclared name would silently become a dead
         // dynamic property no binding observes and audio would never reach the
@@ -588,7 +588,7 @@ Item {
         // dead dynamic property and every needsBackdrop pack on the daemon
         // silently took its no-backdrop fallback.
         property var backdropTexture: null
-        // Live CAVA audio spectrum, forwarded to the SurfaceDecoration below.
+        // Live audio spectrum, forwarded to the SurfaceDecoration below.
         // Same declare-and-forward contract as decorationChain: C++ writes it
         // with setProperty, so an undeclared name would silently become a dead
         // dynamic property no binding observes and audio would never reach the

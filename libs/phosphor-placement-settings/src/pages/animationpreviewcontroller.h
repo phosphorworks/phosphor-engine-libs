@@ -19,7 +19,7 @@
 class QQuickItem;
 
 namespace PhosphorAudio {
-class CavaSpectrumProvider;
+class PipeWireSpectrumProvider;
 }
 
 namespace PhosphorAnimationShaders {
@@ -48,7 +48,7 @@ namespace PhosphorPlacementSettings {
  * the previewed pack is configured exactly as a real transition configures
  * it. The preview pane owns the geometry and the progress clock; this
  * controller owns everything that needs C++ (registry lookups, the uniform
- * extension, parameter translation, CAVA capture).
+ * extension, parameter translation, PipeWire audio capture).
  *
  * The registry and settings are borrowed; the owner must outlive this
  * object. Both may be null (the unit-test / degraded construction path), in
@@ -58,7 +58,7 @@ class AnimationPreviewController : public QObject
 {
     Q_OBJECT
 
-    /// Live CAVA spectrum for an audio-reactive pack (`"audio": true`).
+    /// Live audio spectrum for an audio-reactive pack (`"audio": true`).
     /// Empty while capture is stopped or the audio visualizer is disabled.
     Q_PROPERTY(QVariant audioSpectrum READ audioSpectrumVariant NOTIFY audioSpectrumChanged)
 
@@ -248,7 +248,7 @@ private:
 
     PhosphorAnimationShaders::AnimationShaderRegistry* m_registry = nullptr;
     ISettings* m_settings = nullptr;
-    std::unique_ptr<PhosphorAudio::CavaSpectrumProvider> m_audio;
+    std::unique_ptr<PhosphorAudio::PipeWireSpectrumProvider> m_audio;
     /// Whether a host currently wants a live spectrum (see the decoration
     /// controller's twin member for the request-vs-running distinction).
     bool m_captureRequested = false;

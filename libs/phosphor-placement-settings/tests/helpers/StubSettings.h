@@ -755,19 +755,6 @@ public:
         Q_EMIT audioExtraSmoothingChanged();
         Q_EMIT settingsChanged();
     }
-    QString audioInputMethod() const override
-    {
-        return m_audioInputMethod;
-    }
-    void setAudioInputMethod(const QString& value) override
-    {
-        if (m_audioInputMethod == value) {
-            return;
-        }
-        m_audioInputMethod = value;
-        Q_EMIT audioInputMethodChanged();
-        Q_EMIT settingsChanged();
-    }
     QString audioInputSource() const override
     {
         return m_audioInputSource;
@@ -3206,7 +3193,6 @@ private:
     QColor m_labelFontColor = ConfigDefaults::labelFontFallbackColor();
     QString m_animationEasingCurve = ConfigDefaults::animationEasingCurve();
     QString m_audioChannelMode = ConfigDefaults::audioChannelMode();
-    QString m_audioInputMethod = ConfigDefaults::audioInputMethod();
     QString m_audioInputSource = ConfigDefaults::audioInputSource();
     QString m_labelFontFamily = ConfigDefaults::labelFontFamily();
     // Per-mode disable lists, keyed by the AssignmentEntry::Mode int. Real storage: the

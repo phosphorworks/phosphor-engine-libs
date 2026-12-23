@@ -5,7 +5,7 @@
 #include <PhosphorEngineRuntime/OverlayService.h>
 #include <PhosphorEngineRuntime/SnapAssistThumbnailProvider.h>
 
-#include <PhosphorAudio/CavaSpectrumProvider.h>
+#include <PhosphorAudio/PipeWireSpectrumProvider.h>
 #include <PhosphorOverlay/ShellHost.h>
 #include <PhosphorOverlay/ShellState.h>
 
@@ -301,7 +301,7 @@ OverlayService::OverlayService(PhosphorScreens::ScreenManager* screenManager, Sh
                 &OverlayService::onVirtualScreensChanged);
     }
 
-    m_audioProvider = std::make_unique<PhosphorAudio::CavaSpectrumProvider>();
+    m_audioProvider = std::make_unique<PhosphorAudio::PipeWireSpectrumProvider>();
     connect(m_audioProvider.get(), &PhosphorAudio::IAudioSpectrumProvider::spectrumUpdated, this,
             &OverlayService::onAudioSpectrumUpdated);
 
@@ -336,6 +336,15 @@ OverlayService::~OverlayService()
     if (m_idleQuiesceTimer) {
         m_idleQuiesceTimer->stop();
         m_idleQuiesceTimer->disconnect();
+    }
+
+    // Disconnect and halt audio capture before tearing down slots and draining
+    // deferred deletes so no spectrum frame arrives during destruction.
+    if (m_audioProvider) {
+        disconnect(m_audioProvider.get(), nullptr, this, nullptr);
+        if (m_audioProvider->isRunning()) {
+            m_audioProvider->stop();
+        }
     }
 
     // Clean up all window types before engine is destroyed. The Surface owns
@@ -577,14 +586,14 @@ void OverlayService::updateSettings(ISettings* settings)
 {
     setSettings(settings);
 
-    // Sync CAVA state with current settings.  The signal-based handlers
+    // Sync audio spectrum state with current settings. The signal-based handlers
     // (enableAudioVisualizerChanged, etc.) connected in setSettings() only
-    // fire when load() detects a value change.  When the KCM uses batch
+    // fire when load() detects a value change. When a batch update runs
     // setSettings + reloadSettings, the in-memory values are already updated
     // by the batch setters before load() runs, so load() sees no change and
-    // the signals never fire.  Syncing here ensures CAVA always reflects
+    // the signals never fire. Syncing here ensures audio capture always reflects
     // the current configuration.
-    syncCavaState();
+    syncAudioSpectrumState();
 
     // Hide overlay and zone selector on disabled screens/desktops/activities,
     // then refresh remaining (non-disabled) windows with the new settings.

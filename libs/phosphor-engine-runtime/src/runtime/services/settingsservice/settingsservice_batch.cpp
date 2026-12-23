@@ -134,7 +134,7 @@ bool SettingsService::setSettings(const QVariantMap& settings)
     // Per-property NOTIFYs are needed, not just the aggregate: the adaptor runs
     // in the daemon process, and daemon components connect to individual NOTIFY
     // signals (e.g. OverlayService wires audio*Changed / shaderFrameRateChanged
-    // to syncCavaState and overlayDisplayModeChanged to overlay recreation), so
+    // to syncAudioSpectrumState and overlayDisplayModeChanged to overlay recreation), so
     // a lone settingsChanged would leave those consumers stale. Registry keys
     // mirror Q_PROPERTY names, so resolve each changed key to its property's
     // NOTIFY signal via the metaobject. Parameterless signals only — every

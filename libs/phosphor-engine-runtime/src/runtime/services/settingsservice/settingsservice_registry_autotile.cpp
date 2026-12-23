@@ -13,7 +13,7 @@
 // scrolling* in settingsservice_registry_scrolling.cpp. Mode-neutral keys
 // (drag activation, navigation / swap / span / quickLayout / cycle / rotate /
 // global shortcuts, display, appearance, filtering, animation and profile
-// trees, cava, gpu, and the per-mode disable lists, which are one shared
+// trees, audio spectrum, gpu, and the per-mode disable lists, which are one shared
 // three-mode mechanism) stay in settingsservice_registry.cpp.
 //
 // The REGISTER_* macros are duplicated from settingsservice_registry.cpp on

@@ -6,6 +6,7 @@
 // by one Settings is what the next one reads.
 
 #include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorEngineRuntime/AudioSpectrumOptions.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
@@ -321,6 +322,82 @@ private Q_SLOTS:
         QVERIFY(range.has_value());
         QCOMPARE(range->minimum.toDouble(), ConfigDefaults::editorSnapIntervalMin());
         QCOMPARE(range->maximum.toDouble(), ConfigDefaults::editorSnapIntervalMax());
+    }
+
+    /// A legacy InputMethod key under Shaders.Audio is ignored on load and
+    /// staged import, evicted on save, and audioSpectrumOptionsFromSettings
+    /// maps all DSP settings cleanly.
+    void legacyAudioInputMethodIsIgnoredAndAudioOptionsMap()
+    {
+        QCOMPARE(audioSpectrumOptionsFromSettings(nullptr), PhosphorAudio::SpectrumOptions{});
+
+        const QString configPath = ConfigDefaults::configFilePath();
+        QVERIFY(QDir().mkpath(QFileInfo(configPath).absolutePath()));
+        QFile file(configPath);
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        const QJsonObject shadersAudio{
+            {QStringLiteral("Enabled"), true},
+            {QStringLiteral("Bars"), 48},
+            {QStringLiteral("Autosens"), false},
+            {QStringLiteral("Sensitivity"), 150},
+            {QStringLiteral("NoiseReduction"), 60},
+            {QStringLiteral("LowerCutoffHz"), 80},
+            {QStringLiteral("HigherCutoffHz"), 12000},
+            {QStringLiteral("Monstercat"), true},
+            {QStringLiteral("Waves"), true},
+            {QStringLiteral("ChannelMode"), QStringLiteral("mono-average")},
+            {QStringLiteral("Reverse"), true},
+            {QStringLiteral("ExtraSmoothing"), 25},
+            {QStringLiteral("InputMethod"), QStringLiteral("pipewire")},
+            {QStringLiteral("InputSource"), QStringLiteral("my-sink.monitor")},
+        };
+        const QJsonObject shaders{
+            {QStringLiteral("FrameRate"), 90},
+            {QStringLiteral("Audio"), shadersAudio},
+        };
+        const QJsonObject root{
+            {ConfigDefaults::versionKey(), TestSchemaVersion},
+            {QStringLiteral("Shaders"), shaders},
+        };
+        file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+        file.close();
+
+        Settings settings;
+        QVERIFY(settings.enableAudioVisualizer());
+        const PhosphorAudio::SpectrumOptions opts = audioSpectrumOptionsFromSettings(&settings);
+        QCOMPARE(opts.barCount, 48);
+        QCOMPARE(opts.framerate, 90);
+        QCOMPARE(opts.autosens, false);
+        QCOMPARE(opts.sensitivity, 150);
+        QCOMPARE(opts.noiseReduction, 60);
+        QCOMPARE(opts.lowerCutoffHz, 80);
+        QCOMPARE(opts.higherCutoffHz, 12000);
+        QCOMPARE(opts.monstercat, true);
+        QCOMPARE(opts.waves, true);
+        QCOMPARE(opts.channelMode, PhosphorAudio::ChannelMode::MonoAverage);
+        QCOMPARE(opts.reverse, true);
+        QCOMPARE(opts.extraSmoothing, 0.25);
+        QCOMPARE(opts.inputSource, QStringLiteral("my-sink.monitor"));
+
+        // Staged JSON import accepts a legacy InputMethod key and ignores it.
+        const QJsonObject stagedSnapshot{
+            {ConfigDefaults::versionKey(), TestSchemaVersion},
+            {QStringLiteral("Shaders.Audio"),
+             QJsonObject{
+                 {QStringLiteral("InputMethod"), QStringLiteral("pulse")},
+                 {QStringLiteral("Bars"), 96},
+             }},
+        };
+        QVERIFY(settings.applyConfigOverlayStaged(stagedSnapshot));
+        QCOMPARE(settings.audioSpectrumBarCount(), 96);
+
+        // Saving evicts the retired InputMethod key from config.json on disk.
+        QVERIFY(settings.save());
+        const QJsonObject saved = readConfigFile();
+        const QJsonObject savedAudio =
+            saved.value(QStringLiteral("Shaders")).toObject().value(QStringLiteral("Audio")).toObject();
+        QVERIFY(!savedAudio.contains(QStringLiteral("InputMethod")));
+        QCOMPARE(savedAudio.value(QStringLiteral("Bars")).toInt(), 96);
     }
 };
 

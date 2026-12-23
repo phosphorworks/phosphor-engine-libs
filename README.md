@@ -47,8 +47,9 @@ folder, and `--surface`, `--animation`, `--overlay` or `--pointer` sets the fami
 ## Build
 
 The build needs what phosphor-libs needs: CMake 3.23 (3.25 for the presets below), Qt 6.11 with its private headers,
-extra-cmake-modules, Wayland, and the Vulkan headers where Qt was built with Vulkan. PlasmaActivities is optional. If
-it is present, `phosphor-workspaces` follows the activities of Plasma.
+extra-cmake-modules, and Wayland. It also needs `libpipewire` 1.0.0 via `pkg-config` for `phosphor-audio`, plus the
+Vulkan headers where Qt was built with Vulkan. PlasmaActivities is optional. If it is present, `phosphor-workspaces`
+follows the activities of Plasma.
 
 The first configure downloads the phosphor-libs commit that `cmake/PhosphorEngineLibsDependencies.cmake` pins. It also
 downloads the archives that this commit pins. The downloads go into `.cache/cpm`.

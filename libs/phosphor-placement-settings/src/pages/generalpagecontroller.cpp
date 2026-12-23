@@ -3,13 +3,10 @@
 
 #include "generalpagecontroller.h"
 
-#include <QStandardPaths>
-
 namespace PhosphorPlacementSettings {
 
 GeneralPageController::GeneralPageController(QObject* parent)
     : QObject(parent)
-    , m_cavaAvailable(!QStandardPaths::findExecutable(QStringLiteral("cava")).isEmpty())
 {
 }
 

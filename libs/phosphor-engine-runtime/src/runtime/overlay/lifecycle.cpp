@@ -92,7 +92,7 @@ void OverlayService::showAtPosition(int cursorX, int cursorY)
                 // highlighted zones on the other one (#724).
                 // setIdleForDragPause (not a bare applyIdleStateForCursor) so
                 // the slots are also BLANKED, the idle flag is set, and the
-                // quiesce timer winds the render loop + CAVA down while the
+                // quiesce timer winds the render loop and audio capture down while the
                 // cursor stays on the inactive screen — the same full
                 // sequence every other idle path performs.
                 //
@@ -167,11 +167,11 @@ void OverlayService::showAtPosition(int cursorX, int cursorY)
             m_currentOverlayScreenId = showOnAllMonitors ? QString() : cursorEffectiveId;
             if (m_overlayIdled) {
                 // A trigger-show arriving while warm-idled (a mid-drag trigger
-                // release blanked the slots: zones=[], shader + CAVA quiesced).
+                // release blanked the slots: zones=[], shader and audio capture quiesced).
                 // applyIdleStateForCursor() alone only flips _idled, so it would
                 // un-blank the slot but leave it showing the empty zone data with
                 // a frozen shader. refreshFromIdle() clears m_overlayIdled,
-                // restarts the render loop + CAVA, re-pushes zone data, and then
+                // restarts the render loop and audio capture, re-pushes zone data, and then
                 // applies the cursor idle state (via m_currentOverlayScreenId).
                 refreshFromIdle();
             } else {
@@ -199,9 +199,9 @@ void OverlayService::hide()
     // Stop shader animation
     stopShaderAnimation();
     // Wind down the audio-visualizer capture (deferred by a grace period in
-    // syncCavaState so a quick re-show keeps it warm), so an idle daemon does
+    // syncAudioSpectrumState so a quick re-show keeps it warm), so an idle daemon does
     // no continuous audio capture or repaint.
-    syncCavaState();
+    syncAudioSpectrumState();
 
     // Do NOT invalidate m_shaderTimer - keeping iTime continuous across
     // show/hide cycles prevents the shader phase from restarting at 0
@@ -303,7 +303,7 @@ void OverlayService::setIdleForDragPause()
     // hold the idle for as long as the cursor stays on it. Mark idle and
     // schedule a grace-period quiesce: a quick re-trigger (modifier thrash)
     // cancels it via refreshFromIdle() and keeps everything warm, and a longer
-    // idle stops the 60 Hz render loop + CAVA after the grace window.
+    // idle stops the 60 Hz render loop and audio capture after the grace window.
     m_overlayIdled = true;
     scheduleIdleQuiesce();
 }
@@ -328,7 +328,7 @@ void OverlayService::refreshFromIdle()
     }
 
     // Coming back from the warm-idled state: cancel any pending quiesce and
-    // resume the render loop + CAVA that scheduleIdleQuiesce() may have stopped.
+    // resume the render loop and audio capture that scheduleIdleQuiesce() may have stopped.
     m_overlayIdled = false;
     if (m_idleQuiesceTimer) {
         m_idleQuiesceTimer->stop();
@@ -337,7 +337,7 @@ void OverlayService::refreshFromIdle()
         ensureShaderTimerStarted(m_shaderTimer, m_shaderTimerMutex, m_lastFrameTime, m_frameCount);
         startShaderAnimation();
     }
-    syncCavaState();
+    syncAudioSpectrumState();
 
     updateZonesForAllWindows();
     // Resolve the cursor's current VS - the drag adaptor keeps

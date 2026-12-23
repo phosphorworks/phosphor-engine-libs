@@ -158,8 +158,8 @@ Item {
     /// image arrives, which is the behavior to match, and it keeps a hardcoded
     /// color out of a file that has a whole theme available to it.
     readonly property color groundColor: "transparent"
-    /// Live CAVA spectrum for audio-reactive packs; the host supplies it only
-    /// where audio is actually running.
+    /// Live audio spectrum for audio-reactive packs. The host supplies it only
+    /// while audio capture runs.
     property var audioSpectrum: []
 
     /// Read by every binding below that calls into the controller.

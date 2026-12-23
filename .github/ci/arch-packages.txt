@@ -16,6 +16,8 @@ qt6-svg
 qt6-wayland
 wayland
 wayland-protocols
+# Native PipeWire audio capture for phosphor-audio.
+libpipewire
 # Qt declares QVulkanInstance only when the Vulkan headers are present, and
 # phosphor-surfaces uses it wherever Qt was built with Vulkan, as Arch's is.
 vulkan-headers
