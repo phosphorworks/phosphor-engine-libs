@@ -25,6 +25,7 @@
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
+#include <QQmlProperty>
 #include <QQuickItem>
 #include <QQuickRenderControl>
 #include <QQuickWindow>
@@ -34,7 +35,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <cmath>
 #include <memory>
+#include <utility>
 
 using namespace PhosphorEngineRuntime;
 using namespace PhosphorLayer;
@@ -438,7 +441,6 @@ private Q_SLOTS:
         });
         writeColorSettings(slot.get(), &settings);
         QCOMPARE(fill(), settings.inactiveColor());
-        QCOMPARE(slot->property("inactiveOpacity").toReal(), settings.inactiveOpacity());
         writeColorSettings(slot.get(), &settings, nullptr, ZoneColorUse::Picture);
         QCOMPARE(fill(), QGuiApplication::palette().color(QPalette::Active, QPalette::Button));
         QCOMPARE(slot->property("inactiveOpacity").toReal(), 1.0);
@@ -454,6 +456,63 @@ private Q_SLOTS:
         rule.inactiveColor = mine;
         writeColorSettings(slot.get(), &settings, &rule, ZoneColorUse::Picture);
         QCOMPARE(fill(), mine);
+    }
+
+    /// The names on a zone are dark in a light scheme, so the default fill hides
+    /// a dark wallpaper there. A value of the user or of a rule stays as it is.
+    void aZoneHasAStrongFillInALightScheme()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\nQtObject { property color highlightColor; property color inactiveColor; "
+            "property color borderColor; property real activeOpacity; property real inactiveOpacity }",
+            QUrl());
+        std::unique_ptr<QObject> slot(component.create());
+        QVERIFY2(slot != nullptr, qPrintable(component.errorString()));
+        const QPalette before = QGuiApplication::palette();
+        const auto restore = qScopeGuard([&before]() {
+            QGuiApplication::setPalette(before);
+        });
+        const auto scheme = [](const QColor& window) {
+            QPalette palette;
+            palette.setColor(QPalette::Window, window);
+            QGuiApplication::setPalette(palette);
+        };
+        Settings settings;
+        // The settings of the other tests come from the same file.
+        const auto forget = qScopeGuard([&settings]() {
+            settings.setInactiveOpacity(ConfigDefaults::inactiveOpacity());
+            settings.setInactiveColorRaw(QString());
+        });
+        const auto pictureEdge = [&]() {
+            writeColorSettings(slot.get(), &settings, nullptr, ZoneColorUse::Picture);
+            return slot->property("borderColor").value<QColor>().alphaF();
+        };
+        const auto opacity = [&](const PhosphorZones::ContextOverlayOverride* rule = nullptr) {
+            writeColorSettings(slot.get(), &settings, rule);
+            return slot->property("inactiveOpacity").toReal();
+        };
+
+        scheme(QColor(0x07, 0x0F, 0x22));
+        QCOMPARE(opacity(), ConfigDefaults::inactiveOpacity());
+        QVERIFY(std::abs(pictureEdge() - 0.08F) < 0.005F);
+        scheme(QColor(0xF8, 0xFA, 0xFC));
+        QCOMPARE(opacity(), ConfigDefaults::inactiveOpacityLight());
+        QVERIFY(std::abs(pictureEdge() - 0.13F) < 0.005F);
+
+        PhosphorZones::ContextOverlayOverride rule;
+        rule.inactiveOpacity = 0.2;
+        QCOMPARE(opacity(&rule), 0.2);
+        rule.inactiveOpacity.reset();
+        rule.inactiveColor = QColor(0x20, 0x60, 0x40);
+        QCOMPARE(opacity(&rule), ConfigDefaults::inactiveOpacity());
+
+        settings.setInactiveOpacity(0.3);
+        QCOMPARE(opacity(), 0.3);
+        settings.setInactiveOpacity(ConfigDefaults::inactiveOpacity());
+        settings.setInactiveColor(QColor(0x20, 0x60, 0x40));
+        QCOMPARE(opacity(), ConfigDefaults::inactiveOpacity());
     }
 
     /// The shortcut list has the actions that have a key, for the mode of the
@@ -596,6 +655,61 @@ private Q_SLOTS:
         const qreal margin = well->width() - picture->width();
         QVERIFY(margin > 0);
         QCOMPARE(qFuzzyCompare(picture->height(), well->height() - margin), fills);
+    }
+
+    /// A translucent border of the zone itself is over the wallpaper, because
+    /// the fill of a Rectangle stops at its border. A dark wallpaper hides a
+    /// dark edge there, so the border is an item over the whole fill.
+    void snapAssistDrawsTheBorderOverTheFill()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine,
+                                QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/SnapAssistContent.qml")));
+        const QVariantMap zone{{QStringLiteral("zoneId"), QStringLiteral("z")},
+                               {QStringLiteral("width"), 600},
+                               {QStringLiteral("height"), 400}};
+        const QColor ownEdge(40, 50, 60, 90);
+        const QVariantMap ownZone{{QStringLiteral("zoneId"), QStringLiteral("own")},
+                                  {QStringLiteral("width"), 600},
+                                  {QStringLiteral("height"), 400},
+                                  {QStringLiteral("useCustomColors"), true},
+                                  {QStringLiteral("borderWidth"), 5},
+                                  {QStringLiteral("borderRadius"), 9},
+                                  {QStringLiteral("borderColor"), ownEdge}};
+        const QVariantMap window{{QStringLiteral("windowId"), QStringLiteral("w")},
+                                 {QStringLiteral("appName"), QStringLiteral("App")}};
+        const QColor edge(10, 20, 30, 70);
+        QQuickItem parent;
+        const std::unique_ptr<QObject> object(
+            component.createWithInitialProperties({{QStringLiteral("parent"), QVariant::fromValue(&parent)},
+                                                   {QStringLiteral("emptyZones"), QVariantList{zone, ownZone}},
+                                                   {QStringLiteral("candidates"), QVariantList{window}},
+                                                   {QStringLiteral("inactiveOpacity"), 0.85},
+                                                   {QStringLiteral("borderWidth"), 3},
+                                                   {QStringLiteral("borderRadius"), 12},
+                                                   {QStringLiteral("borderColor"), edge}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        QList<QQuickItem*> borders;
+        QList<QQuickItem*> open{qobject_cast<QQuickItem*>(object.get())};
+        while (!open.isEmpty()) {
+            QQuickItem* const item = open.takeFirst();
+            open += item->childItems();
+            if (item->objectName() == QLatin1String("snapAssistZoneBorder")) {
+                borders.append(item);
+            }
+        }
+        // The second zone has a border of its own.
+        QCOMPARE(borders.size(), 2);
+        for (const QQuickItem* border : std::as_const(borders)) {
+            const bool own = border == borders.last();
+            QCOMPARE(border->size(), QSizeF(600, 400));
+            QCOMPARE(border->property("color").value<QColor>().alpha(), 0);
+            QCOMPARE(border->property("radius").toReal(), own ? 9.0 : 12.0);
+            QCOMPARE(border->parentItem()->property("radius").toReal(), own ? 9.0 : 12.0);
+            QCOMPARE(QQmlProperty::read(border, QStringLiteral("border.width")).toInt(), own ? 5 : 3);
+            QCOMPARE(QQmlProperty::read(border, QStringLiteral("border.color")).value<QColor>(), own ? ownEdge : edge);
+            QCOMPARE(border->parentItem()->property("color").value<QColor>().alpha(), 217);
+        }
     }
 
     void offscreenPassiveShellAndCheatsheetKeyDelivery()

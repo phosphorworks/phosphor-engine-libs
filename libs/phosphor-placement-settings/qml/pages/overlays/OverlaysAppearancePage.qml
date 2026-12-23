@@ -173,7 +173,7 @@ SettingsFlickable {
                     SettingsRow {
                         title: PlacementI18n.i18n("Inactive opacity")
                         searchAnchor: "inactiveOpacity"
-                        description: PlacementI18n.i18n("Opacity of zones not under the cursor")
+                        description: PlacementI18n.i18n("Opacity of zones not under the cursor. With the default color, 45% draws as 85% in a light color scheme.")
 
                         ConfigPercentSlider {
                             accessibleName: PlacementI18n.i18n("Inactive opacity")

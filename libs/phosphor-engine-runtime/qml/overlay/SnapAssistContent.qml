@@ -82,8 +82,6 @@ Item {
             visible: !!modelData.zoneId && count > 0
             radius: useCustom && modelData.borderRadius !== undefined ? modelData.borderRadius : root.borderRadius
             color: Qt.rgba(fill.r, fill.g, fill.b, fillOpacity)
-            border.width: useCustom && modelData.borderWidth !== undefined ? modelData.borderWidth : root.borderWidth
-            border.color: useCustom && modelData.borderColor ? modelData.borderColor : root.borderColor
 
             function take(windowId: string) {
                 if (!windowId || !modelData.zoneId) {
@@ -97,6 +95,17 @@ Item {
                     "height": modelData.height
                 }) : "{}";
                 root.windowSelected(windowId, modelData.zoneId, geometry);
+            }
+
+            // The border is over the fill, as in ZoneItem. A border of the frame
+            // itself is over the wallpaper, and a dark wallpaper hides it.
+            Rectangle {
+                objectName: "snapAssistZoneBorder"
+                anchors.fill: parent
+                radius: frame.radius
+                color: "transparent"
+                border.width: frame.useCustom && frame.modelData.borderWidth !== undefined ? frame.modelData.borderWidth : root.borderWidth
+                border.color: frame.useCustom && frame.modelData.borderColor ? frame.modelData.borderColor : root.borderColor
             }
 
             // The Flow scrolls when a small zone has too many windows for its

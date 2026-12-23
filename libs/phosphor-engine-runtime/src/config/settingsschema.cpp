@@ -409,7 +409,9 @@ void appendAppearanceSchema(PhosphorConfig::Schema& schema)
          QStringLiteral("Opacity of the zone under the cursor."),
          clampDouble(CD::activeOpacityMin(), CD::activeOpacityMax())},
         {CD::inactiveKey(), CD::inactiveOpacity(), QMetaType::Double,
-         QStringLiteral("Opacity of zones not under the cursor."),
+         QStringLiteral(
+             "Opacity of zones not under the cursor. With the default color, the default of 0.45 draws as 0.85 in a "
+             "light color scheme."),
          clampDouble(CD::inactiveOpacityMin(), CD::inactiveOpacityMax())},
     };
 
