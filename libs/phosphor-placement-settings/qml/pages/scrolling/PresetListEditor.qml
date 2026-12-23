@@ -234,7 +234,10 @@ ColumnLayout {
             id: addSpin
 
             accessibleName: editor.addValueName
-            unitText: PlacementI18n.i18nc("percent unit suffix in a spin box", "%")
+            // The sign is in the text of the number, because no space goes
+            // before it. A unit label would stand apart from the number.
+            unitText: ""
+            textFromValue: value => PlacementI18n.i18nc("a preset size as a percentage of the work area", "%1%", value)
             from: 1
             to: 100
             stepSize: 5
