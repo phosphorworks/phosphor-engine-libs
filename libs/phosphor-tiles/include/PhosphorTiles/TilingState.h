@@ -16,11 +16,24 @@
 #include <QVector>
 
 #include <memory>
+#include <optional>
 
 namespace PhosphorTiles {
 
 class SplitTree;
 struct SplitNode;
+
+/// Where the values of a TilingState come from: the algorithm, and the overrides that replaced its values.
+struct TuningSource
+{
+    QString algorithmId;
+    /// The algorithm is from an override, and so not a copy of the global one. The two can have the same id.
+    bool ownAlgorithm = false;
+    std::optional<qreal> splitRatioOverride;
+    std::optional<int> masterCountOverride;
+
+    bool operator==(const TuningSource&) const = default;
+};
 
 /**
  * @brief Tracks tiling state for a single screen
@@ -491,6 +504,17 @@ public:
      */
     static QJsonObject sanitizeScriptState(const QJsonObject& state);
 
+    /// The source of the split ratio, the master count, the script state and the split tree. The desktops of one
+    /// screen can run different algorithms, so each state knows its own.
+    const TuningSource& tuningSource() const
+    {
+        return m_tuningSource;
+    }
+    void setTuningSource(const TuningSource& source)
+    {
+        m_tuningSource = source;
+    }
+
 Q_SIGNALS:
     /**
      * @brief Emitted when window count changes (add/remove)
@@ -536,6 +560,7 @@ Q_SIGNALS:
 
 private:
     TilingStateStore m_store;
+    TuningSource m_tuningSource;
 
     // Helper to emit stateChanged after other signals
     void notifyStateChanged();

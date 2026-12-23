@@ -424,8 +424,7 @@ void EngineRuntime::updateEngineScreens()
 
     // Apply per-screen overrides BEFORE setActiveScreens so that newly added
     // screens are retiled with the correct per-screen algorithm (not the global
-    // fallback).  applyPerScreenConfig lazily creates TilingStates via
-    // tilingStateForScreen(), which setActiveScreens reuses for added screens.
+    // fallback).
     {
         // The loop is NOT gated on m_settings: the algorithm injection and
         // the rule-parameter layering derive from the layout assignment and
@@ -591,8 +590,8 @@ void EngineRuntime::updateEngineScreens()
         }
     }
 
-    // setActiveScreens creates TilingStates for newly added screens (reusing
-    // any already created by applyPerScreenConfig above) and retiles them.
+    // setActiveScreens creates TilingStates for newly added screens and
+    // retiles them.
     // Because per-screen overrides are set first, retileAfterOperation inside
     // setActiveScreens uses effectiveAlgorithm() with the correct per-screen algo.
     m_autotileEngine->setActiveScreens(autotileScreens);
@@ -1191,7 +1190,7 @@ void EngineRuntime::handleSnappingToAutotile()
     // (UnifiedLayoutController::applyEntry) and the D-Bus
     // AutotileAdaptor::setAlgorithm both move the engine without writing the
     // setting — and AutotileEngine::setAlgorithm drops m_userTunedSplitRatio /
-    // m_userTunedMasterCount for every screen lacking an Algorithm override
+    // m_userTunedMasterCount for every state without an algorithm of its own
     // whenever the id actually changes.
     //
     // The float presave cannot sit behind this gate: it has to run ahead of the

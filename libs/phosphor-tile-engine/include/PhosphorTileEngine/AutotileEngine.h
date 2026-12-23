@@ -46,6 +46,7 @@ Q_MOC_INCLUDE("PhosphorZones/Layout.h")
 namespace PhosphorTileEngine {
 
 struct AutotileConfig;
+struct ParkedTileContext;
 struct TileEvacueePark;
 struct TileInteractiveResizeTable;
 
@@ -2074,24 +2075,20 @@ private:
     // rules, the algorithm tag, split-tree carry).
     std::unordered_map<PhosphorEngine::TilingStateKey, StashedScriptState> m_scriptStateStash;
 
-    /// Rescue @p state's script-state bag and split tree into m_scriptStateStash
-    /// under @p key, tagged with the screen's CURRENT effective algorithm. Takes
+    /// Rescue @p state's script-state bag, its split tree and what the user tuned
+    /// into m_scriptStateStash under @p key, with the source of the state. Takes
     /// a mutable state because the tree is MOVED out of it — the state is being
     /// destroyed, so nothing else will read it. Call before the state is
-    /// destroyed and before any override drop that would change what "effective"
-    /// resolves to. An EMPTY bag erases the key's entry instead of
-    /// inserting: the state is the truth for its key, so emptiness must not be
-    /// shadowed by something stashed earlier.
+    /// destroyed and before its tuned flags go. A state with none of these
+    /// erases the key's entry instead of inserting: the state is the truth for
+    /// its key, so emptiness must not be shadowed by something stashed earlier.
     void stashScriptState(const PhosphorEngine::TilingStateKey& key, PhosphorTiles::TilingState* state);
 
-    /// Hand a stashed bag to @p state for @p key, if one is held and its
-    /// algorithm tag matches what the screen currently resolves to. Purely
-    /// read-only: the entry is left in the stash either way. Callers pass either
-    /// a freshly created state (the state factory in tilingStateForScreen) or, on
-    /// the autotile re-enable path, an existing state whose bag applyPerScreenConfig has just
-    /// wiped — in that case the stashed bag overwrites what the state holds,
-    /// which is the point. A mismatch is NOT proof the bag is dead, only that
-    /// the resolver may not be authoritative yet, so it must not erase.
+    /// Hand the stashed bag and tuning to @p state for @p key, if they are held
+    /// and the source of the state is the one they came from. Only what the
+    /// state does not have itself. Purely read-only: the entry is left in the
+    /// stash either way. A mismatch is NOT proof the entry is dead, only that
+    /// the overrides may not be back yet, so it must not erase.
     void restoreStashedScriptState(const PhosphorEngine::TilingStateKey& key, PhosphorTiles::TilingState* state);
 
     /// Hand @p state back its stashed split tree, if one is held and it still
@@ -2111,14 +2108,41 @@ private:
     void restoreStashedSplitTree(const PhosphorEngine::TilingStateKey& key, PhosphorTiles::TilingState* state,
                                  const PhosphorTiles::TilingAlgorithm* algo);
 
-    /// Drop @p screenId's stashed bags that were written under an algorithm other
-    /// than @p newAlgorithmId, because the screen has genuinely moved to it.
-    /// Tag-aware and therefore safe to call eagerly, unlike a blanket per-screen
-    /// drop: entries belonging to the incoming algorithm survive. Call ONLY where
-    /// the change is real — the resolver's remembered id is what establishes
-    /// that, and calling this on a teardown-window reading destroyed exactly the
-    /// bags this stash exists to keep.
-    void dropStashedScriptStatesForAlgorithmChange(const QString& screenId, const QString& newAlgorithmId);
+    /// End what the stash keeps for @p key where @p now has another algorithm or another override. An entry with the
+    /// same source stays.
+    void settleStash(const PhosphorEngine::TilingStateKey& key, const PhosphorTiles::TuningSource& now);
+
+    /// What the user tuned in @p state, with its source.
+    KeptTuning keptTuning(const PhosphorEngine::TilingStateKey& key, const PhosphorTiles::TilingState& state) const;
+    /// Give @p tuning back to @p state where the source of the value is the same and the user tuned nothing new.
+    void restoreTuning(const KeptTuning& tuning, const PhosphorEngine::TilingStateKey& key,
+                       PhosphorTiles::TilingState& state);
+    /// Hands the tuning and the script bag of @p ctx to @p state, once, with the
+    /// first window the context takes back, before that window is added. Shared
+    /// by the in-view re-seat, the out-of-view re-seat and the grant.
+    void restoreParkedTuning(ParkedTileContext& ctx, const PhosphorEngine::TilingStateKey& key,
+                             PhosphorTiles::TilingState& state);
+    /// A new value for all screens ends what the user tuned, also in a state that is away. A state with an override of
+    /// the value does not take the new one, so it keeps the tuning.
+    void dropAllTunedSplitRatios();
+    void dropAllTunedMasterCounts();
+    /// Whether a split tree stays when the algorithm of its state changes. Every state makes a tree, but only an
+    /// algorithm with memory lays out from it and lets the user change it.
+    bool canShareSplitTree(const QString& from, const QString& to) const;
+    /// The source of the state of @p key that is away, or null. The state is kept from a toggle-off or a removed
+    /// output.
+    const PhosphorTiles::TuningSource* keptTuningSource(const PhosphorEngine::TilingStateKey& key) const;
+    /// Run @p change on each tuning that waits for its state: after a toggle-off, or while an output is away.
+    void forEachKeptTuning(const std::function<void(KeptTuning&)>& change);
+
+    /// The split ratio and the master count that a screen with @p algorithmId starts with: the live ones for the
+    /// global algorithm, else the saved ones of the algorithm, else its defaults.
+    struct AlgorithmTuning
+    {
+        qreal splitRatio;
+        int masterCount;
+    };
+    AlgorithmTuning tuningOfAlgorithm(const QString& algorithmId) const;
 
     QHash<QString, QSize> m_windowMinSizes; // windowId -> minimum size from the host
     bool m_liveMinSizeReports = false; // see setLiveMinSizeReports()

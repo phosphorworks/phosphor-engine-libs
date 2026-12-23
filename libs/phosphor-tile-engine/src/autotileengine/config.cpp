@@ -345,7 +345,7 @@ void AutotileEngine::refreshConfigFromSettings()
             // per-desktop tuning, on every desktop and activity — the same
             // meaning setGlobalMasterCount gives the D-Bus setter. This clear
             // spans every key, so the propagate below is widened to match it.
-            m_userTunedMasterCount.clear();
+            dropAllTunedMasterCounts();
             masterCountDroppedTunings = true;
         }
     }
@@ -379,7 +379,7 @@ void AutotileEngine::refreshConfigFromSettings()
             // per-desktop tuning, on every desktop and activity — the same
             // meaning setGlobalSplitRatio gives the D-Bus setter. This clear
             // spans every key, so the propagate below is widened to match it.
-            m_userTunedSplitRatio.clear();
+            dropAllTunedSplitRatios();
             splitRatioDroppedTunings = true;
         }
     }
@@ -552,6 +552,32 @@ void AutotileEngine::updatePerScreenOverride(const QString& screenId, const QStr
     m_configResolver->updatePerScreenOverride(screenId, key, value);
 }
 
+void AutotileEngine::dropAllTunedSplitRatios()
+{
+    m_userTunedSplitRatio.removeIf([this](const TilingStateKey& key) {
+        const PhosphorTiles::TilingState* const state = m_states.stateForKey(key);
+        return !state || !state->tuningSource().splitRatioOverride;
+    });
+    forEachKeptTuning([](KeptTuning& tuning) {
+        if (!tuning.source.splitRatioOverride) {
+            tuning.splitRatio.reset();
+        }
+    });
+}
+
+void AutotileEngine::dropAllTunedMasterCounts()
+{
+    m_userTunedMasterCount.removeIf([this](const TilingStateKey& key) {
+        const PhosphorTiles::TilingState* const state = m_states.stateForKey(key);
+        return !state || !state->tuningSource().masterCountOverride;
+    });
+    forEachKeptTuning([](KeptTuning& tuning) {
+        if (!tuning.source.masterCountOverride) {
+            tuning.masterCount.reset();
+        }
+    });
+}
+
 void AutotileEngine::noteSplitRatioUserTuned(const QString& screenId)
 {
     m_userTunedSplitRatio.insert(currentKeyForScreen(screenId));
@@ -614,6 +640,20 @@ std::optional<int> AutotileEngine::savedMaxWindowsForAlgorithm(const QString& al
         return std::nullopt;
     }
     return it->maxWindows;
+}
+
+AutotileEngine::AlgorithmTuning AutotileEngine::tuningOfAlgorithm(const QString& algorithmId) const
+{
+    if (algorithmId != m_algorithmId) {
+        if (const auto saved = m_config->savedAlgorithmSettings.constFind(algorithmId);
+            saved != m_config->savedAlgorithmSettings.constEnd()) {
+            return {saved->splitRatio, saved->masterCount};
+        }
+        if (const auto* const algorithm = m_algorithmRegistry ? m_algorithmRegistry->algorithm(algorithmId) : nullptr) {
+            return {algorithm->defaultSplitRatio(), PhosphorTiles::AutotileDefaults::DefaultMasterCount};
+        }
+    }
+    return {m_config->splitRatio, m_config->masterCount};
 }
 
 QString AutotileEngine::effectiveAlgorithmId(const QString& screenId) const

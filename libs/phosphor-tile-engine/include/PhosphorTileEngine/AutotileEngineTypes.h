@@ -4,15 +4,13 @@
 #pragma once
 
 #include <PhosphorEngine/EngineTypes.h>
+#include <PhosphorTiles/TilingState.h>
 #include <QJsonObject>
 #include <QRect>
 #include <QString>
 #include <memory>
+#include <optional>
 #include <unordered_map>
-
-namespace PhosphorTiles {
-class SplitTree;
-}
 
 namespace PhosphorTileEngine {
 
@@ -35,6 +33,21 @@ struct MigrationArrival
     bool wasFloating = false;
 };
 
+/// What the user tuned in a TilingState that goes away for a time. The values are good only for a state with the same
+/// algorithm and the same override of the value.
+struct KeptTuning
+{
+    PhosphorTiles::TuningSource source;
+    /// Empty when the user did not tune the value.
+    std::optional<qreal> splitRatio;
+    std::optional<int> masterCount;
+
+    bool hasValues() const
+    {
+        return splitRatio || masterCount;
+    }
+};
+
 /**
  * @brief Script-state bag rescued from a TilingState that a teardown destroys,
  *        so a re-created state for the same key can pick its bag back up.
@@ -45,22 +58,17 @@ struct MigrationArrival
  * a manual resize. Toggling back on then lays out from scratch, which reads
  * to the user as their adjustments being thrown away.
  *
- * Tagged with the EFFECTIVE algorithm id at harvest time, and handed back
+ * Tagged with the algorithm id that the state recorded, and handed back
  * only when that still matches, because TilingStateKey does not include the
  * algorithm. That tag is what preserves the invariant the wipe sites enforce
  * for live states: bags never cross algorithms. A tag mismatch refuses
  * rather than migrates; script state has no cross-algorithm meaning.
  *
- * Algorithm-change sites DO drop entries, but only through the resolver,
- * which is the only holder of a trustworthy reading. Deriving "did this
- * screen's algorithm move" from the in-memory override map cannot work at
- * these moments: a toggle-off has already dropped that map, so a screen
- * pinned to its own algorithm reads as following the global one, and
- * dropping on that reading erases the bag the teardown just rescued. That
- * failure has been produced twice. The resolver's remembered "built under"
- * id is what answers it instead, so both the global switch
- * (applyGlobalAlgorithmChange) and per-screen changes go through
- * wipeStateBagsOnEffectiveAlgorithmChange rather than dropping inline. The
+ * Another algorithm for the screen or the desktop drops the entry of its
+ * state, and only through AutotileEngine::settleStash. A new global algorithm
+ * does not: an entry that followed the old one stays, and fits again when
+ * the old one comes back. settleStash compares the TuningSource of the entry and
+ * not the overrides in memory, because a toggle-off has dropped those. The
  * per-key tag then adjudicates lazily at the moment a state takes a bag,
  * which is the second line of defense rather than the only one.
  *
@@ -74,11 +82,9 @@ struct MigrationArrival
  * rather than inserts (see stashScriptState). That is also what stops a bag
  * a live wipe cleared from being shadowed by a stale entry and handed back.
  *
- * One gap is known and accepted: an entry only dies on a switch away from
- * its algorithm if some teardown happens to harvest the emptied state while
- * the other algorithm is live — with no teardown, the entry outlives the
- * switch. It stays unreachable behind the tag until then, so this costs
- * memory rather than correctness.
+ * The split ratio and the master count that the user tuned ride along too.
+ * They end with a new override of the value and with a new value for all
+ * screens, as in a live state.
  *
  * Within-session only: nothing writes it to disk, so a daemon restart still
  * starts from a clean layout.
@@ -101,14 +107,14 @@ struct MigrationArrival
  *
  * The tree is NOT governed by the algorithm tag. Bags never cross algorithms,
  * but trees deliberately do carry between two MEMORY algorithms — that is the
- * live rule (wipeStateBagsOnEffectiveAlgorithmChange clears a tree only when
- * the incoming algorithm lacks memory), and a stashed tree follows it.
+ * live rule (AutotileEngine::canShareSplitTree), and a stashed tree follows
+ * it.
  */
 struct StashedScriptState
 {
     QJsonObject scriptState;
     std::unique_ptr<PhosphorTiles::SplitTree> splitTree;
-    QString algorithmId;
+    KeptTuning tuning;
 };
 
 /**

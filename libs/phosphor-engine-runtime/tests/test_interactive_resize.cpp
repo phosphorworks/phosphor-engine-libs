@@ -14,6 +14,7 @@
 #include <PhosphorScrollEngine/ScrollState.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
+#include <PhosphorTiles/LuauTileAlgorithm.h>
 #include <PhosphorTiles/ScriptedAlgorithmLoader.h>
 #include <PhosphorTiles/SplitTree.h>
 #include <PhosphorTiles/SplitTreeResize.h>
@@ -40,7 +41,7 @@ namespace {
 
 /// Minimal SplitTree-backed algorithm for deterministic headless testing of
 /// AutotileEngine's Tier-A interactive resize session without loading scripts.
-class TestSplitTreeAlgorithm final : public TilingAlgorithm
+class TestSplitTreeAlgorithm : public TilingAlgorithm
 {
     Q_OBJECT
 
@@ -93,6 +94,20 @@ public:
                          params.screenGeometry.width() - params.outerGaps.left - params.outerGaps.right,
                          params.screenGeometry.height() - params.outerGaps.top - params.outerGaps.bottom);
         return params.state->splitTree()->applyGeometry(area, params.innerGap);
+    }
+};
+
+/// The same algorithm with a split ratio of its own, as the bundled master-stack has.
+class TestOwnRatioAlgorithm final : public TestSplitTreeAlgorithm
+{
+    Q_OBJECT
+
+public:
+    using TestSplitTreeAlgorithm::TestSplitTreeAlgorithm;
+
+    qreal defaultSplitRatio() const noexcept override
+    {
+        return 0.6;
     }
 };
 
@@ -159,6 +174,728 @@ private Q_SLOTS:
     void initTestCase()
     {
         PhosphorPaths::setAppDirectoryName(QStringLiteral("test-interactive-resize"));
+    }
+
+    /// Two desktops of one screen run different algorithms. The overrides follow the desktop that shows, and each
+    /// desktop keeps what the user did there.
+    void eachDesktopKeepsTheTuningOfItsOwnAlgorithm()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString tree = QStringLiteral("test-tree");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        QHash<int, QVariantMap> assigned{{1, {{QStringLiteral("Algorithm"), tree}}},
+                                         {2, {{QStringLiteral("Algorithm"), own}}}};
+        const auto show = [&engine, &s1, &assigned](int desktop) {
+            engine.setCurrentDesktop(desktop);
+            // The runtime applies the overrides only when they changed.
+            if (engine.perScreenOverrides(s1) != assigned.value(desktop)) {
+                engine.applyPerScreenConfig(s1, assigned.value(desktop));
+            }
+            engine.setAutotileScreens({s1});
+            const QString window = QStringLiteral("on%1").arg(desktop);
+            engine.windowOpened(window, s1);
+            engine.windowFocused(window, s1);
+            QCoreApplication::processEvents();
+            return static_cast<TilingState*>(engine.stateForScreen(s1));
+        };
+        TilingState* const first = show(1);
+        QVERIFY(first != nullptr);
+        QCOMPARE(first->splitRatio(), 0.5);
+        const int masters = first->masterCount();
+        engine.increaseMasterRatio(0.2);
+        engine.increaseMasterCount();
+        const QJsonObject bag{{QStringLiteral("columns"), 3}};
+        first->setScriptState(bag);
+
+        TilingState* const second = show(2);
+        QVERIFY(second != nullptr && second != first);
+        QCOMPARE(second->splitRatio(), 0.6);
+        QCOMPARE(second->masterCount(), masters);
+        engine.increaseMasterRatio(0.2);
+        const auto firstIsAsLeft = [&] {
+            return qFuzzyCompare(first->splitRatio(), 0.7) && first->masterCount() == masters + 1
+                && first->scriptState() == bag;
+        };
+        QVERIFY(firstIsAsLeft());
+
+        QCOMPARE(show(1), first);
+        QVERIFY(firstIsAsLeft());
+        QCOMPARE(show(2), second);
+        QCOMPARE(second->splitRatio(), 0.8);
+
+        // The first desktop gets the algorithm of the second one while that shows, so the overrides stay the same.
+        // The first desktop starts again with the values of its new algorithm.
+        assigned[1] = assigned.value(2);
+        QCOMPARE(show(1), first);
+        QCOMPARE(first->splitRatio(), 0.6);
+        QCOMPARE(first->masterCount(), masters);
+        QVERIFY(first->scriptState().isEmpty());
+        QCOMPARE(second->splitRatio(), 0.8);
+
+        // A new global algorithm is only for the desktops that follow it.
+        engine.setAlgorithm(own);
+        QCOMPARE(second->splitRatio(), 0.8);
+    }
+
+    /// A toggle-off keeps the script state and the tuning for the toggle-on. Each ends when the source of the screen
+    /// changes in between, also when the first source comes back. A new global algorithm ends them only while it stays.
+    void aToggleKeepsTheTuningUntilItsSourceChanges_data()
+    {
+        QTest::addColumn<QVariantMap>("overrides");
+        QTest::addColumn<QVariantMap>("between");
+        QTest::addColumn<bool>("newGlobalValues");
+        QTest::addColumn<QStringList>("globalAlgorithms");
+        QTest::addColumn<bool>("keepsRatio");
+        QTest::addColumn<bool>("keepsCount");
+        QTest::addColumn<bool>("keepsBag");
+        const QString algorithm = QStringLiteral("Algorithm");
+        const QString ratio = QStringLiteral("SplitRatio");
+        const QString count = QStringLiteral("MasterCount");
+        const QVariantMap own{{algorithm, QStringLiteral("test-own-ratio")}};
+        const QVariantMap tree{{algorithm, QStringLiteral("test-tree")}};
+        const QVariantMap rule{{ratio, 0.3}, {count, 2}};
+        const QStringList none;
+        QTest::newRow("global algorithm") << QVariantMap{} << QVariantMap{} << false << none << true << true << true;
+        QTest::newRow("own algorithm") << own << QVariantMap{} << false << none << true << true << true;
+        QTest::newRow("values from a rule") << rule << QVariantMap{} << false << none << true << true << true;
+        QTest::newRow("another algorithm in between") << own << tree << false << none << false << false << false;
+        QTest::newRow("a ratio rule in between")
+            << QVariantMap{} << QVariantMap{{ratio, 0.3}} << false << none << false << true << true;
+        QTest::newRow("a count rule in between")
+            << QVariantMap{} << QVariantMap{{count, 2}} << false << none << true << false << true;
+        QTest::newRow("new global values in between")
+            << QVariantMap{} << QVariantMap{} << true << none << false << false << true;
+        QTest::newRow("another global algorithm in between")
+            << QVariantMap{} << QVariantMap{} << false
+            << QStringList{QStringLiteral("test-own-ratio"), QStringLiteral("test-tree")} << true << true << true;
+        QTest::newRow("another global algorithm")
+            << QVariantMap{} << QVariantMap{} << false << QStringList{QStringLiteral("test-own-ratio")} << false
+            << false << false;
+    }
+
+    void aToggleKeepsTheTuningUntilItsSourceChanges()
+    {
+        QFETCH(QVariantMap, overrides);
+        QFETCH(QVariantMap, between);
+        QFETCH(bool, newGlobalValues);
+        QFETCH(QStringList, globalAlgorithms);
+        QFETCH(bool, keepsRatio);
+        QFETCH(bool, keepsCount);
+        QFETCH(bool, keepsBag);
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        fx.registry.registerAlgorithm(QStringLiteral("test-own-ratio"), new TestOwnRatioAlgorithm(&fx.registry));
+        engine.applyPerScreenConfig(s1, overrides);
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        engine.windowFocused(QStringLiteral("w1"), s1);
+        engine.increaseMasterRatio(0.15);
+        engine.increaseMasterCount();
+        const QJsonObject bag{{QStringLiteral("columns"), 3}};
+        engine.tilingStateForScreen(s1)->setScriptState(bag);
+        const qreal ratio = engine.tilingStateForScreen(s1)->splitRatio();
+        const int count = engine.tilingStateForScreen(s1)->masterCount();
+
+        engine.setAutotileScreens({});
+        if (!between.isEmpty()) {
+            engine.applyPerScreenConfig(s1, between);
+        }
+        if (newGlobalValues) {
+            engine.setGlobalSplitRatio(0.25);
+            engine.setGlobalMasterCount(4);
+        }
+        for (const QString& algorithm : globalAlgorithms) {
+            engine.setAlgorithm(algorithm);
+        }
+        engine.applyPerScreenConfig(s1, overrides);
+        engine.setAutotileScreens({s1});
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        QCOMPARE(qFuzzyCompare(state->splitRatio(), ratio), keepsRatio);
+        QCOMPARE(state->masterCount() == count, keepsCount);
+        QCOMPARE(state->scriptState() == bag, keepsBag);
+    }
+
+    /// The screen loses its own algorithm while it is toggled off. The runtime then has no override to clear, so the
+    /// toggle-on ends what the toggle-off kept. It does not come back with the algorithm.
+    void aToggleOnWithoutTheOwnAlgorithmEndsTheKeptTuning()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        fx.registry.registerAlgorithm(QStringLiteral("test-own-ratio"), new TestOwnRatioAlgorithm(&fx.registry));
+        const QVariantMap own{{QStringLiteral("Algorithm"), QStringLiteral("test-own-ratio")}};
+        engine.setCurrentDesktop(1);
+        engine.applyPerScreenConfig(s1, own);
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        engine.windowFocused(QStringLiteral("w1"), s1);
+        engine.increaseMasterRatio(0.1);
+        QCOMPARE(engine.tilingStateForScreen(s1)->splitRatio(), 0.7);
+        engine.setAutotileScreens({});
+        engine.setAutotileScreens({s1});
+        engine.applyPerScreenConfig(s1, own);
+        QCOMPARE(engine.tilingStateForScreen(s1)->splitRatio(), 0.6);
+
+        // A toggle on another desktop leaves the state of this one, and the toggle-on looks for a kept tuning.
+        engine.setCurrentDesktop(2);
+        engine.setAutotileScreens({});
+        engine.setCurrentDesktop(1);
+        engine.applyPerScreenConfig(s1, own);
+        engine.setAutotileScreens({s1});
+        QCOMPARE(engine.tilingStateForScreen(s1)->splitRatio(), 0.6);
+    }
+
+    /// The first desktop of a screen shows. The second desktop has an algorithm from the user, which is also the
+    /// global one. Another global algorithm is not for this desktop, also when the screen is toggled off.
+    void aNewGlobalAlgorithmKeepsADesktopThatHasItsOwn_data()
+    {
+        QTest::addColumn<bool>("toggledOff");
+        QTest::newRow("tiling on") << false;
+        QTest::newRow("tiling off") << true;
+    }
+
+    void aNewGlobalAlgorithmKeepsADesktopThatHasItsOwn()
+    {
+        QFETCH(bool, toggledOff);
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString other = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(other, new TestOwnRatioAlgorithm(&fx.registry));
+        const QVariantMap tree{{QStringLiteral("Algorithm"), QStringLiteral("test-tree")}};
+        engine.setCurrentDesktop(3);
+        engine.windowOpened(QStringLiteral("w3"), s1);
+        const TilingState* const follower = engine.tilingStateForScreen(s1);
+        engine.setCurrentDesktop(2);
+        engine.applyPerScreenConfig(s1, tree);
+        engine.windowOpened(QStringLiteral("w2"), s1);
+        engine.windowFocused(QStringLiteral("w2"), s1);
+        engine.increaseMasterRatio(0.2);
+        const TilingState* const second = engine.tilingStateForScreen(s1);
+        QCOMPARE(second->splitRatio(), 0.7);
+        engine.setCurrentDesktop(1);
+        engine.applyPerScreenConfig(s1, {{QStringLiteral("SplitRatio"), 0.3}});
+        if (toggledOff) {
+            engine.setAutotileScreens({});
+        }
+
+        engine.setAlgorithm(other);
+        QCOMPARE(second->splitRatio(), 0.7);
+        // The desktop that follows the global algorithm gets its values, and not the rule of the desktop that showed.
+        QCOMPARE(follower->splitRatio(), 0.6);
+        engine.setCurrentDesktop(2);
+        engine.applyPerScreenConfig(s1, tree);
+        engine.setAutotileScreens({s1});
+        QCOMPARE(engine.tilingStateForScreen(s1), second);
+        QCOMPARE(second->splitRatio(), 0.7);
+    }
+
+    /// An output goes away and comes back. A desktop gets its tuning back, also when it was not in view and runs
+    /// another algorithm than the one in view. A desktop whose source changed in this time gets the new values.
+    void aReplugKeepsTheTuningOfEachDesktop()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        fx.registry.registerAlgorithm(QStringLiteral("test-own-ratio"), new TestOwnRatioAlgorithm(&fx.registry));
+        QHash<int, QVariantMap> assigned{
+            {1, {{QStringLiteral("Algorithm"), QStringLiteral("test-tree")}}},
+            {2, {{QStringLiteral("Algorithm"), QStringLiteral("test-own-ratio")}}},
+            {3, {{QStringLiteral("SplitRatio"), 0.3}}},
+        };
+        const auto show = [&](int desktop) {
+            engine.setCurrentDesktop(desktop);
+            engine.applyPerScreenConfig(s1, assigned.value(desktop));
+            engine.setAutotileScreens({s1});
+            return engine.tilingStateForScreen(s1);
+        };
+        const auto replug = [&] {
+            const QStringList parked = engine.parkOutput(s1);
+            QCOMPARE(parked.size(), 3);
+            engine.setAutotileScreens({});
+            engine.pruneStatesForRemovedScreen(s1);
+            show(1);
+            for (const QString& window : parked) {
+                QVERIFY(engine.readoptParked(window, s1, s1));
+            }
+        };
+        const QJsonObject bag{{QStringLiteral("columns"), 3}};
+        QHash<int, qreal> tuned;
+        for (const int desktop : {3, 2, 1}) {
+            TilingState* const state = show(desktop);
+            const QString window = QStringLiteral("on%1").arg(desktop);
+            engine.windowOpened(window, s1);
+            engine.windowFocused(window, s1);
+            engine.increaseMasterRatio(0.1);
+            engine.increaseMasterCount();
+            state->setScriptState(bag);
+            tuned.insert(desktop, state->splitRatio());
+        }
+        const int masters = engine.tilingStateForScreen(s1)->masterCount();
+        QCOMPARE(tuned.value(2), 0.7);
+        replug();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        for (const int desktop : {1, 2, 3}) {
+            const TilingState* const state = show(desktop);
+            QCOMPARE(state->splitRatio(), tuned.value(desktop));
+            QCOMPARE(state->masterCount(), masters);
+            QCOMPARE(state->scriptState(), bag);
+        }
+
+        show(1);
+        assigned[1].insert(QStringLiteral("SplitRatio"), 0.35);
+        assigned[2] = {{QStringLiteral("Algorithm"), QStringLiteral("test-tree")}};
+        replug();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QCOMPARE(show(1)->splitRatio(), 0.35);
+        QCOMPARE(show(1)->masterCount(), masters);
+        QCOMPARE(show(2)->splitRatio(), 0.5);
+        QCOMPARE(show(2)->masterCount(), masters - 1);
+        QVERIFY(show(2)->scriptState().isEmpty());
+        QCOMPARE(show(3)->splitRatio(), tuned.value(3));
+
+        // Another algorithm for the desktop that shows, with the same rule for the ratio.
+        engine.windowFocused(QStringLiteral("on1"), s1);
+        show(1);
+        engine.increaseMasterRatio(0.1);
+        QCOMPARE(show(1)->splitRatio(), 0.45);
+        assigned[1].insert(QStringLiteral("Algorithm"), QStringLiteral("test-own-ratio"));
+        replug();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QCOMPARE(show(1)->splitRatio(), 0.35);
+        QCOMPARE(show(1)->masterCount(), masters - 1);
+    }
+
+    /// When the output comes back, the engine can use the wrong desktop for a moment. That makes an empty state, which
+    /// must not take the place of the desktop that was there.
+    void aReplugGivesADesktopItsTuningOverAnEmptyState()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString w1 = QStringLiteral("w1");
+        fx.registry.registerAlgorithm(QStringLiteral("test-own-ratio"), new TestOwnRatioAlgorithm(&fx.registry));
+        const QVariantMap own{{QStringLiteral("Algorithm"), QStringLiteral("test-own-ratio")}};
+        engine.setCurrentDesktop(1);
+        engine.windowOpened(w1, s1);
+        engine.windowFocused(w1, s1);
+        engine.increaseMasterRatio(0.2);
+        engine.increaseMasterCount();
+        const int count = engine.tilingStateForScreen(s1)->masterCount();
+        QCOMPARE(engine.parkOutput(s1), QStringList{w1});
+        engine.setAutotileScreens({});
+        engine.pruneStatesForRemovedScreen(s1);
+
+        engine.applyPerScreenConfig(s1, own);
+        engine.setAutotileScreens({s1});
+        engine.setCurrentDesktop(2);
+        QVERIFY(engine.readoptParked(w1, s1, s1));
+        engine.setCurrentDesktop(1);
+        engine.clearPerScreenConfig(s1);
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        QVERIFY(state->containsWindow(w1));
+        QCOMPARE(state->splitRatio(), 0.7);
+        QCOMPARE(state->masterCount(), count);
+    }
+
+    /// The output is back and shows its first desktop. Another window goes to the second desktop before the windows
+    /// that were there. The second desktop still runs its own algorithm and gets its tuning back.
+    void aReplugGivesADesktopItsTuningAfterAnotherWindow()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString w2 = QStringLiteral("w2");
+        fx.registry.registerAlgorithm(QStringLiteral("test-own-ratio"), new TestOwnRatioAlgorithm(&fx.registry));
+        const QVariantMap own{{QStringLiteral("Algorithm"), QStringLiteral("test-own-ratio")}};
+        engine.setCurrentDesktop(2);
+        engine.applyPerScreenConfig(s1, own);
+        engine.windowOpened(w2, s1);
+        engine.windowFocused(w2, s1);
+        engine.increaseMasterRatio(0.1);
+        QCOMPARE(engine.parkOutput(s1), QStringList{w2});
+        engine.setAutotileScreens({});
+        engine.pruneStatesForRemovedScreen(s1);
+
+        engine.setCurrentDesktop(1);
+        engine.setAutotileScreens({s1});
+        PhosphorEngine::IPlacementEngine::HandoffContext handoff;
+        handoff.windowId = QStringLiteral("other");
+        handoff.toScreenId = s1;
+        handoff.toDesktop = 2;
+        engine.handoffReceive(handoff);
+        QVERIFY(engine.readoptParked(w2, s1, s1));
+        engine.setCurrentDesktop(2);
+        engine.applyPerScreenConfig(s1, own);
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        QVERIFY(state->containsWindow(handoff.windowId));
+        QVERIFY(state->containsWindow(w2));
+        QCOMPARE(state->splitRatio(), 0.7);
+    }
+
+    /// A bundled layout with memory makes its split tree with the second window. The ratio of a rule holds from the
+    /// first window on. The tree and the ratio both come back with an output.
+    void aLayoutWithMemoryKeepsItsRatio()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString memory = QStringLiteral("dwindle-memory");
+        auto* const script = new LuauTileAlgorithm(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR)
+                                                       + QStringLiteral("/algorithms/dwindle-memory.luau"),
+                                                   nullptr, &fx.registry);
+        QVERIFY(script->isValid());
+        fx.registry.registerAlgorithm(memory, script);
+        const QVariantMap rule{{QStringLiteral("Algorithm"), memory}, {QStringLiteral("SplitRatio"), 0.3}};
+        engine.applyPerScreenConfig(s1, rule);
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        QCoreApplication::processEvents();
+        const TilingState* state = engine.tilingStateForScreen(s1);
+        QCOMPARE(state->splitRatio(), 0.3);
+        engine.windowOpened(QStringLiteral("w2"), s1);
+        QCoreApplication::processEvents();
+        QVERIFY(state->splitTree());
+        QCOMPARE(state->splitTree()->root()->splitRatio, 0.3);
+
+        engine.windowFocused(QStringLiteral("w2"), s1);
+        engine.increaseMasterRatio(0.4);
+        QCOMPARE(state->splitRatio(), 0.7);
+        const QStringList parked = engine.parkOutput(s1);
+        engine.setAutotileScreens({});
+        engine.pruneStatesForRemovedScreen(s1);
+        engine.applyPerScreenConfig(s1, rule);
+        engine.setAutotileScreens({s1});
+        for (const QString& window : parked) {
+            QVERIFY(engine.readoptParked(window, s1, s1));
+            QCoreApplication::processEvents();
+        }
+        state = engine.tilingStateForScreen(s1);
+        QCOMPARE(state->splitRatio(), 0.7);
+        QCOMPARE(state->splitTree()->root()->splitRatio, 0.3);
+    }
+
+    /// The user resizes a split of a layout with memory. The split stays when the layout goes away and comes back.
+    void aLayoutWithMemoryKeepsTheSplitsOfTheUser_data()
+    {
+        QTest::addColumn<QString>("away");
+        for (const char* const away : {"toggle", "toggle to another layout with memory", "another desktop", "output",
+                                       "another layout without memory", "another layout with memory"}) {
+            QTest::newRow(away) << QString::fromLatin1(away);
+        }
+    }
+
+    void aLayoutWithMemoryKeepsTheSplitsOfTheUser()
+    {
+        QFETCH(QString, away);
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString stack = QStringLiteral("master-stack");
+        auto* const script = new LuauTileAlgorithm(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR)
+                                                       + QStringLiteral("/algorithms/master-stack.luau"),
+                                                   nullptr, &fx.registry);
+        QVERIFY(script->isValid());
+        fx.registry.registerAlgorithm(stack, script);
+        fx.registry.registerAlgorithm(QStringLiteral("test-own-ratio"), new TestOwnRatioAlgorithm(&fx.registry));
+        const QVariantMap tree{{QStringLiteral("Algorithm"), QStringLiteral("test-tree")}};
+        const QVariantMap flat{{QStringLiteral("Algorithm"), stack}};
+        engine.setCurrentDesktop(1);
+        engine.applyPerScreenConfig(s1, tree);
+        for (const QString& window : {QStringLiteral("w1"), QStringLiteral("w2"), QStringLiteral("w3")}) {
+            engine.windowOpened(window, s1);
+            QCoreApplication::processEvents();
+        }
+        engine.tilingStateForScreen(s1)->splitTree()->resizeSplit(QStringLiteral("w1"), 0.8);
+        QVariantMap back = tree;
+        double expected = 0.8;
+        if (away == QLatin1String("toggle")) {
+            engine.setAutotileScreens({});
+        } else if (away == QLatin1String("another desktop")) {
+            engine.setCurrentDesktop(2);
+            engine.applyPerScreenConfig(s1, flat);
+            engine.windowOpened(QStringLiteral("other"), s1);
+            QCoreApplication::processEvents();
+            engine.setCurrentDesktop(1);
+        } else if (away == QLatin1String("output")) {
+            const QStringList parked = engine.parkOutput(s1);
+            QCOMPARE(parked.size(), 3);
+            engine.setAutotileScreens({});
+            engine.pruneStatesForRemovedScreen(s1);
+            engine.applyPerScreenConfig(s1, tree);
+            engine.setAutotileScreens({s1});
+            for (const QString& window : parked) {
+                QVERIFY(engine.readoptParked(window, s1, s1));
+                QCoreApplication::processEvents();
+            }
+        } else if (away == QLatin1String("another layout without memory")) {
+            engine.applyPerScreenConfig(s1, flat);
+            expected = 0.5;
+        } else {
+            if (away.startsWith(QLatin1String("toggle"))) {
+                engine.setAutotileScreens({});
+            }
+            back = {{QStringLiteral("Algorithm"), QStringLiteral("test-own-ratio")}};
+        }
+        engine.applyPerScreenConfig(s1, back);
+        engine.setAutotileScreens({s1});
+        for (const QString& window : {QStringLiteral("w1"), QStringLiteral("w2"), QStringLiteral("w3")}) {
+            engine.windowOpened(window, s1);
+        }
+        engine.retile(s1);
+        QCoreApplication::processEvents();
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        QCOMPARE(state->tiledWindowCount(), 3);
+        QVERIFY(state->splitTree());
+        QCOMPARE(state->splitTree()->root()->splitRatio, expected);
+    }
+
+    /// The output is back and shows another desktop. Two windows go to the desktop with memory first and make its split
+    /// tree. The ratio of the user comes back with the first window that was there, also for this tree.
+    void aRatioThatComesBackReachesANewSplitTree()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString w1 = QStringLiteral("w1");
+        const QString memory = QStringLiteral("dwindle-memory");
+        auto* const script = new LuauTileAlgorithm(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR)
+                                                       + QStringLiteral("/algorithms/dwindle-memory.luau"),
+                                                   nullptr, &fx.registry);
+        QVERIFY(script->isValid());
+        fx.registry.registerAlgorithm(memory, script);
+        engine.setAlgorithm(memory);
+        engine.setCurrentDesktop(2);
+        engine.windowOpened(w1, s1);
+        engine.windowFocused(w1, s1);
+        engine.increaseMasterRatio(0.2);
+        QCOMPARE(engine.parkOutput(s1), QStringList{w1});
+        engine.setAutotileScreens({});
+        engine.pruneStatesForRemovedScreen(s1);
+        engine.setCurrentDesktop(1);
+        engine.setAutotileScreens({s1});
+        for (const QString& window : {QStringLiteral("other1"), QStringLiteral("other2")}) {
+            PhosphorEngine::IPlacementEngine::HandoffContext handoff;
+            handoff.windowId = window;
+            handoff.toScreenId = s1;
+            handoff.toDesktop = 2;
+            engine.handoffReceive(handoff);
+        }
+        QVERIFY(engine.readoptParked(w1, s1, s1));
+        engine.setCurrentDesktop(2);
+        engine.retile(s1);
+        QCoreApplication::processEvents();
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        QCOMPARE(state->tiledWindowCount(), 3);
+        QCOMPARE(state->splitRatio(), 0.7);
+        QVERIFY(state->splitTree());
+        QCOMPARE(state->splitTree()->root()->splitRatio, 0.7);
+    }
+
+    /// Two windows go to a desktop out of view and make its split tree. The rule of the desktop that shows is only a
+    /// guess for it. The tree gets the ratio of its own desktop when that one shows.
+    void aLayoutWithMemoryTakesNoRatioOfAnotherDesktop_data()
+    {
+        QTest::addColumn<int>("ruleDesktop");
+        QTest::addColumn<double>("expected");
+        QTest::newRow("the rule is for the desktop that shows") << 1 << 0.5;
+        QTest::newRow("the rule is for the desktop out of view") << 2 << 0.3;
+    }
+
+    void aLayoutWithMemoryTakesNoRatioOfAnotherDesktop()
+    {
+        QFETCH(int, ruleDesktop);
+        QFETCH(double, expected);
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QVariantMap rule{{QStringLiteral("SplitRatio"), 0.3}};
+        engine.setCurrentDesktop(1);
+        engine.applyPerScreenConfig(s1, ruleDesktop == 1 ? rule : QVariantMap{});
+        for (const QString& window : {QStringLiteral("w1"), QStringLiteral("w2")}) {
+            PhosphorEngine::IPlacementEngine::HandoffContext handoff;
+            handoff.windowId = window;
+            handoff.toScreenId = s1;
+            handoff.toDesktop = 2;
+            engine.handoffReceive(handoff);
+        }
+        engine.setCurrentDesktop(2);
+        engine.applyPerScreenConfig(s1, ruleDesktop == 2 ? rule : QVariantMap{});
+        engine.setAutotileScreens({s1});
+        engine.retile(s1);
+        QCoreApplication::processEvents();
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        QCOMPARE(state->tiledWindowCount(), 2);
+        QCOMPARE(state->splitRatio(), expected);
+        QVERIFY(state->splitTree());
+        QCOMPARE(state->splitTree()->root()->splitRatio, expected);
+    }
+
+    /// Each state makes a split tree, also for a layout without memory. A switch to a layout with memory does not take
+    /// the ratio of that tree.
+    void aLayoutWithMemoryTakesNoTreeOfAnotherLayout_data()
+    {
+        QTest::addColumn<bool>("toggledOff");
+        QTest::newRow("tiling on") << false;
+        QTest::newRow("tiling off") << true;
+    }
+
+    void aLayoutWithMemoryTakesNoTreeOfAnotherLayout()
+    {
+        QFETCH(bool, toggledOff);
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString stack = QStringLiteral("master-stack");
+        auto* const script = new LuauTileAlgorithm(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR)
+                                                       + QStringLiteral("/algorithms/master-stack.luau"),
+                                                   nullptr, &fx.registry);
+        QVERIFY(script->isValid());
+        fx.registry.registerAlgorithm(stack, script);
+        engine.applyPerScreenConfig(s1, {{QStringLiteral("Algorithm"), stack}, {QStringLiteral("SplitRatio"), 0.7}});
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        engine.windowOpened(QStringLiteral("w2"), s1);
+        QCoreApplication::processEvents();
+        QCOMPARE(engine.tilingStateForScreen(s1)->splitRatio(), 0.7);
+        if (toggledOff) {
+            engine.setAutotileScreens({});
+        }
+        engine.applyPerScreenConfig(s1, {{QStringLiteral("Algorithm"), QStringLiteral("test-tree")}});
+        if (toggledOff) {
+            engine.setAutotileScreens({s1});
+            engine.windowOpened(QStringLiteral("w1"), s1);
+            engine.windowOpened(QStringLiteral("w2"), s1);
+        }
+        QCoreApplication::processEvents();
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        QCOMPARE(state->splitRatio(), 0.5);
+        QVERIFY(state->splitTree());
+        QCOMPARE(state->splitTree()->root()->splitRatio, 0.5);
+    }
+
+    /// A value for all screens reaches each desktop without a rule and no desktop with one. The rule of the desktop
+    /// that shows says nothing about the others.
+    void aValueForAllScreensKeepsTheRuleOfEachDesktop()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QVariantMap rule{{QStringLiteral("SplitRatio"), 0.3}, {QStringLiteral("MasterCount"), 2}};
+        const auto show = [&](int desktop) {
+            engine.setCurrentDesktop(desktop);
+            engine.applyPerScreenConfig(s1, desktop == 2 ? rule : QVariantMap{});
+            engine.setAutotileScreens({s1});
+            return engine.tilingStateForScreen(s1);
+        };
+        const TilingState* const first = show(1);
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        engine.windowFocused(QStringLiteral("w1"), s1);
+        engine.increaseMasterRatio(0.2);
+        engine.increaseMasterCount();
+        const TilingState* const second = show(2);
+        engine.setGlobalSplitRatio(0.6);
+        engine.setGlobalMasterCount(4);
+        QCOMPARE(first->splitRatio(), 0.6);
+        QCOMPARE(first->masterCount(), 4);
+        QCOMPARE(second->splitRatio(), 0.3);
+        show(1);
+        engine.setGlobalSplitRatio(0.65);
+        engine.setGlobalMasterCount(5);
+        QCOMPARE(show(2), second);
+        QCOMPARE(second->splitRatio(), 0.3);
+        QCOMPARE(second->masterCount(), 2);
+
+        // The user tunes the desktop with the rule. The value for all screens is not for it, so a toggle keeps this.
+        engine.windowOpened(QStringLiteral("w2"), s1);
+        engine.windowFocused(QStringLiteral("w2"), s1);
+        engine.increaseMasterRatio(0.1);
+        engine.increaseMasterCount();
+        engine.setGlobalSplitRatio(0.7);
+        engine.setGlobalMasterCount(6);
+        engine.setAutotileScreens({});
+        QCOMPARE(show(2)->splitRatio(), 0.4);
+        QCOMPARE(show(2)->masterCount(), 3);
+    }
+
+    /// The screen is toggled off on its second desktop and on again while the first one shows. A window that goes to
+    /// the second desktop makes the state of that one, which gets back what the toggle-off kept.
+    void aDesktopThatIsMadeOutOfViewGetsItsTuningBack()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        fx.registry.registerAlgorithm(QStringLiteral("test-own-ratio"), new TestOwnRatioAlgorithm(&fx.registry));
+        const QVariantMap own{{QStringLiteral("Algorithm"), QStringLiteral("test-own-ratio")}};
+        const QJsonObject bag{{QStringLiteral("columns"), 3}};
+        engine.setCurrentDesktop(2);
+        engine.applyPerScreenConfig(s1, own);
+        engine.windowOpened(QStringLiteral("w2"), s1);
+        engine.windowFocused(QStringLiteral("w2"), s1);
+        engine.increaseMasterRatio(0.1);
+        engine.tilingStateForScreen(s1)->setScriptState(bag);
+        engine.setAutotileScreens({});
+        engine.setCurrentDesktop(1);
+        engine.setAutotileScreens({s1});
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        PhosphorEngine::IPlacementEngine::HandoffContext handoff;
+        handoff.windowId = QStringLiteral("w1");
+        handoff.toScreenId = s1;
+        handoff.toDesktop = 2;
+        engine.handoffRelease(handoff.windowId);
+        engine.handoffReceive(handoff);
+        engine.setCurrentDesktop(2);
+        engine.applyPerScreenConfig(s1, own);
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        QVERIFY(state->containsWindow(QStringLiteral("w1")));
+        QCOMPARE(state->splitRatio(), 0.7);
+        QCOMPARE(state->scriptState(), bag);
+    }
+
+    /// A split ratio from a rule is for the desktop of the rule. The user tuned the other desktop, which keeps
+    /// that.
+    void aRatioOverrideOfOneDesktopIsNotForTheOthers()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const auto show = [&engine, &s1](int desktop, const QVariantMap& overrides) {
+            engine.setCurrentDesktop(desktop);
+            if (overrides.isEmpty()) {
+                engine.clearPerScreenConfig(s1);
+            } else {
+                engine.applyPerScreenConfig(s1, overrides);
+            }
+            engine.setAutotileScreens({s1});
+            const QString window = QStringLiteral("on%1").arg(desktop);
+            engine.windowOpened(window, s1);
+            engine.windowFocused(window, s1);
+            QCoreApplication::processEvents();
+            return static_cast<TilingState*>(engine.stateForScreen(s1));
+        };
+        const QVariantMap rule{{QStringLiteral("SplitRatio"), 0.3}, {QStringLiteral("MasterCount"), 2}};
+        TilingState* const first = show(1, {});
+        QVERIFY(first != nullptr);
+        const int masters = first->masterCount();
+        engine.increaseMasterRatio(0.2);
+        const TilingState* const second = show(2, rule);
+        QVERIFY(second != nullptr && second != first);
+        QCOMPARE(second->splitRatio(), 0.3);
+        QCOMPARE(second->masterCount(), 2);
+        QCOMPARE(show(1, {}), first);
+        QCOMPARE(first->splitRatio(), 0.7);
+        QCOMPARE(first->masterCount(), masters);
+
+        // Without the rule, the desktop has the values of its algorithm.
+        QCOMPARE(show(2, {}), second);
+        QCOMPARE(second->splitRatio(), 0.5);
+        QCOMPARE(second->masterCount(), masters);
     }
 
     void flatSplitTreePureMathAndClamping()

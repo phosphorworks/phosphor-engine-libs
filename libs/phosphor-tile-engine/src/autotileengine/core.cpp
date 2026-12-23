@@ -300,11 +300,7 @@ void AutotileEngine::connectSignals()
                                                               /*drainOverflow=*/false)) {
                                 placementChangedScreens.insert(sid);
                             }
-                            // forgetScreen, not removeOverridesForScreen: both
-                            // are in-memory, and the remembered "built under"
-                            // algorithm is re-derived from the persisted
-                            // settings if a re-subdivision recreates this id.
-                            m_configResolver->forgetScreen(sid);
+                            m_configResolver->removeOverridesForScreen(sid);
                             m_userTunedSplitRatio.remove(key);
                             m_userTunedMasterCount.remove(key);
                         });

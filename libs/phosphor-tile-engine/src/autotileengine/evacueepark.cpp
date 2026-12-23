@@ -3,7 +3,7 @@
 
 // The autotile engine's evacuee park (see IPlacementEngine's evacuee park
 // section). Each tiling context of an output that disconnects is parked with
-// its window order, float bits and the user's tuning before the prune tears
+// its window order, float bits, the user's tuning and split tree before the prune tears
 // it down; an untouched window KWin brings back re-enters its old place.
 
 #include <PhosphorTileEngine/AutotileEngine.h>
@@ -50,31 +50,6 @@ int parkedInsertIndex(const ParkedTileContext& ctx, const QString& windowId, con
     return insertAt;
 }
 
-/// Hands @p ctx's tuning to @p state, once, with the first window the context
-/// takes back, before that window is added: the script bag when the state has
-/// none of its own and still runs the algorithm that wrote it (the stash's
-/// rule), and the split ratio and master count when @p key carries no tuning
-/// of its own. Shared by the in-view re-seat and the out-of-view grant.
-void restoreParkedTuning(ParkedTileContext& ctx, const TilingStateKey& key, PhosphorTiles::TilingState* state,
-                         const QString& effectiveAlgorithmId, QSet<TilingStateKey>& tunedSplitRatio,
-                         QSet<TilingStateKey>& tunedMasterCount)
-{
-    if (!ctx.scriptState.isEmpty() && state->scriptState().isEmpty() && ctx.algorithmId == effectiveAlgorithmId) {
-        state->setScriptState(ctx.scriptState);
-    }
-    if (ctx.splitRatio && !tunedSplitRatio.contains(key)) {
-        state->setSplitRatio(*ctx.splitRatio);
-        tunedSplitRatio.insert(key);
-    }
-    if (ctx.masterCount && !tunedMasterCount.contains(key)) {
-        state->setMasterCount(*ctx.masterCount);
-        tunedMasterCount.insert(key);
-    }
-    ctx.scriptState = QJsonObject();
-    ctx.splitRatio.reset();
-    ctx.masterCount.reset();
-}
-
 void dropEmptyContexts(QHash<QString, QVector<ParkedTileContext>>& byOutput)
 {
     for (auto outIt = byOutput.begin(); outIt != byOutput.end();) {
@@ -90,6 +65,26 @@ void dropEmptyContexts(QHash<QString, QVector<ParkedTileContext>>& byOutput)
 
 } // namespace
 
+void AutotileEngine::restoreParkedTuning(ParkedTileContext& ctx, const TilingStateKey& key,
+                                         PhosphorTiles::TilingState& state)
+{
+    if (!ctx.scriptState.isEmpty() && state.scriptState().isEmpty()
+        && ctx.tuning.source.algorithmId == state.tuningSource().algorithmId) {
+        state.setScriptState(ctx.scriptState);
+    }
+    restoreTuning(ctx.tuning, key, state);
+    if (ctx.splitTree && canShareSplitTree(ctx.tuning.source.algorithmId, state.tuningSource().algorithmId)) {
+        // The windows come back one at a time. The tree waits in the stash until all of them are there.
+        StashedScriptState& stashed = m_scriptStateStash[key];
+        stashed.tuning.source = state.tuningSource();
+        stashed.splitTree = std::make_unique<PhosphorTiles::SplitTree>(std::move(*ctx.splitTree));
+    }
+    ctx.splitTree.reset();
+    ctx.scriptState = QJsonObject();
+    ctx.tuning.splitRatio.reset();
+    ctx.tuning.masterCount.reset();
+}
+
 QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
 {
     if (physicalScreenId.isEmpty()) {
@@ -102,7 +97,7 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
     QStringList windows;
     const auto& allStates = m_states.states();
     for (auto it = allStates.constBegin(); it != allStates.constEnd(); ++it) {
-        const PhosphorTiles::TilingState* state = it.value();
+        PhosphorTiles::TilingState* const state = it.value();
         if (!state || it.key().screenId.isEmpty() || !VirtualScreenId::samePhysical(it.key().screenId, physicalScreenId)
             || state->windowOrder().isEmpty()) {
             continue;
@@ -121,14 +116,11 @@ QStringList AutotileEngine::parkOutput(const QString& physicalScreenId)
             }
         }
         ctx.pending = QSet<QString>(ctx.order.begin(), ctx.order.end());
-        if (m_userTunedSplitRatio.contains(it.key())) {
-            ctx.splitRatio = state->splitRatio();
-        }
-        if (m_userTunedMasterCount.contains(it.key())) {
-            ctx.masterCount = state->masterCount();
-        }
+        ctx.tuning = keptTuning(it.key(), *state);
         ctx.scriptState = state->scriptState();
-        ctx.algorithmId = m_configResolver->effectiveAlgorithmId(it.key().screenId);
+        if (state->splitTree() && !state->splitTree()->isEmpty()) {
+            ctx.splitTree = state->takeSplitTree();
+        }
         for (const QString& windowId : std::as_const(ctx.order)) {
             if (!windows.contains(windowId)) {
                 windows.append(windowId);
@@ -216,8 +208,7 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
         // a state is made or its screen joins the set, and setAutotileScreens
         // has usually done both for the returning output already (F1032).
         // Before the add, so handoffReceive's retile lays the window out with it.
-        restoreParkedTuning(ctx, key, state, m_configResolver->effectiveAlgorithmId(screen), m_userTunedSplitRatio,
-                            m_userTunedMasterCount);
+        restoreParkedTuning(ctx, key, *state);
         HandoffContext handoff;
         handoff.windowId = canonical;
         handoff.toScreenId = screen;
@@ -241,14 +232,15 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
         if (!state) {
             continue;
         }
+        if (state->windowOrder().isEmpty() && !m_userTunedSplitRatio.contains(key)
+            && !m_userTunedMasterCount.contains(key)) {
+            // The context runs what it ran before. A state that is empty so far has only a guess from the overrides
+            // in memory, which are those of another context. What changed while the output was away comes when this
+            // context comes into view.
+            m_configResolver->seedState(*state, ctx.tuning.source);
+        }
         if (!state->containsWindow(canonical)) {
-            // The screen's effective algorithm speaks for this context too:
-            // every state of a screen follows it, and a switch to a desktop
-            // assigned another wipes the bags of all of them
-            // (wipeStateBagsOnEffectiveAlgorithmChange), so nothing written
-            // here is read under another algorithm (F1124).
-            restoreParkedTuning(ctx, key, state, m_configResolver->effectiveAlgorithmId(key.screenId),
-                                m_userTunedSplitRatio, m_userTunedMasterCount);
+            restoreParkedTuning(ctx, key, *state);
             if (!state->addWindow(canonical, parkedInsertIndex(ctx, canonical, state))) {
                 continue;
             }
@@ -304,8 +296,7 @@ std::optional<std::pair<int, bool>> AutotileEngine::takeGrantedParkedPlace(const
             // The tuning comes back with the place, as on the in-view re-seat;
             // left in ctx it went with the context once its last grant was
             // taken (F1030).
-            restoreParkedTuning(ctx, key, state, m_configResolver->effectiveAlgorithmId(key.screenId),
-                                m_userTunedSplitRatio, m_userTunedMasterCount);
+            restoreParkedTuning(ctx, key, *state);
             const std::pair<int, bool> place{parkedInsertIndex(ctx, windowId, state), ctx.floating.contains(windowId)};
             ctx.granted.erase(it);
             dropEmptyContexts(m_evacueePark->byOutput);
