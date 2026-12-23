@@ -31,6 +31,22 @@
 namespace PhosphorEngineRuntime {
 
 namespace {
+/// True for an action whose result the user sees on the screen. A display for
+/// it would only cover the result. An action that did nothing always has a
+/// display with the reason.
+bool navigationResultIsVisible(const QString& action)
+{
+    static const QSet<QString> actions{
+        QStringLiteral("focus"),     QStringLiteral("focus_master"), QStringLiteral("cycle"),
+        QStringLiteral("rotate"),    QStringLiteral("swap_master"),  QStringLiteral("swap_vs"),
+        QStringLiteral("rotate_vs"), QStringLiteral("retile"),       QStringLiteral("resnap"),
+        QStringLiteral("resize"),    QStringLiteral("center"),       QStringLiteral("scroll"),
+        QStringLiteral("consume"),   QStringLiteral("expel"),        QStringLiteral("restore"),
+        QStringLiteral("snap_all"),  QStringLiteral("snap_assist"),
+    };
+    return actions.contains(action);
+}
+
 // Size the OSD window to its target screen rect. The wl_surface is now
 // screen-sized (mirrors zone-selector / snap-assist) - anchors and
 // margins were set once at warm-up time by `createWarmedOsdSurface` from
@@ -114,6 +130,14 @@ void OverlayService::finishOsdShow(QQuickWindow* window, PhosphorLayer::Surface*
                                    const QRect& screenGeom, const QString& effectiveScreenId)
 {
     sizeOsdToScreen(window, screenGeom);
+    // The card is at the bottom of the screen and stays above a panel or a
+    // dock there.
+    const QRect available = m_screenManager ? m_screenManager->screenAvailableGeometry(effectiveScreenId) : QRect();
+    writeQmlProperty(osdSlot, QStringLiteral("bottomInset"),
+                     available.isValid() ? std::max(0, screenGeom.bottom() - available.bottom()) : 0);
+    // After the mode, because the radius of the card is a part of the mode
+    // (cardCornerRadius in PassiveOverlayShell.qml).
+    applyDecoration(osdSlot, PhosphorEngineRuntime::decorationOsdPath());
     // Disarm the render-pipeline prime first so its queued hand-back doesn't
     // race this real show - see primeSurfaceRenderPipeline.
     cancelSurfacePrime(surface);
@@ -187,41 +211,12 @@ void OverlayService::showLayoutOsdImpl(PhosphorZones::Layout* layout, const QStr
     // Layout::lastRecalcScale(), for a layout counting device pixels.
     LayoutOsdContentParams p;
     p.screenId = effectiveScreenId;
-    p.id = layout->id().toString();
     p.name = layout->name();
     p.zones = layout->zones().isEmpty()
         ? QVariantList()
         : PhosphorZones::LayoutUtils::zonesToVariantList(
               layout, PhosphorZones::ZoneField::Full, QRectF(screenGeom),
               PhosphorZones::GeometryUtils::screenScale(m_screenManager, effectiveScreenId));
-    // Since the native-template pivot this path serves NON-template screens
-    // only: a template apply carries no Layout* and routes to
-    // showScrollingTemplateOsd instead, and every producer of this overload
-    // gates on the context's mode not being Scrolling (applyEntry refuses a
-    // manual layout on a Templates screen, the lock/unlock and KCM-apply
-    // sites take their template arm first). Category is therefore Manual in
-    // practice.
-    //
-    // The live-capability read below is defense in depth for that invariant.
-    // The Auto badge advertises snap-to-empty-zone, whose ONLY behavioral
-    // consumer is the snap engine, so if a Templates screen ever does reach
-    // here the badge, the category and the caption are corrected rather than
-    // left claiming a behavior the screen cannot perform. Category and
-    // isTemplate move together — a "Manual" badge beside a "Column template"
-    // caption is a contradiction on one card.
-    // Polarity is deliberate and DIFFERS from the `!resolver ||` sibling
-    // sites in overlayservice.cpp: those sit inside an isScrolling(assignment)
-    // arm where the raw read already says scrolling, so missing-resolver
-    // defaults to trusting it. Here there is NO assignment gate — the
-    // resolver alone decides — and `!resolver ||` would classify EVERY
-    // screen, snapping included, as Templates.
-    const bool templatesScreen =
-        m_layoutSupportResolver && m_layoutSupportResolver(effectiveScreenId) == LayoutSupportTemplates;
-    p.category = static_cast<int>(templatesScreen ? PhosphorZones::LayoutCategory::ScrollingTemplate
-                                                  : PhosphorZones::LayoutCategory::Manual);
-    p.autoAssign = !templatesScreen && layout->autoAssign();
-    p.globalAutoAssign = !templatesScreen && m_settings && m_settings->autoAssignAllLayouts();
-    p.isTemplate = templatesScreen;
     p.locked = locked;
     p.screenAspectRatio = aspectRatio;
     p.aspectRatioClass = PhosphorLayout::ScreenClassification::toString(layout->aspectRatioClass());
@@ -232,18 +227,16 @@ void OverlayService::showLayoutOsdImpl(PhosphorZones::Layout* layout, const QStr
     qCInfo(lcOverlay) << (locked ? "Locked" : "Layout") << "OSD: layout=" << layout->name() << "screen=" << screenId;
 }
 
-void OverlayService::showScrollingTemplateOsd(const QString& id, const QString& name, const QVariantList& zones,
-                                              bool verticalAxis, const QString& screenId, bool locked)
+void OverlayService::showScrollingTemplateOsd(const QString& name, const QVariantList& zones, bool verticalAxis,
+                                              const QString& screenId, bool locked)
 {
     // The native-template twin of showLayoutOsdImpl: no Layout* backs a
-    // ScrollingTemplate, so the caller supplies the id, name and the
-    // blueprint-derived preview zones. Always captioned as a template; the
-    // Auto badge never applies (snap-to-empty-zone cannot happen on a
-    // Templates screen).
+    // ScrollingTemplate, so the caller supplies the name and the
+    // blueprint-derived preview zones.
     //
     // Empty-preview bail matching showLayoutOsdImpl: a card with no columns
     // to draw is a blank rectangle. The locked variant still shows, because
-    // there the lock badge is the message and the preview is decoration.
+    // there the lock is the message and the preview is decoration.
     if (!locked && zones.isEmpty()) {
         qCDebug(lcOverlay) << "Skipping OSD for empty template=" << name;
         return;
@@ -261,16 +254,8 @@ void OverlayService::showScrollingTemplateOsd(const QString& id, const QString& 
 
     LayoutOsdContentParams p;
     p.screenId = effectiveScreenId;
-    p.id = id;
     p.name = name;
     p.zones = zones;
-    // Category 2, matching what the wire serializer stamps for a template
-    // card: the QML badge arm keys on this, and Manual(0) made the OSD
-    // announce a native template as a zone layout.
-    p.category = static_cast<int>(PhosphorZones::LayoutCategory::ScrollingTemplate);
-    p.autoAssign = false;
-    p.globalAutoAssign = false;
-    p.isTemplate = true;
     p.locked = locked;
     p.screenAspectRatio = aspectRatio;
     // A template has no authored aspect class; classify the live screen so
@@ -319,16 +304,8 @@ void OverlayService::showScrollingStripOsd(const QString& name, const QVariantLi
 
     LayoutOsdContentParams p;
     p.screenId = prep->effectiveScreenId;
-    // No id, deliberately, matching the settings thumbnail's throwaway card
-    // literal: a live strip snapshot has no persisted identity, and a stable
-    // id only invites code elsewhere to treat it as a real layout.
     p.name = name;
     p.zones = zones;
-    // Autotile: the renderer reads it as "generated, not editable", which is
-    // exactly what a live strip snapshot is.
-    p.category = static_cast<int>(PhosphorZones::LayoutCategory::Autotile);
-    p.autoAssign = false;
-    p.globalAutoAssign = false;
     p.locked = false;
     p.screenAspectRatio = aspectRatio;
     p.aspectRatioClass =
@@ -346,9 +323,9 @@ void OverlayService::showScrollingStripOsd(const QString& name, const QVariantLi
                       << "vertical=" << verticalAxis;
 }
 
-void OverlayService::showLayoutOsd(const QString& id, const QString& name, const QVariantList& zones, int category,
-                                   bool autoAssign, const QString& screenId, bool showMasterDot,
-                                   bool producesOverlappingZones, const QString& zoneNumberDisplay, int masterCount)
+void OverlayService::showLayoutOsd(const QString& id, const QString& name, const QVariantList& zones,
+                                   const QString& screenId, bool showMasterDot, bool producesOverlappingZones,
+                                   const QString& zoneNumberDisplay, int masterCount)
 {
     if (zones.isEmpty()) {
         qCDebug(lcOverlay) << "Skipping OSD for empty layout=" << name;
@@ -401,22 +378,8 @@ void OverlayService::showLayoutOsd(const QString& id, const QString& name, const
 
     LayoutOsdContentParams p;
     p.screenId = effectiveScreenId;
-    p.id = id;
     p.name = name;
     p.zones = zones;
-    p.category = category;
-    // Category and isTemplate move together (showLayoutOsdImpl and
-    // showScrollingTemplateOsd both enforce it): derive rather than default,
-    // so a caller passing the ScrollingTemplate category cannot produce the
-    // "Manual badge beside a Column template caption" contradiction. The one
-    // current caller passes Autotile, so this is latent-proofing.
-    p.isTemplate = (category == static_cast<int>(PhosphorZones::LayoutCategory::ScrollingTemplate));
-    p.autoAssign = autoAssign;
-    // Forward the global master toggle (#370) only for manual layouts.
-    // Autotile screens never reach calculateSnapToEmptyZone, so the global
-    // flag has no effect on them and must not influence the badge.
-    const bool isManual = category == static_cast<int>(PhosphorZones::LayoutCategory::Manual);
-    p.globalAutoAssign = isManual && m_settings && m_settings->autoAssignAllLayouts();
     p.locked = false;
     p.screenAspectRatio = aspectRatio;
     p.aspectRatioClass = arClass;
@@ -428,7 +391,7 @@ void OverlayService::showLayoutOsd(const QString& id, const QString& name, const
     writeQmlProperty(osdSlot, QStringLiteral("mode"), QStringLiteral("layout-osd"));
 
     finishOsdShow(window, surface, osdSlot, screenGeom, effectiveScreenId);
-    qCInfo(lcOverlay) << "Layout OSD: name=" << name << "category=" << category << "screen=" << screenId;
+    qCInfo(lcOverlay) << "Layout OSD: name=" << name << "screen=" << screenId;
 }
 
 void OverlayService::pushLayoutOsdContent(QObject* osdSlot, const LayoutOsdContentParams& p)
@@ -436,23 +399,11 @@ void OverlayService::pushLayoutOsdContent(QObject* osdSlot, const LayoutOsdConte
     if (!osdSlot) {
         return;
     }
-    // Reset overlay-state flags first - the OSD slot Item is reused
-    // across show calls, so a prior showLockedLayoutOsd / showDisabledOsd
-    // would otherwise leave `locked` or `disabled` stuck on.
-    resetOsdOverlayState(osdSlot);
+    // Each show writes every property, because the slot stays between shows.
     writeQmlProperty(osdSlot, QStringLiteral("locked"), p.locked);
-    writeQmlProperty(osdSlot, QStringLiteral("isTemplate"), p.isTemplate);
-    writeQmlProperty(osdSlot, QStringLiteral("layoutId"), p.id);
     writeQmlProperty(osdSlot, QStringLiteral("layoutName"), p.name);
     writeQmlProperty(osdSlot, QStringLiteral("screenAspectRatio"), p.screenAspectRatio);
     writeQmlProperty(osdSlot, QStringLiteral("aspectRatioClass"), p.aspectRatioClass);
-    writeQmlProperty(osdSlot, QStringLiteral("category"), p.category);
-    // Per-layout flag + global "Auto-assign for all layouts" master toggle
-    // (#370). CategoryBadge folds them into the effective state. Same
-    // convention as buildLayoutsList consumers (selector_update.cpp,
-    // snapassist.cpp).
-    writeQmlProperty(osdSlot, QStringLiteral("autoAssign"), p.autoAssign);
-    writeQmlProperty(osdSlot, QStringLiteral("globalAutoAssign"), p.globalAutoAssign);
     writeAutotileMetadata(osdSlot, p.showMasterDot, p.producesOverlappingZones, p.zoneNumberDisplay, p.masterCount);
     // Both written unconditionally: the OSD slot Item is reused across show
     // calls, so a prior strip card would otherwise leave its ticks or its
@@ -470,41 +421,11 @@ void OverlayService::pushLayoutOsdContent(QObject* osdSlot, const LayoutOsdConte
     // re-fades the popups applies to this OSD too. Without this push the
     // OSD fell back to QML-side theme roles and rendered differently from
     // the picker/selector for the same layout.
-    if (m_settings) {
-        const PhosphorZones::ContextOverlayOverride overlayOverride =
-            overlayOverrideForScreen(m_layoutManager, p.screenId);
-        writeQmlProperty(osdSlot, QStringLiteral("highlightColor"),
-                         overlayOverride.highlightColor.value_or(m_settings->highlightColor()));
-        writeQmlProperty(osdSlot, QStringLiteral("inactiveColor"),
-                         overlayOverride.inactiveColor.value_or(m_settings->inactiveColor()));
-        writeQmlProperty(osdSlot, QStringLiteral("borderColor"),
-                         overlayOverride.borderColor.value_or(m_settings->borderColor()));
-        writeQmlProperty(osdSlot, QStringLiteral("activeOpacity"),
-                         overlayOverride.activeOpacity.value_or(m_settings->activeOpacity()));
-        writeQmlProperty(osdSlot, QStringLiteral("inactiveOpacity"),
-                         overlayOverride.inactiveOpacity.value_or(m_settings->inactiveOpacity()));
-    }
-    // Stage d: resolve + push the OSD's surface-shader decoration (rounded
-    // corners + border) onto the slot. Done here so every path routing through
-    // pushLayoutOsdContent decorates consistently: its five call sites, in
-    // showLayoutOsdImpl (which serves both the layout and the LOCKED show, the latter
-    // being an argument rather than a call site of its own), showScrollingTemplateOsd,
-    // showScrollingStripOsd, the showLayoutOsd(string…) overload and showDisabledOsd.
-    // showNavigationOsd calls applyDecoration directly, not routing through here.
-    applyDecoration(osdSlot, PhosphorEngineRuntime::decorationOsdPath());
+    const PhosphorZones::ContextOverlayOverride overlayOverride = overlayOverrideForScreen(m_layoutManager, p.screenId);
+    writeColorSettings(osdSlot, m_settings, &overlayOverride, ZoneColorUse::Picture);
 }
 
-void OverlayService::showDisabledOsd(const QString& reason, const QString& screenId)
-{
-    showMessageCard(reason, screenId, QStringLiteral("dialog-cancel"));
-}
-
-void OverlayService::showInfoOsd(const QString& message, const QString& screenId)
-{
-    showMessageCard(message, screenId, QStringLiteral("dialog-information"));
-}
-
-void OverlayService::showMessageCard(const QString& reason, const QString& screenId, const QString& iconName)
+void OverlayService::showMessageOsd(const QString& text, const QString& iconName, const QString& screenId)
 {
     const auto prep = prepareLayoutOsdWindow(screenId);
     if (!prep) {
@@ -514,50 +435,14 @@ void OverlayService::showMessageCard(const QString& reason, const QString& scree
     PhosphorLayer::Surface* const surface = prep->surface;
     QQuickItem* const osdSlot = prep->osdSlot;
     const QRect screenGeom = prep->screenGeom;
-    const qreal aspectRatio = prep->aspectRatio;
     const QString effectiveScreenId = prep->effectiveScreenId;
 
-    // Reset overlay state then set disabled. locked stays false (mutually
-    // exclusive with disabled; also enforced in QML). The disabled state
-    // and reason text live on `disabled` / `disabledReason`, not on the
-    // shared layout-OSD properties - but we still push empty/zero values
-    // into the layout-OSD slot via the shared content writer so stale
-    // data from a prior showLayoutOsd doesn't leak through the
-    // semi-transparent disabled overlay (CategoryBadge / Label both bind
-    // to those properties even when disabled is true).
-    //
-    // Geometry reuse: showDisabledOsd loads LayoutOsdContent, whose
-    // container is sized from previewContainer.width (~14·gridUnit) even
-    // though the visible content in disabled mode is just the reason text
-    // + dialog-cancel icon over the opaque overlay. This is intentional -
-    // the disabled OSD shares the same outer dimensions as the layout-OSD
-    // it replaces so the user perceives the "switch was blocked" state as
-    // a sibling of the regular layout-switch confirmation rather than a
-    // distinct, smaller toast. If a future design wants a tighter disabled
-    // card, route showDisabledOsd through a dedicated content type rather
-    // than a Loader-mode flag on LayoutOsdContent.
-    //
-    // Cross-mode property note: the host's `success` / `action` /
-    // `reason` (NavigationOsd-only) are NOT reset here. NavigationOsdContent
-    // is unloaded the moment the mode write below switches to "layout-osd",
-    // so its bindings to those properties are gone too. Keep this in mind
-    // if a future LayoutOsdContent ever grows a binding that touches
-    // navigation-mode properties. See the matching note in
-    // PassiveOverlayShell.qml's caveat block.
-    LayoutOsdContentParams p;
-    p.screenId = effectiveScreenId;
-    p.name = reason; // shown in nameLabel when disabled
-    p.screenAspectRatio = aspectRatio;
-    pushLayoutOsdContent(osdSlot, p);
-    writeQmlProperty(osdSlot, QStringLiteral("disabled"), true);
-    writeQmlProperty(osdSlot, QStringLiteral("disabledReason"), reason);
-    // Written explicitly rather than left to the QML default: the slot is
-    // REUSED across shows, so the glyph must be re-stated on each one.
-    writeQmlProperty(osdSlot, QStringLiteral("disabledIcon"), iconName);
-    writeQmlProperty(osdSlot, QStringLiteral("mode"), QStringLiteral("layout-osd"));
+    writeQmlProperty(osdSlot, QStringLiteral("message"), text);
+    writeQmlProperty(osdSlot, QStringLiteral("messageIcon"), iconName);
+    writeQmlProperty(osdSlot, QStringLiteral("mode"), QStringLiteral("message-osd"));
 
     finishOsdShow(window, surface, osdSlot, screenGeom, effectiveScreenId);
-    qCInfo(lcOverlay) << "Message OSD: text=" << reason << "icon=" << iconName << "screen=" << screenId;
+    qCInfo(lcOverlay) << "Message OSD: text=" << text << "icon=" << iconName << "screen=" << screenId;
 }
 
 // hideLayoutOsd / hideNavigationOsd (formerly Q_SLOTS connected to a QML
@@ -662,13 +547,15 @@ void OverlayService::showNavigationOsd(bool success, const QString& action, cons
     qCDebug(lcOverlay) << "showNavigationOsd called: action=" << action << "reason=" << reason << "screen=" << screenId
                        << "success=" << success;
 
+    if (success && navigationResultIsVisible(action)) {
+        return;
+    }
+
     // Shared window preparation (screen resolve, passive shell, geometry).
     // Runs BEFORE the dedup check because it is the source of effectiveId;
     // that is safe — on the duplicate path the first show already created
     // the shell, so the helper's side effects are no-ops there, and the
-    // zone-selector hide now lives in finishOsdShow past every bail. The
-    // bundle's aspect ratio is unused: the nav card is text-sized, not
-    // preview-sized.
+    // zone-selector hide now lives in finishOsdShow past every bail.
     const auto prep = prepareLayoutOsdWindow(screenId);
     if (!prep) {
         return;
@@ -728,21 +615,12 @@ void OverlayService::showNavigationOsd(bool success, const QString& action, cons
         return;
     }
 
-    // Resolve per-screen layout (not the global m_layout which may belong to another screen)
-    // Float, rotate and autotile-only actions don't need layout/zones
-    // "fullscreen", "tabbed", "resize", "center", "scroll", "consume" and
-    // "expel" belong here too: their success arms render plain text and never
-    // consult zone data, so the missing-layout bail below could only ever
-    // swallow their feedback (for the scrolling-only ones that takes a
-    // screen whose strip-zone provider answers empty, but the hardening
-    // costs nothing).
-    static const QSet<QString> noLayoutActions{
-        QStringLiteral("float"),       QStringLiteral("rotate"),       QStringLiteral("focus_master"),
-        QStringLiteral("swap_master"), QStringLiteral("master_ratio"), QStringLiteral("master_count"),
-        QStringLiteral("retile"),      QStringLiteral("swap_vs"),      QStringLiteral("rotate_vs"),
-        QStringLiteral("fullscreen"),  QStringLiteral("tabbed"),       QStringLiteral("resize"),
-        QStringLiteral("center"),      QStringLiteral("scroll"),       QStringLiteral("consume"),
-        QStringLiteral("expel")};
+    // Resolve per-screen layout (not the global m_layout which may belong to another screen).
+    // The displays of these actions do not use the zones, so a screen that has
+    // no layout still shows them.
+    static const QSet<QString> noLayoutActions{QStringLiteral("float"), QStringLiteral("master_ratio"),
+                                               QStringLiteral("master_count"), QStringLiteral("fullscreen"),
+                                               QStringLiteral("tabbed")};
     // Failure OSDs never need layout/zone data: every failure branch in
     // NavigationOsdContent.qml renders plain text (and reasons like
     // "no_zones" / "no_active_layout" fire precisely when no layout is
@@ -783,30 +661,11 @@ void OverlayService::showNavigationOsd(bool success, const QString& action, cons
     // beginShow replays the fade-in and restartDismissTimer extends the
     // auto-hide.
 
-    // Process reason field - for rotation, extract the window count.
-    // Format: "clockwise:N" or "counterclockwise:N" where N is window count.
-    int windowCount = 1;
-    QString displayReason = reason;
-    if (reason.contains(QLatin1Char(':'))) {
-        QStringList parts = reason.split(QLatin1Char(':'));
-        if (parts.size() >= 2) {
-            bool ok = false;
-            int count = parts.at(1).toInt(&ok);
-            if (ok && count > 0) {
-                windowCount = count;
-            }
-            if (action == QLatin1String("rotate")) {
-                displayReason = parts.at(0); // "clockwise" or "counterclockwise"
-            }
-            // resnap keeps full reason for displayReason (optional)
-        }
-    }
-
     // Set OSD data
     writeQmlProperty(osdSlot, QStringLiteral("success"), success);
     writeQmlProperty(osdSlot, QStringLiteral("action"), action);
-    writeQmlProperty(osdSlot, QStringLiteral("reason"), displayReason);
-    writeQmlProperty(osdSlot, QStringLiteral("windowCount"), windowCount);
+    writeQmlProperty(osdSlot, QStringLiteral("reason"), reason);
+    writeQmlProperty(osdSlot, QStringLiteral("screenAspectRatio"), prep->aspectRatio);
 
     // Pass source zone ID for swap operations
     writeQmlProperty(osdSlot, QStringLiteral("sourceZoneId"), sourceZoneId);
@@ -831,16 +690,9 @@ void OverlayService::showNavigationOsd(bool success, const QString& action, cons
     }
     writeQmlProperty(osdSlot, QStringLiteral("zones"), zonesList);
 
-    // User overlay font settings: navigation OSDs do not route through
-    // pushLayoutOsdContent, so without this explicit write the slot keeps
-    // whatever the last layout-OSD show left there and the nav card ignores
-    // the user's family/scale entirely.
-    writeFontProperties(osdSlot, m_settings, /*includeLabelFontColor=*/false);
-
-    // Stage d: resolve + push the OSD surface decoration. Navigation OSDs do
-    // not route through pushLayoutOsdContent, so apply it explicitly here (same
-    // decoration the layout-OSD paths get via pushLayoutOsdContent).
-    applyDecoration(osdSlot, PhosphorEngineRuntime::decorationOsdPath());
+    const PhosphorZones::ContextOverlayOverride overlayOverride =
+        overlayOverrideForScreen(m_layoutManager, effectiveId);
+    writeColorSettings(osdSlot, m_settings, &overlayOverride, ZoneColorUse::Picture);
 
     // Write mode AFTER data properties so the Loader-instantiated
     // NavigationOsdContent picks up correct values on first binding pass.

@@ -127,6 +127,9 @@ OverlayService::OverlayService(PhosphorScreens::ScreenManager* screenManager, Sh
     Q_ASSERT_X(m_transport, "OverlayService", "the host must supply a layer-shell transport");
     m_screenManager = screenManager;
     m_shaderRegistry = shaderRegistry;
+    if (QCoreApplication* const app = QCoreApplication::instance()) {
+        app->installEventFilter(this);
+    }
 
     // The profile registry is non-optional: SurfaceAnimator binds to it by
     // reference. Composition roots own a single PhosphorProfileRegistry
@@ -187,6 +190,17 @@ OverlayService::OverlayService(PhosphorScreens::ScreenManager* screenManager, Sh
                 // catalog (loadRuntimeTranslations), so the engine needs no
                 // i18n() context object.
                 engine.rootContext()->setContextProperty(QStringLiteral("overlayService"), this);
+
+                // The colors of the overlays: the scheme that the shell of the
+                // desktop publishes, else the palette of this process, both
+                // live. The host or its platform theme owns that palette. The
+                // bodies are opaque, because no blur is behind an overlay.
+                if (auto* theme = engine.singletonInstance<QObject*>("Phosphor.Design", "Theme")) {
+                    theme->setProperty("scheme", QStringLiteral("system"));
+                    theme->setProperty("material", QStringLiteral("solid"));
+                } else {
+                    qCWarning(lcOverlay) << "The host does not provide the QML module Phosphor.Design";
+                }
 
                 // Bounded LRU cache + image provider for Snap Assist thumbnails.
                 // QQmlEngine::addImageProvider takes ownership; transfer the

@@ -1,8 +1,8 @@
 {
     "id": "{1c85ee9a-25f6-4109-a074-b0bc7072418c}",
-    "name": "BSP",
+    "name": "Offset Grid",
     "defaultOrder": 0,
-    "description": "Binary space partitioning with a recursive split layout",
+    "description": "Four zones in two columns with offset rows",
     "type": 5,
     "showZoneNumbers": true,
     "aspectRatioClass": "standard",

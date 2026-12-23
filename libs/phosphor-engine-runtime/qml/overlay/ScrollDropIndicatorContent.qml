@@ -24,7 +24,7 @@
  */
 
 import QtQuick
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 
 Item {
     id: root
@@ -104,28 +104,28 @@ Item {
         Behavior on x {
             enabled: root.animateMoves
             NumberAnimation {
-                duration: Kirigami.Units.shortDuration
+                duration: Motion.fade
                 easing.type: Easing.OutCubic
             }
         }
         Behavior on y {
             enabled: root.animateMoves
             NumberAnimation {
-                duration: Kirigami.Units.shortDuration
+                duration: Motion.fade
                 easing.type: Easing.OutCubic
             }
         }
         Behavior on width {
             enabled: root.animateMoves
             NumberAnimation {
-                duration: Kirigami.Units.shortDuration
+                duration: Motion.fade
                 easing.type: Easing.OutCubic
             }
         }
         Behavior on height {
             enabled: root.animateMoves
             NumberAnimation {
-                duration: Kirigami.Units.shortDuration
+                duration: Motion.fade
                 easing.type: Easing.OutCubic
             }
         }

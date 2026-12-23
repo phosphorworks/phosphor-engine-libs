@@ -27,6 +27,7 @@
 #include <PhosphorSurface/SurfaceShaderRegistry.h>
 #include <PhosphorSurface/SurfaceThemeResolve.h>
 
+#include <QEvent>
 #include <QGuiApplication>
 #include <QImage>
 #include <QLatin1String>
@@ -150,6 +151,43 @@ void OverlayService::reapplyVisiblePopupDecorations()
             applyDecoration(osd, PhosphorEngineRuntime::decorationOsdPath());
         }
     }
+}
+
+bool OverlayService::eventFilter(QObject* watched, QEvent* event)
+{
+    // The settings report a palette change only when one of their own colors
+    // moves. The pictures and the cards use more roles than that.
+    if (event->type() == QEvent::ApplicationPaletteChange && watched == QCoreApplication::instance()) {
+        refreshVisibleColors();
+    }
+    return IOverlayService::eventFilter(watched, event);
+}
+
+void OverlayService::refreshVisibleColors()
+{
+    // The zones on the screen follow the settings, in refreshVisibleWindows.
+    for (auto it = m_screenStates.constBegin(); it != m_screenStates.constEnd(); ++it) {
+        const auto& state = it.value();
+        const auto write = [this, &it](QObject* slot, ZoneColorUse use) {
+            const PhosphorZones::ContextOverlayOverride overlayOverride =
+                overlayOverrideForScreen(m_layoutManager, it.key());
+            writeColorSettings(slot, m_settings, &overlayOverride, use);
+        };
+        if (m_zoneSelectorVisible) {
+            write(state.zoneSelectorSlot(), ZoneColorUse::Picture);
+        }
+        if (m_snapAssistVisible && it.key() == m_snapAssistScreenId) {
+            write(state.snapAssistSlot(), ZoneColorUse::Zone);
+        }
+        if (m_layoutPickerVisible && it.key() == m_layoutPickerScreenId) {
+            write(state.layoutPickerSlot(), ZoneColorUse::Picture);
+        }
+        if (QQuickItem* const osd = state.osdSlot(); osd && osd->isVisible()) {
+            write(osd, ZoneColorUse::Picture);
+        }
+    }
+    // The border and the shadow of a card take their colors from the palette too.
+    reapplyVisiblePopupDecorations();
 }
 
 void OverlayService::applyDecoration(QObject* slot, const QString& surfacePath)
@@ -328,7 +366,7 @@ void OverlayService::applyDecoration(QObject* slot, const QString& surfacePath)
         // KWin window-decoration path via resolveThemeParamColors so both resolve
         // identically. The daemon sources its theme colors from the live palette
         // (background / foreground) plus its accent settings; resolved on every
-        // show, so a color-scheme change is picked up on the next OSD.
+        // show and on each change of the palette.
         // m_settings is guaranteed non-null here — applyDecoration early-returns
         // above when it (or the registry) is null.
         QVariantMap resolvedParams = friendlyParams;
@@ -338,7 +376,7 @@ void OverlayService::applyDecoration(QObject* slot, const QString& surfacePath)
                                                          pal.color(QPalette::Active, QPalette::WindowText)});
 
         // Card corner radius: the popup slot publishes its card's design radius
-        // (cardCornerRadius, a Kirigami-derived logical-px value). The decoration
+        // (cardCornerRadius, a radius of Phosphor.Design in logical px). The decoration
         // rounds to the CARD, not a per-pack value, so every pack that declares a
         // cornerRadius (border, shadow, glow) is injected the same radius here and
         // their corners coincide. translateSurfaceParams only emits a lane for

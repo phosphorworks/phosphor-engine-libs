@@ -183,6 +183,11 @@ class PHOSPHORENGINERUNTIME_EXPORT IZoneVisualizationSettings
 public:
     virtual ~IZoneVisualizationSettings() = default;
 
+    /// The saved fill and border color of a zone. An empty text means that the
+    /// color comes from the palette.
+    virtual QString inactiveColorRaw() const = 0;
+    virtual QString borderColorRaw() const = 0;
+
     // Display settings
     virtual bool showZonesOnAllMonitors() const = 0;
     virtual void setShowZonesOnAllMonitors(bool show) = 0;

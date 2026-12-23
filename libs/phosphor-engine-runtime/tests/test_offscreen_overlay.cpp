@@ -3,7 +3,9 @@
 
 #include <PhosphorAnimation/PhosphorProfileRegistry.h>
 #include <PhosphorEngineRuntime/ISurfacePresentationHost.h>
+#include <PhosphorEngineRuntime/OverlayInternal.h>
 #include <PhosphorEngineRuntime/OverlayService.h>
+#include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ShaderRegistry.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorLayer/Surface.h>
@@ -11,18 +13,25 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScreens/Manager.h>
+#include <PhosphorSurface/SurfaceShaderRegistry.h>
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QFile>
 #include <QGuiApplication>
+#include <QJSValue>
 #include <QKeyEvent>
+#include <QPalette>
 #include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickRenderControl>
 #include <QQuickWindow>
+#include <QScopeGuard>
 #include <QScreen>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QtTest>
 
 #include <memory>
@@ -248,6 +257,21 @@ QQuickItem* findCheatsheetContent(QQuickItem* item)
     return nullptr;
 }
 
+/// The slot of the displays in the shell.
+QQuickItem* findOsdSlot(QQuickItem* item)
+{
+    if (item->metaObject()->indexOfProperty("sourceZoneId") >= 0 && item->metaObject()->indexOfProperty("mode") >= 0) {
+        return item;
+    }
+    const auto children = item->childItems();
+    for (QQuickItem* child : children) {
+        if (QQuickItem* found = findOsdSlot(child)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 class TestOffscreenOverlay : public QObject
@@ -260,108 +284,223 @@ private Q_SLOTS:
         PhosphorPaths::setAppDirectoryName(QStringLiteral("test-offscreen-overlay"));
     }
 
-    /// The navigation OSD's copy for focus, move and swap. On a scrolling
-    /// strip it names the column and the count, because the zone number is
-    /// the visible slot and stays the same while the view follows the window.
-    /// On a zone layout it keeps the zone number. In a stacked column the
-    /// focus copy names the window as well. Push has no column copy, because
-    /// the scroll engine refuses a push.
-    void navigationOsdStripCopyNamesTheColumn()
+    /// The display of a move or a swap. A scrolling strip gives the number of
+    /// the column, because the zone number is the visible slot and stays the
+    /// same while the view follows the window. A layout with zones gives the
+    /// zone and its picture.
+    void navigationOsdNamesTheColumnOrTheZone()
     {
         QQmlEngine engine;
         QQmlComponent component(&engine,
                                 QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/NavigationOsdContent.qml")));
         std::unique_ptr<QObject> osd(component.create());
         QVERIFY2(osd != nullptr, qPrintable(component.errorString()));
-        osd->setProperty("success", true);
-        osd->setProperty("action", QStringLiteral("focus"));
-        osd->setProperty("reason", QStringLiteral("right"));
-
-        const QVariantMap stripEntry{{QStringLiteral("id"), QStringLiteral("app|e")},
-                                     {QStringLiteral("zoneNumber"), 2},
-                                     {QStringLiteral("columnNumber"), 5},
-                                     {QStringLiteral("columnCount"), 6}};
-        osd->setProperty("zones", QVariantList{stripEntry});
-        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("app|e")});
-        const QString strip = osd->property("messageText").toString();
-        QVERIFY2(strip.contains(QStringLiteral("Focus on Column 5 of 6")), qPrintable(strip));
-
-        osd->setProperty("action", QStringLiteral("move"));
-        const QString moved = osd->property("messageText").toString();
-        QVERIFY2(moved.contains(QStringLiteral("Column 5 of 6")), qPrintable(moved));
-        const QVariantMap stripSource{{QStringLiteral("id"), QStringLiteral("app|d")},
-                                      {QStringLiteral("zoneNumber"), 1},
-                                      {QStringLiteral("columnNumber"), 4},
-                                      {QStringLiteral("columnCount"), 6}};
-        osd->setProperty("zones", QVariantList{stripSource, stripEntry});
-        osd->setProperty("sourceZoneId", QStringLiteral("app|d"));
-        // The OSD shows the strip after the swap. A swap to the left leaves
-        // the moved window in column 4 and the window it traded places with in
-        // column 5.
-        osd->setProperty("reason", QStringLiteral("left"));
-        osd->setProperty("action", QStringLiteral("swap"));
-        const QString swapped = osd->property("messageText").toString();
-        QVERIFY2(swapped.contains(QStringLiteral("Column 4 ↔ Column 5")), qPrintable(swapped));
-        // The source is the second column of a linked group that starts at
-        // column 3. The swap moved the whole group, so the copy names it by
-        // its first column.
-        QVariantMap groupedSource = stripSource;
-        groupedSource.insert(QStringLiteral("groupColumnNumber"), 3);
-        osd->setProperty("zones", QVariantList{groupedSource, stripEntry});
-        const QString groupSwapped = osd->property("messageText").toString();
-        QVERIFY2(groupSwapped.contains(QStringLiteral("Column 3 ↔ Column 5")), qPrintable(groupSwapped));
-        // Wide columns show one at a time, so the window the source traded
-        // places with is out of view and has no entry. The copy names the
-        // source column only.
-        osd->setProperty("zones", QVariantList{stripSource});
-        const QString swappedAlone = osd->property("messageText").toString();
-        QVERIFY2(swappedAlone.contains(QStringLiteral("Swapped to Column 4 of 6")), qPrintable(swappedAlone));
-        // That copy names the own column of the window, as the move copy
-        // does, also when the window is in a linked group.
-        osd->setProperty("zones", QVariantList{groupedSource});
-        const QString groupAlone = osd->property("messageText").toString();
-        QVERIFY2(groupAlone.contains(QStringLiteral("Swapped to Column 4 of 6")), qPrintable(groupAlone));
-        // A swap inside a stacked column names no target. The window stays in
-        // its column, so the copy names no column.
-        osd->setProperty("zones", QVariantList{stripSource});
-        osd->setProperty("highlightedZoneIds", QVariantList{});
-        const QString stackSwap = osd->property("messageText").toString();
-        QVERIFY2(!stackSwap.isEmpty() && !stackSwap.contains(QStringLiteral("Column")), qPrintable(stackSwap));
-        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("app|e")});
-        osd->setProperty("zones", QVariantList{stripSource, stripEntry});
-        osd->setProperty("sourceZoneId", QString());
-        osd->setProperty("reason", QStringLiteral("right"));
-        osd->setProperty("action", QStringLiteral("focus"));
-
-        // Up and down inside a stacked column of three: the column alone
-        // reads the same on each step, so the copy names the window too.
-        const auto stackTile = [](const QString& id, int place) {
-            return QVariantMap{{QStringLiteral("id"), id},
-                               {QStringLiteral("zoneNumber"), place},
-                               {QStringLiteral("columnNumber"), 3},
-                               {QStringLiteral("columnCount"), 5},
-                               {QStringLiteral("tileNumber"), place},
-                               {QStringLiteral("tileCount"), 3}};
+        const auto text = [&osd]() {
+            return osd->property("text").toString();
         };
-        osd->setProperty("zones",
-                         QVariantList{stackTile(QStringLiteral("app|p"), 1), stackTile(QStringLiteral("app|q"), 2),
-                                      stackTile(QStringLiteral("app|r"), 3)});
-        osd->setProperty("reason", QStringLiteral("down"));
-        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("app|r")});
-        const QString down = osd->property("messageText").toString();
-        QVERIFY2(down.contains(QStringLiteral("Focus on Window 3 of 3 in Column 3")), qPrintable(down));
-        osd->setProperty("reason", QStringLiteral("up"));
-        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("app|q")});
-        const QString up = osd->property("messageText").toString();
-        QVERIFY2(up.contains(QStringLiteral("Focus on Window 2 of 3 in Column 3")), qPrintable(up));
-        osd->setProperty("reason", QStringLiteral("right"));
+        const auto picked = [&osd]() {
+            return osd->property("answer").value<QJSValue>().property(QStringLiteral("picked")).toVariant().toList();
+        };
+        const auto show = [&osd](bool success, const QString& action, const QString& reason) {
+            osd->setProperty("success", success);
+            osd->setProperty("action", action);
+            osd->setProperty("reason", reason);
+        };
 
-        const QVariantMap zoneEntry{{QStringLiteral("id"), QStringLiteral("{0c9585bc-ecae-4e87-a6b8-9d34e9b791f2}")},
-                                    {QStringLiteral("zoneNumber"), 3}};
-        osd->setProperty("zones", QVariantList{zoneEntry});
-        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("{0c9585bc-ecae-4e87-a6b8-9d34e9b791f2}")});
-        const QString layout = osd->property("messageText").toString();
-        QVERIFY2(layout.contains(QStringLiteral("Focus on Zone 3")), qPrintable(layout));
+        const QVariantMap stripTarget{{QStringLiteral("id"), QStringLiteral("app|e")},
+                                      {QStringLiteral("zoneNumber"), 2},
+                                      {QStringLiteral("columnNumber"), 5},
+                                      {QStringLiteral("columnCount"), 6}};
+        QVariantMap stripSource{{QStringLiteral("id"), QStringLiteral("app|d")},
+                                {QStringLiteral("zoneNumber"), 1},
+                                {QStringLiteral("columnNumber"), 4},
+                                {QStringLiteral("columnCount"), 6}};
+        osd->setProperty("zones", QVariantList{stripSource, stripTarget});
+        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("app|e")});
+        show(true, QStringLiteral("move"), QStringLiteral("right"));
+        QCOMPARE(text(), QStringLiteral("Column 5 of 6"));
+
+        osd->setProperty("sourceZoneId", QStringLiteral("app|d"));
+        show(true, QStringLiteral("swap"), QStringLiteral("left"));
+        QCOMPARE(text(), QStringLiteral("Columns 4 and 5"));
+        // The swap moves the whole linked group of the source.
+        stripSource.insert(QStringLiteral("groupColumnNumber"), 3);
+        osd->setProperty("zones", QVariantList{stripSource, stripTarget});
+        QCOMPARE(text(), QStringLiteral("Columns 3 and 5"));
+        // The other window is out of view and has no entry.
+        osd->setProperty("zones", QVariantList{stripSource});
+        QCOMPARE(text(), QStringLiteral("Column 4 of 6"));
+        // A swap inside a stacked column has no target.
+        osd->setProperty("highlightedZoneIds", QVariantList{});
+        QCOMPARE(text(), QStringLiteral("Swapped"));
+
+        const QVariantMap geometry{{QStringLiteral("x"), 0.0},
+                                   {QStringLiteral("y"), 0.0},
+                                   {QStringLiteral("width"), 0.5},
+                                   {QStringLiteral("height"), 1.0}};
+        const QString zoneId = QStringLiteral("{0c9585bc-ecae-4e87-a6b8-9d34e9b791f2}");
+        osd->setProperty("zones",
+                         QVariantList{QVariantMap{{QStringLiteral("id"), zoneId},
+                                                  {QStringLiteral("zoneNumber"), 3},
+                                                  {QStringLiteral("name"), QStringLiteral("Bottom Left")},
+                                                  {QStringLiteral("relativeGeometry"), geometry}}});
+        osd->setProperty("highlightedZoneIds", QVariantList{zoneId});
+        show(true, QStringLiteral("move"), QStringLiteral("left"));
+        QCOMPARE(text(), QStringLiteral("Zone 3"));
+        QCOMPARE(picked(), QVariantList{zoneId});
+
+        // A window that grows fills the zones between the two, and the numbers
+        // do not tell which ones: this layout counts clockwise.
+        const auto cell = [](int number, qreal x, qreal y) {
+            return QVariantMap{{QStringLiteral("id"), QStringLiteral("z%1").arg(number)},
+                               {QStringLiteral("zoneNumber"), number},
+                               {QStringLiteral("relativeGeometry"),
+                                QVariantMap{{QStringLiteral("x"), x},
+                                            {QStringLiteral("y"), y},
+                                            {QStringLiteral("width"), 0.5},
+                                            {QStringLiteral("height"), 0.5}}}};
+        };
+        osd->setProperty("zones", QVariantList{cell(1, 0, 0), cell(2, 0.5, 0), cell(3, 0.5, 0.5), cell(4, 0, 0.5)});
+        osd->setProperty("sourceZoneId", QStringLiteral("z1"));
+        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("z4")});
+        show(true, QStringLiteral("span"), QStringLiteral("grow:down"));
+        QCOMPARE(text(), QStringLiteral("Zones 1, 4"));
+        QCOMPARE(picked(), (QVariantList{QStringLiteral("z1"), QStringLiteral("z4")}));
+        osd->setProperty("highlightedZoneIds", QVariantList{QStringLiteral("z3")});
+        QCOMPARE(text(), QStringLiteral("Zones 1 to 4"));
+
+        // A key that did nothing says why, in one sentence.
+        show(false, QStringLiteral("move"), QStringLiteral("no_adjacent_zone"));
+        QCOMPARE(text(), QStringLiteral("No zone is in that direction."));
+    }
+
+    /// The overlays have no color of their own: they follow the palette of the
+    /// process, also while they are open. A host changes that palette when its
+    /// scheme changes.
+    void overlayColorsFollowThePaletteLive()
+    {
+        QQmlEngine engine;
+        auto* theme = engine.singletonInstance<QObject*>("Phosphor.Design", "Theme");
+        QVERIFY(theme != nullptr);
+        theme->setProperty("scheme", QStringLiteral("system"));
+        QQmlComponent component(&engine,
+                                QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/MessageOsdContent.qml")));
+        std::unique_ptr<QObject> osd(component.create());
+        QVERIFY2(osd != nullptr, qPrintable(component.errorString()));
+        const auto body = [&osd]() {
+            for (auto* item : osd->findChildren<QQuickItem*>()) {
+                if (item->metaObject()->indexOfProperty("captureMargin") >= 0) {
+                    return item->property("backgroundColor").value<QColor>();
+                }
+            }
+            return QColor();
+        };
+
+        const QPalette before = QGuiApplication::palette();
+        const auto restore = qScopeGuard([&before]() {
+            QGuiApplication::setPalette(before);
+        });
+        const auto apply = [](const QColor& window, const QColor& ink) {
+            QPalette palette;
+            palette.setColor(QPalette::Window, window);
+            palette.setColor(QPalette::Base, window);
+            palette.setColor(QPalette::WindowText, ink);
+            palette.setColor(QPalette::Text, ink);
+            QGuiApplication::setPalette(palette);
+        };
+        apply(QColor(24, 26, 31), Qt::white);
+        QTRY_VERIFY2(body().lightnessF() < 0.3, qPrintable(body().name()));
+        apply(QColor(246, 246, 248), Qt::black);
+        QTRY_VERIFY2(body().lightnessF() > 0.7, qPrintable(body().name()));
+    }
+
+    /// The zones in a picture of a layout are solid tiles while the colors come
+    /// from the palette. The colors of the user are the same in a picture and
+    /// on the screen.
+    void picturesShowTheZoneColorsOfTheUser()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine);
+        component.setData(
+            "import QtQuick\nQtObject { property color highlightColor; property color inactiveColor; "
+            "property color borderColor; property real activeOpacity; property real inactiveOpacity }",
+            QUrl());
+        std::unique_ptr<QObject> slot(component.create());
+        QVERIFY2(slot != nullptr, qPrintable(component.errorString()));
+        const auto fill = [&slot]() {
+            return slot->property("inactiveColor").value<QColor>();
+        };
+
+        Settings settings;
+        // The settings of the other tests come from the same file.
+        const auto forget = qScopeGuard([&settings]() {
+            settings.setInactiveColorRaw(QString());
+        });
+        writeColorSettings(slot.get(), &settings);
+        QCOMPARE(fill(), settings.inactiveColor());
+        QCOMPARE(slot->property("inactiveOpacity").toReal(), settings.inactiveOpacity());
+        writeColorSettings(slot.get(), &settings, nullptr, ZoneColorUse::Picture);
+        QCOMPARE(fill(), QGuiApplication::palette().color(QPalette::Active, QPalette::Button));
+        QCOMPARE(slot->property("inactiveOpacity").toReal(), 1.0);
+
+        const QColor mine(0x20, 0x60, 0x40);
+        settings.setInactiveColor(mine);
+        writeColorSettings(slot.get(), &settings, nullptr, ZoneColorUse::Picture);
+        QCOMPARE(fill(), mine);
+        QCOMPARE(slot->property("inactiveOpacity").toReal(), 1.0);
+
+        settings.setInactiveColor(QColor());
+        PhosphorZones::ContextOverlayOverride rule;
+        rule.inactiveColor = mine;
+        writeColorSettings(slot.get(), &settings, &rule, ZoneColorUse::Picture);
+        QCOMPARE(fill(), mine);
+    }
+
+    /// The shortcut list has the actions that have a key, for the mode of the
+    /// screen. A search finds the actions of the other modes that are on.
+    void cheatsheetListsTheActionsThatHaveAKey()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine,
+                                QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/CheatsheetContent.qml")));
+        std::unique_ptr<QObject> sheet(component.create());
+        QVERIFY2(sheet != nullptr, qPrintable(component.errorString()));
+        sheet->setProperty("width", 1280);
+        sheet->setProperty("height", 720);
+        const auto row = [](const QString& label, const QString& mode, const QStringList& triggers) {
+            return QVariantMap{
+                {QStringLiteral("id"), label},          {QStringLiteral("label"), label},
+                {QStringLiteral("category"), mode},     {QStringLiteral("categoryOrder"), int(mode.size())},
+                {QStringLiteral("triggers"), triggers}, {QStringLiteral("assigned"), !triggers.isEmpty()},
+                {QStringLiteral("mode"), mode}};
+        };
+        sheet->setProperty(
+            "shortcuts",
+            QVariantList{
+                row(QStringLiteral("Snap left"), QStringLiteral("snapping"), {QStringLiteral("Meta+Left")}),
+                row(QStringLiteral("Snap right"), QStringLiteral("snapping"), {}),
+                row(QStringLiteral("Focus column"), QStringLiteral("scrolling"), {QStringLiteral("Meta+Right")})});
+        const auto labels = [&sheet]() {
+            QStringList out;
+            const QVariantList groups = sheet->property("groups").value<QJSValue>().toVariant().toList();
+            for (const QVariant& group : groups) {
+                const QVariantList rows = group.toMap().value(QStringLiteral("rows")).toList();
+                for (const QVariant& entry : rows) {
+                    out.append(entry.toMap().value(QStringLiteral("label")).toString());
+                }
+            }
+            return out;
+        };
+        QCOMPARE(labels(), QStringList{QStringLiteral("Snap left")});
+        sheet->setProperty("query", QStringLiteral("column"));
+        QCOMPARE(labels(), QStringList{QStringLiteral("Focus column")});
+        sheet->setProperty("scrollingAvailable", false);
+        QCOMPARE(labels(), QStringList{});
+        sheet->setProperty("query", QString());
+        QCOMPARE(labels(), QStringList{QStringLiteral("Snap left")});
+        // The user turned the mode of the screen off while the sheet is open.
+        sheet->setProperty("snappingAvailable", false);
+        QCOMPARE(labels(), QStringList{});
     }
 
     /// The answer to a dma-buf thumbnail. A host that does not know yet
@@ -409,6 +548,54 @@ private Q_SLOTS:
         host->takes = false;
         QCOMPARE(overlayService.setWindowThumbnailDmabuf(handle, desc), DmabufThumbnailResult::Refused);
         QCOMPARE(host->importCalls, 2);
+    }
+
+    /// A layout for the class of this screen fills its card, also on a screen
+    /// that has not the exact shape of the class. A layout for another class
+    /// keeps its own shape.
+    void layoutCardKeepsOnlyTheShapeOfAnotherScreen_data()
+    {
+        QTest::addColumn<qreal>("ratio");
+        QTest::addColumn<QString>("layoutClass");
+        QTest::addColumn<bool>("recommended");
+        QTest::addColumn<bool>("fills");
+        QTest::newRow("standard on 16:10") << 1.6 << QStringLiteral("standard") << true << true;
+        QTest::newRow("ultrawide on 3440x1440") << 3440.0 / 1440.0 << QStringLiteral("ultrawide") << true << true;
+        QTest::newRow("any on 16:10") << 1.6 << QStringLiteral("any") << true << true;
+        QTest::newRow("ultrawide on 16:10") << 1.6 << QStringLiteral("ultrawide") << false << false;
+    }
+
+    void layoutCardKeepsOnlyTheShapeOfAnotherScreen()
+    {
+        QFETCH(qreal, ratio);
+        QFETCH(QString, layoutClass);
+        QFETCH(bool, recommended);
+        QFETCH(bool, fills);
+        QQmlEngine engine;
+        QQmlComponent component(&engine,
+                                QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/OverlayLayoutCard.qml")));
+        const QVariantMap layout{{QStringLiteral("id"), QStringLiteral("l")},
+                                 {QStringLiteral("displayName"), QStringLiteral("L")},
+                                 {QStringLiteral("zones"), QVariantList{}},
+                                 {QStringLiteral("aspectRatioClass"), layoutClass},
+                                 {QStringLiteral("recommended"), recommended}};
+        const std::unique_ptr<QObject> object(
+            component.createWithInitialProperties({{QStringLiteral("layout"), layout},
+                                                   {QStringLiteral("previewWidth"), 160},
+                                                   {QStringLiteral("ratio"), ratio}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        QQuickItem* picture = nullptr;
+        const auto parts = object->findChildren<QQuickItem*>();
+        for (QQuickItem* part : parts) {
+            if (part->property("ownShape").isValid()) {
+                picture = part;
+            }
+        }
+        QVERIFY(picture != nullptr);
+        const QQuickItem* const well = picture->parentItem();
+        const qreal margin = well->width() - picture->width();
+        QVERIFY(margin > 0);
+        QCOMPARE(qFuzzyCompare(picture->height(), well->height() - margin), fills);
     }
 
     void offscreenPassiveShellAndCheatsheetKeyDelivery()
@@ -469,6 +656,61 @@ private Q_SLOTS:
             Q_EMIT offscreenWindow->frameSwapped();
             QCoreApplication::processEvents();
 
+            // A display that is up takes the colors of a new scheme.
+            // The pack stands for the border of a card, which has a tone of the text
+            // color of the theme by default.
+            QTemporaryDir packs;
+            QVERIFY(QDir(packs.path()).mkpath(QStringLiteral("border")));
+            const auto writePackFile = [&packs](const QString& name, const QByteArray& content) {
+                QFile file(packs.filePath(QStringLiteral("border/") + name));
+                return file.open(QIODevice::WriteOnly) && file.write(content) == content.size();
+            };
+            QVERIFY(writePackFile(QStringLiteral("effect.frag"), "vec4 pSurface(vec2 uv) { return vec4(0.0); }\n"));
+            QVERIFY(writePackFile(QStringLiteral("metadata.json"), R"({
+                "id": "border", "name": "Border", "fragmentShader": "effect.frag",
+                "parameters": [
+                    {"id": "activeColor", "name": "Color", "type": "color", "default": "#ff3daee9"},
+                    {"id": "useThemeNeutral", "name": "Neutral", "type": "bool", "default": false}
+                ]})"));
+            PhosphorSurfaceShaders::SurfaceShaderRegistry surfacePacks;
+            surfacePacks.addSearchPath(packs.path(), PhosphorFsLoader::LiveReload::Off);
+            QVERIFY(surfacePacks.hasEffect(QStringLiteral("border")));
+            overlayService.setSurfaceShaderRegistry(&surfacePacks);
+            Settings settings;
+            overlayService.setSettings(&settings);
+            const QPalette before = QGuiApplication::palette();
+            const auto restorePalette = qScopeGuard([&before]() {
+                QGuiApplication::setPalette(before);
+            });
+            const QVariantMap zone{{QStringLiteral("id"), QStringLiteral("z1")},
+                                   {QStringLiteral("zoneNumber"), 1},
+                                   {QStringLiteral("relativeGeometry"),
+                                    QVariantMap{{QStringLiteral("x"), 0.0},
+                                                {QStringLiteral("y"), 0.0},
+                                                {QStringLiteral("width"), 1.0},
+                                                {QStringLiteral("height"), 1.0}}}};
+            overlayService.showLayoutOsd(QStringLiteral("layout"), QStringLiteral("Focus"), QVariantList{zone},
+                                         screenId, false, false, QString(), 1);
+            QCoreApplication::processEvents();
+            QQuickItem* const osdSlot = findOsdSlot(offscreenWindow->contentItem());
+            QVERIFY(osdSlot != nullptr);
+            QVERIFY(osdSlot->isVisible());
+            QPalette control = before;
+            control.setColor(QPalette::Button, QColor(90, 80, 70));
+            QGuiApplication::setPalette(control);
+            QTRY_COMPARE(osdSlot->property("inactiveColor").value<QColor>(), QColor(90, 80, 70));
+            const QVariant chainBefore = osdSlot->property("decorationChain");
+            QVERIFY(!chainBefore.toList().isEmpty());
+            QPalette light = before;
+            light.setColor(QPalette::Window, QColor(246, 246, 248));
+            light.setColor(QPalette::WindowText, QColor(20, 20, 20));
+            light.setColor(QPalette::Button, QColor(230, 232, 240));
+            QGuiApplication::setPalette(light);
+            QTRY_COMPARE(osdSlot->property("inactiveColor").value<QColor>(), QColor(230, 232, 240));
+            QVERIFY(osdSlot->property("decorationChain") != chainBefore);
+            overlayService.setSettings(nullptr);
+            overlayService.setSurfaceShaderRegistry(nullptr);
+
             // Build a minimal shortcut catalog and open the cheatsheet on DP-1.
             QVariantMap row;
             row.insert(QStringLiteral("id"), QStringLiteral("cycle_layout"));
@@ -482,7 +724,7 @@ private Q_SLOTS:
             row.insert(QStringLiteral("description"), QStringLiteral("Cycle through zone layouts"));
 
             overlayService.showCheatsheet(screenId, QVariantList{row}, QStringLiteral("snapping"), true, true, true,
-                                          false);
+                                          true, false);
             QCoreApplication::processEvents();
 
             QVERIFY(overlayService.isCheatsheetVisible());
@@ -519,7 +761,20 @@ private Q_SLOTS:
             QCOMPARE(cheatsheetContent->property("query").toString(), QStringLiteral("zone"));
 
             // Hiding the cheatsheet releases exclusive keyboard interactivity.
+            // The screen behind the sheet has a shade, which fades with it.
+            QQuickItem* shade = nullptr;
+            const auto parts = cheatsheetContent->childItems();
+            for (QQuickItem* part : parts) {
+                if (part->property("closing").isValid()) {
+                    shade = part;
+                }
+            }
+            QVERIFY(shade != nullptr);
+            QCOMPARE(shade->size(), cheatsheetContent->size());
+            QTRY_COMPARE(shade->opacity(), 1.0);
+
             overlayService.hideCheatsheet();
+            QVERIFY(shade->property("closing").toBool());
             QCoreApplication::processEvents();
             QCOMPARE(rawTransport->lastKeyboard, KeyboardInteractivity::None);
         }

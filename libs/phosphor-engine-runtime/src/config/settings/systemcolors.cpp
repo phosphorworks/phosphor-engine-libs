@@ -204,19 +204,17 @@ QColor Settings::resolvedSystemColor(SystemColorRole role)
         highlight.setAlpha(::PhosphorZones::ZoneDefaults::HighlightAlpha);
         return highlight;
     }
-    // Inactive fill and border derive from the background family, not Text.
-    // Text-at-alpha renders as a washed gray film on every dark scheme (the
-    // same fabrication the QML side eliminated); AlternateBase is the View
-    // alternate surface, and Mid is the palette's separator-grade shade, so
-    // both follow the active color scheme with the intended emphasis.
+    // The look of a zone in the design system: the ground of a surface, which
+    // the inactive opacity makes thin, and an edge that is a weak tone of the
+    // text. The edge has the same contrast in a dark and in a light scheme.
     case SystemColorRole::Inactive: {
-        QColor inactive = pal.color(QPalette::Active, QPalette::AlternateBase);
+        QColor inactive = pal.color(QPalette::Active, QPalette::Window);
         inactive.setAlpha(::PhosphorZones::ZoneDefaults::InactiveAlpha);
         return inactive;
     }
     case SystemColorRole::Border: {
-        QColor border = pal.color(QPalette::Active, QPalette::Mid);
-        border.setAlpha(::PhosphorZones::ZoneDefaults::BorderAlpha);
+        QColor border = pal.color(QPalette::Active, QPalette::WindowText);
+        border.setAlphaF(0.28F);
         return border;
     }
     case SystemColorRole::LabelFont:

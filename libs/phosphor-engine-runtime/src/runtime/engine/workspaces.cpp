@@ -252,8 +252,9 @@ void EngineRuntime::initializeWorkspaces()
     // global suppression, the per-context rule), then the OSD style. The
     // per-context rule is keyed by the EFFECTIVE screen, so a physical id
     // from the map resolves to the virtual screen it shows on a subdivided
-    // monitor. A refusal wears the cancel glyph; good news wears the
-    // information glyph.
+    // monitor. The text display of the desktop
+    // has a different icon for a refusal. The display of the overlay service
+    // has one icon for both, because a refusal is not an error.
     const auto showWorkspaceHint = [this](const QString& text, const QString& screenId, bool isRefusal) {
         const QString effective = screenId.isEmpty() || PhosphorIdentity::VirtualScreenId::isVirtual(screenId)
             ? screenId
@@ -268,11 +269,7 @@ void EngineRuntime::initializeWorkspaces()
         if (!m_overlayService) {
             return;
         }
-        if (isRefusal) {
-            m_overlayService->showDisabledOsd(text, effective);
-        } else {
-            m_overlayService->showInfoOsd(text, effective);
-        }
+        m_overlayService->showMessageOsd(text, QStringLiteral("info"), effective);
     };
 
     // Every per-output report, changed or not, reaches the controller ahead of

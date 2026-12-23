@@ -214,7 +214,9 @@ void OverlayService::updateStripSelectorHit(QQuickItem* slot, int localX, int lo
         // work area and gap cascade for one bool — the cost
         // m_stripCardFractionsCache exists to avoid.
         const bool verticalAxis = slot->property("stripVerticalAxis").toBool();
-        hit = classifyStripSelectorPoint(cardRects, tabbed, pos, spacing * 0.75, verticalAxis, linkIds);
+        // The band is wider than the space between two cards, so that the user
+        // can hit the place of a new column.
+        hit = classifyStripSelectorPoint(cardRects, tabbed, pos, std::max(12.0, spacing * 0.75), verticalAxis, linkIds);
     }
 
     SelectorStripTarget target;

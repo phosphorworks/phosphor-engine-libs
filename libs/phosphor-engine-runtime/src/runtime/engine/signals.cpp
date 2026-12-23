@@ -526,7 +526,7 @@ void EngineRuntime::connectOverlaySignals()
                 return;
             }
             if (m_overlayService) {
-                m_overlayService->showInfoOsd(text, sourceScreenId);
+                m_overlayService->showMessageOsd(text, QStringLiteral("info"), sourceScreenId);
             }
         });
 

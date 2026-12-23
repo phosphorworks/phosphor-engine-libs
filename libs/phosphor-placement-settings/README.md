@@ -88,7 +88,7 @@ pages take no context property from a host:
 
 The pages also import `org.phosphor.control`, `org.phosphor.animation`, `org.phosphor.surface`,
 `org.phosphor.zonerendering`, `Phosphor.Components` and Kirigami at run time, from the plugins that the host process
-links.
+links. `Phosphor.Components` imports `Phosphor.Design`, so the host also supplies that module.
 
 ## Host contract
 
@@ -182,8 +182,8 @@ folders too.
 
 ## Dependencies
 
-- `QtCore`, `QtGui`, `QtDBus`, `QtQml`, `QtQuick`, and at run time `QtQuick.Controls`, `QtQuick.Dialogs`, Kirigami and
-  [`Phosphor.Components`](https://github.com/phosphorworks/phosphor-components)
+- `QtCore`, `QtGui`, `QtDBus`, `QtQml`, `QtQuick`, and at run time `QtQuick.Controls`, `QtQuick.Dialogs`, Kirigami, and
+  `Phosphor.Components` and `Phosphor.Design` of [phosphor-components](https://github.com/phosphorworks/phosphor-components)
 - [`phosphor-workspaces`](../phosphor-workspaces/README.md), for the module plugin
 - [`phosphor-engine-runtime`](../phosphor-engine-runtime/README.md), [`phosphor-engine-rules`](../phosphor-engine-rules/README.md), [`phosphor-zone-rendering`](../phosphor-zone-rendering/README.md), [`phosphor-tiles`](../phosphor-tiles/README.md), [`phosphor-zones`](../phosphor-zones/README.md)
 - [`phosphor-animation`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-animation/README.md), [`phosphor-audio`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-audio/README.md), [`phosphor-shaders`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-shaders/README.md), [`phosphor-protocol`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-protocol/README.md), [`phosphor-screens`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-screens/README.md), [`phosphor-identity`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-identity/README.md), [`phosphor-rules`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rules/README.md), [`phosphor-config`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-config/README.md), [`phosphor-control`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-control/README.md), [`phosphor-layout-api`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-layout-api/README.md), [`phosphor-pointer`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-pointer/README.md), [`phosphor-rendering`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-rendering/README.md), [`phosphor-shortcuts`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-shortcuts/README.md), [`phosphor-surface`](https://github.com/phosphorworks/phosphor-libs/blob/main/libs/phosphor-surface/README.md)

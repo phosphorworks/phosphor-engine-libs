@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import org.kde.kirigami as Kirigami
 import org.phosphor.surface as PhosphorSurface
 import Phosphor.Components as Components
+import Phosphor.Design
 
 /**
  * The passive shell's three modal popup slots (snap assist, layout picker,
@@ -49,10 +49,10 @@ Item {
         property color highlightColor: Components.ZoneColorDefaults.activeZoneColor
         property color inactiveColor: Components.ZoneColorDefaults.inactiveZoneColor
         property color borderColor: Components.ZoneColorDefaults.zoneBorderColor
-        property real activeOpacity: 0.5
-        property real inactiveOpacity: 0.3
-        property int borderWidth: Kirigami.Units.smallSpacing
-        property int borderRadius: Kirigami.Units.gridUnit
+        property real activeOpacity: 0.3
+        property real inactiveOpacity: 0.45
+        property int borderWidth: Metrics.lineWidth
+        property int borderRadius: Metrics.radiusControl
         // OSD-style content lifecycle gate. C++ toggles false→true around
         // each show so SnapAssistContent is re-instantiated, producing a
         // fresh shaderAnchor QQuickItem per show — avoids stale FBO content
@@ -159,20 +159,17 @@ Item {
         property real screenAspectRatio: 16 / 9
         // Card corner radius the surface decoration rounds to (see osdSlot
         // in PassiveOverlayShell.qml).
-        property real cardCornerRadius: Kirigami.Units.largeSpacing * 2
-        property bool globalAutoAssign: false
+        property real cardCornerRadius: Metrics.radiusSurface
         // Which way this SCREEN's scrolling strip runs. Only the template
         // cards read it (LayoutPickerContent gates on the card's category);
         // every other card draws no ticks.
         property bool stripAxisVertical: false
         property bool locked: false
-        property color backgroundColor: Kirigami.Theme.backgroundColor
-        property color textColor: Kirigami.Theme.textColor
         property color highlightColor: Components.ZoneColorDefaults.previewActiveZoneColor
         property color inactiveColor: Components.ZoneColorDefaults.previewInactiveZoneColor
         property color borderColor: Components.ZoneColorDefaults.previewZoneBorderColor
-        property real activeOpacity: 0.5
-        property real inactiveOpacity: 0.3
+        property real activeOpacity: 0.3
+        property real inactiveOpacity: 1
         property string fontFamily: ""
         property real fontSizeScale: 1
         property int fontWeight: Font.Bold
@@ -184,6 +181,8 @@ Item {
         // OSD-style content lifecycle gate. C++ toggles false→true around
         // each show so LayoutPickerContent is re-instantiated.
         property bool loaded: false
+        // C++ sets it for the time of the hide animation.
+        property bool closing: false
 
         // Surface-shader decoration (Stage d). C++ OverlayService::applyDecoration
         // resolves the "popup.layoutPicker" pack and writes these before each
@@ -253,12 +252,10 @@ Item {
 
             LayoutPickerContent {
                 layouts: layoutPickerSlot.layouts
+                closing: layoutPickerSlot.closing
                 activeLayoutId: layoutPickerSlot.activeLayoutId
-                globalAutoAssign: layoutPickerSlot.globalAutoAssign
                 stripAxisVertical: layoutPickerSlot.stripAxisVertical
                 screenAspectRatio: layoutPickerSlot.screenAspectRatio
-                backgroundColor: layoutPickerSlot.backgroundColor
-                textColor: layoutPickerSlot.textColor
                 highlightColor: layoutPickerSlot.highlightColor
                 inactiveColor: layoutPickerSlot.inactiveColor
                 borderColor: layoutPickerSlot.borderColor
@@ -297,6 +294,7 @@ Item {
         // (and re-pushes on live mode/rebind refresh).
         property var shortcuts: []
         property string currentMode: "snapping"
+        property bool snappingAvailable: true
         property bool autotileAvailable: true
         property bool scrollingAvailable: true
         // Engine capability of the bound screen (IPlacementEngine::
@@ -311,22 +309,12 @@ Item {
         property bool layoutsAreTemplates: false
         // Card corner radius the surface decoration rounds to (see osdSlot
         // in PassiveOverlayShell.qml).
-        property real cardCornerRadius: Kirigami.Units.largeSpacing * 2
-        property string fontFamily: ""
-        property real fontSizeScale: 1
-        // Declared-but-unforwarded contract (same as zoneSelectorSlot):
-        // fontWeight/fontItalic/fontUnderline/fontStrikeout are written by
-        // C++ writeFontProperties but CheatsheetContent doesn't consume
-        // them — the sheet keeps the theme's row weight/decoration on
-        // purpose. The declarations MUST stay: deleting one silently
-        // demotes the C++ write to a dead dynamic property.
-        property int fontWeight: Font.Bold
-        property bool fontItalic: false
-        property bool fontUnderline: false
-        property bool fontStrikeout: false
+        property real cardCornerRadius: Metrics.radiusSurface
         // OSD-style content lifecycle gate. C++ toggles false→true around
         // each show so CheatsheetContent is re-instantiated.
         property bool loaded: false
+        // C++ sets it for the time of the hide animation.
+        property bool closing: false
 
         // Surface-shader decoration (Stage d) — same declare-and-forward
         // contract as the picker slot: C++ writes these with setProperty,
@@ -367,13 +355,13 @@ Item {
 
             CheatsheetContent {
                 shortcuts: cheatsheetSlot.shortcuts
+                closing: cheatsheetSlot.closing
                 currentMode: cheatsheetSlot.currentMode
+                snappingAvailable: cheatsheetSlot.snappingAvailable
                 autotileAvailable: cheatsheetSlot.autotileAvailable
                 scrollingAvailable: cheatsheetSlot.scrollingAvailable
                 layoutsAvailable: cheatsheetSlot.layoutsAvailable
                 layoutsAreTemplates: cheatsheetSlot.layoutsAreTemplates
-                fontFamily: cheatsheetSlot.fontFamily
-                fontSizeScale: cheatsheetSlot.fontSizeScale
             }
         }
 

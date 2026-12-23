@@ -414,6 +414,11 @@ public:
         Q_EMIT highlightColorChanged();
         Q_EMIT settingsChanged();
     }
+    QString inactiveColorRaw() const override
+    {
+        return m_inactiveColor == ConfigDefaults::inactiveFallbackColor() ? QString()
+                                                                          : m_inactiveColor.name(QColor::HexArgb);
+    }
     QColor inactiveColor() const override
     {
         return m_inactiveColor;
@@ -426,6 +431,10 @@ public:
         m_inactiveColor = value;
         Q_EMIT inactiveColorChanged();
         Q_EMIT settingsChanged();
+    }
+    QString borderColorRaw() const override
+    {
+        return m_borderColor == ConfigDefaults::borderFallbackColor() ? QString() : m_borderColor.name(QColor::HexArgb);
     }
     QColor borderColor() const override
     {

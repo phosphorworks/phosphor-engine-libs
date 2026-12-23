@@ -806,7 +806,7 @@ void appendEngineDescriptors(QList<ActionDescriptor>& out)
     }
     // Active / inactive overlay opacity — [0, 1] double on the wire, edited as a
     // percent (scale 0.01), mirroring SetOpacity. Defaults match the global
-    // config (activeOpacity 0.5, inactiveOpacity 0.3).
+    // config (activeOpacity 0.3, inactiveOpacity 0.45).
     struct OverlayOpacity
     {
         QLatin1StringView type;
@@ -815,8 +815,8 @@ void appendEngineDescriptors(QList<ActionDescriptor>& out)
         int order;
     };
     for (const OverlayOpacity& o : {
-             OverlayOpacity{ActionType::SetOverlayActiveOpacity, ActionSlot::OverlayActiveOpacity, 50.0, 5},
-             OverlayOpacity{ActionType::SetOverlayInactiveOpacity, ActionSlot::OverlayInactiveOpacity, 30.0, 6},
+             OverlayOpacity{ActionType::SetOverlayActiveOpacity, ActionSlot::OverlayActiveOpacity, 30.0, 5},
+             OverlayOpacity{ActionType::SetOverlayInactiveOpacity, ActionSlot::OverlayInactiveOpacity, 45.0, 6},
          }) {
         const QString slot = QString(o.slot);
         out.append(ActionDescriptor{
@@ -857,7 +857,7 @@ void appendEngineDescriptors(QList<ActionDescriptor>& out)
                      .kind = QStringLiteral("number"),
                      .min = 0.0,
                      .max = kMaxOverlayBorderWidth,
-                     .defaultDisplay = 2.0}},
+                     .defaultDisplay = 1.0}},
         .category = QStringLiteral("overlay"),
         .displayOrder = 7,
         .tags = {QString(Tag::Overlay)},
@@ -876,7 +876,7 @@ void appendEngineDescriptors(QList<ActionDescriptor>& out)
                      .kind = QStringLiteral("number"),
                      .min = 0.0,
                      .max = kMaxOverlayBorderRadius,
-                     .defaultDisplay = 8.0}},
+                     .defaultDisplay = 14.0}},
         .category = QStringLiteral("overlay"),
         .displayOrder = 8,
         .tags = {QString(Tag::Overlay)},

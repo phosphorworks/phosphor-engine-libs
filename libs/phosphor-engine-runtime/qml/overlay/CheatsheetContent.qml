@@ -3,24 +3,21 @@
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
 import Phosphor.Components as Components
+import Phosphor.Design
 
 /**
- * Shortcut cheatsheet content — Item-rooted body hosted in
- * PassiveOverlayShell's cheatsheetSlot. A centered card listing every global
- * shortcut grouped by category, filtered by the tiling mode and the layout
- * capability of the screen the sheet opened on.
+ * The list of keyboard shortcuts, in cheatsheetSlot of the overlay shell. The
+ * list at the left has the placement modes that are on. The sheet opens on the
+ * mode of the screen. It shows the actions that have a key.
  *
- * The search field EMPHASIZES rather than filters: a query dims the rows that
- * do not answer it and leaves them in place, so the card's size and the
- * position of every row are fixed for as long as the sheet is open.
+ * A search finds actions of all these modes. The card keeps its size during a
+ * search, so that it does not move while the user types.
  *
  * Data arrives via the host slot's bindings (C++ pushes `shortcuts`,
  * `currentMode`, `autotileAvailable`, `scrollingAvailable`,
  * `layoutsAvailable` and `layoutsAreTemplates` onto cheatsheetSlot; live mode
- * switches re-push and the group filter re-evaluates reactively).
+ * switches re-push and the groups change with them).
  *
  * Keyboard: unlike the shell's other slots, this one HOLDS keyboard focus for
  * its lifetime so the search field can be typed into. OverlayService flips the
@@ -32,7 +29,7 @@ import Phosphor.Components as Components
  * backdrop MouseArea remains the pointer dismiss path.
  *
  * Rows and category blocks live in CheatsheetRow / CheatsheetGroup; this file
- * owns the filter, the column packing and the card chrome.
+ * owns the search, the column packing and the card.
  */
 Item {
     id: root
@@ -52,6 +49,8 @@ Item {
     /// Tiling mode of the screen the sheet opened on:
     /// "snapping" | "autotile" | "scrolling".
     property string currentMode: "snapping"
+    /// True when the snapping mode is on.
+    property bool snappingAvailable: true
     /// Global tiling feature gate. Required alongside currentMode because the
     /// mode string is re-derived from the ENGINE's live per-screen set.
     property bool autotileAvailable: true
@@ -74,9 +73,6 @@ Item {
     /// swap their tooltip for the template wording, since the same key picks
     /// a template there rather than a placement layout.
     property bool layoutsAreTemplates: false
-    property string fontFamily: ""
-    property real fontSizeScale: 1
-
     /// Idempotency latch for `dismissRequested` — same contract as
     /// LayoutPickerContent's: rapid backdrop clicks during the fade-out
     /// window collapse into one dismiss per show cycle. No writer resets
@@ -103,17 +99,38 @@ Item {
     /// Live filter text from the search field.
     property string query: ""
 
-    /// Per-category disclosure state for the unassigned rollup, keyed on
-    /// categoryOrder. Replaced wholesale rather than mutated so the bindings
-    /// reading it actually re-evaluate.
-    ///
-    /// This survives a live re-push, which is correct: categoryOrder is a
-    /// compile-time sort key on the catalog's category table, so one value
-    /// always denotes the same category whatever the mode. A category still
-    /// present after a mode switch keeps the disclosure the user left it in,
-    /// and one that is gone leaves an entry nothing reads. A show does reset
-    /// it, since the Loader re-instantiates this component.
-    property var expandedCategories: ({})
+    /// The mode that the sheet shows. The user selects it in the list.
+    property string shownMode: root.currentMode
+    onCurrentModeChanged: root.shownMode = root.currentMode
+
+    /// The placement modes that are on, for the list at the left.
+    readonly property var modes: {
+        let list = [];
+        if (root.autotileAvailable)
+            list.push({
+                "id": "autotile",
+                "text": qsTr("Tiling"),
+                "icon": "tiling"
+            });
+        if (root.scrollingAvailable)
+            list.push({
+                "id": "scrolling",
+                "text": qsTr("Scrolling"),
+                "icon": "scrolling"
+            });
+        if (root.snappingAvailable)
+            list.push({
+                "id": "snapping",
+                "text": qsTr("Snapping"),
+                "icon": "zones"
+            });
+        return list;
+    }
+
+    readonly property bool searching: root.queryTerms.length > 0
+
+    /// True while the popup hides. The host sets it, and the shade fades out.
+    property bool closing: false
 
     signal dismissRequested
 
@@ -129,24 +146,13 @@ Item {
     ///
     /// `event.text` is non-empty for far more than typing: Escape carries
     /// \x1b, Return \r and Backspace \b. Treating any non-empty text as
-    /// typing would insert control characters into the query and, worse,
-    /// swallow Escape — which is the sheet's dismiss key, and must reach the
-    /// daemon's global grab rather than being eaten here. Space is printable
-    /// and belongs in a multi-term query; a focused disclosure consumes it
-    /// first for its own toggle, so the two do not collide.
+    /// typing would insert control characters into the query, and it would
+    /// swallow Escape, which closes the sheet.
     function _isPrintable(text) {
         if (text.length === 0)
             return false;
         const code = text.charCodeAt(0);
         return code > 0x1f && code !== 0x7f;
-    }
-
-    function _toggleCategory(categoryOrder) {
-        let next = {};
-        for (const k in root.expandedCategories)
-            next[k] = root.expandedCategories[k];
-        next[categoryOrder] = !next[categoryOrder];
-        root.expandedCategories = next;
     }
 
     /// Query split into lowercased terms. Every term must appear somewhere in
@@ -161,40 +167,35 @@ Item {
         });
     }
 
-    /// True when the given catalog row applies in the current mode.
-    function rowVisible(row) {
-        if (row.mode === "autotile")
-            return root.autotileAvailable && root.currentMode === "autotile";
-        if (row.mode === "snapping")
-            return root.currentMode === "snapping";
-        if (row.mode === "scrolling")
-            return root.scrollingAvailable && root.currentMode === "scrolling";
+    /// True when the row does something in `mode`.
+    function rowInMode(row, mode) {
+        // The mode of the screen can stay for a moment after the user turned
+        // the mode off.
+        const isOn = root.modes.some(entry => entry.id === mode);
+        if (row.mode === "autotile" || row.mode === "snapping" || row.mode === "scrolling")
+            return isOn && mode === row.mode;
+        // The capability is the one of the engine on this screen. The engines
+        // of the other modes have layouts.
         if (row.mode === "layouts")
-            return root.layoutsAvailable;
-        // The engine-managed modes, autotile or scrolling: the row does
-        // something on either and nothing on snapping, so neither "all" nor a
-        // single mode tag would tell the truth.
+            return root.layoutsAvailable || mode !== root.currentMode;
         if (row.mode === "managed")
-            return (root.autotileAvailable && root.currentMode === "autotile") || (root.scrollingAvailable && root.currentMode === "scrolling");
+            return isOn && (mode === "autotile" || mode === "scrolling");
         return true;
     }
 
-    /// True when the row answers the current filter. The key sequences are
-    /// part of the haystack, so "meta alt" answers "what is on this chord?"
-    /// as well as the action names do.
-    ///
-    /// This does NOT remove anything. The filter emphasizes rather than
-    /// subtracts: dropping rows as the user typed repacked the columns and
-    /// resized the card on every keystroke, so the sheet flinched under the
-    /// cursor and a row could move out from under the eye that was reading
-    /// it. The card's geometry is fixed by the mode filter alone, and the
-    /// query only decides which rows stay at full contrast.
-    /// Lowercased search text per catalog id, built once per model push rather
-    /// than per keystroke. rowMatches is called for every row several times
-    /// over on each key (once for the counter, once for each row's own dim
-    /// state, once inside its group's heading state), and rebuilding and
-    /// case-folding the same strings each time was the bulk of the typing
-    /// cost. The catalog only changes when C++ re-pushes it.
+    /// True when the sheet shows the row. An action that has no key is not in
+    /// the list, because the settings are the place to give it a key.
+    function rowVisible(row) {
+        if (!row.assigned)
+            return false;
+        if (root.searching)
+            return root.modes.some(mode => root.rowInMode(row, mode.id)) && root.rowMatches(row);
+        return root.rowInMode(row, root.shownMode);
+    }
+
+    /// The search text of each row in lower case, by catalog id. It has the
+    /// keys, so "meta alt" finds the actions on that chord. It changes with
+    /// the catalog and not with each key that the user types.
     readonly property var haystacks: {
         // Prototype-free, matching the grouping map below: a catalog id equal
         // to an Object.prototype member ("constructor", "toString") would
@@ -203,18 +204,14 @@ Item {
         let map = Object.create(null);
         for (let i = 0; i < root.shortcuts.length; ++i) {
             const row = root.shortcuts[i];
-            let hay = row.label + " " + row.category;
-            if (row.assigned)
-                hay += " " + row.triggers.join(" ");
+            const hay = row.label + " " + row.category + " " + row.triggers.join(" ");
             map[row.id] = hay.toLocaleLowerCase();
         }
         return map;
     }
 
+    /// True when each term of the query is in the search text of the row.
     function rowMatches(row) {
-        if (root.queryTerms.length === 0)
-            return true;
-
         const hay = root.haystacks[row.id];
         if (hay === undefined)
             return false;
@@ -225,11 +222,8 @@ Item {
         return true;
     }
 
-    /// Rows regrouped into [{name, categoryOrder, assigned, unassigned}]
-    /// preserving the model's category order, with mode-inapplicable and
-    /// filtered-out rows dropped, and each category's bound rows separated
-    /// from its unbound ones. Recomputes reactively on shortcuts /
-    /// currentMode / availability / query changes.
+    /// The rows that show, as [{name, categoryOrder, rows}] in the order of
+    /// the catalog.
     readonly property var groups: {
         let byCat = [];
         // Keyed on categoryOrder (identity), never on the translated display
@@ -239,8 +233,6 @@ Item {
         let index = Object.create(null);
         for (let i = 0; i < root.shortcuts.length; ++i) {
             const row = root.shortcuts[i];
-            // Mode only. The query is applied per row at paint time (see
-            // rowMatches) so that typing never changes what the packer sees.
             if (!root.rowVisible(row))
                 continue;
 
@@ -249,87 +241,18 @@ Item {
                 byCat.push({
                     name: row.category,
                     categoryOrder: row.categoryOrder,
-                    assigned: [],
-                    unassigned: []
+                    rows: []
                 });
             }
-            const bucket = byCat[index[row.categoryOrder]];
-            if (row.assigned)
-                bucket.assigned.push(row);
-            else
-                bucket.unassigned.push(row);
+            byCat[index[row.categoryOrder]].rows.push(row);
         }
         return byCat;
     }
 
-    /// Rows the current mode offers at all, ignoring the query. The
-    /// denominator of the search field's counter, so a query that narrows the
-    /// sheet still says what it narrowed from. An over-narrow query does not
-    /// reach this: the field substitutes its own no-matches wording once the
-    /// numerator hits zero, rather than reading "0 of 94".
-    readonly property int modeRowCount: {
-        let n = 0;
-        for (let i = 0; i < root.shortcuts.length; ++i) {
-            if (root.rowVisible(root.shortcuts[i]))
-                ++n;
-        }
-        return n;
-    }
-
-    /// Rows answering the query, counted across the whole mode-filtered
-    /// catalog. Deliberately includes rows sitting behind a collapsed rollup:
-    /// the counter reports what the query found, not what is currently on
-    /// screen, and the rollup line says separately how many of the hidden ones
-    /// are its own. The two numbers come from different paths on purpose, so
-    /// do not "reconcile" them by subtracting one from the other.
-    readonly property int matchedRowCount: {
-        if (root.queryTerms.length === 0)
-            return root.modeRowCount;
-
-        let n = 0;
-        for (let i = 0; i < root.shortcuts.length; ++i) {
-            const row = root.shortcuts[i];
-            if (root.rowVisible(row) && root.rowMatches(row))
-                ++n;
-        }
-        return n;
-    }
-
-    /// True when the given category's unassigned rows are disclosed.
-    ///
-    /// A query never opens one on its own, for the same reason it never
-    /// removes a row: that would resize the card as the user typed. The
-    /// disclosure line reports its own hidden matches instead, so a match
-    /// behind it is still announced and opening it stays a deliberate click.
-    function categoryExpanded(group) {
-        return root.expandedCategories[group.categoryOrder] === true;
-    }
-
-    /// How many of a category's unassigned rows answer the query. Counts them
-    /// whether or not the rollup is open, since it is also what tells an open
-    /// rollup's line that it still has something to say. Zero while no query
-    /// is active.
-    function unassignedMatchCount(group) {
-        if (root.queryTerms.length === 0)
-            return 0;
-
-        let n = 0;
-        for (let i = 0; i < group.unassigned.length; ++i) {
-            if (root.rowMatches(group.unassigned[i]))
-                ++n;
-        }
-        return n;
-    }
-
-    /// Packing cost of one group in row units: its bound rows plus a fixed
-    /// heading allowance, plus the unassigned rollup (one line collapsed, one
-    /// line per row when open). Row units are all roughly the same height, so
-    /// counting them is an honest proxy for pixels.
+    /// Packing cost of one group in rows: its rows, and the name of the group
+    /// with the space around it.
     function groupUnits(group) {
-        let units = group.assigned.length + 2;
-        if (group.unassigned.length > 0)
-            units += root.categoryExpanded(group) ? group.unassigned.length + 1 : 1;
-        return units;
+        return group.rows.length + 2;
     }
 
     readonly property int totalUnits: {
@@ -339,18 +262,8 @@ Item {
         return t;
     }
 
-    /// Groups flowed into `metrics.columns` buckets in display order, each
-    /// group kept WHOLE.
-    ///
-    /// The previous packer split a group across a column boundary and
-    /// reprinted its heading as "(continued)", which meant reading order ran
-    /// vertically and then horizontally through severed sections, and on a
-    /// typical scrolling screen two of the three headings were continuations
-    /// rather than headings. Balance is worth less here than a block a reader
-    /// can trust, so a group now moves to the next column only when keeping it
-    /// in the current one would overshoot the target by more than half its own
-    /// height. A single oversized group (Scrolling) simply owns a tall column,
-    /// which the search field above is what actually makes tractable.
+    /// The groups in columns, in reading order. A group moves to the next
+    /// column when more than one half of it would go past the target height.
     readonly property var columnBuckets: {
         const n = metrics.columns;
         let buckets = [];
@@ -381,97 +294,61 @@ Item {
         return buckets;
     }
 
-    /// The tiling mode's display name, for the subtitle. Kept in sync with the
-    /// settings pages' own headings ("Snapping" / "Tiling" / "Scrolling") —
-    /// note the catalog's internal tag for tiling is "autotile", which is not
-    /// a name any user-facing string uses.
-    readonly property string modeDisplayName: {
-        if (root.currentMode === "autotile")
-            return qsTr("Tiling");
-        if (root.currentMode === "scrolling")
-            return qsTr("Scrolling");
-        return qsTr("Snapping");
-    }
-
-    // Metrics mirror LayoutPickerContent's card chrome exactly (paddingSide
-    // side/bottom padding, title one paddingSide down) so the two popups
-    // read as siblings.
     QtObject {
         id: metrics
 
-        readonly property int paddingSide: Kirigami.Units.gridUnit
-        // Preferred width, shrunk to the available screen width when even a
-        // single column at the preferred size would push the card (content +
-        // side padding) past the screen edge — narrow screens get a
-        // narrower, still fully visible column instead of clipping.
-        readonly property int columnWidth: Math.min(Kirigami.Units.gridUnit * 18, Math.max(Kirigami.Units.gridUnit * 6, Math.floor(root.width * 0.9) - paddingSide * 2))
-        readonly property int columnSpacing: Kirigami.Units.gridUnit * 2
-        readonly property int maxColumns: 3
+        // The list of modes is above the rows when both do not fit side by
+        // side.
+        readonly property bool narrow: root.width < 720
+        readonly property int listWidth: 168
+        readonly property int sideWidth: root.modes.length > 1 && !narrow ? listWidth + Metrics.gapSection : 0
+        readonly property int roomWidth: Math.floor(root.width * 0.9) - 2 * Metrics.padCard - sideWidth
+        readonly property int columnWidth: Math.max(160, Math.min(480, roomWidth))
+        readonly property int columnSpacing: Metrics.gapLoose
         readonly property int columns: {
-            const avail = root.width * 0.9 - paddingSide * 2;
-            const fit = Math.floor((avail + columnSpacing) / (columnWidth + columnSpacing));
-            // Bound by content volume, not group count alone: one column per
-            // started ~8 units of content keeps short sheets from spreading
-            // into slivers. Groups are no longer split, so the column count
-            // can also never usefully exceed the number of groups.
-            const worthwhile = Math.max(1, Math.ceil(root.totalUnits / 8));
-            return Math.max(1, Math.min(maxColumns, Math.min(fit, worthwhile), Math.max(1, root.groups.length)));
+            const room = root.searching ? heldSize.width : roomWidth;
+            const fit = Math.floor((room + columnSpacing) / (columnWidth + columnSpacing));
+            const worthwhile = Math.ceil(root.totalUnits / 10);
+            return Math.max(1, Math.min(3, fit, worthwhile, root.groups.length));
         }
-        // Sized from the buckets the packer actually FILLED, not the column
-        // clamp: the packer may leave the last allowed column empty.
         readonly property int renderedColumns: Math.max(1, root.columnBuckets.length)
         readonly property int contentWidth: renderedColumns * columnWidth + (renderedColumns - 1) * columnSpacing
-        // Height budget left for the scrolling column strip once the card's
-        // fixed chrome is accounted for. Floored at three grid units rather
-        // than 0: on an extremely short screen a zero budget would collapse
-        // the scroller and leave a bare title with no hint that content
-        // exists.
-        // Four gaps, not three: the column runs title, mode, field, scroller,
-        // footer. The mode label's negative top margin claws one gap most of
-        // the way back, so it is added here rather than left out — counting
-        // four gaps without it would over-correct by nearly a whole gap in the
-        // other direction.
-        readonly property int chromeHeight: titleLabel.implicitHeight + modeLabel.implicitHeight + searchField.implicitHeight + footerLabel.implicitHeight + cardLayout.spacing * 4 + modeLabel.Layout.topMargin
-        readonly property int maxContentHeight: Math.max(Kirigami.Units.gridUnit * 3, Math.round(root.height * 0.85) - paddingSide * 2 - chromeHeight)
+        readonly property int maxContentHeight: Math.max(Metrics.space48, Math.round(root.height * 0.8) - 2 * Metrics.padCard - searchField.height - Metrics.gapLoose - (narrow && modeList.visible ? modeList.height + Metrics.gapSection : 0))
+        readonly property size listSize: Qt.size(contentWidth, Math.min(Math.max(Metrics.space48, bucketsRow.implicitHeight), maxContentHeight))
+        // The size before the search.
+        property size heldSize: Qt.size(0, 0)
+        readonly property size shownSize: root.searching ? heldSize : listSize
     }
 
-    // Backdrop — click outside to dismiss, same bare click-only backdrop
-    // as LayoutPickerContent (no scrim; popup surfaces don't dim the
-    // desktop).
-    MouseArea {
-        anchors.fill: parent
-        onClicked: root._requestDismiss()
+    // The query changes `searching` and the groups together, so this stores
+    // the size before it.
+    function _setQuery(text) {
+        if (!root.searching)
+            metrics.heldSize = metrics.listSize;
+        root.query = text;
+        scroller.contentY = 0;
+    }
+
+    // A press outside the card closes the sheet.
+    PopupShade {
+        closing: root.closing
+        onPressed: root._requestDismiss()
         Accessible.name: qsTr("Dismiss shortcut cheatsheet")
-        Accessible.role: Accessible.Button
-        Accessible.onPressAction: root._requestDismiss()
     }
 
     Components.PopupFrame {
         id: container
 
         anchors.centerIn: parent
-        // Clamped to the screen as well as to the content. columnWidth carries
-        // a minimum so a column never becomes unreadably narrow, and on an
-        // output too small to honor it the card would otherwise be centered
-        // while overhanging both edges, taking the search field's counter off
-        // screen with it. Clipping the card is the better failure.
-        width: Math.min(root.width, metrics.contentWidth + metrics.paddingSide * 2)
-        height: Math.min(root.height, cardLayout.implicitHeight + metrics.paddingSide * 2)
+        width: Math.min(root.width, body.width + 2 * Metrics.padCard)
+        height: Math.min(root.height, body.height + 2 * Metrics.padCard)
+        backgroundColor: Theme.surface
+        Accessible.role: Accessible.Dialog
+        Accessible.name: qsTr("Keyboard Shortcuts")
 
-        // No container Accessible.name: the title label below is the single
-        // announcement, matching LayoutPickerContent's card.
-
-        // Scrolling keys live on the CARD, not on the search field, so they
-        // keep working once Tab has moved focus to a disclosure line. Key
-        // events bubble up the item parent chain from whichever descendant
-        // holds focus, so one handler here covers every focus position on the
-        // sheet. Page keys rather than arrows: the field is single-line, so
-        // they have nothing to do in the editor and are unambiguous here.
-        //
-        // The printable fall-through is the other half of that. A disclosure
-        // is a tab stop but not a text sink, so without this a user who tabbed
-        // to one and started typing would have their keystrokes go nowhere,
-        // with the filter field visibly unchanged.
+        // The keys that scroll are on the card, so they also work when the
+        // list of modes has the focus. A character goes to the field from
+        // each item that does not use it.
         Keys.onPressed: event => {
             if (event.key === Qt.Key_PageDown) {
                 scroller.scrollByPage(1);
@@ -485,224 +362,139 @@ Item {
             } else if (event.key === Qt.Key_End && (event.modifiers & Qt.ControlModifier)) {
                 scroller.scrollToEnd(1);
                 event.accepted = true;
-            } else if (!searchField.fieldHasFocus && root._isPrintable(event.text)) {
-                // Typing anywhere on the sheet returns to the filter and keeps
-                // the character, rather than dropping it.
-                searchField.takeFocus();
-                searchField.appendText(event.text);
+            } else if (!searchField.activeFocus && root._isPrintable(event.text)) {
+                searchField.forceActiveFocus();
+                searchField.insert(searchField.length, event.text);
+                searchField.cursorPosition = searchField.length;
                 event.accepted = true;
             }
         }
 
-        // Absorb clicks inside the card so they never reach the backdrop —
-        // same sibling z-order contract as LayoutPickerContent. Declared
-        // FIRST so the interactive content below it (search field, disclosure
-        // lines) hit-tests ahead of it.
+        // A press on the card does not go to the backdrop.
         MouseArea {
             anchors.fill: parent
             Accessible.ignored: true
-            onClicked: function (mouse) {
-                mouse.accepted = true;
-            }
         }
 
-        ColumnLayout {
-            id: cardLayout
+        Grid {
+            id: body
 
-            anchors.fill: parent
-            anchors.margins: metrics.paddingSide
-            spacing: Kirigami.Units.largeSpacing
+            x: Metrics.padCard
+            y: Metrics.padCard
+            columns: metrics.narrow ? 1 : 2
+            spacing: Metrics.gapSection
+            LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+            LayoutMirroring.childrenInherit: true
 
-            // Title — shared popup-card typography (PopupCardTitle), matching
-            // the picker's "Choose Layout".
-            PopupCardTitle {
-                id: titleLabel
+            NavList {
+                id: modeList
 
-                Layout.alignment: Qt.AlignHCenter
-                text: qsTr("Keyboard Shortcuts")
-                fontFamily: root.fontFamily
-                fontSizeScale: root.fontSizeScale
+                width: metrics.narrow ? metrics.shownSize.width : metrics.listWidth
+                visible: root.modes.length > 1
+                model: root.modes
+                current: root.searching ? "" : root.shownMode
+                onPicked: id => {
+                    root.shownMode = id;
+                    searchField.clear();
+                }
             }
 
-            // The sheet has always been filtered by the bound screen's mode
-            // and never said so, which made an absent group look like a bug.
-            Label {
-                id: modeLabel
+            Column {
+                width: metrics.shownSize.width
+                spacing: Metrics.gapLoose
 
-                Layout.alignment: Qt.AlignHCenter
-                Layout.topMargin: -Kirigami.Units.largeSpacing + Kirigami.Units.smallSpacing
-                text: qsTr("Filtered for %1 mode on this screen", "which placement mode the listed shortcuts belong to").arg(root.modeDisplayName)
-                color: Kirigami.Theme.disabledTextColor
-                font.family: root.fontFamily.length > 0 ? root.fontFamily : Kirigami.Theme.defaultFont.family
-                font.pixelSize: Math.round(Kirigami.Theme.defaultFont.pixelSize * 0.9 * root.fontSizeScale)
-            }
+                SearchField {
+                    id: searchField
 
-            CheatsheetSearchField {
-                id: searchField
-
-                Layout.fillWidth: true
-                shownCount: root.matchedRowCount
-                totalCount: root.modeRowCount
-                fontFamily: root.fontFamily
-                fontSizeScale: root.fontSizeScale
-                onTextChanged: root.query = searchField.text
-
-                // The surface's keyboard grab is applied by OverlayService in
-                // the same show, but the compositor's focus-in arrives later.
-                // forceActiveFocus is a scene-local claim, so it survives that
-                // wait: the field is already the focus item when the window
-                // becomes active, and the first keystroke lands in it.
-                Component.onCompleted: takeFocus()
-
-                // The field is the only focusable item on the card, so it is
-                // also the only place these keys can be caught.
-            }
-
-            // Empty state. Reachable two ways now: a query that matches
-            // nothing (common), or every catalog row filtered out by mode
-            // (unreachable with the shipped taxonomy, since the General group
-            // is mode-independent, but a data-driven guarantee is not a
-            // structural one).
-            Label {
-                Layout.fillWidth: true
-                Layout.topMargin: Kirigami.Units.gridUnit
-                Layout.bottomMargin: Kirigami.Units.gridUnit
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignHCenter
-                // Only the mode-filtered-everything-out case now. A query
-                // that matches nothing leaves the full sheet in place, dimmed,
-                // with the search field's counter reporting no matches.
-                text: qsTr("No shortcuts apply in the current mode.")
-                color: Kirigami.Theme.disabledTextColor
-                visible: root.groups.length === 0
-                font.family: root.fontFamily.length > 0 ? root.fontFamily : Kirigami.Theme.defaultFont.family
-                font.pixelSize: Math.round(Kirigami.Theme.defaultFont.pixelSize * root.fontSizeScale)
-            }
-
-            Flickable {
-                id: scroller
-
-                Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: metrics.contentWidth
-                Layout.preferredHeight: Math.min(bucketsRow.implicitHeight, metrics.maxContentHeight)
-                // Empty state: the fallback label above occupies the slot
-                // instead — hide the (empty) scroller so exactly one item owns
-                // it.
-                visible: root.groups.length > 0
-                // Normally the columns are sized to fit, so contentWidth is the
-                // viewport and there is nothing to pan. The exception is an
-                // output too narrow to honor the column minimum, where the
-                // card is clamped to the screen: taking the content width from
-                // the row there keeps the overflowing columns reachable by
-                // flick instead of clipping them away permanently.
-                contentWidth: Math.max(width, bucketsRow.implicitWidth)
-                contentHeight: bucketsRow.implicitHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                // Column order carries meaning, so mirror the flow for
-                // right-to-left locales.
-                LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
-                LayoutMirroring.childrenInherit: true
-
-                // Non-interactive affordance: the sheet can still clip on a
-                // short screen and nothing else tells the reader rows are cut
-                // off.
-                ScrollIndicator.vertical: ScrollIndicator {}
-
-                // Driven from the search field's key handler, which owns focus
-                // for the sheet's lifetime. Clamped here rather than at the
-                // call site so both entry points get the same bounds.
-                function scrollByPage(direction: int) {
-                    if (contentHeight <= height) {
-                        return;
-                    }
-                    const step = height * 0.9;
-                    contentY = Math.max(0, Math.min(contentHeight - height, contentY + direction * step));
+                    width: parent.width
+                    placeholderText: qsTr("Search")
+                    // Escape closes the sheet, also when the field has text.
+                    Keys.onEscapePressed: event => event.accepted = false
+                    inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                    Accessible.description: root.searching && root.groups.length === 0 ? noMatches.text : ""
+                    onTextChanged: root._setQuery(text)
+                    // The window gets the keyboard later. The field is then
+                    // already the focus item, so it gets the first key.
+                    Component.onCompleted: forceActiveFocus()
                 }
 
-                function scrollToEnd(direction: int) {
-                    if (contentHeight <= height) {
-                        return;
+                Flickable {
+                    id: scroller
+
+                    width: parent.width
+                    height: metrics.shownSize.height
+                    // An output that is too narrow for one column scrolls to
+                    // the side.
+                    contentWidth: Math.max(width, bucketsRow.implicitWidth)
+                    contentHeight: bucketsRow.implicitHeight
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    onMovementStarted: root.latchedRowId = ""
+
+                    ScrollIndicator.vertical: ScrollIndicator {}
+
+                    function scrollByPage(direction: int) {
+                        contentY = Math.max(0, Math.min(contentHeight - height, contentY + direction * height * 0.9));
                     }
-                    contentY = direction < 0 ? 0 : contentHeight - height;
-                }
 
-                // Bring a keyboard-focused item into view. A Flickable does
-                // not do this for its descendants, so a tab stop inside the
-                // clipped strip would otherwise be reachable but invisible.
-                // Only scrolls when the item is actually outside the viewport,
-                // so tabbing through what is already on screen does not jump.
-                function ensureVisible(target: Item) {
-                    if (!target || contentHeight <= height) {
-                        return;
+                    function scrollToEnd(direction: int) {
+                        contentY = direction < 0 ? 0 : Math.max(0, contentHeight - height);
                     }
-                    const top = target.mapToItem(bucketsRow, 0, 0).y;
-                    const bottom = top + target.height;
-                    const margin = Kirigami.Units.largeSpacing;
-                    if (top < contentY) {
-                        contentY = Math.max(0, top - margin);
-                    } else if (bottom > contentY + height) {
-                        contentY = Math.min(contentHeight - height, bottom - height + margin);
-                    }
-                }
 
-                Row {
-                    id: bucketsRow
+                    Row {
+                        id: bucketsRow
 
-                    spacing: metrics.columnSpacing
+                        spacing: metrics.columnSpacing
 
-                    Repeater {
-                        model: root.columnBuckets
+                        Repeater {
+                            model: root.columnBuckets
 
-                        delegate: Column {
-                            id: bucketColumn
+                            delegate: Column {
+                                id: bucketColumn
 
-                            required property var modelData
+                                required property var modelData
 
-                            width: metrics.columnWidth
-                            spacing: Kirigami.Units.gridUnit
+                                width: metrics.columnWidth
+                                spacing: Metrics.gapLoose
 
-                            Repeater {
-                                model: bucketColumn.modelData
+                                Repeater {
+                                    model: bucketColumn.modelData
 
-                                delegate: CheatsheetGroup {
-                                    required property var modelData
+                                    delegate: CheatsheetGroup {
+                                        required property var modelData
 
-                                    width: metrics.columnWidth
-                                    name: modelData.name
-                                    assignedRows: modelData.assigned
-                                    unassignedRows: modelData.unassigned
-                                    expanded: root.categoryExpanded(modelData)
-                                    latchedRowId: root.latchedRowId
-                                    queryTerms: root.queryTerms
-                                    unassignedMatches: root.unassignedMatchCount(modelData)
-                                    matcher: root.rowMatches
-                                    scrollerMoving: scroller.moving
-                                    layoutsAreTemplates: root.layoutsAreTemplates
-                                    fontFamily: root.fontFamily
-                                    fontSizeScale: root.fontSizeScale
-                                    onExpandToggled: root._toggleCategory(modelData.categoryOrder)
-                                    onFocusScrollRequested: target => scroller.ensureVisible(target)
-                                    onLatchRequested: rowId => root.latchedRowId = rowId
-                                    onLatchCleared: root.latchedRowId = ""
+                                        width: metrics.columnWidth
+                                        name: modelData.name
+                                        rows: modelData.rows
+                                        latchedRowId: root.latchedRowId
+                                        queryTerms: root.queryTerms
+                                        scrollerMoving: scroller.moving
+                                        layoutsAreTemplates: root.shownMode === root.currentMode ? root.layoutsAreTemplates : root.shownMode === "scrolling"
+                                        onLatchRequested: rowId => root.latchedRowId = rowId
+                                        onLatchCleared: root.latchedRowId = ""
+                                    }
                                 }
                             }
                         }
                     }
+
+                    Text {
+                        id: noMatches
+
+                        width: scroller.width
+                        height: Math.max(scroller.height, implicitHeight)
+                        visible: root.groups.length === 0
+                        text: root.searching ? qsTr("No matches") : qsTr("No action of this mode has a key")
+                        textFormat: Text.PlainText
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                        wrapMode: Text.Wrap
+                        color: Theme.muted
+                        font.family: Metrics.fontUi
+                        font.pixelSize: Metrics.textBody
+                        font.weight: Metrics.weightBody
+                    }
                 }
-            }
-
-            // Escape is a daemon-side global grab, so it closes the sheet
-            // outright rather than first clearing the filter; say so plainly
-            // instead of letting the user discover it.
-            Label {
-                id: footerLabel
-
-                Layout.alignment: Qt.AlignHCenter
-                text: qsTr("Press Escape to close")
-                color: Kirigami.Theme.disabledTextColor
-                font.family: root.fontFamily.length > 0 ? root.fontFamily : Kirigami.Theme.defaultFont.family
-                font.pixelSize: Math.round(Kirigami.Theme.defaultFont.pixelSize * 0.85 * root.fontSizeScale)
             }
         }
     }

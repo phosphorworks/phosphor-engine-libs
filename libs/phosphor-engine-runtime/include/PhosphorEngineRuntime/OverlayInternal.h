@@ -81,22 +81,6 @@ inline LabelFontSettings extractLabelFontSettings(const IZoneVisualizationSettin
     return s;
 }
 
-inline void resetOsdOverlayState(QObject* window)
-{
-    if (!window) {
-        return;
-    }
-    // Clear both overlay states — callers set the one they need afterwards.
-    // Every layout-OSD show path (showDisabledOsd included) routes through
-    // pushLayoutOsdContent, which writes `locked` explicitly right after this
-    // reset; the reset stays as a safety net for any future call site that
-    // forgets to set one of the states.
-    writeQmlProperty(window, QStringLiteral("locked"), false);
-    writeQmlProperty(window, QStringLiteral("isTemplate"), false);
-    writeQmlProperty(window, QStringLiteral("disabled"), false);
-    writeQmlProperty(window, QStringLiteral("disabledReason"), QString());
-}
-
 // @p includeLabelFontColor: only the main overlay slot declares a
 // `labelFontColor` property. The OSD / zone-selector / snap-assist /
 // layout-picker / cheatsheet slots deliberately don't wire label color (see
@@ -386,6 +370,40 @@ overlayOverrideForScreen(PhosphorZones::IZoneLayoutRegistry* layoutRegistry, con
 // Shared color/opacity settings push for the overlay surfaces
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/// Where a slot shows zones: on the screen, or in a small picture of a layout.
+enum class ZoneColorUse {
+    Zone,
+    Picture,
+};
+
+/// The fill and the edge of a zone in a picture of a layout. A zone on the
+/// screen is thin, so that the windows show through it. A picture has nothing
+/// behind it, so its zones are solid tiles. They have the colors of the user or
+/// of a rule, and else the ones of a control.
+inline QColor pictureInactiveColor(const IZoneVisualizationSettings* settings,
+                                   const PhosphorZones::ContextOverlayOverride* overlayOverride)
+{
+    if (overlayOverride && overlayOverride->inactiveColor) {
+        return *overlayOverride->inactiveColor;
+    }
+    return settings->inactiveColorRaw().isEmpty() ? QGuiApplication::palette().color(QPalette::Active, QPalette::Button)
+                                                  : settings->inactiveColor();
+}
+
+inline QColor pictureBorderColor(const IZoneVisualizationSettings* settings,
+                                 const PhosphorZones::ContextOverlayOverride* overlayOverride)
+{
+    if (overlayOverride && overlayOverride->borderColor) {
+        return *overlayOverride->borderColor;
+    }
+    if (!settings->borderColorRaw().isEmpty()) {
+        return settings->borderColor();
+    }
+    QColor edge = QGuiApplication::palette().color(QPalette::Active, QPalette::WindowText);
+    edge.setAlphaF(0.08F);
+    return edge;
+}
+
 /// Write the common zone color/opacity appearance settings to a QML window.
 /// Used by the main overlay, zone selector, snap assist, and layout picker to
 /// avoid duplicating the 5 color/opacity property writes.
@@ -395,7 +413,8 @@ overlayOverrideForScreen(PhosphorZones::IZoneLayoutRegistry* layoutRegistry, con
 /// layering on top of config. An unset override field falls through to the
 /// global setting, so config stays authoritative.
 inline void writeColorSettings(QObject* window, const IZoneVisualizationSettings* settings,
-                               const PhosphorZones::ContextOverlayOverride* overlayOverride = nullptr)
+                               const PhosphorZones::ContextOverlayOverride* overlayOverride = nullptr,
+                               ZoneColorUse use = ZoneColorUse::Zone)
 {
     if (!window || !settings) {
         return;
@@ -411,6 +430,12 @@ inline void writeColorSettings(QObject* window, const IZoneVisualizationSettings
                      ov && ov->activeOpacity ? *ov->activeOpacity : settings->activeOpacity());
     writeQmlProperty(window, QStringLiteral("inactiveOpacity"),
                      ov && ov->inactiveOpacity ? *ov->inactiveOpacity : settings->inactiveOpacity());
+    if (use == ZoneColorUse::Zone) {
+        return;
+    }
+    writeQmlProperty(window, QStringLiteral("inactiveOpacity"), 1.0);
+    writeQmlProperty(window, QStringLiteral("inactiveColor"), pictureInactiveColor(settings, ov));
+    writeQmlProperty(window, QStringLiteral("borderColor"), pictureBorderColor(settings, ov));
 }
 
 // writeQmlProperty, patchZonesWithHighlight, ensureShaderTimerStarted,

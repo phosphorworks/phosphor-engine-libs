@@ -2,10 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import org.kde.kirigami as Kirigami
 import org.phosphor.animation
 import Phosphor.Components as Components
+import Phosphor.Design
 
 /**
  * Zone overlay content body — Item version of the legacy ZoneOverlay.qml,
@@ -23,17 +22,20 @@ Item {
     property color highlightColor: Components.ZoneColorDefaults.activeZoneColor
     property color inactiveColor: Components.ZoneColorDefaults.inactiveZoneColor
     property color borderColor: Components.ZoneColorDefaults.zoneBorderColor
-    property color labelFontColor: Kirigami.Theme.textColor
+    /// The fill and the edge of a zone in the picture of the preview mode.
+    property color pictureInactiveColor: Components.ZoneColorDefaults.previewInactiveZoneColor
+    property color pictureBorderColor: Components.ZoneColorDefaults.previewZoneBorderColor
+    property color labelFontColor: Theme.text
     property string fontFamily: ""
     property real fontSizeScale: 1
     property int fontWeight: Font.Bold
     property bool fontItalic: false
     property bool fontUnderline: false
     property bool fontStrikeout: false
-    property real activeOpacity: 0.5
-    property real inactiveOpacity: 0.3
-    property int borderWidth: Kirigami.Units.smallSpacing
-    property int borderRadius: Kirigami.Units.gridUnit
+    property real activeOpacity: 0.3
+    property real inactiveOpacity: 0.45
+    property int borderWidth: Metrics.lineWidth
+    property int borderRadius: Metrics.radiusCard
     property bool _idled: false
 
     function flash() {
@@ -75,21 +77,14 @@ Item {
         anchors.fill: parent
         visible: !root._idled
 
-        Rectangle {
-            id: debugBg
-
-            anchors.fill: parent
-            color: "transparent"
+        Text {
+            anchors.centerIn: parent
             visible: root.zones.length === 0
-
-            Text {
-                anchors.centerIn: parent
-                text: qsTr("Zone overlay active\n(no zones defined)")
-                color: Kirigami.Theme.disabledTextColor
-                font.pixelSize: Kirigami.Theme.defaultFont.pixelSize * 1.5
-                horizontalAlignment: Text.AlignHCenter
-                visible: parent.visible
-            }
+            text: qsTr("This layout has no zones.")
+            textFormat: Text.PlainText
+            color: Theme.muted
+            font.family: Metrics.fontUi
+            font.pixelSize: Metrics.textHeading
         }
 
         Repeater {
@@ -124,21 +119,7 @@ Item {
 
                 anchors.fill: parent
                 zoneNumber: modelData.zoneNumber || (zoneIndex + 1)
-                zoneName: modelData.name || ""
                 isHighlighted: root.isZoneHighlighted(modelData)
-                isMultiZone: {
-                    if (root.highlightedZoneIds.length <= 1)
-                        return false;
-
-                    if (!modelData.id)
-                        return false;
-
-                    for (var i = 0; i < root.highlightedZoneIds.length; i++) {
-                        if (root.highlightedZoneIds[i] === modelData.id)
-                            return true;
-                    }
-                    return false;
-                }
                 showNumber: root.showNumbers
                 highlightColor: (useCustom && modelData.highlightColor) ? modelData.highlightColor : root.highlightColor
                 inactiveColor: (useCustom && modelData.inactiveColor) ? modelData.inactiveColor : root.inactiveColor
@@ -179,11 +160,11 @@ Item {
 
                     Rectangle {
                         anchors.fill: parent
-                        anchors.margins: -Kirigami.Units.smallSpacing
-                        radius: Kirigami.Units.smallSpacing * 1.5
-                        color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 0.85)
-                        border.color: Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-                        border.width: 1
+                        anchors.margins: -Metrics.space4
+                        radius: Metrics.radiusControl
+                        color: Theme.desktop
+                        border.color: Theme.line
+                        border.width: Metrics.lineWidth
                     }
 
                     Components.ZonePreview {
@@ -191,14 +172,14 @@ Item {
                         zones: root.previewZones
                         selectedZoneIndex: zoneIndex
                         showZoneNumbers: root.showNumbers
-                        zonePadding: 1
-                        edgeGap: 1
+                        zonePadding: Metrics.space2
+                        edgeGap: 0
                         minZoneSize: 8
                         activeOpacity: root.activeOpacity
-                        inactiveOpacity: root.inactiveOpacity
+                        inactiveOpacity: 1
                         highlightColor: root.highlightColor
-                        inactiveColor: root.inactiveColor
-                        borderColor: root.borderColor
+                        inactiveColor: root.pictureInactiveColor
+                        borderColor: root.pictureBorderColor
                         labelFontColor: root.labelFontColor
                         fontFamily: root.fontFamily
                         fontSizeScale: root.fontSizeScale

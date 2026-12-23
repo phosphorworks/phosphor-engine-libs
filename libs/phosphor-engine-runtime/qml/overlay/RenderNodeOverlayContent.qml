@@ -3,11 +3,11 @@
 
 import QtQuick
 import QtQuick.Controls
-import org.kde.kirigami as Kirigami
 import org.phosphor.animation
 import org.phosphor.zonerendering
 
 import Phosphor.Components
+import Phosphor.Design
 
 /**
  * Shader-mode zone overlay content body, hosted inside the unified
@@ -43,7 +43,7 @@ Item {
     property int iFrame: 0
     property point mousePosition: Qt.point(0, 0)
     property bool showNumbers: true
-    property color labelFontColor: Kirigami.Theme.textColor
+    property color labelFontColor: Theme.text
     property string fontFamily: ""
     property real fontSizeScale: 1
     property int fontWeight: Font.Bold
@@ -61,10 +61,10 @@ Item {
     property color highlightColor: ZoneColorDefaults.activeZoneColor
     property color inactiveColor: ZoneColorDefaults.inactiveZoneColor
     property color borderColor: ZoneColorDefaults.zoneBorderColor
-    property real activeOpacity: 0.5
-    property real inactiveOpacity: 0.3
-    property int borderWidth: Kirigami.Units.smallSpacing
-    property int borderRadius: Kirigami.Units.gridUnit
+    property real activeOpacity: 0.3
+    property real inactiveOpacity: 0.45
+    property int borderWidth: Metrics.lineWidth
+    property int borderRadius: Metrics.radiusCard
     readonly property int hoveredZoneIndex: {
         if (root.highlightedCount > 0)
             return -1;
@@ -257,24 +257,7 @@ Item {
                 width: modelData.width !== undefined ? modelData.width : 0
                 height: modelData.height !== undefined ? modelData.height : 0
                 zoneNumber: modelData.zoneNumber || (index + 1)
-                zoneName: modelData.name || ""
                 isHighlighted: root.isZoneHighlighted(modelData) || (root.hoveredZoneIndex === index)
-                // Mirrors ZoneOverlayContent's zoneRectComponent so a
-                // multi-zone highlight keeps its thicker/tinted border
-                // when the fallback rectangles are what's on screen.
-                isMultiZone: {
-                    if (root.highlightedZoneIds.length <= 1)
-                        return false;
-
-                    if (!modelData.id)
-                        return false;
-
-                    for (var i = 0; i < root.highlightedZoneIds.length; i++) {
-                        if (root.highlightedZoneIds[i] === modelData.id)
-                            return true;
-                    }
-                    return false;
-                }
                 showNumber: root.showNumbers
                 highlightColor: (useCustom && modelData.highlightColor) ? modelData.highlightColor : root.highlightColor
                 inactiveColor: (useCustom && modelData.inactiveColor) ? modelData.inactiveColor : root.inactiveColor
@@ -296,18 +279,17 @@ Item {
         Rectangle {
             visible: root.shaderSource.toString() !== "" && zoneShaderRenderer.status === ZoneShaderItem.Error
             anchors.centerIn: parent
-            // gridUnit multiple rather than a raw px cap, matching the
-            // ShaderErrorBanner site's sizing convention.
-            width: Math.min(parent.width * 0.5, Kirigami.Units.gridUnit * 22)
-            height: shaderErrorText.implicitHeight + Kirigami.Units.gridUnit * 2
-            color: Kirigami.Theme.backgroundColor
-            opacity: 0.95
-            radius: Kirigami.Units.smallSpacing
-            border.color: Kirigami.Theme.negativeTextColor
+            width: Math.min(parent.width * 0.5, 400)
+            height: shaderErrorText.implicitHeight + 2 * Metrics.pad
+            color: Theme.surface
+            radius: Metrics.radiusCard
+            border.color: Theme.danger
             border.width: 1
 
             Text {
                 id: shaderErrorText
+
+                textFormat: Text.PlainText
 
                 // Accessible.DESCRIPTION, not name: the Text's own text is the error log, and
                 // that is the default accessible name. Overriding the name would hide the
@@ -316,9 +298,11 @@ Item {
                 Accessible.description: qsTr("Shader error details", "@info:whatsthis")
                 anchors.centerIn: parent
                 text: zoneShaderRenderer.errorLog || qsTr("Shader error")
-                color: Kirigami.Theme.textColor
+                color: Theme.text
+                font.family: Metrics.fontUi
+                font.pixelSize: Metrics.textBody
                 wrapMode: Text.WordWrap
-                width: parent.width - Kirigami.Units.gridUnit * 2
+                width: parent.width - 2 * Metrics.pad
             }
         }
 

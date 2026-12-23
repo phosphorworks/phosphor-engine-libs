@@ -823,8 +823,8 @@ void EngineRuntime::handleSwapVirtualScreen(NavigationDirection direction)
     // with it made virtual-screen rules unable to match. The card's target
     // stays physId because the ACTION is monitor-scope.
     if (navigationOsdAllowed(screenId)) {
-        // On success, surface the direction (the OSD style needs a string to
-        // render the arrow). On failure, surface the structured reason.
+        // On success, surface the direction, which the display shows as an
+        // arrow. On failure, surface the structured reason.
         const QString osdReason = ok ? dirStr : PhosphorScreens::VirtualScreenSwapper::reasonString(result);
         m_overlayService->showNavigationOsd(ok, QStringLiteral("swap_vs"), osdReason, QString(), QString(), physId);
     }

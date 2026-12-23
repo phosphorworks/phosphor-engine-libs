@@ -1,77 +1,53 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import QtQuick.Controls
-import org.kde.kirigami as Kirigami
+import QtQuick.Controls.impl
 import Phosphor.Components as Components
+import Phosphor.Design
 
 /**
- * Snap Assist content body — Aero-Snap-style window picker rendered as
- * an Item inside the unified PassiveOverlayShell.
+ * Snap assist: after the user puts a window into a zone, each empty zone shows
+ * the windows that can fill it. A press on a window puts it into that zone. A
+ * press outside the windows closes the surface.
  *
- * Pre-shell (PhosphorRoles::SnapAssist surface): a standalone Window with
- * `KeyboardInteractivity::Exclusive` that received Escape via QML
- * `Shortcut`. Post-shell: an Item slot in the per-screen passive shell
- * (`KeyboardInteractivity::None`); Escape is routed via the daemon's
- * KGlobalAccel `cancel_overlay_during_drag` shortcut, which calls
- * `WindowDragAdaptor::cancelSnap()` — that already dismisses snap-assist
- * when visible, so no per-content kbd grab
- * is needed.
- *
- * Carries `property bool shaderAnchor: true` so the SurfaceAnimator's
- * recursive lookup binds the per-event transition shader to this Item's
- * layer texture rather than the entire shell scene.
+ * The item is in the snapAssistSlot of PassiveOverlayModalSlots. The surface
+ * does not take the keyboard. Escape is the global shortcut that cancels a
+ * drag, and cancelSnap() then dismisses this surface.
  */
 Item {
     id: root
 
-    /// shaderAnchor for SurfaceAnimator. The shell wl_surface is sized
-    /// to the VS rect (see `OverlayService::showSnapAssist`), so this
-    /// item filling the surface naturally scopes the per-event
-    /// transition shader's FBO + animation runway to the VS bounds.
+    /// The SurfaceAnimator draws its transition on this item.
     property bool shaderAnchor: true
     property var emptyZones: []
+    /// The windows, from candidatesToVariantList in snapassist.cpp: windowId,
+    /// compositorHandle, caption (the title), appName, and one of iconName and
+    /// iconSource.
     property var candidates: []
-    // compositorHandle → provider URL map, pushed separately from
-    // `candidates` so a late-arriving thumbnail re-evaluates only the Image
-    // bindings reading the map. Re-pushing the candidates list per thumbnail
-    // destroyed and rebuilt every card delegate (hover reset, dropped
-    // in-flight presses, O(N²) churn during the arrival burst).
+    // compositorHandle to URL. C++ writes it apart from `candidates`, so that
+    // a picture that arrives does not create the cards again.
     property var thumbnails: ({})
-    // Zone appearance defaults — C++ side overwrites from settings.
-    // highlightColor is unused in-file but declared for the
-    // writeColorSettings push contract symmetry (all slots receive the trio).
+    // C++ writes the same colors on each slot. A zone here is always empty, so
+    // it does not use the highlight color.
     property color highlightColor: Components.ZoneColorDefaults.activeZoneColor
     property color inactiveColor: Components.ZoneColorDefaults.inactiveZoneColor
     property color borderColor: Components.ZoneColorDefaults.zoneBorderColor
-    property real activeOpacity: 0.5
-    property real inactiveOpacity: 0.3
-    property int borderWidth: Kirigami.Units.smallSpacing
-    property int borderRadius: Kirigami.Units.gridUnit
-    // Layout constants. cardScaleBase, iconSizeRatio and minIconSize have a
-    // C++ twin in PhosphorEngine/SnapAssistSizing.h (thumbnailBoxPx): a
-    // compositor sizes its captures from them, so change both together.
-    readonly property real cardScaleBase: 0.35
-    readonly property real cardWidthMultiplier: 2.2
-    readonly property real minCardWidth: Kirigami.Units.gridUnit * 6
-    readonly property real minIconSize: Kirigami.Units.iconSizes.small
-    readonly property real iconSizeRatio: 0.6
-    readonly property real zoneSizeRefForFont: 200
-    readonly property real minFontScale: 0.4
-    readonly property real minFontPx: 8
+    property real activeOpacity: 0.3
+    property real inactiveOpacity: 0.45
+    property int borderWidth: Metrics.lineWidth
+    property int borderRadius: Metrics.radiusControl
 
-    /// Forwarded from card click.
     signal windowSelected(string windowId, string zoneId, string geometryJson)
-    /// Backdrop click / dismiss request — host side animates slot hide.
     signal dismissRequested
 
     anchors.fill: parent
 
-    // Backdrop — semi-transparent dim, click outside to dismiss.
     Rectangle {
         anchors.fill: parent
-        color: Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 0.25)
+        color: Theme.shade
 
         MouseArea {
             anchors.fill: parent
@@ -82,200 +58,120 @@ Item {
         }
     }
 
-    // Each zone shows all candidates; user picks any window to snap to any zone.
     Repeater {
         model: root.emptyZones
 
-        Item {
-            id: zoneContainer
+        Rectangle {
+            id: frame
 
             required property var modelData
+            // Only true, 1 and "true" turn on the colors of the zone, as in
+            // ZoneOverlayContent and RenderNodeOverlayContent.
+            readonly property bool useCustom: modelData.useCustomColors === true || modelData.useCustomColors === 1 || (typeof modelData.useCustomColors === "string" && modelData.useCustomColors.toLowerCase() === "true")
+            readonly property color fill: useCustom && modelData.inactiveColor ? modelData.inactiveColor : root.inactiveColor
+            readonly property real fillOpacity: useCustom && modelData.inactiveOpacity !== undefined ? modelData.inactiveOpacity : root.inactiveOpacity
+            readonly property int count: root.candidates.length
+            // A small zone shows smaller pictures. SnapAssistSizing.h has the
+            // largest size, and a compositor sizes its captures from it.
+            readonly property real thumb: Math.max(96, Math.min(168, (width - 2 * Metrics.space16 - (count - 1) * Metrics.space12) / Math.max(1, Math.min(count, width > height ? 3 : 2))))
 
-            property var zone: modelData
+            x: modelData.x || 0
+            y: modelData.y || 0
+            width: modelData.width || 0
+            height: modelData.height || 0
+            visible: !!modelData.zoneId && count > 0
+            radius: useCustom && modelData.borderRadius !== undefined ? modelData.borderRadius : root.borderRadius
+            color: Qt.rgba(fill.r, fill.g, fill.b, fillOpacity)
+            border.width: useCustom && modelData.borderWidth !== undefined ? modelData.borderWidth : root.borderWidth
+            border.color: useCustom && modelData.borderColor ? modelData.borderColor : root.borderColor
 
-            x: zoneContainer.zone ? zoneContainer.zone.x : 0
-            y: zoneContainer.zone ? zoneContainer.zone.y : 0
-            width: zoneContainer.zone ? zoneContainer.zone.width : 0
-            height: zoneContainer.zone ? zoneContainer.zone.height : 0
-            visible: zoneContainer.zone && zoneContainer.zone.zoneId && root.candidates.length > 0
-
-            Rectangle {
-                id: zoneBg
-
-                // Shared contract with ZoneOverlayContent.hasCustomColors() and
-                // RenderNodeOverlayContent's useCustom: only true, 1, or "true"
-                // enable per-zone colors (raw truthiness would accept "false").
-                readonly property bool useCustom: zoneContainer.zone !== null && zoneContainer.zone !== undefined && (zoneContainer.zone.useCustomColors === true || zoneContainer.zone.useCustomColors === 1 || (typeof zoneContainer.zone.useCustomColors === "string" && zoneContainer.zone.useCustomColors.toLowerCase() === "true"))
-                readonly property color fillColor: zoneBg.useCustom && zoneContainer.zone.inactiveColor ? zoneContainer.zone.inactiveColor : root.inactiveColor
-                readonly property real fillOpacity: zoneBg.useCustom && zoneContainer.zone.inactiveOpacity !== undefined ? zoneContainer.zone.inactiveOpacity : root.inactiveOpacity
-                readonly property color strokeColor: zoneBg.useCustom && zoneContainer.zone.borderColor ? zoneContainer.zone.borderColor : root.borderColor
-                readonly property int strokeWidth: zoneBg.useCustom && zoneContainer.zone.borderWidth !== undefined ? zoneContainer.zone.borderWidth : root.borderWidth
-                readonly property int cornerRadius: zoneBg.useCustom && zoneContainer.zone.borderRadius !== undefined ? zoneContainer.zone.borderRadius : root.borderRadius
-
-                anchors.fill: parent
-                radius: zoneBg.cornerRadius
-                color: Qt.rgba(zoneBg.fillColor.r, zoneBg.fillColor.g, zoneBg.fillColor.b, zoneBg.fillOpacity)
-                border.color: zoneBg.strokeColor
-                border.width: zoneBg.strokeWidth
+            function take(windowId: string) {
+                if (!windowId || !modelData.zoneId) {
+                    root.dismissRequested();
+                    return;
+                }
+                const geometry = modelData.x !== undefined && modelData.y !== undefined ? JSON.stringify({
+                    "x": modelData.x,
+                    "y": modelData.y,
+                    "width": modelData.width,
+                    "height": modelData.height
+                }) : "{}";
+                root.windowSelected(windowId, modelData.zoneId, geometry);
             }
 
-            Flow {
-                id: candidateFlow
+            // The Flow scrolls when a small zone has too many windows for its
+            // height. A press between the windows still reaches the shade.
+            Flickable {
+                id: scroller
 
-                readonly property real zoneSize: Math.min(zoneContainer.width, zoneContainer.height) || 1
-                readonly property real cardScale: root.cardScaleBase / Math.max(1, Math.sqrt(root.candidates.length))
-                readonly property real cardBaseSize: zoneSize * cardScale
-                readonly property real iconSize: Math.max(root.minIconSize, cardBaseSize * root.iconSizeRatio)
-                readonly property real cardWidth: Math.max(root.minCardWidth, cardBaseSize * root.cardWidthMultiplier)
-                readonly property real fontPixelSize: {
-                    var baseSize = Kirigami.Theme.defaultFont.pixelSize;
-                    var scaleFactor = zoneSize / root.zoneSizeRefForFont;
-                    var scaledSize = baseSize * Math.max(root.minFontScale, Math.min(1, scaleFactor));
-                    return Math.max(root.minFontPx, Math.round(scaledSize));
-                }
-                readonly property real availableWidth: zoneContainer.width - Kirigami.Units.smallSpacing * 2
-                readonly property real cardTotalWidth: cardWidth + Kirigami.Units.smallSpacing * 2
-                readonly property real flowSpacing: Math.max(2, Math.min(8, zoneSize * 0.02))
-                readonly property int itemsPerRow: Math.max(1, Math.floor((availableWidth + flowSpacing) / (cardTotalWidth + flowSpacing)))
-                // Width sized to exactly one row's worth of content so
-                // Flow wraps at the right item count. Paired with the
-                // explicit `x` / `y` centering math below, this gives
-                // the cards a stable width to center against without
-                // depending on Flow's `implicitWidth` (which fluctuates
-                // with child layout passes).
-                readonly property real contentWidth: {
-                    var n = root.candidates.length;
-                    if (n <= 0)
-                        return 0;
+                readonly property int perRow: Math.max(1, Math.min(frame.count, Math.floor((frame.width - 2 * Metrics.space16 + Metrics.space12) / (frame.thumb + Metrics.space12))))
 
-                    var perRow = Math.min(n, itemsPerRow);
-                    return perRow * cardTotalWidth + (perRow - 1) * flowSpacing;
-                }
+                anchors.centerIn: parent
+                width: perRow * frame.thumb + (perRow - 1) * Metrics.space12
+                height: Math.min(contentHeight, frame.height - 2 * Metrics.space16)
+                contentWidth: width
+                contentHeight: flow.implicitHeight
+                clip: interactive
+                interactive: contentHeight > height
+                boundsBehavior: Flickable.StopAtBounds
 
-                // Explicit centering math instead of `anchors.centerIn`:
-                // the Flow's `implicitHeight` is `0` until its
-                // Repeater-spawned card delegates lay out, and the
-                // anchor resolves once at first paint with that 0
-                // height, leaving the Flow stuck at parent's `(0, 0)`
-                // even after children populate. Computing `x`/`y`
-                // directly from `contentWidth` / `implicitHeight`
-                // re-evaluates whenever the implicit dimensions
-                // settle, so the cards always land at the zone's
-                // visual center. Same approach the rest of the
-                // overlay code uses for size-binding-driven
-                // centering (see ZoneOverlayContent's preview cards).
-                x: (zoneContainer.width - width) / 2
-                y: (zoneContainer.height - implicitHeight) / 2
-                width: contentWidth
-                spacing: flowSpacing
+                Flow {
+                    id: flow
 
-                Repeater {
-                    model: root.candidates
+                    width: parent.width
+                    spacing: Metrics.space12
 
-                    Item {
-                        id: candidateCard
+                    Repeater {
+                        model: root.candidates
 
-                        required property var modelData
+                        WindowThumb {
+                            id: thumb
 
-                        property var candidate: modelData
-                        property bool hovered: cardMouse.containsMouse
-                        // Empty string = no thumbnail (icon fallback). The
-                        // map lookup re-evaluates whenever C++ re-pushes
-                        // `thumbnails`, without touching this delegate.
-                        readonly property string thumbnailUrl: (candidateCard.candidate && root.thumbnails && root.thumbnails[candidateCard.candidate.compositorHandle]) ? root.thumbnails[candidateCard.candidate.compositorHandle] : ""
+                            required property var modelData
+                            readonly property string thumbnail: (root.thumbnails && root.thumbnails[modelData.compositorHandle]) || ""
 
-                        width: candidateFlow.cardWidth + Kirigami.Units.smallSpacing * 2
-                        height: cardContent.height + Kirigami.Units.smallSpacing * 2
+                            width: frame.thumb
+                            height: Math.round(width * 0.62) + Metrics.lineRow + Metrics.space8
+                            text: modelData.appName || modelData.caption || ""
+                            Accessible.name: modelData.caption ? qsTr("Snap %1 to this zone").arg(modelData.caption) : qsTr("Snap window to this zone")
+                            onClicked: frame.take(modelData.windowId || "")
 
-                        Rectangle {
-                            // Behaviors on color / border.color were
-                            // running PhosphorMotionAnimation against
-                            // the initial QColor (transparent) when the
-                            // async Loader instantiated this delegate;
-                            // QQuickPropertyAnimation latched the start
-                            // value on the first frame and the card
-                            // ended up effectively transparent. Setting
-                            // colors directly (no Behavior) lands the
-                            // target value immediately on first paint.
-                            anchors.fill: parent
-                            radius: Math.max(2, candidateFlow.zoneSize * 0.01)
-                            color: candidateCard.hovered ? Qt.rgba(Kirigami.Theme.highlightColor.r, Kirigami.Theme.highlightColor.g, Kirigami.Theme.highlightColor.b, 0.35) : Qt.rgba(Kirigami.Theme.backgroundColor.r, Kirigami.Theme.backgroundColor.g, Kirigami.Theme.backgroundColor.b, 0.75)
-                            border.color: candidateCard.hovered ? Kirigami.Theme.highlightColor : Kirigami.ColorUtils.linearInterpolation(Kirigami.Theme.backgroundColor, Kirigami.Theme.textColor, Kirigami.Theme.frameContrast)
-                            border.width: candidateCard.hovered ? Kirigami.Units.smallSpacing : Math.max(1, Math.round(Kirigami.Units.smallSpacing / 2))
-                        }
-
-                        Row {
-                            id: cardContent
-
-                            anchors.centerIn: parent
-                            width: candidateFlow.cardWidth
-                            spacing: Kirigami.Units.smallSpacing
-
+                            // WindowThumb shows icons of the design system
+                            // only, and its picture has no answer for a load
+                            // that fails. So the picture and the icon of the
+                            // app are here, in the frame of WindowThumb.
                             Item {
-                                width: candidateFlow.iconSize
-                                height: width
+                                id: view
+
+                                readonly property bool pictured: picture.status === Image.Ready
+
+                                z: 1
+                                x: Metrics.focusWidth
+                                y: Metrics.focusWidth
+                                width: parent.width - 2 * Metrics.focusWidth
+                                height: parent.height - Metrics.lineRow - Metrics.space8 - 2 * Metrics.focusWidth
 
                                 Image {
-                                    id: thumbImage
+                                    id: picture
 
                                     anchors.fill: parent
-                                    // Gate on load status too: a URL whose
-                                    // cache entry was evicted or whose GPU
-                                    // import failed loads as Image.Error —
-                                    // without the status check the empty
-                                    // Image stayed visible and the card
-                                    // showed a blank square instead of the
-                                    // icon fallback.
-                                    visible: candidateCard.thumbnailUrl !== "" && thumbImage.status !== Image.Error
                                     fillMode: Image.PreserveAspectFit
-                                    source: candidateCard.thumbnailUrl
-                                    cache: true
+                                    source: thumb.thumbnail
                                 }
 
-                                Kirigami.Icon {
-                                    anchors.fill: parent
-                                    visible: candidateCard.thumbnailUrl === "" || thumbImage.status === Image.Error
-                                    source: candidateCard.candidate ? (candidateCard.candidate.icon || "application-x-executable") : "application-x-executable"
+                                IconImage {
+                                    readonly property real edge: view.pictured ? Metrics.iconLarge : Math.min(48, Math.round(view.height * 0.5))
+
+                                    x: view.pictured ? Metrics.space6 : (view.width - width) / 2
+                                    y: view.pictured ? view.height - height - Metrics.space6 : (view.height - height) / 2
+                                    width: edge
+                                    height: edge
+                                    sourceSize: Qt.size(edge, edge)
+                                    name: thumb.modelData.iconName || ""
+                                    source: thumb.modelData.iconSource || ""
+                                    color: "transparent"
+                                    Accessible.ignored: true
                                 }
-                            }
-
-                            Label {
-                                width: parent.width - candidateFlow.iconSize - Kirigami.Units.smallSpacing
-                                anchors.verticalCenter: parent.verticalCenter
-                                horizontalAlignment: Text.AlignLeft
-                                verticalAlignment: Text.AlignVCenter
-                                wrapMode: Text.WordWrap
-                                maximumLineCount: 2
-                                elide: Text.ElideRight
-                                text: candidateCard.candidate ? (candidateCard.candidate.caption || "") : ""
-                                font.pixelSize: candidateFlow.fontPixelSize
-                                color: Kirigami.Theme.textColor
-                            }
-                        }
-
-                        MouseArea {
-                            id: cardMouse
-
-                            anchors.fill: parent
-                            hoverEnabled: root.visible
-                            cursorShape: Qt.PointingHandCursor
-                            Accessible.role: Accessible.Button
-                            Accessible.name: candidateCard.candidate && candidateCard.candidate.caption ? qsTr("Snap %1 to this zone").arg(candidateCard.candidate.caption) : qsTr("Snap window to this zone")
-                            onClicked: {
-                                const wId = candidateCard.candidate ? candidateCard.candidate.windowId : "";
-                                const zoneId = zoneContainer.zone ? (zoneContainer.zone.zoneId || "") : "";
-                                if (!zoneContainer.zone || !wId || !zoneId) {
-                                    root.dismissRequested();
-                                    return;
-                                }
-                                const z = zoneContainer.zone;
-                                const geo = z && z.x !== undefined && z.y !== undefined ? JSON.stringify({
-                                    "x": z.x,
-                                    "y": z.y,
-                                    "width": z.width,
-                                    "height": z.height
-                                }) : "{}";
-                                root.windowSelected(wId, zoneId, geo);
                             }
                         }
                     }

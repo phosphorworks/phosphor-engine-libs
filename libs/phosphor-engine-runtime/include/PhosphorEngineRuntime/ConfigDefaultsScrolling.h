@@ -535,11 +535,11 @@ public:
     {
         return 64;
     }
-    /// Tab colors. EMPTY MEANS "follow the theme" — the overlay falls back to
-    /// Kirigami.Theme (highlight for active, a translucent text color for
-    /// inactive, negative-text for urgent), which is niri's third resolution
-    /// tier ("the color matching the window border or focus ring") expressed
-    /// in Plasma's vocabulary. A rule-level override outranks these, matching
+    /// Tab colors. EMPTY MEANS "follow the theme" — the host that draws the tabs
+    /// uses the colors of its theme (the highlight for active, a translucent
+    /// text color for inactive, the error color for urgent), which is niri's
+    /// third resolution tier ("the color matching the window border or focus
+    /// ring"). A rule-level override outranks these, matching
     /// niri's order: window rule, then layout config, then theme.
     static QString scrollingTabIndicatorActiveColor()
     {
@@ -672,11 +672,11 @@ public:
     {
         return 1.0;
     }
-    /// Border width and corner radius, in px. Bounds AND the radius default
-    /// mirror the snapping zone overlay's (Snapping.Zones.Border, whose radius
-    /// default is ZoneDefaults::BorderRadius) so the two highlights cannot be
-    /// given visually incompatible ranges or land on different roundings out
-    /// of the box. Zero width is legal and means a fill with no edge.
+    /// Border width and corner radius, in px. The bounds are the ones of the
+    /// snapping zone overlay (Snapping.Zones.Border), so the two highlights
+    /// cannot have ranges that do not agree. The width is the one of a zone
+    /// that gets the window. The radius is the one of a window. Zero width is
+    /// legal and means a fill with no edge.
     static constexpr int scrollingDropIndicatorBorderWidth()
     {
         return ::PhosphorZones::ZoneDefaults::BorderWidth;
@@ -923,9 +923,6 @@ static_assert(ConfigDefaultsScrolling::scrollingDropIndicatorBorderWidth()
                   && ConfigDefaultsScrolling::scrollingDropIndicatorBorderWidth()
                       <= ConfigDefaultsScrolling::scrollingDropIndicatorBorderWidthMax(),
               "ConfigDefaults::scrollingDropIndicatorBorderWidth() outside the declared [min, max] range");
-// The radius default is ZoneDefaults::BorderRadius by reference, so this also
-// catches the snapping overlay's own default drifting out of the range this
-// file declares for the highlight that is meant to match it.
 static_assert(ConfigDefaultsScrolling::scrollingDropIndicatorBorderRadius()
                       >= ConfigDefaultsScrolling::scrollingDropIndicatorBorderRadiusMin()
                   && ConfigDefaultsScrolling::scrollingDropIndicatorBorderRadius()
