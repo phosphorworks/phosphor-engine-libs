@@ -64,15 +64,16 @@ void TilingService::setLifecycleEngines(const QVector<PhosphorEngine::IPlacement
     if (m_lifecycleEngines.isEmpty()) {
         // Real teardown goes through clearEngine(); this empty-list form
         // exists for symmetry and has no production caller (see the header).
-        // It still clears BOTH open queues, because neither can be retried
+        // It still clears all three open queues, because none can be retried
         // without a pipeline: parked opens are skipped by the announce path's
-        // empty-union bail, and panel-deferred opens reach a flush that finds
-        // no pipeline and discards them anyway. Clearing the deferral queue
-        // here is also what makes the flush path's empty-pipeline branch
-        // genuinely unreachable with entries in hand, which its test comment
-        // claims.
+        // empty-union bail, off-context opens have no engine to dispatch to,
+        // and panel-deferred opens reach a flush that finds no pipeline and
+        // discards them anyway. Clearing the deferral queue here is also what
+        // makes the flush path's empty-pipeline branch genuinely unreachable
+        // with entries in hand, which its test comment claims.
         m_unclaimedOpens.clear();
         m_pendingOpens.clear();
+        m_offContextOpens.clear();
     }
 }
 
@@ -386,9 +387,10 @@ void TilingService::dispatchWindowOpened(const PhosphorProtocol::WindowOpenedEnt
     // (minimized, or out of view) floats now instead of tiling (F643). Clear
     // the float broadcast cache before those evacuee arms float through the
     // engines (F593/F604), while leaving the cache untouched when a normal
-    // open is rejected by isWindowEligibleForTiling.
+    // open is rejected or deferred by tilingEligibilityForOpen.
     if (m_windowTracker) {
         if (m_windowTracker->hasPendingEvacuee(entry.windowId)) {
+            removeOffContextOpen(entry.windowId);
             forgetFloatBroadcast(entry.windowId);
             if (m_windowTracker->readoptOnArrival(entry.windowId, entry.screenId)
                 || m_windowTracker->adoptPendingEvacueeFloat(entry.windowId, entry.screenId)) {
@@ -396,15 +398,28 @@ void TilingService::dispatchWindowOpened(const PhosphorProtocol::WindowOpenedEnt
             }
         }
         // Reject windows that fail engine-side tiling eligibility (structural type,
-        // keep-above, minimize, off-context, minimum size, or user exclusion rule).
-        // Callers that have not pushed WindowMetadata still pass through so legacy
-        // call sites and minimal tests stay compatible.
-        if (!m_windowTracker->isWindowEligibleForTiling(entry.windowId, entry.screenId)) {
+        // keep-above, minimize, minimum size, or user exclusion rule). When a
+        // window only mismatches the screen's currently shown desktop or activity,
+        // hold the open until its context enters view so an open that arrives
+        // ahead of screenDesktopChanged tiles on the target context instead of
+        // being dropped or polluting the outgoing desktop. Callers that have not
+        // pushed WindowMetadata still pass through so legacy call sites and
+        // minimal tests stay compatible.
+        const auto verdict = m_windowTracker->tilingEligibilityForOpen(entry.windowId, entry.screenId);
+        if (verdict == WindowTracker::TilingEligibilityVerdict::OffContext) {
+            parkOffContextOpen(entry);
+            qCDebug(lcDbusTiling) << "dispatchWindowOpened: deferred off-context window" << entry.windowId << "on"
+                                  << entry.screenId;
+            return;
+        }
+        if (verdict != WindowTracker::TilingEligibilityVerdict::Eligible) {
+            removeOffContextOpen(entry.windowId);
             qCDebug(lcDbusTiling) << "dispatchWindowOpened: rejected ineligible window" << entry.windowId << "on"
                                   << entry.screenId;
             return;
         }
     }
+    removeOffContextOpen(entry.windowId);
     forgetFloatBroadcast(entry.windowId);
     // Whether this announce is the window's first placement, the only kind its
     // open routing runs for. Read before the claim below, which writes this
@@ -632,6 +647,47 @@ void TilingService::removePendingOpen(const QString& windowId)
     }
 }
 
+bool TilingService::matchesDeferredWindow(const QString& entryWindowId, const QString& windowId) const
+{
+    if (PhosphorIdentity::WindowId::sameWindowInstance(entryWindowId, windowId)) {
+        return true;
+    }
+    if (!m_windowTracker) {
+        return false;
+    }
+    const QString canonical = m_windowTracker->shadowWindowId(windowId);
+    if (canonical != windowId && PhosphorIdentity::WindowId::sameWindowInstance(entryWindowId, canonical)) {
+        return true;
+    }
+    const QString entryCanonical = m_windowTracker->shadowWindowId(entryWindowId);
+    return entryCanonical != entryWindowId
+        && (PhosphorIdentity::WindowId::sameWindowInstance(entryCanonical, windowId)
+            || (canonical != windowId && PhosphorIdentity::WindowId::sameWindowInstance(entryCanonical, canonical)));
+}
+
+void TilingService::parkOffContextOpen(const PhosphorProtocol::WindowOpenedEntry& entry)
+{
+    removeOffContextOpen(entry.windowId);
+    if (m_offContextOpens.size() >= kMaxPendingOpens) {
+        qCWarning(lcDbusTiling) << "parkOffContextOpen: off-context queue at capacity" << kMaxPendingOpens
+                                << "- dropping oldest entry" << m_offContextOpens.first().windowId;
+        m_offContextOpens.removeFirst();
+    }
+    m_offContextOpens.append(entry);
+}
+
+void TilingService::removeOffContextOpen(const QString& windowId)
+{
+    if (m_offContextOpens.isEmpty() || windowId.isEmpty()) {
+        return;
+    }
+    for (int i = m_offContextOpens.size() - 1; i >= 0; --i) {
+        if (matchesDeferredWindow(m_offContextOpens.at(i).windowId, windowId)) {
+            m_offContextOpens.removeAt(i);
+        }
+    }
+}
+
 bool TilingService::deferUntilPanelReady(qsizetype incomingCount)
 {
     // Fast path: panel geometry already known, or no PhosphorScreens::ScreenManager at all (tests
@@ -839,6 +895,12 @@ void TilingService::windowMinSizeUpdated(const QString& windowId, int minWidth, 
     }
     qCDebug(lcDbusTiling) << "windowMinSizeUpdated: windowId=" << windowId << "minSize=" << minWidth << "x"
                           << minHeight;
+    for (PhosphorProtocol::WindowOpenedEntry& deferred : m_offContextOpens) {
+        if (matchesDeferredWindow(deferred.windowId, windowId)) {
+            deferred.minWidth = minWidth;
+            deferred.minHeight = minHeight;
+        }
+    }
     for (PhosphorEngine::IPlacementEngine* engine : enginesTrackingWindow(windowId)) {
         engine->windowMinSizeUpdated(windowId, qMax(0, minWidth), qMax(0, minHeight));
     }
@@ -865,6 +927,7 @@ void TilingService::windowClosed(const QString& windowId)
     }
     removeUnclaimedOpen(windowId);
     removePendingOpen(windowId);
+    removeOffContextOpen(windowId);
     // The replay cache prunes the window on the same unconditional path: a
     // currentTilesJson read after this close must not hand back a rect for
     // a window that no longer exists.
@@ -923,6 +986,7 @@ void TilingService::onTrackedWindowDestroyed(const QString& windowId)
     }
     removeUnclaimedOpen(windowId);
     removePendingOpen(windowId);
+    removeOffContextOpen(windowId);
     // A window whose tiling desktop was out of view when it closed got no
     // Tiling.windowClosed relay (the effect gates it on the close screen being
     // managed NOW), so the background context would keep its tile or column
@@ -967,20 +1031,23 @@ void TilingService::pruneStaleFloatBroadcasts(const QStringList& aliveInstances)
             ++it;
         }
     }
-    // The two OPEN QUEUES go with them. windowClosed drops all four
+    // The three OPEN QUEUES go with them. windowClosed drops all five
     // together, and this prune is the backstop for
     // a window that never produced a destroy notification — so covering only
     // the two dedup maps left exactly the windows this function exists for
     // holding a queue slot.
     //
-    // Milder than a stale dedup entry (both queues are capped, and a flush or
-    // an announce retry drains them wholesale), but a dead entry that reaches
+    // Milder than a stale dedup entry (all three queues are capped, and a flush
+    // or an announce retry drains them wholesale), but a dead entry that reaches
     // dispatch is a phantom tile, and behind a panel gate that never lifts it
     // sits for the session eating one of the 512 slots.
     m_unclaimedOpens.removeIf([&alive](const ParkedOpen& parked) {
         return !alive.contains(PhosphorIdentity::WindowId::extractInstanceId(parked.entry.windowId));
     });
     m_pendingOpens.removeIf([&alive](const PhosphorProtocol::WindowOpenedEntry& entry) {
+        return !alive.contains(PhosphorIdentity::WindowId::extractInstanceId(entry.windowId));
+    });
+    m_offContextOpens.removeIf([&alive](const PhosphorProtocol::WindowOpenedEntry& entry) {
         return !alive.contains(PhosphorIdentity::WindowId::extractInstanceId(entry.windowId));
     });
     for (auto it = m_lastTiledWindowsPerScreen.begin(); it != m_lastTiledWindowsPerScreen.end();) {
@@ -1046,6 +1113,13 @@ void TilingService::releaseWindowTrackingVia(const QString& windowId, PhosphorEn
     }
     removeUnclaimedOpen(windowId);
     removePendingOpen(windowId);
+    // An explicit compositor release (owner == nullptr) drops any deferred
+    // off-context open. An internal per-engine membership release (owner !=
+    // nullptr) only retires the context the window left and must preserve a
+    // parked open for the destination context that is about to flush.
+    if (!owner) {
+        removeOffContextOpen(windowId);
+    }
     // Released from tracking is gone from the engine's point of view, which
     // is the replay cache's point of view too.
     forgetTileEntriesForWindow(windowId);
@@ -1169,6 +1243,7 @@ void TilingService::clearEngine()
     m_workHeldForAnnounce.clear();
     m_unclaimedOpens.clear();
     m_pendingOpens.clear();
+    m_offContextOpens.clear();
     m_lastFloatBroadcast.clear();
     m_lastScrollTabColorsRelay.clear();
     m_lastEnabledBroadcast.reset();
