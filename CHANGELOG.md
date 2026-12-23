@@ -296,6 +296,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   This also holds when the window tiles on the other desktop, returns there, or a drag holds it on another screen.
   A recovery returns only the marks of its own desktop. Before, a desktop could tile a window that the user floated
   there, because the window overflowed on another desktop.
+- `phosphor-placement-settings`: the links that revert an animation override show a line under the text when they have
+  the keyboard focus. Before, they showed no sign of focus.
 - `phosphor-tile-engine`: every window past the tile count floats, also a window with an overflow mark from another
   desktop. Before, such a window that arrived on a full desktop stayed tiled with no zone. A window that arrives on a
   desktop no longer carries an overflow float from the desktop it left.
