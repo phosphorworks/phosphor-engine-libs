@@ -149,8 +149,9 @@ private Q_SLOTS:
                  QStringList{QStringLiteral("/config.json.broken")});
     }
 
-    /// The switch for the displays is on by default, and a file of an earlier
-    /// version that still has the removed style of the displays loads.
+    /// The switch for the displays is on by default. The model does not read the
+    /// removed style of the displays, which the migration of a host moves to the
+    /// switch.
     void theSwitchForTheDisplaysIsSaved()
     {
         QDir().mkpath(QFileInfo(ConfigDefaults::configFilePath()).path());
