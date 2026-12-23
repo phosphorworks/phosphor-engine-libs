@@ -17,7 +17,7 @@ namespace PhosphorPlacementSettings {
 /// Q_PROPERTY surface for the "General" settings page.
 ///
 /// Owns the CONSTANT bounds of the Shader Effects and Audio Spectrum
-/// sliders with a one-shot `cavaAvailable` probe, plus the snap-side
+/// sliders, plus the snap-side
 /// window-filtering bounds that the shared WindowFilterCard reads. The
 /// decoration-side and animation-side filtering bounds come from the page
 /// data of the pages that host them (windowAppearancePageEntries,
@@ -55,9 +55,6 @@ class GeneralPageController : public QObject
     Q_PROPERTY(int audioHigherCutoffHzMax READ audioHigherCutoffHzMax CONSTANT)
     Q_PROPERTY(int audioExtraSmoothingMin READ audioExtraSmoothingMin CONSTANT)
     Q_PROPERTY(int audioExtraSmoothingMax READ audioExtraSmoothingMax CONSTANT)
-    // Whether the cava executable was on PATH when this controller was built.
-    // Probed once: installing cava mid-session shows up after a restart.
-    Q_PROPERTY(bool cavaAvailable READ cavaAvailable CONSTANT)
 
     // Window-filtering SpinBox bounds, bound from the schema, NOT from
     // QML literals, so the SpinBox visible range always tracks the
@@ -130,10 +127,6 @@ public:
     {
         return ConfigDefaults::audioExtraSmoothingMax();
     }
-    bool cavaAvailable() const
-    {
-        return m_cavaAvailable;
-    }
 
     int minimumWindowWidthMin() const
     {
@@ -151,10 +144,6 @@ public:
     {
         return ConfigDefaults::minimumWindowHeightMax();
     }
-
-private:
-    /// cava executable lookup, done once at construction.
-    bool m_cavaAvailable = false;
 };
 
 } // namespace PhosphorPlacementSettings

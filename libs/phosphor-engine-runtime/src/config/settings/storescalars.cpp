@@ -294,8 +294,6 @@ P_STORE_GET(bool, audioReverse, shadersAudioGroup, reverseKey, bool)
 P_STORE_SET_BOOL(setAudioReverse, shadersAudioGroup, reverseKey, audioReverseChanged)
 P_STORE_GET(int, audioExtraSmoothing, shadersAudioGroup, extraSmoothingKey, int)
 P_STORE_SET_INT(setAudioExtraSmoothing, shadersAudioGroup, extraSmoothingKey, audioExtraSmoothingChanged)
-P_STORE_GET(QString, audioInputMethod, shadersAudioGroup, inputMethodKey, QString)
-P_STORE_SET_STRING(setAudioInputMethod, shadersAudioGroup, inputMethodKey, audioInputMethodChanged)
 P_STORE_GET(QString, audioInputSource, shadersAudioGroup, inputSourceKey, QString)
 P_STORE_SET_STRING(setAudioInputSource, shadersAudioGroup, inputSourceKey, audioInputSourceChanged)
 

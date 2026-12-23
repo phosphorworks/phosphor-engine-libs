@@ -149,8 +149,8 @@ endif()
 set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/AnimationBootstrap.h
     include/PhosphorEngineRuntime/AnimationShaderSupportedPaths.h
+    include/PhosphorEngineRuntime/AudioSpectrumOptions.h
     include/PhosphorEngineRuntime/AutotileService.h
-    include/PhosphorEngineRuntime/CavaOptions.h
     include/PhosphorEngineRuntime/ConfigBackends.h
     include/PhosphorEngineRuntime/ConfigDefaults.h
     include/PhosphorEngineRuntime/ConfigDefaultsAppearance.h

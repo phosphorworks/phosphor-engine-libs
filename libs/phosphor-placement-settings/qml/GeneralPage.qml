@@ -19,9 +19,8 @@ SettingsFlickable {
     required property QtObject controller
     required property ApplicationController settingsApp
 
-    // The `general` part (GeneralPageController): the slider bounds and the
-    // cava probe. The options of each picker come from
-    // controller.options(anchor).
+    // The `general` part (GeneralPageController): the slider bounds.
+    // The options of each picker come from controller.options(anchor).
     readonly property QtObject general: root.controller.parts.general
     // The app-wide slices this page reads: the advanced mode, the edit
     // actions and the settings transfer.
@@ -111,12 +110,11 @@ SettingsFlickable {
         // =====================================================================
         // AUDIO SPECTRUM CARD
         // =====================================================================
-        // The enable switch and the bar count (Shaders.Audio), the part of CAVA
-        // simple mode keeps. The switch is disabled while cava is missing, and
-        // the bar count shows only while the switch is on and cava is present.
-        // The values feed both runtimes (daemon overlays and the KWin effect)
-        // plus this app's own shader preview. The remaining analysis knobs
-        // (smoothing, gain, cutoffs, channels, filters, backend/source) are
+        // The enable switch and the bar count (Shaders.Audio) stay in simple
+        // mode. The bar count shows only while the switch is on. The values
+        // feed both runtimes (daemon overlays and the compositor effect) plus
+        // this app's own shader preview. The remaining analysis knobs
+        // (smoothing, gain, cutoffs, channels, filters, capture source) are
         // advanced depth and live in the Audio Analysis card below.
         SettingsCard {
             headerText: PlacementI18n.i18n("Audio Spectrum")
@@ -129,28 +127,17 @@ SettingsFlickable {
                 SettingsRow {
                     title: PlacementI18n.i18n("Audio spectrum")
                     searchAnchor: "audioSpectrumEnabled"
-                    // A missing cava is reported once, by the warning below.
-                    description: PlacementI18n.i18n("Feed audio spectrum data to shaders that support it")
+                    description: PlacementI18n.i18n("Capture PipeWire audio and feed spectrum data to shaders that support it")
 
                     SettingsSwitch {
                         id: audioVizSwitch
 
-                        enabled: root.general.cavaAvailable
                         checked: PlacementContext.settings.enableAudioVisualizer
-                        accessibleName: PlacementI18n.i18n("Enable CAVA audio spectrum")
+                        accessibleName: PlacementI18n.i18n("Enable audio spectrum")
                         onToggled: function (newValue) {
                             PlacementContext.settings.enableAudioVisualizer = newValue;
                         }
                     }
-                }
-
-                Kirigami.InlineMessage {
-                    Layout.fillWidth: true
-                    Layout.leftMargin: Kirigami.Units.largeSpacing
-                    Layout.rightMargin: Kirigami.Units.largeSpacing
-                    type: Kirigami.MessageType.Warning
-                    text: PlacementI18n.i18n("CAVA is not installed. Install the <b>cava</b> package to enable audio-reactive shader effects.")
-                    visible: !root.general.cavaAvailable
                 }
 
                 // One gate per knob stack: disabling a container propagates to
@@ -161,11 +148,11 @@ SettingsFlickable {
                 ColumnLayout {
                     Layout.fillWidth: true
                     spacing: Kirigami.Units.smallSpacing
-                    enabled: audioVizSwitch.checked && root.general.cavaAvailable
+                    enabled: audioVizSwitch.checked
                     // Hide as well as disable: the rows collapse themselves
                     // via `visible: enabled`, but a visible zero-height
                     // container still costs the parent a spacing slot.
-                    visible: audioVizSwitch.checked && root.general.cavaAvailable
+                    visible: audioVizSwitch.checked
 
                     SettingsSeparator {}
 
@@ -193,12 +180,12 @@ SettingsFlickable {
         // =====================================================================
         // AUDIO ANALYSIS CARD (advanced)
         // =====================================================================
-        // The rest of the CAVA analysis parameter set, in its own card so one
+        // The rest of the audio analysis parameter set, in its own card so one
         // advancedOnly flag governs the whole block instead of every row
-        // carrying its own. The card is gated on the same enable switch and
-        // cava presence as the bar-count stack above, and is hidden as well as
-        // disabled for the same reason that stack is: a header-only card the
-        // user cannot expand still costs the page a largeSpacing slot.
+        // carrying its own. The card is gated on the same enable switch as the
+        // bar-count stack above, and is hidden as well as disabled for the same
+        // reason that stack is: a header-only card the user cannot expand still
+        // costs the page a largeSpacing slot.
         //
         // The advancedOnly term inside `visible` is required, not redundant. A
         // consumer `visible:` binding REPLACES SettingsCard's own
@@ -210,7 +197,7 @@ SettingsFlickable {
             collapsible: true
             advancedOnly: true
             advancedMode: root.view.advancedMode
-            visible: (!advancedOnly || advancedMode) && audioVizSwitch.checked && root.general.cavaAvailable
+            visible: (!advancedOnly || advancedMode) && audioVizSwitch.checked
 
             contentItem: ColumnLayout {
                 spacing: Kirigami.Units.smallSpacing
@@ -382,24 +369,9 @@ SettingsFlickable {
                 SettingsSeparator {}
 
                 SettingsRow {
-                    title: PlacementI18n.i18n("Audio backend")
-                    searchAnchor: "audioInputMethod"
-                    description: PlacementI18n.i18n("Leave on Automatic unless capture fails with the detected backend")
-
-                    WideComboBox {
-                        Accessible.name: PlacementI18n.i18n("Audio backend")
-                        textRole: "text"
-                        valueRole: "value"
-                        model: root.controller.options("audioInputMethod")
-                        storedValue: PlacementContext.settings.audioInputMethod
-                        onActivated: PlacementContext.settings.audioInputMethod = currentValue
-                    }
-                }
-
-                SettingsRow {
                     title: PlacementI18n.i18n("Audio source")
                     searchAnchor: "audioInputSource"
-                    description: PlacementI18n.i18n("Capture device or monitor source. Keep it set to auto to follow the default output.")
+                    description: PlacementI18n.i18n("PipeWire capture node or monitor source. Keep it set to auto to follow the default output.")
 
                     TextField {
                         id: audioSourceField

@@ -10,7 +10,7 @@
 #include <PhosphorEngineRuntime/ConfigDefaults.h> // borderRadiusMax, so the preview clamps where the daemon clamps
 #include <PhosphorZoneRendering/ZoneLabelTextureBuilder.h>
 
-#include <PhosphorAudio/CavaSpectrumProvider.h>
+#include <PhosphorAudio/PipeWireSpectrumProvider.h>
 #include <PhosphorShaders/PixelUnits.h>
 #include <PhosphorShaders/ShaderRegistry.h>
 #include <PhosphorZones/Zone.h>
@@ -65,9 +65,9 @@ ShaderPreviewController::ShaderPreviewController(IShaderPreviewBackend* backend,
 
 ShaderPreviewController::~ShaderPreviewController()
 {
-    // Symmetric teardown: stop CAVA capture explicitly rather than relying on
-    // ~CavaSpectrumProvider (a QObject child destroyed after this body) to halt
-    // the external process. Stop the provider directly, with no signal emission
+    // Symmetric teardown: stop PipeWire capture explicitly rather than relying on
+    // ~PipeWireSpectrumProvider (a QObject child destroyed after this body) to halt
+    // the capture thread. Stop the provider directly, with no signal emission
     // during destruction.
     if (m_audioProvider && m_audioProvider->isRunning()) {
         m_audioProvider->stop();
@@ -366,17 +366,17 @@ void ShaderPreviewController::startAudioCapture()
     if (!m_backend || !m_backend->audioVisualizerEnabled()) {
         return;
     }
-    if (!PhosphorAudio::CavaSpectrumProvider::isCavaInstalled()) {
-        qCDebug(lcShaderPreview) << "Audio spectrum: CAVA not available, disabled";
-        return;
-    }
     if (!m_audioProvider) {
-        m_audioProvider = new PhosphorAudio::CavaSpectrumProvider(this);
+        m_audioProvider = new PhosphorAudio::PipeWireSpectrumProvider(this);
         connect(m_audioProvider, &PhosphorAudio::IAudioSpectrumProvider::spectrumUpdated, this,
                 [this](const QVector<float>& spectrum) {
                     m_audioSpectrum = spectrum;
                     Q_EMIT audioSpectrumChanged();
                 });
+    }
+    if (!m_audioProvider->isAvailable()) {
+        qCDebug(lcShaderPreview) << "Audio spectrum: PipeWire not available, disabled";
+        return;
     }
     // Apply the user's full Shaders.Audio parameter set (via the backend, so
     // the settings app reads ISettings and the editor queries the daemon), so

@@ -768,21 +768,21 @@ private Q_SLOTS:
     void onCheatsheetDismissRequested();
 
 private:
-    // Sync CAVA service state (start/stop/reconfigure) with current settings AND
-    // whether the overlay is actually displaying content — CAVA runs only while
+    // Sync audio spectrum capture (start/stop/reconfigure) with current settings AND
+    // whether the overlay is actually displaying content. Audio capture runs only while
     // the overlay (un-idled) or an audio-reactive decoration is on screen.
-    void syncCavaState();
+    void syncAudioSpectrumState();
     // Decoration slots (OSD / popups, across screens) that are visible AND carry
-    // an audio-reactive surface pack right now. Drives CAVA gating + the
+    // an audio-reactive surface pack right now. Drives audio capture gating + the
     // per-frame audio-spectrum push for daemon-surface decoration audio; empty
     // for the common case (no audio decoration), so it adds nothing then.
     QList<QQuickItem*> visibleAudioDecorationSlots() const;
     // Whether the overlay is actively displaying content right now: visible and
     // not in the warm-idled mid-drag pause (trigger released). There is no
     // third term. "visible" alone stays true through such a pause, which is why
-    // this is the predicate that gates the 60 Hz shader render loop + CAVA.
+    // this is the predicate that gates the 60 Hz shader render loop and audio capture.
     bool isOverlayDisplaying() const;
-    // Defer stopping the render loop + CAVA by a short grace period after the
+    // Defer stopping the render loop and audio capture by a short grace period after the
     // overlay goes idle, so rapid drag thrash keeps everything warm; the
     // deferred stop re-checks isOverlayDisplaying() before acting.
     void scheduleIdleQuiesce();
@@ -1062,7 +1062,7 @@ private:
     QPointer<ISettings> m_settings;
     /// Cached ISettings::overlayShaderTree(): the getter re-reads the store and
     /// re-parses JSON per call, and effectiveOverlayShader() sits on the
-    /// per-audio-frame path (useShaderForScreen per screen at CAVA rate) plus
+    /// per-audio-frame path (useShaderForScreen per screen at audio-capture rate) plus
     /// twice per screen in create/updateOverlayWindow. Refreshed in setSettings
     /// and on overlayShaderTreeChanged.
     OverlayShaderTree m_overlayShaderTree;
@@ -1351,7 +1351,7 @@ private:
     /// decoration properties (Stage d). Shared by pushLayoutOsdContent's five call sites
     /// (the layout and locked shows share showLayoutOsdImpl), showNavigationOsd's direct
     /// call, the five popup shows and the retune sweep below. When no pack resolves it clears
-    /// the chain, the padding, the backdrop stand-in, the audio flag and the slot's CAVA show/hide hook.
+    /// the chain, the padding, the backdrop stand-in, the audio flag and the slot's audio show/hide hook.
     void applyDecoration(QObject* slot, const QString& surfacePath);
     /// Re-apply the decoration chain to every decorated slot currently up, the OSD
     /// included: the popups key on their flag (three on a recorded screen id too), the OSD on the
@@ -1666,9 +1666,9 @@ private:
 
     // Scope generation delegated to m_surfaceManager->nextScopeGeneration().
 
-    // Audio spectrum provider (CAVA backend via phosphor-audio)
+    // Audio spectrum provider (PipeWire backend via phosphor-audio)
     std::unique_ptr<PhosphorAudio::IAudioSpectrumProvider> m_audioProvider;
-    // Single-shot grace timer that quiesces the render loop + CAVA after the
+    // Single-shot grace timer that quiesces the render loop and audio capture after the
     // overlay goes idle (see scheduleIdleQuiesce). Canceled if the overlay
     // displays again within the grace window.
     QTimer* m_idleQuiesceTimer = nullptr;

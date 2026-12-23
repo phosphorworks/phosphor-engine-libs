@@ -47,7 +47,7 @@ inline constexpr QLatin1String AudioSpectrum{"audioSpectrum"};
 /// Daemon-internal marker (leading underscore): true when a decoration
 /// slot's current chain carries an audio-reactive surface pack. Set by
 /// applyDecoration via setProperty and read by visibleAudioDecorationSlots
-/// + syncCavaState to gate CAVA and the audio-spectrum push. Not a QML
+/// + syncAudioSpectrumState to gate audio capture and the spectrum push. Not a QML
 /// binding — purely a C++-side flag on the slot QObject.
 inline constexpr QLatin1String WantsAudioDecoration{"_wantsAudioDecoration"};
 

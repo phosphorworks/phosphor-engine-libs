@@ -477,7 +477,6 @@ private Q_SLOTS:
         // Accumulate instead of asserting per row so one drifted subset does
         // not mask the rest.
         QStringList problems;
-        int checked = 0;
         for (auto git = schema.groups.constBegin(); git != schema.groups.constEnd(); ++git) {
             for (const PhosphorConfig::KeyDef& def : git.value()) {
                 const QStringList subset = SettingsValueLabels::uiChoiceSubset(git.key(), def.key);
@@ -499,23 +498,10 @@ private Q_SLOTS:
                     problems.append(
                         QStringLiteral("%1/%2 subset does not narrow the choice set").arg(git.key(), def.key));
                 }
-                ++checked;
             }
         }
         problems.sort();
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join(QLatin1String("\n  "))));
-        QVERIFY2(checked > 0, "no UI subsets found — the walk is broken, not clean");
-    }
-
-    /// The audio input picker offers exactly the supported three backends,
-    /// while all ten stay legal on disk. This is the contract the picker
-    /// migration briefly broke by offering every legal token.
-    void audioInputPickerOffersSupportedSubsetOnly()
-    {
-        using CD = ConfigDefaults;
-        const QStringList subset = SettingsValueLabels::uiChoiceSubset(CD::shadersAudioGroup(), CD::inputMethodKey());
-        QCOMPARE(subset, (QStringList{QStringLiteral("auto"), QStringLiteral("pipewire"), QStringLiteral("pulse")}));
-        QCOMPARE(cachedSettingsSchema().choicesFor(CD::shadersAudioGroup(), CD::inputMethodKey()).size(), 10);
     }
 
     /// The three "Apply to" pickers of WindowAppearancePage (border, title

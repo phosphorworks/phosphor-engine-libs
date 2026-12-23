@@ -49,15 +49,26 @@
         tests = package pkgs;
       });
 
-      devShells = forAllSystems (pkgs: {
-        default = pkgs.mkShell {
-          inputsFrom = [ (package pkgs) ];
-          packages = [
-            pkgs.ccache
-            pkgs.clang-tools
-          ];
-        };
-      });
+      devShells = forAllSystems (
+        pkgs:
+        let
+          pkg = package pkgs;
+        in
+        {
+          default = pkgs.mkShell {
+            # Include phosphorLibs so configuring with PHOSPHOR_LIBS_INSTALLED=OFF
+            # finds libpipewire-0.3 and the other phosphor-libs build inputs.
+            inputsFrom = [
+              pkg
+              pkg.passthru.phosphorLibs
+            ];
+            packages = [
+              pkgs.ccache
+              pkgs.clang-tools
+            ];
+          };
+        }
+      );
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt-rfc-style);
     };

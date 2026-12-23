@@ -48,22 +48,6 @@ const QHash<QString, QHash<QString, QString>>& enumLabelTable()
                      {QStringLiteral("mono-left"), PlacementI18n::tr("Mono (left)")},
                      {QStringLiteral("mono-right"), PlacementI18n::tr("Mono (right)")},
                  });
-        // Ten legal tokens, of which the picker offers three. The rest are
-        // reachable only by hand-editing the config, so naming them here is the
-        // only way a reader ever sees what they mean.
-        t.insert(pairKey(CD::shadersAudioGroup(), CD::inputMethodKey()),
-                 {
-                     {QStringLiteral("auto"), PlacementI18n::tr("Automatic")},
-                     {QStringLiteral("pipewire"), PlacementI18n::tr("PipeWire")},
-                     {QStringLiteral("pulse"), PlacementI18n::tr("PulseAudio")},
-                     {QStringLiteral("alsa"), PlacementI18n::tr("ALSA")},
-                     {QStringLiteral("jack"), PlacementI18n::tr("JACK")},
-                     {QStringLiteral("sndio"), PlacementI18n::tr("sndio")},
-                     {QStringLiteral("oss"), PlacementI18n::tr("OSS")},
-                     {QStringLiteral("portaudio"), PlacementI18n::tr("PortAudio")},
-                     {QStringLiteral("fifo"), PlacementI18n::tr("FIFO")},
-                     {QStringLiteral("shmem"), PlacementI18n::tr("Shared memory")},
-                 });
 
         // ── Window appearance: the three scopes share one token set ──────────
         const QHash<QString, QString> scopeLabels{
@@ -430,13 +414,9 @@ const QHash<QString, ValueDescriptor>& descriptorTable()
 
 QStringList uiChoiceSubset(const QString& group, const QString& key)
 {
-    // Shaders.Audio/InputMethod declares ten legal tokens so a hand-edited
-    // config still resolves to a name in the diff, but the picker offers only
-    // the supported three (the contract configdefaults.h documents). Every
-    // other enum key offers its full legal set.
-    if (group == CD::shadersAudioGroup() && key == CD::inputMethodKey()) {
-        return {QStringLiteral("auto"), QStringLiteral("pipewire"), QStringLiteral("pulse")};
-    }
+    // Every enum key currently offers its full legal set.
+    Q_UNUSED(group);
+    Q_UNUSED(key);
     return {};
 }
 

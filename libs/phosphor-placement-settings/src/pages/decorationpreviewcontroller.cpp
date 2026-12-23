@@ -6,9 +6,9 @@
 
 #include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorEngineRuntime/Logging.h>
-#include <PhosphorEngineRuntime/CavaOptions.h>
+#include <PhosphorEngineRuntime/AudioSpectrumOptions.h>
 
-#include <PhosphorAudio/CavaSpectrumProvider.h>
+#include <PhosphorAudio/PipeWireSpectrumProvider.h>
 #include <PhosphorAudio/IAudioSpectrumProvider.h>
 #include <PhosphorShaders/ShaderRegistry.h>
 #include <PhosphorSurface/DecorationProfile.h>
@@ -143,14 +143,14 @@ DecorationPreviewController::DecorationPreviewController(PhosphorSurfaceShaders:
         connect(m_settings, &ISettings::highlightColorChanged, this, &DecorationPreviewController::bumpPreviewRevision);
         connect(m_settings, &ISettings::inactiveColorChanged, this, &DecorationPreviewController::bumpPreviewRevision);
         // Follow the setting for as long as a host wants capture. Without this
-        // a user who turns the visualizer off mid-preview leaves the external
-        // CAVA process running until the dialog closes, because the only stop
+        // a user who turns the visualizer off mid-preview leaves PipeWire
+        // capture running until the dialog closes, because the only stop
         // calls are the dialog's own close and focus-loss handlers.
         //
         // The resume side is gated on m_captureRequested rather than on the
         // setting alone: this controller outlives any one dialog, so reacting
-        // to the setting turning on while nothing is previewing would spawn
-        // CAVA for a preview nobody is looking at.
+        // to the setting turning on while nothing is previewing would start
+        // audio capture for a preview nobody is looking at.
         connect(m_settings, &ISettings::enableAudioVisualizerChanged, this, [this]() {
             // Republish first: the pane's "the visualizer is off" notice binds
             // to this, and it must update whether or not a preview is open.
@@ -169,7 +169,7 @@ DecorationPreviewController::DecorationPreviewController(PhosphorSurfaceShaders:
 
 DecorationPreviewController::~DecorationPreviewController()
 {
-    // Halt the external CAVA process directly rather than leaving it to the
+    // Halt PipeWire capture directly rather than leaving it to the
     // provider's destruction: same reasoning as ShaderPreviewController's dtor,
     // no signal emission while we are being torn down.
     if (m_audio && m_audio->isRunning()) {
@@ -285,7 +285,7 @@ QVariantMap DecorationPreviewController::packInfo(const QString& packId) const
     }
     info.insert(QStringLiteral("id"), effect.id);
     info.insert(QStringLiteral("name"), effect.name);
-    // Surfaced by the pane: an audio pack drives CAVA capture, and a
+    // Surfaced by the pane: an audio pack drives PipeWire capture, and a
     // needsBackdrop pack gets a note explaining that the backdrop it samples
     // is the desktop wallpaper standing in for the real windows (there is no
     // scene behind a settings-app card, the same limit the daemon overlay path
@@ -339,7 +339,7 @@ QVariant DecorationPreviewController::audioSpectrumVariant() const
 void DecorationPreviewController::startAudioCapture()
 {
     // A host asking for capture is remembered even when the request cannot be
-    // honored right now (visualizer off, CAVA missing), so the setting
+    // honored right now (visualizer off, PipeWire unavailable), so the setting
     // becoming true later resumes for a preview that is still open.
     m_captureRequested = true;
     if (m_audio && m_audio->isRunning()) {
@@ -348,12 +348,8 @@ void DecorationPreviewController::startAudioCapture()
     if (!audioVisualizerEnabled()) {
         return;
     }
-    if (!PhosphorAudio::CavaSpectrumProvider::isCavaInstalled()) {
-        qCDebug(lcCore) << "Decoration preview: CAVA not available, audio-reactive preview disabled";
-        return;
-    }
     if (!m_audio) {
-        m_audio = std::make_unique<PhosphorAudio::CavaSpectrumProvider>();
+        m_audio = std::make_unique<PhosphorAudio::PipeWireSpectrumProvider>();
         connect(m_audio.get(), &PhosphorAudio::IAudioSpectrumProvider::spectrumUpdated, this,
                 [this](const QVector<float>& spectrum) {
                     // Emitted unconditionally, unlike the usual only-on-change
@@ -366,9 +362,13 @@ void DecorationPreviewController::startAudioCapture()
                     Q_EMIT audioSpectrumChanged();
                 });
     }
+    if (!m_audio->isAvailable()) {
+        qCDebug(lcCore) << "Decoration preview: PipeWire not available, audio-reactive preview disabled";
+        return;
+    }
     // The user's full Shaders.Audio parameter set, so the preview's bar motion
     // matches what the daemon and the compositor produce.
-    m_audio->setOptions(m_settings ? cavaOptionsFromSettings(m_settings) : PhosphorAudio::SpectrumOptions{});
+    m_audio->setOptions(m_settings ? audioSpectrumOptionsFromSettings(m_settings) : PhosphorAudio::SpectrumOptions{});
     m_audio->start();
 }
 

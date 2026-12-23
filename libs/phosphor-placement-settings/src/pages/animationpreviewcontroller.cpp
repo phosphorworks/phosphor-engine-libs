@@ -6,7 +6,7 @@
 
 #include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorEngineRuntime/Logging.h>
-#include <PhosphorEngineRuntime/CavaOptions.h>
+#include <PhosphorEngineRuntime/AudioSpectrumOptions.h>
 #include "placementi18n.h"
 
 #include <PhosphorAnimation/AnimationLimits.h>
@@ -15,7 +15,7 @@
 #include <PhosphorAnimation/AnimationShaderItemConfig.h>
 #include <PhosphorAnimation/AnimationShaderRegistry.h>
 #include <PhosphorAnimation/AnimationUniformExtension.h>
-#include <PhosphorAudio/CavaSpectrumProvider.h>
+#include <PhosphorAudio/PipeWireSpectrumProvider.h>
 #include <PhosphorAudio/IAudioSpectrumProvider.h>
 #include <PhosphorRendering/ShaderEffect.h>
 #include <PhosphorShaders/ShaderRegistry.h>
@@ -205,7 +205,7 @@ AnimationPreviewController::AnimationPreviewController(PhosphorAnimationShaders:
 
 AnimationPreviewController::~AnimationPreviewController()
 {
-    // Halt the external CAVA process directly rather than leaving it to the
+    // Halt PipeWire capture directly rather than leaving it to the
     // provider's destruction: no signal emission while being torn down.
     if (m_audio && m_audio->isRunning()) {
         m_audio->stop();
@@ -634,7 +634,7 @@ QVariant AnimationPreviewController::audioSpectrumVariant() const
 void AnimationPreviewController::startAudioCapture()
 {
     // Remembered even when the request cannot be honored right now
-    // (visualizer off, CAVA missing), so the setting turning on later
+    // (visualizer off, PipeWire unavailable), so the setting turning on later
     // resumes capture for a preview that is still open.
     m_captureRequested = true;
     if (m_audio && m_audio->isRunning()) {
@@ -643,12 +643,8 @@ void AnimationPreviewController::startAudioCapture()
     if (!audioVisualizerEnabled()) {
         return;
     }
-    if (!PhosphorAudio::CavaSpectrumProvider::isCavaInstalled()) {
-        qCDebug(lcCore) << "Animation preview: CAVA not available, audio-reactive preview disabled";
-        return;
-    }
     if (!m_audio) {
-        m_audio = std::make_unique<PhosphorAudio::CavaSpectrumProvider>();
+        m_audio = std::make_unique<PhosphorAudio::PipeWireSpectrumProvider>();
         connect(m_audio.get(), &PhosphorAudio::IAudioSpectrumProvider::spectrumUpdated, this,
                 [this](const QVector<float>& spectrum) {
                     // Unconditional emit. This is a capture-rate stream of float
@@ -658,11 +654,14 @@ void AnimationPreviewController::startAudioCapture()
                     Q_EMIT audioSpectrumChanged();
                 });
     }
-    // Options are applied at start only. A CAVA option change (bars,
+    if (!m_audio->isAvailable()) {
+        qCDebug(lcCore) << "Animation preview: PipeWire not available, audio-reactive preview disabled";
+        return;
+    }
+    // Options are applied at start only. An audio option change (bars,
     // framerate) made while a capture runs takes effect at the next
-    // start, exactly like the decoration preview twin. Deliberate: the
-    // provider restarts the external process on option changes anyway.
-    m_audio->setOptions(m_settings ? cavaOptionsFromSettings(m_settings) : PhosphorAudio::SpectrumOptions{});
+    // start, exactly like the decoration preview twin.
+    m_audio->setOptions(m_settings ? audioSpectrumOptionsFromSettings(m_settings) : PhosphorAudio::SpectrumOptions{});
     m_audio->start();
 }
 

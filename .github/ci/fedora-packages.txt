@@ -18,6 +18,8 @@ qt6-qtsvg-devel
 qt6-qtwayland-devel
 wayland-devel
 wayland-protocols-devel
+# Native PipeWire audio capture for phosphor-audio.
+pipewire-devel
 vulkan-headers
 # The optional lookups the Arch list also installs: KGlobalAccel
 # (phosphor-shortcuts), Kirigami (the QML tests of

@@ -261,12 +261,12 @@ Kirigami.Dialog {
     // clock's `running` and the audio capture, mirroring the editor dialog's
     // onAppActiveChanged: pane visibility alone does not drop when the
     // settings window is merely unfocused or covered, so without this gate an
-    // open dialog kept the 60 Hz tick and the CAVA child process running in
+    // open dialog kept the 60 Hz tick and audio capture running in
     // the background until the dialog closed.
     readonly property bool _appActive: Qt.application.state === Qt.ApplicationActive
 
     // Whether the browsed pack actually consumes the audio spectrum, so a
-    // non-audio pack's dialog session does not spawn the external CAVA process at all.
+    // non-audio pack's dialog session does not start PipeWire capture at all.
     // Only the animation controller can answer per pack (packInfo); the zone and
     // decoration controllers expose no such probe, so those kinds keep the historical
     // start-always behavior, a known cost until their bridges grow one. The pointer
@@ -433,7 +433,7 @@ Kirigami.Dialog {
         if (_livePreview)
             _armZoneRenderer();
         // Gate on _appActive: opening the dialog while the settings app
-        // is backgrounded must not start CAVA. The on_AppActiveChanged
+        // is backgrounded must not start audio capture. The on_AppActiveChanged
         // handler starts it when the app comes to the front.
         if (_livePreview && _appActive && _packWantsAudio())
             previewController.startAudioCapture();

@@ -425,7 +425,7 @@ private Q_SLOTS:
     }
 
     /// Audio capture must never start without the user's visualizer setting,
-    /// so a plain border preview cannot spawn a CAVA process. With null
+    /// so a plain border preview cannot start PipeWire capture. With null
     /// settings the getter is false, and start is a no-op.
     void audio_capture_stays_off_without_the_visualizer_setting()
     {
@@ -455,10 +455,10 @@ private Q_SLOTS:
     /// The republish is what drives the pane's "turn the visualizer on" notice,
     /// so it has to fire whether or not a preview is open. The start is gated
     /// on a standing capture request instead, because this controller outlives
-    /// any one dialog and reacting to the setting alone would spawn an external
-    /// CAVA process for a preview nobody is looking at.
+    /// any one dialog and reacting to the setting alone would start PipeWire
+    /// audio capture for a preview nobody is looking at.
     ///
-    /// Neither leg needs CAVA to exist: nothing here ever requests capture, so
+    /// Neither leg needs PipeWire to exist: nothing here ever requests capture, so
     /// the guard is what is being pinned, not the provider.
     void toggling_the_visualizer_setting_republishes_without_starting_capture()
     {

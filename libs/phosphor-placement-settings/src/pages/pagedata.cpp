@@ -324,7 +324,6 @@ const QList<PhosphorControl::ConfigEntry>& generalPageEntries()
             {QStringLiteral("audioReverse"), audio, CD::reverseKey(), analysis},
             {QStringLiteral("audioMonstercat"), audio, CD::monstercatKey(), analysis},
             {QStringLiteral("audioWaves"), audio, CD::wavesKey(), analysis},
-            {QStringLiteral("audioInputMethod"), audio, CD::inputMethodKey(), analysis},
             {QStringLiteral("audioInputSource"), audio, CD::inputSourceKey(), analysis},
             {QStringLiteral("suppressDefaultLayoutAssignment"), CD::snappingBehaviorWindowHandlingGroup(),
              CD::suppressDefaultLayoutAssignmentKey(), assignment},

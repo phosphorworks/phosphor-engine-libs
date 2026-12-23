@@ -36,7 +36,7 @@ namespace {
 using KeySet = QSet<std::pair<QString, QString>>;
 
 /// The anchors of the pickers that take their options from the page.
-const char* const kChoiceAnchors[] = {"audioChannelMode", "audioInputMethod", "osdStyle", "overlayDisplayMode"};
+const char* const kChoiceAnchors[] = {"audioChannelMode", "osdStyle", "overlayDisplayMode"};
 
 } // namespace
 
@@ -68,7 +68,6 @@ private Q_SLOTS:
             {CD::shadersAudioGroup(), CD::channelModeKey()},
             {CD::shadersAudioGroup(), CD::reverseKey()},
             {CD::shadersAudioGroup(), CD::extraSmoothingKey()},
-            {CD::shadersAudioGroup(), CD::inputMethodKey()},
             {CD::shadersAudioGroup(), CD::inputSourceKey()},
             {CD::snappingBehaviorWindowHandlingGroup(), CD::suppressDefaultLayoutAssignmentKey()},
             {CD::snappingBehaviorWindowHandlingGroup(), CD::sessionOnlyLayoutSwitchesKey()},

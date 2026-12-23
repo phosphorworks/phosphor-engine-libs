@@ -6,7 +6,7 @@
 #include "placementsettingsnamespace.h"
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
-#include <PhosphorEngineRuntime/CavaOptions.h>
+#include <PhosphorEngineRuntime/AudioSpectrumOptions.h>
 #include <PhosphorEngineRuntime/SettingsInterfaces.h>
 #include "shaderpreview/ishaderpreviewbackend.h"
 
@@ -103,7 +103,7 @@ public:
     {
         // Default-constructed options mirror the config defaults, so a null
         // settings pointer degrades to the same values a fresh install runs.
-        return m_settings ? cavaOptionsFromSettings(m_settings) : PhosphorAudio::SpectrumOptions{};
+        return m_settings ? audioSpectrumOptionsFromSettings(m_settings) : PhosphorAudio::SpectrumOptions{};
     }
 
 private:

@@ -334,9 +334,9 @@ void OverlayService::startShaderAnimation()
     const int interval = qRound(1000.0 / frameRate);
     m_shaderUpdateTimer->start(interval);
 
-    // CAVA runs independently (spun up lazily by syncCavaState when audio-viz
-    // is enabled and something audio-reactive is on screen). Just sync config
-    // in case frame rate changed since CAVA was started.
+    // Audio capture runs independently (spun up lazily by syncAudioSpectrumState when
+    // audio-viz is enabled and something audio-reactive is on screen). Just sync config
+    // in case frame rate changed since audio capture started.
     if (m_audioProvider && m_audioProvider->isRunning() && m_settings) {
         PhosphorAudio::SpectrumOptions opts = m_audioProvider->options();
         opts.framerate = frameRate;
@@ -348,10 +348,10 @@ void OverlayService::startShaderAnimation()
 
 void OverlayService::stopShaderAnimation()
 {
-    // Don't stop CAVA here — winding it down is owned by syncCavaState /
-    // scheduleIdleQuiesce (deferred a grace period so a quick re-show keeps it
-    // warm, then stopped once the overlay is no longer displaying). This function
-    // only clears stale spectrum from the overlay windows.
+    // Do not stop audio capture here. syncAudioSpectrumState and
+    // scheduleIdleQuiesce own shutdown after a grace period so a quick re-show
+    // stays warm. This function only clears stale spectrum data from overlay
+    // windows.
     // audioSpectrum lives on mainOverlaySlot() (the slot
     // Item that hosts the shader content), not on the shell window
     // root. PassiveOverlayShell.qml's mainOverlaySlot declares
@@ -404,11 +404,10 @@ void OverlayService::onAudioSpectrumUpdated(const QVector<float>& spectrum)
     // Pass QVector<float> wrapped in QVariant to avoid per-element QVariant boxing.
     // ZoneShaderItem::setAudioSpectrum() detects and unwraps QVector<float> directly.
     const QVariant wrapped = QVariant::fromValue(spectrum);
-    // Only push to the main overlay while it is actually displaying. During
-    // either grace window — post-hide, or warm-idled after a drag (m_visible
-    // stays true but m_overlayIdled is set, the windows mapped-but-blanked) —
-    // CAVA may still be running; pushing here would repaint invisible surfaces
-    // every frame for no benefit. isOverlayDisplaying() covers both.
+    // Push to the main overlay only while it displays content. Audio capture
+    // can stay active during a post-hide or warm-idle grace window. Pushing
+    // then repaints invisible surfaces every frame, so isOverlayDisplaying()
+    // gates both windows.
     if (isOverlayDisplaying()) {
         for (auto it = m_screenStates.cbegin(); it != m_screenStates.cend(); ++it) {
             if (!it.value().overlayPhysScreen) {
@@ -430,11 +429,10 @@ void OverlayService::onAudioSpectrumUpdated(const QVector<float>& spectrum)
         m_surfaceAnimator->setAudioSpectrum(spectrum);
     }
 
-    // Daemon-surface decoration audio: feed the same spectrum to any displaying
-    // OSD / popup whose decoration chain carries an audio-reactive pack, so its
-    // SurfaceDecoration forwards it to each stage's SurfaceShaderItem. Empty (a
-    // no-op) unless such a surface is visible — which is also what keeps CAVA
-    // running, so this only fires when there is a real audio spectrum to push.
+    // Feed the spectrum to every visible OSD or popup whose decoration chain
+    // includes an audio-reactive pack. SurfaceDecoration forwards it to each
+    // stage's SurfaceShaderItem. This list is empty unless such a surface is
+    // visible, which is also what keeps audio capture running.
     for (QQuickItem* slot : visibleAudioDecorationSlots()) {
         writeQmlProperty(slot, QString(OverlayQmlPropertyNames::AudioSpectrum), wrapped);
     }

@@ -144,7 +144,7 @@ void OverlayService::handleScreenAdded(QScreen* screen)
     // logically SHOWS the overlay. The transient m_visible=true set above
     // (needed so the create path builds windows) must not leak, or
     // isOverlayDisplaying() reports a resting daemon as displaying and a
-    // later settings-driven syncCavaState spins up the CAVA capture on a
+    // later settings-driven syncAudioSpectrumState spins up audio capture on a
     // blanked overlay.
     if (atRest) {
         m_visible = false;

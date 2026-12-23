@@ -17,7 +17,7 @@ namespace PhosphorPlacementSettings {
 /// This is the whole host-specific surface of the zone-shader live preview:
 /// *where the shader metadata comes from* and *which zones / screen / audio config
 /// to feed*. Everything downstream (geometry transform, p_<id> preamble,
-/// label/wallpaper textures, CAVA audio capture) is shared in the controller.
+/// label/wallpaper textures, PipeWire audio capture) is shared in the controller.
 ///
 /// Currently implemented only by the settings app, whose
 /// RegistryShaderPreviewBackend reads its local ShaderRegistry and a default
@@ -50,11 +50,11 @@ public:
     /// preview space. The settings app returns a default.
     virtual QSize targetScreenSize() const = 0;
 
-    /// Whether audio-reactive preview is enabled (CAVA spectrum). The settings app
+    /// Whether audio-reactive preview is enabled (PipeWire spectrum). The settings app
     /// reads it from ISettings directly.
     virtual bool audioVisualizerEnabled() const = 0;
 
-    /// The full CAVA analysis parameter set the preview's capture runs with
+    /// The full audio spectrum analysis parameter set the preview's capture runs with
     /// (only consulted when audioVisualizerEnabled()). Backed by the user's
     /// configured Shaders.Audio settings so the preview's bar motion matches
     /// the live daemon and effect output. The settings app reads it from ISettings

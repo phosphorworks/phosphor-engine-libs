@@ -80,6 +80,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-tile-engine`, `phosphor-engine-runtime`: `OverflowManager`, `AutotileEngine`, `EngineRuntime` and
   `EngineRuntime::Platform` have new members, so they change size and this breaks the ABI. Rebuild a host against the
   new headers.
+- `phosphor-engine-runtime`, `phosphor-placement-settings`: audio spectrum capture now uses
+  `PhosphorAudio::PipeWireSpectrumProvider` instead of the removed `CavaSpectrumProvider`. `CavaOptions.h` and
+  `cavaOptionsFromSettings()` are now `AudioSpectrumOptions.h` and `audioSpectrumOptionsFromSettings()`. This breaks the
+  API and the ABI. Rebuild consumers against the new header.
 
 ### Fixed
 
@@ -142,6 +146,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   argument of `QObject::destroyed` to `Surface`. The object is a plain `QObject` at that point, so the cast was
   undefined behavior, which UBSan reported at shutdown. The slot takes the pointer from its capture and uses it as a
   key only.
+
+### Removed
+
+- `phosphor-engine-runtime`, `phosphor-placement-settings`: the `Shaders.Audio/InputMethod` (`audioInputMethod`) setting,
+  its `ISettings` and `Settings` accessors, its `ConfigDefaults` helpers, and its settings UI picker are gone.
+  `GeneralPageController::cavaAvailable` and the missing-CAVA warning banner on the General page are also gone. Existing
+  config files that still hold `InputMethod` load cleanly and ignore the key.
 
 ## [0.3.0] - 2026-12-19
 

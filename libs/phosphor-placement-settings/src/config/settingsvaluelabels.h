@@ -119,11 +119,9 @@ QVariantList allEnumLabels();
 /// The tokens a settings PICKER should offer for @p key, when that is a strict
 /// subset of the key's legal values. Empty means offer every declared choice.
 ///
-/// Legal-set and UI-set are different contracts: a key can accept values on
-/// disk that the picker deliberately does not offer (the audio input backends
-/// beyond the supported three stay valid for hand-edited configs). The schema
-/// declares what is LEGAL, so the diff can name any stored value; this narrows
-/// what is OFFERED.
+/// Legal-set and UI-set are different contracts. A key can accept values on
+/// disk that the picker does not offer. The schema declares what is legal so
+/// diffs can name any stored value. This helper narrows what the picker offers.
 QStringList uiChoiceSubset(const QString& group, const QString& key);
 
 /// Every key carrying a declared presentation, as `{group, key}` maps. Exists so

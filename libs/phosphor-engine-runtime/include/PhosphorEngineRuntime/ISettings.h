@@ -1031,7 +1031,6 @@ Q_SIGNALS:
     void audioChannelModeChanged();
     void audioReverseChanged();
     void audioExtraSmoothingChanged();
-    void audioInputMethodChanged();
     void audioInputSourceChanged();
     // Global shortcuts
     void openEditorShortcutChanged();

@@ -204,49 +204,29 @@ phosphor_placement_settings_add_test(qml/test_placement_context.cpp QML)
 phosphor_placement_settings_add_test(qml/test_placement_qml_i18n.cpp)
 phosphor_placement_settings_add_test(qml/test_placement_qml_module.cpp QML)
 phosphor_placement_settings_add_test(qml/test_placement_qml_pages_load.cpp QML)
-# The pages also import the shader items, the zone items and Phosphor.Components,
-# which a host supplies. The test builds Phosphor.Components as a static module
-# from the pinned phosphor-components archive, so that every page compiles.
-# The module has no qmldir, so the test takes every QML file of its directory.
-# A file with a "pragma Singleton" line is a singleton.
-set(_phosphor_components_qml_dir "${phosphor-components_SOURCE_DIR}/libs/phosphor-components/qml/Phosphor/Components")
-file(GLOB _phosphor_components_qml CONFIGURE_DEPENDS "${_phosphor_components_qml_dir}/*.qml")
-if(NOT _phosphor_components_qml)
-    message(FATAL_ERROR "The phosphor-components archive has no QML file in ${_phosphor_components_qml_dir}")
-endif()
-foreach(_qml IN LISTS _phosphor_components_qml)
-    get_filename_component(_qml_basename "${_qml}" NAME)
-    set_source_files_properties("${_qml}" PROPERTIES QT_RESOURCE_ALIAS "${_qml_basename}")
-    file(STRINGS "${_qml}" _singleton_pragma REGEX "^pragma Singleton[ \t\r]*(//.*)?$")
-    if(_singleton_pragma)
-        set_source_files_properties("${_qml}" PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
-    endif()
-endforeach()
-qt_add_qml_module(phosphor_placement_settings_test_components
-    URI Phosphor.Components
-    VERSION 1.0
-    STATIC
-    QML_FILES ${_phosphor_components_qml}
-    OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/test-qml/Phosphor/Components
-)
-target_link_libraries(phosphor_placement_settings_test_components PUBLIC Qt6::Qml Qt6::Quick)
+# The pages also import the shader items, the zone items, Phosphor.Design, and
+# Phosphor.Components, which a host supplies. The top-level CMakeLists adds the
+# pinned phosphor-components modules as EXCLUDE_FROM_ALL static plugins so that
+# every page compiles.
 target_link_libraries(test_placement_qml_pages_load
     PRIVATE
         PhosphorSurfaceQuickQmlplugin
         PhosphorZoneRenderingQmlplugin
-        phosphor_placement_settings_test_componentsplugin
+        PhosphorDesignQmlplugin
+        PhosphorComponentsQmlplugin
 )
 # The singleton PlacementContext gives its settings to the zone colors of
 # Phosphor.Components, which a host supplies, and warns without them.
-target_link_libraries(test_placement_context PRIVATE phosphor_placement_settings_test_componentsplugin)
-target_link_libraries(test_placement_qml_module PRIVATE phosphor_placement_settings_test_componentsplugin)
-target_link_libraries(test_placement_module PRIVATE phosphor_placement_settings_test_componentsplugin)
+target_link_libraries(test_placement_context PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
+target_link_libraries(test_placement_qml_module PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
+target_link_libraries(test_placement_module PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
 # The layout card shows a thumbnail, which uses the zone items and Phosphor.Components.
 target_link_libraries(test_layout_card_focus
     PRIVATE
         PhosphorSurfaceQuickQmlplugin
         PhosphorZoneRenderingQmlplugin
-        phosphor_placement_settings_test_componentsplugin
+        PhosphorDesignQmlplugin
+        PhosphorComponentsQmlplugin
 )
 phosphor_placement_settings_add_test(rules/test_rule_controller.cpp)
 phosphor_placement_settings_add_test(rules/test_rule_controller_overview.cpp)
@@ -282,7 +262,7 @@ phosphor_placement_settings_add_test(pages/test_workspaces_config_pages.cpp
     NAME test_workspaces_config_pages_no_workspaces NO_WORKSPACES)
 phosphor_placement_settings_add_test(module/test_placement_module.cpp NAME test_placement_module_no_workspaces
     NO_WORKSPACES MODULE)
-target_link_libraries(test_placement_module_no_workspaces PRIVATE phosphor_placement_settings_test_componentsplugin)
+target_link_libraries(test_placement_module_no_workspaces PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
 phosphor_placement_settings_add_test(module/test_placement_module_testhost.cpp
     NAME test_placement_module_testhost_no_workspaces NO_WORKSPACES MODULE)
 

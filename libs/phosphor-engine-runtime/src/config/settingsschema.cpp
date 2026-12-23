@@ -303,8 +303,8 @@ bool isWholeTriggerList(const QVariant& v, QVariant (*canonical)(const QVariant&
 // ─── Shaders ────────────────────────────────────────────────────────────────
 // Controls: frame rate, plus the full audio-spectrum parameter set in the
 // Shaders.Audio sub-group. String choices are coerced by the ConfigDefaults
-// normalizers so hand-edited configs can't persist garbage; the input source
-// is free-form (the provider sanitizes it before it reaches cava).
+// normalizers so hand-edited configs cannot persist garbage. The input source
+// is free-form (the provider sanitizes it before passing it to PipeWire).
 
 void appendShadersSchema(PhosphorConfig::Schema& schema)
 {
@@ -351,14 +351,8 @@ void appendShadersSchema(PhosphorConfig::Schema& schema)
         {CD::extraSmoothingKey(), CD::audioExtraSmoothing(), QMetaType::Int,
          QStringLiteral("Additional smoothing applied on top of noise reduction."),
          clampInt(CD::audioExtraSmoothingMin(), CD::audioExtraSmoothingMax())},
-        {CD::inputMethodKey(), CD::audioInputMethod(), QMetaType::QString,
-         QStringLiteral("Leave on Automatic unless capture fails with the detected backend."),
-         [](const QVariant& v) {
-             return QVariant(CD::normalizeAudioInputMethod(v.toString()));
-         },
-         tokenChoices(CD::audioInputMethodOptions())},
         {CD::inputSourceKey(), CD::audioInputSource(), QMetaType::QString,
-         QStringLiteral("Capture device or monitor source. Keep it set to auto to follow the default output.")},
+         QStringLiteral("PipeWire capture node or monitor source. Keep it set to auto to follow the default output.")},
     };
 }
 

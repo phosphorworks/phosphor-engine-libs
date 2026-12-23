@@ -172,24 +172,24 @@ void OverlayService::applyDecoration(QObject* slot, const QString& surfacePath)
         writeQmlProperty(slot, QString(OverlayQmlPropertyNames::DecorationOuterPadding), 0.0);
         writeQmlProperty(slot, QString(OverlayQmlPropertyNames::BackdropTexture), QVariant());
         writeQmlProperty(slot, QString(OverlayQmlPropertyNames::DecorationChain), QVariant::fromValue(QVariantList()));
-        // No decoration -> no audio need on this slot; let CAVA wind down if it
-        // was only kept alive for an audio decoration here.
+        // Without a decoration, this slot needs no audio. Let audio capture
+        // wind down if only this slot kept it running.
         if (auto* item = qobject_cast<QQuickItem*>(slot)) {
             item->setProperty(OverlayQmlPropertyNames::WantsAudioDecoration.data(), false);
             // Symmetric with applyDecoration's UniqueConnection: an undecorated
             // slot no longer needs the show/hide hook (applyDecoration re-adds
             // it if the slot is decorated again).
-            disconnect(item, &QQuickItem::visibleChanged, this, &OverlayService::syncCavaState);
+            disconnect(item, &QQuickItem::visibleChanged, this, &OverlayService::syncAudioSpectrumState);
         } else {
             // Say so, for the reason applyDecoration's twin says it: falling silent here
             // leaves the slot carrying whatever audio flag a previous show set, and the
-            // syncCavaState below would then act on it. Unreachable today, since every
+            // syncAudioSpectrumState below would then act on it. Unreachable today, since every
             // caller hands a slot accessor, but the two halves of one pair must not state
             // opposite postures.
             qCWarning(lcOverlay) << "Surface decoration (" << surfacePath
                                  << "): slot is not a QQuickItem — its audio-reactive flag cannot be cleared";
         }
-        syncCavaState();
+        syncAudioSpectrumState();
     };
 
     if (!m_settings || !m_surfaceShaderRegistry) {
@@ -305,7 +305,7 @@ void OverlayService::applyDecoration(QObject* slot, const QString& surfacePath)
             continue;
         }
         // Audio-reactive pack in the chain -> this decoration slot wants the
-        // live CAVA spectrum (gated below so a plain border never starts audio).
+        // live audio spectrum (gated below so a plain border never starts audio).
         chainWantsAudio = chainWantsAudio || effect.audio;
         // A pack that samples the scene behind the surface gets the desktop
         // wallpaper as a stand-in for it (see the backdrop write below).
@@ -415,25 +415,24 @@ void OverlayService::applyDecoration(QObject* slot, const QString& surfacePath)
     writeQmlProperty(slot, QString(OverlayQmlPropertyNames::DecorationChain), QVariant::fromValue(stages));
 
     // Record whether this slot now carries an audio-reactive pack, then reconcile
-    // CAVA: a newly-decorated audio surface may need audio capture started, or a
+    // audio capture: a newly-decorated audio surface may need audio capture started, or a
     // change from audio to non-audio may let it wind down.
     // Every OSD slot is a QQuickItem (the show paths hand one down), so a
     // failed cast here means the caller passed something this function cannot
     // decorate at all. Say so rather than silently leaving the slot carrying
-    // whatever audio flag a previous show set, which syncCavaState would then
+    // whatever audio flag a previous show set, which syncAudioSpectrumState would then
     // act on.
     if (auto* item = qobject_cast<QQuickItem*>(slot)) {
         item->setProperty(OverlayQmlPropertyNames::WantsAudioDecoration.data(), chainWantsAudio);
-        // Decoration is often applied while the slot is still hidden (popups
-        // apply-then-show), so re-run syncCavaState whenever it shows/hides —
-        // that starts CAVA once an audio surface becomes visible and stops it on
-        // hide. UniqueConnection keeps re-decoration from stacking duplicates.
-        connect(item, &QQuickItem::visibleChanged, this, &OverlayService::syncCavaState, Qt::UniqueConnection);
+        // Popups often apply decoration while hidden. Re-run
+        // syncAudioSpectrumState on visibility changes to start capture on show
+        // and stop it on hide. UniqueConnection prevents duplicate connections.
+        connect(item, &QQuickItem::visibleChanged, this, &OverlayService::syncAudioSpectrumState, Qt::UniqueConnection);
     } else {
         qCWarning(lcOverlay) << "Surface decoration (" << surfacePath
                              << "): slot is not a QQuickItem — its audio-reactive flag cannot be updated";
     }
-    syncCavaState();
+    syncAudioSpectrumState();
 }
 
 } // namespace PhosphorEngineRuntime

@@ -52,7 +52,7 @@ inline QVector<PhosphorConfig::ChoiceDef> tokenChoices(std::initializer_list<QLa
 }
 
 /// Same, for a key whose token set already exists as a ConfigDefaults accessor
-/// (rendering backend, audio channel mode, audio input method). Reusing the
+/// (rendering backend, audio channel mode). Reusing the
 /// accessor keeps one list rather than a schema copy that can drift from the
 /// validator that normalizes against it.
 inline QVector<PhosphorConfig::ChoiceDef> tokenChoices(const QStringList& tokens)

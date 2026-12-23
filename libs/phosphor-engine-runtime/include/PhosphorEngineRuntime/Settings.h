@@ -854,7 +854,6 @@ public:
     Q_PROPERTY(bool audioReverse READ audioReverse WRITE setAudioReverse NOTIFY audioReverseChanged)
     Q_PROPERTY(
         int audioExtraSmoothing READ audioExtraSmoothing WRITE setAudioExtraSmoothing NOTIFY audioExtraSmoothingChanged)
-    Q_PROPERTY(QString audioInputMethod READ audioInputMethod WRITE setAudioInputMethod NOTIFY audioInputMethodChanged)
     Q_PROPERTY(QString audioInputSource READ audioInputSource WRITE setAudioInputSource NOTIFY audioInputSourceChanged)
 
     // Global Shortcuts (registered by ShortcutManager through its
@@ -2259,8 +2258,6 @@ public:
     void setAudioReverse(bool enable) override;
     int audioExtraSmoothing() const override;
     void setAudioExtraSmoothing(int percent) override;
-    QString audioInputMethod() const override;
-    void setAudioInputMethod(const QString& method) override;
     QString audioInputSource() const override;
     void setAudioInputSource(const QString& source) override;
 

@@ -13,7 +13,7 @@
 #include <memory>
 
 namespace PhosphorAudio {
-class CavaSpectrumProvider;
+class PipeWireSpectrumProvider;
 }
 
 namespace PhosphorSurfaceShaders {
@@ -52,7 +52,7 @@ class DecorationPreviewController : public QObject
 {
     Q_OBJECT
 
-    /// Live CAVA spectrum, forwarded to every chain stage so an audio-reactive
+    /// Live audio spectrum, forwarded to every chain stage so an audio-reactive
     /// pack (border-audio) reacts in the preview as it does on screen. Empty
     /// while capture is stopped or the audio visualizer is disabled.
     Q_PROPERTY(QVariant audioSpectrum READ audioSpectrumVariant NOTIFY audioSpectrumChanged)
@@ -141,9 +141,9 @@ public:
 
     /// Whether the user's audio visualizer setting is on.
     ///
-    /// This is the only gate on capture, alongside CAVA being installed:
+    /// This is the only gate on capture, alongside PipeWire availability:
     /// the detail dialog starts capture for whatever pack it is showing, so
-    /// an open dialog spins CAVA up even for a pack that reads no spectrum.
+    /// an open dialog starts audio capture even for a pack that reads no spectrum.
     /// The pane uses this to explain a dead visualizer to the user rather
     /// than to decide whether to capture. The zone preview controller
     /// behaves the same way.
@@ -185,10 +185,10 @@ private:
 
     PhosphorSurfaceShaders::SurfaceShaderRegistry* m_registry = nullptr;
     ISettings* m_settings = nullptr;
-    std::unique_ptr<PhosphorAudio::CavaSpectrumProvider> m_audio;
+    std::unique_ptr<PhosphorAudio::PipeWireSpectrumProvider> m_audio;
     /// Whether a host currently wants a live spectrum. Distinct from "the
     /// provider is running": capture can be legitimately suspended while the
-    /// request stands (visualizer off, CAVA absent).
+    /// request stands (visualizer off, PipeWire unavailable).
     bool m_captureRequested = false;
 
     /// Backing counter for previewRevision. Only ever bumped, never reset: QML

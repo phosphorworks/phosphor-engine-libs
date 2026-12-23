@@ -269,9 +269,9 @@ public:
     virtual int audioSpectrumBarCount() const = 0;
     virtual void setAudioSpectrumBarCount(int count) = 0;
 
-    // Audio spectrum analysis (Shaders.Audio) — the CAVA parameter set the
-    // spectrum providers run with. String values use the canonical config
-    // forms (ConfigDefaults::audioChannelModeOptions / audioInputMethodOptions).
+    // Audio spectrum analysis (Shaders.Audio) parameter set for spectrum
+    // providers. String values use the canonical config forms
+    // (ConfigDefaults::audioChannelModeOptions).
     virtual bool audioAutosens() const = 0;
     virtual void setAudioAutosens(bool enable) = 0;
     virtual int audioSensitivity() const = 0;
@@ -292,8 +292,6 @@ public:
     virtual void setAudioReverse(bool enable) = 0;
     virtual int audioExtraSmoothing() const = 0;
     virtual void setAudioExtraSmoothing(int percent) = 0;
-    virtual QString audioInputMethod() const = 0;
-    virtual void setAudioInputMethod(const QString& method) = 0;
     virtual QString audioInputSource() const = 0;
     virtual void setAudioInputSource(const QString& source) = 0;
 };
