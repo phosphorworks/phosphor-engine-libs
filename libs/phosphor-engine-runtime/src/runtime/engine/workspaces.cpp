@@ -489,7 +489,7 @@ void EngineRuntime::initializeWorkspaces()
             const QString key = entryId.isEmpty() ? name : entryId;
             offer(ShortcutIds::workspaceNamedFocusId(key),
                   entry.value(ConfigDefaults::namedEntryFocusShortcutField()).toString(),
-                  RuntimeI18n::tr("Focus Workspace \"%1\"", "named workspace shortcut").arg(name),
+                  RuntimeI18n::tr("Focus workspace \"%1\"", "named workspace shortcut").arg(name),
                   [this, entryId, name]() {
                       if (m_workspaceController) {
                           m_workspaceController->focusNamedWorkspace(entryId, name);
@@ -497,7 +497,7 @@ void EngineRuntime::initializeWorkspaces()
                   });
             offer(ShortcutIds::workspaceNamedMoveId(key),
                   entry.value(ConfigDefaults::namedEntryMoveShortcutField()).toString(),
-                  RuntimeI18n::tr("Move Window to Workspace \"%1\"", "named workspace shortcut").arg(name),
+                  RuntimeI18n::tr("Move window to workspace \"%1\"", "named workspace shortcut").arg(name),
                   [this, entryId, name]() {
                       if (m_workspaceController && m_windowTracker) {
                           m_workspaceController->moveWindowToNamedWorkspace(entryId, name,

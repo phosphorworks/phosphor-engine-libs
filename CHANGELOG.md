@@ -58,6 +58,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine-runtime`: the names of the shortcuts and of their groups use sentence case, such as "Move window
+  left". The names are the source texts of the translations. An app that translates them must change the source texts in
+  its catalogs when it moves its pin, or the names show in English.
 - `phosphor-scroll-engine`: `ScrollVisibleTile` has four new fields. The struct changes size and member layout, so this
   breaks the ABI. Rebuild consumers against the new header.
 - `phosphor-engine-runtime`: `IOverlayService::setWindowThumbnailDmabuf` returns `DmabufThumbnailResult` instead of

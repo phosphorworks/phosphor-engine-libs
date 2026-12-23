@@ -178,7 +178,7 @@ void EngineRuntime::showCheatsheetOnScreen(const QString& screenId)
     // meantime.)
     if (m_overlayService->isCheatsheetVisible()) {
         m_shortcutManager->registerAdhocShortcut(kCheatsheetDismissId, QKeySequence(Qt::Key_Escape),
-                                                 RuntimeI18n::tr("Dismiss Shortcut Cheatsheet"), [this] {
+                                                 RuntimeI18n::tr("Dismiss shortcut cheatsheet"), [this] {
                                                      if (m_overlayService) {
                                                          m_overlayService->hideCheatsheet();
                                                      }

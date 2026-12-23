@@ -305,7 +305,7 @@ Item {
             // snap_all arrives via the KWin effect's reportNavigationFeedback
             // relay (snaphandler.cpp) with the same tokens — and the OSD is
             // not told the mode. Same resolution as the shortcut's neutral
-            // "Arrange All Windows" label in the catalog.
+            // "Arrange all windows" label in the catalog.
             if (reason === "no_unsnapped_windows")
                 return qsTr("All windows are already arranged");
 

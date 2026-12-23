@@ -89,8 +89,8 @@ struct CatalogMeta
     // Optional cheatsheet display label. The registration description must
     // stand alone (System Settings lists it without context), but on the
     // sheet the group heading already carries the context, so rows that
-    // repeat it ("Rotate Virtual Screens Clockwise" under "Virtual
-    // Screens") overflow the column for no information. nullptr = use the
+    // repeat it ("Rotate virtual screens clockwise" under "Virtual
+    // screens") overflow the column for no information. nullptr = use the
     // registration description.
     const char* shortLabel = nullptr;
     // Optional plain-prose explanation of what the action does, surfaced as
@@ -117,7 +117,7 @@ struct CatalogMeta
     int rowOrder = 0;
     // Optional tr() disambiguation for shortLabel, for a short label whose
     // bare source text other parts of the application also translate (a
-    // generic "Move Up" on a list control). Last so the positional
+    // generic "Move up" on a list control). Last so the positional
     // initializers of the prefix arms below need not spell it.
     const char* shortLabelDisambiguation = nullptr;
 };
@@ -134,9 +134,9 @@ struct LabelWithContext
 constexpr int kNamedChordRowOrder = 9500;
 
 constexpr LabelWithContext kWorkspaceReorderUpLabel = QT_TRANSLATE_NOOP3(
-    "PhosphorEngineRuntime", "Move Up", "cheatsheet row moving the current workspace earlier in its monitor's list");
+    "PhosphorEngineRuntime", "Move up", "cheatsheet row moving the current workspace earlier in its monitor's list");
 constexpr LabelWithContext kWorkspaceReorderDownLabel = QT_TRANSLATE_NOOP3(
-    "PhosphorEngineRuntime", "Move Down", "cheatsheet row moving the current workspace later in its monitor's list");
+    "PhosphorEngineRuntime", "Move down", "cheatsheet row moving the current workspace later in its monitor's list");
 
 // The scrolling verbs do not fit under one heading. A single "Scrolling"
 // block ran to sixty-odd rows, which is a wall rather than a reference, so
@@ -183,9 +183,9 @@ constexpr ScrollCategory kScrollColumnsCategory = {
 constexpr ScrollCategory kScrollTabsCategory = {
     QT_TRANSLATE_NOOP3("PhosphorEngineRuntime", "Tabs", "scrolling cheatsheet category"), 12};
 constexpr ScrollCategory kScrollColumnWidthCategory = {
-    QT_TRANSLATE_NOOP3("PhosphorEngineRuntime", "Column Width", "scrolling cheatsheet category"), 13};
+    QT_TRANSLATE_NOOP3("PhosphorEngineRuntime", "Column width", "scrolling cheatsheet category"), 13};
 constexpr ScrollCategory kScrollWindowHeightCategory = {
-    QT_TRANSLATE_NOOP3("PhosphorEngineRuntime", "Window Height", "scrolling cheatsheet category"), 14};
+    QT_TRANSLATE_NOOP3("PhosphorEngineRuntime", "Window height", "scrolling cheatsheet category"), 14};
 constexpr ScrollCategory kScrollViewCategory = {
     QT_TRANSLATE_NOOP3("PhosphorEngineRuntime", "View", "scrolling cheatsheet category"), 15};
 constexpr ScrollCategory kScrollFloatingCategory = {
@@ -231,7 +231,7 @@ CatalogMeta catalogMetaForId(const QString& id)
         // tooltip promises the remembered window only conditionally — the
         // fallback scan is sorted, not recency-ordered.
         add(kIdSwitchFocusFloatTiling, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "General"), 0, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Switch Floating and Placed Focus"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Switch floating and placed focus"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Moves focus between the floating windows and the placed layout. It returns to "
                               "the window that last had focus there when that window is still available."),
@@ -267,8 +267,8 @@ CatalogMeta catalogMetaForId(const QString& id)
         // (System Settings lists it standalone), but the row is tagged "all"
         // and the action addresses zones only in snapping.
         add(kIdSnapAllWindows, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Layouts"), 1, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Arrange All Windows"));
-        // Heading is "Zones", not "Snap to Zone": the group holds mode-neutral
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Arrange all windows"));
+        // Heading is "Zones", not "Snap to zone": the group holds mode-neutral
         // rows (restore size, the numbered slots) whose keys address a zone in
         // snapping, a layout slot in tiling and a visible strip tile in
         // scrolling, so a snapping-vocabulary heading misreads them exactly as
@@ -285,20 +285,20 @@ CatalogMeta catalogMetaForId(const QString& id)
         add(kIdMoveWindowRight, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all");
         add(kIdMoveWindowUp, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all");
         add(kIdMoveWindowDown, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all");
-        // Directional focus is "Move Focus" on the sheet, not "Focus Zone":
+        // Directional focus is "Move focus" on the sheet, not "Focus zone":
         // the keys move focus to the neighbor in that direction, which is a
         // zone in snapping, a layout slot in tiling and a strip tile in
         // scrolling. The registration descriptions keep the zone wording —
         // System Settings lists them without the sheet's context — so only
         // the sheet labels are neutralized here.
         add(kIdFocusZoneLeft, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move Focus Left"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move focus left"));
         add(kIdFocusZoneRight, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move Focus Right"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move focus right"));
         add(kIdFocusZoneUp, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move Focus Up"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move focus up"));
         add(kIdFocusZoneDown, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move Focus Down"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move focus down"));
         add(kIdSwapWindowLeft, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all");
         add(kIdSwapWindowRight, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all");
         add(kIdSwapWindowUp, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all");
@@ -315,18 +315,18 @@ CatalogMeta catalogMetaForId(const QString& id)
         // address, so the two are not the same space and the wording here
         // must not be aligned with the tile-numbering wording elsewhere.
         add(kIdRotateWindowsCW, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Rotate Clockwise"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Rotate clockwise"));
         add(kIdRotateWindowsCCW, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Rotate Counterclockwise"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Rotate counterclockwise"));
         // Every engine implements the focus cycle and the router does not gate
         // it, so tagging it snapping-only dropped a working shortcut off the
         // sheet in the other two modes. The label drops "in Zone" with the
         // tag: what it cycles through is a zone in snapping, a layout slot in
         // tiling and a column's tiles in scrolling.
         add(kIdCycleWindowForward, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle Focus Forward"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle focus forward"));
         add(kIdCycleWindowBackward, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Windows"), 4, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle Focus Backward"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle focus backward"));
         // ── Dynamic workspaces (mode-neutral). The family holds grabs only
         // while the feature runs, and catalogRows() leaves parked rows out,
         // so with the feature off this block does not appear at all. The
@@ -334,18 +334,18 @@ CatalogMeta catalogMetaForId(const QString& id)
         // and the bound ones also stay rebindable in System Settings.
         // Short labels drop the "Workspace" the group heading already says.
         add(kIdWorkspaceFocusUp, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Workspaces"), 5, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus Above"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus above"));
         add(kIdWorkspaceFocusDown, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Workspaces"), 5, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus Below"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus below"));
         add(kIdWorkspaceMoveWindowUp, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Workspaces"), 5, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move Window Above"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move window above"));
         add(kIdWorkspaceMoveWindowDown, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Workspaces"), 5, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move Window Below"));
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move window below"));
         add(kIdWorkspaceMoveColumnUp, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Workspaces"), 5, "scrolling", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move Column Above"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move column above"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Moves the focused column to the workspace above."));
         add(kIdWorkspaceMoveColumnDown, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Workspaces"), 5, "scrolling",
-            nullptr, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move Column Below"),
+            nullptr, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move column below"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Moves the focused column to the workspace below."));
         add(kIdWorkspaceReorderUp, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Workspaces"), 5, "all", nullptr,
             kWorkspaceReorderUpLabel.source,
@@ -356,25 +356,25 @@ CatalogMeta catalogMetaForId(const QString& id)
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Moves the current workspace later in this monitor's list."),
             nullptr, kWorkspaceReorderDownLabel.comment);
         add(kIdWorkspaceMoveToMonitorLeft, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Workspaces"), 5, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move to Left Monitor"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move to left monitor"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Moves the current workspace and its windows to the monitor on the left."));
         add(kIdWorkspaceMoveToMonitorRight, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Workspaces"), 5, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move to Right Monitor"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move to right monitor"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Moves the current workspace and its windows to the monitor on the right."));
-        add(kIdSwapVirtualScreenLeft, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual Screens"), 8, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Swap Screen Left"));
-        add(kIdSwapVirtualScreenRight, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual Screens"), 8, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Swap Screen Right"));
-        add(kIdSwapVirtualScreenUp, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual Screens"), 8, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Swap Screen Up"));
-        add(kIdSwapVirtualScreenDown, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual Screens"), 8, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Swap Screen Down"));
-        add(kIdRotateVirtualScreensCW, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual Screens"), 8, "all", nullptr,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Rotate Clockwise"));
-        add(kIdRotateVirtualScreensCCW, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual Screens"), 8, "all",
-            nullptr, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Rotate Counterclockwise"));
+        add(kIdSwapVirtualScreenLeft, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual screens"), 8, "all", nullptr,
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Swap screen left"));
+        add(kIdSwapVirtualScreenRight, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual screens"), 8, "all", nullptr,
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Swap screen right"));
+        add(kIdSwapVirtualScreenUp, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual screens"), 8, "all", nullptr,
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Swap screen up"));
+        add(kIdSwapVirtualScreenDown, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual screens"), 8, "all", nullptr,
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Swap screen down"));
+        add(kIdRotateVirtualScreensCW, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual screens"), 8, "all", nullptr,
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Rotate clockwise"));
+        add(kIdRotateVirtualScreensCCW, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Virtual screens"), 8, "all",
+            nullptr, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Rotate counterclockwise"));
         add(kIdFocusMaster, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Autotile"), 9, "autotile");
         add(kIdSwapMaster, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Autotile"), 9, "autotile");
         add(kIdIncreaseMasterRatio, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Autotile"), 9, "autotile");
@@ -400,25 +400,25 @@ CatalogMeta catalogMetaForId(const QString& id)
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Moves focus to the last column."));
         add(kIdScrollFocusColumnLeft, kScrollFocusCategory.label.source, kScrollFocusCategory.order, "scrolling",
             kScrollFocusCategory.label.comment,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus Previous Column (Edge Stop)"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus previous column (edge stop)"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Moves focus one column toward the start of the strip and stops at the edge. The "
                               "regular focus shortcut continues onto the next monitor instead."));
         add(kIdScrollFocusColumnRight, kScrollFocusCategory.label.source, kScrollFocusCategory.order, "scrolling",
             kScrollFocusCategory.label.comment,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus Next Column (Edge Stop)"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus next column (edge stop)"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Moves focus one column toward the end of the strip and stops at the edge. The "
                               "regular focus shortcut continues onto the next monitor instead."));
         add(kIdScrollFocusColumnLeftOrLast, kScrollFocusCategory.label.source, kScrollFocusCategory.order, "scrolling",
             kScrollFocusCategory.label.comment,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus Previous Column (Wrap)"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus previous column (wrap)"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Moves focus one column toward the start of the strip, wrapping to the last column "
                               "at the edge."));
         add(kIdScrollFocusColumnRightOrFirst, kScrollFocusCategory.label.source, kScrollFocusCategory.order,
             "scrolling", kScrollFocusCategory.label.comment,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus Next Column (Wrap)"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Focus next column (wrap)"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Moves focus one column toward the end of the strip, wrapping to the first column "
                               "at the edge."));
@@ -440,11 +440,11 @@ CatalogMeta catalogMetaForId(const QString& id)
             kScrollColumnsCategory.label.comment, nullptr,
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Moves the focused column to the last position."));
         add(kIdScrollConsumeWindow, kScrollColumnsCategory.label.source, kScrollColumnsCategory.order, "scrolling",
-            kScrollColumnsCategory.label.comment, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Consume Window"),
+            kScrollColumnsCategory.label.comment, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Consume window"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Pulls a window from the next column into the focused column, stacking them."));
         add(kIdScrollExpelWindow, kScrollColumnsCategory.label.source, kScrollColumnsCategory.order, "scrolling",
-            kScrollColumnsCategory.label.comment, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Expel Window"),
+            kScrollColumnsCategory.label.comment, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Expel window"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Moves the focused window out of a shared column into a new column after it."));
         add(kIdScrollConsumeOrExpelLeft, kScrollColumnsCategory.label.source, kScrollColumnsCategory.order, "scrolling",
@@ -497,12 +497,12 @@ CatalogMeta catalogMetaForId(const QString& id)
                               "Shrinks the focused column along the strip by the configured step."));
         add(kIdScrollCycleColumnWidth, kScrollColumnWidthCategory.label.source, kScrollColumnWidthCategory.order,
             "scrolling", kScrollColumnWidthCategory.label.comment,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle Column Width"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle column width"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Steps the focused column through the screen's size presets along the strip."));
         add(kIdScrollCycleColumnWidthBack, kScrollColumnWidthCategory.label.source, kScrollColumnWidthCategory.order,
             "scrolling", kScrollColumnWidthCategory.label.comment,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle Column Width Back"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle column width back"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Steps the focused column through the screen's size presets along the strip, "
                               "in reverse."));
@@ -524,9 +524,9 @@ CatalogMeta catalogMetaForId(const QString& id)
                               "Toggles the focused column between covering the whole work area with no gaps "
                               "and its normal size. The covering state is the one the window's maximize "
                               "button shows."));
-        // No shortLabel: it used to read "Grow into Empty Space", which stopped
+        // No shortLabel: it used to read "Grow into empty space", which stopped
         // being unambiguous the moment the height twin landed. The
-        // registration names ("Grow Column / Window into Empty Space") say
+        // registration names ("Grow column / window into empty space") say
         // which one a row is, and shortening them back would put two
         // identical labels in the list.
         add(kIdScrollExpandColumn, kScrollColumnWidthCategory.label.source, kScrollColumnWidthCategory.order,
@@ -557,12 +557,12 @@ CatalogMeta catalogMetaForId(const QString& id)
                               "Shrinks the focused window within its column by the configured step."));
         add(kIdScrollCycleWindowHeight, kScrollWindowHeightCategory.label.source, kScrollWindowHeightCategory.order,
             "scrolling", kScrollWindowHeightCategory.label.comment,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle Window Height"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle window height"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Steps the focused window through the screen's size presets within its column."));
         add(kIdScrollCycleWindowHeightBack, kScrollWindowHeightCategory.label.source, kScrollWindowHeightCategory.order,
             "scrolling", kScrollWindowHeightCategory.label.comment,
-            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle Window Height Back"),
+            QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Cycle window height back"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Steps the focused window through the screen's size presets within its column, "
                               "in reverse."));
@@ -615,11 +615,11 @@ CatalogMeta catalogMetaForId(const QString& id)
                               "it."));
         // ── Floating ──
         add(kIdScrollMoveToFloating, kScrollFloatingCategory.label.source, kScrollFloatingCategory.order, "scrolling",
-            kScrollFloatingCategory.label.comment, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move to Floating"),
+            kScrollFloatingCategory.label.comment, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move to floating"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Makes the focused window float. Unlike the float toggle, it never re-tiles."));
         add(kIdScrollMoveToTiling, kScrollFloatingCategory.label.source, kScrollFloatingCategory.order, "scrolling",
-            kScrollFloatingCategory.label.comment, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move to Tiled"),
+            kScrollFloatingCategory.label.comment, QT_TRANSLATE_NOOP("PhosphorEngineRuntime", "Move to tiled"),
             QT_TRANSLATE_NOOP("PhosphorEngineRuntime",
                               "Returns the focused floating window to its column. Unlike the float toggle, "
                               "it never floats."));
@@ -931,12 +931,12 @@ QVariantList ShortcutManager::cheatsheetModel() const
         // Labels derive the digit range from kIndexedSlotCount, like the chip
         // token, so raising the constant cannot desynchronize the two.
         // "range of layout slots" disambiguation: the registration table uses
-        // the SAME source string with an ordinal ("Apply Layout 3"), and a
+        // the SAME source string with an ordinal ("Apply layout 3"), and a
         // locale may phrase a range differently from an ordinal — without the
         // context lupdate would merge the two into one translatable unit.
         {quickLayoutIds, digitTokens,
-         RuntimeI18n::tr("Apply Layout %1", "range of layout slots, e.g. 1-9").arg(digitRange), digitRange},
-        // "Zone", not "Snap to Zone": the group heading already carries that,
+         RuntimeI18n::tr("Apply layout %1", "range of layout slots, e.g. 1-9").arg(digitRange), digitRange},
+        // "Zone", not "Snap to zone": the group heading already carries that,
         // and the digits address a zone in snapping, a layout slot in tiling
         // and a visible tile in scrolling, so the row itself stays out of any
         // one mode's vocabulary.
@@ -952,10 +952,10 @@ QVariantList ShortcutManager::cheatsheetModel() const
         // disambiguations are needed for the same reason quick layouts' is:
         // the registration table uses these source strings with an ordinal.
         {workspaceMoveSlotIds, digitTokens,
-         RuntimeI18n::tr("Move Window to Workspace Slot %1", "range of workspace slots, e.g. 1-9").arg(digitRange),
+         RuntimeI18n::tr("Move window to workspace slot %1", "range of workspace slots, e.g. 1-9").arg(digitRange),
          digitRange},
         {workspaceFocusSlotIds, digitTokens,
-         RuntimeI18n::tr("Focus Workspace %1", "range of workspace slots, e.g. 1-9").arg(digitRange), digitRange},
+         RuntimeI18n::tr("Focus workspace %1", "range of workspace slots, e.g. 1-9").arg(digitRange), digitRange},
         // Ships unbound, so by default it folds into one unassigned row. A
         // user who binds all nine on one prefix gets the one range row the
         // other digit families give. Its prefix-generated explanation is
@@ -963,34 +963,34 @@ QVariantList ShortcutManager::cheatsheetModel() const
         // above sanctions. Disambiguated against the registration table's
         // ordinal use of the same source string.
         {scrollFocusTabIds, digitTokens,
-         RuntimeI18n::tr("Focus Tab %1", "range of tab ordinals, e.g. 1-9").arg(digitRange), digitRange},
+         RuntimeI18n::tr("Focus tab %1", "range of tab ordinals, e.g. 1-9").arg(digitRange), digitRange},
         {{QString::fromLatin1(kIdMoveWindowLeft), QString::fromLatin1(kIdMoveWindowRight),
           QString::fromLatin1(kIdMoveWindowUp), QString::fromLatin1(kIdMoveWindowDown)},
          arrowTokens,
-         RuntimeI18n::tr("Move Window"),
+         RuntimeI18n::tr("Move window"),
          arrowsTail},
         {{QString::fromLatin1(kIdFocusZoneLeft), QString::fromLatin1(kIdFocusZoneRight),
           QString::fromLatin1(kIdFocusZoneUp), QString::fromLatin1(kIdFocusZoneDown)},
          arrowTokens,
          // Mode-neutral, like the per-row labels: what it focuses is a zone in
          // snapping, a layout slot in tiling and a strip tile in scrolling.
-         RuntimeI18n::tr("Move Focus"),
+         RuntimeI18n::tr("Move focus"),
          arrowsTail},
         {{QString::fromLatin1(kIdSwapWindowLeft), QString::fromLatin1(kIdSwapWindowRight),
           QString::fromLatin1(kIdSwapWindowUp), QString::fromLatin1(kIdSwapWindowDown)},
          arrowTokens,
-         RuntimeI18n::tr("Swap Window"),
+         RuntimeI18n::tr("Swap window"),
          arrowsTail},
         {{QString::fromLatin1(kIdSpanWindowLeft), QString::fromLatin1(kIdSpanWindowRight),
           QString::fromLatin1(kIdSpanWindowUp), QString::fromLatin1(kIdSpanWindowDown)},
          arrowTokens,
-         RuntimeI18n::tr("Span Window"),
+         RuntimeI18n::tr("Span window"),
          arrowsTail},
         {{QString::fromLatin1(kIdSwapVirtualScreenLeft), QString::fromLatin1(kIdSwapVirtualScreenRight),
           QString::fromLatin1(kIdSwapVirtualScreenUp), QString::fromLatin1(kIdSwapVirtualScreenDown)},
          arrowTokens,
-         // Group heading ("Virtual Screens") carries the context.
-         RuntimeI18n::tr("Swap Screens"),
+         // Group heading ("Virtual screens") carries the context.
+         RuntimeI18n::tr("Swap screens"),
          arrowsTail},
     };
 

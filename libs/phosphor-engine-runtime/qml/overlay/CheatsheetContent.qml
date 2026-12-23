@@ -150,7 +150,7 @@ Item {
     }
 
     /// Query split into lowercased terms. Every term must appear somewhere in
-    /// a row for it to survive, so "col width" finds "Increase Column Width"
+    /// a row for it to survive, so "col width" finds "Increase column width"
     /// without the user having to type the words in order.
     readonly property var queryTerms: {
         const trimmed = root.query.trim();
