@@ -1,14 +1,14 @@
 {
     "id": "{e2b94d5e-1f6a-4c8b-ae3d-5b7c9e1f3a5b}",
-    "name": "Ultrawide Master + Stack",
-    "description": "40% master with 3 stacked zones, proportioned for 21:9 monitors",
+    "name": "Ultrawide Main and Stack",
+    "description": "A main zone with 40% of the width, and three more zones, for 21:9 monitors",
     "type": 5,
     "showZoneNumbers": true,
     "aspectRatioClass": "ultrawide",
     "zones": [
         {
             "id": "{e2b3c4d5-1111-4444-eeee-aaaaaaaaaaaa}",
-            "name": "Master",
+            "name": "Main",
             "zoneNumber": 1,
             "relativeGeometry": { "x": 0, "y": 0, "width": 0.4, "height": 1.0 }
         },

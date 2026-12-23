@@ -1,14 +1,14 @@
 {
     "id": "{2fda280b-728a-4ad6-9969-b94014017ba8}",
-    "name": "Master + Stack",
-    "description": "Classic tiling layout with 60% master and 40% stacked",
+    "name": "Main and Stack",
+    "description": "A main zone with 60% of the width, and three zones in a stack",
     "type": 5,
     "showZoneNumbers": true,
     "aspectRatioClass": "standard",
     "zones": [
         {
             "id": "{f1be23ab-dd54-4562-afe0-9024be856142}",
-            "name": "Master",
+            "name": "Main",
             "zoneNumber": 1,
             "relativeGeometry": { "x": 0, "y": 0, "width": 0.6, "height": 1.0 }
         },
