@@ -130,6 +130,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   start of the resize. It lost each window that opened since then and showed a gap for each window that closed.
 - `phosphor-tile-engine`: an interactive resize that ends after a window opened or closed changes no split ratio. Before,
   the ratio could go to another split. When it finishes, the engine lays the screen out again.
+- `phosphor-placement-settings`: the font dialog of the zone and tab labels has a row for the default font. The user can
+  select the font of the application by name, and a saved font with that name stays. Before, the dialog replaced it with
+  an empty value.
 - `phosphor-scroll-engine`: the answer to `toggleColumnTabbed` gives the new state, "on" or "off". Before, the reason
   was empty, so the display did not say which one it was.
 - `phosphor-engine-runtime`: the Snap bus verbs that take a window id now resolve a bare instance id or a stale id to

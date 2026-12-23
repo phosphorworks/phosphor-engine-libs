@@ -87,8 +87,8 @@ pages take no context property from a host:
 | A section of the host on a page | An `ExtensionSlot` of phosphor-control. The General page has `after:onScreenDisplay`, and the Behavior page of the workspaces has `before:workspacesBehavior` and `after:workspacesBehavior`. The Focused card of the Windows animations page has the extension point `focused-event`. |
 
 The pages also import `org.phosphor.control`, `org.phosphor.animation`, `org.phosphor.surface`,
-`org.phosphor.zonerendering`, `Phosphor.Components` and Kirigami at run time, from the plugins that the host process
-links. `Phosphor.Components` imports `Phosphor.Design`, so the host also supplies that module.
+`org.phosphor.zonerendering`, `Phosphor.Components`, `Phosphor.Design` and Kirigami at run time, from the plugins that
+the host process links.
 
 ## Host contract
 

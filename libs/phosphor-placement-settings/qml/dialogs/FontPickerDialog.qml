@@ -13,7 +13,14 @@ Kirigami.Dialog {
     // The font database queries: fontStylesForFamily, fontStyleWeight and
     // fontStyleItalic (FontStyles in C++, the `fonts` part of a ConfigPage).
     required property QtObject fonts
-    // Output properties (committed on accept)
+    // The name of the first row, which selects no family. The page says what
+    // the setting then follows.
+    property string defaultLabel: PlacementI18n.i18n("Default font")
+    // The family that shows when no family is selected, for the row, the styles
+    // and the preview.
+    property string defaultFamily: Qt.application.font.family
+    // Output properties (committed on accept). An empty family is the first
+    // row, the default font.
     property string selectedFamily: ""
     property int selectedWeight: Font.Bold
     property bool selectedItalic: false
@@ -35,8 +42,9 @@ Kirigami.Dialog {
     property var allFontFamilies: []
     property string searchText: ""
     property var availableStyles: []
-    property bool wasDefault: false
-    property string systemFontFamily: ""
+    // The chosen row of the family list: a family, or "" for the default font.
+    // A family with the name of the default font is a choice of its own.
+    property string workingChoice: ""
     // Preview text size (px), adjustable via slider
     property int previewSize: Kirigami.Units.gridUnit * 2
 
@@ -53,12 +61,8 @@ Kirigami.Dialog {
         if (allFontFamilies.length === 0)
             allFontFamilies = Qt.fontFamilies();
 
-        // Resolve system default font for display when no family is set
-        systemFontFamily = Qt.application.font.family;
-        wasDefault = (selectedFamily === "");
-        workingFamily = wasDefault ? systemFontFamily : selectedFamily;
         searchText = "";
-        updateStyles();
+        selectFamily(selectedFamily);
         visible = true;
         Qt.callLater(scrollToSelection);
         // Somewhere to type and somewhere to tab from. Without this the dialog
@@ -151,15 +155,9 @@ Kirigami.Dialog {
     }
 
     function scrollToSelection() {
-        if (workingFamily !== "") {
-            var families = visibleFamilies;
-            for (var i = 0; i < families.length; i++) {
-                if (families[i] === workingFamily) {
-                    familyList.positionViewAtIndex(i, ListView.Center);
-                    break;
-                }
-            }
-        }
+        var row = visibleFamilies.indexOf(workingChoice);
+        if (row !== -1)
+            familyList.positionViewAtIndex(row, ListView.Center);
         if (workingStyle !== "") {
             for (var j = 0; j < availableStyles.length; j++) {
                 if (availableStyles[j] === workingStyle) {
@@ -170,15 +168,11 @@ Kirigami.Dialog {
         }
     }
 
-    /// Commit a family choice. The single path a click and a keyboard Return
-    /// both take, so the two cannot drift.
+    /// Commit a family choice, "" for the default font. The single path a
+    /// click and a keyboard Return both take, so the two cannot drift.
     function selectFamily(family) {
-        workingFamily = family;
-        // Choosing the system family back re-selects follow-the-system rather
-        // than pinning that family by name. Unconditionally clearing this made
-        // the choice one-way: nothing inside the dialog could get back to it
-        // once any family had been chosen.
-        wasDefault = (family === systemFontFamily);
+        workingChoice = family;
+        workingFamily = family === "" ? defaultFamily : family;
         updateStyles();
     }
 
@@ -193,22 +187,28 @@ Kirigami.Dialog {
         requestedItalic = workingItalic;
     }
 
-    /// The family list the view actually shows, recomputed only when the
-    /// search text or the family set changes.
+    /// The text of a row of the family list.
+    function familyLabel(family) {
+        return family === "" ? defaultLabel : family;
+    }
+
+    /// The family list the view actually shows, with the default font first.
+    /// Recomputed only when the search text or the family set changes.
     ///
     /// A binding straight onto `filteredFamilies()` handed the ListView a NEW
     /// array on every keystroke, which tears down and rebuilds every visible
     /// delegate and resets `currentIndex`. That reset is why keyboard
     /// selection could not be wired to `currentIndex` safely: the index moved
-    /// under the user while they typed. Caching it makes the model identity
-    /// stable between keystrokes that do not change the result.
+    /// under the user while they typed. One property gives all readers the
+    /// same array, and only a change of the search makes a new one.
     readonly property var visibleFamilies: {
+        var rows = [""].concat(allFontFamilies);
         if (searchText === "")
-            return allFontFamilies;
+            return rows;
 
         var lower = searchText.toLowerCase();
-        return allFontFamilies.filter(function (f) {
-            return f.toLowerCase().indexOf(lower) !== -1;
+        return rows.filter(function (f) {
+            return familyLabel(f).toLowerCase().indexOf(lower) !== -1;
         });
     }
 
@@ -218,8 +218,7 @@ Kirigami.Dialog {
     preferredWidth: Math.min(Kirigami.Units.gridUnit * 32, parent.width * 0.85)
     preferredHeight: Math.min(Kirigami.Units.gridUnit * 30, parent.height * 0.85)
     onAccepted: {
-        // If user didn't change from system default, keep empty (= follow system)
-        selectedFamily = (wasDefault && workingFamily === systemFontFamily) ? "" : workingFamily;
+        selectedFamily = workingChoice;
         selectedWeight = workingWeight;
         // The weight commits the RESOLVED face, because the fallback picked a
         // real nearer weight and persisting an unachievable one would only
@@ -264,6 +263,7 @@ Kirigami.Dialog {
 
                 ListView {
                     id: familyList
+                    objectName: "font-family-list"
 
                     Layout.fillWidth: true
                     Layout.fillHeight: true
@@ -277,7 +277,7 @@ Kirigami.Dialog {
                     // field causes) and overwrite the user's choice while
                     // they were still typing. So the arrow keys move the
                     // cursor, and only an explicit Return or click commits it.
-                    currentIndex: dialog.visibleFamilies.indexOf(dialog.workingFamily)
+                    currentIndex: dialog.visibleFamilies.indexOf(dialog.workingChoice)
                     Keys.onReturnPressed: familyList.commitCurrent()
                     Keys.onEnterPressed: familyList.commitCurrent()
 
@@ -293,9 +293,9 @@ Kirigami.Dialog {
 
                     delegate: ItemDelegate {
                         width: familyList.width - (familyList.ScrollBar.vertical.visible ? familyList.ScrollBar.vertical.width : 0)
-                        text: modelData
-                        font.family: modelData
-                        highlighted: modelData === dialog.workingFamily
+                        text: dialog.familyLabel(modelData)
+                        font.family: modelData === "" ? dialog.defaultFamily : modelData
+                        highlighted: modelData === dialog.workingChoice
                         onClicked: dialog.selectFamily(modelData)
                     }
                 }

@@ -388,7 +388,7 @@ void appendAppearanceSchema(PhosphorConfig::Schema& schema)
         {CD::fontColorKey(), CD::themeFallbackColorDefault(), QMetaType::QString,
          QStringLiteral("Color of the zone label text. Empty follows the color scheme."), canonicalThemeFallbackColor},
         {CD::fontFamilyKey(), CD::labelFontFamily(), QMetaType::QString,
-         QStringLiteral("Typeface for zone labels. Empty follows the system font."),
+         QStringLiteral("Typeface for zone labels. Empty uses the default font."),
          canonicalFontFamily(PhosphorEngineRules::MaxFontFamilyLength)},
         {CD::fontSizeScaleKey(), CD::labelFontSizeScale(), QMetaType::Double,
          QStringLiteral("Size multiplier for zone label text."),
