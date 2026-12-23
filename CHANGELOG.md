@@ -83,6 +83,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-scroll-engine`: the answer to `toggleColumnTabbed` gives the new state, "on" or "off". Before, the reason
+  was empty, so the display did not say which one it was.
 - `phosphor-engine-runtime`: the Snap bus verbs that take a window id now resolve a bare instance id or a stale id to
   the canonical id first. Earlier, `toggleFloatForWindow` with a bare id floated a second entry and left the window at
   its zone geometry. `resnapFromAutotileOrder` and `handleBatchedResnap` sent the bare id to the compositor, which moved

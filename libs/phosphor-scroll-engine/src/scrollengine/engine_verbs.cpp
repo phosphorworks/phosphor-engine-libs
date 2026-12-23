@@ -312,9 +312,13 @@ void ScrollEngine::toggleColumnTabbed(const QString& screenId)
         applyLayout(screen, false);
         Q_EMIT placementChanged(screen);
     }
-    Q_EMIT navigationFeedback(changed, action,
-                              changed ? QString() : (noRoom ? QStringLiteral("no_room") : QStringLiteral("no_target")),
-                              sourceWindow, changed ? state->strip().activeWindowId() : QString(), screen);
+    // The reason of a success is the new state, as for "fullscreen".
+    const Column* const after = changed ? state->strip().activeColumn() : nullptr;
+    const QString resultingState =
+        after != nullptr && after->display == ColumnDisplay::Tabbed ? QStringLiteral("on") : QStringLiteral("off");
+    Q_EMIT navigationFeedback(
+        changed, action, changed ? resultingState : (noRoom ? QStringLiteral("no_room") : QStringLiteral("no_target")),
+        sourceWindow, changed ? state->strip().activeWindowId() : QString(), screen);
 }
 
 void ScrollEngine::cycleColumnPresetWidth(int delta, const QString& screenId)
