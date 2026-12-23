@@ -103,14 +103,9 @@ Item {
         showZoneNumbers: true
         zoneNumberDisplay: root.zoneNumberDisplay
         producesOverlappingZones: root._currentAlgoProducesOverlappingZones
-        // Straight from the shared zone-color pipeline (ZoneColorDefaults
-        // resolves the user's effective zone colors, the same values the daemon
-        // pushes into its live overlays). Fidelity is base-color-only: the
-        // border alpha is re-applied at a fixed 0.9 and fill opacity comes from
-        // ZonePreview's activeOpacity, so a custom alpha in the effective
-        // colors is not reproduced here.
+        // The same zone colors as in the popups of the overlay service.
         highlightColor: Components.ZoneColorDefaults.previewActiveZoneColor
-        borderColor: Qt.rgba(Components.ZoneColorDefaults.previewZoneBorderColor.r, Components.ZoneColorDefaults.previewZoneBorderColor.g, Components.ZoneColorDefaults.previewZoneBorderColor.b, 0.9)
+        borderColor: Components.ZoneColorDefaults.previewZoneBorderColor
         zonePadding: 1
         edgeGap: 0
         minZoneSize: 4

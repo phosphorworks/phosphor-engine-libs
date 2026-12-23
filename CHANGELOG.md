@@ -61,6 +61,32 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: the names of the shortcuts and of their groups use sentence case, such as "Move window
   left". The names are the source texts of the translations. An app that translates them must change the source texts in
   its catalogs when it moves its pin, or the names show in English.
+- `phosphor-engine-runtime`: the overlays use Phosphor.Design in place of Kirigami. A host links the QML modules
+  Phosphor.Components and Phosphor.Design (`PhosphorDesignQmlplugin`). The colors follow the scheme that the shell of
+  the desktop publishes, and else the palette of the application, both live. The zone colors of the user still apply to
+  the zones.
+- `phosphor-engine-runtime`: the displays are at the bottom of the screen. The answer to a key is a zone with its
+  picture, a level, a state, or one sentence. A key whose result the user sees has no display. The displays and the
+  layout cards have no "Manual", "Dynamic" or ratio badge, and a zone shows its number only.
+- `phosphor-engine-runtime`: the layout picker and the shortcut list shade the screen behind them, as snap assist does.
+- `phosphor-engine-runtime`: a card has a thin border and no shadow by default, as in Phosphor.Design. The shadow
+  pack stays available. A list of packs that the user saved does not change. If the user changed only parameters, the
+  shadow goes away until the user adds the pack, and the saved parameters then apply again.
+- `phosphor-engine-runtime`: the snap assist card shows the name and the icon of the application, or the picture of the
+  window. The label font settings apply to the zone numbers only.
+- `phosphor-engine-runtime`: the shortcut list shows the actions that have a key, with a list of the modes that are on.
+  A search finds the actions of all these modes. `showCheatsheet` and `refreshCheatsheet` take `snappingAvailable`.
+  This breaks the API.
+- `phosphor-engine-runtime`: `OverlayService::showLayoutOsd` takes no category and no `autoAssign` flag,
+  `showScrollingTemplateOsd` takes no id, and `showMessageOsd` takes the place of `showDisabledOsd` and `showInfoOsd`.
+  This breaks the API.
+- `phosphor-engine`: `SnapAssist::thumbnailBoxPx` takes only the output scale, because the picture of a window has one
+  largest size. This breaks the API.
+- `phosphor-engine-runtime`: the default look of a zone is the one of the design system: a thin fill in the color of a
+  surface, an edge of 1 px in a weak tone of the text, and corners of 14 px. A value that the user saved still
+  applies. A zone that gets the window always has an edge in the highlight color. A zone in a picture of a layout is a
+  solid tile. `IZoneVisualizationSettings` has `inactiveColorRaw` and `borderColorRaw`, which breaks the API.
+- The bundled layout "BSP" has the name "Offset Grid". Its id stays the same.
 - `phosphor-scroll-engine`: `ScrollVisibleTile` has four new fields. The struct changes size and member layout, so this
   breaks the ABI. Rebuild consumers against the new header.
 - `phosphor-engine-runtime`: `IOverlayService::setWindowThumbnailDmabuf` returns `DmabufThumbnailResult` instead of

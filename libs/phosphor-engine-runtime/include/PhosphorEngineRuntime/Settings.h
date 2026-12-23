@@ -1125,9 +1125,9 @@ public:
     void setLabelFontColor(const QColor& color) override;
     QString highlightColorRaw() const;
     void setHighlightColorRaw(const QString& color);
-    QString inactiveColorRaw() const;
+    QString inactiveColorRaw() const override;
     void setInactiveColorRaw(const QString& color);
-    QString borderColorRaw() const;
+    QString borderColorRaw() const override;
     void setBorderColorRaw(const QString& color);
     QString labelFontColorRaw() const;
     void setLabelFontColorRaw(const QString& color);

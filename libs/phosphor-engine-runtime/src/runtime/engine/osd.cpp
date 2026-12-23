@@ -429,7 +429,7 @@ void EngineRuntime::showContextDisabledOsd(const QString& screenId, int desktop,
     QString reasonText;
     switch (reason) {
     case DisabledReason::MonitorDisabled:
-        reasonText = RuntimeI18n::tr("Disabled on this monitor");
+        reasonText = RuntimeI18n::tr("Off on this screen");
         break;
     case DisabledReason::DesktopDisabled: {
         QString desktopLabel;
@@ -454,7 +454,7 @@ void EngineRuntime::showContextDisabledOsd(const QString& screenId, int desktop,
         if (desktopLabel.isEmpty()) {
             desktopLabel = RuntimeI18n::tr("Desktop %1").arg(desktop);
         }
-        reasonText = RuntimeI18n::tr("Disabled on %1").arg(desktopLabel);
+        reasonText = RuntimeI18n::tr("Off on %1").arg(desktopLabel);
         break;
     }
     case DisabledReason::ActivityDisabled: {
@@ -463,9 +463,9 @@ void EngineRuntime::showContextDisabledOsd(const QString& screenId, int desktop,
             activityLabel = m_activityManager->activityName(activity);
         }
         if (activityLabel.isEmpty()) {
-            reasonText = RuntimeI18n::tr("Disabled on this activity");
+            reasonText = RuntimeI18n::tr("Off on this activity");
         } else {
-            reasonText = RuntimeI18n::tr("Disabled on %1").arg(activityLabel);
+            reasonText = RuntimeI18n::tr("Off on %1").arg(activityLabel);
         }
         break;
     }
@@ -474,7 +474,7 @@ void EngineRuntime::showContextDisabledOsd(const QString& screenId, int desktop,
     }
 
     if (style == OsdStyle::Preview && m_overlayService) {
-        m_overlayService->showDisabledOsd(reasonText, screenId);
+        m_overlayService->showMessageOsd(reasonText, QStringLiteral("power"), screenId);
         qCInfo(lcDaemon) << "Showing disabled preview OSD:" << reasonText << "screen=" << screenId;
         return;
     }
@@ -495,7 +495,7 @@ void EngineRuntime::showNotAssignedOsd(const QString& screenId)
     }
     const QString text = RuntimeI18n::tr("No layout assigned");
     if (style == OsdStyle::Preview && m_overlayService) {
-        m_overlayService->showDisabledOsd(text, screenId);
+        m_overlayService->showMessageOsd(text, QStringLiteral("zones"), screenId);
         qCInfo(lcDaemon) << "Showing not-assigned preview OSD: screen=" << screenId;
         return;
     }
@@ -703,7 +703,7 @@ void EngineRuntime::showScrollingTemplateOsd(const PhosphorZones::ScrollingTempl
         zoneMap[QLatin1String("useCustomColors")] = false;
         zones.append(zoneMap);
     }
-    m_overlayService->showScrollingTemplateOsd(templ.id.toString(), templ.name, zones, verticalAxis, screenId, locked);
+    m_overlayService->showScrollingTemplateOsd(templ.name, zones, verticalAxis, screenId, locked);
 }
 
 void EngineRuntime::showLayoutOsdForAlgorithm(const QString& algorithmId, const QString& displayName,
@@ -793,10 +793,8 @@ void EngineRuntime::showLayoutOsdForAlgorithm(const QString& algorithmId, const 
                 zones.append(zoneMap);
             }
             QString layoutId = PhosphorLayout::LayoutId::makeAutotileId(algorithmId);
-            m_overlayService->showLayoutOsd(layoutId, displayName, zones,
-                                            static_cast<int>(PhosphorZones::LayoutCategory::Autotile), false, screenId,
-                                            algo->supportsMasterCount(), algo->producesOverlappingZones(),
-                                            algo->zoneNumberDisplay(), masterCount);
+            m_overlayService->showLayoutOsd(layoutId, displayName, zones, screenId, algo->supportsMasterCount(),
+                                            algo->producesOverlappingZones(), algo->zoneNumberDisplay(), masterCount);
             qCInfo(lcDaemon) << "Preview OSD: algorithm=" << displayName << "screen=" << screenId;
         } else {
             qCWarning(lcDaemon) << "Overlay service not available for preview OSD";

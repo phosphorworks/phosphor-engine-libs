@@ -107,6 +107,22 @@ private Q_SLOTS:
         QVERIFY2(failures.isEmpty(), qPrintable(failures.join(QLatin1Char('\n'))));
     }
 
+    /// A layout has fixed zones, so the name of the first layout is not the
+    /// name of a tiling algorithm. Settings store the id, which stays the same.
+    void theFirstLayoutHasNoAlgorithmName()
+    {
+        QString error;
+        const auto layout = readObject(dataDir(QStringLiteral("layouts")).filePath(QStringLiteral("bsp.json")), &error);
+        QVERIFY2(layout, qPrintable(error));
+        QCOMPARE(layout->value(QLatin1String("id")).toString(),
+                 QStringLiteral("{1c85ee9a-25f6-4109-a074-b0bc7072418c}"));
+        const QString shown = layout->value(QLatin1String("name")).toString();
+        for (const QString& name : filesIn(QStringLiteral("algorithms"), QStringLiteral("*.luau"))) {
+            QVERIFY2(shown.compare(QFileInfo(name).completeBaseName(), Qt::CaseInsensitive) != 0, qPrintable(shown));
+        }
+        QVERIFY2(shown != QLatin1String("Binary Split"), qPrintable(shown));
+    }
+
     void scrollingTemplatesMatchTheSchemaAndParse()
     {
         const QStringList files = filesIn(QStringLiteral("scrolling-templates"), QStringLiteral("*.json"));

@@ -38,8 +38,9 @@ These rules apply to `CMakeLists.txt` files and `cmake/` modules in phosphor-eng
 - `cmake/PhosphorEngineLibsDependencies.cmake` pins the phosphor-libs commit and CPM.cmake. For the tests only, it
   also pins a phosphor-shader-packs commit and a phosphor-components commit (`PHOSPHOR_ENGINE_LIBS_TEST_DEPS`), and
   the glslang release that `phosphor_engine_libs_put_glslang_on_test_path()` puts on `PATH`.
-- The placement settings test builds the `Phosphor.Components` QML of that phosphor-components commit so every page
-  compiles. Pin a phosphor-components commit that pins the same phosphor-libs commit as this file.
+- The tests add the `phosphor-design` and `phosphor-components` libraries of that phosphor-components commit. The
+  placement settings test and the overlay test link their QML modules, so every page and overlay compiles. Pin a
+  phosphor-components commit that pins the same phosphor-libs commit as this file.
 - Luau and jsoncons come from phosphor-libs' own pins at that commit. `nix/package.nix` repeats the phosphor-libs
   archive, and, for a build with tests, the phosphor-shader-packs and phosphor-components archives.
 - The Nix package builds the pinned phosphor-libs as a derivation of its own (`nix/phosphor-libs.nix`), links it

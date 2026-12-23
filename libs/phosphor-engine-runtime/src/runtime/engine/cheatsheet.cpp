@@ -166,8 +166,8 @@ void EngineRuntime::showCheatsheetOnScreen(const QString& screenId)
 
     const CheatsheetPushState push = cheatsheetPushStateFor(screenId);
     m_overlayService->showCheatsheet(screenId, m_shortcutManager->cheatsheetModel(), push.modeString,
-                                     push.autotileAvailable, push.scrollingAvailable, push.layoutsAvailable,
-                                     push.layoutsAreTemplates);
+                                     push.snappingAvailable, push.autotileAvailable, push.scrollingAvailable,
+                                     push.layoutsAvailable, push.layoutsAreTemplates);
 
     // Bind Escape only on a successful show — showCheatsheet bails on
     // missing screen/shell/catalog, and the sheet's own dismiss path is the
@@ -205,8 +205,9 @@ void EngineRuntime::refreshCheatsheetIfVisible()
         return;
     }
     const CheatsheetPushState push = cheatsheetPushStateFor(screenId);
-    m_overlayService->refreshCheatsheet(m_shortcutManager->cheatsheetModel(), push.modeString, push.autotileAvailable,
-                                        push.scrollingAvailable, push.layoutsAvailable, push.layoutsAreTemplates);
+    m_overlayService->refreshCheatsheet(m_shortcutManager->cheatsheetModel(), push.modeString, push.snappingAvailable,
+                                        push.autotileAvailable, push.scrollingAvailable, push.layoutsAvailable,
+                                        push.layoutsAreTemplates);
 }
 
 bool EngineRuntime::modeEnabled(PhosphorZones::AssignmentEntry::Mode mode) const
@@ -250,7 +251,7 @@ void EngineRuntime::showModelessOsd(const QString& screenId)
     }
     const QString text = RuntimeI18n::tr("No placement mode is turned on");
     if (style == OsdStyle::Preview && m_overlayService) {
-        m_overlayService->showDisabledOsd(text, screenId);
+        m_overlayService->showMessageOsd(text, QStringLiteral("info"), screenId);
         qCInfo(lcDaemon) << "Cheatsheet: modeless context, preview OSD screen=" << screenId;
         return;
     }
@@ -288,8 +289,11 @@ EngineRuntime::CheatsheetPushState EngineRuntime::cheatsheetPushStateFor(const Q
     // fallback path that differs from the routed one, and reading the routed
     // engine would tag scrolling's template rows with placement wording.
     const LayoutSupport support = layoutSupportForCheatsheetMode(mode, screenId);
-    return {cheatsheetModeString(mode), m_settings && m_settings->autotileEnabled(),
-            m_settings && m_settings->scrollingEnabled(), support != LayoutSupport::None,
+    return {cheatsheetModeString(mode),
+            modeEnabled(Mode::Snapping),
+            m_settings && m_settings->autotileEnabled(),
+            m_settings && m_settings->scrollingEnabled(),
+            support != LayoutSupport::None,
             support == LayoutSupport::Templates};
 }
 

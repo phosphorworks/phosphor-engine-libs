@@ -2,673 +2,506 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import org.kde.kirigami as Kirigami
 import Phosphor.Components as Components
+import Phosphor.Design
 
 /**
- * Navigation OSD content — Item-rooted body for use inside the
- * PassiveOverlayShell host that swaps OSD modes via its osdSlot Loader.
+ * The answer to a key that moves a window or changes the layout.
  *
- * Phase 5: surface lifecycle + show/hide animations are driven entirely by
- * PhosphorAnimationLayer::SurfaceAnimator (registered for the notification
- * scope with the shared OSD config — `osd.show` / `osd.pop` / `osd.hide`).
- * The library handles the visual fade by animating Window.contentItem
- * opacity + scale on the host surface, and PhosphorLayer::Surface handles
- * `Qt.WindowTransparentForInput` on the underlying QWindow during hide.
+ * The answer has one of five forms: a position (a small picture of the layout
+ * and the number of the zone), a level (a meter and its number), a state that
+ * is on or off, the reason why a key did nothing, and an action that the
+ * engine did not complete. Only the last one is an error.
  *
- * This Item only owns:
- *   - Data properties written by C++ (action, reason, zones, …)
- *   - Computed messageText + container layout
- *   - The auto-dismiss Timer + dismissRequested signal, forwarded by the
- *     shell host as `osdDismissRequested` and routed by C++ to
- *     OverlayService::onOsdDismissRequested → ShellHost::hideSlot
+ * An action whose result the user sees on the screen has no display. The
+ * overlay service does not show this content for one (see
+ * navigationResultIsVisible in osd.cpp).
  */
-Item {
+OsdCard {
     id: root
 
-    // ── Data properties ───────────────────────────────────────────────────
     property bool success: true
-    // One of the tokens handled by successMessage() and/or failureMessage():
-    // "rotate", "move", "span", "focus", "swap", "push", "restore", "float",
-    // "snap", "cycle", "focus_master", "swap_master", "master_ratio",
-    // "master_count", "retile", "resnap", "resize", "tabbed", "fullscreen",
-    // "consume", "expel", "center", "scroll", "snap_assist", "snap_all", "swap_vs",
-    // "rotate_vs", "layout" ("layout" is failure-only by producer contract;
-    // see failureMessage).
+    /// The action token of the engine, for example "move" or "master_ratio".
     property string action: ""
-    property string reason: "" // Failure reason if !success, direction for rotation (clockwise/counterclockwise) or travel ("left"/"right"/"up"/"down", optionally prefixed "screen:" or "desktop:" for a crossing), float state (floated/floating/tiled/snapped/unfloated/overflow), or windowed-fullscreen state ("on"/"off")
+    /// The reason why the action did nothing when `success` is false. For a
+    /// success it is the direction ("left", "screen:left", "desktop:left"),
+    /// the new state ("on", "off", "floated", "tiled") or the new value
+    /// ("increased:65").
+    property string reason: ""
     property var zones: []
-    property var highlightedZoneIds: [] // Zone IDs involved (target zones; a WINDOW id for the float-family actions)
-    property string sourceZoneId: "" // Source zone for move/swap operations (a WINDOW id for the float-family actions)
-    property int windowCount: 1 // Number of windows affected (for rotation)
-    // Auto-dismiss interval — a local constant (readonly: no C++ path
-    // writes it and the shell does not forward it). Show/hide fade shapes
-    // are owned by the SurfaceAnimator's `osd.show` / `osd.pop` /
-    // `osd.hide` profile JSONs; tune the JSONs to adjust the
-    // appear/disappear feel rather than re-introducing per-window
-    // duration overrides here.
-    readonly property int displayDuration: 1000
-    // Theme colors
-    property color backgroundColor: Kirigami.Theme.backgroundColor
-    property color textColor: Kirigami.Theme.textColor
-    // Unread by this content body, but part of the OSD slot forwarding
-    // contract: PassiveOverlayShell's navigationOsdComp binds it from
-    // osdSlot.highlightColor, which C++ writes (osd.cpp
-    // pushLayoutOsdContent) on the shared OSD slot. Deleting it would
-    // break the shell binding, so it stays declared.
-    property color highlightColor: Kirigami.Theme.highlightColor
-    property color errorColor: Kirigami.Theme.negativeTextColor
-    // User overlay font settings, forwarded by PassiveOverlayShell's
-    // navigationOsdComp and written by the C++ nav-OSD show path — the same
-    // contract every other content body on this slot follows.
-    property string fontFamily: ""
-    property real fontSizeScale: 1
-    /// Message type scale. Kirigami has no OSD-headline constant, so the
-    /// factor is named here rather than buried in the Label binding.
-    readonly property real messageFontScale: 1.3
-    // The master ratio/count producers report success=false at the clamp
-    // bound while carrying the clamped value ("increased:NN") — that copy is
-    // informational ("here is your value at its limit"), not an error, so
-    // the label must not paint it in the error color beside genuine
-    // failures like "No window is focused".
-    readonly property bool atClampBound: !success && (action === "master_ratio" || action === "master_count") && reason.split(":").length >= 2
-    // Get target zone number (first highlighted zone)
-    readonly property int targetZoneNumber: {
-        if (highlightedZoneIds && highlightedZoneIds.length > 0)
-            return getZoneNumber(highlightedZoneIds[0]);
+    /// The zones of the result. A float action gives a window id here.
+    property var highlightedZoneIds: []
+    property string sourceZoneId: ""
+    property real screenAspectRatio: 16 / 9
+    // The zone colors of the user, for the picture.
+    property color highlightColor: Components.ZoneColorDefaults.previewActiveZoneColor
+    property color inactiveColor: Components.ZoneColorDefaults.previewInactiveZoneColor
+    property color borderColor: Components.ZoneColorDefaults.previewZoneBorderColor
 
-        return -1;
-    }
-    // The 1-based column of the target on a scrolling strip and the number of
-    // columns, both 0 on a zone layout. The copy on a strip names the column,
-    // not the zone number: the zone number is the visible slot, which stays
-    // the same while the view follows the window along the strip.
-    readonly property int targetColumnNumber: highlightedZoneIds && highlightedZoneIds.length > 0 ? getColumnNumber(highlightedZoneIds[0]) : 0
-    readonly property int targetColumnCount: highlightedZoneIds && highlightedZoneIds.length > 0 ? getColumnCount(highlightedZoneIds[0]) : 0
-    // The 1-based place of the target among the shown tiles of its column,
-    // and the number of those tiles. Both 0 on a zone layout. A count above 1
-    // is a stacked column, where the column alone does not name the window.
-    readonly property int targetTileNumber: highlightedZoneIds && highlightedZoneIds.length > 0 ? getTileNumber(highlightedZoneIds[0]) : 0
-    readonly property int targetTileCount: highlightedZoneIds && highlightedZoneIds.length > 0 ? getTileCount(highlightedZoneIds[0]) : 0
-    // Get source zone number
-    readonly property int sourceZoneNumber: getZoneNumber(sourceZoneId)
-    // The columns of the source on a scrolling strip, 0 on a zone layout. A
-    // column swap moves the whole linked group of the source. The copy that
-    // names both sides gives the first column of that group. The copy that
-    // names the source alone gives its own column, as the move copy does.
-    readonly property int sourceColumnNumber: getColumnNumber(sourceZoneId)
-    readonly property int sourceGroupColumnNumber: getGroupColumnNumber(sourceZoneId)
-    readonly property int sourceColumnCount: getColumnCount(sourceZoneId)
-    // Computed message text. The action/reason vocabulary is large enough
-    // that the failure and success halves are separate functions; this
-    // property only picks between them.
-    readonly property string messageText: success ? successMessage() : failureMessage()
-    /// Failure copy for the current action/reason pair. Producers reuse
-    /// reason tokens across actions, so the shared strings are defined once
-    /// at the top and each action branch overrides only what differs.
-    function failureMessage(): string {
-        const noWindowText = qsTr("No window is focused");
-        const noLayoutText = qsTr("No zone layout on this screen");
-        const unavailableText = qsTr("Zone navigation is unavailable");
-        const isInternalReason = reason === "engine_unavailable" || reason === "invalid_direction" || reason === "geometry_error" || reason === "no_zone_detection";
-        if (reason === "excluded") {
-            // Shared by move/swap/push/snap/span: the focused window
-            // is excluded by a rule or below the minimum size.
-            return qsTr("This window is excluded from snapping");
+    // The engine reports success=false for a value at its limit, and the
+    // reason still has the value. The meter shows the limit, so this is a
+    // level and not a refusal.
+    readonly property var _valueParts: action === "master_ratio" || action === "master_count" ? reason.split(":") : []
+    readonly property bool _hasValue: _valueParts.length >= 2
+    readonly property string _target: highlightedZoneIds && highlightedZoneIds.length > 0 ? highlightedZoneIds[0] : ""
+
+    /// The answer as data: `icon` and `text`, and for its form one of `picked`
+    /// (the ids of the zones of the picture), `level` with `number`, or `on`.
+    readonly property var answer: _hasValue ? levelAnswer() : success ? resultAnswer() : refusal()
+    readonly property var _picked: answer.picked ?? []
+    // The strip of a scrolling screen gives numbers and no geometry.
+    readonly property bool _hasPicture: _picked.length > 0 && zones.every(zone => zone.relativeGeometry !== undefined)
+
+    displayDuration: success || _hasValue ? 1200 : 2500
+    kind: answer.failed === true ? "error" : ""
+    iconName: _hasPicture && answer.picked.length === 1 ? "" : answer.icon
+    text: answer.text
+    Accessible.name: answer.level !== undefined ? qsTr("%1, %2", "accessible name of a level; %1 is its name, %2 its value").arg(answer.text).arg(answer.number) : answer.on !== undefined ? qsTr("%1, %2", "accessible name of a state; %1 is its name, %2 is On or Off").arg(answer.text).arg(stateChip.text) : answer.text
+
+    leading: Rectangle {
+        visible: root._hasPicture
+        height: root._hasPicture ? 28 : 0
+        width: root._hasPicture ? Math.round(height * Math.max(0.5, Math.min(2.4, root.screenAspectRatio))) : 0
+        radius: Metrics.radiusInner
+        color: Theme.desktop
+
+        Components.ZonePreview {
+            anchors.fill: parent
+            anchors.margins: Metrics.space2
+            zones: root._hasPicture ? root.zones : []
+            highlightedZoneIds: root._picked
+            showZoneNumbers: false
+            zonePadding: Metrics.space2
+            edgeGap: 0
+            minZoneSize: 3
+            highlightColor: root.highlightColor
+            inactiveColor: root.inactiveColor
+            borderColor: "transparent"
+            activeOpacity: 1
+            inactiveOpacity: 1
         }
-        if (action === "move" || action === "focus" || action === "span") {
-            // Layout-level failures are not a direction problem: telling
-            // the user "no zone in that direction" would suggest another
-            // arrow key could work when no layout is active at all.
-            if (reason === "no_zones" || reason === "no_active_layout")
-                return noLayoutText;
+    }
 
-            // Autotile emits no_windows / no_focus / nothing_to_swap when
-            // there is no tiled window to act on; direction copy would
-            // wrongly suggest another arrow key could work.
-            if (reason === "no_window" || reason === "no_windows" || reason === "no_focus" || reason === "nothing_to_swap")
-                return noWindowText;
+    trailing: [
+        Meter {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.answer.level !== undefined
+            width: 120
+            value: root.answer.level ?? 0
+        },
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.answer.number !== undefined
+            text: root.answer.number ?? ""
+            textFormat: Text.PlainText
+            color: Theme.text
+            font.family: Metrics.fontMono
+            font.pixelSize: Metrics.textLabel
+        },
+        Chip {
+            id: stateChip
 
-            if (reason === "not_snapped")
-                return qsTr("Window is not in a zone");
+            anchors.verticalCenter: parent.verticalCenter
+            visible: root.answer.on !== undefined
+            text: root.answer.on === true ? qsTr("On", "@info:status a state of the window") : qsTr("Off", "@info:status a state of the window")
+            tone: root.answer.on === true ? "accent" : "neutral"
+        }
+    ]
 
-            // Autotile emits not_tiled for a focused-but-floating
-            // window; only "move" reaches here (swap has its own branch).
-            if (reason === "not_tiled")
-                return qsTr("Window is floating");
+    function levelAnswer(): var {
+        const value = parseInt(_valueParts[1]) || 0;
+        if (action === "master_count")
+            return {
+                "icon": "tiling",
+                "text": qsTr("Main windows", "@info:status the number of windows in the main area"),
+                "number": String(value)
+            };
 
-            if (reason === "no_window_in_zone" || reason === "no_neighbor")
-                return qsTr("No window in that direction");
+        // At its limit, the meter is full or empty.
+        const level = success ? value / 100 : _valueParts[0] === "decreased" ? 0 : 1;
+        return {
+            "icon": "tiling",
+            "text": qsTr("Main area", "@info:status the size of the main area"),
+            "level": level,
+            "number": qsTr("%1 %", "@info:status a value in percent").arg(value)
+        };
+    }
 
-            // The scroll engine's universal "the strip has nothing there"
-            // refusal: pressing move/focus at the strip's edge is the
-            // ordinary single-monitor case, and the zone fallthrough below
-            // would name zones a scrolling screen does not have.
-            if (reason === "no_target")
-                return qsTr("No window in that direction");
+    function resultAnswer(): var {
+        const targetNumber = getZoneNumber(_target);
+        const targetColumn = getColumnNumber(_target);
+        const sourceNumber = getZoneNumber(sourceZoneId);
+        const arrow = directionIcon();
+        switch (action) {
+        case "swap":
+            // A swap of columns moves the whole linked group of the source, so
+            // the text names the first column of that group.
+            if (getGroupColumnNumber(sourceZoneId) > 0 && targetColumn > 0)
+                return {
+                    "icon": "swap",
+                    "text": qsTr("Columns %1 and %2", "@info:status two columns of the scrolling strip changed places").arg(getGroupColumnNumber(sourceZoneId)).arg(targetColumn)
+                };
 
-            if (reason === "swap_failed")
-                return qsTr("Could not move the window");
+            // The other window is out of view and has no entry. The text names
+            // the new column of the window that moved.
+            if (getColumnNumber(sourceZoneId) > 0 && _target !== "")
+                return {
+                    "icon": "swap",
+                    "text": columnText(sourceZoneId)
+                };
 
-            if (action === "span" && reason === "not_supported")
-                return qsTr("Spanning is not available in this mode");
+            if (sourceNumber > 0 && targetNumber > 0)
+                return {
+                    "icon": "swap",
+                    "text": qsTr("Zones %1 and %2", "@info:status the windows of two zones changed places").arg(sourceNumber).arg(targetNumber),
+                    "picked": pick([sourceZoneId, _target])
+                };
 
-            if (isInternalReason)
-                return unavailableText;
+            return {
+                "icon": "swap",
+                "text": qsTr("Swapped", "@info:status two windows changed places")
+            };
+        case "move":
+        case "push":
+        case "snap":
+        case "span":
+            if (targetColumn > 0)
+                return {
+                    "icon": arrow,
+                    "text": columnText(_target)
+                };
 
-            return qsTr("No zone in that direction");
-        } else if (action === "push") {
-            if (reason === "no_window")
-                return noWindowText;
+            // The window fills the zones from the first to the new one.
+            if (reason.startsWith("grow") && sourceNumber > 0 && targetNumber > 0 && sourceNumber !== targetNumber)
+                return spanAnswer(arrow);
 
-            // Autotile and scrolling report the intent as unsupported; the
-            // zone fallthrough below would wrongly promise an empty zone
-            // exists in modes that have no zones.
+            if (targetNumber > 0)
+                return {
+                    "icon": "zones",
+                    "text": qsTr("Zone %1").arg(targetNumber),
+                    "picked": pick([_target])
+                };
+
+            return {
+                "icon": arrow,
+                "text": action === "snap" ? qsTr("Snapped", "@info:status the window was snapped into a zone") : qsTr("Moved", "@info:status the window moved")
+            };
+        case "float":
+            if (reason === "tiled")
+                return {
+                    "icon": "tiling",
+                    "text": qsTr("Tiled", "@info:status the window is now tiled (adjective, not a verb)")
+                };
+
+            // "unfloated" is the window that went back to its zone, and
+            // "snapped" is the focus that went to the snapped windows.
+            if (reason === "unfloated" || reason === "snapped")
+                return {
+                    "icon": "zones",
+                    "text": qsTr("Snapped", "@info:status the window was snapped into a zone")
+                };
+
+            // The engine floated the windows that the layout has no room for.
+            if (reason === "overflow")
+                return {
+                    "icon": "float",
+                    "text": qsTr("The layout has no room for more windows.")
+                };
+
+            return {
+                "icon": "float",
+                "text": qsTr("Floating", "@info:status the window is now floating (adjective, not a verb)")
+            };
+        case "fullscreen":
+            return {
+                "icon": "fullscreen",
+                "text": qsTr("Full column", "@info:status the window fills its column of the scrolling strip"),
+                "on": reason !== "off"
+            };
+        case "tabbed":
+            return {
+                "icon": "tabs",
+                "text": qsTr("Tabs", "@info:status the column of the scrolling strip shows its windows as tabs"),
+                "on": reason !== "off"
+            };
+        }
+        return {
+            "icon": "check",
+            "text": qsTr("Done", "@info:status the action is complete")
+        };
+    }
+
+    /// The reason why the key did nothing. The engines use one reason token
+    /// for more than one action, so the reasons that always read the same come
+    /// first, and each action then gives its own.
+    function refusal(): var {
+        const text = refusalText();
+        const failed = text === "";
+        return {
+            "icon": failed ? "warning" : "info",
+            "text": failed ? failureText() : text,
+            "failed": failed
+        };
+    }
+
+    /// The sentence for an action that the engine did not complete.
+    function failureText(): string {
+        switch (action) {
+        case "move":
+        case "push":
+        case "span":
+        case "snap":
+        case "snap_assist":
+        case "float":
+        case "restore":
+        case "consume":
+        case "expel":
+            return qsTr("The window did not move.");
+        case "swap":
+        case "swap_master":
+            return qsTr("The windows did not change places.");
+        case "snap_all":
+        case "resnap":
+        case "rotate":
+            return qsTr("The windows did not move.");
+        case "swap_vs":
+        case "rotate_vs":
+            return qsTr("The virtual screens did not change places.");
+        case "focus":
+        case "focus_master":
+        case "cycle":
+            return qsTr("The focus did not move.");
+        case "resize":
+        case "fullscreen":
+            return qsTr("The size did not change.");
+        default:
+            return qsTr("The layout did not change.");
+        }
+    }
+
+    /// The sentence for a key that did nothing, or an empty string for an
+    /// action that failed.
+    function refusalText(): string {
+        // Errors inside the engine. No other key helps the user.
+        if (["engine_unavailable", "invalid_direction", "geometry_error", "no_zone_detection", "swap_failed", "settings_rejected", "no_config_store"].includes(reason))
+            return "";
+
+        if (reason === "excluded")
+            return qsTr("A rule keeps this window out of zones.");
+
+        if (reason === "no_active_layout" || reason === "no_zones")
+            return qsTr("This screen has no layout.");
+
+        if (reason === "not_snapped")
+            return qsTr("This window is not in a zone.");
+
+        if (reason === "not_tiled")
+            return qsTr("This window floats.");
+
+        const noWindow = ["no_window", "no_windows", "no_focus", "no_active_window", "no_focused_window", "window_not_tracked", "invalid_window"].includes(reason);
+        const noFocusText = qsTr("No window has the focus.");
+        const noNeighborText = qsTr("No window is in that direction.");
+        switch (action) {
+        case "move":
+        case "focus":
+        case "span":
+            if (noWindow || reason === "nothing_to_swap")
+                return noFocusText;
+
             if (reason === "not_supported")
-                return qsTr("Pushing to an empty zone is not available in this mode");
+                return qsTr("A window fills more than one zone only in a layout with zones.");
 
-            if (isInternalReason)
-                return unavailableText;
+            if (["no_window_in_zone", "no_neighbor", "no_target"].includes(reason))
+                return noNeighborText;
 
-            return qsTr("No empty zone available");
-        } else if (action === "snap") {
-            if (reason === "no_window" || reason === "no_focus" || reason === "no_windows")
-                return noWindowText;
+            return qsTr("No zone is in that direction.");
+        case "push":
+            if (noWindow)
+                return noFocusText;
 
-            if (reason === "no_active_layout")
-                return noLayoutText;
+            if (reason === "not_supported")
+                return qsTr("This screen has no zones.");
+
+            return qsTr("Every zone has a window.");
+        case "snap":
+            if (noWindow)
+                return noFocusText;
 
             if (reason === "invalid_zone_number" || reason === "zone_not_found")
-                return qsTr("No zone with that number");
+                return qsTr("No zone has that number.");
 
             if (reason === "already_at_position")
-                return qsTr("Window is already in that position");
+                return qsTr("The window is already in that position.");
 
-            // Autotile: the focused window is a float, so a tiled-position
-            // digit has nothing to reorder (same phrasing as the swap arm).
-            if (reason === "not_tiled")
-                return qsTr("Window is floating");
-
-            // Scrolling: the digit named a strip position that does not
-            // exist right now.
             if (reason === "no_target")
-                return qsTr("No window in that position");
+                return qsTr("No window is in that position.");
 
-            return unavailableText;
-        } else if (action === "float") {
-            // no_windows rides this arm since the floating/tiled focus
-            // switch moved onto the float token: an empty screen must say
-            // so, not claim floating is unavailable.
-            if (reason === "no_active_window" || reason === "no_focused_window" || reason === "no_window" || reason === "no_windows" || reason === "window_not_tracked" || reason === "invalid_window")
-                return noWindowText;
+            return "";
+        case "float":
+            if (noWindow)
+                return noFocusText;
 
             if (reason === "no_pre_float_zone")
-                return qsTr("No zone to return to");
+                return qsTr("This window has no zone to go back to.");
 
-            // The floating/tiling focus switch (all three engines) and
-            // scrolling's explicit float verb: the layer asked for has no
-            // window to take focus (the focused window is already there,
-            // or the other layer is empty).
-            // Exact copy for the two switch legs; approximate for
-            // moveFocusedToFloating's already-floating refusal, where it is
-            // still closer than "Floating is unavailable" was (a per-site
-            // token would be the exact fix, at the cost of a producer
-            // vocabulary split).
             if (reason === "no_target")
-                return qsTr("No window to switch to");
+                return qsTr("No other window can get the focus.");
 
-            // Also absorbs three named producer tokens the copy reads
-            // correctly for: not_managed (snap + scroll engines' untracked
-            // window), no_focused_screen and no_screen (autotile facade).
-            return qsTr("Floating is unavailable");
-        } else if (action === "cycle") {
+            return qsTr("This window cannot float.");
+        case "cycle":
             if (reason === "single_window")
-                return qsTr("No other window in this zone");
+                return qsTr("This zone has no other window.");
 
             if (reason === "no_neighbor" || reason === "no_target")
-                return qsTr("No other window");
+                return qsTr("There is no other window.");
 
-            if (reason === "not_snapped")
-                return qsTr("Window is not in a zone");
-
-            if (isInternalReason)
-                return unavailableText;
-
-            return noWindowText;
-        } else if (action === "restore") {
-            if (reason === "no_window")
-                return noWindowText;
-
-            if (isInternalReason)
-                return unavailableText;
-
-            return qsTr("Nothing to restore");
-        } else if (action === "resnap") {
-            if (reason === "no_active_layout")
-                return noLayoutText;
-
-            return qsTr("No windows to rearrange");
-        } else if (action === "master_ratio" || action === "master_count") {
-            // The producer deliberately reports success=false at the
-            // clamp bound while still carrying the clamped value in the
-            // reason ("increased:NN"); show the value at its limit
-            // instead of a generic failure.
-            const boundParts = reason.split(":");
-            if (boundParts.length >= 2)
-                return action === "master_ratio" ? qsTr("Master ratio at limit (%1%)").arg(boundParts[1]) : qsTr("Master count at limit (%1)").arg(boundParts[1]);
-
-            return noWindowText;
-        } else if (action === "rotate") {
-            if (reason === "no_active_layout")
-                return noLayoutText;
-
-            // Scrolling: tabs would land in a stacked column that cannot fit
-            // their minimum sizes.
+            return noFocusText;
+        case "restore":
+            return noWindow ? noFocusText : qsTr("This window has no earlier position.");
+        case "resnap":
+            return qsTr("No window needs a new position.");
+        case "master_ratio":
+        case "master_count":
+            return noFocusText;
+        case "rotate":
             if (reason === "no_room")
-                return qsTr("The windows do not fit the columns they would rotate into");
+                return qsTr("The windows do not fit in those columns.");
 
-            if (isInternalReason)
-                return unavailableText;
-
-            return qsTr("Nothing to rotate");
-        } else if (action === "swap") {
-            if (reason === "no_window" || reason === "no_focus" || reason === "no_windows")
-                return noWindowText;
-
-            if (reason === "not_snapped")
-                return qsTr("Window is not in a zone");
-
-            if (reason === "not_tiled")
-                return qsTr("Window is floating");
-
-            if (reason === "swap_failed")
-                return qsTr("Could not swap windows");
-
-            if (reason === "no_neighbor")
-                return qsTr("No window in that direction");
+            return qsTr("There are no windows to rotate.");
+        case "swap":
+            if (noWindow)
+                return noFocusText;
 
             if (reason === "no_adjacent_zone")
-                return qsTr("No zone in that direction");
+                return qsTr("No zone is in that direction.");
 
-            if (isInternalReason)
-                return unavailableText;
-
-            return qsTr("Nothing to swap");
-        } else if (action === "snap_assist") {
-            // Sole live reason is window_not_found: the picked window
-            // vanished before placement.
-            return qsTr("That window is no longer available");
-        } else if (action === "snap_all") {
-            // Mode-neutral on purpose: BOTH producers reach this arm — the
-            // scrolling strip emits navigationFeedback directly, and snap's
-            // snap_all arrives via the KWin effect's reportNavigationFeedback
-            // relay (snaphandler.cpp) with the same tokens — and the OSD is
-            // not told the mode. Same resolution as the shortcut's neutral
-            // "Arrange all windows" label in the catalog.
-            if (reason === "no_unsnapped_windows")
-                return qsTr("All windows are already arranged");
-
-            return qsTr("Could not arrange the windows");
-        } else if (action === "swap_vs") {
+            return noNeighborText;
+        case "snap_assist":
+            return qsTr("That window closed.");
+        case "snap_all":
+            return reason === "no_unsnapped_windows" ? qsTr("Every window already has a position.") : qsTr("No zone is empty.");
+        case "swap_vs":
+        case "rotate_vs":
             if (reason === "no_subdivision" || reason === "not_virtual")
-                return qsTr("No virtual screen split on this monitor");
+                return qsTr("This monitor has no virtual screens.");
 
             if (reason === "unknown_vs")
-                return qsTr("Virtual screen no longer exists");
+                return qsTr("That virtual screen is gone.");
 
-            // Internal write/validation errors are not a topology fact;
-            // only no_sibling means there is genuinely no neighbor.
-            if (reason === "swap_failed" || reason === "settings_rejected" || reason === "no_config_store" || reason === "invalid_direction")
-                return qsTr("Virtual screen swap failed");
-
-            return qsTr("No adjacent virtual screen");
-        } else if (action === "rotate_vs") {
-            // Mirror swap_vs: both "not_virtual" (caller passed a
-            // non-physical id) and "no_subdivision" (monitor has <2 VSs,
-            // or physId unknown to Settings) surface the same user-
-            // facing reason. Divergence here produced confusing copy
-            // when rotating on an unsplit monitor vs swapping on one.
-            if (reason === "not_virtual" || reason === "no_subdivision")
-                return qsTr("No virtual screen split on this monitor");
-
-            // Same internal-error split as swap_vs above.
-            if (reason === "swap_failed" || reason === "settings_rejected" || reason === "no_config_store" || reason === "invalid_direction")
-                return qsTr("Virtual screen rotation failed");
-
-            return qsTr("No virtual screens to rotate");
-        } else if (action === "layout") {
-            // Daemon-level gate: a layout-selection shortcut (picker, cycle,
-            // quick slot, layout lock) fired on a screen whose engine has no
-            // layout concept (IPlacementEngine::layoutSupport is None), or
-            // one whose engine browses templates and has none to offer.
-            // no_templates means the template store is empty, which the user
-            // can act on; not_supported is the capability-less engine. The
-            // fallthrough keeps any future reason from rendering the generic
-            // "Failed".
+            return qsTr("No virtual screen is in that direction.");
+        case "layout":
+            // A failure of this action never comes with an engine error, so
+            // each reason has a sentence.
             if (reason === "no_templates")
-                return qsTr("No column templates available");
+                return qsTr("There are no column templates.");
 
-            // A quick slot whose bound layout the picker no longer offers on
-            // this screen (hidden from the selector, excluded by an
-            // allow-list or the aspect filter, or an algorithm that is no
-            // longer installed). Distinct from the capability cases above:
-            // the mode is fine, the binding is not.
             if (reason === "slot_unavailable")
-                return qsTr("That layout is not available on this screen");
+                return qsTr("This screen cannot use that layout.");
 
-            return qsTr("Layouts are not available in this mode");
-        } else if (action === "resize") {
-            // Scrolling width AND height verbs share this token, so the
-            // copy names neither a column nor a window. no_target for the
-            // preset cycle means the vocabulary offers no other value (a
-            // single-entry template list is refused by design, not broken).
+            return qsTr("This screen has no layouts to select.");
+        case "resize":
+            return noWindow ? noFocusText : reason === "no_target" ? qsTr("The window already has that size.") : "";
+        case "tabbed":
+            if (noWindow || reason === "no_target")
+                return noFocusText;
+
+            return reason === "no_room" ? qsTr("The windows do not fit in this column without tabs.") : "";
+        case "fullscreen":
             if (reason === "no_target")
-                return qsTr("Already at that size");
+                return qsTr("This window floats, so it has no column to fill.");
 
-            if (reason === "no_window" || reason === "no_windows" || reason === "no_focus")
-                return noWindowText;
+            return noWindow ? noFocusText : "";
+        case "consume":
+        case "expel":
+            if (noWindow)
+                return noFocusText;
 
-            return qsTr("Resizing is unavailable");
-        } else if (action === "tabbed") {
-            // no_target: the producer's changed=false leg (toggleActiveColumnTabbed
-            // refuses only when no column is focused), same as the fullscreen twin.
-            if (reason === "no_window" || reason === "no_windows" || reason === "no_focus" || reason === "no_target")
-                return noWindowText;
+            return reason === "no_room" ? qsTr("The column has no room for that window.") : qsTr("No window can move between the columns.");
+        case "center":
+            return noWindow ? noFocusText : qsTr("The column is already in the center.");
+        case "scroll":
+            if (noWindow)
+                return noFocusText;
 
-            // Leaving Tabbed: the tabs cannot fit the column as a stack.
-            if (reason === "no_room")
-                return qsTr("The windows do not fit this column as a stack");
+            return reason === "no_movement" ? qsTr("The scroll step is too small to move the view.") : qsTr("The strip ends here.");
+        case "retile":
+            if (noWindow)
+                return noFocusText;
 
-            return qsTr("Tabbing is unavailable");
-        } else if (action === "fullscreen") {
-            // no_target is NOT the same answer as an empty strip here. The
-            // producer sends it only when the float layer holds focus, which
-            // is the commonest reason this shortcut looks like a dead
-            // keybinding, and "no windows" is actively misleading then because
-            // there is a window and the user is looking at it. The source slot
-            // carries the floating window's id rather than a display name, so
-            // the message names the state instead of the window.
-            if (reason === "no_target")
-                return qsTr("The focused window is floating, so it has no column to fill");
-
-            if (reason === "no_window" || reason === "no_windows" || reason === "no_focus")
-                return noWindowText;
-
-            // Unreachable today (the producer emits only the reasons above);
-            // kept as the arm's fallthrough against a future producer reason,
-            // mirroring the "Tabbing is unavailable" arm's shape.
-            return qsTr("Windowed fullscreen is unavailable");
-        } else if (action === "consume" || action === "expel") {
-            if (reason === "no_window" || reason === "no_windows" || reason === "no_focus")
-                return noWindowText;
-
-            // The column cannot fit the minimum sizes of its windows and the
-            // one that would join it.
-            if (reason === "no_room")
-                return qsTr("The column has no room for that window");
-
-            return qsTr("No window to move between columns");
-        } else if (action === "center") {
-            if (reason === "no_window" || reason === "no_windows" || reason === "no_focus")
-                return noWindowText;
-
-            // Both centering verbs (single column and the visible group)
-            // collapse onto one no_target token at the producer, so the
-            // copy stays count-neutral.
-            return qsTr("Already centered");
-        } else if (action === "scroll") {
-            if (reason === "no_window" || reason === "no_windows" || reason === "no_focus")
-                return noWindowText;
-
-            // A step too small to reach a pixel (a 1% step on a tiny work
-            // area) is its own refusal, not the strip's end.
-            if (reason === "no_movement")
-                return qsTr("The scroll step is too small to move the view");
-
-            // The pan is pinned at the strip's end in the pressed direction.
-            return qsTr("Already at the end of the strip");
-        } else if (action === "retile") {
-            // The scrolling arm of Retile reports through the engine's
-            // shared verb feedback, so it can refuse like any other strip
-            // verb: an empty strip, or columns already at their defaults.
-            // Neither is an error, and neither gets the error copy below.
-            if (reason === "no_window" || reason === "no_windows" || reason === "no_focus")
-                return noWindowText;
-
-            if (reason === "no_target")
-                return qsTr("Columns are already at their default sizes");
-
-            return qsTr("Could not refresh the layout");
-        } else if (action === "focus_master") {
-            // Unreachable today (the sole producer emits only no_windows);
-            // kept as the arm's routing for a future internal token,
-            // mirroring the sibling arms' isInternalReason handling.
-            if (isInternalReason)
-                return unavailableText;
-
-            return qsTr("No windows to focus");
-        } else if (action === "swap_master") {
+            return reason === "no_target" ? qsTr("The columns already have their default sizes.") : "";
+        case "focus_master":
+            return qsTr("There is no window to focus.");
+        case "swap_master":
             if (reason === "already_master")
-                return qsTr("Already in master position");
+                return qsTr("This window is already the main window.");
 
-            if (reason === "no_focus")
-                return noWindowText;
-
-            // The focused window is a float; promoting it to master would
-            // reorder nothing on screen (same phrasing as the swap arm).
-            if (reason === "not_tiled")
-                return qsTr("Window is floating");
-
-            return qsTr("Nothing to swap");
-        } else
-            return qsTr("Failed");
-    }
-
-    /// Success copy for the current action, including the zone numbers and
-    /// direction arrows the reason token carries. No "layout" arm on
-    /// purpose: that action is failure-only by producer contract. All four
-    /// emitters (Daemon::showLayoutsUnavailableOsd, the two no_templates
-    /// sites in shortcuts_wiring.cpp and start.cpp, and the slot_unavailable
-    /// site in shortcuts_wiring.cpp) hardcode success=false.
-    /// snap_all, snap_assist and resnap are equally failure-only (every
-    /// emitter in snaphandler.cpp, engine_navigation.cpp and the snap
-    /// engine's navigation.cpp sends success=false) and equally arm-less —
-    /// a future success emitter for any of the four needs an arm here or it
-    /// renders as the generic "Action completed".
-    function successMessage(): string {
-        if (action === "rotate") {
-            const arrow = rotationArrow(reason);
-            if (windowCount > 1)
-                return glyphed(arrow, qsTr("Rotated %n window", "", windowCount));
-            else
-                return glyphed(arrow, qsTr("Rotated"));
-        } else if (action === "move") {
-            const moveArrow = directionArrow(reason);
-            if (targetColumnNumber > 0)
-                return glyphed(moveArrow, qsTr("Column %1 of %2", "@info:status the window moved to a column of the scrolling strip").arg(targetColumnNumber).arg(targetColumnCount));
-
-            if (targetZoneNumber > 0)
-                return glyphed(moveArrow, qsTr("Zone %1").arg(targetZoneNumber));
-
-            return glyphed(moveArrow, qsTr("Moved"));
-        } else if (action === "span") {
-            // reason format: "grow:right", "shrink:left", or "snap:right"
-            // (the last one when span snapped a previously unsnapped window)
-            const spanArrow = directionArrow(reason);
-            if (reason.indexOf("grow") === 0) {
-                if (targetZoneNumber > 0)
-                    return glyphed(spanArrow, qsTr("Extended into Zone %1").arg(targetZoneNumber));
-
-                return glyphed(spanArrow, qsTr("Span extended"));
-            }
-            if (reason.indexOf("snap") === 0) {
-                if (targetZoneNumber > 0)
-                    return glyphed(spanArrow, qsTr("Snapped into Zone %1").arg(targetZoneNumber));
-
-                return glyphed(spanArrow, qsTr("Snapped", "@info:status the window was snapped into a zone"));
-            }
-            return glyphed(spanArrow, qsTr("Span reduced"));
-        } else if (action === "focus") {
-            // A directional press whose focus was not in the tiled set enters
-            // at the master rather than traveling, and says so.
-            if (reason === "master")
-                return qsTr("Focus on the master window");
-
-            // An absolute tab ordinal, so there is no direction to draw. It
-            // needs its own arm because directionArrow() defaults to a right
-            // arrow, which would point somewhere the focus did not go.
-            if (reason === "tab")
-                return qsTr("Focus on the tab", "@info:status focus moved to a numbered tab");
-
-            const focusArrow = directionArrow(reason);
-            if (targetColumnNumber > 0 && targetTileCount > 1)
-                return glyphed(focusArrow, qsTr("Focus on Window %1 of %2 in Column %3", "@info:status focus moved to a window of a stacked column of the scrolling strip").arg(targetTileNumber).arg(targetTileCount).arg(targetColumnNumber));
-
-            if (targetColumnNumber > 0)
-                return glyphed(focusArrow, qsTr("Focus on Column %1 of %2", "@info:status focus moved to a column of the scrolling strip").arg(targetColumnNumber).arg(targetColumnCount));
-
-            if (targetZoneNumber > 0)
-                return glyphed(focusArrow, qsTr("Focus on Zone %1").arg(targetZoneNumber));
-
-            return glyphed(focusArrow, qsTr("Focus", "@info:status focus moved in the pressed direction"));
-        } else if (action === "swap") {
-            const swapArrow = directionArrow(reason);
-            if (sourceGroupColumnNumber > 0 && targetColumnNumber > 0)
-                return glyphed(swapArrow, qsTr("Column %1 ↔ Column %2", "@info:status a column group of the scrolling strip swapped places with its neighbor. %1 is the first column of the moved group, %2 the new column of the other window").arg(sourceGroupColumnNumber).arg(targetColumnNumber));
-
-            // The engine named the traded window, but it has no entry because it
-            // is out of view. Wide columns show one at a time. The copy names the
-            // moved column only. A swap inside a stacked column names no target
-            // and keeps the direction copy.
-            if (sourceColumnNumber > 0 && highlightedZoneIds && highlightedZoneIds.length > 0)
-                return glyphed(swapArrow, qsTr("Swapped to Column %1 of %2", "@info:status the window swapped places with the neighbor column or linked group of columns and is now in this column of the scrolling strip").arg(sourceColumnNumber).arg(sourceColumnCount));
-
-            if (sourceZoneNumber > 0 && targetZoneNumber > 0)
-                return glyphed(swapArrow, qsTr("Zone %1 ↔ Zone %2").arg(sourceZoneNumber).arg(targetZoneNumber));
-
-            return glyphed(swapArrow, qsTr("Swapped"));
-        } else if (action === "push") {
-            if (targetZoneNumber > 0)
-                return glyphed("→", qsTr("Zone %1").arg(targetZoneNumber));
-
-            return qsTr("Window pushed");
-        } else if (action === "restore") {
-            return qsTr("Restored", "@info:status the window's previous position was restored");
-        } else if (action === "float") {
-            // Show different message based on float state from reason field.
-            // The "tiled" arm and the "Floating" fallthrough at the bottom
-            // serve BOTH the float toggle and the layer-focus switch (the
-            // fallthrough also absorbs the toggle's "floated" token): the
-            // producers do not distinguish switch-origin from toggle-origin
-            // on these tokens, and splitting the copy would need a producer
-            // token split (the same tradeoff the no_target comment above
-            // weighs and declines).
-            if (reason === "tiled")
-                return qsTr("Tiled", "@info:status the window is now tiled (adjective, not a verb)");
-
-            if (reason === "unfloated")
-                return qsTr("Snapped", "@info:status the window was snapped into a zone");
-
-            // The snap engine's floating/snapped focus switch: focus moved
-            // to the zone layer, which snap users know as "snapped", not
-            // "tiled".
-            if (reason === "snapped")
-                return qsTr("Snapped", "@info:status the snapped layer took focus");
-
-            // Autotile auto-floats windows that overflow the layout; the
-            // generic copy would read as a deliberate float of the focused
-            // window.
-            if (reason === "overflow")
-                return qsTr("Extra windows moved out of the layout");
-
-            return qsTr("Floating", "@info:status the window is now floating (adjective, not a verb)");
-        } else if (action === "snap") {
-            if (targetZoneNumber > 0)
-                return qsTr("Snapped into Zone %1").arg(targetZoneNumber);
-
-            return qsTr("Snapped", "@info:status the window was snapped into a zone");
-        } else if (action === "cycle") {
-            return qsTr("Next window");
-        } else if (action === "focus_master") {
-            return qsTr("Focused the master window");
-        } else if (action === "swap_master") {
-            return qsTr("Swapped with master window");
-        } else if (action === "master_ratio") {
-            // reason format: "increased:65" or "decreased:60"
-            const parts = reason.split(":");
-            const pct = parts.length >= 2 ? parts[1] : "";
-            return pct ? qsTr("Master ratio → %1%").arg(pct) : qsTr("Master ratio changed");
-        } else if (action === "master_count") {
-            const parts = reason.split(":");
-            const count = parts.length >= 2 ? parts[1] : "";
-            return count ? qsTr("Master count → %1").arg(count) : qsTr("Master count changed");
-        } else if (action === "retile") {
-            return qsTr("Layout refreshed");
-        } else if (action === "resize") {
-            // "equalize" and "equalize_heights" are the two group sizing
-            // verbs' reasons: each rewrote a whole group, so the
-            // single-target copy would understate it. They are separate
-            // tokens because the copy names what changed, and one axis
-            // reading the other's token announces the wrong thing. The bare
-            // reason is every other width and height verb.
-            if (reason === "equalize")
-                return qsTr("Column widths equalized");
-
-            if (reason === "equalize_heights")
-                return qsTr("Window heights equalized");
-
-            return qsTr("Resized", "@info:status the window was resized");
-        } else if (action === "tabbed") {
-            return qsTr("Tabbed display toggled");
-        } else if (action === "fullscreen") {
-            // The producer reads the resulting state back off the strip and
-            // sends it as the reason, so the OSD can say which way the
-            // toggle went (an empty reason would only support a generic
-            // "toggled").
-            if (reason === "off")
-                return qsTr("Windowed fullscreen off");
-
-            return qsTr("Windowed fullscreen on");
-        } else if (action === "consume") {
-            return qsTr("Window moved between columns");
-        } else if (action === "expel") {
-            return qsTr("Window expelled into its own column");
-        } else if (action === "center") {
-            // "span" is centerVisibleColumns' whole-group variant; the bare
-            // reason is centerColumn.
-            if (reason === "span")
-                return qsTr("Visible columns centered");
-
-            return qsTr("Column centered");
-        } else if (action === "scroll") {
-            // The reason is the travel direction, same as the focus arm, so
-            // the arrow points the way the view moved.
-            const scrollArrow = directionArrow(reason);
-            return glyphed(scrollArrow, qsTr("Scrolled", "@info:status the strip view was scrolled without moving focus"));
-        } else if (action === "swap_vs") {
-            const vsSwapArrow = directionArrow(reason);
-            return glyphed(vsSwapArrow, qsTr("Virtual screens swapped"));
-        } else if (action === "rotate_vs") {
-            const vsRotateArrow = rotationArrow(reason);
-            return glyphed(vsRotateArrow, qsTr("Virtual screens rotated"));
-        } else {
-            return qsTr("Action completed");
+            return noWindow ? noFocusText : qsTr("There is no window to change places with.");
         }
+        return "";
     }
 
-    /// Auto-dismiss request emitted by the dismissTimer / click MouseArea.
-    /// The unified shell host re-emits this as its `osdDismissRequested`
-    /// signal, which C++ (wirePassiveShellSlots) routes to
-    /// OverlayService::onOsdDismissRequested → ShellHost::hideSlot for an
-    /// animator-driven slot-hide.
-    signal dismissRequested
+    function columnText(zoneId: string): string {
+        return qsTr("Column %1 of %2", "@info:status the new column of the window on the scrolling strip").arg(getColumnNumber(zoneId)).arg(getColumnCount(zoneId));
+    }
 
-    /// Restart the auto-dismiss timer from C++ on every show. Forwards to
-    /// the shared OsdDismissable helper so the latch reset is driven off
-    /// the timer's runningChanged transition automatically.
-    function restartDismissTimer() {
-        dismiss.restart();
+    /// The zones of a window that grew: the ones inside the rectangle around
+    /// its first zone and the new one. The numbers of a layout do not say
+    /// which zones are side by side.
+    function spanAnswer(arrow: string): var {
+        const ends = pick([sourceZoneId, _target]);
+        const area = zone => {
+            const geometry = zone.relativeGeometry ?? {};
+            return {
+                "left": geometry.x ?? 0,
+                "top": geometry.y ?? 0,
+                "right": (geometry.x ?? 0) + (geometry.width ?? 0),
+                "bottom": (geometry.y ?? 0) + (geometry.height ?? 0)
+            };
+        };
+        const id = zone => String(zone.zoneId || zone.id || "");
+        const areas = zones.filter(zone => ends.includes(id(zone))).map(area);
+        const left = Math.min(...areas.map(a => a.left)) - 0.01;
+        const top = Math.min(...areas.map(a => a.top)) - 0.01;
+        const right = Math.max(...areas.map(a => a.right)) + 0.01;
+        const bottom = Math.max(...areas.map(a => a.bottom)) + 0.01;
+        const members = zones.filter(zone => {
+            const a = area(zone);
+            return a.left >= left && a.top >= top && a.right <= right && a.bottom <= bottom;
+        });
+        const numbers = members.map(zone => zone.zoneNumber).sort((a, b) => a - b);
+        const first = numbers[0];
+        const last = numbers[numbers.length - 1];
+        const isRange = numbers.length > 2 && last - first === numbers.length - 1;
+        return {
+            "icon": arrow,
+            "text": isRange ? qsTr("Zones %1 to %2", "@info:status the window fills these zones").arg(first).arg(last) : qsTr("Zones %1", "@info:status the window fills these zones, a list of numbers").arg(numbers.join(", ")),
+            "picked": members.map(id)
+        };
+    }
+
+    /// The ids of @p ids in the spelling that the entries of `zones` use, for
+    /// the picture. An id that has no entry is left out.
+
+    function pick(ids: list<string>): var {
+        const wanted = ids.map(id => normalizeUuid(id));
+        return (zones ?? []).map(zone => String(zone.zoneId || zone.id || "")).filter(id => id !== "" && wanted.includes(normalizeUuid(id)));
+    }
+
+    /// The arrow for the direction in the reason. A move to a different screen
+    /// or desktop has a prefix: "screen:left".
+    function directionIcon(): string {
+        switch (reason.slice(reason.lastIndexOf(":") + 1)) {
+        case "left":
+            return "arrowLeft";
+        case "up":
+            return "arrowUp";
+        case "down":
+            return "arrowDown";
+        case "right":
+            return "arrowRight";
+        default:
+            return "zones";
+        }
     }
 
     // Helper function to normalize UUID format for comparison
@@ -720,18 +553,6 @@ Item {
         return entry && entry.groupColumnNumber > 0 ? entry.groupColumnNumber : (entry ? entry.columnNumber : 0);
     }
 
-    // The 1-based place of @p zoneId among the shown tiles of its column, 0 when it has none.
-    function getTileNumber(zoneId: string): int {
-        const entry = stripEntry(zoneId);
-        return entry && entry.tileNumber > 0 ? entry.tileNumber : 0;
-    }
-
-    // The number of shown tiles in the column of @p zoneId, 0 when it has none.
-    function getTileCount(zoneId: string): int {
-        const entry = stripEntry(zoneId);
-        return entry && entry.tileCount > 0 ? entry.tileCount : 0;
-    }
-
     // Helper function to get zone number from zone ID
     function getZoneNumber(zoneId: string): int {
         if (!zoneId || !zones || zones.length === 0)
@@ -751,156 +572,5 @@ Item {
                 return zone.zoneNumber > 0 ? zone.zoneNumber : -1;
         }
         return -1;
-    }
-
-    /// Prefix @p text with @p glyph as one translatable unit, so translators
-    /// control the order and RTL locales mirror it. One call site for the
-    /// context string, so it cannot fork into near-duplicate msgids.
-    function glyphed(glyph: string, text: string): string {
-        return qsTr("%1 %2", "@info:status glyph, then the message it labels").arg(glyph).arg(text);
-    }
-
-    /// Rotation direction glyph. Separate from directionArrow, which maps the
-    /// four travel directions.
-    function rotationArrow(dir: string): string {
-        return dir === "clockwise" ? "↻" : "↺";
-    }
-
-    /// Map a direction string ("left","right","up","down") to an arrow character.
-    function directionArrow(dir: string): string {
-        // Cross-surface moves prefix the direction with the surface they cross:
-        // "screen:left", "desktop:right". Strip it to the bare token so the
-        // arrow matches the actual direction (an unstripped "screen:left" used
-        // to fall through to the default "→", pointing the wrong way).
-        const token = dir.indexOf(":") >= 0 ? dir.slice(dir.indexOf(":") + 1) : dir;
-        switch (token) {
-        case "left":
-            return "←";
-        case "right":
-            return "→";
-        case "up":
-            return "↑";
-        case "down":
-            return "↓";
-        default:
-            return "→";
-        }
-    }
-
-    // The DYNAMIC message is the announcement (the ignored label below
-    // carries no a11y payload of its own); the static explanation rides in
-    // the description. Same composed-parent shape as CheatsheetContent's
-    // shortcutRow: the parent that justifies the child's ignore is the
-    // parent that carries the content, so it needs the role too.
-    Accessible.role: Accessible.StaticText
-    Accessible.name: root.messageText
-    Accessible.description: qsTr("Brief feedback for keyboard window and layout actions")
-
-    // Auto-dismiss timer + idempotency latch. See OsdDismissable.qml for
-    // why the latch is needed (timer-fire and click both race to dismiss).
-    OsdDismissable {
-        id: dismiss
-
-        interval: root.displayDuration
-        onRequest: root.dismissRequested()
-    }
-
-    // The OSD card. Components.PopupFrame owns the opaque card body and the
-    // SurfaceAnimator shader anchor; border, glow, and shadow come from the
-    // surface-decoration pipeline. PopupFrame's internal captureItem extends
-    // past the frame by captureMargin so any decoration halo and the show /
-    // hide shader transition are captured with the card through bounce /
-    // fly-in / etc. instead of snapping in when the leg ends. Matches
-    // LayoutOsdContent; the a11y labels live on the root Item.
-    Components.PopupFrame {
-        id: container
-
-        anchors.centerIn: parent
-        // Text-only: size based on message content, clamped to the output so
-        // long copy at a large font scale (fontSizeScale reaches 3.0) wraps
-        // inside the screen instead of clipping at both centered ends. The
-        // label wraps against the same bound, and the height follows its
-        // wrapped implicitHeight, so the card grows downward as lines wrap.
-        width: Math.min(Math.max(messageLabel.implicitWidth + Kirigami.Units.gridUnit * 3, Kirigami.Units.gridUnit * 10), root.width > 0 ? root.width - Kirigami.Units.gridUnit * 2 : Number.MAX_VALUE)
-        // contentHeight, not implicitHeight: it is the height of the text as
-        // laid out at its CURRENT width, so the card grows with wrapped lines
-        // regardless of how Text's implicit-size machinery treats a wrap.
-        // Clamped to the output like the width above — many wrapped lines at
-        // fontSizeScale 3.0 on a portrait output would otherwise extend the
-        // centered card past both screen edges (the label's maximumLineCount
-        // degrades the clamped case to an ellipsis instead of a cut line).
-        height: Math.min(messageLabel.contentHeight + Kirigami.Units.gridUnit * 3, root.height > 0 ? root.height - Kirigami.Units.gridUnit * 2 : Number.MAX_VALUE)
-        backgroundColor: root.backgroundColor
-
-        // Message label - informative text-based feedback
-        Label {
-            id: messageLabel
-
-            // The root Item announces messageText (with the StaticText
-            // role); without ignoring this label a screen reader walks the
-            // same text twice (the sibling cheatsheet marks composed
-            // children the same way).
-            Accessible.ignored: true
-            anchors.top: parent.top
-            anchors.topMargin: Kirigami.Units.gridUnit * 1.5
-            anchors.horizontalCenter: parent.horizontalCenter
-            // Wrap against the clamped card width, unconditionally: binding
-            // exactly implicitWidth in the unclamped case invites a
-            // sub-pixel spurious wrap of the last word, while this leaves a
-            // gridUnit of slack (the card is implicitWidth + 3 gridUnits
-            // when unclamped) and AlignHCenter centers short copy anyway.
-            width: container.width - Kirigami.Units.gridUnit * 2
-            wrapMode: Text.WordWrap
-            // Belt for the card's height clamp: cap the line count to what
-            // fits the clamped card (output height minus the card's outer
-            // margin and vertical padding), so the overflow degrades to an
-            // ellipsis on the last VISIBLE line rather than a horizontally
-            // cut line. Derived from the label's own line height so the cap
-            // tracks fontSizeScale; unclamped outputs yield a cap far above
-            // any current copy.
-            maximumLineCount: root.height > 0 ? Math.max(1, Math.floor((root.height - Kirigami.Units.gridUnit * 5) / Math.max(1, messageMetrics.lineSpacing))) : 8
-            elide: Text.ElideRight
-
-            FontMetrics {
-                id: messageMetrics
-                font: messageLabel.font
-            }
-            text: root.messageText
-            font.family: root.fontFamily.length > 0 ? root.fontFamily : Kirigami.Theme.defaultFont.family
-            font.pixelSize: Math.round(Kirigami.Theme.defaultFont.pixelSize * root.messageFontScale * root.fontSizeScale)
-            // The nav card deliberately fixes its headline weight and takes
-            // only family/scale from the user's OSD font settings. C++ does
-            // write all six font fields onto the shared osdSlot; what stops
-            // the style flags (weight/italic/underline/strikeout) here is
-            // PassiveOverlayShell's navigationOsdComp, which forwards only
-            // family and scale. LayoutOsdContent forwards the flags to
-            // ZonePreview's zone-number labels while its own name label
-            // fixes Font.Medium the same way this one does.
-            font.weight: Font.Medium
-            color: (root.success || root.atClampBound) ? root.textColor : root.errorColor
-            horizontalAlignment: Text.AlignHCenter
-        }
-    }
-
-    // Click the card to dismiss — BEST-EFFORT only: the OSD's host surface
-    // is input-transparent whenever no modal slot is up (see the
-    // anyInputGrabbing rationale in shellhost_bridge.cpp — a daemon that ate
-    // every click for the OSD's lifetime was judged worse), so in the common
-    // case this area receives nothing and the timer is the real dismiss.
-    // Clicks land here only while a modal slot (snap assist, picker) has the
-    // surface accepting input; the card anchoring keeps the modal's own
-    // clicks out of a screen-wide shield in that case. dismiss.fire()
-    // collapses timer-fire + click into a single dismissRequested per show
-    // cycle via the shared latch. Keep the MouseArea: the daemon rationale
-    // depends on it existing for the modal-visible case.
-    MouseArea {
-        anchors.fill: container
-        onClicked: dismiss.fire()
-        Accessible.role: Accessible.Button
-        Accessible.name: qsTr("Dismiss notification")
-        // Without a press action an assistive client can see the button but
-        // not activate it — same call the click handler makes, same wiring
-        // as every sibling dismiss surface (picker, cheatsheet, snap assist).
-        Accessible.onPressAction: dismiss.fire()
     }
 }

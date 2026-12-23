@@ -2,26 +2,18 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 
 /**
- * Shared title label for PopupFrame-based overlay cards (layout picker,
- * shortcut cheatsheet). Single source for the popup title typography so
- * the cards cannot drift apart; the caller anchors it (top + centered,
- * one paddingSide down, by convention).
- *
- * Cards whose body text tracks the user's overlay font pass their
- * fontFamily / fontSizeScale through so the title scales with the body
- * (otherwise group headings outgrow the title past a 1.28x scale). The
- * defaults preserve the plain themed look for callers that do not.
+ * The title of a popup card. The layout picker and the shortcut list use it,
+ * so that the two titles are the same.
  */
-Label {
-    property string fontFamily: ""
-    property real fontSizeScale: 1
-
-    font.family: fontFamily.length > 0 ? fontFamily : Kirigami.Theme.defaultFont.family
-    font.pixelSize: Math.round(Kirigami.Theme.defaultFont.pixelSize * 1.4 * fontSizeScale)
-    font.weight: Font.DemiBold
-    color: Kirigami.Theme.textColor
+Text {
+    textFormat: Text.PlainText
+    color: Theme.text
+    font.family: Metrics.fontUi
+    font.pixelSize: Metrics.textHeading
+    font.weight: Metrics.weightStrong
+    Accessible.role: Accessible.Heading
+    Accessible.name: text
 }

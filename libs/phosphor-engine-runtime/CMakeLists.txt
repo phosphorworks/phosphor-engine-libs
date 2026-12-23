@@ -367,6 +367,8 @@ set(phosphorengineruntime_SRCS
     src/runtime/engine/workspaces.cpp
     src/runtime/engine/workspace_rule_keep.cpp
     src/runtime/overlay/animation_config.cpp
+    src/runtime/overlay/appentry.cpp
+    src/runtime/overlay/appentry.h
     src/runtime/overlay/cheatsheet.cpp
     src/runtime/overlay/decoration.cpp
     src/runtime/overlay/decorationsurfaces.cpp
@@ -448,21 +450,23 @@ set(phosphorengineruntime_SRCS
 # The overlay QML, loaded from qrc:/phosphor-engine-runtime/overlay/. The
 # files reach each other as types of that one directory, so they need no QML
 # module of their own. They import org.phosphor.zonerendering, org.phosphor.
-# animation, org.phosphor.surface, Phosphor.Components and Kirigami at run
+# animation, org.phosphor.surface, Phosphor.Components and Phosphor.Design at run
 # time, from the plugins the host process links.
 set(phosphorengineruntime_overlay_QML
     qml/overlay/CheatsheetContent.qml
     qml/overlay/CheatsheetGroup.qml
     qml/overlay/CheatsheetRow.qml
-    qml/overlay/CheatsheetSearchField.qml
-    qml/overlay/KeyChip.qml
     qml/overlay/LayoutOsdContent.qml
     qml/overlay/LayoutPickerContent.qml
+    qml/overlay/MessageOsdContent.qml
     qml/overlay/NavigationOsdContent.qml
+    qml/overlay/OsdCard.qml
     qml/overlay/OsdDismissable.qml
+    qml/overlay/OverlayLayoutCard.qml
     qml/overlay/PassiveOverlayModalSlots.qml
     qml/overlay/PassiveOverlayShell.qml
     qml/overlay/PopupCardTitle.qml
+    qml/overlay/PopupShade.qml
     qml/overlay/RenderNodeOverlayContent.qml
     qml/overlay/ScrollDropIndicatorContent.qml
     qml/overlay/SnapAssistContent.qml

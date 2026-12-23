@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import org.kde.kirigami as Kirigami
 import org.phosphor.surface as PhosphorSurface
 import Phosphor.Components as Components
+import Phosphor.Design
 
 /**
  * Passive overlay shell — single per-screen wlr-layer-shell host that
@@ -134,18 +134,19 @@ Item {
 
         id: osdSlot
 
-        // "layout-osd"      → LayoutOsdContent (zone preview + name + badge toast)
-        // "navigation-osd"  → NavigationOsdContent (text-label keyboard-nav toast)
+        // "layout-osd"      → LayoutOsdContent (the picture of a layout and its name)
+        // "message-osd"     → MessageOsdContent (an icon and one string)
+        // "navigation-osd"  → NavigationOsdContent (the answer to a key)
         // ""                → no content (Loader unloaded)
         property string mode: ""
-        // Card corner radius the surface decoration rounds to. Read by
-        // OverlayService::applyDecoration and injected as the border/shadow
-        // cornerRadius, so the card silhouette follows the card rather than a
-        // per-pack value. gridUnit * 1.5 is the OSD card's design radius.
-        property real cardCornerRadius: Kirigami.Units.gridUnit * 1.5
+        // The radius that the surface decoration gives the card. applyDecoration
+        // reads it after C++ writes the mode. A card with a picture has the
+        // corners of a surface, and a card with one row has round ends.
+        property real cardCornerRadius: mode === "layout-osd" ? Metrics.radiusSurface : Metrics.barHeight / 2
+        // The part of the screen at its bottom edge that a panel or a dock
+        // reserves.
+        property real bottomInset: 0
         property var zones: []
-        property color backgroundColor: Kirigami.Theme.backgroundColor
-        property color textColor: Kirigami.Theme.textColor
         property color highlightColor: Components.ZoneColorDefaults.previewActiveZoneColor
         // MUST be declared: the daemon pushes these with setProperty
         // (osd.cpp pushLayoutOsdContent) and the layoutOsdComp bindings
@@ -154,17 +155,11 @@ Item {
         // bind undefined and the OSD preview would never recolor.
         property color inactiveColor: Components.ZoneColorDefaults.previewInactiveZoneColor
         property color borderColor: Components.ZoneColorDefaults.previewZoneBorderColor
-        // Zone fill opacities for the OSD preview. Same declare-and-forward
-        // contract as the colors above: osd.cpp pushLayoutOsdContent writes
-        // the settings/override-resolved pair; the defaults match
-        // LayoutOsdContent's own.
-        property real activeOpacity: 0.6
-        property real inactiveOpacity: 0.3
-        property string layoutId: ""
+        // writeColorSettings writes the two opacities on every slot. A picture
+        // in a display lights a zone with the full color.
+        property real activeOpacity: 0.3
+        property real inactiveOpacity: 1
         property string layoutName: ""
-        property int category: 0
-        property bool autoAssign: false
-        property bool globalAutoAssign: false
         property bool showMasterDot: false
         property int masterCount: 1
         property bool producesOverlappingZones: false
@@ -185,30 +180,15 @@ Item {
         property bool fontUnderline: false
         property bool fontStrikeout: false
         property bool locked: false
-        // Captions the card as a native scrolling template rather than a zone
-        // layout. Same declare-and-forward contract as the colors above:
-        // pushLayoutOsdContent writes it on every layout-osd show.
-        property bool isTemplate: false
-        property bool disabled: false
-        property string disabledReason: ""
-        // Overlay glyph for the message card. Two daemon writers set it on
-        // every show (OverlayService::showMessageCard): showDisabledOsd
-        // writes "dialog-cancel" for a requested change that had no effect
-        // or was undone, and showInfoOsd writes "dialog-information" for a
-        // hint that reports something done on the user's behalf, not a
-        // refusal. The QML default only covers the never-shown
-        // pre-first-write state. LayoutOsdContent.qml tints
-        // the glyph gray only for "dialog-cancel", and the text-OSD
-        // fallbacks in daemon/osd.cpp, daemon/cheatsheet.cpp and
-        // daemon/workspaces.cpp spell the same icon names.
-        property string disabledIcon: "dialog-cancel"
+        // The string and the icon of the message display. The icon is a name of
+        // Phosphor.Design's Icons (see OverlayService::showMessageCard).
+        property string message: ""
+        property string messageIcon: "info"
         property bool success: true
         property string action: ""
         property string reason: ""
         property var highlightedZoneIds: []
         property string sourceZoneId: ""
-        property int windowCount: 1
-        property color errorColor: Kirigami.Theme.negativeTextColor
 
         // Surface-shader decoration (Stage d). C++ OverlayService::applyDecoration
         // resolves the "osd" pack from DecorationProfileTree and writes these
@@ -278,7 +258,7 @@ Item {
         // Catch typos in C++ mode writes ("layout-OSD" / "navigation_osd" / …)
         // before they degrade silently to "no content shown".
         onModeChanged: {
-            if (mode !== "" && mode !== "layout-osd" && mode !== "navigation-osd")
+            if (!["", "layout-osd", "message-osd", "navigation-osd"].includes(mode))
                 console.warn("PassiveOverlayShell osdSlot: unknown mode =", mode);
         }
 
@@ -290,6 +270,8 @@ Item {
                 switch (osdSlot.mode) {
                 case "layout-osd":
                     return layoutOsdComp;
+                case "message-osd":
+                    return messageOsdComp;
                 case "navigation-osd":
                     return navigationOsdComp;
                 default:
@@ -309,19 +291,13 @@ Item {
             id: layoutOsdComp
 
             LayoutOsdContent {
+                bottomInset: osdSlot.bottomInset
                 zones: osdSlot.zones
-                backgroundColor: osdSlot.backgroundColor
-                textColor: osdSlot.textColor
                 highlightColor: osdSlot.highlightColor
                 inactiveColor: osdSlot.inactiveColor
                 borderColor: osdSlot.borderColor
-                activeOpacity: osdSlot.activeOpacity
                 inactiveOpacity: osdSlot.inactiveOpacity
-                layoutId: osdSlot.layoutId
                 layoutName: osdSlot.layoutName
-                category: osdSlot.category
-                autoAssign: osdSlot.autoAssign
-                globalAutoAssign: osdSlot.globalAutoAssign
                 showMasterDot: osdSlot.showMasterDot
                 masterCount: osdSlot.masterCount
                 producesOverlappingZones: osdSlot.producesOverlappingZones
@@ -337,10 +313,16 @@ Item {
                 fontUnderline: osdSlot.fontUnderline
                 fontStrikeout: osdSlot.fontStrikeout
                 locked: osdSlot.locked
-                isTemplate: osdSlot.isTemplate
-                disabled: osdSlot.disabled
-                disabledReason: osdSlot.disabledReason
-                disabledIcon: osdSlot.disabledIcon
+            }
+        }
+
+        Component {
+            id: messageOsdComp
+
+            MessageOsdContent {
+                bottomInset: osdSlot.bottomInset
+                message: osdSlot.message
+                messageIcon: osdSlot.messageIcon
             }
         }
 
@@ -348,19 +330,17 @@ Item {
             id: navigationOsdComp
 
             NavigationOsdContent {
+                bottomInset: osdSlot.bottomInset
                 zones: osdSlot.zones
-                backgroundColor: osdSlot.backgroundColor
-                textColor: osdSlot.textColor
                 highlightColor: osdSlot.highlightColor
+                inactiveColor: osdSlot.inactiveColor
+                borderColor: osdSlot.borderColor
+                screenAspectRatio: osdSlot.screenAspectRatio
                 success: osdSlot.success
                 action: osdSlot.action
                 reason: osdSlot.reason
                 highlightedZoneIds: osdSlot.highlightedZoneIds
                 sourceZoneId: osdSlot.sourceZoneId
-                windowCount: osdSlot.windowCount
-                errorColor: osdSlot.errorColor
-                fontFamily: osdSlot.fontFamily
-                fontSizeScale: osdSlot.fontSizeScale
             }
         }
 
@@ -415,8 +395,8 @@ Item {
         // zoneSelectorSlot contract note). The initializers are placeholders
         // that are never painted: C++ writes both colors before it writes
         // `loaded`, so the content item is instantiated with the real values.
-        property color indicatorColor: Kirigami.Theme.highlightColor
-        property color indicatorBorderColor: Kirigami.Theme.highlightColor
+        property color indicatorColor: Theme.accent
+        property color indicatorBorderColor: Theme.accent
         property real indicatorOpacity: 0.25
         property int indicatorBorderWidth: 2
         property int indicatorBorderRadius: 8
@@ -487,7 +467,6 @@ Item {
         // without also removing the corresponding C++ writes.
         property var layouts: []
         property string activeLayoutId: ""
-        property bool globalAutoAssign: false
         property string selectedLayoutId: ""
         property int selectedZoneIndex: -1
         // Strip-mode selector state (scrolling screens). Same
@@ -531,11 +510,7 @@ Item {
         property int containerTopMargin: 10
         property int containerSideMargin: 10
         // Card corner radius the surface decoration rounds to (see osdSlot).
-        property real cardCornerRadius: Kirigami.Units.largeSpacing * 1.5
-        property int labelTopMargin: 8
-        property int labelSpace: 28
-        property int cardPadding: 26
-        property int cardSidePadding: 18
+        property real cardCornerRadius: Metrics.radiusSurface
         property int containerWidth: 216
         property int containerHeight: 165
         property int barHeight: 175
@@ -550,8 +525,6 @@ Item {
         property int zoneBorderWidth: 2
         property int zoneBorderRadius: 8
         property int scaledPadding: 1
-        property int scaledBorderWidth: 1
-        property int scaledBorderRadius: 2
         property bool locked: false
         property color highlightColor: Components.ZoneColorDefaults.previewActiveZoneColor
         property color inactiveColor: Components.ZoneColorDefaults.previewInactiveZoneColor
@@ -562,10 +535,8 @@ Item {
         property bool fontItalic: false
         property bool fontUnderline: false
         property bool fontStrikeout: false
-        property color backgroundColor: Kirigami.Theme.backgroundColor
-        property color textColor: Kirigami.Theme.textColor
-        property real activeOpacity: 0.5
-        property real inactiveOpacity: 0.3
+        property real activeOpacity: 0.3
+        property real inactiveOpacity: 1
 
         // Surface-shader decoration (Stage d). C++ OverlayService::applyDecoration
         // resolves the "popup.zoneSelector" pack and writes these before each
@@ -641,7 +612,6 @@ Item {
             ZoneSelectorContent {
                 layouts: zoneSelectorSlot.layouts
                 activeLayoutId: zoneSelectorSlot.activeLayoutId
-                globalAutoAssign: zoneSelectorSlot.globalAutoAssign
                 selectedLayoutId: zoneSelectorSlot.selectedLayoutId
                 selectedZoneIndex: zoneSelectorSlot.selectedZoneIndex
                 stripMode: zoneSelectorSlot.stripMode
@@ -662,10 +632,6 @@ Item {
                 contentHeight: zoneSelectorSlot.contentHeight
                 containerTopMargin: zoneSelectorSlot.containerTopMargin
                 containerSideMargin: zoneSelectorSlot.containerSideMargin
-                labelTopMargin: zoneSelectorSlot.labelTopMargin
-                labelSpace: zoneSelectorSlot.labelSpace
-                cardPadding: zoneSelectorSlot.cardPadding
-                cardSidePadding: zoneSelectorSlot.cardSidePadding
                 containerWidth: zoneSelectorSlot.containerWidth
                 containerHeight: zoneSelectorSlot.containerHeight
                 scrollContentHeight: zoneSelectorSlot.scrollContentHeight
@@ -673,8 +639,6 @@ Item {
                 needsScrolling: zoneSelectorSlot.needsScrolling
                 needsHorizontalScrolling: zoneSelectorSlot.needsHorizontalScrolling
                 scaledPadding: zoneSelectorSlot.scaledPadding
-                scaledBorderWidth: zoneSelectorSlot.scaledBorderWidth
-                scaledBorderRadius: zoneSelectorSlot.scaledBorderRadius
                 locked: zoneSelectorSlot.locked
                 highlightColor: zoneSelectorSlot.highlightColor
                 inactiveColor: zoneSelectorSlot.inactiveColor
@@ -685,8 +649,6 @@ Item {
                 fontItalic: zoneSelectorSlot.fontItalic
                 fontUnderline: zoneSelectorSlot.fontUnderline
                 fontStrikeout: zoneSelectorSlot.fontStrikeout
-                backgroundColor: zoneSelectorSlot.backgroundColor
-                textColor: zoneSelectorSlot.textColor
                 activeOpacity: zoneSelectorSlot.activeOpacity
                 inactiveOpacity: zoneSelectorSlot.inactiveOpacity
             }
@@ -724,17 +686,19 @@ Item {
         property color highlightColor: Components.ZoneColorDefaults.activeZoneColor
         property color inactiveColor: Components.ZoneColorDefaults.inactiveZoneColor
         property color borderColor: Components.ZoneColorDefaults.zoneBorderColor
-        property color labelFontColor: Kirigami.Theme.textColor
+        property color pictureInactiveColor: Components.ZoneColorDefaults.previewInactiveZoneColor
+        property color pictureBorderColor: Components.ZoneColorDefaults.previewZoneBorderColor
+        property color labelFontColor: Theme.text
         property string fontFamily: ""
         property real fontSizeScale: 1
         property int fontWeight: Font.Bold
         property bool fontItalic: false
         property bool fontUnderline: false
         property bool fontStrikeout: false
-        property real activeOpacity: 0.5
-        property real inactiveOpacity: 0.3
-        property int borderWidth: Kirigami.Units.smallSpacing
-        property int borderRadius: Kirigami.Units.gridUnit
+        property real activeOpacity: 0.3
+        property real inactiveOpacity: 0.45
+        property int borderWidth: Metrics.lineWidth
+        property int borderRadius: Metrics.radiusCard
         property bool _idled: false
         property bool loaded: false
         // Shader-mode properties.
@@ -819,6 +783,8 @@ Item {
                 highlightColor: mainOverlaySlot.highlightColor
                 inactiveColor: mainOverlaySlot.inactiveColor
                 borderColor: mainOverlaySlot.borderColor
+                pictureInactiveColor: mainOverlaySlot.pictureInactiveColor
+                pictureBorderColor: mainOverlaySlot.pictureBorderColor
                 labelFontColor: mainOverlaySlot.labelFontColor
                 fontFamily: mainOverlaySlot.fontFamily
                 fontSizeScale: mainOverlaySlot.fontSizeScale

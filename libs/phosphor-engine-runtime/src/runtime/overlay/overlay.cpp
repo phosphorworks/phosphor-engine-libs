@@ -1085,6 +1085,10 @@ void OverlayService::updateOverlayWindow(const QString& screenId, QScreen* physS
 
     if (m_settings) {
         writeColorSettings(slot, m_settings, &overlayOverride);
+        // The layout preview mode shows a picture in this slot.
+        writeQmlProperty(slot, QStringLiteral("pictureInactiveColor"),
+                         pictureInactiveColor(m_settings, &overlayOverride));
+        writeQmlProperty(slot, QStringLiteral("pictureBorderColor"), pictureBorderColor(m_settings, &overlayOverride));
         writeQmlProperty(slot, QStringLiteral("borderWidth"),
                          overlayOverride.borderWidth.value_or(m_settings->borderWidth()));
         writeQmlProperty(slot, QStringLiteral("borderRadius"),

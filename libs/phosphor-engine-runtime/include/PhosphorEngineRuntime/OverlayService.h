@@ -153,6 +153,9 @@ public:
                             std::unique_ptr<ISurfacePresentationHost> presentation, QObject* parent = nullptr);
     ~OverlayService() override;
 
+    /// Follows a change of the application palette.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
     /// The system is about to sleep (@p goingToSleep) or has resumed. On resume
     /// the shader clock restarts, so the first frame after a suspend does not
     /// see the whole suspend as its delta. The host reports this (for example
@@ -443,23 +446,22 @@ public:
     // PhosphorZones::Layout OSD (visual preview when switching layouts)
     // screenId: target screen (empty = screen under cursor, fallback to primary)
     void showLayoutOsd(PhosphorZones::Layout* layout, const QString& screenId = QString());
-    void showLayoutOsd(const QString& id, const QString& name, const QVariantList& zones, int category,
-                       bool autoAssign = false, const QString& screenId = QString(), bool showMasterDot = false,
+    void showLayoutOsd(const QString& id, const QString& name, const QVariantList& zones,
+                       const QString& screenId = QString(), bool showMasterDot = false,
                        bool producesOverlappingZones = false, const QString& zoneNumberDisplay = QStringLiteral("all"),
                        int masterCount = 1);
     void showLockedLayoutOsd(PhosphorZones::Layout* layout, const QString& screenId = QString());
     /// The native scrolling-template OSD: no Layout* backs a
     /// ScrollingTemplate, so the caller supplies the template id, name and
     /// blueprint-derived preview zones (the daemon's
-    /// scrollingTemplatePreviewZones projection). Always captioned as a
-    /// template; @p locked renders the lock badge (the locked-preview twin
-    /// of showLockedLayoutOsd).
+    /// scrollingTemplatePreviewZones projection). @p locked shows a
+    /// lock before the name, as showLockedLayoutOsd does.
     ///
     /// @p verticalAxis draws the edge ticks along the strip's own direction, as the live
     /// strip card does. It carries NO default on purpose: the caller has already resolved
     /// the axis to lay the bands, and a default would let a future call site silently
     /// ship bands and ticks that disagree.
-    void showScrollingTemplateOsd(const QString& id, const QString& name, const QVariantList& zones, bool verticalAxis,
+    void showScrollingTemplateOsd(const QString& name, const QVariantList& zones, bool verticalAxis,
                                   const QString& screenId = QString(), bool locked = false);
     /// The live scrolling-strip card. Its own entry point rather than the string overload
     /// below, because it is the one layout OSD that must render with NO zones: an empty
@@ -474,17 +476,10 @@ public:
     /// logs, rather than shipping a card that looks like it failed to load.
     void showScrollingStripOsd(const QString& name, const QVariantList& zones, bool verticalAxis,
                                const QString& emptyCaption, const QString& screenId = QString());
-    /// A short text card wearing the failure glyph "dialog-cancel". Its
-    /// callers (showContextDisabledOsd, showNotAssignedOsd, the workspace
-    /// snap-back hint) explain why a requested change had no effect or was
-    /// undone, which is what the glyph says. A layout or mode announcement
-    /// does not belong on this card at all: the scrolling mode switch, which
-    /// briefly did reuse it, now renders its own strip preview.
-    void showDisabledOsd(const QString& reason, const QString& screenId = QString());
-    /// The same card wearing the information glyph "dialog-information": for
-    /// a hint that reports something done on the user's behalf (a workspace
-    /// closed and its window was moved to the current one), not a refusal.
-    void showInfoOsd(const QString& message, const QString& screenId = QString());
+    /// The message display: one string with an icon. It says why a change had
+    /// no effect, or what the engine did for the user. @p iconName is a name of
+    /// the icons of Phosphor.Design. A layout or a mode has its own display.
+    void showMessageOsd(const QString& text, const QString& iconName, const QString& screenId = QString());
 
     /**
      * @brief Pre-create the per-screen passive overlay shell for all connected
@@ -505,9 +500,6 @@ public:
     void warmUpNotifications();
 
 private:
-    /// The card showDisabledOsd and showInfoOsd share: @p text over the
-    /// layout-OSD outline, wearing @p iconName.
-    void showMessageCard(const QString& text, const QString& screenId, const QString& iconName);
     /**
      * @brief The isAnyModeLocked mode lens the LAYOUT PICKER reads a lock
      * through, for @p screenId.
@@ -614,14 +606,14 @@ public:
     // Daemon-mediated push: the caller resolves the catalog + current mode
     // (per-screen tri-state) and hands them in; the service owns only slot
     // lifecycle. `currentMode` is "snapping" | "autotile" | "scrolling";
-    // `autotileAvailable` / `scrollingAvailable` mirror the global feature
+    // `snappingAvailable`, `autotileAvailable` and `scrollingAvailable` mirror the global feature
     // gates (when false the matching group hides regardless of mode — the
     // mode string alone lags the engine teardown on a disable).
     // `layoutsAvailable` is the bound screen's engine capability
     // (IPlacementEngine::layoutSupport): when false the catalog rows tagged "layouts"
     // hide, because those shortcuts answer with a "not available" OSD there.
     void showCheatsheet(const QString& screenId, const QVariantList& model, const QString& currentMode,
-                        bool autotileAvailable, bool scrollingAvailable, bool layoutsAvailable,
+                        bool snappingAvailable, bool autotileAvailable, bool scrollingAvailable, bool layoutsAvailable,
                         bool layoutsAreTemplates);
     void hideCheatsheet() override;
     bool isCheatsheetVisible() const override;
@@ -629,8 +621,9 @@ public:
     /// Re-push model/mode into an already-visible cheatsheet (live refilter
     /// on mode switch or rebind). No-op when hidden — the next show
     /// re-resolves everything anyway.
-    void refreshCheatsheet(const QVariantList& model, const QString& currentMode, bool autotileAvailable,
-                           bool scrollingAvailable, bool layoutsAvailable, bool layoutsAreTemplates);
+    void refreshCheatsheet(const QVariantList& model, const QString& currentMode, bool snappingAvailable,
+                           bool autotileAvailable, bool scrollingAvailable, bool layoutsAvailable,
+                           bool layoutsAreTemplates);
     /// Screen the visible cheatsheet is bound to; empty when hidden.
     QString cheatsheetScreenId() const;
 
@@ -1358,6 +1351,9 @@ private:
     /// item's own visibility since it has no flag. A chain is resolved at show time, so a retune (a
     /// tree edit, a preset change, a pack reload) has to reach the slots already up.
     void reapplyVisiblePopupDecorations();
+    /// Write the zone colors and the decoration again to every slot that is up. A
+    /// scheme change of the desktop moves the colors that the user did not set.
+    void refreshVisibleColors();
 
     void destroyIfTypeMismatch(const QString& screenId);
 

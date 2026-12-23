@@ -36,11 +36,12 @@ namespace {
 /// the compiler cannot catch: the sheet would simply keep stale content after
 /// a live mode switch.
 void writeCheatsheetContent(QQuickItem* slot, const QVariantList& model, const QString& currentMode,
-                            bool autotileAvailable, bool scrollingAvailable, bool layoutsAvailable,
-                            bool layoutsAreTemplates)
+                            bool snappingAvailable, bool autotileAvailable, bool scrollingAvailable,
+                            bool layoutsAvailable, bool layoutsAreTemplates)
 {
     writeQmlProperty(slot, QStringLiteral("shortcuts"), model);
     writeQmlProperty(slot, QStringLiteral("currentMode"), currentMode);
+    writeQmlProperty(slot, QStringLiteral("snappingAvailable"), snappingAvailable);
     writeQmlProperty(slot, QStringLiteral("autotileAvailable"), autotileAvailable);
     writeQmlProperty(slot, QStringLiteral("scrollingAvailable"), scrollingAvailable);
     writeQmlProperty(slot, QStringLiteral("layoutsAvailable"), layoutsAvailable);
@@ -50,8 +51,8 @@ void writeCheatsheetContent(QQuickItem* slot, const QVariantList& model, const Q
 } // namespace
 
 void OverlayService::showCheatsheet(const QString& screenId, const QVariantList& model, const QString& currentMode,
-                                    bool autotileAvailable, bool scrollingAvailable, bool layoutsAvailable,
-                                    bool layoutsAreTemplates)
+                                    bool snappingAvailable, bool autotileAvailable, bool scrollingAvailable,
+                                    bool layoutsAvailable, bool layoutsAreTemplates)
 {
     QScreen* screen = resolveTargetScreen(m_screenManager, screenId);
     if (!screen) {
@@ -117,6 +118,7 @@ void OverlayService::showCheatsheet(const QString& screenId, const QVariantList&
         auto prevIt = m_screenStates.find(prevScreenId);
         if (prevIt != m_screenStates.end() && prevIt->shell && prevIt->shell->shellSurface()
             && prevIt->cheatsheetSlot()) {
+            writeQmlProperty(prevIt->cheatsheetSlot(), QStringLiteral("closing"), true);
             m_shellHost->hideSlot(prevScreenId, PhosphorSlotKeys::Cheatsheet(),
                                   [this, prevScreenId, slotItem = QPointer<QQuickItem>(prevIt->cheatsheetSlot())]() {
                                       onCheatsheetSlotHideCompleted(currentKeyForSlotItem(slotItem, prevScreenId));
@@ -137,9 +139,8 @@ void OverlayService::showCheatsheet(const QString& screenId, const QVariantList&
     auto* shellSurface = state->shell->shellSurface();
     auto* shellWindow = state->shell->shellWindow();
 
-    writeCheatsheetContent(slot, model, currentMode, autotileAvailable, scrollingAvailable, layoutsAvailable,
-                           layoutsAreTemplates);
-    writeFontProperties(slot, m_settings, /*includeLabelFontColor=*/false);
+    writeCheatsheetContent(slot, model, currentMode, snappingAvailable, autotileAvailable, scrollingAvailable,
+                           layoutsAvailable, layoutsAreTemplates);
 
     // Same SurfaceDecoration host the picker uses, retargeted to the
     // cheatsheet's surface path. Empty resolution = no decoration (card
@@ -157,6 +158,7 @@ void OverlayService::showCheatsheet(const QString& screenId, const QVariantList&
     // OSD-style content lifecycle: toggle false→true so the Loader
     // re-instantiates CheatsheetContent fresh per show.
     writeQmlProperty(slot, QStringLiteral("loaded"), false);
+    writeQmlProperty(slot, QStringLiteral("closing"), false);
     writeQmlProperty(slot, QStringLiteral("loaded"), true);
 
     cancelSurfacePrime(shellSurface);
@@ -211,6 +213,7 @@ void OverlayService::hideCheatsheet()
     auto stateIt = m_screenStates.find(screenId);
     if (stateIt != m_screenStates.end() && stateIt->shell && stateIt->shell->shellSurface()
         && stateIt->cheatsheetSlot()) {
+        writeQmlProperty(stateIt->cheatsheetSlot(), QStringLiteral("closing"), true);
         // Resolved through the slot item at completion time: a rekey can move
         // the state to a new key while the leg runs (see currentKeyForSlotItem).
         m_shellHost->hideSlot(
@@ -231,8 +234,9 @@ QString OverlayService::cheatsheetScreenId() const
     return m_cheatsheetScreenId;
 }
 
-void OverlayService::refreshCheatsheet(const QVariantList& model, const QString& currentMode, bool autotileAvailable,
-                                       bool scrollingAvailable, bool layoutsAvailable, bool layoutsAreTemplates)
+void OverlayService::refreshCheatsheet(const QVariantList& model, const QString& currentMode, bool snappingAvailable,
+                                       bool autotileAvailable, bool scrollingAvailable, bool layoutsAvailable,
+                                       bool layoutsAreTemplates)
 {
     if (!m_cheatsheetVisible) {
         return;
@@ -247,8 +251,8 @@ void OverlayService::refreshCheatsheet(const QVariantList& model, const QString&
         return;
     }
     auto* slot = it->cheatsheetSlot();
-    writeCheatsheetContent(slot, model, currentMode, autotileAvailable, scrollingAvailable, layoutsAvailable,
-                           layoutsAreTemplates);
+    writeCheatsheetContent(slot, model, currentMode, snappingAvailable, autotileAvailable, scrollingAvailable,
+                           layoutsAvailable, layoutsAreTemplates);
 }
 
 void OverlayService::onCheatsheetSlotHideCompleted(const QString& effectiveId)

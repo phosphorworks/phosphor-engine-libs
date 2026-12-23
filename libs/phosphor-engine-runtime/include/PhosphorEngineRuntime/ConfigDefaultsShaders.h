@@ -182,18 +182,16 @@ public:
     // the three PopupFrame popups ("popup.layoutPicker", "popup.zoneSelector",
     // "popup.cheatsheet") ship a default chain that chromes their cards through the
     // surface-decoration pipeline rather than PopupFrame's built-in MultiEffect
-    // — a crisp neutral frame-contrast border plus a real, theme-tinted drop
-    // shadow. (Snap-assist is left undecorated: it carries its own anchor, not
+    // — a crisp neutral frame-contrast border.
+    // (Snap-assist is left undecorated: it carries its own anchor, not
     // PopupFrame, so it has no equivalent card chrome to replace.) These flow
     // through the same merged tree the Decoration pages edit, so a user can
     // retune them (a parameters-only retune keeps the seed chain) or clear
     // them (remove every pack, which persists an explicit empty chain). The border
     // color resolves from the theme in OverlayService::applyDecoration
-    // (useThemeNeutral, at frameContrast 0.2) so it tracks light and dark;
-    // edgeSoftness 0.5 keeps the 1px border a crisp hairline. The shadow pack is
-    // a proper drop shadow (offset, edge-feathered so it never cuts off in a
-    // hard rectangle), tinted with the theme background (useThemeTint,
-    // PopupFrame's original glow color) so the halo tracks light and dark too.
+    // (useThemeNeutral, at frameContrast 0.1, which gives the faint line of the
+    // design) so it tracks light and dark; edgeSoftness 0.5 keeps the 1px border a crisp hairline. The design gives a
+    // shadow to windows only, so a card has none. A user can add the shadow pack.
 
     /// The SCHEMA default for the stored decoration tree, which is the empty tree.
     /// A fresh config stores nothing, because the seed tree below is overlaid on read
@@ -215,24 +213,18 @@ public:
         // of the corner rounding. The corner radius is NOT set here: each popup
         // slot publishes its own card radius (cardCornerRadius) and
         // OverlayService::applyDecoration injects it into every pack that
-        // declares cornerRadius, so the corners follow the card and border and
-        // shadow coincide.
+        // declares cornerRadius, so the corners follow the card.
         const auto cardDecoration = []() -> ::PhosphorSurfaceShaders::DecorationProfile {
             ::PhosphorSurfaceShaders::DecorationProfile card;
-            card.chain = QStringList{QStringLiteral("border"), QStringLiteral("shadow")};
+            card.chain = QStringList{QStringLiteral("border")};
             QVariantMap borderParams;
             borderParams.insert(QStringLiteral("borderWidth"), 1);
             borderParams.insert(QStringLiteral("useSystemAccent"), false);
             borderParams.insert(QStringLiteral("useThemeNeutral"), true);
+            borderParams.insert(QStringLiteral("frameContrast"), 0.1);
             borderParams.insert(QStringLiteral("edgeSoftness"), 0.5);
-            QVariantMap shadowParams;
-            shadowParams.insert(QStringLiteral("shadowSize"), 28);
-            shadowParams.insert(QStringLiteral("shadowStrength"), 0.6);
-            shadowParams.insert(QStringLiteral("offsetY"), 6);
-            shadowParams.insert(QStringLiteral("useThemeTint"), true);
             QVariantMap params;
             params.insert(QStringLiteral("border"), borderParams);
-            params.insert(QStringLiteral("shadow"), shadowParams);
             card.parameters = params;
             return card;
         };

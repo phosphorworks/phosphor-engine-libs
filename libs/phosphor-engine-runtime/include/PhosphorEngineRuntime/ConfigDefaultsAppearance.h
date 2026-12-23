@@ -94,9 +94,12 @@ public:
     {
         return QString();
     }
-    static double activeOpacity()
+    // The four defaults below are the look of a zone in the design system. They
+    // are not ZoneDefaults, which are the values of a zone that has colors of
+    // its own.
+    static constexpr double activeOpacity()
     {
-        return ::PhosphorZones::ZoneDefaults::Opacity;
+        return 0.3;
     }
     static constexpr qreal activeOpacityMin()
     {
@@ -106,9 +109,9 @@ public:
     {
         return 1.0;
     }
-    static double inactiveOpacity()
+    static constexpr double inactiveOpacity()
     {
-        return ::PhosphorZones::ZoneDefaults::InactiveOpacity;
+        return 0.45;
     }
     static constexpr qreal inactiveOpacityMin()
     {
@@ -118,9 +121,9 @@ public:
     {
         return 1.0;
     }
-    static int borderWidth()
+    static constexpr int borderWidth()
     {
-        return ::PhosphorZones::ZoneDefaults::BorderWidth;
+        return 1;
     }
     static constexpr int borderWidthMin()
     {
@@ -130,9 +133,9 @@ public:
     {
         return ::PhosphorZones::ZoneDefaults::BorderWidthMax;
     }
-    static int borderRadius()
+    static constexpr int borderRadius()
     {
-        return ::PhosphorZones::ZoneDefaults::BorderRadius;
+        return 14;
     }
     static constexpr int borderRadiusMin()
     {

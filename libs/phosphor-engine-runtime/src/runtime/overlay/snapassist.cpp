@@ -4,6 +4,7 @@
 #include <PhosphorEngineRuntime/OverlayInternal.h>
 #include <PhosphorEngineRuntime/OverlayService.h>
 #include <PhosphorEngineRuntime/Logging.h>
+#include "runtime/overlay/appentry.h"
 #include "runtime/overlay/phosphor_slot_keys.h"
 #include <PhosphorEngineRuntime/OverlayQmlPropertyNames.h>
 #include <PhosphorOverlay/ShellHost.h>
@@ -15,6 +16,7 @@
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorEngineRuntime/SnapAssistThumbnailProvider.h>
+#include <PhosphorIdentity/WindowId.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <QElapsedTimer>
@@ -75,16 +77,34 @@ QVariantList emptyZonesToVariantList(const PhosphorProtocol::EmptyZoneList& zone
 }
 
 /// Convert PhosphorProtocol::SnapAssistCandidateList to QVariantList for QML property push
+///
+/// A card shows the name of the application. Two windows of one application have
+/// the same name, so their cards show the titles of the windows instead.
 QVariantList candidatesToVariantList(const PhosphorProtocol::SnapAssistCandidateList& candidates)
 {
+    QHash<QString, int> windowsPerApp;
+    for (const auto& c : candidates) {
+        ++windowsPerApp[PhosphorIdentity::WindowId::extractAppId(c.windowId)];
+    }
+
+    // Each lookup reads files, so windows of one application share it.
+    QHash<QString, AppEntry> apps;
     QVariantList result;
     result.reserve(candidates.size());
     for (const auto& c : candidates) {
+        const QString appId = PhosphorIdentity::WindowId::extractAppId(c.windowId);
+        auto known = apps.constFind(appId);
+        if (known == apps.constEnd()) {
+            known = apps.insert(appId, appEntryFor(appId));
+        }
+        const AppEntry& app = *known;
         QVariantMap m;
         m[QStringLiteral("windowId")] = c.windowId;
         m[QStringLiteral("compositorHandle")] = c.compositorHandle;
-        m[QStringLiteral("icon")] = c.icon;
         m[QStringLiteral("caption")] = c.caption;
+        m[QStringLiteral("appName")] = windowsPerApp.value(appId) > 1 && !c.caption.isEmpty() ? c.caption : app.name;
+        m[QStringLiteral("iconName")] = app.iconName;
+        m[QStringLiteral("iconSource")] = app.iconPath.isEmpty() ? QUrl() : QUrl::fromLocalFile(app.iconPath);
         result.append(m);
     }
     return result;
@@ -778,6 +798,9 @@ void OverlayService::showLayoutPicker(const QString& screenId)
         const auto prevIt = m_screenStates.constFind(prevPickerScreenId);
         const QPointer<QQuickItem> prevSlot =
             prevIt != m_screenStates.constEnd() ? prevIt->layoutPickerSlot() : nullptr;
+        if (prevSlot) {
+            writeQmlProperty(prevSlot, QStringLiteral("closing"), true);
+        }
         m_shellHost->hideSlot(prevPickerScreenId, PhosphorSlotKeys::LayoutPicker(),
                               [this, prevPickerScreenId, prevSlot]() {
                                   onLayoutPickerSlotHideCompleted(currentKeyForSlotItem(prevSlot, prevPickerScreenId));
@@ -798,12 +821,6 @@ void OverlayService::showLayoutPicker(const QString& screenId)
     writeQmlProperty(slot, QStringLiteral("layouts"), layoutsList);
     writeQmlProperty(slot, QStringLiteral("activeLayoutId"), activeId);
     writeQmlProperty(slot, QStringLiteral("screenAspectRatio"), aspectRatio);
-    // Auto badges advertise snap-to-empty-zone; suppressed on Templates
-    // screens where that behavior cannot happen (see showLayoutOsdImpl).
-    const bool templatesScreenForBadges =
-        m_layoutSupportResolver && m_layoutSupportResolver(resolvedId) == LayoutSupportTemplates;
-    writeQmlProperty(slot, QStringLiteral("globalAutoAssign"),
-                     !templatesScreenForBadges && m_settings && m_settings->autoAssignAllLayouts());
     // Strip axis for the template cards' edge ticks. Resolved for THIS
     // screen, which the picker knows and the settings library does not, so a
     // per-monitor StripAxis override is reflected here. Non-template cards
@@ -828,7 +845,7 @@ void OverlayService::showLayoutPicker(const QString& screenId)
     }
     writeQmlProperty(slot, QStringLiteral("locked"), locked);
     const PhosphorZones::ContextOverlayOverride overlayOverride = overlayOverrideForScreen(m_layoutManager, resolvedId);
-    writeColorSettings(slot, m_settings, &overlayOverride);
+    writeColorSettings(slot, m_settings, &overlayOverride, ZoneColorUse::Picture);
 
     // Stage d: resolve + push the layout-picker surface-shader decoration (same
     // SurfaceDecoration host the OSD uses, retargeted to the "popup.layoutPicker"
@@ -845,6 +862,7 @@ void OverlayService::showLayoutPicker(const QString& screenId)
     // OSD-style content lifecycle: toggle false→true so the picker
     // Loader re-instantiates LayoutPickerContent fresh per show.
     writeQmlProperty(slot, QStringLiteral("loaded"), false);
+    writeQmlProperty(slot, QStringLiteral("closing"), false);
     writeQmlProperty(slot, QStringLiteral("loaded"), true);
 
     cancelSurfacePrime(shellSurface);
@@ -905,6 +923,9 @@ void OverlayService::hideLayoutPicker()
     // state to a new key while the leg runs (see currentKeyForSlotItem).
     const auto stateIt = m_screenStates.constFind(screenId);
     const QPointer<QQuickItem> slotItem = stateIt != m_screenStates.constEnd() ? stateIt->layoutPickerSlot() : nullptr;
+    if (slotItem) {
+        writeQmlProperty(slotItem, QStringLiteral("closing"), true);
+    }
     m_shellHost->hideSlot(screenId, PhosphorSlotKeys::LayoutPicker(), [this, effectiveId = screenId, slotItem]() {
         onLayoutPickerSlotHideCompleted(currentKeyForSlotItem(slotItem, effectiveId));
     });

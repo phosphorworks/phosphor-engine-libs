@@ -57,11 +57,9 @@ Item {
     /// Replaces the well's zones with the axis arrow and this caption. See
     /// LayoutCard.stripEmptyCaption for why it sits inside the card.
     property string stripEmptyCaption: ""
-    // Zone fill opacities when no settings source is attached. They are the same
-    // values LayoutCard's own activeOpacity / inactiveOpacity defaults carry,
-    // named here so the pair stays in step by reference rather than by luck.
-    readonly property real _fallbackActiveOpacity: 0.5
-    readonly property real _fallbackInactiveOpacity: 0.3
+    // The opacity of a zone in the highlight color when no settings source is
+    // attached.
+    readonly property real _fallbackActiveOpacity: 0.3
     // Override: set to a positive value to force the aspect ratio for the target screen
     // (e.g., a virtual screen that is portrait even though the primary display is landscape).
     property real screenAspectRatio: 0
@@ -199,14 +197,11 @@ Item {
         masterCount: root.layout && root.layout.masterCount !== undefined ? root.layout.masterCount : 1
         stripAxisHint: root.stripAxisHint
         stripEmptyCaption: root.stripEmptyCaption
-        // Effective settings-pipeline values. The daemon pushes the same
-        // settings->activeOpacity()/inactiveOpacity()/highlightColor() into
-        // the popup slots (internal.h writeColorSettings); here they come
-        // from the settingsSource that PlacementContext sets. Zone fill/border colors need no
-        // override: LayoutCard's ZoneColorDefaults preview* defaults already
-        // resolve through the same source.
+        // The overlay service writes the same values on the popups. A zone in
+        // a picture is a solid tile, in the color of the user or else in the
+        // one of a control (ZoneColorDefaults).
         activeOpacity: Components.ZoneColorDefaults.settingsSource ? Components.ZoneColorDefaults.settingsSource.activeOpacity : root._fallbackActiveOpacity
-        inactiveOpacity: Components.ZoneColorDefaults.settingsSource ? Components.ZoneColorDefaults.settingsSource.inactiveOpacity : root._fallbackInactiveOpacity
+        inactiveOpacity: 1
         highlightColor: Components.ZoneColorDefaults.settingsSource ? Components.ZoneColorDefaults.settingsSource.highlightColor : Kirigami.Theme.highlightColor
         fontFamily: root.fontFamily
         fontSizeScale: root.fontSizeScale

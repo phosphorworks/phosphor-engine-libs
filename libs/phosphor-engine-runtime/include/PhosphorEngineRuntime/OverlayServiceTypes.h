@@ -130,17 +130,9 @@ struct LayoutIncludeFlags
 /// (OverlayService::pushLayoutOsdContent).
 struct LayoutOsdContentParams
 {
-    QString id; ///< layoutId - UUID for manual layouts, "autotile:..." for algorithms
     QString name; ///< layoutName as shown in the OSD label
     QVariantList zones; ///< pre-built zone variant list (empty for locked-with-no-zones)
-    int category = 0; ///< PhosphorZones::LayoutCategory enum value
-    bool autoAssign = false; ///< per-layout autoAssign flag (raw, pre-OR with global)
-    bool globalAutoAssign = false; ///< master "auto-assign for all layouts" toggle (#370)
-    bool locked = false; ///< draws lock badge + " (Locked)" suffix
-    /// True on a live-Templates (scrolling) screen: the layout shown is the
-    /// screen's sizing TEMPLATE, and the OSD captions it "Column template"
-    /// so a template pick never reads as a snap-layout switch.
-    bool isTemplate = false;
+    bool locked = false; ///< draws a lock before the name
     qreal screenAspectRatio = 16.0 / 9.0;
     QString aspectRatioClass = QStringLiteral("any");
     bool showMasterDot = false;
@@ -154,10 +146,9 @@ struct LayoutOsdContentParams
     /// otherwise double up in one well. Either way the card says which way its
     /// columns run.
     QString stripAxisHint = QStringLiteral("none");
-    /// Non-empty replaces the zone preview with the shared StripEmptyState:
-    /// the axis arrow plus THIS caption. The caller supplies the wording
-    /// because an empty well has several causes and they do not mean the same
-    /// thing — see StripEmptyState.qml. Empty (the default) draws zones.
+    /// Why the strip is empty. The card then shows the icon of a strip in the
+    /// place of the zones, and a screen reader reads this text. The caller
+    /// gives the text, because a strip can be empty for more than one reason.
     QString stripEmptyCaption;
     QString screenId; ///< effective screen id, resolves the context overlay-appearance override
 };

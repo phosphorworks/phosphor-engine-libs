@@ -381,9 +381,9 @@ public:
         Defer,
         Immediate,
     };
-    /// Mode-switch OSD for a screen entering Scrolling. Preview style shows
-    /// the live strip (deferred one beat when the toggle races the strip
-    /// adoption, unless @p settle forbids it); Text style shows a text card.
+    /// Mode-switch OSD for a screen entering Scrolling. It shows the live
+    /// strip (deferred one beat when the toggle races the strip adoption,
+    /// unless @p settle forbids it).
     void showScrollingModeOsd(const QString& screenId, OsdTrigger trigger, StripSettle settle = StripSettle::Defer);
     /// How long an OSD waits for the effect's re-announce batch to land in
     /// the scroll engine before rendering the card. Serves every caller that
@@ -435,6 +435,7 @@ private:
     struct CheatsheetPushState
     {
         QString modeString;
+        bool snappingAvailable = false;
         bool autotileAvailable = false;
         bool scrollingAvailable = false;
         bool layoutsAvailable = false;

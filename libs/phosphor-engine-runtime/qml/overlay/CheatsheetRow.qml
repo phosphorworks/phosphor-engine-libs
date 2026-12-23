@@ -2,36 +2,25 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 import QtQuick
-import QtQuick.Controls
-import QtQuick.Layouts
 import QtQuick.Templates as T
-import org.kde.kirigami as Kirigami
+import Phosphor.Design
 
 /**
- * One shortcut row on the cheatsheet: an action label on the left, its bound
- * key sequences as chip runs on the right, or an "Unassigned" marker when the
- * action has no binding.
+ * One row of the shortcut list: the name of an action, and its keys.
  *
- * Split out of CheatsheetContent so the sheet's packing and filtering logic
- * is readable without four levels of delegate nesting under it. The row owns
- * only its own presentation; the tooltip LATCH lives on the sheet, because a
- * long-press on a second row has to close the first one's tooltip and no row
- * can see its siblings.
+ * The state of an open tooltip is on the list and not here, because a long
+ * press on a second row closes the tooltip of the first row.
  */
-RowLayout {
+Item {
     id: root
 
     /// One catalog row from ShortcutManager::cheatsheetModel(). See the
     /// `shortcuts` docs on CheatsheetContent for the field list.
     required property var modelData
+    required property int index
     /// Lowercased query terms currently filtering the sheet, used to bold the
     /// matched runs of the label. Empty when no filter is active.
     property list<string> queryTerms: []
-    /// False when a filter is active and this row does not answer it. The row
-    /// still occupies its place, so the card's geometry never changes as the
-    /// user types; it simply recedes. Non-matching rows stay legible enough to
-    /// read if the eye lands on one, rather than being grayed to nothing.
-    property bool matched: true
     /// True when this row's tooltip is the one the sheet has latched open
     /// from a touch long-press.
     property bool latched: false
@@ -40,15 +29,9 @@ RowLayout {
     /// True when the bound screen consumes layouts as sizing templates, which
     /// changes the wording of some rows' tooltips.
     property bool layoutsAreTemplates: false
-    property string fontFamily: ""
-    property real fontSizeScale: 1
-
     /// Emitted on a touch long-press / tap so the sheet can move its latch.
     signal latchRequested
     signal latchCleared
-
-    readonly property string effectiveFamily: fontFamily.length > 0 ? fontFamily : Kirigami.Theme.defaultFont.family
-    readonly property int rowFontSize: Math.round(Kirigami.Theme.defaultFont.pixelSize * fontSizeScale)
 
     /// Template-capability rows swap their tooltip wording;
     /// templatesDescription falls back to description in the model, so this
@@ -128,182 +111,136 @@ RowLayout {
         return tokens;
     }
 
-    spacing: Kirigami.Units.smallSpacing
-    // The row's opacity composites over its whole subtree, so it MULTIPLIES
-    // with the chips' own alphas rather than replacing them: a modifier cap
-    // already drawn at 0.6 text alpha lands at 0.6 x this. At 0.32 that put
-    // modifier text near 0.19 effective alpha, which is under any usable
-    // contrast floor. Raising the floor here rather than flattening the chip
-    // alphas keeps the recede-the-modifiers relationship exactly as designed
-    // and fixes the composition instead.
-    opacity: root.matched ? 1 : 0.5
-    // Short enough not to lag the typing it responds to, long enough that the
-    // sheet reads as re-weighting itself rather than flickering.
-    //
-    // A Behavior animates on CHANGE, not on re-evaluation, so this does not
-    // cost an animation per row per keystroke. Measured on a 94-row sheet: the
-    // first keystroke starts 84 legs as most rows drop out together, and a
-    // further keystroke that does not change which rows match starts none.
-    // The burst is the transition into a query, and it happens once.
-    Behavior on opacity {
-        NumberAnimation {
-            duration: Kirigami.Units.shortDuration
-            easing.type: Easing.OutCubic
-        }
+    /// The text on the cap of a key. An arrow key shows its arrow.
+    function capText(token: string): string {
+        return {
+            "Left": "\u2190",
+            "Up": "\u2191",
+            "Right": "\u2192",
+            "Down": "\u2193"
+        }[token] ?? token;
     }
 
+    implicitHeight: Math.max(Metrics.rowHeight, label.implicitHeight + 2 * Metrics.space8, keys.height + 2 * Metrics.space8)
+
     Accessible.role: Accessible.StaticText
-    // Announces every binding, and composes the unassigned state from the
-    // SAME translated token the visible label shows, so a translator cannot
-    // make the two diverge.
-    readonly property string accessibleRowText: root.modelData.assigned ? qsTr("%1, %2", "shortcut row: action, keys").arg(root.modelData.label).arg(root.modelData.triggers.join(", ")) : qsTr("%1, %2", "shortcut row: action, state").arg(root.modelData.label).arg(unassignedLabel.text)
-    // While a query is up, the row's answer to it is carried in the name
-    // rather than in opacity alone. Dimming and the bold runs inside the label
-    // are the sighted signal, and neither reaches the accessibility tree: the
-    // label is deliberately ignored below, and opacity is not announced. So
-    // without this a screen-reader user typing a query hears the whole sheet
-    // read back unchanged. Only matching rows are marked, so the common case
-    // adds nothing to what is spoken.
-    Accessible.name: (root.queryTerms.length > 0 && root.matched) ? qsTr("Match, %1", "a shortcut row that answers the current search, then the row itself").arg(root.accessibleRowText) : root.accessibleRowText
+    Accessible.name: qsTr("%1, %2", "shortcut row: action, keys").arg(root.modelData.label).arg(root.modelData.triggers.join(", "))
     Accessible.description: root.effectiveDescription
 
-    // Plain-prose explanation from the catalog, on hover (long-press on
-    // touch). Rows without one (empty description) show no tooltip.
+    // The line above each row, but not above the first row of its group.
+    Rectangle {
+        width: parent.width
+        height: Metrics.lineWidth
+        visible: root.index > 0
+        color: Theme.line
+    }
+
+    // The explanation from the catalog is in a tooltip. A long press shows it
+    // on a touch screen.
     HoverHandler {
         id: rowHover
 
         enabled: root.effectiveDescription.length > 0
     }
 
-    // Touch path: the sheet-level latch is folded into the SAME visible
-    // binding, never an imperative open() — a C++ open over a declarative
-    // binding would leave the tooltip stuck on touch devices, where no hover
-    // change ever re-runs the binding. A tap on the row, a long-press on
-    // another row, or a flick clears it.
+    // The visible binding of the tooltip reads the state of the list. An
+    // open() call would leave the tooltip open on a touch screen, where no
+    // hover change evaluates the binding again.
     TapHandler {
         enabled: rowHover.enabled
         onLongPressed: root.latchRequested()
         onTapped: root.latchCleared()
     }
 
-    // An explicit per-row instance, not the attached ToolTip: the attached
-    // form shares one engine-wide popup (row-to-row moves can cancel the
-    // tooltip just shown) and cannot pin popupType, and on this layer-shell
-    // surface a style-driven promotion to a native popup window would hit the
-    // QPA's unreachable xdg_popup path. Popup.Item keeps it in-scene, the same
-    // pin the settings combos carry. A per-row instance also dies with its
-    // delegate, so a rebuild cannot strand an open tooltip.
-    ToolTip {
+    // Each row has its own tooltip. The attached ToolTip is one popup for the
+    // engine, and it cannot set popupType. A native popup window cannot open
+    // on a layer-shell surface, so the tooltip stays in the scene.
+    T.ToolTip {
+        id: tip
+
+        x: Math.round((root.width - width) / 2)
+        y: -height - Metrics.space4
+        implicitWidth: Math.min(implicitContentWidth + leftPadding + rightPadding, 360)
+        implicitHeight: implicitContentHeight + topPadding + bottomPadding
+        margins: Metrics.space6
+        padding: Metrics.space6
+        horizontalPadding: Metrics.space10
         popupType: T.Popup.Item
-        visible: (rowHover.hovered || root.latched) && !root.scrollerMoving
+        visible: (rowHover.hovered || root.latched) && !root.scrollerMoving && text.length > 0
         onClosed: {
             if (root.latched)
                 root.latchCleared();
         }
         text: root.effectiveDescription
-        delay: Kirigami.Units.toolTipDelay
-        font.family: root.effectiveFamily
-        font.pixelSize: root.rowFontSize
+        delay: root.latched ? 0 : 700
+        font.family: Metrics.fontUi
+        font.pixelSize: Metrics.textLabel
+        font.weight: Metrics.weightBody
+
+        contentItem: Text {
+            text: tip.text
+            textFormat: Text.PlainText
+            font: tip.font
+            wrapMode: Text.Wrap
+            color: Theme.text
+        }
+
+        background: Rectangle {
+            radius: Metrics.radiusControl
+            color: Theme.surface
+            border.width: Metrics.lineWidth
+            border.color: Theme.line
+        }
     }
 
-    Label {
-        // Only matching rows are marked up. A dimmed row has already failed at
-        // least one term and is not what the reader is being pointed at, so
-        // bolding whatever fragments it does contain adds noise rather than
-        // signal — and it is also the bulk of the per-keystroke work, since the
-        // dimmed rows are the majority on any narrow query.
-        text: root.matched ? root.markUpLabel(root.modelData.label, root.queryTerms) : root.markUpLabel(root.modelData.label, [])
-        // StyledText unconditionally, not "rich only while filtering": the
-        // markUpLabel escape pass runs in both cases, so a label containing a
-        // literal ampersand or angle bracket renders identically whether or
-        // not a query is active. Switching textFormat with the query would
-        // make that one label change shape as the user types. The trade is
-        // that StyledText also collapses whitespace runs, so a translated
-        // label carrying a double space or a newline sets differently than it
-        // would as PlainText. No shipped label does, and one that did would be
-        // a catalog bug rather than something to work around here.
+    Text {
+        id: label
+
+        anchors.verticalCenter: parent.verticalCenter
+        // A long run of keys leaves some space for the name.
+        width: Math.max(Metrics.space48, root.width - keys.width - Metrics.gapLoose)
+        text: root.markUpLabel(root.modelData.label, root.queryTerms)
         textFormat: Text.StyledText
-        // The row announces a composed "action, keys" Accessible.name; keep
-        // the visible children out of the a11y tree so screen readers don't
-        // announce them twice.
+        // The row has the name and the keys as its accessible name.
         Accessible.ignored: true
-        // Wrap, never elide: most rows ship a group-contextual short label
-        // sized to fit, a few deliberately render their full registration name
-        // because no short form stays unambiguous against a twin, and a
-        // pathological case (translation, custom font) grows a second line
-        // instead of losing text.
         wrapMode: Text.Wrap
-        font.family: root.effectiveFamily
-        font.pixelSize: root.rowFontSize
-        Layout.fillWidth: true
-        // Never crushed to nothing by a long chip run in a narrow column; an
-        // overlong run overflows the row's width (clipped only at the card
-        // edge by the Flickable) rather than eating the label.
-        Layout.minimumWidth: Kirigami.Units.gridUnit * 3
+        color: Theme.text
+        font.family: Metrics.fontUi
+        font.pixelSize: Metrics.textBody
+        font.weight: Metrics.weightBody
     }
 
-    // One chip row per BOUND SEQUENCE, so an alternate binding is visible
-    // instead of silently dropped (the C++ compression already declines to
-    // merge rows carrying alternates for the same reason).
+    // One line of keys for each binding of the action.
     Column {
-        spacing: Math.round(Kirigami.Units.smallSpacing / 2)
-        visible: root.modelData.assigned
+        id: keys
+
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: Metrics.space4
 
         Repeater {
-            model: root.modelData.assigned ? root.modelData.triggers : []
+            model: root.modelData.triggers
 
             delegate: Row {
-                id: chipRow
+                id: binding
 
                 required property string modelData
 
-                readonly property var tokens: root.keyTokens(chipRow.modelData)
-
-                spacing: Math.round(Kirigami.Units.smallSpacing / 2)
-                anchors.right: parent.right
+                spacing: Metrics.space4
+                anchors.right: parent?.right
 
                 Repeater {
-                    model: chipRow.tokens
+                    model: root.keyTokens(binding.modelData)
 
-                    delegate: KeyChip {
+                    delegate: Keycap {
                         required property string modelData
-                        required property int index
 
-                        text: modelData
-                        // The key text is part of the search haystack, so a
-                        // query like "meta alt" matches on chips alone. The
-                        // label's bold runs cannot show that, and without this
-                        // such a query left its matched rows at full contrast
-                        // with nothing marked on them.
-                        highlighted: root.queryTerms.length > 0 && root.matched && root.queryTerms.some(term => modelData.toLocaleLowerCase().indexOf(term) >= 0)
-                        // Positional, never a name match against a modifier
-                        // list: these tokens come from QKeySequence in NATIVE
-                        // text, so "Meta" is localized and may render as a
-                        // glyph. In a key sequence the last token is always
-                        // the key and everything before it is a modifier, so
-                        // position answers the question without knowing any
-                        // of the names. (A multi-step sequence flattens to
-                        // one run and would dim its interior key too; that
-                        // path is unreachable through KGlobalAccel.)
-                        dimmed: index < chipRow.tokens.length - 1
-                        fontFamily: root.fontFamily
-                        fontSizeScale: root.fontSizeScale
+                        text: root.capText(modelData)
+                        // A search for a key matches no character of the name.
+                        lit: root.queryTerms.some(term => modelData.toLocaleLowerCase().indexOf(term) >= 0)
                     }
                 }
             }
         }
-    }
-
-    Label {
-        id: unassignedLabel
-
-        text: qsTr("Unassigned")
-        color: Kirigami.Theme.disabledTextColor
-        font.italic: true
-        font.family: root.effectiveFamily
-        font.pixelSize: root.rowFontSize
-        visible: !root.modelData.assigned
-        // Covered by the row's composed "%1, unassigned" Accessible.name.
-        Accessible.ignored: true
     }
 }

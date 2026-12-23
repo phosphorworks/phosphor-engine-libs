@@ -1294,7 +1294,7 @@
             "domain": "context",
             "params": [
                 {
-                    "defaultDisplay": 50,
+                    "defaultDisplay": 30,
                     "key": "value",
                     "kind": "percent",
                     "max": 100,
@@ -1336,7 +1336,7 @@
             "domain": "context",
             "params": [
                 {
-                    "defaultDisplay": 8,
+                    "defaultDisplay": 14,
                     "key": "value",
                     "kind": "number",
                     "max": 50,
@@ -1358,7 +1358,7 @@
             "domain": "context",
             "params": [
                 {
-                    "defaultDisplay": 2,
+                    "defaultDisplay": 1,
                     "key": "value",
                     "kind": "number",
                     "max": 10,
@@ -1418,7 +1418,7 @@
             "domain": "context",
             "params": [
                 {
-                    "defaultDisplay": 30,
+                    "defaultDisplay": 45,
                     "key": "value",
                     "kind": "percent",
                     "max": 100,

@@ -156,5 +156,9 @@ A compositor hosting `EngineRuntime` in its own process is not a Wayland client:
 | PhosphorLayer, PhosphorShellPatterns, PhosphorOverlay, and privately PhosphorSurfaces, PhosphorRendering and PhosphorZoneRendering | The overlays |
 | PhosphorSurfaceQuick | The shader warm-up of the hub |
 
-At run time, the overlay QML also imports org.phosphor.zonerendering, org.phosphor.animation, org.phosphor.surface,
-Phosphor.Components (phosphor-components) and Kirigami. The host process provides them.
+At run time, the overlay QML also imports org.phosphor.zonerendering, org.phosphor.animation, org.phosphor.surface, and
+Phosphor.Components and Phosphor.Design (phosphor-components). The host process provides them.
+
+The overlays follow the color scheme that the shell of the desktop publishes, and else the palette of the application
+(`QGuiApplication::palette()`). A host whose platform theme does not set that palette sets it, and changes it when its
+scheme changes. The overlays then change with it, also while they are open.

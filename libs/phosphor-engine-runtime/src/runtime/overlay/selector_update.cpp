@@ -23,9 +23,7 @@ namespace {
 
 void updateZoneSelectorComputedProperties(PhosphorScreens::ScreenManager* mgr, QObject* window, QScreen* screen,
                                           const QString& virtualScreenId, ISettings* settings,
-                                          const ZoneSelectorLayout& layout,
-                                          const PhosphorZones::ContextOverlayOverride& overlayOverride, int zonePadding,
-                                          bool stripVerticalAxis)
+                                          const ZoneSelectorLayout& layout, int zonePadding, bool stripVerticalAxis)
 {
     if (!window || !screen) {
         return;
@@ -51,27 +49,12 @@ void updateZoneSelectorComputedProperties(PhosphorScreens::ScreenManager* mgr, Q
     // need it there. Repeating it after would be a second write of a value
     // that cannot have changed in between.
 
-    // Compute scaled zone appearance values. Zone padding honors per-monitor gap
-    // RULES (cascade: context-rule override → global → default) via the layout
-    // registry's current context. This preview passes no layout, so the per-layout
-    // tier does not apply here; border width/radius honor a SetOverlayBorderWidth /
-    // SetOverlayBorderRadius context rule over the global setting, matching the
-    // zoneBorderWidth/Radius written for the same window in updateZoneSelectorWindow.
+    // The gap between the zones of a card, at the scale of the card.
+    // updateZoneSelectorWindow resolves the gap with the rules of the screen.
     if (settings) {
-        // overlayOverride and zonePadding arrive PRE-RESOLVED from the one
-        // resolve updateZoneSelectorWindow performs for its raw-property
-        // writes — the same inputs, resolved twice per popup update before
-        // this was threaded through.
-        const int zoneBorderWidth = overlayOverride.borderWidth.value_or(settings->borderWidth());
-        const int zoneBorderRadius = overlayOverride.borderRadius.value_or(settings->borderRadius());
-
         const int scaledPadding = std::max(1, qRound(zonePadding * previewScale));
-        const int scaledBorderWidth = std::max(1, qRound(zoneBorderWidth * previewScale * 2));
-        const int scaledBorderRadius = std::max(2, qRound(zoneBorderRadius * previewScale * 2));
 
         writeQmlProperty(window, QStringLiteral("scaledPadding"), scaledPadding);
-        writeQmlProperty(window, QStringLiteral("scaledBorderWidth"), scaledBorderWidth);
-        writeQmlProperty(window, QStringLiteral("scaledBorderRadius"), scaledBorderRadius);
     }
 }
 
@@ -84,15 +67,11 @@ void applyZoneSelectorLayout(QObject* window, const ZoneSelectorLayout& layout)
     writeQmlProperty(window, QStringLiteral("indicatorWidth"), layout.indicatorWidth);
     writeQmlProperty(window, QStringLiteral("indicatorHeight"), layout.indicatorHeight);
     writeQmlProperty(window, QStringLiteral("indicatorSpacing"), layout.indicatorSpacing);
-    // containerPadding / paddingSide / labelHeight are NOT pushed: they feed
-    // the C++ bar math only, and their QML forward chain was dead end to end
-    // (declared, forwarded, read by nothing).
+    // The padding and label measures are not written. They are the measures of
+    // the card (OverlayLayoutCard.qml), and only the size of the popup needs
+    // them here.
     writeQmlProperty(window, QStringLiteral("containerTopMargin"), layout.containerTopMargin);
     writeQmlProperty(window, QStringLiteral("containerSideMargin"), layout.containerSideMargin);
-    writeQmlProperty(window, QStringLiteral("labelTopMargin"), layout.labelTopMargin);
-    writeQmlProperty(window, QStringLiteral("labelSpace"), layout.labelSpace);
-    writeQmlProperty(window, QStringLiteral("cardPadding"), layout.cardPadding);
-    writeQmlProperty(window, QStringLiteral("cardSidePadding"), layout.cardSidePadding);
     writeQmlProperty(window, QStringLiteral("layoutColumns"), layout.columns);
     writeQmlProperty(window, QStringLiteral("layoutRows"), layout.rows);
     writeQmlProperty(window, QStringLiteral("totalRows"), layout.totalRows);
@@ -194,7 +173,7 @@ void OverlayService::updateZoneSelectorWindow(const QString& screenId)
     if (m_settings) {
         // Context overlay-appearance overrides layer over config for this
         // screen's live context, matching the main zone overlay.
-        writeColorSettings(window, m_settings, &overlayOverride);
+        writeColorSettings(window, m_settings, &overlayOverride, ZoneColorUse::Picture);
         // PhosphorZones::Zone appearance for the scaled preview. Zone padding
         // honors per-monitor gap RULES (context-rule override → global → default)
         // via the layout registry's current context. This preview passes no
@@ -241,11 +220,6 @@ void OverlayService::updateZoneSelectorWindow(const QString& screenId)
     writeQmlProperty(window, QStringLiteral("stripVerticalAxis"), stripVerticalAxis);
     writeQmlProperty(window, QStringLiteral("layouts"), layouts);
 
-    // Global "Auto-assign for all layouts" master toggle (#370) - when on, every
-    // layout effectively auto-assigns regardless of its per-layout flag. Pushed
-    // here so the badge in each LayoutCard shows the effective state.
-    writeQmlProperty(window, QStringLiteral("globalAutoAssign"), m_settings && m_settings->autoAssignAllLayouts());
-
     // Set active layout ID for this screen
     // Per-screen assignment takes priority so each monitor highlights its own
     // layout (or its autotile algorithm, via the "autotile:<algorithm>" id).
@@ -288,8 +262,8 @@ void OverlayService::updateZoneSelectorWindow(const QString& screenId)
     applyZoneSelectorLayout(window, layout);
 
     // Update computed properties that depend on layout and settings
-    updateZoneSelectorComputedProperties(m_screenManager, window, screen, screenId, m_settings, layout, overlayOverride,
-                                         zonePadding, stripVerticalAxis);
+    updateZoneSelectorComputedProperties(m_screenManager, window, screen, screenId, m_settings, layout, zonePadding,
+                                         stripVerticalAxis);
 
     // Positioning is entirely QML-internal: ZoneSelectorContent.qml's
     // selectorPosition state anchors the inner container to the requested

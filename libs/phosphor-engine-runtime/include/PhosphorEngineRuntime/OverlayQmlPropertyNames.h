@@ -79,7 +79,7 @@ inline constexpr QLatin1String HighlightedZoneIds{"highlightedZoneIds"};
 inline constexpr QLatin1String LabelsTexture{"labelsTexture"};
 
 /// Corner radius (logical px) the surface decoration should round the card to.
-/// Published per-slot by the popup shell (a Kirigami-derived design radius) and
+/// Published per-slot by the popup shell (a radius of Phosphor.Design) and
 /// read by applyDecoration, which injects it into every decoration pack that
 /// declares a cornerRadius so border and shadow corners coincide.
 inline constexpr QLatin1String CardCornerRadius{"cardCornerRadius"};

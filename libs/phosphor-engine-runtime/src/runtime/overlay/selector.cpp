@@ -476,13 +476,9 @@ void OverlayService::updateSelectorPosition(int cursorX, int cursorY)
         // Check each layout card. The card is the coarse filter; the zones
         // inside it are hit-tested precisely further down.
         for (int i = 0; i < layouts.size(); ++i) {
-            // Only cards QML has actually laid out can be hit. Deriving a card
-            // box from layout math instead drifted twice over: LayoutCard offsets
-            // the preview from the card's top by Kirigami.Units.gridUnit, which
-            // tracks the user's font metrics rather than the 18 the C++ side used
-            // to hardcode, and the GridLayout redistributes slack across populated
-            // columns (see the card walk above). Before the first layout pass
-            // nothing is painted, so there is correctly nothing to select.
+            // Only a card that QML placed can be hit. The rectangle comes from
+            // the item and not from the layout math, because the GridLayout
+            // divides spare room between its columns.
             const auto cardIt = cards.constFind(i);
             if (cardIt == cards.constEnd()) {
                 continue;

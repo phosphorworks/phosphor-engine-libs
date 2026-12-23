@@ -21,20 +21,20 @@ struct ZoneSelectorLayout
 {
     int indicatorWidth = 180;
     int indicatorHeight = 101;
-    int indicatorSpacing = 18;
-    int containerPadding = 36;
+    int indicatorSpacing = 4;
+    int containerPadding = 24;
     int containerTopMargin = 10;
     int containerSideMargin = 10;
     int labelTopMargin = 8;
     int labelHeight = 20;
     int labelSpace = 28;
-    int cardPadding = 26; // Extra vertical space for card chrome (showCardBackground: true)
-    // No preview-top-offset field: LayoutCard anchors the preview at
-    // Kirigami.Units.gridUnit, which scales with the user's font metrics, so no
-    // C++ constant can state it. Nothing outside QML needs it — cards are
-    // hit-tested against their rendered geometry (selector.cpp).
-    int cardSidePadding = 18; // Extra horizontal space for card chrome (kept equal to paddingSide by compute)
-    int paddingSide = 18;
+    // The measures of OverlayLayoutCard.qml around its picture: 10 px above
+    // the picture, 8 px between the picture and the name (labelTopMargin), the
+    // name, and 8 px below it. A column of a strip has no card around it.
+    // Nothing outside QML needs the position of the picture in its card,
+    // because selector.cpp reads the geometry of the items.
+    int cardPadding = 18;
+    int cardSidePadding = 10;
     int cellWidth = 0; // Full card cell width (indicatorWidth + cardSidePadding * 2)
     int cellHeight = 0; // Full card cell height (indicatorHeight + labelSpace + cardPadding)
     int columns = 1;
@@ -129,14 +129,15 @@ inline ZoneSelectorLayout computeZoneSelectorLayout(const ZoneSelectorConfig& co
 
     layout.totalRows = layout.rows;
     layout.labelSpace = layout.labelTopMargin + layout.labelHeight;
-    layout.paddingSide = layout.containerPadding / 2;
-    // Derived, not a coincidence of two literals: the card chrome stays in
-    // lockstep with the container-padding half.
-    layout.cardSidePadding = layout.paddingSide;
+    if (!stripFractions.isEmpty()) {
+        // The columns of a strip have no card and no name. The space between
+        // them is larger, because the line for a new column is there.
+        layout.indicatorSpacing = 10;
+        layout.labelSpace = 0;
+        layout.cardPadding = 0;
+        layout.cardSidePadding = 0;
+    }
 
-    // Card chrome: showCardBackground adds top margin + internal padding around
-    // the preview in LayoutCard.qml.  Account for this in per-card cell size.
-    //
     // Both are AXIS-NEUTRAL and stand for either arm, which is why neither
     // arm below recomputes them. On the vertical strip arm cellWidth is the
     // cross extent it derives scrollContentWidth from, and cellHeight is the

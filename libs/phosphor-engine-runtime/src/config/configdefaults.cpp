@@ -76,7 +76,7 @@ QJsonObject ConfigDefaults::defaultLayoutVisibilitySettings()
 
     // Non-curated standard snapping layouts, by bundled layout UUID. "Wide" is
     // curated (visible by default), so the standard set shows an even eight:
-    // BSP, Columns (2), Columns (3), Focus, Grid (2x2), Master + Stack, Rows (2),
+    // Offset Grid, Columns (2), Columns (3), Focus, Grid (2x2), Master + Stack, Rows (2),
     // and Wide.
     static const QStringList layoutIds{
         QStringLiteral("{b8669c74-947a-4551-ba8b-79b6444439e8}"), // Fibonacci
