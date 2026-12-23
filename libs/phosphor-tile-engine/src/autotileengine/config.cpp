@@ -32,6 +32,7 @@
 // Qt and std
 #include <QDebug>
 #include <QTimer>
+#include <algorithm>
 
 namespace PhosphorTileEngine {
 
@@ -44,28 +45,20 @@ namespace {
 constexpr int PendingOrderTimeoutMs = 10000;
 
 // Filter a per-algorithm settings map down to the entries worth persisting:
-// those that deviate from what the no-slot READ fallback in
-// refreshConfigFromSettings would reconstruct anyway. Dropping only
-// reconstruction-identical slots keeps the write filter and the read fallback
-// symmetric — the round trip is lossless by construction. (The previous filter
-// compared against the algorithm's own defaults unconditionally, so an explicit
-// per-algo cap that happened to equal the algo default was dropped and then
-// NOT reconstructed when the global held a non-default value.) A slot that
-// merely echoes the reconstruction carries no user intent, so writing it would
-// surface as a spurious "you changed this" row in the config profile diff.
+// those that deviate from what an algorithm without a slot starts with. That is
+// its default ratio, the default master count, and its default cap, which must
+// also be the cap that the no-slot READ fallback in refreshConfigFromSettings
+// reconstructs, so the round trip is lossless for the global algorithm. A slot
+// that merely echoes the reconstruction carries no user intent, so writing it would surface as a
+// spurious "you changed this" row in the config profile diff.
 // Entries whose algorithm is unknown to the registry (e.g. an uninstalled
 // scripted algorithm) are kept verbatim — they cannot be compared, and
 // dropping them would lose the user's tuning.
-//
-// The globals are the values the NEXT refresh will read back: maxWindows from
-// the settings key (write-back never touches it), splitRatio/masterCount from
-// the engine scalars writeBackTuning writes to the settings just before this
-// filter runs.
 // The ambient-vs-override rule, in one place. A global still sitting at its
 // schema default is AMBIENT — it expresses no choice, so the algorithm's own
 // default applies. A global that has been moved is an explicit override and
-// wins. Both the write filter below and the on-demand read fallback in
-// refreshConfigFromSettings decide with it, and their agreement is what makes
+// wins. For the cap, both the write filter below and the on-demand read fallback
+// in refreshConfigFromSettings decide with it, and their agreement is what makes
 // a default-valued slot safe to drop from disk: whichever one drifts, a slot
 // the writer considered redundant reconstructs as something else on read (the
 // silent "max windows reverts to its default" class of bug).
@@ -84,6 +77,21 @@ int reconstructedMaxWindows(int globalMaxWindows, const PhosphorTiles::TilingAlg
     return (algo && isAmbientMaxWindows(globalMaxWindows)) ? algo->defaultMaxWindows() : globalMaxWindows;
 }
 
+bool sameTuning(qreal a, qreal b)
+{
+    return qFuzzyCompare(1.0 + a, 1.0 + b);
+}
+
+bool sameTuning(int a, int b)
+{
+    return a == b;
+}
+
+bool sameTuning(const QVariantMap& a, const QVariantMap& b)
+{
+    return a == b;
+}
+
 qreal reconstructedSplitRatio(qreal globalSplitRatio, const PhosphorTiles::TilingAlgorithm* algo)
 {
     return (algo && isAmbientSplitRatio(globalSplitRatio)) ? algo->defaultSplitRatio() : globalSplitRatio;
@@ -91,26 +99,135 @@ qreal reconstructedSplitRatio(qreal globalSplitRatio, const PhosphorTiles::Tilin
 
 QHash<QString, AlgorithmSettings> persistablePerAlgoSettings(const QHash<QString, AlgorithmSettings>& saved,
                                                              PhosphorTiles::ITileAlgorithmRegistry* registry,
-                                                             int globalMaxWindows, qreal globalSplitRatio,
-                                                             int globalMasterCount)
+                                                             int globalMaxWindows)
 {
     QHash<QString, AlgorithmSettings> result;
     for (auto it = saved.constBegin(); it != saved.constEnd(); ++it) {
         auto* algo = registry ? registry->algorithm(it.key()) : nullptr;
-        bool matchesReconstruction = false;
-        if (algo) {
-            // masterCount has no per-algorithm default, so its reconstruction
-            // is always the global.
-            const int fallbackMax = reconstructedMaxWindows(globalMaxWindows, algo);
-            const qreal fallbackRatio = reconstructedSplitRatio(globalSplitRatio, algo);
-            matchesReconstruction = qFuzzyCompare(1.0 + it->splitRatio, 1.0 + fallbackRatio)
-                && it->masterCount == globalMasterCount && it->maxWindows == fallbackMax && it->customParams.isEmpty();
-        }
+        const bool matchesReconstruction = algo && sameTuning(it->splitRatio, algo->defaultSplitRatio())
+            && it->masterCount == PhosphorTiles::AutotileDefaults::DefaultMasterCount
+            && it->maxWindows == algo->defaultMaxWindows()
+            && it->maxWindows == reconstructedMaxWindows(globalMaxWindows, algo) && it->customParams.isEmpty();
         if (!matchesReconstruction) {
             result.insert(it.key(), it.value());
         }
     }
     return result;
+}
+
+TuningSettings readTuningSettings(const PhosphorEngine::IAutotileSettings& settings,
+                                  const PhosphorTiles::ITileAlgorithmRegistry* registry)
+{
+    QHash<QString, qreal> defaultRatios;
+    if (registry) {
+        for (const QString& id : registry->availableAlgorithms()) {
+            if (const auto* const algorithm = registry->algorithm(id)) {
+                defaultRatios.insert(id, algorithm->defaultSplitRatio());
+            }
+        }
+    }
+    return {.splitRatio = settings.autotileSplitRatio(),
+            .masterCount = settings.autotileMasterCount(),
+            .maxWindows = settings.autotileMaxWindows(),
+            .perAlgorithm = AutotileConfig::perAlgoFromVariantMap(settings.autotilePerAlgorithmSettings()),
+            .defaultRatios = std::move(defaultRatios),
+            .defaultAlgorithm = settings.defaultAutotileAlgorithm()};
+}
+
+/// The ratio that is saved for @p algorithmId, else the default of the algorithm.
+qreal savedRatio(const TuningSettings& settings, const QString& algorithmId)
+{
+    const auto saved = settings.perAlgorithm.constFind(algorithmId);
+    return saved != settings.perAlgorithm.constEnd() ? saved->splitRatio : settings.defaultRatios.value(algorithmId);
+}
+
+int savedMasterCount(const TuningSettings& settings, const QString& algorithmId)
+{
+    const auto saved = settings.perAlgorithm.constFind(algorithmId);
+    return saved != settings.perAlgorithm.constEnd() ? saved->masterCount
+                                                     : PhosphorTiles::AutotileDefaults::DefaultMasterCount;
+}
+
+/// Whether a user could tell @p a from @p b.
+bool sameSettings(const TuningSettings& a, const TuningSettings& b)
+{
+    return sameTuning(a.splitRatio, b.splitRatio) && a.masterCount == b.masterCount && a.maxWindows == b.maxWindows
+        && a.perAlgorithm == b.perAlgorithm;
+}
+
+/// A reload before the last write of the engine is on disk brings the values of before that write back. Put what the
+/// engine wrote, @p written, into @p now again. A value that is not the one of @p before comes from the user. Returns
+/// whether something was lost.
+bool keepUnsavedTuning(TuningSettings& now, const TuningSettings& written, const TuningSettings& before)
+{
+    bool wasLost = false;
+    const auto keep = [&wasLost](auto& value, const auto& writtenValue, const auto& valueBefore) {
+        if (sameTuning(value, valueBefore) && !sameTuning(value, writtenValue)) {
+            value = writtenValue;
+            wasLost = true;
+        }
+    };
+    keep(now.splitRatio, written.splitRatio, before.splitRatio);
+    keep(now.masterCount, written.masterCount, before.masterCount);
+    const auto entryIn = [](const TuningSettings& settings, const QString& id) {
+        const auto entry = settings.perAlgorithm.constFind(id);
+        return entry != settings.perAlgorithm.constEnd() ? std::optional(*entry) : std::nullopt;
+    };
+    QSet<QString> ids(written.perAlgorithm.keyBegin(), written.perAlgorithm.keyEnd());
+    ids.unite(QSet<QString>(now.perAlgorithm.keyBegin(), now.perAlgorithm.keyEnd()));
+    for (const QString& id : std::as_const(ids)) {
+        auto entry = entryIn(now, id);
+        const auto writtenEntry = entryIn(written, id);
+        const auto entryBefore = entryIn(before, id);
+        if (entry && writtenEntry && entryBefore) {
+            // The user can change one value of an algorithm while the write waits. The others stay as written.
+            keep(entry->splitRatio, writtenEntry->splitRatio, entryBefore->splitRatio);
+            keep(entry->masterCount, writtenEntry->masterCount, entryBefore->masterCount);
+            keep(entry->maxWindows, writtenEntry->maxWindows, entryBefore->maxWindows);
+            keep(entry->customParams, writtenEntry->customParams, entryBefore->customParams);
+            now.perAlgorithm.insert(id, *entry);
+            continue;
+        }
+        if (entry != entryBefore || entry == writtenEntry) {
+            continue;
+        }
+        wasLost = true;
+        if (writtenEntry) {
+            now.perAlgorithm.insert(id, *writtenEntry);
+        } else {
+            now.perAlgorithm.remove(id);
+        }
+    }
+    return wasLost;
+}
+
+/// Put the values of @p now that differ from @p seen into @p before, and leave the others.
+void takeChangedTuning(TuningSettings& before, const TuningSettings& now, const TuningSettings& seen)
+{
+    const auto take = [](auto& value, const auto& newValue, const auto& seenValue) {
+        if (!sameTuning(newValue, seenValue)) {
+            value = newValue;
+        }
+    };
+    take(before.splitRatio, now.splitRatio, seen.splitRatio);
+    take(before.masterCount, now.masterCount, seen.masterCount);
+    QSet<QString> ids(now.perAlgorithm.keyBegin(), now.perAlgorithm.keyEnd());
+    ids.unite(QSet<QString>(seen.perAlgorithm.keyBegin(), seen.perAlgorithm.keyEnd()));
+    for (const QString& id : std::as_const(ids)) {
+        const auto entry = now.perAlgorithm.constFind(id);
+        const auto seenEntry = seen.perAlgorithm.constFind(id);
+        const auto entryBefore = before.perAlgorithm.find(id);
+        if (entry == now.perAlgorithm.constEnd()) {
+            before.perAlgorithm.remove(id);
+        } else if (seenEntry != seen.perAlgorithm.constEnd() && entryBefore != before.perAlgorithm.end()) {
+            take(entryBefore->splitRatio, entry->splitRatio, seenEntry->splitRatio);
+            take(entryBefore->masterCount, entry->masterCount, seenEntry->masterCount);
+            take(entryBefore->maxWindows, entry->maxWindows, seenEntry->maxWindows);
+            take(entryBefore->customParams, entry->customParams, seenEntry->customParams);
+        } else if (seenEntry == seen.perAlgorithm.constEnd() || !(*entry == *seenEntry)) {
+            before.perAlgorithm.insert(id, *entry);
+        }
+    }
 }
 } // namespace
 
@@ -295,7 +412,24 @@ PhosphorEngine::IAutotileSettings* AutotileEngine::autotileSettings() const
     return qobject_cast<PhosphorEngine::IAutotileSettings*>(engineSettings());
 }
 
+int AutotileEngine::maxWindowsWithoutEntry(const PhosphorTiles::TilingAlgorithm& algorithm) const
+{
+    if (m_seenTuning) {
+        // The next refresh takes a limit that is newer than this one.
+        return reconstructedMaxWindows(m_seenTuning->maxWindows, &algorithm);
+    }
+    const auto* const settings = autotileSettings();
+    return settings ? reconstructedMaxWindows(settings->autotileMaxWindows(), &algorithm)
+                    : algorithm.defaultMaxWindows();
+}
+
 void AutotileEngine::writeBackTuning()
+{
+    writeBackTuning(PhosphorTiles::AutotileDefaults::DefaultSplitRatio,
+                    PhosphorTiles::AutotileDefaults::DefaultMasterCount);
+}
+
+void AutotileEngine::writeBackTuning(qreal globalSplitRatio, int globalMasterCount)
 {
     auto* settings = engineSettings();
     if (!settings) {
@@ -303,11 +437,40 @@ void AutotileEngine::writeBackTuning()
     }
     const QSignalBlocker blocker(settings);
     if (auto* s = autotileSettings()) {
-        s->setAutotileSplitRatio(m_config->splitRatio);
-        s->setAutotileMasterCount(m_config->masterCount);
-        s->setAutotilePerAlgorithmSettings(AutotileConfig::perAlgoToVariantMap(
-            persistablePerAlgoSettings(m_config->savedAlgorithmSettings, m_algorithmRegistry, s->autotileMaxWindows(),
-                                       m_config->splitRatio, m_config->masterCount)));
+        const TuningSettings current = readTuningSettings(*s, m_algorithmRegistry);
+        if (!m_tuningBeforeWrite) {
+            m_tuningBeforeWrite = std::make_unique<TuningSettings>(current);
+        }
+        const QVariantMap perAlgorithm = AutotileConfig::perAlgoToVariantMap(
+            persistablePerAlgoSettings(m_config->savedAlgorithmSettings, m_algorithmRegistry, current.maxWindows));
+        if (currentAlgorithm()) {
+            // A global value that is not the saved one of the global algorithm is from before, and could go to another
+            // algorithm in the next session.
+            const auto saved = m_config->savedAlgorithmSettings.constFind(m_algorithmId);
+            const bool isSaved = perAlgorithm.contains(m_algorithmId);
+            if (!isSaved || !sameTuning(saved->splitRatio, globalSplitRatio)) {
+                globalSplitRatio = PhosphorTiles::AutotileDefaults::DefaultSplitRatio;
+            }
+            if (!isSaved || saved->masterCount != globalMasterCount) {
+                globalMasterCount = PhosphorTiles::AutotileDefaults::DefaultMasterCount;
+            }
+        }
+        s->setAutotileSplitRatio(globalSplitRatio);
+        s->setAutotileMasterCount(globalMasterCount);
+        s->setAutotilePerAlgorithmSettings(perAlgorithm);
+        // Do not read this back. A setter can also bring in what another process wrote to the file, and the next
+        // refresh must see that as new. The same is true for the other values that changed by now.
+        auto tuning = std::make_unique<TuningSettings>(current);
+        if (m_seenTuning) {
+            tuning->maxWindows = m_seenTuning->maxWindows;
+            tuning->defaultRatios.insert(m_seenTuning->defaultRatios);
+            tuning->defaultAlgorithm = m_seenTuning->defaultAlgorithm;
+        }
+        tuning->splitRatio = globalSplitRatio;
+        tuning->masterCount = globalMasterCount;
+        tuning->perAlgorithm = AutotileConfig::perAlgoFromVariantMap(perAlgorithm);
+        m_seenTuning = std::move(tuning);
+        m_writeBackGuardTimer.start();
     }
 }
 
@@ -321,12 +484,6 @@ void AutotileEngine::refreshConfigFromSettings()
     bool configChanged = false;
     const int oldMaxWindows = m_config->maxWindows;
     const auto oldOverflow = m_config->overflowBehavior;
-    // Set when an explicit global change below drops every per-key user-tuned
-    // flag. The propagates at the end of this method then have to span every
-    // state, matching that clear — see PropagateScope.
-    bool masterCountDroppedTunings = false;
-    bool splitRatioDroppedTunings = false;
-
 #define SYNC_FIELD(field, getter)                                                                                      \
     do {                                                                                                               \
         auto newVal = s->getter();                                                                                     \
@@ -336,18 +493,15 @@ void AutotileEngine::refreshConfigFromSettings()
         }                                                                                                              \
     } while (0)
 
-    if (!m_writeBackGuardTimer.isActive()) {
-        const int newMasterCount = s->autotileMasterCount();
-        if (m_config->masterCount != newMasterCount) {
-            m_config->masterCount = newMasterCount;
-            configChanged = true;
-            // An explicit global master-count change (settings) overrides any
-            // per-desktop tuning, on every desktop and activity — the same
-            // meaning setGlobalMasterCount gives the D-Bus setter. This clear
-            // spans every key, so the propagate below is widened to match it.
-            dropAllTunedMasterCounts();
-            masterCountDroppedTunings = true;
-        }
+    // Before the switch below, which writes the tuning settings.
+    const TuningSettings tuningRead = readTuningSettings(*s, m_algorithmRegistry);
+    TuningSettings tuningNow = tuningRead;
+    const auto tuningSeen = std::exchange(m_seenTuning, std::make_unique<TuningSettings>(tuningRead));
+    const bool lostWrite =
+        tuningSeen && m_tuningBeforeWrite && keepUnsavedTuning(tuningNow, *tuningSeen, *m_tuningBeforeWrite);
+    if (tuningSeen && m_tuningBeforeWrite && !sameSettings(tuningNow, *tuningSeen)) {
+        // The user changed a value after the write. A later reload brings this one back, and not the older one.
+        takeChangedTuning(*m_tuningBeforeWrite, tuningNow, *tuningSeen);
     }
     SYNC_FIELD(innerGap, autotileInnerGap);
     SYNC_FIELD(outerGap, autotileOuterGap);
@@ -361,28 +515,6 @@ void AutotileEngine::refreshConfigFromSettings()
     SYNC_FIELD(focusFollowsMouse, autotileFocusFollowsMouse);
     SYNC_FIELD(respectMinimumSize, autotileRespectMinimumSize);
 
-    // maxWindows is per-algorithm data. The global key is only a fallback for
-    // an algorithm with no saved slot yet (and the landing point for an explicit
-    // external write via the D-Bus settings property); the per-algorithm restore
-    // below overrides it whenever a slot exists. Skip the re-read while our own
-    // write-back is in flight, matching the splitRatio/masterCount guards.
-    if (!m_writeBackGuardTimer.isActive()) {
-        SYNC_FIELD(maxWindows, autotileMaxWindows);
-    }
-
-    if (!m_writeBackGuardTimer.isActive()) {
-        const qreal newRatio = s->autotileSplitRatio();
-        if (!qFuzzyCompare(1.0 + m_config->splitRatio, 1.0 + newRatio)) {
-            m_config->splitRatio = newRatio;
-            configChanged = true;
-            // An explicit global split-ratio change (settings) overrides any
-            // per-desktop tuning, on every desktop and activity — the same
-            // meaning setGlobalSplitRatio gives the D-Bus setter. This clear
-            // spans every key, so the propagate below is widened to match it.
-            dropAllTunedSplitRatios();
-            splitRatioDroppedTunings = true;
-        }
-    }
     {
         const qreal newStep = s->autotileSplitRatioStep();
         if (!qFuzzyCompare(1.0 + m_config->splitRatioStep, 1.0 + newStep)) {
@@ -409,9 +541,8 @@ void AutotileEngine::refreshConfigFromSettings()
     }
 
     {
-        const auto newSaved = AutotileConfig::perAlgoFromVariantMap(s->autotilePerAlgorithmSettings());
-        if (m_config->savedAlgorithmSettings != newSaved) {
-            m_config->savedAlgorithmSettings = newSaved;
+        if (m_config->savedAlgorithmSettings != tuningNow.perAlgorithm) {
+            m_config->savedAlgorithmSettings = tuningNow.perAlgorithm;
             configChanged = true;
         }
     }
@@ -421,9 +552,8 @@ void AutotileEngine::refreshConfigFromSettings()
     const QString oldAlgorithmId = m_algorithmId;
     // Flag the switch as settings-driven for the duration of the call:
     // savedAlgorithmSettings was reloaded from disk just above, so the outgoing
-    // algorithm's slot in it is newer than the engine's live scalars (which the
-    // SYNC_FIELDs above have already pulled down to the global keys). Without
-    // the flag, setAlgorithm() stamped those clobbered scalars over the fresh
+    // algorithm's slot in it is newer than the engine's live scalars. Without
+    // the flag, setAlgorithm() stamped those scalars over the fresh
     // slot and writeBackTuning() persisted the corruption — the "max windows
     // reverts to its default" data loss of discussion #853.
     m_refreshingFromSettings = true;
@@ -444,47 +574,38 @@ void AutotileEngine::refreshConfigFromSettings()
     }
 
     if (m_algorithmId == oldAlgorithmId) {
-        auto savedIt = m_config->savedAlgorithmSettings.constFind(m_algorithmId);
-        if (savedIt != m_config->savedAlgorithmSettings.constEnd()) {
-            m_config->splitRatio = savedIt->splitRatio;
-            m_config->masterCount = savedIt->masterCount;
-            m_config->maxWindows = savedIt->maxWindows;
-        } else if (auto* algo = m_algorithmRegistry ? m_algorithmRegistry->algorithm(m_algorithmId) : nullptr) {
-            // No saved slot for the current algorithm. The global maxWindows key
-            // overrides the algorithm's own default ONLY when it has been set to a
-            // non-default value (e.g. explicitly via D-Bus). While it still holds
-            // the schema default it is ambient, not an override, so the algorithm's
-            // own default is authoritative — otherwise switching to an algorithm
-            // whose default differs from the generic global (e.g. grid at 9) would
-            // silently clamp it to the global default on the next routine refresh.
-            // Default-valued slots are no longer persisted (see
-            // persistablePerAlgoSettings), so this on-demand fallback is what keeps
-            // an untouched algorithm at its intended cap. splitRatio follows the
-            // same ambient-vs-override rule with the algorithm's own default
-            // ratio (a scripted algorithm shipping 0.6 must not be clamped to
-            // the schema 0.5 by every routine refresh). masterCount has no
-            // per-algorithm default, so the SYNC'd global stands for it.
-            // Shares the AMBIENCE TEST with the write filter — that predicate
-            // is the thing whose drift would make a dropped slot reconstruct
-            // as something else — while keeping the assignment conditional.
-            // The override case deliberately writes nothing: the live scalar
-            // and the settings global differ on purpose inside the write-back
-            // guard window (setAlgorithm can install an algorithm's own
-            // default without writing it back to the global key), and
-            // clobbering the live value there could later mint a per-algorithm
-            // slot recording a value the user never chose.
-            if (isAmbientMaxWindows(s->autotileMaxWindows())) {
-                m_config->maxWindows = algo->defaultMaxWindows();
-            }
-            if (isAmbientSplitRatio(s->autotileSplitRatio())) {
-                m_config->splitRatio = algo->defaultSplitRatio();
-            }
+        const auto savedIt = m_config->savedAlgorithmSettings.constFind(m_algorithmId);
+        const auto* const algorithm = currentAlgorithm();
+        // An algorithm without a saved entry gets the same limit as on a switch to it. A global limit at its default
+        // is no choice of the user, so it does not clamp an algorithm with a higher default.
+        const int maxWindows = savedIt != m_config->savedAlgorithmSettings.constEnd() ? savedIt->maxWindows
+            : algorithm ? maxWindowsWithoutEntry(*algorithm)
+                        : tuningNow.maxWindows;
+        if (m_config->maxWindows != maxWindows) {
+            m_config->maxWindows = maxWindows;
+            configChanged = true;
         }
     }
-
-    propagateGlobalSplitRatio(splitRatioDroppedTunings ? PropagateScope::AllContexts : PropagateScope::CurrentContext);
-    propagateGlobalMasterCount(masterCountDroppedTunings ? PropagateScope::AllContexts
-                                                         : PropagateScope::CurrentContext);
+    const NewTuning newTuning = takeNewTuning(tuningNow, tuningSeen.get(), m_algorithmId != oldAlgorithmId);
+    if (newTuning != NewTuning::None) {
+        configChanged = true;
+    }
+    // The switch above wrote what was lost, and the global values of the other algorithm do not come back.
+    if (newTuning == NewTuning::Saved || (lostWrite && m_algorithmId == oldAlgorithmId)) {
+        writeBackTuning(tuningNow.splitRatio, tuningNow.masterCount);
+    } else if (currentAlgorithm()) {
+        // The user changed the saved values of the algorithm, or set its defaults. A global value from before must not
+        // come back later.
+        const auto saved = m_config->savedAlgorithmSettings.constFind(m_algorithmId);
+        const bool isSaved = saved != m_config->savedAlgorithmSettings.constEnd();
+        const qreal ratio = s->autotileSplitRatio();
+        const int count = s->autotileMasterCount();
+        if ((!isAmbientSplitRatio(ratio) && !(isSaved && sameTuning(saved->splitRatio, ratio)))
+            || (count != PhosphorTiles::AutotileDefaults::DefaultMasterCount
+                && !(isSaved && saved->masterCount == count))) {
+            writeBackTuning(ratio, count);
+        }
+    }
 
     // Any cap-enforcing behavior -> Unlimited: backfill previously-overflowed floating windows.
     const bool overflowBackfilled = oldOverflow != PhosphorTiles::AutotileOverflowBehavior::Unlimited
@@ -640,6 +761,145 @@ std::optional<int> AutotileEngine::savedMaxWindowsForAlgorithm(const QString& al
         return std::nullopt;
     }
     return it->maxWindows;
+}
+
+AutotileEngine::NewTuning AutotileEngine::takeNewTuning(const TuningSettings& now, const TuningSettings* seen,
+                                                        bool switched)
+{
+    QSet<QString> algorithms;
+    if (seen) {
+        algorithms.insert(m_algorithmId);
+        for (const PhosphorTiles::TilingState* const state : m_states.states()) {
+            if (state) {
+                algorithms.insert(state->tuningSource().algorithmId);
+            }
+        }
+        forEachKeptTuning([&algorithms](KeptTuning& tuning) {
+            algorithms.insert(tuning.source.algorithmId);
+        });
+    }
+    auto result = NewTuning::None;
+    for (const QString& id : std::as_const(algorithms)) {
+        const bool isSaved = now.perAlgorithm.contains(id);
+        const bool wasSaved = seen->perAlgorithm.contains(id);
+        // An algorithm that comes or goes with its script brings no new value.
+        if (!(isSaved || now.defaultRatios.contains(id)) || !(wasSaved || seen->defaultRatios.contains(id))) {
+            continue;
+        }
+        const qreal ratio = savedRatio(now, id);
+        const int count = savedMasterCount(now, id);
+        const bool isNewRatio = !sameTuning(ratio, savedRatio(*seen, id));
+        const bool isNewCount = count != savedMasterCount(*seen, id);
+        if (isNewRatio) {
+            // Another default of an edited script is no choice of the user, so it ends no tuning.
+            giveSplitRatio(id, ratio, /*keepsTuned=*/!isSaved && !wasSaved);
+        }
+        if (isNewCount) {
+            giveMasterCount(id, count);
+        }
+        if (id == m_algorithmId) {
+            m_config->splitRatio = isNewRatio ? ratio : m_config->splitRatio;
+            m_config->masterCount = isNewCount ? count : m_config->masterCount;
+        }
+        if (isNewRatio || isNewCount) {
+            result = NewTuning::Taken;
+        }
+    }
+
+    // A new global value is for the global algorithm.
+    const auto* const algorithm = currentAlgorithm();
+    if (!algorithm) {
+        return result;
+    }
+    const auto saved = now.perAlgorithm.constFind(m_algorithmId);
+    const bool isSaved = saved != now.perAlgorithm.constEnd();
+    const qreal ratio = reconstructedSplitRatio(now.splitRatio, algorithm);
+    const int maxWindows = reconstructedMaxWindows(now.maxWindows, algorithm);
+    bool takesRatio = false;
+    bool takesCount = false;
+    bool takesMaxWindows = false;
+    if (seen) {
+        // A value that is saved for the algorithm wins when it is new too, and when the user chose the algorithm now.
+        // A switch back from an algorithm that ran in place of the default one is no such choice.
+        const bool savedWins = isSaved && now.defaultAlgorithm != seen->defaultAlgorithm
+            && now.defaultAlgorithm != PhosphorZones::NoTilingAlgorithm;
+        takesRatio = !sameTuning(now.splitRatio, seen->splitRatio) && !savedWins
+            && !(isSaved && !sameTuning(saved->splitRatio, savedRatio(*seen, m_algorithmId)));
+        takesCount = now.masterCount != seen->masterCount && !savedWins
+            && !(isSaved && saved->masterCount != savedMasterCount(*seen, m_algorithmId));
+        const auto before = seen->perAlgorithm.constFind(m_algorithmId);
+        takesMaxWindows = now.maxWindows != seen->maxWindows && !savedWins
+            && !(isSaved
+                 && saved->maxWindows
+                     != (before != seen->perAlgorithm.constEnd() ? before->maxWindows
+                                                                 : algorithm->defaultMaxWindows()));
+    } else if (isSaved) {
+        // The first refresh has nothing to compare with, except for the live values.
+        if (!sameTuning(saved->splitRatio, m_config->splitRatio)) {
+            m_config->splitRatio = saved->splitRatio;
+            giveSplitRatio(m_algorithmId, saved->splitRatio);
+            result = NewTuning::Taken;
+        }
+        if (saved->masterCount != m_config->masterCount) {
+            m_config->masterCount = saved->masterCount;
+            giveMasterCount(m_algorithmId, saved->masterCount);
+            result = NewTuning::Taken;
+        }
+    } else {
+        // Before the engine saved each algorithm, the values of the global one were only here. But they can also be
+        // from an algorithm that ran last in place of the default one. An older engine wrote its default ratio too.
+        const auto isSavedForAnother = [&now, this](const auto& hasValue) {
+            for (auto it = now.perAlgorithm.constBegin(); it != now.perAlgorithm.constEnd(); ++it) {
+                if (it.key() != m_algorithmId && hasValue(*it)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        const bool isDefaultOfAnother =
+            switched && std::any_of(now.defaultRatios.cbegin(), now.defaultRatios.cend(), [ratio](qreal other) {
+                return sameTuning(other, ratio);
+            });
+        takesRatio = !sameTuning(ratio, algorithm->defaultSplitRatio()) && !isDefaultOfAnother
+            && !isSavedForAnother([ratio](const AlgorithmSettings& other) {
+                   return sameTuning(other.splitRatio, ratio);
+               });
+        takesCount = now.masterCount != PhosphorTiles::AutotileDefaults::DefaultMasterCount
+            && !isSavedForAnother([&now](const AlgorithmSettings& other) {
+                         return other.masterCount == now.masterCount;
+                     });
+        if (!takesRatio && !sameTuning(m_config->splitRatio, algorithm->defaultSplitRatio())) {
+            // The engine starts with an algorithm, but not with its default ratio.
+            m_config->splitRatio = algorithm->defaultSplitRatio();
+            giveSplitRatio(m_algorithmId, m_config->splitRatio);
+            result = NewTuning::Taken;
+        }
+    }
+    if (takesMaxWindows) {
+        m_config->maxWindows = maxWindows;
+        result = NewTuning::Taken;
+    }
+    if (!(takesRatio || takesCount || (takesMaxWindows && isSaved))) {
+        return result;
+    }
+    AlgorithmSettings entry = isSaved
+        ? *saved
+        : AlgorithmSettings{.splitRatio = algorithm->defaultSplitRatio(), .maxWindows = maxWindows, .customParams = {}};
+    if (takesRatio) {
+        entry.splitRatio = m_config->splitRatio = ratio;
+        giveSplitRatio(m_algorithmId, ratio);
+    }
+    if (takesCount) {
+        entry.masterCount = m_config->masterCount = now.masterCount;
+        giveMasterCount(m_algorithmId, now.masterCount);
+    }
+    if (takesMaxWindows) {
+        entry.maxWindows = maxWindows;
+    }
+    // Only a saved value stays when another algorithm becomes the global one, and only this one shows on the page of
+    // the algorithm.
+    m_config->savedAlgorithmSettings.insert(m_algorithmId, entry);
+    return NewTuning::Saved;
 }
 
 AutotileEngine::AlgorithmTuning AutotileEngine::tuningOfAlgorithm(const QString& algorithmId) const

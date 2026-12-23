@@ -12,6 +12,7 @@
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorScrollEngine/ScrollState.h>
+#include <PhosphorTileEngine/AutotileConfig.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/LuauTileAlgorithm.h>
@@ -20,6 +21,7 @@
 #include <PhosphorTiles/SplitTreeResize.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorTiles/TilingState.h>
+#include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/ZoneDetector.h>
 
@@ -103,12 +105,19 @@ class TestOwnRatioAlgorithm final : public TestSplitTreeAlgorithm
     Q_OBJECT
 
 public:
-    using TestSplitTreeAlgorithm::TestSplitTreeAlgorithm;
+    explicit TestOwnRatioAlgorithm(QObject* parent = nullptr, qreal ratio = 0.6)
+        : TestSplitTreeAlgorithm(parent)
+        , m_ratio(ratio)
+    {
+    }
 
     qreal defaultSplitRatio() const noexcept override
     {
-        return 0.6;
+        return m_ratio;
     }
+
+private:
+    qreal m_ratio;
 };
 
 class TestPhysicalScreenSource final : public PhosphorScreens::IPhysicalScreenSource
@@ -174,6 +183,1241 @@ private Q_SLOTS:
     void initTestCase()
     {
         PhosphorPaths::setAppDirectoryName(QStringLiteral("test-interactive-resize"));
+    }
+
+    /// Each test has settings of its own. The settings write their file, and the next run would read it.
+    void init()
+    {
+        m_home = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_home->isValid());
+        for (const char* variable : {"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"}) {
+            const QString root = m_home->filePath(QString::fromLatin1(variable));
+            QVERIFY(QDir().mkpath(root));
+            qputenv(variable, QFile::encodeName(root));
+        }
+    }
+
+    void cleanup()
+    {
+        m_home.reset();
+    }
+
+    /// Every settings change refreshes the engine, also a new color. The refresh brings the values of the global
+    /// algorithm, and a screen that runs another algorithm keeps its own.
+    void settingsRefreshKeepsTheRatioOfAScreenWithItsOwnAlgorithm()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(QStringLiteral("test-tree"));
+        // The engine reads the global values again when its own write of an algorithm change is over.
+        QSignalSpy writeBackOver(&engine, &AutotileEngine::settingsPersistRequested);
+        QVERIFY(writeBackOver.wait());
+        engine.setEngineSettings(&settings);
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        engine.windowOpened(QStringLiteral("w2"), s1);
+        QCoreApplication::processEvents();
+        auto* state = static_cast<TilingState*>(engine.stateForScreen(s1));
+        QVERIFY(state != nullptr);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.5);
+
+        engine.applyPerScreenConfig(s1, {{QStringLiteral("Algorithm"), own}});
+        QCOMPARE(state->splitRatio(), 0.6);
+        const int masters = state->masterCount();
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.6);
+
+        // A new tuning of the global algorithm is not one of the algorithm on this screen.
+        const auto tuneGlobalAlgorithm = [&settings](double ratio, int count) {
+            settings.setAutotilePerAlgorithmSettings(
+                {{QStringLiteral("test-tree"),
+                  QVariantMap{{QStringLiteral("splitRatio"), ratio}, {QStringLiteral("masterCount"), count}}}});
+        };
+        tuneGlobalAlgorithm(0.4, masters + 1);
+        // The second refresh finds the live values of the global algorithm unequal to the global settings.
+        for (int refresh = 0; refresh < 2; ++refresh) {
+            engine.refreshConfigFromSettings();
+            QCOMPARE(engine.config()->splitRatio, 0.4);
+            QCOMPARE(engine.config()->masterCount, masters + 1);
+            QCOMPARE(state->splitRatio(), 0.6);
+            QCOMPARE(state->masterCount(), masters);
+        }
+
+        // Another desktop of the screen starts with the same values.
+        const auto openDesktop = [&engine, &s1](int desktop) {
+            engine.setCurrentDesktop(desktop);
+            engine.windowOpened(QStringLiteral("on%1").arg(desktop), s1);
+            QCoreApplication::processEvents();
+            return static_cast<TilingState*>(engine.stateForScreen(s1));
+        };
+        const TilingState* second = openDesktop(2);
+        QVERIFY(second != nullptr && second != state);
+        QCOMPARE(second->splitRatio(), 0.6);
+        QCOMPARE(second->masterCount(), masters);
+
+        // A new global value is for the global algorithm, also when this one has a saved value.
+        settings.setAutotileSplitRatio(0.7);
+        settings.setAutotileMasterCount(masters + 2);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, 0.7);
+        QCOMPARE(engine.config()->masterCount, masters + 2);
+        for (const TilingState* each : {const_cast<const TilingState*>(state), second}) {
+            QCOMPARE(each->splitRatio(), 0.6);
+            QCOMPARE(each->masterCount(), masters);
+        }
+
+        // The user tunes the screen, and its algorithm becomes the global one. Nothing is new for this screen.
+        engine.windowFocused(QStringLiteral("on2"), s1);
+        engine.increaseMasterRatio(0.1);
+        QCOMPARE(second->splitRatio(), 0.7);
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.algorithm(), own);
+        QCOMPARE(second->splitRatio(), 0.7);
+        QCOMPARE(state->splitRatio(), 0.6);
+        // The switch wrote the values of the new algorithm to the settings. That is no change by the user, also when
+        // it is on disk.
+        engine.refreshConfigFromSettings();
+        QVERIFY(writeBackOver.wait());
+        engine.refreshConfigFromSettings();
+        QCOMPARE(second->splitRatio(), 0.7);
+        QCOMPARE(state->splitRatio(), 0.6);
+    }
+
+    /// The user tunes one desktop. A refresh with no new value keeps that, and a new tuning of the algorithm reaches
+    /// every desktop.
+    void settingsRefreshKeepsATunedRatioUntilTheAlgorithmHasANewOne()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(QStringLiteral("test-tree"));
+        QSignalSpy writeBackOver(&engine, &AutotileEngine::settingsPersistRequested);
+        QVERIFY(writeBackOver.wait());
+        engine.setEngineSettings(&settings);
+        const auto tune = [&engine, &settings](double ratio) {
+            settings.setAutotilePerAlgorithmSettings(
+                {{QStringLiteral("test-tree"), QVariantMap{{QStringLiteral("splitRatio"), ratio}}}});
+            engine.refreshConfigFromSettings();
+        };
+        const auto openDesktop = [&engine, &s1](int desktop) {
+            engine.setCurrentDesktop(desktop);
+            engine.windowOpened(QStringLiteral("on%1").arg(desktop), s1);
+            engine.windowFocused(QStringLiteral("on%1").arg(desktop), s1);
+            QCoreApplication::processEvents();
+            return static_cast<TilingState*>(engine.stateForScreen(s1));
+        };
+        tune(0.4);
+        const TilingState* second = openDesktop(2);
+        const TilingState* first = openDesktop(1);
+        QVERIFY(first != nullptr && second != nullptr && first != second);
+        QCOMPARE(first->splitRatio(), 0.4);
+        QCOMPARE(second->splitRatio(), 0.4);
+
+        engine.increaseMasterRatio(0.1);
+        engine.increaseMasterCount();
+        const int masters = second->masterCount();
+        QCOMPARE(first->splitRatio(), 0.5);
+        QCOMPARE(first->masterCount(), masters + 1);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(first->splitRatio(), 0.5);
+        QCOMPARE(first->masterCount(), masters + 1);
+
+        tune(0.45);
+        QCOMPARE(first->masterCount(), masters + 1);
+        QCOMPARE(first->splitRatio(), 0.45);
+        QCOMPARE(second->splitRatio(), 0.45);
+    }
+
+    /// A global setter changes the live values and not the settings. A later refresh for another reason keeps them,
+    /// and what the user tuned after it.
+    void settingsRefreshKeepsTheValuesOfTheGlobalSetters()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(QStringLiteral("test-tree"));
+        QSignalSpy writeBackOver(&engine, &AutotileEngine::settingsPersistRequested);
+        QVERIFY(writeBackOver.wait());
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        engine.windowFocused(QStringLiteral("w1"), s1);
+        QCoreApplication::processEvents();
+        const auto* const state = static_cast<TilingState*>(engine.stateForScreen(s1));
+        QVERIFY(state != nullptr);
+        engine.setGlobalSplitRatio(0.65);
+        engine.setGlobalMasterCount(3);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.65);
+        QCOMPARE(state->masterCount(), 3);
+        engine.increaseMasterRatio(0.1);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.75);
+        QCOMPARE(engine.config()->splitRatio, 0.65);
+    }
+
+    /// The runtime gives each screen the default algorithm as an override. The user takes a new default with its
+    /// own tuning: the engine reads the settings first and gets the new override after that.
+    void aNewDefaultAlgorithmBringsItsTuningToTheScreens()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString tree = QStringLiteral("test-tree");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        settings.setAutotilePerAlgorithmSettings(
+            {{own, QVariantMap{{QStringLiteral("splitRatio"), 0.35}, {QStringLiteral("masterCount"), 3}}}});
+        QSignalSpy writeBackOver(&engine, &AutotileEngine::settingsPersistRequested);
+        QVERIFY(writeBackOver.wait());
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        engine.applyPerScreenConfig(s1, {{QStringLiteral("Algorithm"), tree}});
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        engine.windowFocused(QStringLiteral("w1"), s1);
+        QCoreApplication::processEvents();
+        const auto* const state = static_cast<TilingState*>(engine.stateForScreen(s1));
+        QVERIFY(state != nullptr);
+        QCOMPARE(state->splitRatio(), 0.5);
+        const double keyBefore = settings.autotileSplitRatio();
+        const int countBefore = settings.autotileMasterCount();
+
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.refreshConfigFromSettings();
+        engine.applyPerScreenConfig(s1, {{QStringLiteral("Algorithm"), own}});
+        QCOMPARE(state->splitRatio(), 0.35);
+        QCOMPARE(state->masterCount(), 3);
+
+        // A reload brings the settings back that the engine has not saved yet. The user changed nothing, so the
+        // screen keeps its tuning.
+        engine.applyPerScreenConfig(s1, {{QStringLiteral("Algorithm"), tree}});
+        engine.increaseMasterRatio(0.1);
+        const qreal tuned = state->splitRatio();
+        settings.setAutotileSplitRatio(keyBefore);
+        settings.setAutotileMasterCount(countBefore);
+        engine.refreshConfigFromSettings();
+        QVERIFY(writeBackOver.wait());
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), tuned);
+
+        // A value that the user sets after that reaches the global algorithm.
+        settings.setAutotileSplitRatio(0.25);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), tuned);
+        engine.applyPerScreenConfig(s1, {{QStringLiteral("Algorithm"), own}});
+        QCOMPARE(state->splitRatio(), 0.25);
+    }
+
+    /// The user sets a new value for an algorithm that is not the global one. It reaches the screens that run this
+    /// algorithm, also one that is toggled off, and ends what the user tuned there.
+    void aNewValueOfAnAlgorithmReachesTheScreensThatRunIt()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(QStringLiteral("test-tree"));
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        const QVariantMap pinned{{QStringLiteral("Algorithm"), own}};
+        const auto save = [&](double ratio, int count) {
+            settings.setAutotilePerAlgorithmSettings(
+                {{own, QVariantMap{{QStringLiteral("splitRatio"), ratio}, {QStringLiteral("masterCount"), count}}}});
+            engine.refreshConfigFromSettings();
+        };
+        const auto tune = [&] {
+            engine.windowOpened(QStringLiteral("w1"), s1);
+            engine.windowFocused(QStringLiteral("w1"), s1);
+            engine.increaseMasterRatio(0.1);
+            engine.increaseMasterCount();
+        };
+        engine.applyPerScreenConfig(s1, pinned);
+        tune();
+        const TilingState* state = engine.tilingStateForScreen(s1);
+        QCOMPARE(state->splitRatio(), 0.7);
+        const qreal global = engine.config()->splitRatio;
+        save(0.35, 3);
+        QCOMPARE(state->splitRatio(), 0.35);
+        QCOMPARE(state->masterCount(), 3);
+        QCOMPARE(engine.config()->splitRatio, global);
+
+        tune();
+        QCOMPARE(state->splitRatio(), 0.45);
+        QCOMPARE(state->masterCount(), 4);
+        engine.setAutotileScreens({});
+        save(0.4, 2);
+        engine.applyPerScreenConfig(s1, pinned);
+        engine.setAutotileScreens({s1});
+        state = engine.tilingStateForScreen(s1);
+        QCOMPARE(state->splitRatio(), 0.4);
+        QCOMPARE(state->masterCount(), 2);
+    }
+
+    /// The user sets new global values, and maybe a new default algorithm at the same time. The values go to the
+    /// algorithm that is global after that, unless it is new and has saved ones. They are saved for it, so they also
+    /// stay when another one becomes global.
+    void newGlobalValuesAreSavedForTheGlobalAlgorithm_data()
+    {
+        QTest::addColumn<bool>("switches");
+        QTest::addColumn<bool>("isSaved");
+        QTest::newRow("same default") << false << false;
+        QTest::newRow("same default with saved values") << false << true;
+        QTest::newRow("new default") << true << false;
+        QTest::newRow("new default with saved values") << true << true;
+    }
+
+    void newGlobalValuesAreSavedForTheGlobalAlgorithm()
+    {
+        QFETCH(bool, switches);
+        QFETCH(bool, isSaved);
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString tree = QStringLiteral("test-tree");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(switches ? tree : own);
+        if (isSaved) {
+            settings.setAutotilePerAlgorithmSettings(
+                {{own, QVariantMap{{QStringLiteral("splitRatio"), 0.35}, {QStringLiteral("masterCount"), 2}}}});
+        }
+        QSignalSpy writeBackOver(&engine, &AutotileEngine::settingsPersistRequested);
+        QVERIFY(writeBackOver.wait());
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        const auto openDesktop = [&engine, &s1](int desktop, const QString& algorithm) {
+            engine.setCurrentDesktop(desktop);
+            engine.applyPerScreenConfig(s1, {{QStringLiteral("Algorithm"), algorithm}});
+            return const_cast<const TilingState*>(engine.tilingStateForScreen(s1));
+        };
+        const TilingState* const onTree = openDesktop(2, tree);
+        const TilingState* const onOwn = openDesktop(1, own);
+        QVERIFY(onTree != nullptr && onOwn != nullptr && onTree != onOwn);
+        QCOMPARE(onTree->splitRatio(), 0.5);
+        QCOMPARE(onOwn->splitRatio(), isSaved ? 0.35 : 0.6);
+
+        // A profile brings a new default with its saved values, and maybe an old global value. The saved ones win.
+        const bool savedWins = switches && isSaved;
+        const double ratio = savedWins ? 0.35 : 0.7;
+        const int count = savedWins ? 2 : 3;
+        settings.setAutotileSplitRatio(0.7);
+        settings.setAutotileMasterCount(3);
+        settings.setDefaultAutotileAlgorithm(own);
+        // The write of the engine must not look like a change by the user.
+        for (int refresh = 0; refresh < 2; ++refresh) {
+            engine.refreshConfigFromSettings();
+            QCOMPARE(engine.algorithm(), own);
+            QCOMPARE(engine.config()->splitRatio, ratio);
+            QCOMPARE(engine.config()->masterCount, count);
+            QCOMPARE(onOwn->splitRatio(), ratio);
+            QCOMPARE(onOwn->masterCount(), count);
+            QCOMPARE(onTree->splitRatio(), 0.5);
+            QCOMPARE(onTree->masterCount(), 1);
+        }
+        const QVariantMap saved = settings.autotilePerAlgorithmSettings().value(own).toMap();
+        QCOMPARE(saved.value(QStringLiteral("splitRatio")).toDouble(), ratio);
+        QCOMPARE(saved.value(QStringLiteral("masterCount")).toInt(), count);
+        QVERIFY(writeBackOver.wait());
+
+        settings.setDefaultAutotileAlgorithm(tree);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, 0.5);
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, ratio);
+        QCOMPARE(engine.config()->masterCount, count);
+        // The next session.
+        AutotileFixture later;
+        later.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&later.registry));
+        later.engine.setEngineSettings(&settings);
+        later.engine.refreshConfigFromSettings();
+        QCOMPARE(later.engine.config()->splitRatio, ratio);
+        QCOMPARE(later.engine.config()->masterCount, count);
+    }
+
+    /// One global value is new. The other one keeps what is saved for the algorithm.
+    void aNewGlobalRatioKeepsTheSavedMasterCount()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString tree = QStringLiteral("test-tree");
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        settings.setAutotilePerAlgorithmSettings({{tree,
+                                                   QVariantMap{{QStringLiteral("splitRatio"), 0.4},
+                                                               {QStringLiteral("masterCount"), 2},
+                                                               {QStringLiteral("maxWindows"), 7}}}});
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        settings.setAutotileSplitRatio(0.7);
+        engine.refreshConfigFromSettings();
+        const QVariantMap saved = settings.autotilePerAlgorithmSettings().value(tree).toMap();
+        QCOMPARE(saved.value(QStringLiteral("splitRatio")).toDouble(), 0.7);
+        QCOMPARE(saved.value(QStringLiteral("masterCount")).toInt(), 2);
+        QCOMPARE(saved.value(QStringLiteral("maxWindows")).toInt(), 7);
+        QCOMPARE(engine.config()->masterCount, 2);
+
+        // The user saves values for the algorithm and global ones at the same time.
+        settings.setAutotileSplitRatio(0.3);
+        settings.setAutotileMasterCount(4);
+        settings.setAutotileMaxWindows(6);
+        settings.setAutotilePerAlgorithmSettings({{tree,
+                                                   QVariantMap{{QStringLiteral("splitRatio"), 0.45},
+                                                               {QStringLiteral("masterCount"), 3},
+                                                               {QStringLiteral("maxWindows"), 8}}}});
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, 0.45);
+        QCOMPARE(engine.config()->masterCount, 3);
+        QCOMPARE(engine.config()->maxWindows, 8);
+    }
+
+    /// The default of the global ratio is no choice of the user. The global algorithm goes back to its own default.
+    void theDefaultGlobalRatioGivesTheAlgorithmItsOwn()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        const double byDefault = settings.autotileSplitRatio();
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        QSignalSpy writeBackOver(&engine, &AutotileEngine::settingsPersistRequested);
+        QVERIFY(writeBackOver.wait());
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        settings.setAutotileSplitRatio(0.7);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.7);
+        settings.setAutotileSplitRatio(byDefault);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.6);
+        QCOMPARE(engine.config()->splitRatio, 0.6);
+    }
+
+    /// The settings page removes the saved values of an algorithm when the user sets its defaults again. An older
+    /// engine has written the values to the global settings too, and these do not come back, also not in the next
+    /// session.
+    void theDefaultsOfTheGlobalAlgorithmReachItsScreens_data()
+    {
+        QTest::addColumn<QString>("algorithm");
+        QTest::newRow("another algorithm than an engine starts with") << QStringLiteral("test-own-ratio");
+        QTest::newRow("the algorithm that an engine starts with") << AlgorithmRegistry::staticDefaultAlgorithmId();
+    }
+
+    void theDefaultsOfTheGlobalAlgorithmReachItsScreens()
+    {
+        QFETCH(QString, algorithm);
+        PhosphorEngineRuntime::Settings settings;
+        const double keyByDefault = settings.autotileSplitRatio();
+        settings.setDefaultAutotileAlgorithm(algorithm);
+        settings.setAutotileSplitRatio(0.35);
+        settings.setAutotileMasterCount(3);
+        settings.setAutotilePerAlgorithmSettings(
+            {{algorithm, QVariantMap{{QStringLiteral("splitRatio"), 0.35}, {QStringLiteral("masterCount"), 3}}}});
+        for (int session = 0; session < 2; ++session) {
+            AutotileFixture fx;
+            AutotileEngine& engine = fx.engine;
+            fx.registry.registerAlgorithm(algorithm, new TestOwnRatioAlgorithm(&fx.registry));
+            QSignalSpy writeBackOver(&engine, &AutotileEngine::settingsPersistRequested);
+            engine.setEngineSettings(&settings);
+            engine.refreshConfigFromSettings();
+            const TilingState* const state = engine.tilingStateForScreen(QStringLiteral("S1"));
+            if (session == 0) {
+                QCOMPARE(state->splitRatio(), 0.35);
+                QCOMPARE(state->masterCount(), 3);
+                writeBackOver.wait(700);
+                settings.setAutotilePerAlgorithmSettings({});
+                engine.refreshConfigFromSettings();
+            }
+            QCOMPARE(state->splitRatio(), 0.6);
+            QCOMPARE(state->masterCount(), 1);
+            QCOMPARE(engine.config()->splitRatio, 0.6);
+            QCOMPARE(engine.config()->masterCount, 1);
+            QCOMPARE(settings.autotileSplitRatio(), keyByDefault);
+            QCOMPARE(settings.autotileMasterCount(), 1);
+        }
+    }
+
+    /// An older engine kept the values of the global algorithm only in the global settings. They become the saved
+    /// values of the algorithm, so a new ratio does not end the master count.
+    void globalValuesOfAnOlderEngineStay()
+    {
+        PhosphorEngineRuntime::Settings settings;
+        const QString own = QStringLiteral("test-own-ratio");
+        settings.setDefaultAutotileAlgorithm(own);
+        settings.setAutotileSplitRatio(0.7);
+        settings.setAutotileMasterCount(3);
+        for (const double ratio : {0.7, 0.4}) {
+            AutotileFixture fx;
+            AutotileEngine& engine = fx.engine;
+            fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+            engine.setEngineSettings(&settings);
+            engine.refreshConfigFromSettings();
+            settings.setAutotileSplitRatio(ratio);
+            engine.refreshConfigFromSettings();
+            QCOMPARE(engine.config()->splitRatio, ratio);
+            QCOMPARE(engine.config()->masterCount, 3);
+            const QVariantMap saved = settings.autotilePerAlgorithmSettings().value(own).toMap();
+            QCOMPARE(saved.value(QStringLiteral("splitRatio")).toDouble(), ratio);
+            QCOMPARE(saved.value(QStringLiteral("masterCount")).toInt(), 3);
+        }
+    }
+
+    /// The global values can be from another algorithm than the default one. An older engine wrote those of the
+    /// algorithm that ran last. Or the user changes the default algorithm while no engine runs. The default algorithm
+    /// takes none of them.
+    void globalValuesOfAnotherAlgorithmStayAway_data()
+    {
+        QTest::addColumn<double>("ratio");
+        QTest::addColumn<int>("masterCount");
+        QTest::addColumn<bool>("isSaved");
+        QTest::newRow("the default ratio of another algorithm") << 0.75 << 1 << false;
+        QTest::newRow("the saved ratio of another algorithm") << 0.7 << 1 << true;
+        QTest::newRow("the saved master count of another algorithm") << 0.35 << 3 << true;
+    }
+
+    void globalValuesOfAnotherAlgorithmStayAway()
+    {
+        QFETCH(double, ratio);
+        QFETCH(int, masterCount);
+        QFETCH(bool, isSaved);
+        const QString own = QStringLiteral("test-own-ratio");
+        const QString other = QStringLiteral("test-other-ratio");
+        PhosphorEngineRuntime::Settings settings;
+        const double keyByDefault = settings.autotileSplitRatio();
+        settings.setDefaultAutotileAlgorithm(own);
+        settings.setAutotileSplitRatio(ratio);
+        settings.setAutotileMasterCount(masterCount);
+        if (isSaved) {
+            settings.setAutotilePerAlgorithmSettings(
+                {{other,
+                  QVariantMap{{QStringLiteral("splitRatio"), ratio}, {QStringLiteral("masterCount"), masterCount}}}});
+        }
+        AutotileFixture fx;
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        fx.registry.registerAlgorithm(other, new TestOwnRatioAlgorithm(&fx.registry, 0.75));
+        fx.engine.setEngineSettings(&settings);
+        fx.engine.refreshConfigFromSettings();
+        QCOMPARE(fx.engine.config()->splitRatio, 0.6);
+        QCOMPARE(fx.engine.config()->masterCount, 1);
+        QCOMPARE(settings.autotileSplitRatio(), keyByDefault);
+        QCOMPARE(settings.autotileMasterCount(), 1);
+        QVERIFY(!settings.autotilePerAlgorithmSettings().contains(own));
+    }
+
+    /// The start algorithm runs from the first moment, so a global value that equals the default ratio of another
+    /// algorithm can be a choice of the user. A value that is saved for another algorithm is none.
+    void theStartAlgorithmTakesOnlyItsGlobalValues()
+    {
+        const QString start = AlgorithmRegistry::staticDefaultAlgorithmId();
+        const QString other = QStringLiteral("test-other-ratio");
+        for (const bool isSavedForAnother : {false, true}) {
+            AlgorithmRegistry registry;
+            registry.registerAlgorithm(start, new TestOwnRatioAlgorithm(&registry));
+            registry.registerAlgorithm(other, new TestOwnRatioAlgorithm(&registry, 0.75));
+            PhosphorEngineRuntime::Settings settings;
+            const double keyByDefault = PhosphorTiles::AutotileDefaults::DefaultSplitRatio;
+            settings.setDefaultAutotileAlgorithm(start);
+            settings.setAutotileSplitRatio(0.75);
+            settings.setAutotilePerAlgorithmSettings(
+                isSavedForAnother ? QVariantMap{{other,
+                                                 QVariantMap{{QStringLiteral("splitRatio"), 0.75},
+                                                             {QStringLiteral("masterCount"), 2}}}}
+                                  : QVariantMap{});
+            AutotileEngine engine(nullptr, nullptr, nullptr, &registry);
+            engine.setEngineSettings(&settings);
+            engine.refreshConfigFromSettings();
+            QCOMPARE(engine.config()->splitRatio, isSavedForAnother ? 0.6 : 0.75);
+            QCOMPARE(settings.autotileSplitRatio(), isSavedForAnother ? keyByDefault : 0.75);
+        }
+    }
+
+    /// The user picks another algorithm for now, and the default one stays the same. A new global value then goes to
+    /// the default algorithm, also over its saved values.
+    void aNewGlobalValueReachesTheDefaultAlgorithmFromAnotherOne()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString tree = QStringLiteral("test-tree");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        settings.setAutotilePerAlgorithmSettings({{tree, QVariantMap{{QStringLiteral("splitRatio"), 0.65}}}});
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        engine.setAlgorithm(own);
+        settings.setAutotileSplitRatio(0.7);
+        settings.setAutotileMasterCount(3);
+        settings.setAutotileMaxWindows(8);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.algorithm(), tree);
+        QCOMPARE(engine.config()->splitRatio, 0.7);
+        QCOMPARE(engine.config()->masterCount, 3);
+        QCOMPARE(engine.config()->maxWindows, 8);
+        const QVariantMap saved = settings.autotilePerAlgorithmSettings().value(tree).toMap();
+        QCOMPARE(saved.value(QStringLiteral("splitRatio")).toDouble(), 0.7);
+
+        // The user makes the other one the default. An engine write before the refresh does not hide that, so the
+        // saved values of this one win.
+        settings.setAutotilePerAlgorithmSettings(
+            {{tree, saved}, {own, QVariantMap{{QStringLiteral("splitRatio"), 0.35}}}});
+        engine.refreshConfigFromSettings();
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.writeBackTuning();
+        settings.setAutotileSplitRatio(0.3);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, 0.35);
+    }
+
+    /// The user turns the default algorithm off and sets a new global value at the same time. The engine keeps its
+    /// algorithm for the screens that name one, and the value is for this algorithm.
+    void aNewGlobalValueStaysWithoutADefaultAlgorithm()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString tree = QStringLiteral("test-tree");
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        settings.setAutotilePerAlgorithmSettings({{tree, QVariantMap{{QStringLiteral("splitRatio"), 0.65}}}});
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        settings.setDefaultAutotileAlgorithm(PhosphorZones::NoTilingAlgorithm);
+        settings.setAutotileSplitRatio(0.7);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.algorithm(), tree);
+        QCOMPARE(engine.config()->splitRatio, 0.7);
+        QCOMPARE(settings.autotileSplitRatio(), 0.7);
+    }
+
+    /// The user changes the saved values of the global algorithm. A global value from before goes, because the next
+    /// session could give it to another default algorithm. An unchanged one stays.
+    void aNewSavedValueEndsTheOldGlobalOne()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString tree = QStringLiteral("test-tree");
+        PhosphorEngineRuntime::Settings settings;
+        const double keyByDefault = settings.autotileSplitRatio();
+        settings.setDefaultAutotileAlgorithm(tree);
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        settings.setAutotileSplitRatio(0.7);
+        settings.setAutotileMasterCount(3);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(settings.autotileSplitRatio(), 0.7);
+        QCOMPARE(settings.autotileMasterCount(), 3);
+        const auto save = [&](double ratio, int count) {
+            settings.setAutotilePerAlgorithmSettings(
+                {{tree, QVariantMap{{QStringLiteral("splitRatio"), ratio}, {QStringLiteral("masterCount"), count}}}});
+            engine.refreshConfigFromSettings();
+        };
+        save(0.65, 3);
+        QCOMPARE(engine.config()->splitRatio, 0.65);
+        QCOMPARE(settings.autotileSplitRatio(), keyByDefault);
+        QCOMPARE(settings.autotileMasterCount(), 3);
+        save(0.65, 2);
+        QCOMPARE(engine.config()->masterCount, 2);
+        QCOMPARE(settings.autotileMasterCount(), 1);
+    }
+
+    /// The engine saves a new global ratio for the algorithm. The global window limit still works after that, and a
+    /// live value of a program does not get into the settings.
+    void aSavedGlobalRatioLeavesTheOtherValues()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(own);
+        settings.setAutotileMaxWindows(9);
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        engine.setGlobalMasterCount(3);
+        const auto saved = [&settings, &own](const QString& key) {
+            return settings.autotilePerAlgorithmSettings().value(own).toMap().value(key).toInt();
+        };
+        settings.setAutotileSplitRatio(0.7);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->masterCount, 3);
+        QCOMPARE(saved(QStringLiteral("masterCount")), 1);
+        QCOMPARE(settings.autotileMasterCount(), 1);
+        QCOMPARE(saved(QStringLiteral("maxWindows")), 9);
+
+        settings.setAutotileMaxWindows(8);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->maxWindows, 8);
+        QCOMPARE(saved(QStringLiteral("maxWindows")), 8);
+        QCOMPARE(engine.config()->splitRatio, 0.7);
+    }
+
+    /// The engine saves a new global ratio for the algorithm. A reload before that is on disk does not lose it.
+    void aReloadKeepsWhatTheEngineSaves()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString tree = QStringLiteral("test-tree");
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        settings.setAutotileSplitRatio(0.7);
+        engine.refreshConfigFromSettings();
+        const QVariantMap saved = settings.autotilePerAlgorithmSettings();
+        QVERIFY(saved.contains(tree));
+        settings.setAutotilePerAlgorithmSettings({});
+        engine.refreshConfigFromSettings();
+        QCOMPARE(settings.autotilePerAlgorithmSettings(), saved);
+        QCOMPARE(engine.config()->splitRatio, 0.7);
+
+        // The same with a new default algorithm. The global value is not for this one, also not in the next session.
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        settings.setAutotilePerAlgorithmSettings({});
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(settings.autotilePerAlgorithmSettings(), saved);
+        AutotileFixture later;
+        later.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&later.registry));
+        later.engine.setEngineSettings(&settings);
+        later.engine.refreshConfigFromSettings();
+        QCOMPARE(later.engine.config()->splitRatio, 0.6);
+    }
+
+    /// The global values go back to their defaults when another algorithm becomes the global one. A reload before that
+    /// is on disk brings the old values, and they do not go to the new algorithm.
+    void aReloadBringsNoOldGlobalValueToANewAlgorithm()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        const double keyByDefault = settings.autotileSplitRatio();
+        settings.setDefaultAutotileAlgorithm(QStringLiteral("test-tree"));
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        settings.setAutotileSplitRatio(0.7);
+        settings.setAutotileMasterCount(3);
+        engine.refreshConfigFromSettings();
+        QVERIFY(QSignalSpy(&engine, &AutotileEngine::settingsPersistRequested).wait());
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(settings.autotileSplitRatio(), keyByDefault);
+        settings.setAutotileSplitRatio(0.7);
+        settings.setAutotileMasterCount(3);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, 0.6);
+        QCOMPARE(engine.config()->masterCount, 1);
+        QCOMPARE(settings.autotileSplitRatio(), keyByDefault);
+        QCOMPARE(settings.autotileMasterCount(), 1);
+        QVERIFY(!settings.autotilePerAlgorithmSettings().contains(own));
+    }
+
+    /// A reload loses a write of the engine and brings a new default algorithm with saved values. These win over a
+    /// new global value, which does not stay in the settings then.
+    void aLostWriteLeavesNoGlobalValueForANewAlgorithm()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString tree = QStringLiteral("test-tree");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        const double keyByDefault = settings.autotileSplitRatio();
+        settings.setDefaultAutotileAlgorithm(tree);
+        const QVariantMap onDisk{{own, QVariantMap{{QStringLiteral("splitRatio"), 0.35}}}};
+        settings.setAutotilePerAlgorithmSettings(onDisk);
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        settings.setAutotileSplitRatio(0.7);
+        engine.refreshConfigFromSettings();
+        settings.setAutotilePerAlgorithmSettings(onDisk);
+        settings.setAutotileSplitRatio(0.3);
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, 0.35);
+        QCOMPARE(settings.autotileSplitRatio(), keyByDefault);
+        QVERIFY(settings.autotilePerAlgorithmSettings().contains(tree));
+    }
+
+    /// The user changes another setting before the write of the engine is on disk. A reload after that still does not
+    /// lose the write.
+    void aReloadAfterAnotherChangeKeepsWhatTheEngineSaves()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString tree = QStringLiteral("test-tree");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        const QVariantMap onDisk{{tree, QVariantMap{{QStringLiteral("splitRatio"), 0.35}}}};
+        settings.setAutotilePerAlgorithmSettings(onDisk);
+        QSignalSpy writeBackOver(&engine, &AutotileEngine::settingsPersistRequested);
+        QVERIFY(writeBackOver.wait());
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        engine.setGlobalSplitRatio(0.65);
+        engine.setAlgorithm(own);
+        engine.setAlgorithm(tree);
+        settings.setAutotileMaxWindows(8);
+        engine.refreshConfigFromSettings();
+        settings.setAutotilePerAlgorithmSettings(onDisk);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, 0.65);
+        QCOMPARE(engine.config()->maxWindows, 8);
+        const QVariantMap saved = settings.autotilePerAlgorithmSettings().value(tree).toMap();
+        QCOMPARE(saved.value(QStringLiteral("splitRatio")).toDouble(), 0.65);
+        QCOMPARE(writeBackOver.count(), 1);
+    }
+
+    /// A refresh brings a new default algorithm and one new global value. The other global value was for the old
+    /// algorithm, so it goes back to its default, and the user can set it again.
+    void anOldGlobalValueDoesNotGoToANewAlgorithm_data()
+    {
+        QTest::addColumn<bool>("newRatio");
+        QTest::newRow("a new ratio") << true;
+        QTest::newRow("a new master count") << false;
+    }
+
+    void anOldGlobalValueDoesNotGoToANewAlgorithm()
+    {
+        QFETCH(bool, newRatio);
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        const double keyByDefault = settings.autotileSplitRatio();
+        settings.setDefaultAutotileAlgorithm(QStringLiteral("test-tree"));
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        const auto setRatio = [&settings]() {
+            settings.setAutotileSplitRatio(0.7);
+        };
+        const auto setCount = [&settings]() {
+            settings.setAutotileMasterCount(3);
+        };
+        newRatio ? setCount() : setRatio();
+        engine.refreshConfigFromSettings();
+        newRatio ? setRatio() : setCount();
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, newRatio ? 0.7 : 0.6);
+        QCOMPARE(engine.config()->masterCount, newRatio ? 1 : 3);
+        QCOMPARE(settings.autotileSplitRatio(), newRatio ? 0.7 : keyByDefault);
+        QCOMPARE(settings.autotileMasterCount(), newRatio ? 1 : 3);
+        // Until the write is on disk, an old value is what a reload brings back, and not a choice of the user.
+        QVERIFY(QSignalSpy(&engine, &AutotileEngine::settingsPersistRequested).wait());
+        newRatio ? setCount() : setRatio();
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, 0.7);
+        QCOMPARE(engine.config()->masterCount, 3);
+    }
+
+    /// The engine starts with an algorithm of its own, before a script gives this one another default ratio.
+    void theFirstRefreshGivesTheStartAlgorithmItsRatio()
+    {
+        AlgorithmRegistry registry;
+        const QString start = AlgorithmRegistry::staticDefaultAlgorithmId();
+        registry.registerAlgorithm(start, new TestOwnRatioAlgorithm(&registry));
+        AutotileEngine engine(nullptr, nullptr, nullptr, &registry);
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(start);
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.algorithm(), start);
+        QCOMPARE(engine.config()->splitRatio, 0.6);
+    }
+
+    /// The same algorithm runs from the start, so no switch clears the global values of an older engine. They go when
+    /// the user sets the defaults of the algorithm again, and the next session does not find them.
+    void theDefaultsOfTheStartAlgorithmClearTheGlobalValues()
+    {
+        const QString start = AlgorithmRegistry::staticDefaultAlgorithmId();
+        PhosphorEngineRuntime::Settings settings;
+        const double keyByDefault = settings.autotileSplitRatio();
+        settings.setDefaultAutotileAlgorithm(start);
+        settings.setAutotileSplitRatio(0.35);
+        settings.setAutotileMasterCount(3);
+        settings.setAutotilePerAlgorithmSettings(
+            {{start, QVariantMap{{QStringLiteral("splitRatio"), 0.35}, {QStringLiteral("masterCount"), 3}}}});
+        for (int session = 0; session < 2; ++session) {
+            AlgorithmRegistry registry;
+            registry.registerAlgorithm(start, new TestOwnRatioAlgorithm(&registry));
+            AutotileEngine engine(nullptr, nullptr, nullptr, &registry);
+            engine.setEngineSettings(&settings);
+            engine.refreshConfigFromSettings();
+            if (session == 0) {
+                QCOMPARE(engine.config()->splitRatio, 0.35);
+                settings.setAutotilePerAlgorithmSettings({});
+                engine.refreshConfigFromSettings();
+            }
+            QCOMPARE(engine.config()->splitRatio, 0.6);
+            QCOMPARE(engine.config()->masterCount, 1);
+            QCOMPARE(settings.autotileSplitRatio(), keyByDefault);
+            QCOMPARE(settings.autotileMasterCount(), 1);
+        }
+    }
+
+    /// Another process writes a new ratio to the file. The engine saves its own values before the reload comes, and
+    /// that brings the new ratio into the settings. The refresh after the reload still takes it.
+    void aRatioFromAnotherProcessArrivesWithAWriteOfTheEngine()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString tree = QStringLiteral("test-tree");
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        settings.save();
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        {
+            PhosphorEngineRuntime::Settings other;
+            other.setAutotileSplitRatio(0.7);
+            other.save();
+        }
+        engine.writeBackTuning();
+        QCOMPARE(settings.autotileSplitRatio(), 0.7);
+        settings.load();
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, 0.7);
+    }
+
+    /// A screen runs an algorithm beside the global one. The window limit that is saved for it stays, also when the
+    /// global limit is the same.
+    void aSavedWindowLimitStaysBesideTheSameGlobalOne()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(QStringLiteral("test-tree"));
+        settings.setAutotileMaxWindows(9);
+        settings.setAutotilePerAlgorithmSettings({{own,
+                                                   QVariantMap{{QStringLiteral("splitRatio"), 0.6},
+                                                               {QStringLiteral("masterCount"), 1},
+                                                               {QStringLiteral("maxWindows"), 9}}}});
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        engine.writeBackTuning();
+        const QVariantMap saved = settings.autotilePerAlgorithmSettings().value(own).toMap();
+        QCOMPARE(saved.value(QStringLiteral("maxWindows")).toInt(), 9);
+    }
+
+    /// The user edits a script, and its algorithm has another default ratio after that.
+    void aNewDefaultOfAScriptReachesItsScreens()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        QCOMPARE(state->splitRatio(), 0.6);
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry, 0.65));
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.65);
+        QCOMPARE(engine.config()->splitRatio, 0.65);
+
+        // The user tuned the screen. The script is no new choice of the user.
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        engine.windowFocused(QStringLiteral("w1"), s1);
+        engine.increaseMasterRatio(0.1);
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry, 0.55));
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.75);
+        QCOMPARE(engine.config()->splitRatio, 0.55);
+    }
+
+    /// The user removes a script while a screen runs it. The settings bring no new ratio, so the screen keeps its own.
+    void aRemovedScriptBringsNoRatio()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(QStringLiteral("test-tree"));
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        engine.applyPerScreenConfig(s1, {{QStringLiteral("Algorithm"), own}});
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        QCOMPARE(state->splitRatio(), 0.6);
+        QVERIFY(fx.registry.unregisterAlgorithm(own));
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.6);
+    }
+
+    /// The engine writes the tuning of an algorithm on a switch. Until that is on disk, a reload can bring the saved
+    /// value back. The user changed nothing. A value that the user sets in this time counts at once.
+    void aReloadBeforeTheWriteIsNoNewValue()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString tree = QStringLiteral("test-tree");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        const auto save = [&](double ratio) {
+            settings.setAutotilePerAlgorithmSettings({{tree, QVariantMap{{QStringLiteral("splitRatio"), ratio}}}});
+        };
+        save(0.35);
+        QSignalSpy writeBackOver(&engine, &AutotileEngine::settingsPersistRequested);
+        QVERIFY(writeBackOver.wait());
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        engine.windowFocused(QStringLiteral("w1"), s1);
+        const TilingState* const state = engine.tilingStateForScreen(s1);
+        QCOMPARE(state->splitRatio(), 0.35);
+        engine.setGlobalSplitRatio(0.65);
+        engine.setAlgorithm(own);
+        engine.setAlgorithm(tree);
+        QCOMPARE(state->splitRatio(), 0.65);
+        engine.increaseMasterRatio(0.1);
+        save(0.35);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.75);
+        QCOMPARE(writeBackOver.count(), 1);
+        // The value from before the write counts too, when the user goes back to it from another one.
+        for (const double chosen : {0.25, 0.35, 0.25}) {
+            save(chosen);
+            engine.refreshConfigFromSettings();
+            QCOMPARE(state->splitRatio(), chosen);
+        }
+        QCOMPARE(writeBackOver.count(), 1);
+
+        // The write is on disk. The first value now comes from the user.
+        QVERIFY(writeBackOver.wait());
+        save(0.35);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.35);
+    }
+
+    /// The global window limit that the user set counts for each algorithm without a saved limit. It counts from the
+    /// switch on, and a later refresh changes nothing.
+    void theGlobalWindowLimitCountsFromTheSwitchOn()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString tree = QStringLiteral("test-tree");
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        settings.setAutotileMaxWindows(9);
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->maxWindows, 9);
+        engine.setAlgorithm(own);
+        QCOMPARE(engine.config()->maxWindows, 9);
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->maxWindows, 9);
+        QVERIFY(!settings.autotilePerAlgorithmSettings().contains(tree));
+
+        // The user sets another limit. A switch before the refresh saves the old one for no algorithm.
+        settings.setAutotileMaxWindows(7);
+        engine.setAlgorithm(tree);
+        QVERIFY(!settings.autotilePerAlgorithmSettings().contains(own));
+        settings.setDefaultAutotileAlgorithm(tree);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->maxWindows, 7);
+    }
+
+    /// The settings page saves the defaults of the global algorithm, and an old global value is still there. The write
+    /// of the engine leaves neither of them, so the next session starts with the defaults.
+    void savedDefaultsLeaveNoOldGlobalValue()
+    {
+        const QString start = AlgorithmRegistry::staticDefaultAlgorithmId();
+        PhosphorEngineRuntime::Settings settings;
+        const double keyByDefault = settings.autotileSplitRatio();
+        settings.setDefaultAutotileAlgorithm(start);
+        settings.setAutotileSplitRatio(0.35);
+        for (int session = 0; session < 2; ++session) {
+            AlgorithmRegistry registry;
+            auto* const algorithm = new TestOwnRatioAlgorithm(&registry);
+            registry.registerAlgorithm(start, algorithm);
+            if (session == 0) {
+                settings.setAutotilePerAlgorithmSettings(
+                    {{start,
+                      QVariantMap{{QStringLiteral("splitRatio"), 0.6},
+                                  {QStringLiteral("masterCount"), 1},
+                                  {QStringLiteral("maxWindows"), algorithm->defaultMaxWindows()}}}});
+            }
+            AutotileEngine engine(nullptr, nullptr, nullptr, &registry);
+            engine.setEngineSettings(&settings);
+            engine.refreshConfigFromSettings();
+            QCOMPARE(engine.config()->splitRatio, 0.6);
+            if (session == 0) {
+                // A new count makes the engine write, and the default count drops the entry.
+                settings.setAutotileMasterCount(3);
+                engine.refreshConfigFromSettings();
+                settings.setAutotileMasterCount(1);
+                engine.refreshConfigFromSettings();
+                QVERIFY(!settings.autotilePerAlgorithmSettings().contains(start));
+            }
+            QCOMPARE(settings.autotileSplitRatio(), keyByDefault);
+        }
+    }
+
+    /// The user saves a window limit for the global algorithm and a new global one at the same time. The first saved
+    /// limit of an algorithm wins too.
+    void theFirstSavedWindowLimitWins()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString tree = QStringLiteral("test-tree");
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        settings.setAutotileMaxWindows(9);
+        settings.setAutotilePerAlgorithmSettings({{tree, QVariantMap{{QStringLiteral("maxWindows"), 8}}}});
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->maxWindows, 8);
+    }
+
+    /// A script has a new default ratio, and the engine writes before the next refresh. The refresh still brings the
+    /// ratio to the screens. A script that is new since the last refresh takes the values that the user saves.
+    void aWriteHidesNoNewDefaultOfAScript()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString own = QStringLiteral("test-own-ratio");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(own);
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        const TilingState* const state = engine.tilingStateForScreen(QStringLiteral("S1"));
+        QCOMPARE(state->splitRatio(), 0.6);
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry, 0.65));
+        engine.writeBackTuning();
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.65);
+
+        const QString added = QStringLiteral("test-added");
+        fx.registry.registerAlgorithm(added, new TestOwnRatioAlgorithm(&fx.registry, 0.55));
+        engine.setAlgorithm(added);
+        QCOMPARE(state->splitRatio(), 0.55);
+        settings.setDefaultAutotileAlgorithm(added);
+        settings.setAutotilePerAlgorithmSettings({{added, QVariantMap{{QStringLiteral("splitRatio"), 0.3}}}});
+        engine.refreshConfigFromSettings();
+        QCOMPARE(state->splitRatio(), 0.3);
+    }
+
+    /// A reload loses a write of the engine and brings one new value of the same algorithm. The other values of the
+    /// algorithm stay as the engine wrote them, also when a second reload follows.
+    void aLostWriteKeepsTheOtherValuesOfTheAlgorithm()
+    {
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString tree = QStringLiteral("test-tree");
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        const auto save = [&](int count, int limit, int param) {
+            settings.setAutotilePerAlgorithmSettings(
+                {{tree,
+                  QVariantMap{{QStringLiteral("splitRatio"), 0.35},
+                              {QStringLiteral("masterCount"), count},
+                              {QStringLiteral("maxWindows"), limit},
+                              {QStringLiteral("customParams"), QVariantMap{{QStringLiteral("p"), param}}}}}});
+        };
+        const auto saved = [&](const QString& key) {
+            return settings.autotilePerAlgorithmSettings().value(tree).toMap().value(key);
+        };
+        save(1, 7, 1);
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        QVERIFY(QSignalSpy(&engine, &AutotileEngine::settingsPersistRequested).wait());
+        settings.setAutotileSplitRatio(0.7);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(saved(QStringLiteral("splitRatio")).toDouble(), 0.7);
+        for (const int count : {3, 2}) {
+            save(count, 7, 1);
+            engine.refreshConfigFromSettings();
+            QCOMPARE(engine.config()->masterCount, count);
+            QCOMPARE(engine.config()->splitRatio, 0.7);
+            QCOMPARE(saved(QStringLiteral("splitRatio")).toDouble(), 0.7);
+            QCOMPARE(saved(QStringLiteral("masterCount")).toInt(), count);
+        }
+        save(2, 8, 5);
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->splitRatio, 0.7);
+        QCOMPARE(engine.config()->maxWindows, 8);
+        QCOMPARE(saved(QStringLiteral("customParams")).toMap().value(QStringLiteral("p")).toInt(), 5);
+    }
+
+    /// The saved values of an algorithm can be equal to the global ones. They stay saved, because a screen that runs
+    /// this algorithm beside another global one does not start with the global values.
+    void savedValuesThatEqualTheGlobalOnesStaySaved_data()
+    {
+        QTest::addColumn<double>("ratio");
+        QTest::addColumn<int>("count");
+        QTest::newRow("another count than the default") << 0.6 << 3;
+        QTest::newRow("another ratio than the default") << 0.7 << 1;
+    }
+
+    void savedValuesThatEqualTheGlobalOnesStaySaved()
+    {
+        QFETCH(double, ratio);
+        QFETCH(int, count);
+        AutotileFixture fx;
+        AutotileEngine& engine = fx.engine;
+        const QString s1 = QStringLiteral("S1");
+        const QString tree = QStringLiteral("test-tree");
+        const QString own = QStringLiteral("test-own-ratio");
+        const QString other = QStringLiteral("test-other");
+        fx.registry.registerAlgorithm(own, new TestOwnRatioAlgorithm(&fx.registry));
+        fx.registry.registerAlgorithm(other, new TestSplitTreeAlgorithm(&fx.registry));
+        PhosphorEngineRuntime::Settings settings;
+        settings.setDefaultAutotileAlgorithm(tree);
+        settings.setAutotilePerAlgorithmSettings(
+            {{own, QVariantMap{{QStringLiteral("splitRatio"), ratio}, {QStringLiteral("masterCount"), count}}},
+             {tree, QVariantMap{{QStringLiteral("splitRatio"), ratio}, {QStringLiteral("masterCount"), count}}}});
+        QSignalSpy writeBackOver(&engine, &AutotileEngine::settingsPersistRequested);
+        QVERIFY(writeBackOver.wait());
+        engine.setEngineSettings(&settings);
+        engine.refreshConfigFromSettings();
+        engine.setAlgorithm(other);
+        engine.setAlgorithm(tree);
+        QVERIFY(writeBackOver.wait());
+        engine.refreshConfigFromSettings();
+        QCOMPARE(engine.config()->masterCount, count);
+
+        engine.applyPerScreenConfig(s1, {{QStringLiteral("Algorithm"), own}});
+        engine.windowOpened(QStringLiteral("w1"), s1);
+        QCoreApplication::processEvents();
+        const auto* const state = static_cast<TilingState*>(engine.stateForScreen(s1));
+        QVERIFY(state != nullptr);
+        QCOMPARE(state->splitRatio(), ratio);
+        QCOMPARE(state->masterCount(), count);
     }
 
     /// Two desktops of one screen run different algorithms. The overrides follow the desktop that shows, and each
@@ -892,9 +2136,14 @@ private Q_SLOTS:
         QCOMPARE(first->splitRatio(), 0.7);
         QCOMPARE(first->masterCount(), masters);
 
+        // A global setter keeps the rule of the desktop that is not in view.
+        engine.setGlobalSplitRatio(0.45);
+        QCOMPARE(first->splitRatio(), 0.45);
+        QCOMPARE(second->splitRatio(), 0.3);
+
         // Without the rule, the desktop has the values of its algorithm.
         QCOMPARE(show(2, {}), second);
-        QCOMPARE(second->splitRatio(), 0.5);
+        QCOMPARE(second->splitRatio(), 0.45);
         QCOMPARE(second->masterCount(), masters);
     }
 
@@ -1342,6 +2591,9 @@ private Q_SLOTS:
         QCOMPARE(state->calculatedZones()[1], p.frameFor(QStringLiteral("w1")));
         QCOMPARE(state->calculatedZones()[2], p.frameFor(QStringLiteral("w2")));
     }
+
+private:
+    std::unique_ptr<QTemporaryDir> m_home;
 };
 
 QTEST_MAIN(TestInteractiveResize)

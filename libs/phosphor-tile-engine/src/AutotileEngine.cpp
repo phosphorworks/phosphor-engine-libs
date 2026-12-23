@@ -64,13 +64,16 @@ AutotileEngine::AutotileEngine(PhosphorZones::LayoutRegistry* layoutManager,
 
     installContextResolver();
 
-    // Guard timer: while active, refreshConfigFromSettings() skips overwriting
-    // splitRatio/masterCount with Settings values. Mirrors the old SettingsBridge
-    // m_shortcutSaveTimer — restarts on each write-back so rapid shortcut presses
-    // keep the guard alive until the burst settles.
+    // Guard timer: while active, a write-back is not on disk yet, and
+    // refreshConfigFromSettings() does not take the values from before it for
+    // new ones. It restarts on each write-back, so rapid shortcut presses keep
+    // the guard alive until the burst settles.
     m_writeBackGuardTimer.setSingleShot(true);
     m_writeBackGuardTimer.setInterval(500);
-    connect(&m_writeBackGuardTimer, &QTimer::timeout, this, &AutotileEngine::settingsPersistRequested);
+    connect(&m_writeBackGuardTimer, &QTimer::timeout, this, [this] {
+        m_tuningBeforeWrite.reset();
+        Q_EMIT settingsPersistRequested();
+    });
 
     m_settingsRetileTimer.setSingleShot(true);
     m_settingsRetileTimer.setInterval(100);

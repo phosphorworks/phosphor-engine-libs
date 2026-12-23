@@ -503,18 +503,14 @@ void AutotileEngine::decreaseMasterRatio(qreal delta)
 
 void AutotileEngine::setGlobalSplitRatio(qreal ratio)
 {
-    // An explicit global set overrides any per-desktop tunings, matching the
-    // settings-refresh path — otherwise the next propagate would skip the
-    // just-set value on still-tuned current-desktop states.
+    // An explicit global set overrides any per-desktop tunings, as a new value
+    // of the settings does.
     //
     // This clear spans every key without an override of the ratio, so the write
     // below must span the same states:
     // NavigationController::setGlobalSplitRatio walks all of them. Do not
     // narrow one scope without the other. A clear that outruns the write leaves a
-    // state holding a tuned value with no flag protecting it, and the next
-    // propagateGlobalSplitRatio to run while that state's desktop is current
-    // overwrites the user's value — a clobber deferred until some unrelated
-    // settings refresh, which is what makes it so hard to trace back here.
+    // state holding a tuned value with no flag protecting it.
     dropAllTunedSplitRatios();
     m_navigation->setGlobalSplitRatio(ratio);
 }

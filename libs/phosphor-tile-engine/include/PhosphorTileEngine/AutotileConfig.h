@@ -64,6 +64,19 @@ struct AlgorithmSettings
     }
 };
 
+/// The settings that give the split ratio and the master count to the algorithms.
+struct TuningSettings
+{
+    qreal splitRatio;
+    int masterCount;
+    int maxWindows;
+    QHash<QString, AlgorithmSettings> perAlgorithm;
+    /// The default ratio of each algorithm. A script that the user edits can bring another one.
+    QHash<QString, qreal> defaultRatios;
+    /// The algorithm that the user set as the default one. The engine can run another one in its place.
+    QString defaultAlgorithm;
+};
+
 /**
  * @brief Configuration for autotiling behavior
  *

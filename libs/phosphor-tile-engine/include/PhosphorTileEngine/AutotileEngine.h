@@ -49,6 +49,7 @@ struct AutotileConfig;
 struct ParkedTileContext;
 struct TileEvacueePark;
 struct TileInteractiveResizeTable;
+struct TuningSettings;
 
 class NavigationController;
 class PerScreenConfigResolver;
@@ -636,6 +637,8 @@ public:
     // ═══════════════════════════════════════════════════════════════════════════
 
     PhosphorEngine::IAutotileSettings* autotileSettings() const;
+    /// Write the saved values of the algorithms to the settings, and set the global ones back to their defaults. The
+    /// values of the global algorithm are never in the global ones: these would stay behind when the algorithm changes.
     void writeBackTuning();
     void refreshConfigFromSettings() override;
 
@@ -663,7 +666,7 @@ public:
     }
 
     // Mark the active (screen, desktop, activity) state's split ratio / master
-    // count as user-tuned so propagateGlobalSplitRatio/MasterCount leaves it
+    // count as user-tuned, so a settings refresh with no new value leaves it
     // alone — the adjustment stays local to that desktop instead of bleeding into
     // the global config. Called by NavigationController after a shortcut/resize
     // adjustment in the no-per-screen-override case.
@@ -949,7 +952,7 @@ public:
      * and every existing state on every desktop and activity, and it discards
      * every per-desktop tuning recorded by increaseMasterRatio. A screen carrying
      * an explicit per-screen SplitRatio override is the one exception and keeps
-     * it, mirroring propagateGlobalSplitRatio.
+     * it.
      *
      * Contrast increaseMasterRatio, which is the RELATIVE nudge and stays local
      * to one screen+desktop+activity.
@@ -1753,26 +1756,13 @@ private:
     }
 
     /**
-     * @brief Which states a global propagate writes: only the current
-     *        desktop/activity's (CurrentContext) or every key (AllContexts).
+     * @brief Give a new value to the states that run @p algorithmId, on every desktop and activity.
      *
-     * The clear-scope/write-scope pairing rationale lives above
-     * propagateGlobalSplitRatio in src/autotileengine/layout_apply.cpp.
+     * A new value ends what the user tuned there, also in a state that is away. A state with a ratio or a master
+     * count from an override keeps it. With @p keepsTuned, a tuned ratio stays.
      */
-    enum class PropagateScope {
-        CurrentContext,
-        AllContexts,
-    };
-
-    /**
-     * @brief Propagate global split ratio to screens without per-screen overrides
-     */
-    void propagateGlobalSplitRatio(PropagateScope scope = PropagateScope::CurrentContext);
-
-    /**
-     * @brief Propagate global master count to screens without per-screen overrides
-     */
-    void propagateGlobalMasterCount(PropagateScope scope = PropagateScope::CurrentContext);
+    void giveSplitRatio(const QString& algorithmId, qreal ratio, bool keepsTuned = false);
+    void giveMasterCount(const QString& algorithmId, int count);
 
     /**
      * @brief Backfill windows on screens where tiledWindowCount < maxWindows
@@ -2043,11 +2033,17 @@ private:
     /// True only while refreshConfigFromSettings() drives setAlgorithm(). In
     /// that window savedAlgorithmSettings was just reloaded from disk, so the
     /// outgoing algorithm's freshly-loaded slot is authoritative and must NOT
-    /// be re-stamped from the engine's live scalars — the global SYNC_FIELDs
-    /// earlier in the refresh already overwrote those scalars, and stamping
+    /// be re-stamped from the engine's live scalars — these are older, and stamping
     /// them back destroyed per-algorithm values the settings app had just
     /// saved (discussion #853).
     bool m_refreshingFromSettings = false;
+    /// The tuning settings as the engine last saw or wrote them. The live values can differ: the global setters
+    /// change only those. So a refresh compares the settings with this, and a change of something else does not look
+    /// like a new tuning.
+    std::unique_ptr<TuningSettings> m_seenTuning;
+    /// The tuning settings before a write of the engine that is not on disk yet. A reload brings them back, which no
+    /// user did.
+    std::unique_ptr<TuningSettings> m_tuningBeforeWrite;
     QString m_activeScreen; // Last-focused screen (updated by onWindowFocused)
 
     // Per-screen tiling states + the windowId→memberships reverse map (one
@@ -2058,11 +2054,11 @@ private:
     PhosphorEngine::PerScreenStates<PhosphorTiles::TilingState> m_states;
 
     // Screen+desktop states whose split ratio / master count the user has
-    // explicitly tuned (keyboard shortcut or interactive resize). propagateGlobal*
-    // skips these so a per-desktop tweak survives a settings refresh and is never
-    // written into the global config — keeping the adjustment local to that
-    // (screen, desktop, activity). Cleared on an algorithm switch and when the
-    // user changes the corresponding global value in settings. This is
+    // explicitly tuned (keyboard shortcut or interactive resize). The value stays
+    // local to that (screen, desktop, activity) and is never written into the
+    // global config. A settings refresh with no new value leaves it alone. Cleared
+    // on an algorithm switch and when the user changes the value of the algorithm
+    // in the settings. This is
     // within-session state only: it is not persisted, so the per-desktop tweak
     // does not survive a daemon restart (neither does the value it guards —
     // autotile persistence is per-window, not per-desktop ratio/count).
@@ -2143,6 +2139,20 @@ private:
         int masterCount;
     };
     AlgorithmTuning tuningOfAlgorithm(const QString& algorithmId) const;
+    /// Give the values that are new in @p now to the states and to the live configuration. @p seen is empty on the
+    /// first refresh. @p switched tells that this refresh brought another global algorithm. A new global value becomes
+    /// the saved value of the global algorithm.
+    enum class NewTuning {
+        None,
+        Taken,
+        /// The saved values changed, so the settings need a write.
+        Saved,
+    };
+    NewTuning takeNewTuning(const TuningSettings& now, const TuningSettings* seen, bool switched);
+    /// The window limit of an algorithm without a saved entry: the global one if the user set it, else its default.
+    int maxWindowsWithoutEntry(const PhosphorTiles::TilingAlgorithm& algorithm) const;
+    /// Write the saved values of the algorithms to the settings, with these global ones.
+    void writeBackTuning(qreal globalSplitRatio, int globalMasterCount);
 
     QHash<QString, QSize> m_windowMinSizes; // windowId -> minimum size from the host
     bool m_liveMinSizeReports = false; // see setLiveMinSizeReports()

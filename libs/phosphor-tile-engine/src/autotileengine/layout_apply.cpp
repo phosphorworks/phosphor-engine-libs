@@ -1036,56 +1036,43 @@ bool AutotileEngine::isKnownScreen(const QString& screenId) const
     return PhosphorScreens::ScreenIdentity::findByIdOrName(screenId) != nullptr;
 }
 
-// PropagateScope rationale: CurrentContext is the passive refresh — only the
-// current desktop/activity's states are written, so a per-desktop tuning on
-// another desktop survives. AllContexts is for a refresh that has just DROPPED
-// the per-key user-tuned flags because the user changed the global value in
-// Settings. The clear spans every key, so the write must too — a clear that
-// outruns the write leaves a state holding a tuned value with no flag protecting
-// it, and the next CurrentContext propagate to run while that state's desktop is
-// current overwrites the user's value out of nowhere. Same clear-scope/
-// write-scope pairing as setGlobalSplitRatio and its master-count twin.
-void AutotileEngine::propagateGlobalSplitRatio(PropagateScope scope)
+void AutotileEngine::giveSplitRatio(const QString& algorithmId, qreal ratio, bool keepsTuned)
 {
-    // A passive refresh (CurrentContext) propagates only to current
-    // desktop/activity states — per-desktop split ratio adjustments (via
-    // increaseMasterRatio) are preserved on other desktops. States the user
-    // explicitly tuned (m_userTunedSplitRatio) and screens with a per-screen
-    // override are skipped, so a local ratio tweak is never clobbered by a
-    // settings refresh. AllContexts is the caller saying it has just dropped
-    // every tuned flag for this value (see PropagateScope).
-    for (auto it = m_states.states().constBegin(); it != m_states.states().constEnd(); ++it) {
-        if (scope == PropagateScope::CurrentContext
-            && (it.key().desktop != currentKeyForScreen(it.key().screenId).desktop
-                || it.key().activity != m_context.currentActivity())) {
-            continue;
-        }
-        if (it.value() && !it.value()->tuningSource().splitRatioOverride && !m_userTunedSplitRatio.contains(it.key())) {
-            it.value()->setSplitRatio(m_config->splitRatio);
+    const auto takes = [&algorithmId](const PhosphorTiles::TuningSource& source) {
+        return source.algorithmId == algorithmId && !source.splitRatioOverride;
+    };
+    for (const auto& [key, state] : m_states.states().asKeyValueRange()) {
+        if (state && takes(state->tuningSource()) && !(keepsTuned && m_userTunedSplitRatio.contains(key))) {
+            m_userTunedSplitRatio.remove(key);
+            state->setSplitRatio(ratio);
         }
     }
+    if (keepsTuned) {
+        return;
+    }
+    forEachKeptTuning([&takes](KeptTuning& tuning) {
+        if (takes(tuning.source)) {
+            tuning.splitRatio.reset();
+        }
+    });
 }
 
-void AutotileEngine::propagateGlobalMasterCount(PropagateScope scope)
+void AutotileEngine::giveMasterCount(const QString& algorithmId, int count)
 {
-    // A passive refresh (CurrentContext) propagates only to current
-    // desktop/activity states — per-desktop master count adjustments are
-    // preserved on other desktops. States the user explicitly tuned
-    // (m_userTunedMasterCount) and per-screen-override screens are skipped, so a
-    // local master-count tweak is never clobbered by a refresh. AllContexts is
-    // the caller saying it has just dropped every tuned flag for this value (see
-    // PropagateScope).
-    for (auto it = m_states.states().constBegin(); it != m_states.states().constEnd(); ++it) {
-        if (scope == PropagateScope::CurrentContext
-            && (it.key().desktop != currentKeyForScreen(it.key().screenId).desktop
-                || it.key().activity != m_context.currentActivity())) {
-            continue;
-        }
-        if (it.value() && !it.value()->tuningSource().masterCountOverride
-            && !m_userTunedMasterCount.contains(it.key())) {
-            it.value()->setMasterCount(m_config->masterCount);
+    const auto takes = [&algorithmId](const PhosphorTiles::TuningSource& source) {
+        return source.algorithmId == algorithmId && !source.masterCountOverride;
+    };
+    for (const auto& [key, state] : m_states.states().asKeyValueRange()) {
+        if (state && takes(state->tuningSource())) {
+            m_userTunedMasterCount.remove(key);
+            state->setMasterCount(count);
         }
     }
+    forEachKeptTuning([&takes](KeptTuning& tuning) {
+        if (takes(tuning.source)) {
+            tuning.masterCount.reset();
+        }
+    });
 }
 
 void AutotileEngine::backfillWindows()

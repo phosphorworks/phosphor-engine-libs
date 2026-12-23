@@ -275,10 +275,8 @@ private:
      * point drops the user-tuned flag for every key (AutotileEngine::
      * setGlobalSplitRatio / setGlobalMasterCount): the write scope has to match
      * that clear scope, or a state on another desktop keeps a tuned value whose
-     * protecting flag is gone and the next propagateGlobalSplitRatio to run while
-     * that desktop is current silently overwrites it. Contrast
-     * propagateGlobalSplitRatio, which is a passive refresh and so is deliberately
-     * limited to the current context.
+     * protecting flag is gone, and the next new value of the settings silently
+     * overwrites it.
      *
      * The callers skip a state whose TuningSource has an override of the value
      * they write. Any other override is irrelevant and does not skip it. The
