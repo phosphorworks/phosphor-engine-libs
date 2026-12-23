@@ -123,7 +123,7 @@ OsdCard {
             "icon": "tiling",
             "text": qsTr("Main area", "@info:status the size of the main area"),
             "level": level,
-            "number": qsTr("%1 %", "@info:status a value in percent").arg(value)
+            "number": qsTr("%1%", "@info:status a value in percent").arg(value)
         };
     }
 

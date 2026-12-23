@@ -123,6 +123,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: the field for a new preset size shows "55%", with no gap before the sign.
 - `phosphor-scroll-engine`: a cancelled interactive resize leaves the strip as it is. Before, the strip went back to the
   start of the resize. It lost each window that opened since then and showed a gap for each window that closed.
 - `phosphor-tile-engine`: an interactive resize that ends after a window opened or closed changes no split ratio. Before,
