@@ -227,6 +227,31 @@ private Q_SLOTS:
         QVERIFY(!engine->commitInteractiveResize(*handle));
     }
 
+    void cancelKeepsTheWindowsThatOpenedAndClosed()
+    {
+        std::unique_ptr<ScrollEngine> engine(makeProviderEngine(nullptr, {QStringLiteral("S1")}));
+        const QString screen = QStringLiteral("S1");
+        const QString a = QStringLiteral("a");
+        const QString b = QStringLiteral("b");
+        const QString c = QStringLiteral("c");
+        engine->windowOpened(a, screen);
+        engine->windowOpened(b, screen);
+        engine->windowFocused(a, screen);
+        QCoreApplication::processEvents();
+
+        auto handle = engine->beginInteractiveResize(a, mainHighEdge(), screen);
+        QVERIFY(handle.has_value());
+        QVERIFY(engine->updateInteractiveResize(*handle, roleDelta(120, 0)).valid);
+        engine->windowOpened(c, screen);
+        engine->windowClosed(b);
+        engine->cancelInteractiveResize(*handle);
+
+        auto* state = static_cast<ScrollState*>(engine->stateForScreen(screen));
+        QVERIFY(state->strip().containsWindow(a));
+        QVERIFY(!state->strip().containsWindow(b));
+        QVERIFY(state->strip().containsWindow(c));
+    }
+
     void linkedGroupCenteredResizeSubSpanForEachMember()
     {
         QObject owner;

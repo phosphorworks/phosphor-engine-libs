@@ -71,7 +71,6 @@ struct TileInteractiveResizeTable
 
         // Tier A (SplitTree) snapshot and reusable per-frame scratch buffers
         PhosphorTiles::FlatSplitTree flatTree;
-        QVector<PhosphorTiles::SplitRatioOverride> savedRatios;
         QVarLengthArray<EdgeBinding, 2> edgeBindings;
         QVector<PhosphorTiles::SplitRatioOverride> scratchOverrides;
         QVector<QRect> scratchZones;

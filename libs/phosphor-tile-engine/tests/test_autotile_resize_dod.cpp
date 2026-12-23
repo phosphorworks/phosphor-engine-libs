@@ -9,6 +9,7 @@
 #include <PhosphorTileEngine/NavigationController.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/SplitTree.h>
+#include <PhosphorTiles/SplitTreeResize.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorTiles/TilingState.h>
 #include <PhosphorTiles/TilingStateStore.h>
@@ -493,13 +494,93 @@ private Q_SLOTS:
         QVERIFY(!stale.valid);
         QVERIFY(!fx.engine.commitInteractiveResize(*handle, {}));
 
-        // Cancel restores saved split ratios.
+        // Cancel leaves the split ratios as they are.
         const qreal committedRatio = state->splitTree()->splitRatio(state->splitTree()->rootHandle());
         const auto handle2 = fx.engine.beginInteractiveResize(target, ResizeEdge::Right, QStringLiteral("S1"));
         QVERIFY(handle2.has_value());
         QVERIFY(fx.engine.updateInteractiveResize(*handle2, QPoint(-140, 0)).valid);
         fx.engine.cancelInteractiveResize(*handle2);
         QCOMPARE(state->splitTree()->splitRatio(state->splitTree()->rootHandle()), committedRatio);
+    }
+
+    /// A window opens or closes during a resize, so the splits of the resize are not those of the tree.
+    void tierAResizeEndsOnAChangedTree_data()
+    {
+        QTest::addColumn<bool>("closes");
+        QTest::addColumn<bool>("commits");
+        QTest::newRow("opens, commit") << false << true;
+        QTest::newRow("opens, cancel") << false << false;
+        QTest::newRow("closes, commit") << true << true;
+        QTest::newRow("closes, cancel") << true << false;
+    }
+    void tierAResizeEndsOnAChangedTree()
+    {
+        QFETCH(bool, closes);
+        QFETCH(bool, commits);
+        EngineFixture fx(QStringLiteral("test-tree"));
+        fx.populateWindows(3);
+        const TilingState* state = fx.engine.tilingStateForScreen(QStringLiteral("S1"));
+        QVERIFY(state != nullptr && state->splitTree() != nullptr);
+
+        const QString target = QStringLiteral("org.example.app|win-1");
+        const auto handle = fx.engine.beginInteractiveResize(target, ResizeEdge::Left, QStringLiteral("S1"));
+        QVERIFY(handle.has_value());
+        QVERIFY(fx.engine.updateInteractiveResize(*handle, QPoint(-160, 0)).valid);
+        if (closes) {
+            fx.engine.windowClosed(QStringLiteral("org.example.app|win-0"));
+        } else {
+            fx.engine.windowOpened(QStringLiteral("org.example.app|win-3"), QStringLiteral("S1"), 100, 80);
+        }
+        // The user changes a ratio of the new tree.
+        SplitTree* const tree = const_cast<TilingState*>(state)->splitTree();
+        QVERIFY(PhosphorTiles::applyFlatRatiosToTree(*tree, {PhosphorTiles::SplitRatioOverride{0, 0.3}}));
+        fx.engine.retile(QStringLiteral("S1"));
+        const QVector<QRect> zones = state->calculatedZones();
+        QCOMPARE(zones.size(), closes ? 2 : 4);
+
+        QSignalSpy tiled(&fx.engine, &AutotileEngine::windowsTiled);
+        if (commits) {
+            QVERIFY(fx.engine.commitInteractiveResize(*handle, {}));
+            // The windows leave the frames of the resize.
+            QVERIFY(!tiled.isEmpty());
+        } else {
+            fx.engine.cancelInteractiveResize(*handle);
+        }
+        QVERIFY(!fx.engine.updateInteractiveResize(*handle, QPoint(50, 0)).valid);
+        QCOMPARE(state->splitTree()->splitRatio(state->splitTree()->rootHandle()), 0.3);
+        fx.engine.retile(QStringLiteral("S1"));
+        QCOMPARE(state->calculatedZones(), zones);
+    }
+
+    void tierBResizeEndsOnChangedWindows_data()
+    {
+        QTest::addColumn<bool>("closes");
+        QTest::newRow("opens") << false;
+        QTest::newRow("closes") << true;
+    }
+    void tierBResizeEndsOnChangedWindows()
+    {
+        QFETCH(bool, closes);
+        EngineFixture fx(QStringLiteral("test-hook"));
+        fx.populateWindows(3);
+        TilingState* const state = fx.engine.tilingStateForScreen(QStringLiteral("S1"));
+        QVERIFY(state != nullptr);
+        const qreal ratio = state->splitRatio();
+        const auto handle = fx.engine.beginInteractiveResize(QStringLiteral("org.example.app|win-0"), ResizeEdge::Right,
+                                                             QStringLiteral("S1"));
+        QVERIFY(handle.has_value());
+        QVERIFY(fx.engine.updateInteractiveResize(*handle, QPoint(160, 0)).valid);
+        if (closes) {
+            fx.engine.windowClosed(QStringLiteral("org.example.app|win-2"));
+        } else {
+            fx.engine.windowOpened(QStringLiteral("org.example.app|win-3"), QStringLiteral("S1"), 100, 80);
+        }
+        QSignalSpy tiled(&fx.engine, &AutotileEngine::windowsTiled);
+        QVERIFY(fx.engine.commitInteractiveResize(*handle, {}));
+        QVERIFY(!tiled.isEmpty());
+        QCOMPARE(state->splitRatio(), ratio);
+        QVERIFY(state->scriptState().isEmpty());
+        QCOMPARE(state->calculatedZones().size(), closes ? 2 : 4);
     }
 
     void tierAApplyTreeResizeReflowUsesHandles()
