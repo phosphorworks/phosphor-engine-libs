@@ -255,6 +255,9 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
     // reads a window whose desktop was only renumbered as having left it, and
     // the drop-on-leave clears the zone or the column it still holds there.
     if (m_windowRegistry) {
+        // Defer off-context open flushing until reseedScreenDesktopsAfterRenumber()
+        // updates every engine's per-output desktop to the new numbering.
+        const TilingService::OffContextFlushSuppressScope suppressOffContextFlush(m_tilingService);
         m_windowRegistry->remapDesktops(remap);
     }
     // The desktops each layout is allowed on, after the engines and the
@@ -295,6 +298,13 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
                     && span.coversActivity(
                         PhosphorWorkspaces::ActivityManager::currentActivityOrEmpty(m_activityManager.get()));
             });
+    }
+    // Deferred off-context opens whose desktop renumbered onto a screen's
+    // successor desktop flush now that all engines hold the new numbering.
+    if (m_tilingService && m_screenManager) {
+        for (const QString& screenId : m_screenManager->effectiveScreenIds()) {
+            m_tilingService->flushOffContextOpensForScreen(screenId);
+        }
     }
     diffActiveAssignments();
     if (m_overlayService) {
