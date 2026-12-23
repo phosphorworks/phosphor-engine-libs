@@ -521,10 +521,6 @@ void EngineRuntime::connectOverlaySignals()
                 }
             }
             const QString text = RuntimeI18n::tr("Moved to %1").arg(targetLabel);
-            if (m_settings && m_settings->osdStyle() == OsdStyle::Text) {
-                showSystemOsd(QStringLiteral("dialog-information"), text);
-                return;
-            }
             if (m_overlayService) {
                 m_overlayService->showMessageOsd(text, QStringLiteral("info"), sourceScreenId);
             }

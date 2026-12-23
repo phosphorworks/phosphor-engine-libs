@@ -52,8 +52,8 @@ namespace PhosphorEngineRuntime {
  * @brief The placement engine runtime: layouts, the three engines, window
  * tracking and drag, rules, overlays, shortcuts and multi-monitor support.
  *
- * Plain C++ and Qt signals. What it needs from the desktop goes through host
- * interfaces set before init(): IWorkspaceHost and ISystemOsd. The compositor
+ * Plain C++ and Qt signals. What it needs from the desktop goes through the
+ * host interface IWorkspaceHost, set before init(). The compositor
  * reaches it through its services (the runtime/ service classes) and
  * compositorConnected().
  *
@@ -219,11 +219,6 @@ public:
     /// starts if the consent lets it, and a running one takes the stock
     /// shortcuts over or gives them back.
     void workspaceHostPreferencesChanged();
-    /// The desktop's own text OSD. Not owned; null shows none.
-    void setSystemOsd(ISystemOsd* osd)
-    {
-        m_systemOsd = osd;
-    }
     /// The host's settings application and layout editor. Not owned; null
     /// opens neither.
     void setHostApps(IHostApps* apps);
@@ -454,8 +449,8 @@ private:
      * @brief Show layout OSD for an autotile algorithm (visual zone preview)
      *
      * Carries the shouldSuppressOsd gate (shutdown, phantom session,
-     * screen-settling cooldown, per-context SetOsdEnabled rule) and the
-     * osdStyle switch itself. The per-trigger user toggles
+     * screen-settling cooldown, the showOsd switch, per-context
+     * SetOsdEnabled rule). The per-trigger user toggles
      * (showOsdOnLayoutSwitch / showOsdOnDesktopSwitch) remain the caller's
      * responsibility, via isOsdTriggerEnabled.
      */
@@ -1596,12 +1591,9 @@ private:
 
     // What the engine needs from the desktop it runs on, behind host
     // interfaces (runtime/host/). Borrowed from the host (setWorkspaceHost,
-    // setSystemOsd, setHostApps); null means the host has none.
+    // setHostApps); null means the host has none.
     IWorkspaceHost* m_workspaceHost = nullptr;
-    ISystemOsd* m_systemOsd = nullptr;
     IHostApps* m_hostApps = nullptr;
-    /// The desktop's own text OSD (ISystemOsd), when the host has one.
-    void showSystemOsd(const QString& iconName, const QString& text);
     IShellCheatsheet* m_shellCheatsheet = nullptr;
 
     // The services behind the public interfaces. Qt-parented to this
@@ -1901,7 +1893,7 @@ private:
     bool m_sessionPresentable = true;
 
     /// The screen-independent OSD suppressors alone: shutdown, phantom
-    /// session, screen-settling cooldown. Split out of shouldSuppressOsd so
+    /// session, the showOsd switch, screen-settling cooldown. Split out of shouldSuppressOsd so
     /// navigationOsdAllowed can apply them without paying a second
     /// contextOsdRuleVerdict resolve for the rule half it reads itself.
     bool globalOsdSuppressed() const;
@@ -1921,7 +1913,7 @@ private:
     std::optional<bool> contextOsdRuleVerdict(const QString& screenId) const;
 
     /// The navigation-OSD gate: `overlay service && !globalOsdSuppressed() &&
-    /// osdStyle() != None && (rule ?? showNavigationOsd())`. A SetOsdEnabled
+    /// (rule ?? showNavigationOsd())`. A SetOsdEnabled
     /// rule's true verdict forces navigation feedback past a global
     /// showNavigationOsd() off, and
     /// a false verdict suppresses it — both halves off the ONE verdict read,

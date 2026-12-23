@@ -334,7 +334,7 @@ void EngineRuntime::connectShortcutSignals()
             // as the same navigation-OSD family showLayoutsUnavailableOsd uses
             // (same action, different reason) rather than a disabled-context
             // card — showContextDisabledOsd is the MonitorDisabled/DesktopDisabled
-            // family and follows osdStyle, not the showNavigationOsd toggle
+            // family and does not follow the showNavigationOsd toggle
             // this refusal is gated on. Keyed on templateStoreEmpty, not on
             // `support`: a screen reaching here through the count==0 arm
             // (another family's list wiped, or a non-empty store) must get

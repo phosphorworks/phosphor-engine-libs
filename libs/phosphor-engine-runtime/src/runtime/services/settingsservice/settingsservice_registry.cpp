@@ -289,19 +289,7 @@ void SettingsService::initializeRegistry()
     REGISTER_BOOL_SETTING("showOsdOnLayoutSwitch", showOsdOnLayoutSwitch, setShowOsdOnLayoutSwitch)
     REGISTER_BOOL_SETTING("showOsdOnDesktopSwitch", showOsdOnDesktopSwitch, setShowOsdOnDesktopSwitch)
     REGISTER_BOOL_SETTING("showNavigationOsd", showNavigationOsd, setShowNavigationOsd)
-    // osdStyle: enum (0=None, 1=Text, 2=Preview) — use interface's OsdStyle
-    m_getters[QStringLiteral("osdStyle")] = [this]() {
-        return static_cast<int>(m_settings->osdStyle());
-    };
-    m_setters[QStringLiteral("osdStyle")] = [this](const QVariant& v) {
-        int val = v.toInt();
-        if (val >= ConfigDefaults::osdStyleMin() && val <= ConfigDefaults::osdStyleMax()) {
-            m_settings->setOsdStyle(static_cast<OsdStyle>(val));
-            return true;
-        }
-        return false;
-    };
-    m_schemas[QStringLiteral("osdStyle")] = QStringLiteral("int");
+    REGISTER_BOOL_SETTING("showOsd", showOsd, setShowOsd)
     // overlayDisplayMode: enum (0=ZoneRectangles, 1=LayoutPreview)
     m_getters[QStringLiteral("overlayDisplayMode")] = [this]() {
         return static_cast<int>(m_settings->overlayDisplayMode());

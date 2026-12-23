@@ -196,7 +196,6 @@ set(phosphorengineruntime_public_HDRS
     include/PhosphorEngineRuntime/ISettings.h
     include/PhosphorEngineRuntime/IShellCheatsheet.h
     include/PhosphorEngineRuntime/ISurfacePresentationHost.h
-    include/PhosphorEngineRuntime/ISystemOsd.h
     include/PhosphorEngineRuntime/IWorkspaceHost.h
     include/PhosphorEngineRuntime/Interfaces.h
     include/PhosphorEngineRuntime/LayoutBundleBuilder.h

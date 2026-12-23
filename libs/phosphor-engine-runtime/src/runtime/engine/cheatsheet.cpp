@@ -240,23 +240,12 @@ bool EngineRuntime::anyModeEnabled() const
 
 void EngineRuntime::showModelessOsd(const QString& screenId)
 {
-    // Structural twin of showNotAssignedOsd (daemon/osd.cpp): same suppress
-    // gate, same style branch, same preview-then-text fallback.
-    if (shouldSuppressOsd(screenId)) {
+    if (shouldSuppressOsd(screenId) || !m_overlayService) {
         return;
     }
-    const OsdStyle style = m_settings ? m_settings->osdStyle() : OsdStyle::Preview;
-    if (style == OsdStyle::None) {
-        return;
-    }
-    const QString text = RuntimeI18n::tr("No placement mode is turned on");
-    if (style == OsdStyle::Preview && m_overlayService) {
-        m_overlayService->showMessageOsd(text, QStringLiteral("info"), screenId);
-        qCInfo(lcDaemon) << "Cheatsheet: modeless context, preview OSD screen=" << screenId;
-        return;
-    }
-    showSystemOsd(QStringLiteral("dialog-cancel"), text);
-    qCInfo(lcDaemon) << "Cheatsheet: modeless context, text OSD screen=" << screenId;
+    m_overlayService->showMessageOsd(RuntimeI18n::tr("No placement mode is turned on"), QStringLiteral("info"),
+                                     screenId);
+    qCInfo(lcDaemon) << "Cheatsheet: no placement mode, screen=" << screenId;
 }
 
 EngineRuntime::CheatsheetPushState EngineRuntime::cheatsheetPushStateFor(const QString& screenId) const

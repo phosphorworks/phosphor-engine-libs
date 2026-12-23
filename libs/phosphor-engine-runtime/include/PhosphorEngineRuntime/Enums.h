@@ -78,15 +78,6 @@ enum class ZoneSelectorSizeMode {
 using StickyWindowHandling = PhosphorEngine::StickyWindowHandling;
 
 /**
- * @brief OSD style options for layout switch notifications
- */
-enum class OsdStyle {
-    None = 0, ///< No OSD shown on layout switch
-    Text = 1, ///< Text-only Plasma OSD (layout name)
-    Preview = 2 ///< Visual layout preview OSD (default)
-};
-
-/**
  * @brief Overlay display mode options
  *
  * Controls how zones are rendered during drag overlay:

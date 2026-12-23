@@ -375,17 +375,17 @@ public:
         Q_EMIT showNavigationOsdChanged();
         Q_EMIT settingsChanged();
     }
-    OsdStyle osdStyle() const override
+    bool showOsd() const override
     {
-        return m_osdStyle;
+        return m_showOsd;
     }
-    void setOsdStyle(OsdStyle value) override
+    void setShowOsd(bool value) override
     {
-        if (m_osdStyle == value) {
+        if (m_showOsd == value) {
             return;
         }
-        m_osdStyle = value;
-        Q_EMIT osdStyleChanged();
+        m_showOsd = value;
+        Q_EMIT showOsdChanged();
         Q_EMIT settingsChanged();
     }
     OverlayDisplayMode overlayDisplayMode() const override
@@ -3181,7 +3181,7 @@ private:
     AutotileOverflowBehavior m_autotileOverflowBehavior =
         static_cast<AutotileOverflowBehavior>(ConfigDefaults::autotileOverflowBehavior());
     bool m_autotileOverflowFollowWindow = ConfigDefaults::autotileOverflowFollowWindow();
-    OsdStyle m_osdStyle = static_cast<OsdStyle>(ConfigDefaults::osdStyle());
+    bool m_showOsd = ConfigDefaults::showOsd();
     OverlayDisplayMode m_overlayDisplayMode = static_cast<OverlayDisplayMode>(ConfigDefaults::overlayDisplayMode());
     // Empty, matching ConfigDefaults::shaderProfileTree(), which is a QVariantMap and so
     // cannot seed the tree type directly. The default IS the empty tree either way.

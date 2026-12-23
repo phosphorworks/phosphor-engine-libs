@@ -11,7 +11,7 @@ import org.phosphor.control
 /**
  * @brief On-Screen Display settings card for the General settings page.
  *
- * Contains OSD toggle, style, and overlay display mode settings.
+ * Contains the switches of the displays and the overlay style.
  *
  * Required properties:
  *   - controller: the ConfigPage of the host page, for the picker options
@@ -38,11 +38,28 @@ Item {
             spacing: Kirigami.Units.smallSpacing
 
             SettingsRow {
+                title: PlacementI18n.i18n("Displays")
+                searchAnchor: "showOsd"
+                description: PlacementI18n.i18n("Show the result of an action for a moment")
+
+                SettingsSwitch {
+                    checked: osdRoot.appSettings.showOsd
+                    accessibleName: PlacementI18n.i18n("Show on-screen displays")
+                    onToggled: function (newValue) {
+                        osdRoot.appSettings.showOsd = newValue;
+                    }
+                }
+            }
+
+            SettingsSeparator {}
+
+            SettingsRow {
                 title: PlacementI18n.i18n("Layout switch OSD")
                 searchAnchor: "osdOnLayoutSwitch"
                 description: PlacementI18n.i18n("Show notification when switching between zone layouts")
 
                 SettingsSwitch {
+                    enabled: osdRoot.appSettings.showOsd
                     checked: osdRoot.appSettings.showOsdOnLayoutSwitch
                     accessibleName: PlacementI18n.i18n("Show OSD on layout switch")
                     onToggled: function (newValue) {
@@ -59,6 +76,7 @@ Item {
                 description: PlacementI18n.i18n("Show notification on virtual desktop change, activity change, and daemon startup")
 
                 SettingsSwitch {
+                    enabled: osdRoot.appSettings.showOsd
                     checked: osdRoot.appSettings.showOsdOnDesktopSwitch
                     accessibleName: PlacementI18n.i18n("Show OSD on desktop switch")
                     onToggled: function (newValue) {
@@ -75,35 +93,12 @@ Item {
                 description: PlacementI18n.i18n("Show notification when moving windows with keyboard shortcuts")
 
                 SettingsSwitch {
+                    enabled: osdRoot.appSettings.showOsd
                     checked: osdRoot.appSettings.showNavigationOsd
                     accessibleName: PlacementI18n.i18n("Show keyboard navigation OSD")
                     onToggled: function (newValue) {
                         osdRoot.appSettings.showNavigationOsd = newValue;
                     }
-                }
-            }
-
-            SettingsSeparator {}
-
-            SettingsRow {
-                title: PlacementI18n.i18n("OSD style")
-                searchAnchor: "osdStyle"
-                description: PlacementI18n.i18n("Visual style of on-screen notifications")
-
-                WideComboBox {
-                    id: osdStyleCombo
-
-                    readonly property bool anyOsdEnabled: osdRoot.appSettings.showOsdOnLayoutSwitch || osdRoot.appSettings.showOsdOnDesktopSwitch || osdRoot.appSettings.showNavigationOsd
-
-                    Accessible.name: PlacementI18n.i18n("OSD style")
-                    enabled: osdStyleCombo.anyOsdEnabled
-                    textRole: "text"
-                    valueRole: "value"
-                    // Value-keyed rather than index-keyed: the stored enum no
-                    // longer has to match this list's ordering.
-                    storedValue: osdRoot.appSettings.osdStyle
-                    model: osdRoot.controller.options("osdStyle")
-                    onActivated: osdRoot.appSettings.osdStyle = currentValue
                 }
             }
 

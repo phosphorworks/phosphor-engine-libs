@@ -9,34 +9,7 @@
 namespace PhosphorEngineRuntime {
 
 // Enum setters: stored as int, exposed via the enum-typed getter/setter and
-// also via the int adapters QML uses (osdStyleInt / overlayDisplayModeInt).
-
-OsdStyle Settings::osdStyle() const
-{
-    return static_cast<OsdStyle>(
-        m_store->read<int>(ConfigDefaults::snappingEffectsGroup(), ConfigDefaults::osdStyleKey()));
-}
-int Settings::osdStyleInt() const
-{
-    return static_cast<int>(osdStyle());
-}
-void Settings::setOsdStyle(OsdStyle style)
-{
-    const int before = m_store->read<int>(ConfigDefaults::snappingEffectsGroup(), ConfigDefaults::osdStyleKey());
-    m_store->write(ConfigDefaults::snappingEffectsGroup(), ConfigDefaults::osdStyleKey(), static_cast<int>(style));
-    const int after = m_store->read<int>(ConfigDefaults::snappingEffectsGroup(), ConfigDefaults::osdStyleKey());
-    if (after == before) {
-        return;
-    }
-    Q_EMIT osdStyleChanged();
-    Q_EMIT settingsChanged();
-}
-void Settings::setOsdStyleInt(int style)
-{
-    if (style >= 0 && style <= static_cast<int>(OsdStyle::Preview)) {
-        setOsdStyle(static_cast<OsdStyle>(style));
-    }
-}
+// also via the int adapters QML uses (overlayDisplayModeInt).
 
 OverlayDisplayMode Settings::overlayDisplayMode() const
 {

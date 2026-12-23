@@ -223,8 +223,8 @@ public:
     virtual void setShowOsdOnDesktopSwitch(bool show) = 0;
     virtual bool showNavigationOsd() const = 0;
     virtual void setShowNavigationOsd(bool show) = 0;
-    virtual OsdStyle osdStyle() const = 0;
-    virtual void setOsdStyle(OsdStyle style) = 0;
+    virtual bool showOsd() const = 0;
+    virtual void setShowOsd(bool show) = 0;
     virtual OverlayDisplayMode overlayDisplayMode() const = 0;
     virtual void setOverlayDisplayMode(OverlayDisplayMode mode) = 0;
 

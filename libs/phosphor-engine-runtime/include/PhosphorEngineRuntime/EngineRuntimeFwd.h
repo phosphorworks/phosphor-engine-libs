@@ -82,7 +82,6 @@ class ZoneQueryService;
 class WindowTracker;
 class DragResolver;
 class IWorkspaceHost;
-class ISystemOsd;
 class IHostApps;
 class IShellCheatsheet;
 class RuleService;

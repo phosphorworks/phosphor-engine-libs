@@ -192,23 +192,15 @@ public:
     {
         return true;
     }
+    static bool showOsd()
+    {
+        return true;
+    }
     // Spelled as the enumerators, not literals, so each bound READS as the
     // entry it means (a new enumerator still needs the Max retargeted by
     // hand). The schema rows validate against explicit enumerator lists and
     // do not read these. Grep for the accessor names to find the consumers
     // that still do.
-    static constexpr int osdStyleMin()
-    {
-        return static_cast<int>(OsdStyle::None);
-    }
-    static constexpr int osdStyleMax()
-    {
-        return static_cast<int>(OsdStyle::Preview);
-    }
-    static int osdStyle()
-    {
-        return static_cast<int>(OsdStyle::Preview);
-    }
     static constexpr int overlayDisplayModeMin()
     {
         return static_cast<int>(OverlayDisplayMode::ZoneRectangles);

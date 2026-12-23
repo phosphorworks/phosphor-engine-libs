@@ -149,6 +149,31 @@ private Q_SLOTS:
                  QStringList{QStringLiteral("/config.json.broken")});
     }
 
+    /// The switch for the displays is on by default, and a file of an earlier
+    /// version that still has the removed style of the displays loads.
+    void theSwitchForTheDisplaysIsSaved()
+    {
+        QDir().mkpath(QFileInfo(ConfigDefaults::configFilePath()).path());
+        QFile file(ConfigDefaults::configFilePath());
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QJsonObject effects{{QStringLiteral("OsdStyle"), 0}};
+        file.write(
+            QJsonDocument(QJsonObject{{ConfigDefaults::versionKey(), TestSchemaVersion},
+                                      {QStringLiteral("Snapping"), QJsonObject{{QStringLiteral("Effects"), effects}}}})
+                .toJson());
+        file.close();
+
+        {
+            Settings settings;
+            QVERIFY(settings.showOsd());
+            QSignalSpy changed(&settings, &Settings::showOsdChanged);
+            settings.setShowOsd(false);
+            QCOMPARE(changed.count(), 1);
+            settings.save();
+        }
+        QVERIFY(!Settings().showOsd());
+    }
+
     /// An empty placement settings host turns every feature off, and the
     /// installed host is what the host installed. An install after the first
     /// read is a wiring mistake, and the install says so.

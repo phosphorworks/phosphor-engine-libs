@@ -875,7 +875,7 @@ Q_SIGNALS:
     void showOsdOnLayoutSwitchChanged();
     void showOsdOnDesktopSwitchChanged();
     void showNavigationOsdChanged();
-    void osdStyleChanged();
+    void showOsdChanged();
     void overlayDisplayModeChanged();
     // The four zone-color NOTIFYs fire on a user edit AND on a system
     // palette change while the color follows the theme (the resolved value
