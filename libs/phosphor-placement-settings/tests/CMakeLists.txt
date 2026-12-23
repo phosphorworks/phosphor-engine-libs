@@ -142,6 +142,7 @@ phosphor_placement_settings_add_test(components/test_font_picker_dialog.cpp QML)
 phosphor_placement_settings_add_test(components/test_layout_card_focus.cpp QML)
 phosphor_placement_settings_add_test(components/test_menu_order.cpp QML)
 phosphor_placement_settings_add_test(components/test_preset_percent.cpp QML)
+phosphor_placement_settings_add_test(components/test_revert_link_focus.cpp QML)
 phosphor_placement_settings_add_test(components/test_rule_row_width.cpp QML)
 phosphor_placement_settings_add_test(components/test_small_text_font.cpp QML)
 phosphor_placement_settings_add_test(config/test_settingsvaluelabels.cpp)
@@ -223,6 +224,14 @@ target_link_libraries(test_placement_qml_pages_load
 target_link_libraries(test_placement_context PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
 target_link_libraries(test_placement_qml_module PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
 target_link_libraries(test_placement_module PRIVATE PhosphorDesignQmlplugin PhosphorComponentsQmlplugin)
+# The editor of an animation event shows previews, which use the same plugins as the layout card.
+target_link_libraries(test_revert_link_focus
+    PRIVATE
+        PhosphorSurfaceQuickQmlplugin
+        PhosphorZoneRenderingQmlplugin
+        PhosphorDesignQmlplugin
+        PhosphorComponentsQmlplugin
+)
 # The layout card shows a thumbnail, which uses the zone items and Phosphor.Components.
 target_link_libraries(test_layout_card_focus
     PRIVATE

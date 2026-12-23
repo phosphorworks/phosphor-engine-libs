@@ -31,6 +31,10 @@ import org.phosphor.control
  * The shader-parameter sub-editor exposes reset / locking / randomize /
  * color-picker affordances via the @c enableReset / @c enableLocking /
  * @c enableRandomize / @c enableImage flags.
+ *
+ * The links that revert an override are plain text. The line under the text
+ * is their sign of keyboard focus. Kirigami uses bold text, which changes the
+ * width.
  */
 ColumnLayout {
     id: root
@@ -545,7 +549,7 @@ ColumnLayout {
                         text: PlacementI18n.i18n("Revert curve to inherited")
                         font.pointSize: SmallText.pointSize
                         font.bold: false
-                        font.underline: false
+                        font.underline: activeFocus
                         Accessible.name: PlacementI18n.i18n("Revert curve to inherited")
                         onClicked: root.curveRevertRequested()
                     }
@@ -687,7 +691,7 @@ ColumnLayout {
                 text: PlacementI18n.i18n("Revert duration to inherited")
                 font.pointSize: SmallText.pointSize
                 font.bold: false
-                font.underline: false
+                font.underline: activeFocus
                 Accessible.name: PlacementI18n.i18n("Revert duration to inherited")
                 onClicked: root.durationRevertRequested()
             }
@@ -754,7 +758,7 @@ ColumnLayout {
             text: PlacementI18n.i18n("Revert shader to inherited")
             font.pointSize: SmallText.pointSize
             font.bold: false
-            font.underline: false
+            font.underline: activeFocus
             Accessible.name: text
             onClicked: root.shaderRevertRequested()
         }
@@ -858,7 +862,7 @@ ColumnLayout {
                 text: PlacementI18n.i18n("Revert shader to inherited")
                 font.pointSize: SmallText.pointSize
                 font.bold: false
-                font.underline: false
+                font.underline: activeFocus
                 Accessible.name: text
                 onClicked: root.shaderRevertRequested()
             }
