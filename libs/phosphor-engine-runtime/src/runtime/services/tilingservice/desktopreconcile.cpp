@@ -237,11 +237,12 @@ void TilingService::reconcileWindowMembership(const QString& windowId, const Pho
         applyMembershipResult(engine, /*lifecycleEngine=*/false, engine->reconcileWindowMemberships(windowId, spanOf));
     }
     // A window parked for an output that went away keeps no context on a
-    // desktop or activity it left while away: KWin still returns it, and the
-    // re-seat must not put it back where it no longer is.
+    // desktop or activity it left while away: the compositor still returns it,
+    // and the re-seat must not put it back where it no longer is.
     if (m_windowTracker) {
         m_windowTracker->dropParkedOutsideSpan(windowId, span);
     }
+    flushOffContextOpensForWindow(windowId);
 }
 
 void TilingService::reconcileDesktopMemberships(const QString& screenId)
@@ -267,6 +268,7 @@ void TilingService::reconcileDesktopMemberships(const QString& screenId)
     for (PhosphorEngine::IPlacementEngine* engine : std::as_const(m_membershipEngines)) {
         applyMembershipResult(engine, /*lifecycleEngine=*/false, engine->reconcileDesktopMemberships(screenId, spanOf));
     }
+    flushOffContextOpensForScreen(screenId);
 }
 
 void TilingService::noteRenumberEvictees(const QStringList& candidates, const QSet<int>& removedDesktops)
@@ -400,7 +402,136 @@ QString normalizeContextScreen(PhosphorScreens::ScreenManager* screenManager, co
     return screenId;
 }
 
+/// Resolve a parked off-context open's live effective screen. Prefers live
+/// window geometry (frameGeometry, then registry metadata position+size) via
+/// containment without primary-screen fallback so a screen move or a virtual-
+/// screen split/unsplit while parked lands on the window's actual effective
+/// screen. Falls back to @p rawScreenId normalized, collapsing a dead virtual-
+/// screen id whose physical output no longer has subdivisions.
+QString resolveLiveEffectiveScreen(PhosphorScreens::ScreenManager* screenManager, const WindowTracker* windowTracker,
+                                   const PhosphorEngine::WindowRegistry* windowRegistry, const QString& rawScreenId,
+                                   const QString& windowId)
+{
+    if (screenManager && windowTracker) {
+        const QRect frame = windowTracker->frameGeometry(windowId);
+        if (frame.isValid() && !frame.isEmpty()) {
+            const QString byFrame = WindowTrackingInternal::screenContaining(screenManager, frame.center());
+            if (!byFrame.isEmpty()) {
+                return byFrame;
+            }
+        }
+    }
+    if (screenManager && windowRegistry) {
+        const QString instanceId = PhosphorIdentity::WindowId::extractInstanceId(windowId);
+        if (const auto meta = windowRegistry->metadata(instanceId); meta && meta->positionX && meta->positionY
+            && meta->width && meta->height && *meta->width > 0 && *meta->height > 0) {
+            const QRect metaFrame(*meta->positionX, *meta->positionY, *meta->width, *meta->height);
+            const QString byMeta = WindowTrackingInternal::screenContaining(screenManager, metaFrame.center());
+            if (!byMeta.isEmpty()) {
+                return byMeta;
+            }
+        }
+    }
+    QString effective = rawScreenId;
+    if (screenManager && PhosphorIdentity::VirtualScreenId::isVirtual(effective)) {
+        const QString physId = PhosphorIdentity::VirtualScreenId::extractPhysicalId(effective);
+        const QString normPhys = normalizeContextScreen(screenManager, physId);
+        if (!screenManager->hasVirtualScreens(normPhys)) {
+            effective = normPhys;
+        }
+    }
+    if (windowTracker && !effective.isEmpty()) {
+        const QString resolved = windowTracker->resolveScreenIdForContext(effective, windowId);
+        if (!resolved.isEmpty() && resolved != effective) {
+            effective = resolved;
+        } else {
+            effective = normalizeContextScreen(screenManager, effective);
+        }
+    } else if (!effective.isEmpty()) {
+        effective = normalizeContextScreen(screenManager, effective);
+    }
+    return effective;
+}
+
 } // namespace
+
+void TilingService::flushOffContextOpensForScreen(const QString& screenId)
+{
+    if (m_offContextFlushSuppressDepth > 0 || m_offContextOpens.isEmpty() || screenId.isEmpty() || !m_windowTracker
+        || m_lifecycleEngines.isEmpty()) {
+        return;
+    }
+    QString targetScreen = m_windowTracker->resolveScreenIdForContext(screenId);
+    if (targetScreen.isEmpty() || targetScreen == screenId) {
+        targetScreen = normalizeContextScreen(m_screenManager, screenId);
+    }
+
+    PhosphorProtocol::WindowOpenedList ready;
+    for (int i = 0; i < m_offContextOpens.size();) {
+        const PhosphorProtocol::WindowOpenedEntry& entry = m_offContextOpens.at(i);
+        const QString effectiveScreen = resolveLiveEffectiveScreen(m_screenManager, m_windowTracker, m_windowRegistry,
+                                                                   entry.screenId, entry.windowId);
+        if (PhosphorScreens::ScreenIdentity::screensMatch(effectiveScreen, targetScreen)
+            && m_windowTracker->tilingEligibilityForOpen(entry.windowId, effectiveScreen)
+                != WindowTracker::TilingEligibilityVerdict::OffContext) {
+            PhosphorProtocol::WindowOpenedEntry dispatched = entry;
+            if (!effectiveScreen.isEmpty()) {
+                dispatched.screenId = effectiveScreen;
+            }
+            ready.append(std::move(dispatched));
+            m_offContextOpens.removeAt(i);
+        } else {
+            ++i;
+        }
+    }
+    if (ready.isEmpty()) {
+        return;
+    }
+    const bool useBurst = ready.size() > 1;
+    if (useBurst) {
+        for (PhosphorEngine::IPlacementEngine* engine : std::as_const(m_lifecycleEngines)) {
+            engine->beginArrivalBurst();
+        }
+    }
+    for (const PhosphorProtocol::WindowOpenedEntry& entry : std::as_const(ready)) {
+        dispatchWindowOpened(entry);
+    }
+    if (useBurst) {
+        for (PhosphorEngine::IPlacementEngine* engine : std::as_const(m_lifecycleEngines)) {
+            engine->endArrivalBurst();
+        }
+    }
+}
+
+void TilingService::flushOffContextOpensForWindow(const QString& windowId)
+{
+    if (m_offContextFlushSuppressDepth > 0 || m_offContextOpens.isEmpty() || windowId.isEmpty() || !m_windowTracker
+        || m_lifecycleEngines.isEmpty()) {
+        return;
+    }
+    PhosphorProtocol::WindowOpenedList ready;
+    for (int i = 0; i < m_offContextOpens.size();) {
+        const PhosphorProtocol::WindowOpenedEntry& entry = m_offContextOpens.at(i);
+        if (matchesDeferredWindow(entry.windowId, windowId)) {
+            const QString effectiveScreen = resolveLiveEffectiveScreen(
+                m_screenManager, m_windowTracker, m_windowRegistry, entry.screenId, entry.windowId);
+            if (m_windowTracker->tilingEligibilityForOpen(entry.windowId, effectiveScreen)
+                != WindowTracker::TilingEligibilityVerdict::OffContext) {
+                PhosphorProtocol::WindowOpenedEntry dispatched = entry;
+                if (!effectiveScreen.isEmpty()) {
+                    dispatched.screenId = effectiveScreen;
+                }
+                ready.append(std::move(dispatched));
+                m_offContextOpens.removeAt(i);
+                continue;
+            }
+        }
+        ++i;
+    }
+    for (const PhosphorProtocol::WindowOpenedEntry& entry : std::as_const(ready)) {
+        dispatchWindowOpened(entry);
+    }
+}
 
 QVariantMap TilingService::applyWindowContextEdit(const QString& windowId, const QString& screenId,
                                                   const QVariantList& previousDesktops,

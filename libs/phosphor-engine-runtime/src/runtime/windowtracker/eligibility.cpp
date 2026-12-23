@@ -226,11 +226,26 @@ bool WindowTracker::isWindowEligibleForTilingIgnoringContext(const QString& wind
     return isWindowEligibleForTilingInternal(windowId, screenId, /*ignoreMinimized=*/false, /*ignoreContext=*/true);
 }
 
+WindowTracker::TilingEligibilityVerdict WindowTracker::tilingEligibilityForOpen(const QString& windowId,
+                                                                                const QString& screenId)
+{
+    return evaluateTilingEligibility(windowId, screenId, /*ignoreMinimized=*/false, /*ignoreContext=*/false);
+}
+
 bool WindowTracker::isWindowEligibleForTilingInternal(const QString& windowId, const QString& screenId,
                                                       bool ignoreMinimized, bool ignoreContext)
 {
+    return evaluateTilingEligibility(windowId, screenId, ignoreMinimized, ignoreContext)
+        == TilingEligibilityVerdict::Eligible;
+}
+
+WindowTracker::TilingEligibilityVerdict WindowTracker::evaluateTilingEligibility(const QString& windowId,
+                                                                                 const QString& screenId,
+                                                                                 bool ignoreMinimized,
+                                                                                 bool ignoreContext)
+{
     if (windowId.isEmpty()) {
-        return false;
+        return TilingEligibilityVerdict::Ineligible;
     }
     QString targetScreen = screenId;
     if (!targetScreen.isEmpty()) {
@@ -248,20 +263,31 @@ bool WindowTracker::isWindowEligibleForTilingInternal(const QString& windowId, c
     }
 
     if (meta) {
-        const bool exemptFullscreen = meta->isFullscreen.value_or(false) && !targetScreen.isEmpty()
-            && m_cachedScrollEngine && m_cachedScrollEngine->isActiveOnScreen(targetScreen);
-        if (!WindowEligibility::isStructurallyTileableWindow(*meta, exemptFullscreen)) {
-            return false;
-        }
         if (!ignoreMinimized && meta->isMinimized.value_or(false)) {
-            return false;
+            return TilingEligibilityVerdict::Ineligible;
         }
+        // Check context visibility before mode-dependent fullscreen exemption and
+        // ActiveLayout-scoped exclusion rules: when a compositor moves a window
+        // and switches desktops in one action, setWindowMetadata and windowOpened
+        // can arrive before screenDesktopChanged, so the target context's mode
+        // and active layout are not active yet. Still reject windows that are
+        // structurally unmanageable in every mode right away.
         if (!ignoreContext) {
             const QString currentActivity = m_layoutManager ? m_layoutManager->currentActivity() : QString();
             const int shown = WindowTrackingInternal::shownDesktop(*this, targetScreen);
             if (WindowTrackingInternal::ownDesktopOn(windowDesktopContext(windowId), shown, currentActivity) != 0) {
-                return false;
+                if (!WindowEligibility::isStructurallyTileableWindow(
+                        *meta,
+                        /*exemptFullscreen=*/meta->isFullscreen.value_or(false))) {
+                    return TilingEligibilityVerdict::Ineligible;
+                }
+                return TilingEligibilityVerdict::OffContext;
             }
+        }
+        const bool exemptFullscreen = meta->isFullscreen.value_or(false) && !targetScreen.isEmpty()
+            && m_cachedScrollEngine && m_cachedScrollEngine->isActiveOnScreen(targetScreen);
+        if (!WindowEligibility::isStructurallyTileableWindow(*meta, exemptFullscreen)) {
+            return TilingEligibilityVerdict::Ineligible;
         }
     }
 
@@ -272,10 +298,11 @@ bool WindowTracker::isWindowEligibleForTilingInternal(const QString& windowId, c
     if (m_settings
         && !WindowEligibility::meetsMinimumWindowSize(frameSize, m_settings->minimumWindowWidth(),
                                                       m_settings->minimumWindowHeight())) {
-        return false;
+        return TilingEligibilityVerdict::Ineligible;
     }
 
-    return !isWindowExcluded(windowId, targetScreen);
+    return isWindowExcluded(windowId, targetScreen) ? TilingEligibilityVerdict::Ineligible
+                                                    : TilingEligibilityVerdict::Eligible;
 }
 
 PhosphorProtocol::SnapAssistCandidateList WindowTracker::getSnapAssistCandidates(const QString& screenId,
