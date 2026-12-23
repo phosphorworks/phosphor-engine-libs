@@ -63,8 +63,8 @@ public:
     /**
      * @brief Clear per-screen configuration overrides
      *
-     * Removes all overrides for the screen and restores global defaults
-     * on its PhosphorTiles::TilingState.
+     * Removes all overrides for the screen and gives the values of the algorithm
+     * to its PhosphorTiles::TilingState.
      *
      * @param screenId Screen to clear overrides for
      */

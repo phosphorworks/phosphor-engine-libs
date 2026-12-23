@@ -905,8 +905,7 @@ void NavigationController::applyToAllStates(const std::function<bool(PhosphorTil
     }
 
     // Every state, on every desktop and activity — see the header for why this
-    // must not be narrowed to the current context the way the passive
-    // propagateGlobalSplitRatio/propagateGlobalMasterCount refresh is.
+    // must not be narrowed to the current context.
     //
     // Only a write to a state in the CURRENT context can change anything on
     // screen: retile() reflows the current desktop/activity's autotile screens

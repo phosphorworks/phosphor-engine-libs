@@ -116,9 +116,8 @@ void AutotileEngine::setAlgorithm(const QString& algorithmId)
     // persisting uninitialized struct defaults from the constructor.
     //
     // Skipped on the settings-refresh path: there the saved map was just
-    // reloaded from disk and the live scalars have already been overwritten by
-    // the refresh's global SYNC_FIELDs, so this stamp would replace the
-    // freshly-saved slot with global-default values (discussion #853). The
+    // reloaded from disk and is newer than the live scalars, so this stamp would
+    // replace the freshly-saved slot with older values (discussion #853). The
     // cost is bounded: live shortcut tunings not yet written back are dropped
     // for the outgoing algorithm on a settings-driven switch, in favor of the
     // values the user explicitly saved.
@@ -135,7 +134,7 @@ void AutotileEngine::setAlgorithm(const QString& algorithmId)
         // persistablePerAlgoSettings, which both use `1.0 + x`.
         const bool differsFromDefaults = !qFuzzyCompare(1.0 + m_config->splitRatio, 1.0 + oldAlgo->defaultSplitRatio())
             || m_config->masterCount != PhosphorTiles::AutotileDefaults::DefaultMasterCount
-            || m_config->maxWindows != oldAlgo->defaultMaxWindows();
+            || m_config->maxWindows != maxWindowsWithoutEntry(*oldAlgo);
         // Create-OR-update, not write-only. The gate exists to avoid MINTING a
         // slot that merely echoes the defaults, but an existing slot must
         // still be refreshed: a user who tunes splitRatio, switches away and
@@ -184,7 +183,8 @@ void AutotileEngine::setAlgorithm(const QString& algorithmId)
         // for the algorithm-unchanged path.
         m_config->splitRatio = algo->defaultSplitRatio();
         m_config->masterCount = PhosphorTiles::AutotileDefaults::DefaultMasterCount;
-        m_config->maxWindows = algo->defaultMaxWindows();
+        // A global limit that the user set counts here too, or the next refresh would change the limit.
+        m_config->maxWindows = maxWindowsWithoutEntry(*algo);
     };
 
     if (newAlgo) {
@@ -207,10 +207,10 @@ void AutotileEngine::setAlgorithm(const QString& algorithmId)
     m_algorithmId = newId;
     m_config->algorithmId = newId;
 
-    // Persist the per-algorithm tuning (split ratio, master count, saved
-    // per-algorithm settings, and maxWindows when it changed) so the next
-    // session restores the user's tuning for whatever algorithm they end
-    // up on. Signal-blocked write prevents recursive corruption (daemon
+    // Persist the saved settings of each algorithm (split ratio, master
+    // count, maxWindows, custom parameters), and set the global ratio and
+    // master count back to their defaults, so the next session restores the
+    // user's tuning for whatever algorithm they end up on. Signal-blocked write prevents recursive corruption (daemon
     // settingsChanged → syncFromSettings → setAlgorithm with stale KCM
     // algo).
     //
@@ -622,9 +622,9 @@ void AutotileEngine::pruneStatesForDesktop(int removedDesktop)
     // drop an entry a re-created desktop number could inherit.
     m_dirtyBackgroundContexts.removeIf(onRemovedDesktop);
     // So do the user-tuned flags, whether or not a state holds the key: a
-    // stateless one left behind would hand a stale "tuned" skip in
-    // propagateGlobal* to the desktop that takes the number next, since the
-    // remap moves only the flags of desktops that survive (F1033).
+    // stateless one left behind would hand a stale "tuned" flag to the desktop
+    // that takes the number next, since the remap moves only the flags of
+    // desktops that survive (F1033).
     m_userTunedSplitRatio.removeIf(onRemovedDesktop);
     m_userTunedMasterCount.removeIf(onRemovedDesktop);
     m_minFitCaps.removeIf([&onRemovedDesktop](const auto& entry) {

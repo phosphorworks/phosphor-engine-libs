@@ -138,6 +138,27 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   and on again. A desktop also keeps them when another desktop shows while the output is away. A layout with memory
   also gets the splits back that the user resized before the output went away. Before, a new global
   algorithm reset the desktops of a screen without tiling that have the old one as their own.
+- `phosphor-tile-engine`: a settings change that has nothing to do with the split ratio, such as a new color scheme,
+  no longer sets the ratio and the master count of a screen that runs its own algorithm to the values of the global one.
+- `phosphor-tile-engine`: such a change also no longer drops the ratios and master counts that the user tuned, or the
+  values that a program set for all screens. Only another value of the setting itself replaces them. An edited script
+  with another default ratio also replaces a value for all screens, but not a tuned one.
+- `phosphor-tile-engine`: a new value that the user saves for an algorithm reaches each screen that runs it, also when
+  another algorithm is the global one.
+- `phosphor-tile-engine`: a new `autotileSplitRatio` or `autotileMasterCount` sets the value of the global algorithm. It
+  is saved for this algorithm, so its settings page shows it and it stays when another algorithm becomes the global one.
+  Before, a saved value of the algorithm hid it, and a new default algorithm at the same time replaced it.
+- `phosphor-tile-engine`: a new `autotileMaxWindows` also reaches an algorithm that has saved values.
+- `phosphor-tile-engine`: the engine no longer copies the ratio and the master count of the global algorithm to
+  `autotileSplitRatio` and `autotileMasterCount`. They hold only what a user or a program set, and go back to their
+  defaults when another algorithm becomes the global one or when the saved values of the global one change. So the
+  screens follow when the user sets the global algorithm back to its defaults.
+- `phosphor-tile-engine`: an `autotileMaxWindows` that the user set counts from the switch to an algorithm without a
+  saved limit on. Before, the next change of a setting moved the limit.
+- `phosphor-tile-engine`: a reload of the settings no longer loses a value that the engine saved for an algorithm but has
+  not written to disk yet.
+- `phosphor-tile-engine`: a window limit that is saved for an algorithm stays when it equals `autotileMaxWindows` but not
+  the default of the algorithm. Before, a screen that runs this algorithm beside another global one lost it.
 - `phosphor-placement-settings`: the field for a new preset size shows "55%", with no gap before the sign.
 - Four texts of the overlays show at weight 500, as the design says: the number of the navigation OSD, a shader error,
   and the notes for no zones and no layouts. They set no weight, so they showed at 400.
