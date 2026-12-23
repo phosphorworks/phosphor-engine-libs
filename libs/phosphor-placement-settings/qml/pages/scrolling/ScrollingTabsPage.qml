@@ -178,7 +178,7 @@ SettingsFlickable {
 
                         Button {
                             text: root.controller.values.tabIndicatorFontFamily || PlacementI18n.i18n("System font")
-                            font.family: root.controller.values.tabIndicatorFontFamily
+                            font.family: root.controller.values.tabIndicatorFontFamily || fontPickerDialog.defaultFamily
                             font.weight: root.controller.values.tabIndicatorFontWeight
                             font.italic: root.controller.values.tabIndicatorFontItalic
                             font.underline: root.controller.values.tabIndicatorFontUnderline
@@ -432,6 +432,10 @@ SettingsFlickable {
     FontPickerDialog {
         id: fontPickerDialog
 
+        // A tab with no family has the small font of the desktop, not the font
+        // of the application.
+        defaultLabel: PlacementI18n.i18n("System font")
+        defaultFamily: Kirigami.Theme.smallFont.family
         fonts: root.controller.parts.fonts
         // The shared dialog names the zone labels in its own title, so say what
         // this instance edits instead.

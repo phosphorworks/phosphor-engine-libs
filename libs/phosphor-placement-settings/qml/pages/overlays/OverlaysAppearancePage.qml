@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import Phosphor.Design as Design
 import org.kde.kirigami as Kirigami
 import org.phosphor.control
 import org.phosphor.placementsettings
@@ -29,7 +30,7 @@ SettingsFlickable {
     required property ApplicationController settingsApp
 
     /// The five settings of the Font row. Its reset button puts them and the
-    /// label scale to their defaults (no family, which follows the system
+    /// label scale to their defaults (no family, which is the default
     /// font, bold, none of the three effects, and a scale of 1).
     readonly property var _fontAnchors: ["labelFontFamily", "labelFontWeight", "labelFontItalic", "labelFontUnderline", "labelFontStrikeout"]
     readonly property bool _fontIsDefault: root._fontAnchors.every(anchor => root.controller.values[anchor] === root.controller.meta(anchor).defaultValue)
@@ -279,8 +280,8 @@ SettingsFlickable {
                             spacing: Kirigami.Units.smallSpacing
 
                             Button {
-                                text: root.controller.values.labelFontFamily || PlacementI18n.i18n("System font")
-                                font.family: root.controller.values.labelFontFamily
+                                text: root.controller.values.labelFontFamily || PlacementI18n.i18n("Default font")
+                                font.family: root.controller.values.labelFontFamily || fontPickerDialog.defaultFamily
                                 font.weight: root.controller.values.labelFontWeight
                                 font.italic: root.controller.values.labelFontItalic
                                 font.underline: root.controller.values.labelFontUnderline
@@ -402,6 +403,9 @@ SettingsFlickable {
     FontPickerDialog {
         id: fontPickerDialog
 
+        // The font of a zone label with no family of its own in the plain
+        // overlay. A zone shader draws that label in the font of the process.
+        defaultFamily: Design.Metrics.fontMono
         fonts: root.controller.parts.fonts
         onAccepted: {
             root.controller.values.labelFontFamily = selectedFamily;
