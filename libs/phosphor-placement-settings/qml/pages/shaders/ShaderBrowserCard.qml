@@ -163,7 +163,7 @@ ItemDelegate {
                 Label {
                     visible: root.effect && root.effect.isUserEffect
                     text: PlacementI18n.i18nc("@info shader source badge", "User")
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     color: Kirigami.Theme.highlightColor
                 }
             }
@@ -176,7 +176,7 @@ ItemDelegate {
                 visible: _description.length > 0
                 text: _description
                 color: Kirigami.Theme.disabledTextColor
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
                 elide: Text.ElideRight
@@ -189,7 +189,7 @@ ItemDelegate {
 
                 Label {
                     text: PlacementI18n.i18np("%n parameter", "%n parameters", (root.effect && root.effect.parameters) ? root.effect.parameters.length : 0)
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     color: Kirigami.Theme.disabledTextColor
                 }
 
@@ -230,7 +230,7 @@ ItemDelegate {
 
                     visible: _usages.length > 0
                     text: _count > 0 ? root.usageChipTextFn(_count) : _usageLabels
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     color: Kirigami.Theme.disabledTextColor
                     ToolTip.visible: chipHover.hovered && _usages.length > 0
                     ToolTip.text: _usageLabels

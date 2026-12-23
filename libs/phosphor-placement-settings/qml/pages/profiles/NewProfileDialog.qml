@@ -158,7 +158,7 @@ Kirigami.Dialog {
             Layout.maximumWidth: Kirigami.Units.gridUnit * 20
             text: PlacementI18n.i18n("Only settings that differ from the parent are stored in this profile.")
             color: Kirigami.Theme.disabledTextColor
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             wrapMode: Text.WordWrap
         }
     }

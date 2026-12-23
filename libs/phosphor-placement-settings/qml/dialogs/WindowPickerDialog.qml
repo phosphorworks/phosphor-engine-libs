@@ -337,7 +337,7 @@ Kirigami.Dialog {
                         Label {
                             text: windowDelegate.secondaryText
                             Layout.fillWidth: true
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                             color: windowDelegate.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.disabledTextColor
                             opacity: windowDelegate.highlighted ? 0.85 : 0.7
                             elide: Text.ElideRight

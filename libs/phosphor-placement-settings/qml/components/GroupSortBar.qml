@@ -73,7 +73,7 @@ RowLayout {
     // ── Group By ──────────────────────────────────────────────────────────────
     Label {
         text: PlacementI18n.i18n("Group:")
-        font: Kirigami.Theme.smallFont
+        font.pointSize: SmallText.pointSize
         color: Kirigami.Theme.disabledTextColor
     }
 
@@ -98,7 +98,7 @@ RowLayout {
     // ── Sort By ───────────────────────────────────────────────────────────────
     Label {
         text: PlacementI18n.i18n("Sort:")
-        font: Kirigami.Theme.smallFont
+        font.pointSize: SmallText.pointSize
         color: Kirigami.Theme.disabledTextColor
     }
 

@@ -95,7 +95,7 @@ Rectangle {
             Layout.alignment: Qt.AlignHCenter
             Layout.fillWidth: true
             elide: Text.ElideRight
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             horizontalAlignment: Text.AlignHCenter
             maximumLineCount: 3
             opacity: 0.7

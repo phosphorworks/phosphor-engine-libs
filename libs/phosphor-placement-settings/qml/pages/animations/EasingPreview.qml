@@ -477,7 +477,7 @@ Item {
                     }
                     // Axis labels
                     ctx.fillStyle = Kirigami.Theme.disabledTextColor.toString();
-                    ctx.font = Kirigami.Theme.smallFont.pointSize + "pt sans-serif";
+                    ctx.font = SmallText.pointSize + "pt sans-serif";
                     ctx.textAlign = "right";
                     ctx.fillText("1", pad - 4, yOne + 4);
                     ctx.fillText("0", pad - 4, yZero + 4);

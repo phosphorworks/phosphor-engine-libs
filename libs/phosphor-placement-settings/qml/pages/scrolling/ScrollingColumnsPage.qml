@@ -357,7 +357,7 @@ SettingsFlickable {
                     Layout.leftMargin: Kirigami.Units.largeSpacing
                     Layout.rightMargin: Kirigami.Units.largeSpacing
                     text: PlacementI18n.i18n("These are the steps the cycling shortcuts walk on a screen with no layout template. A screen using a template walks that template's own lists instead, and each list is replaced whole, so a template that carries widths but no heights leaves the heights here in play.")
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     color: Kirigami.Theme.disabledTextColor
                     wrapMode: Text.Wrap
                 }

@@ -322,7 +322,7 @@ Kirigami.Dialog {
                 Label {
                     Layout.alignment: Qt.AlignHCenter
                     text: PlacementI18n.i18n("Double-click a template to skip ahead")
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     opacity: 0.4
                 }
             }
@@ -450,7 +450,7 @@ Kirigami.Dialog {
                         Label {
                             visible: root.selectedAspectRatio <= 0
                             text: PlacementI18n.i18n("This layout is offered on every monitor")
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                             opacity: 0.4
                         }
                     }

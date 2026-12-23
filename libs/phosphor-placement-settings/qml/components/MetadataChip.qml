@@ -50,7 +50,7 @@ Rectangle {
 
         Label {
             text: root.text
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             opacity: root.highlighted ? 0.85 : 0.7
         }
     }

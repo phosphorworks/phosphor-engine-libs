@@ -576,7 +576,7 @@ SettingsFlickable {
                         }
                         return res;
                     }
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     color: Kirigami.Theme.disabledTextColor
                 }
 
@@ -826,7 +826,7 @@ SettingsFlickable {
                                         Label {
                                             Layout.fillWidth: true
                                             text: presetCard.modelData.detail
-                                            font: Kirigami.Theme.smallFont
+                                            font.pointSize: SmallText.pointSize
                                             color: Kirigami.Theme.disabledTextColor
                                             elide: Text.ElideRight
                                         }
@@ -988,7 +988,7 @@ SettingsFlickable {
                             Layout.preferredWidth: root._rows > 1 ? Kirigami.Units.gridUnit * 5 : Kirigami.Units.gridUnit * 3
                             horizontalAlignment: Text.AlignRight
                             color: Kirigami.Theme.disabledTextColor
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                         }
 
                         Label {
@@ -1002,7 +1002,7 @@ SettingsFlickable {
                             Layout.preferredWidth: root._rows > 1 ? Kirigami.Units.gridUnit * 5.5 : Kirigami.Units.gridUnit * 4
                             horizontalAlignment: Text.AlignRight
                             color: Kirigami.Theme.disabledTextColor
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                         }
                     }
                 }

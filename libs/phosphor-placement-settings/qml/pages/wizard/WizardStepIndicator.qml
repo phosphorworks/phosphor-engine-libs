@@ -7,7 +7,6 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.phosphor.animation
 
-import "../../js/FontUtils.js" as FontUtils
 import org.phosphor.placementsettings
 
 /**
@@ -52,12 +51,8 @@ RowLayout {
                 Label {
                     anchors.centerIn: parent
                     text: (stepIndicator.index + 1).toString()
-                    // One binding: a font.<sub> sibling next to a whole-group `font:` is an
-                    // illegal duplicate binding that fails the whole document. FontUtils
-                    // passes only the size dimension the theme font actually carries.
-                    font: FontUtils.withProps(Kirigami.Theme.smallFont, {
-                        bold: true
-                    })
+                    font.pointSize: SmallText.pointSize
+                    font.bold: true
                     // Only the current step sits on a solid highlight fill, so
                     // only it takes highlightedTextColor. Completed steps sit on
                     // a 0.4-alpha highlight wash over the regular background.

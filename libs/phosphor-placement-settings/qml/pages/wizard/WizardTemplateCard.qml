@@ -131,7 +131,7 @@ Item {
             Label {
                 Layout.fillWidth: true
                 text: root.templateDesc
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
                 horizontalAlignment: Text.AlignHCenter
                 opacity: 0.5
                 wrapMode: Text.WordWrap

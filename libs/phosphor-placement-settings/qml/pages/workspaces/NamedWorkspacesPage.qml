@@ -346,7 +346,7 @@ SettingsFlickable {
                     visible: root._addRefusal !== "" && (addNameField.text.length > 0 || root._entries.length >= root.workspaces.entryMaxCount)
                     text: root._addRefusal
                     wrapMode: Text.WordWrap
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     color: Kirigami.Theme.negativeTextColor
                 }
 

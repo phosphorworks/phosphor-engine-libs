@@ -256,7 +256,7 @@ Control {
             anchors.fill: parent
             text: root.capturing ? root.capturingText : root.placeholderText
             color: root.capturing ? Kirigami.Theme.highlightColor : Kirigami.Theme.textColor
-            font.pixelSize: Kirigami.Theme.smallFont.pixelSize
+            font.pointSize: SmallText.pointSize
             font.italic: root.capturing
         }
     }

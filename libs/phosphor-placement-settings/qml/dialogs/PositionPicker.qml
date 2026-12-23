@@ -255,7 +255,7 @@ Item {
         Label {
             Layout.alignment: Qt.AlignHCenter
             text: root.positionLabels[root.position] || ""
-            font: Kirigami.Theme.smallFont
+            font.pointSize: SmallText.pointSize
             opacity: 0.7
         }
     }

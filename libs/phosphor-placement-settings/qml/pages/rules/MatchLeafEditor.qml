@@ -425,7 +425,7 @@ RowLayout {
                 Layout.fillWidth: true
                 visible: stringEditorRoot._valueHint.length > 0
                 text: stringEditorRoot._valueHint
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
                 color: Kirigami.Theme.disabledTextColor
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
@@ -499,7 +499,7 @@ RowLayout {
                 Layout.fillWidth: true
                 visible: text.length > 0
                 text: leaf._screenSizeHint
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
                 color: Kirigami.Theme.disabledTextColor
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
@@ -719,7 +719,7 @@ RowLayout {
                 Layout.fillWidth: true
                 visible: text.length > 0
                 text: leaf._screenSizeHint
-                font: Kirigami.Theme.smallFont
+                font.pointSize: SmallText.pointSize
                 color: Kirigami.Theme.disabledTextColor
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText

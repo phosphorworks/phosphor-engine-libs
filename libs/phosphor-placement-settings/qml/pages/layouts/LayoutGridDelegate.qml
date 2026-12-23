@@ -504,7 +504,7 @@ T.Control {
                     Layout.minimumWidth: 0
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideRight
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     color: Kirigami.Theme.disabledTextColor
                     text: root.isTemplateCard ? PlacementI18n.i18np("%n width", "%n widths", root.modelData.zoneCount || 0) : PlacementI18n.i18np("%n zone", "%n zones", root.modelData.zoneCount || 0)
                 }
@@ -512,7 +512,7 @@ T.Control {
                 Label {
                     objectName: "inUseLabel"
                     visible: root.isInUse
-                    font.pointSize: Kirigami.Theme.smallFont.pointSize
+                    font.pointSize: SmallText.pointSize
                     font.bold: true
                     color: Kirigami.Theme.textColor
                     text: PlacementI18n.i18nc("@info:status the layout card runs on a screen", "In use")

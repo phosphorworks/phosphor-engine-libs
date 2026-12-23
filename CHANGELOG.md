@@ -151,6 +151,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   look and an "In use" label. Earlier, the page highlighted the default layout or the first card, also when another
   layout was assigned. The selection is now the border of the card, and a separate inset frame shows focus from the
   keyboard. The corner buttons of a card take no focus, so Space on a card never toggles a flag of the layout.
+- `phosphor-placement-settings`: the small text of the pages has the font of the application. It takes only its size from
+  the small font of the desktop, and is never larger than the normal text.
 - `phosphor-tile-engine`: a drag-insert preview into a screen that the minimum sizes fill no longer floats the dragged
   window. The window ahead of it in the order gives way.
 - `phosphor-tile-engine`: an overflow mark belongs to the desktop and activity where the window overflowed. A retile

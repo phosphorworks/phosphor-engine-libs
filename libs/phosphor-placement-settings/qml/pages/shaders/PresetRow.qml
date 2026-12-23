@@ -319,7 +319,7 @@ RowLayout {
         visible: root._modified
         text: PlacementI18n.i18nc("@info shader preset has local edits", "Modified")
         color: Kirigami.Theme.neutralTextColor
-        font: Kirigami.Theme.smallFont
+        font.pointSize: SmallText.pointSize
         Layout.alignment: Qt.AlignVCenter
     }
 
@@ -342,7 +342,7 @@ RowLayout {
         visible: root._inheritedModified
         text: PlacementI18n.i18nc("@info shader preset has edits on an ancestor event, %1 is its name", "Modified on %1", root.inheritedFrom)
         color: Kirigami.Theme.neutralTextColor
-        font: Kirigami.Theme.smallFont
+        font.pointSize: SmallText.pointSize
         Layout.alignment: Qt.AlignVCenter
     }
 
@@ -557,7 +557,7 @@ RowLayout {
 
         visible: false
         color: Kirigami.Theme.negativeTextColor
-        font: Kirigami.Theme.smallFont
+        font.pointSize: SmallText.pointSize
         elide: Text.ElideRight
         Layout.fillWidth: true
         Layout.alignment: Qt.AlignVCenter

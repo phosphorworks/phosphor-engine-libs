@@ -256,7 +256,7 @@ Kirigami.Dialog {
                 Label {
                     Layout.alignment: Qt.AlignHCenter
                     text: PlacementI18n.i18n("Double-click a template to skip ahead")
-                    font: Kirigami.Theme.smallFont
+                    font.pointSize: SmallText.pointSize
                     opacity: 0.4
                 }
             }
@@ -306,7 +306,7 @@ Kirigami.Dialog {
                         Label {
                             Layout.alignment: Qt.AlignHCenter
                             text: PlacementI18n.i18n("Blank skeleton")
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                             opacity: 0.5
                         }
                     }
@@ -382,7 +382,7 @@ Kirigami.Dialog {
 
                             Label {
                                 text: PlacementI18n.i18n("(editable later in the .luau file)")
-                                font: Kirigami.Theme.smallFont
+                                font.pointSize: SmallText.pointSize
                                 opacity: 0.4
                             }
                         }
@@ -392,7 +392,7 @@ Kirigami.Dialog {
                             Layout.fillWidth: true
                             wrapMode: Text.WordWrap
                             text: PlacementI18n.i18n("Capabilities are inherited from the template so its layout code keeps working.")
-                            font: Kirigami.Theme.smallFont
+                            font.pointSize: SmallText.pointSize
                             opacity: 0.6
                         }
 
