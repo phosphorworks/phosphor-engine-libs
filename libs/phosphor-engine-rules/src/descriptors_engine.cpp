@@ -207,8 +207,8 @@ void appendEngineDescriptors(QList<ActionDescriptor>& out)
     //    screen/desktop/activity: value == false suppresses every OSD there,
     //    value == true forces them past the per-trigger global toggles
     //    (showOsdOnLayoutSwitch / showOsdOnDesktopSwitch / showNavigationOsd)
-    //    but NOT past the OsdStyle::None kill switch, which returns before a
-    //    rendering style is chosen. One action, not a per-trigger family: the
+    //    but NOT past the switch that turns all displays off (showOsd). One
+    //    action, not a per-trigger family: the
     //    user-level intent is "no popups on this screen" (a projector, a
     //    recording monitor), which is trigger-agnostic. Live-resolved via
     //    LayoutRegistry::resolveContextOsdEnabled, mirroring LockContext.

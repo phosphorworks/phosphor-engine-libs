@@ -50,8 +50,8 @@ inline constexpr QLatin1StringView DefaultLayoutAssignment{"defaultLayoutAssignm
 /// Per-context override of the OSD toggles for the matched screen/desktop/
 /// activity context. Context domain; boolean `value`: false SUPPRESSES every
 /// on-screen display for the context, true FORCES them past the per-trigger
-/// global toggles (but never past the OsdStyle::None kill switch, which
-/// returns before a rendering style is chosen). With no such rule the context
+/// global toggles (but never past the switch that turns all displays
+/// off). With no such rule the context
 /// follows the global toggles. Live-resolved daemon-side via
 /// `LayoutRegistry::resolveContextOsdEnabled`, mirroring `LockContext`.
 inline constexpr QLatin1StringView SetOsdEnabled{"setOsdEnabled"};

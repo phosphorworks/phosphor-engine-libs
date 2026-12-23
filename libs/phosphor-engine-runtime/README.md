@@ -32,7 +32,6 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
   tiling, autotile, scrolling, rules, shaders, overlays, zone queries and the convenience control API.
 - The host interfaces that the runtime asks the host through:
   - `IWorkspaceHost`: the desktops of each output and the desktop shortcuts of the compositor
-  - `ISystemOsd`: the text OSD of the desktop
   - `IHostApps`: the settings app and the layout editor of the host
 - The overlays (`OverlayService`): the zone overlay, the zone selector, snap assist, the layout picker, the OSDs, the
   cheatsheet and the scroll drop indicator. They are slots of one passive layer-shell surface for each screen, with
@@ -69,7 +68,7 @@ overlays and its settings. An app's placement daemon hosts it beside the composi
 | `DragResolver` | `DragResolver.h` | A drag's activation, zone highlight and drop |
 | `WindowLifecycleRelay` | `WindowLifecycleRelay.h` | The window lifecycle signals the services listen to |
 | `LayoutService`, `SettingsService`, `SnapService`, ... | `<Name>Service.h` | The services a host binds to its transport |
-| `IWorkspaceHost`, `ISystemOsd`, `IHostApps`, `IShellCheatsheet`, `IIdleSource` | `IWorkspaceHost.h`, `ISystemOsd.h`, `IHostApps.h`, `IShellCheatsheet.h`, `IIdleSource.h` | What the runtime needs from its host |
+| `IWorkspaceHost`, `IHostApps`, `IShellCheatsheet`, `IIdleSource` | `IWorkspaceHost.h`, `IHostApps.h`, `IShellCheatsheet.h`, `IIdleSource.h` | What the runtime needs from its host |
 | `EngineRuntime` | `EngineRuntime.h` | The hub a host constructs and starts |
 | `EnginePlacementTransport` | `EnginePlacementTransport.h` | In-process `PhosphorCompositor::IPlacementTransport` over `EngineRuntime` with queued signal-before-reply delivery |
 | `OverlayService` | `OverlayService.h` | The overlays, their surfaces, animation and QML |

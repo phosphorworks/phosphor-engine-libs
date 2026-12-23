@@ -55,8 +55,8 @@ QString actionDescription(const QString& type)
     if (type == ActionType::SetOsdEnabled) {
         return PlacementI18n::tr(
             "Shows or hides on-screen displays for the matched screen, desktop or activity. Off "
-            "silences the layout and navigation popups there. On shows them even when the global "
-            "toggles are off, though the None display style still hides everything.");
+            "silences the layout and navigation popups there. On shows them even when the switch "
+            "for that type of display is off. When all displays are off in the settings, none shows.");
     }
     if (type == ActionType::SetDragSelectorEnabled) {
         return PlacementI18n::tr(

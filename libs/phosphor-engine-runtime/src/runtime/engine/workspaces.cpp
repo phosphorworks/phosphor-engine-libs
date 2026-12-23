@@ -248,25 +248,15 @@ void EngineRuntime::initializeWorkspaces()
             wiring);
     }
 
-    // Workspace hints: the shared navigation-OSD gate first (OSD style None,
-    // global suppression, the per-context rule), then the OSD style. The
-    // per-context rule is keyed by the EFFECTIVE screen, so a physical id
-    // from the map resolves to the virtual screen it shows on a subdivided
-    // monitor. The text display of the desktop
-    // has a different icon for a refusal. The display of the overlay service
-    // has one icon for both, because a refusal is not an error.
-    const auto showWorkspaceHint = [this](const QString& text, const QString& screenId, bool isRefusal) {
+    // Workspace hints use the shared gate of the navigation displays: the
+    // switch of the user, the global suppression and the rule of the context.
+    // The rule has the EFFECTIVE screen as its key, so a physical id from the
+    // map resolves to the virtual screen that it shows on a subdivided monitor.
+    const auto showWorkspaceHint = [this](const QString& text, const QString& screenId) {
         const QString effective = screenId.isEmpty() || PhosphorIdentity::VirtualScreenId::isVirtual(screenId)
             ? screenId
             : resolveVirtualScreenId(m_screenManager.get(), screenId, m_windowTracker);
         if (!navigationOsdAllowed(effective)) {
-            return;
-        }
-        if (m_settings->osdStyle() == OsdStyle::Text) {
-            showSystemOsd(isRefusal ? QStringLiteral("dialog-cancel") : QStringLiteral("dialog-information"), text);
-            return;
-        }
-        if (!m_overlayService) {
             return;
         }
         m_overlayService->showMessageOsd(text, QStringLiteral("info"), effective);
@@ -321,8 +311,7 @@ void EngineRuntime::initializeWorkspaces()
     connect(controller, &WorkspaceController::snapBackOccurred, wiring,
             [this, showWorkspaceHint](const QString& screenId) {
                 if (m_settings->workspacesSnapBackOsdHint()) {
-                    showWorkspaceHint(RuntimeI18n::tr("That workspace is on another monitor.", "OSD hint"), screenId,
-                                      /*isRefusal=*/true);
+                    showWorkspaceHint(RuntimeI18n::tr("That workspace is on another monitor.", "OSD hint"), screenId);
                 }
             });
     // A window mapped onto a workspace during its removal window and KWin
@@ -333,13 +322,13 @@ void EngineRuntime::initializeWorkspaces()
                 if (m_settings->workspacesSnapBackOsdHint()) {
                     showWorkspaceHint(
                         RuntimeI18n::tr("That workspace closed. The window moved to the current one.", "OSD hint"),
-                        screenId, /*isRefusal=*/false);
+                        screenId);
                 }
             });
     // Desktop-cap degradation hint (once per episode, reconciler-gated).
     // Screen-less: the cap is global.
     connect(reconciler, &PhosphorWorkspaces::WorkspaceReconciler::capReached, wiring, [showWorkspaceHint]() {
-        showWorkspaceHint(RuntimeI18n::tr("Workspace limit reached.", "OSD hint"), QString(), /*isRefusal=*/true);
+        showWorkspaceHint(RuntimeI18n::tr("Workspace limit reached.", "OSD hint"), QString());
     });
     // The screen that adopts externally created desktops and realizes
     // unpinned named workspaces: the one the user is working on, asked at the
@@ -406,7 +395,7 @@ void EngineRuntime::initializeWorkspaces()
                         text = RuntimeI18n::tr("There is no column to move.", "OSD hint");
                         break;
                     }
-                    showWorkspaceHint(text, stripScreen, /*isRefusal=*/true);
+                    showWorkspaceHint(text, stripScreen);
                     return;
                 }
                 // The column is enumerated HERE, at chord time, while the move

@@ -60,13 +60,6 @@ const QHash<QString, QHash<QString, QString>>& enumLabelTable()
         t.insert(pairKey(CD::windowsAppearanceGroup(), CD::opacityTintScopeKey()), scopeLabels);
 
         // ── Snapping overlay ────────────────────────────────────────────────
-        t.insert(
-            pairKey(CD::snappingEffectsGroup(), CD::osdStyleKey()),
-            {
-                {QStringLiteral("none"), PlacementI18n::tr("None", "@item:inlistbox OSD style, show no OSD at all")},
-                {QStringLiteral("text"), PlacementI18n::tr("Text only")},
-                {QStringLiteral("preview"), PlacementI18n::tr("Visual preview")},
-            });
         t.insert(pairKey(CD::snappingEffectsGroup(), CD::overlayDisplayModeKey()),
                  {
                      {QStringLiteral("zoneRectangles"), PlacementI18n::tr("Full zone highlight")},

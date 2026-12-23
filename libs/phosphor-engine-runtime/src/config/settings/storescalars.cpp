@@ -331,6 +331,8 @@ P_STORE_GET(bool, showOsdOnDesktopSwitch, snappingEffectsGroup, osdOnDesktopSwit
 P_STORE_SET_BOOL(setShowOsdOnDesktopSwitch, snappingEffectsGroup, osdOnDesktopSwitchKey, showOsdOnDesktopSwitchChanged)
 P_STORE_GET(bool, showNavigationOsd, snappingEffectsGroup, navigationOsdKey, bool)
 P_STORE_SET_BOOL(setShowNavigationOsd, snappingEffectsGroup, navigationOsdKey, showNavigationOsdChanged)
+P_STORE_GET(bool, showOsd, snappingEffectsGroup, showOsdKey, bool)
+P_STORE_SET_BOOL(setShowOsd, snappingEffectsGroup, showOsdKey, showOsdChanged)
 
 // ── Shared inner/outer gaps (PhosphorConfig::Store-backed, "Gaps" group) ─────
 // Read on demand through m_store (validator clamps to the declared gap range);

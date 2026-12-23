@@ -864,8 +864,8 @@ void appendExclusionsSchema(PhosphorConfig::Schema& schema)
 }
 
 // ─── Display ────────────────────────────────────────────────────────────────
-// Snapping.Behavior.Display plus the Effects sub-group. Enum ints (OsdStyle,
-// OverlayDisplayMode) get validIntOr snap-to-default validators.
+// Snapping.Behavior.Display plus the Effects sub-group. The enum int
+// (OverlayDisplayMode) gets a validIntOr snap-to-default validator.
 //
 // Per-mode disable lists (formerly Display.{Snapping,Autotile}Disabled*)
 // are NOT in the schema: as of the window-rule refactor (PR #477) every
@@ -898,6 +898,7 @@ void appendDisplaySchema(PhosphorConfig::Schema& schema)
          QStringLiteral("Display a number label inside each zone.")},
         {CD::flashOnSwitchKey(), CD::flashOnSwitch(), QMetaType::Bool,
          QStringLiteral("Briefly flash the zones when switching between layouts.")},
+        {CD::showOsdKey(), CD::showOsd(), QMetaType::Bool, QStringLiteral("Show on-screen displays.")},
         {CD::osdOnLayoutSwitchKey(), CD::showOsdOnLayoutSwitch(), QMetaType::Bool,
          QStringLiteral("Show notification when switching between zone layouts.")},
         {CD::osdOnDesktopSwitchKey(), CD::showOsdOnDesktopSwitch(), QMetaType::Bool,
@@ -907,13 +908,6 @@ void appendDisplaySchema(PhosphorConfig::Schema& schema)
         // validIntOr, not clampInt, per the enum-key convention documented in
         // settingsschema_p.h: qBound would reinterpret an out-of-range stored
         // value as the nearest enumerator instead of snapping to the default.
-        {CD::osdStyleKey(), CD::osdStyle(), QMetaType::Int, QStringLiteral("Visual style of on-screen notifications."),
-         validIntOr(
-             {static_cast<int>(OsdStyle::None), static_cast<int>(OsdStyle::Text), static_cast<int>(OsdStyle::Preview)},
-             CD::osdStyle()),
-         intChoices({{static_cast<int>(OsdStyle::None), "none"_L1},
-                     {static_cast<int>(OsdStyle::Text), "text"_L1},
-                     {static_cast<int>(OsdStyle::Preview), "preview"_L1}})},
         {CD::overlayDisplayModeKey(), CD::overlayDisplayMode(), QMetaType::Int,
          QStringLiteral("How zones appear while dragging a window."),
          validIntOr({static_cast<int>(OverlayDisplayMode::ZoneRectangles),

@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
-#include <PhosphorEngineRuntime/ISystemOsd.h>
 
 #include <QGuiApplication>
 #include <QStandardPaths>
@@ -336,13 +335,6 @@ void EngineRuntime::prepareForSleep(bool goingToSleep)
 {
     if (m_overlayService) {
         m_overlayService->prepareForSleep(goingToSleep);
-    }
-}
-
-void EngineRuntime::showSystemOsd(const QString& iconName, const QString& text)
-{
-    if (m_systemOsd) {
-        m_systemOsd->showText(iconName, text);
     }
 }
 

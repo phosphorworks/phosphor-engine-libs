@@ -141,7 +141,7 @@ public:
     Q_PROPERTY(bool showOsdOnDesktopSwitch READ showOsdOnDesktopSwitch WRITE setShowOsdOnDesktopSwitch NOTIFY
                    showOsdOnDesktopSwitchChanged)
     Q_PROPERTY(bool showNavigationOsd READ showNavigationOsd WRITE setShowNavigationOsd NOTIFY showNavigationOsdChanged)
-    Q_PROPERTY(int osdStyle READ osdStyleInt WRITE setOsdStyleInt NOTIFY osdStyleChanged)
+    Q_PROPERTY(bool showOsd READ showOsd WRITE setShowOsd NOTIFY showOsdChanged)
     Q_PROPERTY(int overlayDisplayMode READ overlayDisplayModeInt WRITE setOverlayDisplayModeInt NOTIFY
                    overlayDisplayModeChanged)
 
@@ -1097,10 +1097,8 @@ public:
     void setShowOsdOnDesktopSwitch(bool show) override;
     bool showNavigationOsd() const override;
     void setShowNavigationOsd(bool show) override;
-    OsdStyle osdStyle() const override;
-    void setOsdStyle(OsdStyle style) override;
-    int osdStyleInt() const;
-    void setOsdStyleInt(int style);
+    bool showOsd() const override;
+    void setShowOsd(bool show) override;
     OverlayDisplayMode overlayDisplayMode() const override;
     void setOverlayDisplayMode(OverlayDisplayMode mode) override;
     int overlayDisplayModeInt() const;

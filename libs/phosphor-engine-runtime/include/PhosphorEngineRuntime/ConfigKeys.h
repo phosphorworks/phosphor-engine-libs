@@ -359,7 +359,7 @@ public:
     P_CONFIG_KEY(osdOnLayoutSwitchKey, "OsdOnLayoutSwitch")
     P_CONFIG_KEY(osdOnDesktopSwitchKey, "OsdOnDesktopSwitch")
     P_CONFIG_KEY(navigationOsdKey, "NavigationOsd")
-    P_CONFIG_KEY(osdStyleKey, "OsdStyle")
+    P_CONFIG_KEY(showOsdKey, "ShowOsd")
     P_CONFIG_KEY(overlayDisplayModeKey, "OverlayDisplayMode")
 
     // ═══════════════════════════════════════════════════════════════════════════
