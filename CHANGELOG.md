@@ -85,7 +85,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: the default look of a zone is the one of the design system: a thin fill in the color of a
   surface, an edge of 1 px in a weak tone of the text, and corners of 14 px. A value that the user saved still
   applies. A zone that gets the window always has an edge in the highlight color. A zone in a picture of a layout is a
-  solid tile. `IZoneVisualizationSettings` has `inactiveColorRaw` and `borderColorRaw`, which breaks the API.
+  solid tile. In a light scheme the default fill is stronger, so that a dark wallpaper does not make the names hard to
+  read. In each scheme, snap assist draws the border of a zone over its fill, as the zone overlay does.
+  `IZoneVisualizationSettings` has `inactiveColorRaw` and `borderColorRaw`, which breaks the API.
 - The bundled layout "BSP" has the name "Offset Grid". Its id stays the same.
 - `phosphor-scroll-engine`: `ScrollVisibleTile` has four new fields. The struct changes size and member layout, so this
   breaks the ABI. Rebuild consumers against the new header.

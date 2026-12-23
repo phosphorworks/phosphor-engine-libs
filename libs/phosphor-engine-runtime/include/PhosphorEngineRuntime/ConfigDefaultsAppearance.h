@@ -113,6 +113,13 @@ public:
     {
         return 0.45;
     }
+    /// The default in a light scheme. The thin fill lets a dark wallpaper
+    /// through, and the names and numbers on the zone are dark there. This fill
+    /// is as light over a black wallpaper as the design shows it over a light one.
+    static constexpr double inactiveOpacityLight()
+    {
+        return 0.85;
+    }
     static constexpr qreal inactiveOpacityMin()
     {
         return 0.0;

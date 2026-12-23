@@ -390,7 +390,7 @@ inline QColor pictureInactiveColor(const IZoneVisualizationSettings* settings,
                                                   : settings->inactiveColor();
 }
 
-inline QColor pictureBorderColor(const IZoneVisualizationSettings* settings,
+inline QColor pictureBorderColor(const ISettings* settings,
                                  const PhosphorZones::ContextOverlayOverride* overlayOverride)
 {
     if (overlayOverride && overlayOverride->borderColor) {
@@ -400,8 +400,32 @@ inline QColor pictureBorderColor(const IZoneVisualizationSettings* settings,
         return settings->borderColor();
     }
     QColor edge = QGuiApplication::palette().color(QPalette::Active, QPalette::WindowText);
-    edge.setAlphaF(0.08F);
+    // Theme.line of the design system. An edge that is dark on a light tile
+    // needs more of its color for the same contrast.
+    edge.setAlphaF(settings->colorSchemeToken() == QLatin1String("light") ? 0.13F : 0.08F);
     return edge;
+}
+
+/// The opacity of the fill of a zone that waits for a window. It is the setting,
+/// but a light scheme has a stronger default (ConfigDefaults::inactiveOpacityLight).
+/// The stronger default is only for a zone in the color of the scheme: an opacity
+/// or a color of the user or of a rule stays as it is. The store does not keep
+/// a value that is equal to the default, so a user who selects the default value
+/// also gets the stronger fill.
+inline qreal zoneInactiveOpacity(const ISettings* settings,
+                                 const PhosphorZones::ContextOverlayOverride* overlayOverride)
+{
+    if (overlayOverride && overlayOverride->inactiveOpacity) {
+        return *overlayOverride->inactiveOpacity;
+    }
+    const qreal opacity = settings->inactiveOpacity();
+    const bool userColor =
+        (overlayOverride && overlayOverride->inactiveColor) || !settings->inactiveColorRaw().isEmpty();
+    if (userColor || !qFuzzyCompare(1.0 + opacity, 1.0 + ConfigDefaults::inactiveOpacity())) {
+        return opacity;
+    }
+    const bool light = settings->colorSchemeToken() == QLatin1String("light");
+    return light ? ConfigDefaults::inactiveOpacityLight() : opacity;
 }
 
 /// Write the common zone color/opacity appearance settings to a QML window.
@@ -412,7 +436,7 @@ inline QColor pictureBorderColor(const IZoneVisualizationSettings* settings,
 /// global @p settings value — a context overlay-appearance rule (SetOverlay*)
 /// layering on top of config. An unset override field falls through to the
 /// global setting, so config stays authoritative.
-inline void writeColorSettings(QObject* window, const IZoneVisualizationSettings* settings,
+inline void writeColorSettings(QObject* window, const ISettings* settings,
                                const PhosphorZones::ContextOverlayOverride* overlayOverride = nullptr,
                                ZoneColorUse use = ZoneColorUse::Zone)
 {
@@ -428,8 +452,7 @@ inline void writeColorSettings(QObject* window, const IZoneVisualizationSettings
                      ov && ov->borderColor ? *ov->borderColor : settings->borderColor());
     writeQmlProperty(window, QStringLiteral("activeOpacity"),
                      ov && ov->activeOpacity ? *ov->activeOpacity : settings->activeOpacity());
-    writeQmlProperty(window, QStringLiteral("inactiveOpacity"),
-                     ov && ov->inactiveOpacity ? *ov->inactiveOpacity : settings->inactiveOpacity());
+    writeQmlProperty(window, QStringLiteral("inactiveOpacity"), zoneInactiveOpacity(settings, ov));
     if (use == ZoneColorUse::Zone) {
         return;
     }
