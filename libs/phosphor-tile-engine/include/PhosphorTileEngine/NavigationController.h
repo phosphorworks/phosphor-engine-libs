@@ -280,15 +280,12 @@ private:
      * propagateGlobalSplitRatio, which is a passive refresh and so is deliberately
      * limited to the current context.
      *
-     * The callback receives each state's screen id so callers can skip screens
-     * carrying a per-screen override of the KEY they write — setGlobalSplitRatio
-     * skips a SplitRatio override, setGlobalMasterCount a MasterCount one
-     * (mirroring propagateGlobalSplitRatio / propagateGlobalMasterCount). Any
-     * other per-screen override on the screen is irrelevant and does not skip it.
-     * It returns whether it wrote the state; a pass that wrote nothing retiles
-     * nothing.
+     * The callers skip a state whose TuningSource has an override of the value
+     * they write. Any other override is irrelevant and does not skip it. The
+     * callback returns whether it wrote the state; a pass that wrote nothing
+     * retiles nothing.
      */
-    void applyToAllStates(const std::function<bool(const QString& screenId, PhosphorTiles::TilingState*)>& operation);
+    void applyToAllStates(const std::function<bool(PhosphorTiles::TilingState*)>& operation);
 
     AutotileEngine* m_engine = nullptr;
 };

@@ -107,27 +107,6 @@ void AutotileEngine::setAlgorithm(const QString& algorithmId)
         return;
     }
 
-    // A per-screen Algorithm override pins that screen's effective algorithm, so
-    // this global switch does not touch it. Shared by the tuning drop here, the
-    // re-seed loop, and the split-tree/script-state clear loop below.
-    const auto hasAlgoOverride = [this](const QString& screenId) {
-        return hasPerScreenOverride(screenId, PerScreenKeys::Algorithm);
-    };
-
-    // Switching algorithms resets ratios/counts to the new algorithm's saved or
-    // default values, so per-desktop user tunings no longer apply — drop them.
-    // Only for states whose screen follows the global algorithm, though: an
-    // Algorithm-overridden screen keeps its effective algorithm across this
-    // switch, so its tunings are still live and must survive (same gate as the
-    // state-clear loop below). The re-seed loop below refreshes current-context
-    // states synchronously; other desktops re-seed on their own next propagate.
-    m_userTunedSplitRatio.removeIf([&](const auto& key) {
-        return !hasAlgoOverride(key.screenId);
-    });
-    m_userTunedMasterCount.removeIf([&](const auto& key) {
-        return !hasAlgoOverride(key.screenId);
-    });
-
     PhosphorTiles::TilingAlgorithm* oldAlgo = registry->algorithm(m_algorithmId);
     PhosphorTiles::TilingAlgorithm* newAlgo = registry->algorithm(newId);
     const int oldMaxWindows = m_config->maxWindows;
@@ -214,27 +193,6 @@ void AutotileEngine::setAlgorithm(const QString& algorithmId)
         // initializing on the first-ever call (oldAlgo null): the save block
         // above already persisted the outgoing algorithm's values when present.
         restorePerAlgoSettings(newAlgo, savedIt);
-        // Re-seed the restored ratio/count onto current-context states. Mirrors
-        // propagateGlobalSplitRatio()/propagateGlobalMasterCount() with one
-        // extra skip: Algorithm-overridden screens keep their effective
-        // algorithm across this switch, so their live ratios/counts must
-        // survive. That skip stays out of the shared propagate helpers because
-        // the settings-refresh path must keep reaching those screens. No
-        // m_userTuned* check needed: the selective drop above pruned the tuned
-        // sets to exactly the Algorithm-overridden states skipped here.
-        for (auto it = m_states.states().constBegin(); it != m_states.states().constEnd(); ++it) {
-            const auto& key = it.key();
-            if (!it.value() || key.desktop != currentKeyForScreen(key.screenId).desktop
-                || key.activity != m_context.currentActivity() || hasAlgoOverride(key.screenId)) {
-                continue;
-            }
-            if (!hasPerScreenOverride(key.screenId, PerScreenKeys::SplitRatio)) {
-                it.value()->setSplitRatio(m_config->splitRatio);
-            }
-            if (!hasPerScreenOverride(key.screenId, PerScreenKeys::MasterCount)) {
-                it.value()->setMasterCount(m_config->masterCount);
-            }
-        }
     }
 
     // Commit the new algorithm id BEFORE the write-back block so that any
@@ -246,11 +204,6 @@ void AutotileEngine::setAlgorithm(const QString& algorithmId)
     // observable window where m_algorithmId disagreed with the value
     // being persisted.
     m_algorithmEverSet = true;
-    // The outgoing global id, captured before the assignment below. The state
-    // clear further down needs it to tell a screen that FOLLOWED the old global
-    // from one pinned to its own algorithm, and by then m_algorithmId is the
-    // incoming id and can no longer answer that.
-    const QString previousAlgorithmId = m_algorithmId;
     m_algorithmId = newId;
     m_config->algorithmId = newId;
 
@@ -285,34 +238,10 @@ void AutotileEngine::setAlgorithm(const QString& algorithmId)
         writeBackTuning();
     }
 
-    // Clear stale per-algorithm state, but only on states whose effective
-    // algorithm follows the global one. Screens with a per-screen Algorithm
-    // override keep their effective algorithm across this global switch (see
-    // the retile loop below), so their split trees and script state are still
-    // live and must survive.
-    //
-    // Split trees: cleared when switching away from a memory algorithm.
-    // Without this, deserialized trees from a previous DwindleMemory session
-    // persist after algorithm switch, wasting memory and risking confusion.
-    //
-    // Script state: the per-algorithm script-state bag is opaque state private
-    // to the previous algorithm (e.g. an aligned grid's column fractions) with
-    // no meaning to the next — a different scripted algorithm that also opts
-    // into supportsScriptState must not inherit it. Unlike the split tree
-    // (which two memory algorithms can meaningfully share), script state has
-    // no cross-algorithm validity, so it is wiped on every effective change.
-    //
-    // Must happen BEFORE emitting algorithmChanged so that listeners see
-    // consistent state (no stale trees from the old algorithm). Safe because
-    // this point is reached only when the algorithm id changed (early return
-    // above), so every non-overridden state's effective algorithm changed.
-    // The resolver owns this: it is the same wipe a per-screen effective change
-    // runs, and it is the only place that knows what each screen's states were
-    // BUILT UNDER. Deriving that here from hasAlgoOverride cannot work — a
-    // toggle-off has already dropped the in-memory override, so a screen pinned
-    // by persisted settings reads as a follower and its rescued bag is destroyed
-    // one step after the teardown saved it.
-    m_configResolver->applyGlobalAlgorithmChange(previousAlgorithmId, m_algorithmId);
+    // The states that followed the old global algorithm get the ratio and the master count of the new one, and lose
+    // what the old one or the user left there. A state that runs an algorithm of its own keeps all of it. This comes
+    // before algorithmChanged, so that a listener sees consistent state.
+    m_configResolver->applyGlobalAlgorithmChange();
 
     Q_EMIT algorithmChanged(m_algorithmId);
 
@@ -392,35 +321,12 @@ PhosphorTiles::TilingState* AutotileEngine::tilingStateForKey(const TilingStateK
         // Create new state for this screen+desktop+activity with parent ownership
         auto* state = new PhosphorTiles::TilingState(key.screenId, this);
 
-        // Initialize with the SCREEN's baseline, not the global one: a state
-        // made for a context out of view (a desktop the screen does not show,
-        // as after a daemon restart) must start where the screen's current
-        // context did. A per-screen override first; then, for a screen pinned
-        // to an algorithm other than the global one, that algorithm's default
-        // ratio, the value applyPerScreenConfig gives the current state on the
-        // same switch; then the global config.
-        const QVariantMap overrides = m_configResolver->perScreenOverrides(key.screenId);
-        qreal splitRatio = m_config->splitRatio;
-        if (const auto ratio = overrides.constFind(QString(PerScreenKeys::SplitRatio)); ratio != overrides.constEnd()) {
-            splitRatio = std::clamp(ratio->toDouble(), PhosphorTiles::AutotileDefaults::MinSplitRatio,
-                                    PhosphorTiles::AutotileDefaults::MaxSplitRatio);
-        } else if (const auto algo = overrides.constFind(QString(PerScreenKeys::Algorithm));
-                   algo != overrides.constEnd() && algo->toString() != m_algorithmId && m_algorithmRegistry) {
-            if (const PhosphorTiles::TilingAlgorithm* pinned = m_algorithmRegistry->algorithm(algo->toString())) {
-                splitRatio = pinned->defaultSplitRatio();
-            }
-        }
-        int masterCount = m_config->masterCount;
-        if (const auto count = overrides.constFind(QString(PerScreenKeys::MasterCount));
-            count != overrides.constEnd()) {
-            masterCount = std::clamp(count->toInt(), PhosphorTiles::AutotileDefaults::MinMasterCount,
-                                     PhosphorTiles::AutotileDefaults::MaxMasterCount);
-        }
-        state->setMasterCount(masterCount);
-        state->setSplitRatio(splitRatio);
-        // Recover a bag a teardown rescued for this key, when it was written by
-        // the algorithm still in effect. Usually a no-op — the stash is empty
-        // unless this key was torn down earlier in the session.
+        // The baseline of the SCREEN and not the global one. The overrides in memory are those of the context in
+        // view. Another context starts from what the engine kept of it, else from a guess that settleCurrentState
+        // corrects when the context comes into view.
+        const PhosphorTiles::TuningSource* const kept =
+            key != currentKeyForScreen(key.screenId) ? keptTuningSource(key) : nullptr;
+        m_configResolver->seedState(*state, kept ? *kept : m_configResolver->tuningSource(key.screenId));
         restoreStashedScriptState(key, state);
         return state;
     });
@@ -436,8 +342,9 @@ void AutotileEngine::stashScriptState(const TilingStateKey& key, PhosphorTiles::
     // will use it, and SplitTree is move-only by design.
     std::unique_ptr<PhosphorTiles::SplitTree> tree =
         state->splitTree() && !state->splitTree()->isEmpty() ? state->takeSplitTree() : nullptr;
-    if (bag.isEmpty() && !tree) {
-        // The state IS the truth for this key, so having neither erases any entry
+    KeptTuning tuning = keptTuning(key, *state);
+    if (bag.isEmpty() && !tree && !tuning.hasValues()) {
+        // The state IS the truth for this key, so having nothing erases any entry
         // stashed earlier rather than leaving it to shadow the emptiness. That is
         // what stops a wiped bag coming back: an algorithm switch clears the live
         // state, and without this erase a stale entry from a previous teardown
@@ -446,12 +353,73 @@ void AutotileEngine::stashScriptState(const TilingStateKey& key, PhosphorTiles::
         m_scriptStateStash.erase(key);
         return;
     }
-    // The screen's effective algorithm RIGHT NOW is the one whose script wrote
-    // this bag, which is why every caller harvests before dropping per-screen
-    // overrides — after the drop, effectiveAlgorithmId() has already fallen back
-    // to the global algorithm and would mislabel the bag.
-    m_scriptStateStash.insert_or_assign(
-        key, StashedScriptState{bag, std::move(tree), m_configResolver->effectiveAlgorithmId(key.screenId)});
+    m_scriptStateStash.insert_or_assign(key, StashedScriptState{bag, std::move(tree), std::move(tuning)});
+}
+
+KeptTuning AutotileEngine::keptTuning(const TilingStateKey& key, const PhosphorTiles::TilingState& state) const
+{
+    KeptTuning tuning{.source = state.tuningSource(), .splitRatio = std::nullopt, .masterCount = std::nullopt};
+    if (m_userTunedSplitRatio.contains(key)) {
+        tuning.splitRatio = state.splitRatio();
+    }
+    if (m_userTunedMasterCount.contains(key)) {
+        tuning.masterCount = state.masterCount();
+    }
+    return tuning;
+}
+
+void AutotileEngine::restoreTuning(const KeptTuning& tuning, const TilingStateKey& key,
+                                   PhosphorTiles::TilingState& state)
+{
+    const PhosphorTiles::TuningSource& now = state.tuningSource();
+    if (tuning.source.algorithmId != now.algorithmId) {
+        return;
+    }
+    if (tuning.splitRatio && tuning.source.splitRatioOverride == now.splitRatioOverride
+        && !m_userTunedSplitRatio.contains(key)) {
+        state.setSplitRatio(*tuning.splitRatio);
+        m_userTunedSplitRatio.insert(key);
+        if (state.calculatedZones().isEmpty()) {
+            // Windows that came before made the split tree with the ratio of the algorithm. The user resized nothing.
+            state.clearSplitTree();
+        }
+    }
+    if (tuning.masterCount && tuning.source.masterCountOverride == now.masterCountOverride
+        && !m_userTunedMasterCount.contains(key)) {
+        state.setMasterCount(*tuning.masterCount);
+        m_userTunedMasterCount.insert(key);
+    }
+}
+
+const PhosphorTiles::TuningSource* AutotileEngine::keptTuningSource(const TilingStateKey& key) const
+{
+    if (const auto it = m_scriptStateStash.find(key); it != m_scriptStateStash.end()) {
+        return &it->second.tuning.source;
+    }
+    if (m_evacueePark) {
+        for (const QVector<ParkedTileContext>& contexts : std::as_const(m_evacueePark->byOutput)) {
+            for (const ParkedTileContext& context : contexts) {
+                if (context.key == key) {
+                    return &context.tuning.source;
+                }
+            }
+        }
+    }
+    return nullptr;
+}
+
+void AutotileEngine::forEachKeptTuning(const std::function<void(KeptTuning&)>& change)
+{
+    for (auto& [key, entry] : m_scriptStateStash) {
+        change(entry.tuning);
+    }
+    if (m_evacueePark) {
+        for (QVector<ParkedTileContext>& contexts : m_evacueePark->byOutput) {
+            for (ParkedTileContext& context : contexts) {
+                change(context.tuning);
+            }
+        }
+    }
 }
 
 void AutotileEngine::restoreStashedScriptState(const TilingStateKey& key, PhosphorTiles::TilingState* state)
@@ -463,18 +431,16 @@ void AutotileEngine::restoreStashedScriptState(const TilingStateKey& key, Phosph
     if (it == m_scriptStateStash.end()) {
         return;
     }
-    const QString effectiveId = m_configResolver->effectiveAlgorithmId(key.screenId);
-    if (it->second.algorithmId != effectiveId) {
+    const QString effectiveId = state->tuningSource().algorithmId;
+    if (it->second.tuning.source.algorithmId != effectiveId) {
         // Refuse, but do NOT erase. This is the only thing enforcing "bags never
         // cross algorithms" for stashed state, and it has to stay purely
         // read-only, because a mismatch here does not prove the bag is dead — it
         // may only mean the resolver is not authoritative yet.
         //
         // Concretely: this runs from a find-or-CREATE factory with many callers,
-        // and Daemon::updateEngineScreens seeds window order for added screens
-        // BEFORE its applyPerScreenConfig loop reinstates per-screen overrides.
-        // Seeding materializes the state whenever it resolves a non-empty order.
-        // In that window a screen pinned to its own algorithm resolves to the
+        // and a toggle-off drops the per-screen overrides until the next
+        // applyPerScreenConfig. In that window a screen pinned to its own algorithm resolves to the
         // GLOBAL one, so the tag mismatches for a bag that is about to become
         // valid again a few statements later. Erasing on that reading destroyed
         // the rescued bag on exactly the screens the stash exists for.
@@ -484,14 +450,15 @@ void AutotileEngine::restoreStashedScriptState(const TilingStateKey& key, Phosph
         // and erases (see stashScriptState).
         qCDebug(PhosphorTileEngine::lcTileEngine)
             << "Not restoring stashed script state for" << key.screenId << "desktop" << key.desktop << "activity"
-            << key.activity << "- stashed under" << it->second.algorithmId << "but screen currently resolves to"
-            << effectiveId;
+            << key.activity << "- stashed under" << it->second.tuning.source.algorithmId
+            << "but screen currently resolves to" << effectiveId;
         return;
     }
-    // An entry can hold a tree and no bag, once an algorithm change has cleared
-    // the bag but left a tree the incoming memory algorithm still owns. Writing
-    // the empty bag through would clear a live one for no reason.
-    if (it->second.scriptState.isEmpty()) {
+    restoreTuning(it->second.tuning, key, *state);
+    // ONLY into an empty bag. A state that was never torn down can hold
+    // adjustments made AFTER the entry was written, when the toggle-off happened
+    // on another desktop. An entry can also hold a tree or a tuning and no bag.
+    if (it->second.scriptState.isEmpty() || !state->scriptState().isEmpty()) {
         return;
     }
     // Left in the stash on a match too, so a transient lookup that materializes a
@@ -542,40 +509,50 @@ void AutotileEngine::restoreStashedSplitTree(const TilingStateKey& key, Phosphor
     // there is no such ambiguity for a tree.
     //
     // The erase below is housekeeping, not the one-shot: it drops an entry that
-    // now holds neither a bag nor a tree.
-    if (it->second.scriptState.isEmpty()) {
+    // now holds nothing else.
+    if (it->second.scriptState.isEmpty() && !it->second.tuning.hasValues()) {
         m_scriptStateStash.erase(it);
     }
 }
 
-void AutotileEngine::dropStashedScriptStatesForAlgorithmChange(const QString& screenId, const QString& newAlgorithmId)
+bool AutotileEngine::canShareSplitTree(const QString& from, const QString& to) const
 {
-    // Mirrors what the live wipe does to a state on the same change: the bag
-    // always goes, the tree only when the incoming algorithm has no memory to
-    // carry it. Two memory algorithms genuinely share a tree, so dropping it
-    // here would lose a layout the live path would have kept.
-    auto* registry = algorithmRegistry();
-    PhosphorTiles::TilingAlgorithm* const newAlgo = registry ? registry->algorithm(newAlgorithmId) : nullptr;
-    const bool keepTrees = newAlgo && newAlgo->supportsMemory();
-    for (auto it = m_scriptStateStash.begin(); it != m_scriptStateStash.end();) {
-        if (it->first.screenId != screenId || it->second.algorithmId == newAlgorithmId) {
-            ++it;
-            continue;
-        }
-        it->second.scriptState = QJsonObject{};
-        if (!keepTrees) {
-            it->second.splitTree.reset();
-        }
-        // A surviving tree now belongs to the incoming algorithm, so retag —
-        // otherwise the next change would compare against the algorithm that
-        // wrote a bag which is no longer there.
-        it->second.algorithmId = newAlgorithmId;
-        if (it->second.scriptState.isEmpty() && !it->second.splitTree) {
-            it = m_scriptStateStash.erase(it);
-        } else {
-            ++it;
-        }
+    auto* const registry = algorithmRegistry();
+    const auto hasNoMemory = [registry](const QString& algorithmId) {
+        const PhosphorTiles::TilingAlgorithm* const algorithm = registry ? registry->algorithm(algorithmId) : nullptr;
+        return algorithm && !algorithm->supportsMemory();
+    };
+    return from == to || !(hasNoMemory(from) || hasNoMemory(to));
+}
+
+void AutotileEngine::settleStash(const TilingStateKey& key, const PhosphorTiles::TuningSource& now)
+{
+    const auto it = m_scriptStateStash.find(key);
+    if (it == m_scriptStateStash.end()) {
+        return;
     }
+    KeptTuning& tuning = it->second.tuning;
+    const bool switched = tuning.source.algorithmId != now.algorithmId;
+    // A new override ends what the user tuned before it, as in a live state.
+    if (switched || tuning.source.splitRatioOverride != now.splitRatioOverride) {
+        tuning.splitRatio.reset();
+    }
+    if (switched || tuning.source.masterCountOverride != now.masterCountOverride) {
+        tuning.masterCount.reset();
+    }
+    if (!switched) {
+        tuning.source = now;
+        return;
+    }
+    // Mirrors what the live wipe does to a state on the same change: the bag
+    // always goes, the tree only when the two algorithms cannot share it.
+    if (!it->second.splitTree || !canShareSplitTree(tuning.source.algorithmId, now.algorithmId)) {
+        m_scriptStateStash.erase(it);
+        return;
+    }
+    // The tree now belongs to the incoming algorithm.
+    it->second.scriptState = QJsonObject{};
+    tuning.source = now;
 }
 
 // Replaces an older screenStates() accessor that returned a const-ref to a
@@ -782,9 +759,8 @@ void AutotileEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId
         return matches(entry.first.screenId);
     });
     // Whole-screen reap: FORGET the resolver state for the physical id and
-    // every virtual sub-screen (overrides AND remembered algorithm ids —
-    // remembering for a screen with zero remaining states is dead
-    // bookkeeping, the same treatment as the orphaned-VS teardown). The
+    // every virtual sub-screen (its overrides, the same treatment as the
+    // orphaned-VS teardown). The
     // persisted per-screen settings survive, matching the toggle-off
     // contract. Per-id, because the resolver maps key on the EFFECTIVE
     // (possibly "/vs:N") id, not the physical one.

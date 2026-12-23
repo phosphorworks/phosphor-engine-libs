@@ -4,6 +4,8 @@
 #pragma once
 
 #include <PhosphorEngine/EngineTypes.h>
+#include <PhosphorTileEngine/AutotileEngineTypes.h>
+#include <PhosphorTiles/SplitTree.h>
 
 #include <QHash>
 #include <QJsonObject>
@@ -13,7 +15,7 @@
 #include <QStringList>
 #include <QVector>
 
-#include <optional>
+#include <memory>
 
 namespace PhosphorTileEngine {
 
@@ -31,12 +33,12 @@ struct ParkedTileContext
     /// Windows granted their place on a context out of view, by the key they
     /// may take it on when they arrive there.
     QHash<QString, PhosphorEngine::TilingStateKey> granted;
-    /// The user's own tuning of the context, when it had one, handed back once
-    /// with the first window the context takes back.
-    std::optional<qreal> splitRatio;
-    std::optional<int> masterCount;
+    /// The user's own tuning of the context, handed back once with the first
+    /// window the context takes back.
+    KeptTuning tuning;
     QJsonObject scriptState;
-    QString algorithmId;
+    /// The resizes of the user in a layout with memory. Shared, because the vector of the contexts copies.
+    std::shared_ptr<PhosphorTiles::SplitTree> splitTree;
     /// Each pending window's minimum. The release forgets the minimum, and
     /// windowMinSizeUpdated writes a new one here while the window is away.
     QHash<QString, QSize> minSizes;

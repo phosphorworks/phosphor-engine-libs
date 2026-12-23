@@ -1223,14 +1223,12 @@ void TilingStateStore::syncTreeLazyCreate()
     if (m_splitTree || m_tiledCount < 2) {
         return;
     }
-    const qreal ratio =
-        (std::abs(m_splitRatio - DefaultSplitRatio) <= SplitRatioHysteresis) ? m_splitRatio : DefaultSplitRatio;
     auto tree = std::make_unique<SplitTree>();
     tree->setRootSplitHorizontal(m_screenPortrait);
     tree->reserveNodes(m_tiledCount);
     for (uint32_t slot : m_order) {
         if ((m_flags[slot] & FlagFloating) == 0) {
-            tree->insertAtEnd(m_windowIds[slot], ratio);
+            tree->insertAtEnd(m_windowIds[slot], m_splitRatio);
         }
     }
     m_splitTree = std::move(tree);

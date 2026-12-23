@@ -99,7 +99,6 @@ constexpr int MaxRuntimeTreeDepth = 50; ///< Maximum recursion depth for split t
 constexpr int ScriptStateMaxBytes = 64 * 1024; ///< Max compact-JSON size of the bag
 constexpr int ScriptStateMaxDepth = 16; ///< Max object/array nesting depth
 constexpr int ScriptStateMaxKeys = 4096; ///< Max total object keys across the bag
-constexpr qreal SplitRatioHysteresis = 0.05; ///< Band within which algorithm-switch ratio reset is suppressed
 constexpr int MinMetadataWindows = 1;
 constexpr int MaxMetadataWindows = 100;
 /// Largest algorithm script the engine will load. LuauTileAlgorithm refuses

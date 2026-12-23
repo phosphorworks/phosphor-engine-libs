@@ -58,6 +58,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-tiles`, `phosphor-tile-engine`: a `TilingState` has a `TuningSource`, the algorithm and the overrides that
+  gave its values. `PerScreenConfigResolver::forgetScreen` and `forgetRememberedAlgorithmsForUnknownScreens` are gone,
+  because the resolver remembers no algorithm. `applyGlobalAlgorithmChange` takes no argument.
+  `StashedScriptState` has `tuning` in place of `algorithmId`. `applyPerScreenConfig` and `clearPerScreenConfig` no
+  longer make a state for a screen that has none. `AutotileDefaults::SplitRatioHysteresis` is gone. This breaks the API.
 - `phosphor-engine-runtime`: the names of the shortcuts and of their groups use sentence case, such as "Move window
   left". The names are the source texts of the translations. An app that translates them must change the source texts in
   its catalogs when it moves its pin, or the names show in English.
@@ -123,6 +128,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-tile-engine`: two desktops of one screen can run different algorithms, and each keeps its split ratio, its
+  master count and the layout that a script saved. Before, a switch between them set these back on both. A desktop also
+  keeps its values when only another desktop has a ratio or a master count from a rule. A screen with an algorithm of
+  its own starts with the values that the user saved for that algorithm.
+- `phosphor-tiles`: a layout with memory, such as "Dwindle (Memory)", uses the split ratio of a rule or of the user from
+  its first window on. Before, a ratio more than 5% from the default went back to the default.
+- `phosphor-tile-engine`: a screen keeps the split ratio and the master count that the user tuned when tiling goes off
+  and on again. A desktop also keeps them when another desktop shows while the output is away. A layout with memory
+  also gets the splits back that the user resized before the output went away. Before, a new global
+  algorithm reset the desktops of a screen without tiling that have the old one as their own.
 - `phosphor-placement-settings`: the field for a new preset size shows "55%", with no gap before the sign.
 - Four texts of the overlays show at weight 500, as the design says: the number of the navigation OSD, a shader error,
   and the notes for no zones and no layouts. They set no weight, so they showed at 400.

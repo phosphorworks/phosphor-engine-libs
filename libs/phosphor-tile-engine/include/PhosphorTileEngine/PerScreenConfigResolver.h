@@ -7,7 +7,9 @@
 #include <PhosphorEngine/PerScreenKeys.h>
 #include <PhosphorLayoutApi/EdgeGaps.h>
 #include <PhosphorTiles/AutotileConstants.h>
+#include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorTiles/SingleWindowAspect.h>
+#include <PhosphorTiles/TilingState.h>
 #include <QHash>
 #include <QString>
 #include <QVariantMap>
@@ -81,53 +83,38 @@ public:
     /**
      * @brief Update a single per-screen override value in-place
      *
-     * Used by shortcut handlers to persist runtime-adjusted values (e.g. split
-     * ratio, master count) back into the stored override map so they survive
-     * settings reloads and applyPerScreenConfig round-trips.
+     * Used by shortcut handlers to write a runtime-adjusted value (e.g. split
+     * ratio, master count) back into the stored override map. The next
+     * applyPerScreenConfig replaces the map. The value itself stays, because the
+     * state is marked as tuned.
      */
     void updatePerScreenOverride(const QString& screenId, const QString& key, const QVariant& value);
 
     /**
-     * @brief Drop a screen's in-memory overrides while REMEMBERING the algorithm
-     *        they resolved to (autotile toggle-off).
+     * @brief Drop the overrides of a screen in memory (autotile toggle-off, or a virtual screen that goes away).
      *
-     * Unlike clearPerScreenConfig() this restores nothing on the TilingState and
-     * schedules no retile — the caller is tearing the screen down. It also does
-     * NOT wipe state bags, and that is the point: dropping the in-memory map is
-     * not a configuration change. The persisted per-screen settings survive and
-     * re-derive the same algorithm on re-enable, so a wipe here would destroy the
-     * bags of every (desktop, activity) state the teardown left alive, on a
-     * comparison that only reads as a change because this call is what caused it.
-     *
-     * The resolved id is recorded instead, so the next genuine change compares
-     * against what the screen's states were actually built under. Use
-     * forgetScreen() for an id that is never coming back.
+     * This is a teardown and not a change of the configuration: no state changes, and no retile runs. The states of
+     * the other desktops keep their TuningSource, so a re-enable with the same overrides changes nothing in them.
      */
     void removeOverridesForScreen(const QString& screenId);
 
     /**
-     * @brief Drop remembered algorithms for screens that are no longer connected.
+     * @brief Give the state of @p screenId in the current context the values of its algorithm and overrides.
      *
-     * The mirror of the engine's stash purge, run on the same event: these ids
-     * describe bags that have just been discarded, so keeping them would leave a
-     * stale "old" side for a screen that is never coming back. Keyed on
-     * connectedness, NOT autotile membership — a screen merely toggled out of
-     * autotile keeps its memory, which is what marks it as pinned rather than
-     * following the global algorithm.
+     * The desktops of a screen can run different algorithms, and an override can change while another desktop shows.
+     * So each state is compared with its own TuningSource when its desktop comes into view. A state whose source is
+     * the same keeps all that the user tuned. Call it only when the overrides are those of the current context.
      */
-    void forgetRememberedAlgorithmsForUnknownScreens();
+    void settleCurrentState(const QString& screenId);
+
+    /// The source of the values that the current overrides of @p screenId give.
+    PhosphorTiles::TuningSource tuningSource(const QString& screenId) const;
+
+    /// Give @p source and its values to the new @p state.
+    void seedState(PhosphorTiles::TilingState& state, const PhosphorTiles::TuningSource& source) const;
 
     /**
-     * @brief Drop a screen's overrides AND the remembered algorithm, for an id
-     *        that will never be reused (an orphaned virtual screen).
-     *
-     * No wipe: the caller is destroying every state of the id, so there is
-     * nothing left to protect from crossing algorithms.
-     */
-    void forgetScreen(const QString& screenId);
-
-    /**
-     * @brief forgetScreen for every stored id matching @p pred — the
+     * @brief removeOverridesForScreen for every stored id matching @p pred — the
      * whole-OUTPUT reap. The maps key on effective ("/vs:N") ids, so a
      * removed physical monitor needs a predicate sweep to reach its
      * virtual sub-screens' entries.
@@ -135,35 +122,20 @@ public:
     void removeOverridesMatching(const std::function<bool(const QString&)>& pred);
 
     /**
-     * @brief Move the overrides and the remembered algorithm of the screen
-     *        @p oldId and its virtual screens to @p newId.
+     * @brief Move the overrides of the screen @p oldId and its virtual screens to @p newId.
      *
-     * The identifier flip of an output that stays connected
-     * (AutotileEngine::renameScreen). No wipe: the states move with the id.
+     * The identifier flip of an output that stays connected (AutotileEngine::renameScreen). The states move with the
+     * id.
      */
     void renameScreen(const QString& oldId, const QString& newId);
 
     /**
-     * @brief Apply a GLOBAL algorithm switch to every screen that follows it.
+     * @brief Give the new global algorithm to every state that follows it, on every desktop.
      *
-     * Called by AutotileEngine::setAlgorithm with the outgoing and incoming
-     * global ids. A screen follows the global one unless it is pinned by a
-     * per-screen Algorithm override, and the pinning must be read from what the
-     * screen's states were BUILT UNDER rather than from the live override map:
-     * a toggle-off has already dropped that map, so a screen pinned by persisted
-     * settings reads there as a follower. Acting on that reading wiped the bags
-     * of screens whose effective algorithm never moved.
-     *
-     * Only screens holding at least one live state are visited. A screen with no
-     * state anywhere keeps both its remembered id and its stashed bags, so a
-     * switch away and back hands them over intact.
-     *
-     * This is the single entry point for "the effective algorithm moved" on a
-     * global switch; per-screen changes reach the same wipe through
-     * applyPerScreenConfig. Keeping one implementation is deliberate — two of
-     * them disagreeing about the gate is what produced the bug above.
+     * The TuningSource of a state tells whether it does. The overrides in memory do not: they are those of the
+     * desktop in view, and a screen that is toggled off has none.
      */
-    void applyGlobalAlgorithmChange(const QString& previousGlobalId, const QString& newGlobalId);
+    void applyGlobalAlgorithmChange();
 
     /**
      * @brief Inject a per-context (window-rule) gap-override provider.
@@ -218,30 +190,19 @@ public:
 private:
     std::optional<QVariant> perScreenOverride(const QString& screenId, const QString& key) const;
 
-    /// Wipe the per-algorithm state bags (script state, and split tree when the
-    /// incoming algorithm lacks memory) on every (desktop, activity) state of
-    /// `screenId` when its effective algorithm changed. State bags never cross
-    /// algorithms; see the implementation comment for why this lives here.
-    void wipeStateBagsOnEffectiveAlgorithmChange(const QString& screenId, const QString& oldEffectiveId,
-                                                 const QString& newEffectiveId);
+    /// The overrides of @p screenId changed, and not only their copy in memory: settle its current context.
+    void overridesChanged(const QString& screenId);
 
-    /// Whether @p screenId followed the global algorithm that is being replaced,
-    /// and so should take the wipe a global switch runs. A live Algorithm
-    /// override always pins the screen; failing that the remembered "built
-    /// under" id decides, because a teardown may have dropped the map. See the
-    /// implementation for why the precedence is fixed rather than per caller.
-    bool screenFollowsGlobalAlgorithm(const QString& screenId, const QString& previousGlobalId) const;
+    /// Write the values of @p now into @p state where its source is another one, and drop what another algorithm
+    /// left there.
+    void settleState(const PhosphorEngine::PlacementStateKey& key, PhosphorTiles::TilingState& state,
+                     const PhosphorTiles::TuningSource& now);
 
     /// The Algorithm id stored in @p map, or @p fallback when the key is absent
     /// OR stores an empty string. The empty case matters: effectiveAlgorithmId
     /// treats an empty stored id as "no override", so every other reader has to
     /// agree or the wipe fires on a change nobody else can see.
     static QString algorithmIdFromMap(const QVariantMap& map, const QString& fallback);
-
-    /// What @p screenId's live states were last built under: the remembered id
-    /// when the screen has been through a toggle-off, else derived from
-    /// @p previousOverrides the way every caller used to derive it.
-    QString rememberedAlgorithmId(const QString& screenId, const QVariantMap& previousOverrides) const;
 
     /// The per-context (window-rule) gap map for @p screenId, or an empty map
     /// when no provider is wired. Resolving it runs a full
@@ -273,12 +234,6 @@ private:
 
     AutotileEngine* m_engine = nullptr;
     QHash<QString, QVariantMap> m_perScreenOverrides;
-    /// screenId -> the effective algorithm its states were last built under.
-    /// Written whenever a genuine change is resolved, and by the toggle-off
-    /// teardown that drops the override map. Read as the "old" side of the next
-    /// change, so a teardown that only the resolver forgot about is not mistaken
-    /// for the user reconfiguring the screen.
-    QHash<QString, QString> m_rememberedAlgorithmId;
     ContextGapProvider m_contextGapProvider{};
 };
 

@@ -1060,8 +1060,7 @@ void AutotileEngine::propagateGlobalSplitRatio(PropagateScope scope)
                 || it.key().activity != m_context.currentActivity())) {
             continue;
         }
-        if (it.value() && !hasPerScreenOverride(it.key().screenId, PerScreenKeys::SplitRatio)
-            && !m_userTunedSplitRatio.contains(it.key())) {
+        if (it.value() && !it.value()->tuningSource().splitRatioOverride && !m_userTunedSplitRatio.contains(it.key())) {
             it.value()->setSplitRatio(m_config->splitRatio);
         }
     }
@@ -1082,7 +1081,7 @@ void AutotileEngine::propagateGlobalMasterCount(PropagateScope scope)
                 || it.key().activity != m_context.currentActivity())) {
             continue;
         }
-        if (it.value() && !hasPerScreenOverride(it.key().screenId, PerScreenKeys::MasterCount)
+        if (it.value() && !it.value()->tuningSource().masterCountOverride
             && !m_userTunedMasterCount.contains(it.key())) {
             it.value()->setMasterCount(m_config->masterCount);
         }

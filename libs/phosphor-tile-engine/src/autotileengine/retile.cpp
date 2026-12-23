@@ -507,21 +507,22 @@ void AutotileEngine::setGlobalSplitRatio(qreal ratio)
     // settings-refresh path — otherwise the next propagate would skip the
     // just-set value on still-tuned current-desktop states.
     //
-    // This clear spans EVERY key, so the write below must span every state to
-    // match: NavigationController::setGlobalSplitRatio walks all of them. Do not
+    // This clear spans every key without an override of the ratio, so the write
+    // below must span the same states:
+    // NavigationController::setGlobalSplitRatio walks all of them. Do not
     // narrow one scope without the other. A clear that outruns the write leaves a
     // state holding a tuned value with no flag protecting it, and the next
     // propagateGlobalSplitRatio to run while that state's desktop is current
     // overwrites the user's value — a clobber deferred until some unrelated
     // settings refresh, which is what makes it so hard to trace back here.
-    m_userTunedSplitRatio.clear();
+    dropAllTunedSplitRatios();
     m_navigation->setGlobalSplitRatio(ratio);
 }
 
 void AutotileEngine::setGlobalMasterCount(int count)
 {
     // Same clear-scope/write-scope pairing as setGlobalSplitRatio above.
-    m_userTunedMasterCount.clear();
+    dropAllTunedMasterCounts();
     m_navigation->setGlobalMasterCount(count);
 }
 

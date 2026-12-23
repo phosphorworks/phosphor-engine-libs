@@ -569,20 +569,16 @@ void NavigationController::increaseMasterRatio(qreal delta)
 
     if (changed) {
         if (m_engine->hasPerScreenOverride(screenId, PerScreenKeys::SplitRatio)) {
-            // This screen carries an explicit per-screen ratio override — keep it
-            // in sync so the value persists across settings reloads
-            // (applyPerScreenConfig reads the stored override).
+            // A state made for another desktop starts with the override in memory.
             m_engine->updatePerScreenOverride(screenId, PerScreenKeys::SplitRatio, resultRatio);
-        } else {
-            // No override: keep the adjustment local to the active
-            // screen+desktop+activity's TilingState (set above, serialized with the
-            // session state). Mark it user-tuned so propagateGlobalSplitRatio leaves
-            // it alone on a settings refresh, and deliberately do NOT write the
-            // global config / settings — a per-desktop ratio tweak is not a new
-            // global default and must not bleed to sibling screens, other desktops,
-            // or other activities.
-            m_engine->noteSplitRatioUserTuned(screenId);
         }
+        // Keep the adjustment local to the active screen+desktop+activity's
+        // TilingState (set above). Mark it user-tuned, so a settings refresh
+        // leaves it alone and a toggle-off keeps it, and deliberately do NOT
+        // write the global config / settings — a per-desktop ratio tweak is not
+        // a new global default and must not bleed to sibling screens, other
+        // desktops, or other activities.
+        m_engine->noteSplitRatioUserTuned(screenId);
 
         if (m_engine->isEnabled()) {
             m_engine->retileAfterOperation(screenId, true);
@@ -607,11 +603,10 @@ void NavigationController::setGlobalSplitRatio(qreal ratio)
     ratio = std::clamp(ratio, PhosphorTiles::AutotileDefaults::MinSplitRatio,
                        PhosphorTiles::AutotileDefaults::MaxSplitRatio);
     m_engine->config()->splitRatio = ratio;
-    applyToAllStates([this, ratio](const QString& screenId, PhosphorTiles::TilingState* state) {
-        // Screens carrying an explicit per-screen SplitRatio override keep it,
-        // mirroring propagateGlobalSplitRatio — writing them here would only
-        // last until the next settings refresh resurfaces the override.
-        if (m_engine->hasPerScreenOverride(screenId, PerScreenKeys::SplitRatio)) {
+    applyToAllStates([ratio](PhosphorTiles::TilingState* state) {
+        // A state with a SplitRatio override keeps it. The state knows this, because the overrides in memory are
+        // only those of the desktop in view.
+        if (state->tuningSource().splitRatioOverride) {
             return false;
         }
         state->setSplitRatio(ratio);
@@ -624,10 +619,8 @@ void NavigationController::setGlobalMasterCount(int count)
     count = std::clamp(count, PhosphorTiles::AutotileDefaults::MinMasterCount,
                        PhosphorTiles::AutotileDefaults::MaxMasterCount);
     m_engine->config()->masterCount = count;
-    applyToAllStates([this, count](const QString& screenId, PhosphorTiles::TilingState* state) {
-        // Screens carrying an explicit per-screen MasterCount override keep
-        // it, mirroring propagateGlobalMasterCount.
-        if (m_engine->hasPerScreenOverride(screenId, PerScreenKeys::MasterCount)) {
+    applyToAllStates([count](PhosphorTiles::TilingState* state) {
+        if (state->tuningSource().masterCountOverride) {
             return false;
         }
         state->setMasterCount(count);
@@ -656,18 +649,11 @@ void NavigationController::adjustMasterCount(int delta)
 
     if (changed) {
         if (m_engine->hasPerScreenOverride(screenId, PerScreenKeys::MasterCount)) {
-            // Explicit per-screen override — keep it in sync so it persists across
-            // settings reloads (applyPerScreenConfig reads the stored override).
+            // A state made for another desktop starts with the override in memory.
             m_engine->updatePerScreenOverride(screenId, PerScreenKeys::MasterCount, resultCount);
-        } else {
-            // No override: keep the adjustment local to the active
-            // screen+desktop+activity's TilingState (set above, serialized with
-            // the session state). Mark it user-tuned so propagateGlobalMasterCount
-            // leaves it alone on a refresh, and deliberately do NOT write the
-            // global config / settings — a per-desktop master-count tweak is not
-            // a new global default.
-            m_engine->noteMasterCountUserTuned(screenId);
         }
+        // Local to the active state and marked, as the split ratio above.
+        m_engine->noteMasterCountUserTuned(screenId);
 
         if (m_engine->isEnabled()) {
             m_engine->retileAfterOperation(screenId, true);
@@ -912,8 +898,7 @@ QStringList NavigationController::tiledWindowsForFocusedScreen(QString& outScree
     return {};
 }
 
-void NavigationController::applyToAllStates(
-    const std::function<bool(const QString& screenId, PhosphorTiles::TilingState*)>& operation)
+void NavigationController::applyToAllStates(const std::function<bool(PhosphorTiles::TilingState*)>& operation)
 {
     if (m_engine->m_states.states().isEmpty()) {
         return; // No states to modify
@@ -933,7 +918,7 @@ void NavigationController::applyToAllStates(
         if (!it.value()) {
             continue;
         }
-        if (!operation(it.key().screenId, it.value())) {
+        if (!operation(it.value())) {
             continue;
         }
         // Under per-output virtual desktops (#648) the desktop is resolved

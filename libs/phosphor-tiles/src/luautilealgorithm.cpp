@@ -841,13 +841,6 @@ void LuauTileAlgorithm::prepareTilingState(TilingState* state) const
         return;
     }
 
-    const qreal currentRatio = state->splitRatio();
-    const qreal defRatio = defaultSplitRatio();
-    if (currentRatio > defRatio + AutotileDefaults::SplitRatioHysteresis
-        || currentRatio < defRatio - AutotileDefaults::SplitRatioHysteresis) {
-        state->setSplitRatio(defRatio);
-    }
-
     const QStringList tiledWindows = state->tiledWindows();
     if (tiledWindows.size() <= 1) {
         return;

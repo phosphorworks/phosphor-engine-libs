@@ -355,6 +355,11 @@ void AutotileEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicat
 
 void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
 {
+    // The overrides are now those of the current desktop. An assignment can have changed while another one showed.
+    for (const QString& screenId : screens) {
+        m_configResolver->settleCurrentState(screenId);
+        settleStash(currentKeyForScreen(screenId), m_configResolver->tuningSource(screenId));
+    }
     if (m_autotileScreens == screens) {
         // Must consume the desktop-context-switch flag even on early return.
         // Without this, a desktop switch between two desktops with the same
@@ -415,28 +420,10 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
     // shortly after (via KWin effect re-notification) have a state ready.
     for (const QString& screenId : added) {
         PhosphorTiles::TilingState* const addedState = tilingStateForScreen(screenId);
-        // Hand back a bag rescued when this screen was toggled off. The state
-        // factory attempts this too, for a context re-created later (a desktop
-        // switch back to where the toggle happened), but the factory alone is not
-        // enough on the re-enable path: the daemon applies per-screen config
-        // BEFORE re-activating screens, and applyPerScreenConfig both creates the
-        // state and then wipes its bag. That wipe compares against a resolver that
-        // no longer remembers this screen's algorithm — the toggle-off dropped the
-        // in-memory override — so it reads global -> override and clears a bag it
-        // should not have. Re-applying here, after that wipe, is what makes the
-        // round trip survive.
-        //
-        // ONLY into an empty bag, because unlike the factories this can be handed
-        // a state that was never torn down. Toggling off while another desktop is
-        // current tears down only that context, so this screen's state here may
-        // still be live and holding adjustments made AFTER the stashed entry was
-        // written — restore does not consume, so that entry outlives its own
-        // re-enable. Writing over a live bag would revert the user's newer layout
-        // to an older copy of itself. An empty bag means either a fresh state or
-        // the wipe described above, which are exactly the cases this is for.
-        if (addedState && addedState->scriptState().isEmpty()) {
-            restoreStashedScriptState(currentKeyForScreen(screenId), addedState);
-        }
+        // Hand back what the toggle-off of this screen kept. The state factory
+        // attempts this too, but a caller can make the state before the runtime
+        // gives the screen its overrides again, and then the factory refuses.
+        restoreStashedScriptState(currentKeyForScreen(screenId), addedState);
         // A screen that enters autotile on the origin of a window coming back
         // from an own workspace that does not autotile.
         placeReturningWindows(screenId);
@@ -611,8 +598,8 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                 && key.activity == m_context.currentActivity() && removed.contains(key.screenId);
         },
         [&](const TilingStateKey& key, PhosphorTiles::TilingState* state) {
-            // Rescue the script-state bag BEFORE the state dies and before the
-            // override drop below moves the screen's effective algorithm. A
+            // Rescue the script-state bag and the tuning BEFORE the state dies
+            // and before the tuned flags go. A
             // re-enable recreates this key and picks the bag back up, so a
             // toggle-off/on round trip keeps the user's manual tile adjustments
             // instead of laying out from scratch.
@@ -675,10 +662,6 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
     std::erase_if(m_scriptStateStash, [this](const auto& entry) {
         return !isKnownScreen(entry.first.screenId);
     });
-    // The remembered "built under" id is bookkeeping for those same bags, so it
-    // is retired on the same event. Left behind it would be the stale "old" side
-    // of a comparison for an id that is never coming back.
-    m_configResolver->forgetRememberedAlgorithmsForUnknownScreens();
 
     // Clear any pending deferred retiles and retry state for removed screens
     for (auto pit = m_pendingRetileScreens.begin(); pit != m_pendingRetileScreens.end();) {
@@ -795,8 +778,7 @@ bool AutotileEngine::migrateStateKey(const PhosphorEngine::PlacementStateKey& ol
     // would mean the layout and its script state part ways: restore never
     // consumes an entry, so oldKey would keep a bag describing windows that now
     // live at newKey, ready to be handed to whatever state is built there next.
-    // Safe to move because the tag is resolved per screen. Both keys share a
-    // screenId, or renameScreen moves the screen's algorithm with it.
+    // Safe to move because the entry carries the source of its own tuning.
     if (auto oldIt = m_scriptStateStash.find(oldKey); oldIt != m_scriptStateStash.end()) {
         StashedScriptState moved = std::move(oldIt->second);
         m_scriptStateStash.erase(oldIt);
