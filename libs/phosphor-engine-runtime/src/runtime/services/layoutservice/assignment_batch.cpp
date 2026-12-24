@@ -12,6 +12,7 @@
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/Utils.h>
 #include <PhosphorLayoutApi/LayoutId.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <QScreen>
@@ -340,6 +341,53 @@ void LayoutService::applyAssignmentChangesFor(const QSet<QString>& screenIds)
     // Signal is typed as QStringList for D-Bus compatibility (QSet is not
     // marshallable). Receivers that need set semantics convert back.
     Q_EMIT assignmentChangesApplied(QStringList(screenIds.begin(), screenIds.end()));
+}
+
+bool LayoutService::applyAssignmentUpdates(const QList<PhosphorZones::LayoutRegistry::AssignmentUpdate>& updates,
+                                           bool sessionOnly)
+{
+    if (sessionOnly) {
+        m_layoutManager->setSessionAssignmentEntries(updates);
+    } else if (!m_layoutManager->saveAssignmentEntries(updates)) {
+        return false;
+    }
+    // The parts of a monitor use its assignment when they have none, and the
+    // windows are on the parts.
+    const QStringList effective = m_screenManager ? m_screenManager->effectiveScreenIds() : QStringList();
+    QSet<QString> screens;
+    bool isWholePrimary = false;
+    const QString primary = Utils::primaryScreenId(m_screenManager);
+    for (const auto& update : updates) {
+        screens.insert(update.screenId);
+        for (const QString& screen : effective) {
+            if (screen == update.screenId
+                || PhosphorIdentity::VirtualScreenId::extractPhysicalId(screen) != update.screenId) {
+                continue;
+            }
+            // A part with an assignment of its own does not change.
+            QString assigned;
+            m_layoutManager->assignmentSource(screen, m_layoutManager->currentVirtualDesktopForScreen(screen),
+                                              m_layoutManager->currentActivity(), &assigned);
+            if (assigned != screen) {
+                screens.insert(screen);
+            }
+        }
+        isWholePrimary |= update.virtualDesktop == 0 && update.activity.isEmpty()
+            && (update.screenId == primary
+                || update.screenId == PhosphorIdentity::VirtualScreenId::extractPhysicalId(primary));
+    }
+    applyAssignmentChangesFor(screens);
+    // After the windows left the zones of the old layout, as in
+    // setActiveLayoutAtApply().
+    if (isWholePrimary
+        && m_layoutManager->modeForScreen(primary, m_layoutManager->currentVirtualDesktopForScreen(primary),
+                                          m_layoutManager->currentActivity())
+            == PhosphorZones::AssignmentEntry::Snapping) {
+        if (PhosphorZones::Layout* const layout = m_layoutManager->resolveLayoutForScreen(primary)) {
+            m_layoutManager->setActiveLayout(layout);
+        }
+    }
+    return true;
 }
 
 void LayoutService::setActiveLayoutAtApply(PhosphorZones::Layout* layout)

@@ -29,6 +29,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   report, when the host sets `HostOptions::quit` or `HostOptions::supportReport`. `Names.h` has the errors of
   the targets (`Error`) and the capabilities `supportReport` and `quit`.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-placement-ipc`: the target `assignments` has `apply`, `setSlots` and `applySlot`, and the target `rules` has
+  `save`, `setEnabled` and `remove`. Each one checks all its values before it changes anything, and a file that cannot
+  be written leaves the engine as it was. `Names.h` has the error `EMPTY_SLOT`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-zones`: `LayoutRegistry::AssignmentUpdate::isCleared` clears an assignment in the batch of
+  `saveAssignmentEntries()`. `setSessionAssignmentEntries()` takes the same batch for this session only.
+  `rereadQuickLayoutsAfterFailure()` reads a repaired `quicklayouts.json` before a write.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-engine-runtime`: add `LayoutService::applyAssignmentUpdates()`, `RuleService::rulesForEdit()` and
+  `RuleService::commitRules()`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-engine-runtime`: add `DragResolver::hasDropProxy()`.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-zones`: add `LayoutRegistry::screenAssignments()`, `sessionAssignments()` and `assignmentSource()`, which
@@ -214,6 +225,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-zones`: `LayoutRegistry::saveAssignmentEntries()` announces each change with its layout. Before, a program
+  that runs the engine did not compute the zones of that layout for the screen.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-engine-runtime`: after a repair of a broken `rules.json`, the next change of a disable list reads the file
   again first. Before, a host that holds the reload of changed files got a refusal for each change until a restart. The
   change keeps the entries that the file got or lost in the repair.

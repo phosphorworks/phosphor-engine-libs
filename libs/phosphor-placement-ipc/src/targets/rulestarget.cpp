@@ -3,16 +3,21 @@
 
 #include "rulestarget.h"
 
+#include "rulechange.h"
+
 #include <PhosphorPlacementIpc/Names.h>
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/RuleService.h>
+#include <PhosphorIpc/IpcProtocol.h>
+#include <PhosphorRules/Rule.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 
 #include <QHash>
 #include <QJsonDocument>
 #include <QUuid>
 
+#include <algorithm>
 #include <utility>
 
 namespace PhosphorPlacementIpc {
@@ -30,6 +35,15 @@ QHash<QString, QJsonObject> byId(const QJsonArray& rules)
         result.insert(rule.toObject().value(QLatin1StringView("id")).toString(), rule.toObject());
     }
     return result;
+}
+
+/// The end of the list without one.
+QList<PhosphorRules::Rule>::iterator findRule(QList<PhosphorRules::Rule>& rules, const QString& id)
+{
+    const QUuid uuid = QUuid::fromString(id);
+    return std::find_if(rules.begin(), rules.end(), [&uuid](const PhosphorRules::Rule& rule) {
+        return rule.id == uuid;
+    });
 }
 
 } // namespace
@@ -79,9 +93,62 @@ QJsonObject RulesTarget::get(const QString& id)
     const QHash<QString, QJsonObject> all = byId(m_known);
     const auto it = all.constFind(uuid.isNull() ? id : uuid.toString());
     if (it == all.cend()) {
-        return fail(Error::NoRule.data(), QStringLiteral("no rule '%1'").arg(id));
+        return failNoRule(id);
     }
     return *it;
+}
+
+QJsonObject RulesTarget::failNoRule(const QString& id)
+{
+    return fail(Error::NoRule.data(), QStringLiteral("no rule '%1'").arg(id));
+}
+
+QJsonObject RulesTarget::failWrite()
+{
+    return fail(PhosphorIpc::ErrorCode::WriteFailed, QStringLiteral("the rules were not written"));
+}
+
+QJsonObject RulesTarget::save(const QJsonObject& rule)
+{
+    const QString argument = QStringLiteral("rule");
+    const QJsonValue id = rule.value(QLatin1StringView("id"));
+    QList<PhosphorRules::Rule> rules = engine()->ruleService()->rulesForEdit();
+    const auto it = id.isUndefined() ? rules.end() : findRule(rules, id.toString());
+    if (!id.isUndefined() && it == rules.end()) {
+        return failArgument(argument, QStringLiteral("no rule '%1'").arg(id.toString()), -1, QStringLiteral("id"));
+    }
+    const auto read = readRule(rule, it == rules.end() ? nullptr : &*it);
+    if (!read) {
+        return failArgument(argument, read.error().message, -1, read.error().path);
+    }
+    if (it == rules.end()) {
+        rules.append(*read);
+    } else {
+        *it = *read;
+    }
+    return engine()->ruleService()->commitRules(rules) ? get(read->id.toString()) : failWrite();
+}
+
+QJsonObject RulesTarget::setEnabled(const QString& id, bool enabled)
+{
+    QList<PhosphorRules::Rule> rules = engine()->ruleService()->rulesForEdit();
+    const auto it = findRule(rules, id);
+    if (it == rules.end()) {
+        return failNoRule(id);
+    }
+    it->enabled = enabled;
+    return engine()->ruleService()->commitRules(rules) ? get(id) : failWrite();
+}
+
+QJsonObject RulesTarget::remove(const QString& id)
+{
+    QList<PhosphorRules::Rule> rules = engine()->ruleService()->rulesForEdit();
+    const auto it = findRule(rules, id);
+    if (it == rules.end()) {
+        return failNoRule(id);
+    }
+    rules.erase(it);
+    return engine()->ruleService()->commitRules(rules) ? QJsonObject() : failWrite();
 }
 
 void RulesTarget::refresh()
@@ -130,7 +197,14 @@ QList<PhosphorIpc::IpcFunctionInfo> RulesTarget::functionInfo()
         {.name = QStringLiteral("priority"), .description = QStringLiteral("The highest one wins.")},
         {.name = QStringLiteral("match"), .description = QStringLiteral("What it is for.")},
         {.name = QStringLiteral("actions"), .description = QStringLiteral("What it does.")},
+        {.name = QStringLiteral("managed"),
+         .description = QStringLiteral("True for a rule of the program, and missing for each other one. A client "
+                                       "cannot change it.")},
     };
+    const IpcErrorInfo noRule{QString(Error::NoRule), QStringLiteral("There is no such rule.")};
+    const IpcErrorInfo writeFailed{QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+                                   QStringLiteral("The file was not written. No change was made.")};
+    const IpcArgumentInfo idArgument{.name = QStringLiteral("id"), .description = QStringLiteral("The ID.")};
     return {
         {.name = QStringLiteral("status"),
          .lockClass = IpcLockClass::Allowed,
@@ -153,9 +227,34 @@ QList<PhosphorIpc::IpcFunctionInfo> RulesTarget::functionInfo()
         {.name = QStringLiteral("get"),
          .lockClass = IpcLockClass::Refused,
          .description = QStringLiteral("One rule."),
-         .arguments = {{.name = QStringLiteral("id"), .description = QStringLiteral("The ID.")}},
+         .arguments = {idArgument},
          .result = {.description = QStringLiteral("The rule."), .fields = fields},
-         .errors = {{QString(Error::NoRule), QStringLiteral("There is no such rule.")}}},
+         .errors = {noRule}},
+        {.name = QStringLiteral("save"),
+         .lockClass = IpcLockClass::Refused,
+         .description = QStringLiteral("Replaces the rule with the same ID, or makes a new one."),
+         .arguments = {{.name = QStringLiteral("rule"),
+                        .description = QStringLiteral(
+                            "All of the rule, as `get` gives it. Without an `id`, it is a new one. Without the others, "
+                            "it is on, its priority is 0 and it has no name.")}},
+         .result = {.description = QStringLiteral("The rule."), .fields = fields},
+         .errors = {{QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
+                     QStringLiteral("The rule is wrong, or no rule has the ID. The detail has the place in `path`, for "
+                                    "example `actions[1]`. No change was made.")},
+                    writeFailed}},
+        {.name = QStringLiteral("setEnabled"),
+         .lockClass = IpcLockClass::Refused,
+         .description = QStringLiteral("Turns a rule on or off."),
+         .arguments = {idArgument,
+                       {.name = QStringLiteral("enabled"), .description = QStringLiteral("Whether it is on.")}},
+         .result = {.description = QStringLiteral("The rule."), .fields = fields},
+         .errors = {noRule, writeFailed}},
+        {.name = QStringLiteral("remove"),
+         .lockClass = IpcLockClass::Refused,
+         .description = QStringLiteral("Deletes a rule."),
+         .arguments = {idArgument},
+         .result = {.description = QStringLiteral("Nothing.")},
+         .errors = {noRule, writeFailed}},
     };
 }
 

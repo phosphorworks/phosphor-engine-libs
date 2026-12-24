@@ -28,7 +28,10 @@ public:
 
     Q_INVOKABLE QJsonArray list();
     Q_INVOKABLE QJsonObject resolve(const QString& screen = {}, int desktop = 0, const QString& activity = {});
+    Q_INVOKABLE QJsonObject apply(const QJsonArray& changes, bool sessionOnly = false);
     Q_INVOKABLE QJsonObject slots();
+    Q_INVOKABLE QJsonObject setSlots(const QJsonArray& changes);
+    Q_INVOKABLE QJsonObject applySlot(const QString& mode, int slot, const QString& screen = {});
 
     static QList<PhosphorIpc::IpcFunctionInfo> functionInfo();
     static QList<PhosphorIpc::IpcEventInfo> eventInfo();

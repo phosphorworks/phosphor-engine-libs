@@ -42,6 +42,9 @@ endif()
 if(NOT TARGET PhosphorContextResolver::PhosphorContextResolver)
     find_package(PhosphorContextResolver CONFIG REQUIRED)
 endif()
+if(NOT TARGET PhosphorRules::PhosphorRules)
+    find_package(PhosphorRules CONFIG REQUIRED)
+endif()
 if(NOT TARGET PhosphorScrollEngine::PhosphorScrollEngine)
     find_package(PhosphorScrollEngine CONFIG REQUIRED)
 endif()
@@ -107,6 +110,8 @@ set_target_properties(PhosphorPlacementIpc PROPERTIES
 add_library(PhosphorPlacementIpcHost SHARED
     include/PhosphorPlacementIpc/PlacementIpcHost.h
     src/placementipchost.cpp
+    src/targets/assignmentchanges.cpp
+    src/targets/assignmentchanges.h
     src/targets/assignmentstarget.cpp
     src/targets/assignmentstarget.h
     src/targets/daemontarget.cpp
@@ -125,6 +130,8 @@ add_library(PhosphorPlacementIpcHost SHARED
     src/targets/placementtarget.h
     src/targets/placementwrites.cpp
     src/targets/placementwrites.h
+    src/targets/rulechange.cpp
+    src/targets/rulechange.h
     src/targets/rulestarget.cpp
     src/targets/rulestarget.h
     src/targets/screenstarget.cpp
@@ -151,6 +158,7 @@ target_link_libraries(PhosphorPlacementIpcHost
         PhosphorEngine::PhosphorEngine
         PhosphorIdentity::PhosphorIdentity
         PhosphorLayoutApi::PhosphorLayoutApi
+        PhosphorRules::PhosphorRules
         PhosphorScreens::PhosphorScreens
         PhosphorScrollEngine::PhosphorScrollEngine
         PhosphorWorkspaces::PhosphorWorkspaces

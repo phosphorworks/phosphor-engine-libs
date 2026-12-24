@@ -833,6 +833,13 @@ void LayoutRegistry::rereadRulesAfterFailure()
     }
 }
 
+void LayoutRegistry::rereadQuickLayoutsAfterFailure()
+{
+    if (m_quickLayoutsLoadFailed && readQuickLayouts()) {
+        Q_EMIT quickLayoutSlotsChanged();
+    }
+}
+
 bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& updates)
 {
     if (updates.isEmpty()) {
@@ -879,8 +886,23 @@ bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& update
             affected.unite(dropped);
             affected.insert(qMakePair(update.screenId, update.virtualDesktop));
         }
-        const QString modeToken = modeToWireString(update.entry.mode);
         const qsizetype existingIdx = findExactIndex(update.screenId, update.virtualDesktop, update.activity);
+        if (update.isCleared) {
+            if (existingIdx >= 0) {
+                // The rule can hold more than the assignment, as in
+                // removeAssignmentRule().
+                PWR::Rule stripped;
+                carryOverNonAssignmentActions(stripped, rules.at(existingIdx));
+                if (stripped.actions.isEmpty()) {
+                    rules.removeAt(existingIdx);
+                } else {
+                    rules[existingIdx].actions = stripped.actions;
+                }
+                affected.insert(qMakePair(update.screenId, update.virtualDesktop));
+            }
+            continue;
+        }
+        const QString modeToken = modeToWireString(update.entry.mode);
         const int priority = existingIdx >= 0 ? rules.at(existingIdx).priority : nextAssignmentPriority(rules);
 
         PWR::Rule rule = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
@@ -937,9 +959,32 @@ bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& update
     }
 
     for (const auto& [sid, desk] : std::as_const(affected)) {
-        Q_EMIT layoutAssigned(sid, desk, nullptr);
+        // With the layout: a receiver computes its zones for the screen.
+        emitLayoutAssigned(sid, desk, assignmentIdForScreen(sid, desk, m_currentActivity));
     }
     return true;
+}
+
+void LayoutRegistry::setSessionAssignmentEntries(const QList<AssignmentUpdate>& updates)
+{
+    QSet<QPair<QString, int>> affected;
+    for (const AssignmentUpdate& update : updates) {
+        const CombinedAssignmentKey key{update.screenId, update.virtualDesktop, update.activity};
+        if (update.isCleared) {
+            if (m_sessionAssignments.remove(key) > 0) {
+                affected.insert(qMakePair(update.screenId, update.virtualDesktop));
+            }
+            continue;
+        }
+        const auto it = m_sessionAssignments.constFind(key);
+        if (it == m_sessionAssignments.cend() || it.value() != update.entry) {
+            m_sessionAssignments.insert(key, update.entry);
+            affected.insert(qMakePair(update.screenId, update.virtualDesktop));
+        }
+    }
+    for (const auto& [sid, desk] : std::as_const(affected)) {
+        emitLayoutAssigned(sid, desk, assignmentIdForScreen(sid, desk, m_currentActivity));
+    }
 }
 
 // ── Queries ─────────────────────────────────────────────────────────────────
@@ -1194,15 +1239,19 @@ AssignmentEntry LayoutRegistry::assignmentEntryForScreen(const QString& screenId
 }
 
 LayoutRegistry::AssignmentSource LayoutRegistry::assignmentSource(const QString& screenId, int virtualDesktop,
-                                                                  const QString& activity) const
+                                                                  const QString& activity, QString* matched) const
 {
-    QString matched;
-    if (!assignedEntry(screenId, virtualDesktop, activity, screenShape(screenId),
-                       tiledWindowCount(screenId, virtualDesktop, activity), &matched)) {
+    QString found;
+    const bool isAssigned = assignedEntry(screenId, virtualDesktop, activity, screenShape(screenId),
+                                          tiledWindowCount(screenId, virtualDesktop, activity), &found)
+                                .has_value();
+    if (matched) {
+        *matched = found;
+    }
+    if (!isAssigned) {
         return AssignmentSource::Default;
     }
-    return sessionAssignmentFor(matched, virtualDesktop, activity) ? AssignmentSource::Session
-                                                                   : AssignmentSource::Saved;
+    return sessionAssignmentFor(found, virtualDesktop, activity) ? AssignmentSource::Session : AssignmentSource::Saved;
 }
 
 AssignmentEntry::Mode LayoutRegistry::modeForScreen(const QString& screenId, int virtualDesktop,

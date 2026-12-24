@@ -416,6 +416,16 @@ Outcome<void> retileWindows(const EngineRuntime& engine, const QString& screen)
     });
 }
 
+bool isModeOn(const EngineRuntime& engine, const QString& screen, ScreenMode mode)
+{
+    const PhosphorEngineRuntime::Settings* const settings = engine.settings();
+    const bool isOn = mode == ScreenMode::Autotile ? settings->autotileEnabled()
+        : mode == ScreenMode::Scrolling            ? settings->scrollingEnabled()
+                                                   : settings->snappingEnabled();
+    const PhosphorContext::ContextResolver* const contexts = engine.contextResolver();
+    return isOn && !contexts->isDisabled(contexts->handleForMode(screen, mode));
+}
+
 Outcome<ScreenMode> toggleTiling(const EngineRuntime& engine, const QString& screen)
 {
     const PhosphorEngineRuntime::ScreenModeRouter* const router = engine.screenModeRouter();
@@ -425,13 +435,9 @@ Outcome<ScreenMode> toggleTiling(const EngineRuntime& engine, const QString& scr
     if (now == before) {
         const bool toSnapping = before == ScreenMode::Autotile;
         const ScreenMode target = toSnapping ? ScreenMode::Snapping : ScreenMode::Autotile;
-        const PhosphorEngineRuntime::Settings* const settings = engine.settings();
+        // The desktop can also be off for the mode that it has.
         const PhosphorContext::ContextResolver* const contexts = engine.contextResolver();
-        const auto isOff = [&](ScreenMode mode) {
-            return contexts->isDisabled(contexts->handleForMode(screen, mode));
-        };
-        if (!(toSnapping ? settings->snappingEnabled() : settings->autotileEnabled()) || isOff(before)
-            || isOff(target)) {
+        if (!isModeOn(engine, screen, target) || contexts->isDisabled(contexts->handleForMode(screen, before))) {
             return refused(QStringLiteral("the user turned the other mode or the desktop on '%1' off").arg(screen),
                            QStringLiteral("mode_disabled"));
         }
