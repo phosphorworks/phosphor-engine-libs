@@ -59,7 +59,7 @@ were split out of phosphor-libs, with their history, in November 2026.
 ../workspace/tools/run-slot ctest --test-dir build -R <name>  # one test
 ```
 
-- Run builds and test runs through `../workspace/tools/run-slot` for the slot lock and 20 GB memory cap.
+- Run builds and test runs through `../workspace/tools/run-slot` for the slot lock and 15 GB memory cap.
 - `cmake --workflow --preset dev` configures into `build/`, builds phosphor-libs and every library here, and runs
   this repository's tests. The other presets are `release`, `relwithdebinfo` and `asan`.
 - The suite runs only phosphor-engine-libs' tests (`PHOSPHOR_LIBS_TESTS` is `OFF` when phosphor-libs builds as a
