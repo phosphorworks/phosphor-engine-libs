@@ -1324,7 +1324,12 @@ void ScrollEngine::clearModeSpecificFloatMarker(const QString& windowId)
 
 QStringList ScrollEngine::managedWindowOrder(const QString& screenId) const
 {
-    const ScrollState* state = m_states.stateForKey(m_context.currentKeyForScreen(screenId));
+    return managedWindowOrder(m_context.currentKeyForScreen(screenId));
+}
+
+QStringList ScrollEngine::managedWindowOrder(const PhosphorEngine::PlacementStateKey& key) const
+{
+    const ScrollState* const state = m_states.stateForKey(key);
     return state ? state->strip().windowsInOrder() : QStringList();
 }
 

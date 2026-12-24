@@ -223,6 +223,10 @@ public:
     /// minimize filters and by the drag adaptor.
     PhosphorEngine::WindowRegistry* windowRegistry() const;
 
+    /// Whether the window is on @p desktop. True for one on every desktop, and
+    /// for one whose desktop is not known.
+    bool isOnDesktop(const QString& windowId, int desktop) const;
+
     PhosphorScreens::ScreenManager* screenManager() const override;
     QRect screenAvailableGeometry(const QString& screenId) const override;
 

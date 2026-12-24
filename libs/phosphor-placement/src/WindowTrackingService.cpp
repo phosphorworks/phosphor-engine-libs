@@ -327,6 +327,14 @@ QString WindowTrackingService::screenForWindow(const QString& windowId, const QS
     return screen.isEmpty() ? defaultScreen : screen;
 }
 
+bool WindowTrackingService::isOnDesktop(const QString& windowId, int desktop) const
+{
+    const PhosphorEngine::WindowRegistry* const registry = windowRegistry();
+    const auto context =
+        registry ? registry->windowContext(PhosphorIdentity::WindowId::extractInstanceId(windowId)) : std::nullopt;
+    return !context || context->effectiveDesktop(desktop) == desktop;
+}
+
 QStringList WindowTrackingService::windowsInZone(const QString& zoneId) const
 {
     // No snap store resolves: snapAllStates() is empty and so is the answer,

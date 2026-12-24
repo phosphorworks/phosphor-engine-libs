@@ -384,6 +384,12 @@ public:
         Q_UNUSED(screenId)
         return {};
     }
+    /// The same for the context @p key, in view or not.
+    virtual QStringList managedWindowOrder(const PlacementStateKey& key) const
+    {
+        Q_UNUSED(key)
+        return {};
+    }
     virtual void setInitialWindowOrder(const QString& screenId, const QStringList& windowIds)
     {
         Q_UNUSED(screenId)
@@ -1162,6 +1168,14 @@ public:
     virtual void pruneStatesForDesktop(int removedDesktop)
     {
         Q_UNUSED(removedDesktop)
+    }
+    /// Release the windows of @p key, a context that its screen does not show and that another mode runs now. The
+    /// screens set releases only the context in view, so the host calls this for the others. A window that the
+    /// engine holds in another context too stays there. The engine emits windowsReleased for the rest, after its
+    /// cleanup. No-op for the context in view, or for one that the engine does not hold.
+    virtual void releaseHiddenContext(const PlacementStateKey& key)
+    {
+        Q_UNUSED(key)
     }
     /// Shift every per-(screen, desktop, activity) state ABOVE @p removedDesktop down by one, because Plasma
     /// renumbers x11 desktop numbers when a desktop in the middle is deleted (removing 2 of 4 makes 3 become 2 and

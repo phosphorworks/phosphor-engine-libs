@@ -916,6 +916,12 @@ private:
     /// definition in engine_release.cpp.
     void handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine* releasingEngine, const QStringList& windowIds,
                                      const QSet<QString>& releasedScreenIds);
+    /// Release the tiles of each desktop out of view that a tiling engine
+    /// holds and that runs snapping now, in the current activity.
+    /// handleEngineWindowsReleased fills m_pendingSnapFloatRestores for them,
+    /// and m_lastEngineOrders keeps their order for tiling that comes back.
+    /// @return the released contexts, the lowest desktop first.
+    QList<PhosphorEngine::PlacementStateKey> releaseHiddenTiles();
 
     /**
      * @brief Capture autotile window order for all autotile screens
@@ -940,14 +946,13 @@ private:
      *
      * @param excludeWindows Window ids to leave out of the entries (already
      *        handled elsewhere in the calling flow).
-     * @param desktop The desktop of the saved orders. With -1, every desktop
-     *        that runs snapping now: one that still tiles keeps its windows.
+     * @param desktop The desktop of the saved orders.
      * @param activity The activity of the saved orders. Empty for every one.
      * @param onlyScreenId When non-empty, restrict to that screen's saved
      *        orders — the per-screen toggle must not emit restores for
      *        windows still tiled on other screens.
      */
-    QVector<ZoneAssignmentEntry> buildAutotileRestoreEntries(const QSet<QString>& excludeWindows = {}, int desktop = -1,
+    QVector<ZoneAssignmentEntry> buildAutotileRestoreEntries(const QSet<QString>& excludeWindows, int desktop,
                                                              const QString& activity = QString(),
                                                              const QString& onlyScreenId = QString());
 
@@ -2134,6 +2139,8 @@ private:
     // updateEngineScreens recompute; consumed by the toggle handler to
     // batch geometry restores into the resnap signal.
     QVector<ZoneAssignmentEntry> m_pendingSnapFloatRestores;
+    /// The context out of view that releaseHiddenTiles releases now.
+    std::optional<PhosphorEngine::PlacementStateKey> m_releasedHiddenContext;
 
     // State tracking for settingsChanged delta detection (replaces individual signal handlers)
     // Initialized from m_settings in init() before settingsChanged is connected.

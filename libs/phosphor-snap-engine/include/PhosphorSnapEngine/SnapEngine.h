@@ -918,6 +918,10 @@ public:
     QVector<PhosphorEngine::ZoneAssignmentEntry>
     calculateResnapFromCurrentAssignments(const QString& screenFilter = QString(),
                                           const QSet<QString>& onlyWindows = {}) const;
+    /// The same for the windows of one context, in view or not. A window on
+    /// several desktops gets the zones that it holds in @p context.
+    QVector<PhosphorEngine::ZoneAssignmentEntry>
+    calculateResnapForContext(const PhosphorEngine::PlacementStateKey& context) const;
     QVector<PhosphorEngine::ZoneAssignmentEntry>
     calculateResnapFromAutotileOrder(const QStringList& autotileWindowOrder, const QString& screenId,
                                      const QStringList& preClaimedZoneIds = {}) const;

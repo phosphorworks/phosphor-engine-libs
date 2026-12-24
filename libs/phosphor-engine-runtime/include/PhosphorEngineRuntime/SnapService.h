@@ -106,9 +106,13 @@ public:
     /// its free geometry when the layout has fewer zones. It stays where it is
     /// when it has no free geometry, or when its layout has no zones. A window
     /// on several desktops moves only for the one that the screen shows.
+    /// @p hidden names the contexts out of view that left tiling, on these
+    /// screens or on others. Their windows move too, except for one that is
+    /// also on the desktop in view.
     /// @return the windows that it laid out.
     QSet<QString> layOutAfterTiling(const QSet<QString>& screens, const QHash<QString, int>& zonePositions,
-                                    const LayoutLookup& layoutFor);
+                                    const LayoutLookup& layoutFor,
+                                    const QList<PhosphorEngine::PlacementStateKey>& hidden = {});
 
     /**
      * @brief Set the frozen-snapshot resolver used by snaprestore's disable

@@ -700,6 +700,45 @@ void AutotileEngine::pruneStatesForDesktop(int removedDesktop)
     }
 }
 
+void AutotileEngine::releaseHiddenContext(const TilingStateKey& key)
+{
+    if (!m_states.stateForKey(key) || key == currentKeyForScreen(key.screenId)) {
+        return;
+    }
+    const auto isReleased = [&key](const TilingStateKey& other) {
+        return other == key;
+    };
+    QStringList released;
+    m_states.removeStatesIf(
+        [&isReleased](const TilingStateKey& other, PhosphorTiles::TilingState*) {
+            return isReleased(other);
+        },
+        [this, &released](const TilingStateKey& other, PhosphorTiles::TilingState* state) {
+            // As when the desktop in view leaves tiling: tiling that comes
+            // back finds the adjustments of the user.
+            stashScriptState(other, state);
+            // The other desktops of the screen keep their overflow marks and
+            // the order that waits for the desktop in view.
+            releaseScreenStateForTeardown(other, state, released, /*drainOverflow=*/false,
+                                          /*clearScreenOrderMaps=*/false);
+        });
+    m_states.removeWindowsIf([&isReleased](const QString&, const TilingStateKey& other) {
+        return isReleased(other);
+    });
+    m_dirtyBackgroundContexts.remove(key);
+    m_userTunedSplitRatio.remove(key);
+    m_userTunedMasterCount.remove(key);
+    m_minFitCaps.remove(key);
+    m_overflow.dropContexts(isReleased);
+    released.removeIf([this](const QString& windowId) {
+        return m_states.hasWindow(windowId);
+    });
+    if (!released.isEmpty()) {
+        Q_EMIT windowsReleased(released, {key.screenId});
+    }
+    Q_EMIT placementChanged(key.screenId);
+}
+
 void AutotileEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
 {
     // The dirty-background memo for a departed output goes with its states:

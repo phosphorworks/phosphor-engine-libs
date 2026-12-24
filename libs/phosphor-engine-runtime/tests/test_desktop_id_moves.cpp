@@ -342,10 +342,13 @@ struct World
         return frames;
     }
 
-    /// The window, on @p desktop of the screen.
-    void pushWindow(int desktop = 1, bool minimized = false) const
+    /// The window, on @p desktop of the screen. A @p span starts with that desktop.
+    void pushWindow(int desktop = 1, bool minimized = false, const QList<int>& span = {}) const
     {
         QVariantMap extended;
+        if (span.size() > 1) {
+            extended.insert(QString(MetaKey::VirtualDesktops), QVariantList(span.cbegin(), span.cend()));
+        }
         extended.insert(QString(MetaKey::IsMinimized), minimized);
         extended.insert(QString(MetaKey::Width), 800);
         extended.insert(QString(MetaKey::Height), 600);
@@ -591,6 +594,357 @@ private Q_SLOTS:
         QTest::qWait(50);
         QCOMPARE(batches.count(), scrolls ? 0 : 1);
         QCOMPARE(zone(), scrolls ? zoneBefore : after->zones().constFirst()->id().toString());
+    }
+
+    // The screen shows desktop 1, which keeps its mode. The other one goes off,
+    // and only a desktop out of view leaves it.
+    void modeOff_laysOutADesktopOutOfView_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::addColumn<bool>("snapped");
+        QTest::addColumn<QList<int>>("span");
+        QTest::addColumn<QString>("inView");
+        QTest::addColumn<bool>("minimized");
+        for (const bool scrolls : {false, true}) {
+            const char* const mode = scrolls ? "scrolls" : "tiles";
+            const QString other = scrolls ? QStringLiteral("autotile:bsp") : QStringLiteral("scrolling:");
+            for (const bool snapped : {true, false}) {
+                const char* const zone = snapped ? "on a zone" : "never on a zone";
+                QTest::addRow("%s, %s", mode, zone) << scrolls << snapped << QList<int>{2} << other << false;
+                QTest::addRow("%s, %s, minimized", mode, zone) << scrolls << snapped << QList<int>{2} << other << true;
+                QTest::addRow("%s, %s, on two desktops", mode, zone)
+                    << scrolls << snapped << QList<int>{2, 3} << other << false;
+                QTest::addRow("%s, %s, also in view", mode, zone)
+                    << scrolls << snapped << QList<int>{2, 1} << other << false;
+            }
+        }
+        for (const bool snapped : {true, false}) {
+            QTest::addRow("scrolls, %s, behind a screen that nothing runs", snapped ? "on a zone" : "never on a zone")
+                << true << snapped << QList<int>{2} << QStringLiteral("autotile:none") << false;
+        }
+    }
+
+    void modeOff_laysOutADesktopOutOfView()
+    {
+        QFETCH(bool, scrolls);
+        QFETCH(bool, snapped);
+        QFETCH(QList<int>, span);
+        QFETCH(QString, inView);
+        QFETCH(bool, minimized);
+        const bool isInView = span.contains(1);
+        const QString outOfView = scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp");
+        World world;
+        QVERIFY(world.start());
+        PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
+        const PhosphorZones::Layout* const before = world.addColumns(2);
+        const PhosphorZones::Layout* const after = world.addColumns(3);
+        PhosphorEngineRuntime::Settings* const settings = world.useAllModes(before);
+        PhosphorWorkspaces::VirtualDesktopManager* const desktops = world.runtime->virtualDesktopManager();
+        PhosphorPlacement::WindowTrackingService* const windows = world.tracker()->service();
+        layouts->assignLayoutById(kScreen, 1, QString(), inView);
+        desktops->updateScreenDesktop(kScreen, 2);
+        QTest::qWait(50);
+        world.pushWindow(2, false, span);
+        const QRect freeFrame(100, 100, 800, 600);
+        windows->recordFreeGeometry(kWindowId, kScreen, freeFrame, true);
+        if (snapped) {
+            world.runtime->snapService()->windowSnapped(kWindowId, before->zones().at(1)->id().toString(), kScreen);
+            QCOMPARE(windows->zoneForWindow(kWindowId), before->zones().at(1)->id().toString());
+        }
+        for (const int desktop : span) {
+            if (desktop != 1) {
+                layouts->assignLayoutById(kScreen, desktop, QString(), outOfView);
+            }
+        }
+        QTest::qWait(50);
+        world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
+        const PhosphorEngine::PlacementEngineBase* tiling = world.runtime->autotileEngine();
+        if (scrolls) {
+            tiling = world.runtime->scrollEngine();
+        }
+        QTest::qWait(50);
+        QVERIFY(tiling->stateForContext(kScreen, 2, QString()));
+        QCOMPARE(tiling->stateForContext(kScreen, 2, QString())->tiledWindowCount(), 1);
+        desktops->updateScreenDesktop(kScreen, 1);
+        QTest::qWait(50);
+        if (minimized) {
+            world.pushWindow(2, true, span);
+        }
+
+        settings->setDefaultLayoutId(after->id().toString());
+        const QSignalSpy moves(world.tracker(), &WindowTracker::applyGeometryRequested);
+        const QList<QRect> frames = world.framesDuring([settings, scrolls] {
+            if (scrolls) {
+                settings->setScrollingEnabled(false);
+            } else {
+                settings->setAutotileEnabled(false);
+            }
+        });
+        // Desktop 1 keeps its mode, and the place of a window that is on it.
+        QVERIFY(!world.tracker()->snapEngine()->isActiveOnScreen(kScreen));
+        QCOMPARE(frames.size(), isInView ? 0 : 1);
+        QCOMPARE(moves.count(), 0);
+        if (isInView) {
+            // Nothing moves.
+        } else if (snapped) {
+            const QString zone = after->zones().at(1)->id().toString();
+            QCOMPARE(windows->zoneForWindow(kWindowId), zone);
+            QCOMPARE(frames.constFirst(), windows->resolveZoneGeometry({zone}, kScreen));
+        } else {
+            QCOMPARE(frames.constFirst(), freeFrame);
+            QVERIFY(!windows->isWindowSnapped(kWindowId));
+        }
+        for (const int desktop : {2, 3}) {
+            const PhosphorEngine::IPlacementState* const left = tiling->stateForContext(kScreen, desktop, QString());
+            QCOMPARE(left ? left->windowCount() : 0, 0);
+        }
+    }
+
+    // A float of the tiling mode ends with the mode, and the float after it is
+    // told again. One from snapping comes back, also with no position to go to.
+    void modeOff_tellsOfAFloatOutOfView_data()
+    {
+        QTest::addColumn<bool>("scrolls");
+        QTest::addColumn<bool>("snapFloat");
+        QTest::addColumn<bool>("hasPosition");
+        for (const bool scrolls : {false, true}) {
+            const char* const mode = scrolls ? "scrolls" : "tiles";
+            QTest::addRow("%s, float of the mode", mode) << scrolls << false << true;
+            QTest::addRow("%s, float of snapping", mode) << scrolls << true << true;
+            QTest::addRow("%s, float of snapping with no position", mode) << scrolls << true << false;
+        }
+    }
+
+    void modeOff_tellsOfAFloatOutOfView()
+    {
+        QFETCH(bool, scrolls);
+        QFETCH(bool, snapFloat);
+        QFETCH(bool, hasPosition);
+        World world;
+        QVERIFY(world.start());
+        PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
+        const PhosphorZones::Layout* const layout = world.addColumns(2);
+        PhosphorEngineRuntime::Settings* const settings = world.useAllModes(layout);
+        PhosphorWorkspaces::VirtualDesktopManager* const desktops = world.runtime->virtualDesktopManager();
+        PhosphorPlacement::WindowTrackingService* const windows = world.tracker()->service();
+        layouts->assignLayoutById(kScreen, 1, QString(),
+                                  scrolls ? QStringLiteral("autotile:bsp") : QStringLiteral("scrolling:"));
+        desktops->updateScreenDesktop(kScreen, 2);
+        QTest::qWait(50);
+        world.pushWindow(2);
+        world.runtime->snapService()->windowSnapped(kWindowId, layout->zones().at(1)->id().toString(), kScreen);
+        if (snapFloat) {
+            world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
+            QVERIFY(windows->isWindowFloating(kWindowId));
+        }
+        layouts->assignLayoutById(kScreen, 2, QString(),
+                                  scrolls ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
+        QTest::qWait(50);
+        world.runtime->tilingService()->windowOpened(kWindowId, kScreen, 0, 0);
+        QTest::qWait(50);
+        QCOMPARE(windows->isWindowFloating(kWindowId), false);
+        if (!snapFloat) {
+            world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
+            QVERIFY(windows->isWindowFloating(kWindowId));
+        }
+        desktops->updateScreenDesktop(kScreen, 1);
+        QTest::qWait(50);
+
+        if (!hasPosition) {
+            windows->clearFreeGeometry(kWindowId);
+        }
+        const auto record = windows->placementStore().peekExact(kWindowId);
+        QVERIFY(record);
+        QCOMPARE(record->freeGeometryFor(kScreen).isValid(), hasPosition);
+        QSignalSpy floats(world.tracker(), &WindowTracker::windowFloatingChanged);
+        if (scrolls) {
+            settings->setScrollingEnabled(false);
+        } else {
+            settings->setAutotileEnabled(false);
+        }
+        QTest::qWait(50);
+        QCOMPARE(windows->isWindowFloating(kWindowId), snapFloat);
+        QVERIFY(!floats.isEmpty());
+        QCOMPARE(floats.constLast().at(1).toBool(), snapFloat);
+        if (!snapFloat) {
+            QCOMPARE(windows->zoneForWindow(kWindowId), layout->zones().at(1)->id().toString());
+            desktops->updateScreenDesktop(kScreen, 2);
+            QTest::qWait(50);
+            floats.clear();
+            world.tracker()->setWindowFloatingForScreen(kWindowId, kScreen, true);
+            QCOMPARE(floats.count(), 1);
+            QCOMPARE(floats.at(0).at(1).toBool(), true);
+        }
+    }
+
+    // Tiling that goes off and on again finds the order of a desktop out of view.
+    void modeOffAndOn_keepsTheOrderOutOfView_data()
+    {
+        QTest::addColumn<QString>("inView");
+        QTest::addColumn<bool>("scrolledBefore");
+        QTest::newRow("behind a desktop that scrolls") << QStringLiteral("scrolling:") << false;
+        QTest::newRow("behind a desktop that tiles") << QStringLiteral("autotile:bsp") << false;
+        QTest::newRow("scrolled before") << QStringLiteral("autotile:bsp") << true;
+    }
+
+    void modeOffAndOn_keepsTheOrderOutOfView()
+    {
+        QFETCH(QString, inView);
+        QFETCH(bool, scrolledBefore);
+        World world;
+        QVERIFY(world.start());
+        PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
+        PhosphorEngineRuntime::Settings* const settings = world.useAllModes(world.addColumns(3));
+        PhosphorWorkspaces::VirtualDesktopManager* const desktops = world.runtime->virtualDesktopManager();
+        PhosphorEngine::PlacementEngineBase* const tiling = world.runtime->autotileEngine();
+        QVERIFY(tiling);
+        layouts->assignLayoutById(kScreen, 1, QString(), inView);
+        layouts->assignLayoutById(kScreen, 2, QString(),
+                                  scrolledBefore ? QStringLiteral("scrolling:") : QStringLiteral("autotile:bsp"));
+        desktops->updateScreenDesktop(kScreen, 2);
+        QTest::qWait(50);
+        QStringList ids;
+        for (const QString& instance : {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c")}) {
+            const QString id = kAppId + QLatin1Char('|') + instance;
+            ids.append(id);
+            world.tracker()->setWindowMetadata(instance, kAppId, kAppId, instance, QString(), 100, 2, QString(),
+                                               static_cast<int>(PhosphorProtocol::WindowType::Normal), {});
+            world.tracker()->setFrameGeometry(id, 100, 100, 800, 600);
+            world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
+        }
+        QTest::qWait(50);
+        if (scrolledBefore) {
+            // The mode changes out of view.
+            desktops->updateScreenDesktop(kScreen, 1);
+            QTest::qWait(50);
+            layouts->assignLayoutById(kScreen, 2, QString(), QStringLiteral("autotile:bsp"));
+            QTest::qWait(50);
+            desktops->updateScreenDesktop(kScreen, 2);
+            for (const QString& id : std::as_const(ids)) {
+                world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
+            }
+            QTest::qWait(50);
+        }
+        QVERIFY(QMetaObject::invokeMethod(tiling, "swapWindows", ids.at(0), ids.at(2)));
+        QTest::qWait(50);
+        const QStringList order{ids.at(2), ids.at(1), ids.at(0)};
+        QCOMPARE(tiling->managedWindowOrder(kScreen), order);
+        desktops->updateScreenDesktop(kScreen, 1);
+        QTest::qWait(50);
+
+        settings->setScrollingEnabled(!scrolledBefore);
+        settings->setAutotileEnabled(false);
+        QTest::qWait(50);
+        QVERIFY(!tiling->stateForContext(kScreen, 2, QString()));
+        settings->setScrollingEnabled(true);
+        settings->setAutotileEnabled(true);
+        QTest::qWait(50);
+        desktops->updateScreenDesktop(kScreen, 2);
+        for (const QString& id : std::as_const(ids)) {
+            world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
+        }
+        QTest::qWait(50);
+        QCOMPARE(tiling->managedWindowOrder(kScreen), order);
+    }
+
+    // Both tiling engines can keep a desktop whose mode changes out of view.
+    // The order of its windows is that of the engine that had them last. The
+    // desktop tiles at the end, because a strip also keeps its own order.
+    void modeOff_keepsTheOrderOfTheLastEngine_data()
+    {
+        QTest::addColumn<QString>("firstMode");
+        QTest::addColumn<bool>("hadWindows");
+        QTest::addColumn<QString>("secondMode");
+        QTest::addColumn<QString>("modeAtTheEnd");
+        const QString tiles = QStringLiteral("autotile:bsp");
+        const QString scrolls = QStringLiteral("scrolling:");
+        QTest::newRow("tiled with no window, scrolled, tiles") << tiles << false << scrolls << tiles;
+        QTest::newRow("tiled with the windows, scrolls") << tiles << true << scrolls << scrolls;
+        QTest::newRow("scrolled with no window, tiled, scrolls") << scrolls << false << tiles << scrolls;
+    }
+
+    void modeOff_keepsTheOrderOfTheLastEngine()
+    {
+        QFETCH(QString, firstMode);
+        QFETCH(bool, hadWindows);
+        QFETCH(QString, secondMode);
+        QFETCH(QString, modeAtTheEnd);
+        const QString tiles = QStringLiteral("autotile:bsp");
+        World world;
+        QVERIFY(world.start());
+        PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
+        const PhosphorZones::Layout* const layout = world.addColumns(3);
+        PhosphorEngineRuntime::Settings* const settings = world.useAllModes(layout);
+        PhosphorWorkspaces::VirtualDesktopManager* const desktops = world.runtime->virtualDesktopManager();
+        PhosphorEngine::PlacementEngineBase* const tiling = world.runtime->autotileEngine();
+        PhosphorEngine::PlacementEngineBase* const scrolling = world.runtime->scrollEngine();
+        const auto show = [desktops](int desktop) {
+            desktops->updateScreenDesktop(kScreen, desktop);
+            QTest::qWait(50);
+        };
+        const auto assign = [layouts](const QString& mode) {
+            layouts->assignLayoutById(kScreen, 2, QString(), mode);
+            QTest::qWait(50);
+        };
+        const auto open = [&world](const QStringList& ids) {
+            for (const QString& id : ids) {
+                world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
+                QTest::qWait(20);
+            }
+            QTest::qWait(50);
+        };
+        QStringList ids;
+        for (const QString& instance :
+             {QStringLiteral("a"), QStringLiteral("b"), QStringLiteral("c"), QStringLiteral("closed")}) {
+            ids.append(kAppId + QLatin1Char('|') + instance);
+            world.tracker()->setWindowMetadata(instance, kAppId, kAppId, instance, QString(), 100, 2, QString(),
+                                               static_cast<int>(PhosphorProtocol::WindowType::Normal), {});
+            world.tracker()->setFrameGeometry(ids.constLast(), 100, 100, 800, 600);
+        }
+        const QString closed = ids.takeLast();
+        const PhosphorEngine::PlacementStateKey hidden{kScreen, 2, QString()};
+
+        // An engine drops the old state of a desktop that comes into view when it runs the desktop before it.
+        layouts->assignLayoutById(kScreen, 1, QString(), layout->id().toString());
+        assign(firstMode);
+        show(2);
+        if (hadWindows) {
+            open(QStringList(ids.crbegin(), ids.crend()));
+        } else {
+            open({closed});
+            world.runtime->tilingService()->windowClosed(closed);
+            QTest::qWait(50);
+        }
+        show(1);
+        assign(secondMode);
+        show(2);
+        open(ids);
+        PhosphorEngine::PlacementEngineBase* const last = secondMode == tiles ? tiling : scrolling;
+        PhosphorEngine::PlacementEngineBase* const other = secondMode == tiles ? scrolling : tiling;
+        const QStringList order = last->managedWindowOrder(kScreen);
+        QCOMPARE(order.size(), 3);
+        show(1);
+        assign(modeAtTheEnd);
+        QVERIFY(last->stateForContext(kScreen, 2, QString()));
+        QVERIFY(other->stateForContext(kScreen, 2, QString()));
+        QCOMPARE(last->managedWindowOrder(hidden), order);
+        QCOMPARE(other->managedWindowOrder(hidden).isEmpty(), !hadWindows);
+        QVERIFY(other->managedWindowOrder(hidden) != order);
+
+        if (modeAtTheEnd == tiles) {
+            settings->setAutotileEnabled(false);
+        } else {
+            settings->setScrollingEnabled(false);
+        }
+        QTest::qWait(50);
+        QVERIFY(!tiling->stateForContext(kScreen, 2, QString()));
+        QVERIFY(!scrolling->stateForContext(kScreen, 2, QString()));
+        settings->setAutotileEnabled(true);
+        assign(tiles);
+        show(2);
+        // In another order than the one before.
+        open(QStringList(order.crbegin(), order.crend()));
+        QCOMPARE(tiling->managedWindowOrder(kScreen), order);
     }
 
     // A new default layout comes with tiling off. Each window goes to the zone
