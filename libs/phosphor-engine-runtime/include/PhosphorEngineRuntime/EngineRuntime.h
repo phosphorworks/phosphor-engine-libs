@@ -1208,10 +1208,15 @@ private:
     void applyChangedAssignments(const QSet<QString>& changed);
 
     /// The tiled-window count of @p screenId's live tiling state, or nullopt
-    /// when neither tiling engine runs on it. Backs the registry's
-    /// TiledWindowCount provider and the screen states the layout adaptor
-    /// publishes.
+    /// when neither tiling engine runs on it. Backs the screen states the
+    /// layout adaptor publishes.
     std::optional<int> tiledWindowCountForScreen(const QString& screenId) const;
+
+    /// The tiled-window count of the context (@p screenId, @p desktop,
+    /// @p activity), in view or hidden, or nullopt when nothing tiles there. A
+    /// @p desktop of 0 or an empty @p activity stands for the one in view.
+    /// Backs the registry's TiledWindowCount provider.
+    std::optional<int> tiledWindowCountForContext(const QString& screenId, int desktop, const QString& activity) const;
 
     /**
      * @brief Recompute each effective screen's active assignment id, publish the
@@ -2196,6 +2201,10 @@ private:
 
     // Remembers the previous autotile algorithm per screen while monocle is toggled on via gesture.
     QHash<QString, QString> m_preMonocleAlgorithm;
+
+    /// True while tiledWindowCountForContext resolves the mode of a context.
+    /// That resolve asks for the count again, and the nested call answers nullopt.
+    mutable bool m_resolvingTiledCountMode = false;
 };
 
 } // namespace PhosphorEngineRuntime

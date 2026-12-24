@@ -1398,6 +1398,23 @@ public:
     {
         Q_UNUSED(size)
     }
+
+    /// OPTIONAL: the state of the context (@p screenId, @p desktop,
+    /// @p activity), in view or hidden, or nullptr when the engine keeps none
+    /// for it. @ref stateForScreen answers for the context in view only. Never
+    /// creates a state.
+    ///
+    /// The engine can keep the state of a hidden context after the assignment
+    /// of that context changed to another mode. A caller must thus know which
+    /// mode the context runs before it uses the answer. The default answers
+    /// nullptr. Appended last for ABI.
+    virtual const IPlacementState* stateForContext(const QString& screenId, int desktop, const QString& activity) const
+    {
+        Q_UNUSED(screenId)
+        Q_UNUSED(desktop)
+        Q_UNUSED(activity)
+        return nullptr;
+    }
 };
 
 } // namespace PhosphorEngine

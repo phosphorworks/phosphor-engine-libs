@@ -1203,6 +1203,14 @@ const PhosphorEngine::IPlacementState* ScrollEngine::stateForScreen(const QStrin
     return m_states.stateForKey(m_context.currentKeyForScreen(screenId));
 }
 
+const PhosphorEngine::IPlacementState* ScrollEngine::stateForContext(const QString& screenId, int desktop,
+                                                                     const QString& activity) const
+{
+    // The pin comes first, as in currentKeyForScreen(): the desktop can still have an empty state of its own.
+    const int stateDesktop = m_context.hasStickyPin(screenId) ? m_context.stickyPinnedDesktop(screenId) : desktop;
+    return m_states.stateForKey(PhosphorEngine::PlacementStateKey{screenId, stateDesktop, activity});
+}
+
 QString ScrollEngine::resolveOperationScreen(const QString& screenId) const
 {
     if (!screenId.isEmpty() && m_scrollingScreens.contains(screenId)) {
