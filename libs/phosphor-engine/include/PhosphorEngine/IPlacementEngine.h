@@ -439,9 +439,9 @@ public:
     /// found no focus to report, and it must CLEAR any seed an earlier one
     /// left, or a stale seed outlives the transition that owned it.
     ///
-    /// An engine with no view of its own has nothing to do with this and the
-    /// default no-op is the right implementation for it — the focused window
-    /// is wherever the compositor already has it.
+    /// The default no-op is right only for an engine that keeps no focused
+    /// window. A mode change moves no compositor focus, so an engine that
+    /// answers managedFocusedWindow gets no other word of it.
     virtual void setInitialFocusedWindow(const QString& screenId, const QString& windowId)
     {
         Q_UNUSED(screenId)

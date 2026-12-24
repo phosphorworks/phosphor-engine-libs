@@ -217,6 +217,7 @@ bool AutotileEngine::adoptIntoContext(const QString& windowId, const TilingState
         qCWarning(PhosphorTileEngine::lcTileEngine)
             << "reconcileDesktopMemberships:" << windowId << "was held on desktop" << key.desktop << "of"
             << key.screenId << "without a membership — restoring the membership only";
+        applyInitialFocus(state, key.screenId, windowId);
         return true;
     }
     // A migration ARRIVAL, not an open. insertWindow's tiers were written for
@@ -254,6 +255,10 @@ bool AutotileEngine::adoptIntoContext(const QString& windowId, const TilingState
         return false;
     }
     PhosphorTiles::TilingState* state = m_states.stateForKey(key);
+    if (state) {
+        // The callers retile the screen, so the layout sees the focus.
+        applyInitialFocus(state, key.screenId, windowId);
+    }
     if (state && !state->isFloating(windowId)) {
         // The algorithm's add hook, so a memory algorithm (the dwindle split
         // tree) learns of the arrival the way every other insert site tells

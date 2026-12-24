@@ -190,6 +190,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-tile-engine`, `phosphor-engine-runtime`: a screen that changes to tiling keeps its focused window. Before,
+  `managedFocusedWindow` was empty until the user changed the focus, so a window map marked the wrong window.
 - `phosphor-engine-runtime`: when another process saves a layout for a monitor with a layout switch of this session
   only, the snapped windows move to the zones of the saved layout. Before, the layout changed and the windows stayed.
   The same goes for a layout that it saves together with a gap rule or with a setting.

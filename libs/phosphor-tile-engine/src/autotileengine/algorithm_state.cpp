@@ -782,6 +782,9 @@ void AutotileEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId
     // The four per-screen retile/focus maps the sibling teardown in
     // setAutotileScreens sweeps for removed screens — a replugged connector
     // must not consume a stale focus entry or retry a dead retile.
+    m_pendingInitialFocus.removeIf([&matches](const auto& entry) {
+        return matches(entry.key());
+    });
     m_pendingFocusByScreen.removeIf([&matches](const auto& entry) {
         return matches(entry.key());
     });

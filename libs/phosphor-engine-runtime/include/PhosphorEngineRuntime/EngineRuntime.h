@@ -2008,10 +2008,11 @@ private:
     /// takes the compositor's focused window from the window-tracking adaptor
     /// when that window is on the screen in question.
     ///
-    /// Cleared at the top of that pass's capture phase, and drained by the
-    /// SCROLLING seed phase. Entries captured for a screen bound anywhere else
-    /// are simply discarded by the next pass's clear: autotile deliberately
-    /// implements no seed side, because it paints no view of its own to anchor.
+    /// Cleared at the top of that pass's capture phase, and drained by both seed
+    /// phases. A screen that enters autotile takes the compositor's focused
+    /// window first when that window is on the screen, and this entry otherwise.
+    /// Entries captured for a screen bound anywhere else are discarded by the
+    /// next pass's clear.
     /// So unlike m_lastEngineOrders this needs no pruning and is never
     /// persisted, though stop() clears it for symmetry with its siblings.
     ///

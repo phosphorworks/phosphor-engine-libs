@@ -627,7 +627,7 @@ void AutotileEngine::windowFocused(const QString& rawWindowId, const QString& sc
         }
     }
 
-    onWindowFocused(windowId);
+    onWindowFocused(windowId, screenId);
 }
 
 bool AutotileEngine::releaseScreenStateForTeardown(const PhosphorEngine::TilingStateKey& key,
@@ -719,6 +719,7 @@ bool AutotileEngine::releaseScreenStateForTeardown(const PhosphorEngine::TilingS
         m_pendingInitialOrders.remove(screenId);
         m_pendingOrderGeneration.remove(screenId);
         m_strictInitialOrderScreens.remove(screenId);
+        m_pendingInitialFocus.remove(screenId);
     }
     state->deleteLater();
     return releasedAny;
@@ -891,6 +892,13 @@ void AutotileEngine::onWindowAdded(const QString& windowId)
                 scheduleRetileForScreen(screenId);
             }
         }
+        // Such a float takes the focus seed too.
+        if (isAutotileScreen(screenId)) {
+            if (PhosphorTiles::TilingState* const current = m_states.stateForKey(currentKeyForScreen(screenId));
+                current && current->containsWindow(windowId) && applyInitialFocus(current, screenId, windowId)) {
+                scheduleRetileForScreen(screenId);
+            }
+        }
         return;
     }
 
@@ -963,17 +971,27 @@ void AutotileEngine::onWindowAdded(const QString& windowId)
     }
 
     // Replay a focus notification that arrived before this window was tracked (see
-    // m_pendingFocusReseedWindowId). Seed the focus state directly rather than
+    // m_pendingFocusReseed). Seed the focus state directly rather than
     // re-entering onWindowFocused: the scheduleRetileForScreen() below already
     // reflows the screen, and a focus-driven layout (Theater) reads focusedIndex
     // from focusedWindow() at that retile — so seeding here lands the spotlight on
     // the pre-restart active window without a second, competing retile.
-    if (inserted && windowId == m_pendingFocusReseedWindowId) {
-        m_pendingFocusReseedWindowId.clear();
+    if (inserted && windowId == m_pendingFocusReseed.windowId) {
+        m_pendingFocusReseed = {};
+        // The report is newer than the seed: setInitialFocusedWindow drops an
+        // older one for its screen.
+        m_pendingInitialFocus.remove(effectiveScreenId);
         m_activeScreen = effectiveScreenId;
         if (state) {
             state->setFocusedWindow(windowId);
         }
+    }
+
+    // Before the retile, as the replay above, and also for a window that the
+    // state already held.
+    if (state && state->containsWindow(windowId) && applyInitialFocus(state, effectiveScreenId, windowId)
+        && !inserted) {
+        scheduleRetileForScreen(effectiveScreenId);
     }
 
     if (inserted) {
@@ -1400,7 +1418,7 @@ void AutotileEngine::onWindowRemoved(const QString& windowId)
     retileAfterOperation(screenId, true);
 }
 
-void AutotileEngine::onWindowFocused(const QString& windowId)
+void AutotileEngine::onWindowFocused(const QString& windowId, const QString& screenId)
 {
     PhosphorTiles::TilingState* state = stateForWindow(windowId);
     if (!state) {
@@ -1414,18 +1432,19 @@ void AutotileEngine::onWindowFocused(const QString& windowId)
         // on an exact-id add — and is overwritten by the next such notification.
         qCDebug(PhosphorTileEngine::lcTileEngine)
             << "onWindowFocused: window not tracked, stashing for reseed" << windowId;
-        m_pendingFocusReseedWindowId = windowId;
+        m_pendingFocusReseed = {windowId, screenId};
         return;
     }
 
     // A tracked window took focus through the normal path — any earlier stash for a
     // yet-untracked window is stale now, so drop it rather than let it replay later.
-    m_pendingFocusReseedWindowId.clear();
+    m_pendingFocusReseed = {};
 
     // Track which screen has the active focus (used by tiledWindowsForFocusedScreen
     // to avoid non-deterministic QHash iteration when multiple screens have focused windows)
     const TilingStateKey windowKey = m_states.keyForWindow(windowId);
     m_activeScreen = windowKey.screenId;
+    m_pendingInitialFocus.remove(windowKey.screenId);
 
     const QString previousFocus = state->focusedWindow();
     state->setFocusedWindow(windowId);

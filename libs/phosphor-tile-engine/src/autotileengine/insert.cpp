@@ -526,6 +526,9 @@ void AutotileEngine::insertWindowByConfigOrder(PhosphorTiles::TilingState* state
 
 void AutotileEngine::purgeFromPendingOrders(const QString& windowId)
 {
+    m_pendingInitialFocus.removeIf([&windowId](const auto& entry) {
+        return entry.value() == windowId;
+    });
     QStringList survivingScreens;
     for (auto pit = m_pendingInitialOrders.begin(); pit != m_pendingInitialOrders.end();) {
         pit.value().removeAll(windowId);
