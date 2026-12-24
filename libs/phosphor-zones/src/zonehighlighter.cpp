@@ -4,6 +4,8 @@
 #include <PhosphorZones/ZoneHighlighter.h>
 #include <PhosphorZones/Zone.h>
 
+#include <utility>
+
 namespace PhosphorZones {
 
 ZoneHighlighter::ZoneHighlighter(QObject* parent)
@@ -43,7 +45,7 @@ void ZoneHighlighter::clearHighlights()
     if (m_highlightedZones.isEmpty()) {
         return;
     }
-    for (auto* zone : m_highlightedZones) {
+    for (const QPointer<Zone>& zone : std::as_const(m_highlightedZones)) {
         if (zone) {
             zone->setHighlighted(false);
         }
