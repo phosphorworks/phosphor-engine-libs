@@ -99,6 +99,162 @@ private Q_SLOTS:
                               + id.toString(QUuid::WithoutBraces) + QStringLiteral(".json")));
     }
 
+    /// The next load would take the template from one that stays.
+    void removalOfThreeFiles()
+    {
+        const QString directory = m_user + QStringLiteral("/phosphor-test/scrolling-templates");
+        QDir(directory).removeRecursively();
+        const ScrollingTemplate templ = makeTemplate();
+        QVERIFY(writeTemplate(directory, templ));
+        const QByteArray content = QJsonDocument(templ.toJson()).toJson();
+        for (const QString& name : {QStringLiteral("!own.json"), QStringLiteral("~own.json")}) {
+            QFile file(directory + QLatin1Char('/') + name);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(content), content.size());
+        }
+        ScrollingTemplateStore store(QStringLiteral("phosphor-test/scrolling-templates"));
+        store.loadTemplates();
+        QVERIFY(store.contains(templ.id));
+        QSignalSpy changed(&store, &ScrollingTemplateStore::templatesChanged);
+        QVERIFY(!store.removeTemplate(templ.id, [] {
+            return false;
+        }));
+        QCOMPARE(changed.size(), 0);
+        QCOMPARE(QDir(directory).entryList({QStringLiteral("*.json")}, QDir::Files).size(), 3);
+        QVERIFY(store.removeTemplate(templ.id));
+        QVERIFY(!store.contains(templ.id));
+        QCOMPARE(changed.size(), 1);
+        QCOMPARE(QDir(directory).entryList({QStringLiteral("*.json")}, QDir::Files).size(), 0);
+    }
+
+    /// The load takes the last file with the ID, so a save must reach that one, also
+    /// when it cannot delete the others.
+    void saveReachesTheFileOfTheLoad()
+    {
+        const QString directory = m_user + QStringLiteral("/phosphor-test/scrolling-templates");
+        QDir(directory).removeRecursively();
+        const ScrollingTemplate templ = makeTemplate();
+        QVERIFY(writeTemplate(directory, templ));
+        const QString idFile =
+            directory + QLatin1Char('/') + templ.id.toString(QUuid::WithoutBraces) + QStringLiteral(".json");
+        const QString last = directory + QStringLiteral("/~last.json");
+        QVERIFY(QFile::copy(idFile, last));
+        ScrollingTemplateStore store(QStringLiteral("phosphor-test/scrolling-templates"));
+        store.loadTemplates();
+        const QString lock = idFile + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        ScrollingTemplate changed = templ;
+        changed.name = QStringLiteral("Changed");
+        QCOMPARE(store.saveTemplate(changed), templ.id);
+        QVERIFY(QDir().rmdir(lock));
+        QVERIFY(QFile::exists(idFile));
+        ScrollingTemplateStore again(QStringLiteral("phosphor-test/scrolling-templates"));
+        again.loadTemplates();
+        QCOMPARE(again.templateById(templ.id).name, changed.name);
+    }
+
+    /// A user can change the ID in a file at any time.
+    void fileOfAnotherTemplate_isKept()
+    {
+        const QString directory = m_user + QStringLiteral("/phosphor-test/scrolling-templates");
+        QDir(directory).removeRecursively();
+        const ScrollingTemplate templ = makeTemplate();
+        QVERIFY(writeTemplate(directory, templ));
+        const QString idFile =
+            directory + QLatin1Char('/') + templ.id.toString(QUuid::WithoutBraces) + QStringLiteral(".json");
+        ScrollingTemplateStore store(QStringLiteral("phosphor-test/scrolling-templates"));
+        store.loadTemplates();
+        QVERIFY(store.contains(templ.id));
+
+        ScrollingTemplate other = templ;
+        other.id = QUuid::createUuid();
+        const QByteArray content = QJsonDocument(other.toJson()).toJson();
+        const auto write = [&idFile](const QByteArray& bytes) {
+            QFile file(idFile);
+            return file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size();
+        };
+        const auto now = [&idFile] {
+            QFile file(idFile);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        QVERIFY(write(content));
+        ScrollingTemplate changed = templ;
+        changed.name = QStringLiteral("Changed");
+        QCOMPARE(store.saveTemplate(changed), templ.id);
+        QCOMPARE(now(), content);
+        QCOMPARE(store.templateById(templ.id).name, changed.name);
+        // The file of the other one is broken now, and the store still has that one.
+        store.loadTemplates();
+        QVERIFY(store.contains(other.id) && store.contains(templ.id));
+        const QByteArray broken = "{ broken";
+        QVERIFY(write(broken));
+        changed.name = QStringLiteral("Again");
+        QCOMPARE(store.saveTemplate(changed), templ.id);
+        QCOMPARE(now(), broken);
+        QVERIFY(store.removeTemplate(templ.id));
+        QCOMPARE(now(), broken);
+        // A refused removal keeps a template that no load can give back.
+        store.loadTemplates();
+        QVERIFY(store.contains(other.id));
+        QVERIFY(!store.removeTemplate(other.id, [] {
+            return false;
+        }));
+        QVERIFY(store.contains(other.id));
+        QCOMPARE(now(), broken);
+    }
+
+    /// A removal that cannot be finished gives each file its content again.
+    void refusedRemoval_keepsTheFiles()
+    {
+        const QString directory = m_user + QStringLiteral("/phosphor-test/scrolling-templates");
+        int cases = 0;
+        // The names are before and after the one with the ID, and one of the two is the
+        // file that the store reads.
+        for (const QString& name : {QStringLiteral("!own.json"), QStringLiteral("~own.json")}) {
+            QDir(directory).removeRecursively();
+            const ScrollingTemplate templ = makeTemplate();
+            QVERIFY(writeTemplate(directory, templ));
+            const QString own = directory + QLatin1Char('/') + name;
+            const QString idFile =
+                directory + QLatin1Char('/') + templ.id.toString(QUuid::WithoutBraces) + QStringLiteral(".json");
+            QJsonObject json = templ.toJson();
+            json.insert(QStringLiteral("unknown"), 1);
+            const QByteArray content = QJsonDocument(json).toJson();
+            QFile file(own);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QCOMPARE(file.write(content), content.size());
+            file.close();
+            const auto isAsBefore = [&] {
+                QFile now(own);
+                return now.open(QIODevice::ReadOnly) && now.readAll() == content && QFile::exists(idFile);
+            };
+
+            ScrollingTemplateStore store(QStringLiteral("phosphor-test/scrolling-templates"));
+            store.loadTemplates();
+            if (store.templateById(templ.id).sourcePath == idFile) {
+                continue;
+            }
+            ++cases;
+            QVERIFY(QDir().mkpath(idFile + QStringLiteral(".lock")));
+            QVERIFY(!store.removeTemplate(templ.id));
+            QVERIFY(QDir().rmdir(idFile + QStringLiteral(".lock")));
+            QVERIFY(isAsBefore() && store.contains(templ.id));
+
+            bool isGone = false;
+            QVERIFY(!store.removeTemplate(templ.id, [&] {
+                isGone = !store.contains(templ.id);
+                return false;
+            }));
+            QVERIFY(isGone);
+            QVERIFY(isAsBefore() && store.contains(templ.id));
+
+            QVERIFY(store.removeTemplate(templ.id));
+            QVERIFY(!QFile::exists(own) && !QFile::exists(idFile));
+        }
+        QCOMPARE(cases, 1);
+    }
+
     void withoutASubdirectoryLoadsNothingAndSavesNothing()
     {
         // Templates in the data dirs' ROOTS, which is what locateAll would

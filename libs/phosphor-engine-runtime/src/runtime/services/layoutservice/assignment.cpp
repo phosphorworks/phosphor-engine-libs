@@ -993,20 +993,26 @@ bool LayoutService::deleteScrollingTemplate(const QString& id)
         qCWarning(lcDbusLayout) << "deleteScrollingTemplate: no template store wired, or malformed id" << id;
         return false;
     }
-    if (!store->removeTemplate(parsed)) {
+    // Scrub every assignment rule and quick slot that references the deleted
+    // template, matching layout deletion. The store skips this when the id still
+    // resolves, because deleting a user override resurfaces the bundled
+    // template under the same id.
+    const auto scrub = [this, &parsed] {
+        // purgeLayoutIdFromAssignments emits LayoutRegistry::quickLayoutSlotsChanged
+        // (forwarded by connectLayoutManagerSignals) whenever a quick slot changes.
+        bool isPurged = false;
+        m_layoutManager->purgeLayoutIdFromAssignments(parsed.toString(), &isPurged);
+        if (!isPurged) {
+            qCWarning(lcDbusLayout) << "deleteScrollingTemplate: the assignments of" << parsed
+                                    << "were not saved, so the template stays";
+        }
+        return isPurged;
+    };
+    if (!store->removeTemplate(parsed, scrub)) {
         // The store warns for the bundled-template refusal itself; the unknown
         // id is the arm that would otherwise return false with no trace at all.
         qCWarning(lcDbusLayout) << "deleteScrollingTemplate: store refused to delete" << id;
         return false;
-    }
-    // Scrub every assignment rule and quick slot that references the deleted
-    // template, matching layout deletion. Skip the scrub when the id still
-    // resolves, because deleting a user override resurfaces the bundled
-    // template under the same id.
-    if (!store->contains(parsed)) {
-        // purgeLayoutIdFromAssignments emits LayoutRegistry::quickLayoutSlotsChanged
-        // (forwarded by connectLayoutManagerSignals) whenever a quick slot changes.
-        m_layoutManager->purgeLayoutIdFromAssignments(parsed.toString());
     }
     qCInfo(lcDbusLayout) << "Deleted scrolling template" << id;
     return true;

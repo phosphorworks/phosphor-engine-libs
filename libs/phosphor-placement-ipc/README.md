@@ -111,6 +111,11 @@ m_placement->setSessionLocked(false);
 | `daemon.report(sinceMinutes)` | The support report as a text. `sinceMinutes` is the age of the oldest log line, and 0 is the default of the program. `BUSY` while another one runs. |
 | `layouts.list(kind)` | The summary of each layout, with its preview. `kind` is `zones`, `template` or `algorithm`. |
 | `layouts.get(id)` | One layout with everything that its file has. For an algorithm, it is the preview with the saved settings. |
+| `layouts.save(layout)` | Replaces the layout or the template with the same `id`, or makes a new one without an `id`. A new template has the `kind` `template`. A member that is left out gets its default. Of a layout with zones, `description`, `showZoneNumbers`, `defaultOrder`, `minAspectRatio`, `maxAspectRatio`, `hiddenFromSelector` and `autoAssign` stay. The `defaultOrder` 999 is none. Of an algorithm, only the gaps, `overlayDisplayMode` and the allowed screens, desktops and activities can change. Leave out its `zones`, because an old preview is `READ_ONLY`. An `id` that no layout has is `INVALID_ARG`. A zone with the ID of a zone in another layout gets a new ID. A zone without a `zoneNumber` gets the number of its place, and two zones with one number are `INVALID_ARG`. The result is the one of `get()`. |
+| `layouts.setFlags(id, flags)` | Changes `hidden`, `autoAssign` and `aspectRatio`, all of the given ones or none. An algorithm has only `hidden`, and a template has none. `aspectRatio` of a layout of the program makes a file of the user. The result is the entry of `list()`. |
+| `layouts.duplicate(id)`, `layouts.remove(id)` | Make a copy for each screen, desktop and activity, and delete the file of the user. A changed layout of the program is then as the program has it. |
+| `layouts.importFile(path)`, `layouts.exportFile(id, path)` | Make a layout or a template from a file, and write one to a file. The path is absolute. An imported layout is for each screen, desktop and activity, and it is not hidden. It gets a new ID when a layout has its ID, and a template always gets one. A long name is cut. A wrong value that the format of the file allows is repaired or left out, and another file is `FILE_ERROR`. The export of an algorithm is `INVALID_ARG`. |
+| `layouts.edit(id, screen, kind)` | Starts the layout editor of the host, when it has the capability `editor`. The host gives the editor with `EngineRuntime::setHostApps()`. The `kind` `template` without an `id` opens a new template. |
 | `layouts.changed(change)` | `revision`, and the IDs of the layouts in `changed` and `removed`. |
 | `assignments.list()` | One `AssignmentInfo` for each saved assignment and each one of this session. |
 | `assignments.resolve(screen, desktop, activity)` | The `AssignmentInfo` in effect, with the defaults filled in. |
@@ -132,6 +137,9 @@ These errors are in `Names.h`, beside the ones of `phosphor-ipc`:
 | `REFUSED` | The engine declines the action. The member `reason` of the detail is one word, where the engine gives one. |
 | `WRONG_MODE` | The mode of the screen does not have the action, or the user turned the mode off. |
 | `NO_ZONE`, `NO_DESKTOP`, `NO_COLUMN`, `NO_RULE` | There is no such thing. |
+| `READ_ONLY` | The program owns the layout, or a client cannot change this member of it. |
+| `FILE_ERROR` | The file that the client named cannot be read or written, or it is no layout. |
+| `NO_EDITOR` | The host has no layout editor, or the editor did not start. |
 | `EMPTY_SLOT` | The number key has no layout for the mode. |
 | `NO_TARGET` | Nothing more is in that direction, for the focus or for the view of a strip. The detail can have a `reason` too. |
 

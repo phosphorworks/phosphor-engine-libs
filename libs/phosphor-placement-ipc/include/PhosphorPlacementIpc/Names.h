@@ -64,6 +64,12 @@ inline constexpr QLatin1StringView NoColumn("NO_COLUMN");
 inline constexpr QLatin1StringView NoRule("NO_RULE");
 /// The number key has no layout for the mode.
 inline constexpr QLatin1StringView EmptySlot("EMPTY_SLOT");
+/// The program or its files own it, so no client can change it.
+inline constexpr QLatin1StringView ReadOnly("READ_ONLY");
+/// A file that the client named cannot be read or written, or it is no layout.
+inline constexpr QLatin1StringView FileError("FILE_ERROR");
+/// The host has no layout editor, or the editor did not start.
+inline constexpr QLatin1StringView NoEditor("NO_EDITOR");
 /// Nothing is in that direction.
 inline constexpr QLatin1StringView NoTarget("NO_TARGET");
 /// The member of the detail of Refused and NoTarget
@@ -94,7 +100,7 @@ namespace LayoutKind {
 inline constexpr QLatin1StringView Zones("zones");
 /// A template for a screen that scrolls
 inline constexpr QLatin1StringView Template("template");
-/// An algorithm for a screen that tiles. No client can write it.
+/// An algorithm for a screen that tiles. A client can only change its settings.
 inline constexpr QLatin1StringView Algorithm("algorithm");
 } // namespace LayoutKind
 
@@ -112,6 +118,8 @@ inline constexpr QLatin1StringView Default("default");
 namespace Capability {
 inline constexpr QLatin1StringView Activities("activities");
 inline constexpr QLatin1StringView VirtualScreens("virtualScreens");
+/// layouts.edit()
+inline constexpr QLatin1StringView Editor("editor");
 /// daemon.report()
 inline constexpr QLatin1StringView SupportReport("supportReport");
 /// daemon.quit()

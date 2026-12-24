@@ -40,7 +40,9 @@
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <QUuid>
 
+#include <memory>
 #include <optional>
+#include <utility>
 
 // The D-Bus boundary validates quick-layout slot numbers against the protocol
 // constant and the registry it forwards to validates against its own. They
@@ -516,13 +518,11 @@ bool LayoutService::saveProperty(const PhosphorZones::Layout* layout, const std:
 {
     const QUuid id = layout->id();
     const QVector<PhosphorZones::Layout*> before = m_layoutManager->layouts();
-    {
+    const bool isSaved = [&] {
         // layoutPropertyChanged tells of the change, and the list is the same.
         const QScopedValueRollback quiet(m_savesProperty, true);
-        if (!save(id)) {
-            return false;
-        }
-    }
+        return save(id);
+    }();
     // The save found changes of another program in the file and loaded the
     // layouts anew, so there is more to tell. The old layouts go later. One
     // whose file cannot be read stays, so this compares all of them.
@@ -531,7 +531,7 @@ bool LayoutService::saveProperty(const PhosphorZones::Layout* layout, const std:
     }
     // A later getLayout() serializes the layout with the new value.
     invalidateLayoutJsonCacheFor(id);
-    return true;
+    return isSaved;
 }
 
 bool LayoutService::setLayoutHidden(const QString& layoutId, bool hidden)
@@ -549,6 +549,7 @@ bool LayoutService::setLayoutHidden(const QString& layoutId, bool hidden)
             return false;
         }
         const QString hiddenKey = PhosphorZones::ZoneJsonKeys::HiddenFromSelector;
+        m_layoutManager->rereadLayoutSettingsAfterFailure();
         QJsonObject overrides = m_layoutManager->loadAutotileOverrides(algoId);
         if (overrides.value(hiddenKey).toBool(false) == hidden) {
             return true;
@@ -568,86 +569,68 @@ bool LayoutService::setLayoutHidden(const QString& layoutId, bool hidden)
         return true;
     }
 
-    auto* layout = getValidatedLayout(layoutId, QStringLiteral("set layout hidden"));
-    if (!layout) {
-        return false;
-    }
-
-    // Value-equality guard: skip the mutation + cache invalidation +
-    // signal fan-out when the incoming value already matches the current
-    // one. Mirrors the Phase 1.1 guard in SettingsService::setSetting so
-    // a settled checkbox cannot spam subscribers with no-op reloads.
-    if (layout->hiddenFromSelector() == hidden) {
-        return true;
-    }
-
-    // The registry writes the flag to the layout settings only, so a bundled
-    // layout gets no file of its own for it.
-    if (!saveProperty(layout, [this, hidden](const QUuid& id) {
-            return m_layoutManager->setLayoutHidden(id, hidden);
-        })) {
-        return false;
-    }
-
-    qCInfo(lcDbusLayout) << "Set layout" << layoutId << "hidden:" << hidden;
-    // Phase 4 of refactor/dbus-performance: emit the compact property
-    // signal (3 strings + 1 bool over the wire) instead of layoutChanged
-    // with the full 5–20 KB JSON payload. layoutListChanged is likewise
-    // not emitted — the list didn't change.
-    Q_EMIT layoutPropertyChanged(layoutId, kPropHidden, QVariant(hidden));
-    return true;
+    return setLayoutFlags(layoutId, {.hidden = hidden, .autoAssign = {}, .aspectRatioClass = {}});
 }
 
 bool LayoutService::setLayoutAutoAssign(const QString& layoutId, bool enabled)
 {
-    auto* layout = getValidatedLayout(layoutId, QStringLiteral("set layout auto-assign"));
-    if (!layout) {
-        return false;
-    }
-
-    if (layout->autoAssign() == enabled) {
-        return true;
-    }
-
-    if (!saveProperty(layout, [this, enabled](const QUuid& id) {
-            return m_layoutManager->setLayoutAutoAssign(id, enabled);
-        })) {
-        return false;
-    }
-
-    qCInfo(lcDbusLayout) << "Set layout" << layoutId << "autoAssign:" << enabled;
-    Q_EMIT layoutPropertyChanged(layoutId, kPropAutoAssign, QVariant(enabled));
-    return true;
+    return setLayoutFlags(layoutId, {.hidden = {}, .autoAssign = enabled, .aspectRatioClass = {}});
 }
 
 bool LayoutService::setLayoutAspectRatioClass(const QString& layoutId, int aspectRatioClass)
 {
-    auto* layout = getValidatedLayout(layoutId, QStringLiteral("set layout aspect ratio"));
+    return setLayoutFlags(layoutId, {.hidden = {}, .autoAssign = {}, .aspectRatioClass = aspectRatioClass});
+}
+
+bool LayoutService::setLayoutFlags(const QString& layoutId, PhosphorZones::LayoutRegistry::LayoutFlags flags)
+{
+    m_layoutManager->rereadLayoutSettingsAfterFailure();
+    const auto* layout = getValidatedLayout(layoutId, QStringLiteral("set layout flags"));
     if (!layout) {
         return false;
     }
-
     // The bus hands us a raw int and any session process can reach it, so
-    // normalize once, up front, and use that single value for the change check,
-    // the store, the log and the signal. setAspectRatioClassInt clamps
-    // internally, so anything derived from the raw argument past this point
-    // would broadcast a class that was never stored (e.g. 99 → Any) and that
-    // getLayout would then contradict. The emitted value must be the stored one.
-    const int normalized =
-        static_cast<int>(PhosphorLayout::ScreenClassification::fromJsonValue(QJsonValue(aspectRatioClass)));
-
-    if (static_cast<int>(layout->aspectRatioClass()) == normalized) {
+    // normalize once, up front: the emitted value must be the stored one.
+    if (flags.aspectRatioClass) {
+        flags.aspectRatioClass =
+            static_cast<int>(PhosphorLayout::ScreenClassification::fromJsonValue(QJsonValue(*flags.aspectRatioClass)));
+    }
+    // A flag that has its value is no change: a settled checkbox must not send
+    // no-op reloads to the subscribers.
+    if (flags.hidden == layout->hiddenFromSelector()) {
+        flags.hidden.reset();
+    }
+    if (flags.autoAssign == layout->autoAssign()) {
+        flags.autoAssign.reset();
+    }
+    if (flags.aspectRatioClass == static_cast<int>(layout->aspectRatioClass())) {
+        flags.aspectRatioClass.reset();
+    }
+    if (!flags.hidden && !flags.autoAssign && !flags.aspectRatioClass) {
         return true;
     }
-
-    if (!saveProperty(layout, [this, normalized](const QUuid& id) {
-            return m_layoutManager->setLayoutAspectRatioClass(id, normalized);
+    if (!saveProperty(layout, [this, &flags](const QUuid& id) {
+            return m_layoutManager->setLayoutFlags(id, flags);
         })) {
         return false;
     }
 
-    qCInfo(lcDbusLayout) << "Set layout" << layoutId << "aspectRatioClass:" << normalized;
-    Q_EMIT layoutPropertyChanged(layoutId, kPropAspectRatioClass, QVariant(normalized));
+    // The compact property signal (3 strings + 1 value over the wire) instead of
+    // layoutChanged with the full 5–20 KB JSON payload. layoutListChanged is
+    // likewise not emitted — the list didn't change.
+    const auto announce = [this, &layoutId](const QString& property, const QVariant& value) {
+        qCInfo(lcDbusLayout) << "Set layout" << layoutId << property << value;
+        Q_EMIT layoutPropertyChanged(layoutId, property, value);
+    };
+    if (flags.hidden) {
+        announce(kPropHidden, *flags.hidden);
+    }
+    if (flags.autoAssign) {
+        announce(kPropAutoAssign, *flags.autoAssign);
+    }
+    if (flags.aspectRatioClass) {
+        announce(kPropAspectRatioClass, *flags.aspectRatioClass);
+    }
     return true;
 }
 
@@ -696,7 +679,7 @@ QString LayoutService::createLayout(const QString& name, const QString& type)
         return QString();
     }
 
-    PhosphorZones::Layout* layout = PhosphorZones::LayoutFactory::create(type, m_layoutManager);
+    std::unique_ptr<PhosphorZones::Layout> layout(PhosphorZones::LayoutFactory::create(type, m_layoutManager));
     if (!layout) {
         qCWarning(lcDbusLayout) << "Failed to create layout of type:" << type;
         return QString();
@@ -717,28 +700,32 @@ QString LayoutService::createLayout(const QString& name, const QString& type)
         layout->setAspectRatioClass(PhosphorLayout::ScreenClassification::classify(geo.width(), geo.height()));
     }
 
-    m_layoutManager->addLayout(layout);
+    const PhosphorZones::Layout* const added = m_layoutManager->addSavedLayout(std::move(layout));
+    if (!added) {
+        qCWarning(lcDbusLayout) << "Failed to save the new layout" << name;
+        return QString();
+    }
 
     qCInfo(lcDbusLayout) << "Created layout" << name << "of type" << type;
     // Addition-specific companion to layoutListChanged (emitted by the
     // PhosphorZones::LayoutRegistry::layoutsChanged fan-out). Subscribers that only care
     // about new layouts — e.g. the settings list auto-select path — can
     // react without diffing the full list.
-    const QString newId = layout->id().toString();
+    const QString newId = added->id().toString();
     Q_EMIT layoutCreated(newId);
     return newId;
 }
 
-void LayoutService::deleteLayout(const QString& id)
+bool LayoutService::deleteLayout(const QString& id)
 {
     auto* layout = getValidatedLayout(id, QStringLiteral("delete layout"));
     if (!layout) {
-        return;
+        return false;
     }
 
     if (layout->isSystemLayout()) {
         qCWarning(lcDbusLayout) << "Cannot delete system layout:" << id;
-        return;
+        return false;
     }
 
     QUuid uuid = layout->id();
@@ -751,7 +738,7 @@ void LayoutService::deleteLayout(const QString& id)
     // and no layoutsChanged follows to put it back.
     if (!m_layoutManager->removeLayoutById(uuid)) {
         qCWarning(lcDbusLayout) << "Layout removal refused by the registry — keeping layout" << id;
-        return;
+        return false;
     }
 
     m_cachedLayoutJson.remove(uuid);
@@ -765,37 +752,29 @@ void LayoutService::deleteLayout(const QString& id)
     // Deletion-specific companion to layoutListChanged — lets subscribers
     // evict per-layout state keyed by UUID before the list refresh lands.
     Q_EMIT layoutDeleted(deletedId);
+    return true;
 }
 
 QString LayoutService::duplicateLayout(const QString& id)
 {
+    m_layoutManager->rereadLayoutSettingsAfterFailure();
     auto* source = getValidatedLayout(id, QStringLiteral("duplicate layout"));
     if (!source) {
         return QString();
     }
 
-    auto* duplicate = m_layoutManager->duplicateLayout(source);
+    // The registry has no name limit of its own, so the name gets the boundary
+    // clamp here, like every other name-producing entry point. Trim the BASE,
+    // not the result: a tail clamp on a long name would cut the suffix off and
+    // leave the copy visually identical to its source. clampName's surrogate
+    // back-off keeps the reduced-budget cut from splitting a pair.
+    const QString suffix = PhosphorZones::LayoutRegistry::duplicateNameSuffix();
+    const auto* duplicate = m_layoutManager->duplicateLayout(
+        source, clampName(source->name(), MaxLayoutNameLength - suffix.size()) + suffix);
     if (!duplicate) {
         qCWarning(lcDbusLayout) << "Failed to duplicate layout:" << id;
         return QString();
     }
-
-    // The registry appends its duplicate suffix without regard to length (it
-    // has no name limit of its own), so re-apply the boundary clamp here like
-    // every other name-producing adaptor entry point. Trim the BASE, not the
-    // result: a tail clamp on a long name would cut the suffix off and leave
-    // the copy visually identical to its source. clampName's surrogate
-    // back-off keeps the reduced-budget cut from splitting a pair.
-    //
-    // Rebuild the name from the source rather than unpicking the duplicate's:
-    // `duplicateLayout` is contractually `source->name() + duplicateNameSuffix()`,
-    // so clamping the source name to the reduced budget and re-appending the
-    // suffix is the same string, without needing the suffix to still be
-    // recognizable on the far side. A name already within the limit clamps to
-    // itself, so the common case reassigns an identical string and Layout::setName
-    // no-ops on it.
-    const QString suffix = PhosphorZones::LayoutRegistry::duplicateNameSuffix();
-    duplicate->setName(clampName(source->name(), MaxLayoutNameLength - suffix.size()) + suffix);
 
     qCInfo(lcDbusLayout) << "Duplicated layout" << id << "to" << duplicate->id();
     const QString dupId = duplicate->id().toString();

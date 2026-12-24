@@ -19,6 +19,7 @@
 #include <QSaveFile>
 #include <QScopedValueRollback>
 #include <QSet>
+#include <QSignalBlocker>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -27,6 +28,16 @@
 namespace PhosphorZones {
 
 namespace {
+
+/// The ID that the file has now, or a null one when it cannot be read.
+QUuid idInFile(const QString& path)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    return QUuid::fromString(QJsonDocument::fromJson(file.readAll()).object().value(TemplateJsonKeys::Id).toString());
+}
 
 /// Every *.json file directly under @p dirPath whose stored template id is
 /// @p id, excluding the file whose canonical path is @p keepCanonical.
@@ -37,32 +48,14 @@ namespace {
 /// can do is win the next rescan's name-ordered collision and revert whatever
 /// the surviving file says. Finding those needs the ids off disk, because the
 /// in-memory map cannot name a file it dropped.
-/// An EMPTY @p keepCanonical answers an empty list rather than sweeping
-/// everything: the kept file is written before this runs, so an empty canonical
-/// path means the file cannot be identified, and without it the sweep would
-/// delete the file it is meant to protect.
-QStringList duplicateIdFiles(const QString& dirPath, const QUuid& id, const QString& keepCanonical)
+QStringList filesWithId(const QString& dirPath, const QUuid& id)
 {
     QStringList out;
-    if (keepCanonical.isEmpty()) {
-        return out;
-    }
     const QDir dir(dirPath);
     const QStringList files = dir.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
     for (const QString& fileName : files) {
         const QString path = dir.absoluteFilePath(fileName);
-        if (QFileInfo(path).canonicalFilePath() == keepCanonical) {
-            continue;
-        }
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) {
-            continue;
-        }
-        const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-        if (!doc.isObject()) {
-            continue;
-        }
-        if (QUuid::fromString(doc.object().value(TemplateJsonKeys::Id).toString()) == id) {
+        if (idInFile(path) == id) {
             out.append(path);
         }
     }
@@ -336,6 +329,11 @@ QUuid ScrollingTemplateStore::saveTemplate(ScrollingTemplate templ)
     templ.hasSystemOrigin = existing != m_templates.constEnd() && (existing->isSystem || existing->hasSystemOrigin);
     templ.isSystem = false;
     templ.sourcePath = userTemplateFilePath(templ.id);
+    // The load takes the last file with the ID, also when the save cannot delete it.
+    if (const QStringList files = userFilesWithId(templ.id);
+        !files.isEmpty() && QFileInfo(files.last()).fileName() > QFileInfo(templ.sourcePath).fileName()) {
+        templ.sourcePath = files.last();
+    }
     // Only emit when the value actually changed. The settings pages re-save on
     // every field commit, and an unchanged save otherwise rewrote the file and
     // fanned templatesChanged out to every picker and layout source.
@@ -347,9 +345,7 @@ QUuid ScrollingTemplateStore::saveTemplate(ScrollingTemplate templ)
     }
     // Retire every OTHER user file carrying this id. A user template
     // hand-placed under a name other than <id>.json would otherwise DUPLICATE
-    // on save (the id-named file appears beside the original, and the next
-    // rescan resolves the collision by name order, which can silently revert
-    // the edit that was just saved). The sweep is by file CONTENT rather than
+    // on save. The sweep is by file CONTENT rather than
     // by the entry's recorded sourcePath, because the store keeps one entry per
     // id and therefore cannot name a second file holding the same id. It runs
     // AFTER the write commits, so the kept file exists and canonicalFilePath is
@@ -358,7 +354,11 @@ QUuid ScrollingTemplateStore::saveTemplate(ScrollingTemplate templ)
     // direction. Scoped to the user directory: a system file is never removed,
     // and a shadowed bundled template still resurfaces on delete.
     const QString writtenCanonical = QFileInfo(templ.sourcePath).canonicalFilePath();
-    for (const QString& stalePath : duplicateIdFiles(userTemplateDirectory(), templ.id, writtenCanonical)) {
+    QStringList stalePaths = writtenCanonical.isEmpty() ? QStringList() : userFilesWithId(templ.id);
+    stalePaths.removeIf([&writtenCanonical](const QString& path) {
+        return QFileInfo(path).canonicalFilePath() == writtenCanonical;
+    });
+    for (const QString& stalePath : stalePaths) {
         const auto lock = PhosphorFsLoader::FileLock::acquire(stalePath);
         if (!lock.isLocked() || !QFile::remove(stalePath)) {
             qCWarning(lcZonesLib) << "ScrollingTemplateStore: failed to retire stale file" << stalePath;
@@ -369,7 +369,7 @@ QUuid ScrollingTemplateStore::saveTemplate(ScrollingTemplate templ)
     return templ.id;
 }
 
-bool ScrollingTemplateStore::removeTemplate(const QUuid& id)
+bool ScrollingTemplateStore::removeTemplate(const QUuid& id, const std::function<bool()>& finish)
 {
     const auto it = m_templates.constFind(id);
     if (it == m_templates.constEnd()) {
@@ -399,66 +399,77 @@ bool ScrollingTemplateStore::removeTemplate(const QUuid& id)
     QStringList candidates;
     if (!it->sourcePath.isEmpty() && !userCanonical.isEmpty()
         && QFileInfo(it->sourcePath).canonicalPath() == userCanonical) {
-        candidates.append(it->sourcePath);
+        // A user can have changed the ID in it since the last load.
+        const QUuid now = idInFile(it->sourcePath);
+        if (now.isNull() || now == id) {
+            candidates.append(it->sourcePath);
+        }
     }
+    // Also when it is broken. It is never the file of another template.
     if (!candidates.contains(idFile)) {
-        // <id>.json is a guess at where this id lives, not a fact: file names
-        // are free-form and loadTemplates keys each entry by the id INSIDE the
-        // file, so <id-A>.json can perfectly well hold template B while A came
-        // from foo.json. Deleting the guess blindly would take B's file with
-        // it. Skip the append when a live entry other than this one owns that
-        // file. A non-existent idFile canonicalizes to an empty string, which
-        // matches no entry, so the ordinary case still appends.
-        const QString idCanonical = QFileInfo(idFile).canonicalFilePath();
-        bool ownedByOther = false;
-        if (!idCanonical.isEmpty()) {
-            for (auto other = m_templates.constBegin(); other != m_templates.constEnd(); ++other) {
-                if (other->id == id || other->sourcePath.isEmpty()) {
-                    continue;
-                }
-                if (QFileInfo(other->sourcePath).canonicalFilePath() == idCanonical) {
-                    ownedByOther = true;
-                    break;
-                }
+        candidates.append(idFile);
+    }
+    // The next load would take the template from a third file.
+    const QStringList copies = userFilesWithId(id);
+    for (const QString& path : copies) {
+        if (!candidates.contains(path)) {
+            candidates.append(path);
+        }
+    }
+    // Listeners hear of the end alone. They would lay windows out without a template
+    // that comes back.
+    const auto before = m_templates;
+    const bool isRemoved = [&] {
+        const QSignalBlocker silent(this);
+        return removeFiles(id, candidates, finish);
+    }();
+    // No load gives a template back whose file is broken.
+    if (!isRemoved && !m_templates.contains(id)) {
+        m_templates.insert(id, before.value(id));
+    }
+    if (m_templates != before) {
+        Q_EMIT templatesChanged();
+    }
+    return isRemoved;
+}
+
+bool ScrollingTemplateStore::removeFiles(const QUuid& id, const QStringList& paths, const std::function<bool()>& finish)
+{
+    QList<std::pair<QString, QByteArray>> removed;
+    const auto putBack = [&removed, this] {
+        for (const auto& [path, content] : std::as_const(removed)) {
+            const auto lock = PhosphorFsLoader::FileLock::acquire(path);
+            QSaveFile file(path);
+            if (!file.open(QIODevice::WriteOnly) || file.write(content) != content.size() || !file.commit()) {
+                qCWarning(lcZonesLib) << "ScrollingTemplateStore: failed to put the file back:" << path;
             }
         }
-        if (!ownedByOther) {
-            candidates.append(idFile);
-        }
-    }
-    if (candidates.isEmpty()) {
-        // No user file this delete could target: the entry's own path lies
-        // outside the user directory (or was never recorded) and <id>.json is
-        // owned by a different live entry. Nothing was deleted, so reporting
-        // success would tell the caller a template it can still see is gone.
-        // The rescan below is deliberately skipped too — the directory was
-        // not touched, so re-reading it could only churn.
-        qCWarning(lcZonesLib) << "ScrollingTemplateStore: no user file to delete for template" << id;
-        return false;
-    }
-    for (const QString& path : std::as_const(candidates)) {
-        const auto lock = PhosphorFsLoader::FileLock::acquire(path);
-        if (!lock.isLocked()) {
-            qCWarning(lcZonesLib) << "ScrollingTemplateStore: failed to acquire lock to delete" << path;
+        loadTemplates();
+    };
+    for (const QString& path : paths) {
+        // A file that is gone already is as the caller wants it.
+        if (!QFile::exists(path)) {
             continue;
         }
-        if (QFile::exists(path) && !QFile::remove(path)) {
-            qCWarning(lcZonesLib) << "ScrollingTemplateStore: failed to delete" << path;
+        const auto lock = PhosphorFsLoader::FileLock::acquire(path);
+        QFile file(path);
+        const bool isRead = lock.isLocked() && file.open(QIODevice::ReadOnly);
+        const QByteArray content = isRead ? file.readAll() : QByteArray();
+        file.close();
+        if (!isRead || !file.remove()) {
+            qCWarning(lcZonesLib) << "ScrollingTemplateStore: failed to delete" << path << "- keeping template" << id;
+            putBack();
+            return false;
         }
+        removed.append({path, content});
     }
     // Rescan rather than erase: deleting a user file that shadowed a
     // bundled template must resurface the bundled original, and only the
     // directories know.
     loadTemplates();
-    // Success is measured on disk, not on the remove calls: a file that was
-    // already gone before the call (deleted out from under the process) leaves
-    // the requested state holding, and refusing there would refuse forever on
-    // a state refusing cannot repair. A file that survives a failed remove is
-    // a real failure, and the warning above names it.
-    for (const QString& path : std::as_const(candidates)) {
-        if (QFile::exists(path)) {
-            return false;
-        }
+    if (finish && !m_templates.contains(id) && !finish()) {
+        putBack();
+        return false;
     }
     return true;
 }
@@ -485,10 +496,40 @@ QString ScrollingTemplateStore::userTemplateDirectory() const
         + m_templateSubdirectory;
 }
 
+bool ScrollingTemplateStore::isFileOfAnother(const QString& path, const QUuid& id) const
+{
+    // A user can have given the template in that file another ID, before the last load
+    // or after it.
+    const QUuid now = idInFile(path);
+    if (!now.isNull() && now != id) {
+        return true;
+    }
+    const QString canonical = QFileInfo(path).canonicalFilePath();
+    return !canonical.isEmpty()
+        && std::any_of(m_templates.cbegin(), m_templates.cend(), [&](const ScrollingTemplate& other) {
+               return other.id != id && !other.sourcePath.isEmpty()
+                   && QFileInfo(other.sourcePath).canonicalFilePath() == canonical;
+           });
+}
+
+QStringList ScrollingTemplateStore::userFilesWithId(const QUuid& id) const
+{
+    QStringList paths = filesWithId(userTemplateDirectory(), id);
+    paths.removeIf([&](const QString& path) {
+        return isFileOfAnother(path, id);
+    });
+    return paths;
+}
+
 QString ScrollingTemplateStore::userTemplateFilePath(const QUuid& id) const
 {
     // WithoutBraces: filesystem paths drop the braces by convention.
-    return userTemplateDirectory() + QLatin1Char('/') + id.toString(QUuid::WithoutBraces) + QLatin1String(".json");
+    const QString name = userTemplateDirectory() + QLatin1Char('/') + id.toString(QUuid::WithoutBraces);
+    QString path = name + QLatin1String(".json");
+    for (int i = 2; isFileOfAnother(path, id); ++i) {
+        path = QStringLiteral("%1-%2.json").arg(name).arg(i);
+    }
+    return path;
 }
 
 bool ScrollingTemplateStore::writeTemplateFile(const ScrollingTemplate& templ)
@@ -502,7 +543,7 @@ bool ScrollingTemplateStore::writeTemplateFile(const ScrollingTemplate& templ)
         qCWarning(lcZonesLib) << "ScrollingTemplateStore: cannot create" << dirPath;
         return false;
     }
-    const QString filePath = userTemplateFilePath(templ.id);
+    const QString& filePath = templ.sourcePath;
     const auto lock = PhosphorFsLoader::FileLock::acquire(filePath);
     if (!lock.isLocked()) {
         qCWarning(lcZonesLib) << "ScrollingTemplateStore: failed to acquire lock for" << filePath;

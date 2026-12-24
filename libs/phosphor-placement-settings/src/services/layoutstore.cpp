@@ -972,6 +972,7 @@ void LayoutStore::setLayoutHidden(const QString& layoutId, bool hidden)
                      if (algoId.isEmpty()) {
                          return false;
                      }
+                     m_registry.rereadLayoutSettingsAfterFailure();
                      QJsonObject overrides = m_registry.loadAutotileOverrides(algoId);
                      if (hidden) {
                          overrides.insert(PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true);

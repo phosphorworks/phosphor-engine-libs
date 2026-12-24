@@ -403,6 +403,34 @@ private:
     static inline QtMessageHandler s_before = nullptr;
 };
 
+inline const QString kNoFault = QStringLiteral("no error");
+
+/// A path that refuses each write of the file, because a directory is in the place of
+/// its lock file.
+class RefusedWrites
+{
+public:
+    explicit RefusedWrites(const QString& file)
+        : m_lock(file + QStringLiteral(".lock"))
+    {
+        QFile::remove(m_lock);
+        m_isReady = QDir().mkpath(m_lock);
+    }
+    ~RefusedWrites()
+    {
+        QDir().rmdir(m_lock);
+    }
+    Q_DISABLE_COPY_MOVE(RefusedWrites)
+    bool isReady() const
+    {
+        return m_isReady;
+    }
+
+private:
+    QString m_lock;
+    bool m_isReady = false;
+};
+
 /// The base of a test. Each test function gets a new engine.
 class Fixture : public QObject
 {
@@ -515,6 +543,22 @@ protected:
     IpcReply call(QLatin1StringView target, const QString& function, const QJsonArray& args = {})
     {
         return call(QString(target), function, args);
+    }
+    /// The code, and the argument, the index and the path of the detail.
+    static QString faultOf(const IpcReply& reply)
+    {
+        if (!reply.isError()) {
+            return kNoFault;
+        }
+        QStringList words{reply.errorCode};
+        if (reply.errorCode == QLatin1StringView("INVALID_ARG")) {
+            words.append(reply.errorDetail.value(QLatin1StringView("argument")).toString());
+            const QJsonValue index = reply.errorDetail.value(QLatin1StringView("index"));
+            words.append(index.isUndefined() ? QString() : QString::number(index.toInt()));
+            words.append(reply.errorDetail.value(QLatin1StringView("path")).toString());
+            words.removeAll(QString());
+        }
+        return words.join(QLatin1Char(' '));
     }
     IpcReply setVirtual(const QString& screen, const QJsonArray& parts)
     {

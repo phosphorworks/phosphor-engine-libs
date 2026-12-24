@@ -540,16 +540,21 @@ PhosphorZones::Layout* LayoutRegistry::layoutByName(const QString& name) const
     });
 }
 
+void LayoutRegistry::adoptLayout(PhosphorZones::Layout* layout)
+{
+    layout->setParent(this);
+    m_layouts.append(layout);
+
+    // Connect to save on modification (per-layout copy-on-write)
+    connect(layout, &PhosphorZones::Layout::layoutModified, this, [this, layout]() {
+        saveLayout(layout);
+    });
+}
+
 void LayoutRegistry::addLayout(PhosphorZones::Layout* layout)
 {
     if (layout && !m_layouts.contains(layout)) {
-        layout->setParent(this);
-        m_layouts.append(layout);
-
-        // Connect to save on modification (per-layout copy-on-write)
-        connect(layout, &PhosphorZones::Layout::layoutModified, this, [this, layout]() {
-            saveLayout(layout);
-        });
+        adoptLayout(layout);
 
         // New layouts need immediate persistence
         layout->markDirty();
@@ -558,6 +563,55 @@ void LayoutRegistry::addLayout(PhosphorZones::Layout* layout)
         Q_EMIT layoutAdded(layout);
         Q_EMIT layoutsChanged();
     }
+}
+
+PhosphorZones::Layout* LayoutRegistry::addSavedLayout(std::unique_ptr<PhosphorZones::Layout> layout)
+{
+    if (!layout) {
+        return nullptr;
+    }
+    rereadLayoutSettingsAfterFailure();
+    layout->markDirty();
+    if (!saveLayout(layout.get())) {
+        return nullptr;
+    }
+    PhosphorZones::Layout* const added = layout.release();
+    adoptLayout(added);
+    Q_EMIT layoutAdded(added);
+    Q_EMIT layoutsChanged();
+    return added;
+}
+
+bool LayoutRegistry::changeLayout(const QUuid& id, const std::function<void(PhosphorZones::Layout&)>& change)
+{
+    rereadLayoutSettingsAfterFailure();
+    PhosphorZones::Layout* const layout = layoutById(id);
+    if (!layout) {
+        return false;
+    }
+    const std::unique_ptr<PhosphorZones::Layout> copy(PhosphorZones::Layout::fromJson(layout->toJson()));
+    copy->setSourcePath(layout->sourcePath());
+    copy->setSystemSourcePath(layout->systemSourcePath());
+    // toJson() writes the relative geometry of a fixed zone for this screen.
+    copy->setLastRecalcGeometry(layout->lastRecalcGeometry(), layout->lastRecalcScale());
+    change(*copy);
+    // No reader takes such a file, so saveLayout() writes none and has no error.
+    if (copy->name().isEmpty() || copy->zoneCount() == 0) {
+        qCWarning(lcZonesLib) << "changeLayout: refusing to leave" << id << "without a name or zones";
+        return false;
+    }
+    copy->markDirty();
+    if (!saveLayout(copy.get())) {
+        return false;
+    }
+    layout->setSourcePath(copy->sourcePath());
+    layout->setSystemSourcePath(copy->systemSourcePath());
+    layout->beginBatchModify();
+    change(*layout);
+    // The files have it, so the slot of layoutModified has nothing to save.
+    layout->clearDirty();
+    layout->endBatchModify();
+    return true;
 }
 
 bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
@@ -569,7 +623,6 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
     // Store state BEFORE any operations that might invalidate the pointer
     const QUuid layoutId = layout->id();
     const bool wasActive = (m_activeLayout == layout);
-    const QString filePath = layoutFilePath(layoutId);
     const QString systemPath = layout->systemSourcePath();
     const QString layoutIdStr = layoutId.toString();
 
@@ -577,7 +630,7 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
     // deleted to restore the system original, this is also what we want — the
     // restored system layout must not inherit the user's custom settings.
     //
-    // This is the only step here that can fail, so it runs FIRST and takes the
+    // This can fail, so it runs FIRST and takes the
     // whole removal down with it, mirroring saveLayout's leave-it-dirty-and-
     // retry discipline. Persisting it after the layout file was gone would let
     // a failed write drop the entry from memory while disk kept it: the
@@ -609,51 +662,44 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
         }
     }
 
-    // Delete the layout file (using the stored path) BEFORE the layout leaves
-    // m_layouts, and take the whole removal down when it fails — the same
-    // leave-it-consistent-and-retry discipline the sidecar write above follows.
-    // Ignoring the result was the asymmetry: with the settings entry already
-    // dropped and the layout already out of memory, a file that survived on
-    // disk would be re-read by the next loadLayouts() and the layout would come
-    // back wearing default settings. QFile::remove() also reports false for a
-    // file that was never written (a layout added but never saved), so the
-    // existence test comes first and that case removes cleanly.
-    if (QFile::exists(filePath)) {
-        bool removedOk = false;
-        {
-            // Release fileLock before rolling back layout-settings.json so lock
-            // acquisition order stays consistent with saveLayout() (sidecar
-            // before layout file).
-            const auto fileLock = PhosphorFsLoader::FileLock::acquire(filePath);
-            removedOk = fileLock.isLocked() && (!QFile::exists(filePath) || QFile::remove(filePath));
-        }
-        if (!removedOk) {
-            qCWarning(lcZonesLib) << "Failed to delete the layout file" << filePath << "— keeping layout"
-                                  << layoutIdStr;
-            if (!removedSettings.isEmpty()) {
-                m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
-                const LayoutSettingsStore restoredSettings = m_layoutSettings;
-                if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
-                    qCWarning(lcZonesLib) << "Failed to restore the layout settings sidecar for" << layoutIdStr
-                                          << "after its layout file could not be deleted";
-                }
-                if (m_layoutSettings != restoredSettings) {
-                    absorbedExternalSettings = true;
-                    if (!m_settingsBeforeAbsorb) {
-                        m_settingsBeforeAbsorb = restoredSettings;
-                    }
+    // For each later step that fails. The two locks are never held together.
+    const auto putSettingsBack = [&] {
+        if (!removedSettings.isEmpty()) {
+            m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
+            const LayoutSettingsStore restoredSettings = m_layoutSettings;
+            if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
+                qCWarning(lcZonesLib) << "Failed to restore the layout settings sidecar for" << layoutIdStr;
+            }
+            if (m_layoutSettings != restoredSettings) {
+                absorbedExternalSettings = true;
+                if (!m_settingsBeforeAbsorb) {
+                    m_settingsBeforeAbsorb = restoredSettings;
                 }
             }
-            // Each of the two writes can have taken the settings of another program for the layouts that stay.
-            if (absorbedExternalSettings) {
-                scheduleDeferredSettingsReload();
-            }
-            return false;
         }
+        // Each of the two writes can have taken the settings of another program for the layouts that stay.
+        if (absorbedExternalSettings) {
+            scheduleDeferredSettingsReload();
+        }
+    };
+
+    // Delete the layout files BEFORE the layout leaves m_layouts, and take the
+    // whole removal down when it fails — the same leave-it-consistent-and-retry
+    // discipline the sidecar write above follows. With the settings entry
+    // already dropped and the layout already out of memory, a file that survived
+    // on disk would be re-read by the next loadLayouts() and the layout would
+    // come back wearing default settings. A layout that was never saved has no
+    // file, and that case removes cleanly.
+    const std::optional<QList<RemovedFile>> removedFiles = removeUserFiles(*layout);
+    if (!removedFiles) {
+        putSettingsBack();
+        return false;
     }
 
     // Remove from layouts list
-    m_layouts.removeOne(layout);
+    const qsizetype index = m_layouts.indexOf(layout);
+    const bool wasPrevious = m_previousLayout == layout;
+    m_layouts.removeAt(index);
 
     // Clear every pointer that could capture the about-to-deleteLater
     // layout. m_previousLayout is obvious. m_activeLayout is the subtle
@@ -671,6 +717,39 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
         m_activeLayout = nullptr;
     }
 
+    // Truly deleted, when no good file of the system has the layout too — clean up
+    // rules and shortcuts referencing this layout.
+    // A context rule references the layout iff its SetSnappingLayout or
+    // SetScrollingTemplate action carries this layout's UUID string. The
+    // rule is NOT blanket-deleted: an Autotile-mode context rule can carry
+    // a stale SetSnappingLayout (the mode-toggle losslessness invariant),
+    // so dropping the whole rule would lose its SetEngineMode +
+    // SetTilingAlgorithm autotile intent. purgeLayoutIdFromAssignments
+    // rebuilds each affected rule with only the referencing layout slots
+    // cleared. A rule pinned to an exact context is never dropped; only a
+    // rule with no context shape — a window-property or catch-all rule —
+    // whose sole action was the dead reference is. It
+    // also sweeps the quick-slot arrays for the same id, so a stale
+    // binding can never resurrect the deleted layout on a shortcut press.
+    if (!readSystemLayout(layoutId, systemPath)) {
+        bool isPurged = false;
+        purgeLayoutIdFromAssignments(layoutIdStr, &isPurged);
+        if (!isPurged) {
+            qCWarning(lcZonesLib) << "Failed to remove the layout" << layoutIdStr
+                                  << "from the assignments - keeping the layout";
+            restoreUserFiles(*removedFiles);
+            m_layouts.insert(index, layout);
+            if (wasPrevious) {
+                m_previousLayout = layout;
+            }
+            if (wasActive) {
+                m_activeLayout = layout;
+            }
+            putSettingsBack();
+            return false;
+        }
+    }
+
     disconnect(layout, &PhosphorZones::Layout::layoutModified, this, nullptr);
     layout->deleteLater();
     Q_EMIT layoutRemoved(layout);
@@ -681,30 +760,9 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
     // the caller (this method) emits layoutsChanged below.
     PhosphorZones::Layout* restored = restoreSystemLayout(layoutId, systemPath);
 
-    if (restored) {
-        // System layout restored — assignments and shortcuts stay valid (same UUID).
-        if (wasActive) {
-            setActiveLayout(restored);
-        }
-    } else {
-        // Truly deleted — clean up rules and shortcuts referencing this layout.
-        // A context rule references the layout iff its SetSnappingLayout or
-        // SetScrollingTemplate action carries this layout's UUID string. The
-        // rule is NOT blanket-deleted: an Autotile-mode context rule can carry
-        // a stale SetSnappingLayout (the mode-toggle losslessness invariant),
-        // so dropping the whole rule would lose its SetEngineMode +
-        // SetTilingAlgorithm autotile intent. purgeLayoutIdFromAssignments
-        // rebuilds each affected rule with only the referencing layout slots
-        // cleared. A rule pinned to an exact context is never dropped; only a
-        // rule with no context shape — a window-property or catch-all rule —
-        // whose sole action was the dead reference is. It
-        // also sweeps the quick-slot arrays for the same id, so a stale
-        // binding can never resurrect the deleted layout on a shortcut press.
-        purgeLayoutIdFromAssignments(layoutIdStr);
-
-        if (wasActive) {
-            setActiveLayout(defaultLayout());
-        }
+    // The assignments and the shortcuts of a restored one stay valid (same UUID).
+    if (wasActive) {
+        setActiveLayout(restored ? restored : defaultLayout());
     }
 
     Q_EMIT layoutsChanged();
@@ -716,29 +774,33 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
 
 bool LayoutRegistry::removeLayoutById(const QUuid& id)
 {
+    rereadLayoutSettingsAfterFailure();
     return removeLayout(layoutById(id));
 }
 
 PhosphorZones::Layout* LayoutRegistry::duplicateLayout(PhosphorZones::Layout* source)
 {
+    return source ? duplicateLayout(source, source->name() + duplicateNameSuffix()) : nullptr;
+}
+
+PhosphorZones::Layout* LayoutRegistry::duplicateLayout(PhosphorZones::Layout* source, const QString& name)
+{
     if (!source) {
         return nullptr;
     }
 
-    // Unparented: addLayout() below takes ownership. clone() already leaves
-    // sourcePath and systemSourcePath empty, making the duplicate a user layout.
-    auto* newLayout = source->clone();
-    newLayout->setName(source->name() + duplicateNameSuffix());
+    // clone() already leaves sourcePath and systemSourcePath empty, making the
+    // duplicate a user layout.
+    std::unique_ptr<PhosphorZones::Layout> copy(source->clone());
+    copy->setName(name);
 
     // Reset visibility restrictions so duplicated layout starts fresh
-    newLayout->setHiddenFromSelector(false);
-    newLayout->setAllowedScreens({});
-    newLayout->setAllowedDesktops({});
-    newLayout->setAllowedActivities({});
+    copy->setHiddenFromSelector(false);
+    copy->setAllowedScreens({});
+    copy->setAllowedDesktops({});
+    copy->setAllowedActivities({});
 
-    addLayout(newLayout);
-
-    return newLayout;
+    return addSavedLayout(std::move(copy));
 }
 
 void LayoutRegistry::setActiveLayout(PhosphorZones::Layout* layout)
