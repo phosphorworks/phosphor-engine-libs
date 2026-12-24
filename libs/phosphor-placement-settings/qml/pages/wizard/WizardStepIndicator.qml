@@ -52,7 +52,7 @@ RowLayout {
                     anchors.centerIn: parent
                     text: (stepIndicator.index + 1).toString()
                     font.pointSize: SmallText.pointSize
-                    font.bold: true
+                    font.weight: Font.DemiBold
                     // Only the current step sits on a solid highlight fill, so
                     // only it takes highlightedTextColor. Completed steps sit on
                     // a 0.4-alpha highlight wash over the regular background.

@@ -177,7 +177,7 @@ ExpandableRowDelegate {
         Label {
             Layout.fillWidth: true
             text: row.ruleName.length > 0 ? row.ruleName : row.matchSummary
-            font.bold: true
+            font.weight: Font.DemiBold
             opacity: row.ruleEnabled ? 1 : 0.5
             elide: Text.ElideRight
         }
@@ -320,7 +320,7 @@ ExpandableRowDelegate {
         Layout.maximumWidth: Kirigami.Units.gridUnit * 18
         Layout.preferredWidth: Kirigami.Units.gridUnit * 18
         elide: Text.ElideRight
-        font.bold: true
+        font.weight: Font.DemiBold
         maximumLineCount: 2
         opacity: row.ruleEnabled ? 1 : 0.5
         text: row.actionSummary

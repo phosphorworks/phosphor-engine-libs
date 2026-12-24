@@ -128,7 +128,7 @@ ExpandableRowDelegate {
             Layout.fillWidth: true
             text: row.profileName
             elide: Text.ElideRight
-            font.bold: row.isActive
+            font.weight: row.isActive ? Font.DemiBold : Font.Normal
         }
 
         Label {

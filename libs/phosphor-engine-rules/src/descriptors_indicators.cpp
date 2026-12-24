@@ -351,13 +351,13 @@ void appendIndicatorsDescriptors(QList<ActionDescriptor>& out)
                      .kind = QStringLiteral("number"),
                      .min = kMinTabIndicatorFontWeight,
                      .max = kMaxTabIndicatorFontWeight,
-                     // Bold, matching
+                     // The same as
                      // ConfigDefaults::scrollingTabIndicatorFontWeight().
                      // Every numeric descriptor in this file seeds the shipped
                      // config value, so a fresh rule starts as a no-op the
-                     // user then edits rather than silently un-bolding the
+                     // user then edits rather than silently changing the
                      // labels the moment it is added.
-                     .defaultDisplay = 700.0}},
+                     .defaultDisplay = 600.0}},
         .category = QStringLiteral("tabIndicator"),
         .displayOrder = 18,
         .tags = {QString(Tag::LayoutEngine)},

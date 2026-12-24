@@ -567,7 +567,7 @@ struct ContextScrollingParams
     /// no size field to go with these: the painter fits the label to the pill
     /// thickness, so a stored size would never survive a paint.
     std::optional<QString> tabIndicatorFontFamily;
-    std::optional<int> tabIndicatorFontWeight; ///< CSS scale, 100..900; 400 regular, 700 bold
+    std::optional<int> tabIndicatorFontWeight; ///< CSS scale, 100..900; 400 regular, 600 strong
     std::optional<bool> tabIndicatorFontItalic;
     std::optional<bool> tabIndicatorFontUnderline;
     std::optional<bool> tabIndicatorFontStrikeout;

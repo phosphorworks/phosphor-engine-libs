@@ -577,16 +577,14 @@ public:
     {
         return QString();
     }
-    /// Bold, which is the weight the pills used to inherit from the snapping
-    /// zone label, so an install that left that font alone keeps the weight it
-    /// had. See the family accessor above for what does NOT carry over.
+    /// The strong weight of the design system, as the snapping zone label has.
     ///
-    /// Whether it renders as bold also depends on the platform font itself:
+    /// Whether it renders in this weight also depends on the platform font:
     /// the painter clears the inherited style name before applying this, so a
     /// system font that shipped one now takes a weight it previously ignored.
     static constexpr int scrollingTabIndicatorFontWeight()
     {
-        return 700;
+        return 600;
     }
     static constexpr int scrollingTabIndicatorFontWeightMin()
     {

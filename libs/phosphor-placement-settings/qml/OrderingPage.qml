@@ -324,7 +324,7 @@ SettingsFlickable {
                                     // Position number
                                     Label {
                                         text: (delegateRoot.index + 1) + "."
-                                        font.bold: true
+                                        font.weight: Font.DemiBold
                                         color: Kirigami.Theme.disabledTextColor
                                         Layout.preferredWidth: Kirigami.Units.gridUnit * 1.5
                                         // Deliberately NOT a LayoutMirroring ternary: Qt

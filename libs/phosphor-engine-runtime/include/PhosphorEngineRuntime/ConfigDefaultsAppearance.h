@@ -168,9 +168,10 @@ public:
     {
         return 3.0;
     }
+    /// The strong weight of the design system.
     static int labelFontWeight()
     {
-        return 700;
+        return 600;
     }
     static constexpr int labelFontWeightMin()
     {

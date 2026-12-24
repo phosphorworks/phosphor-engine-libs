@@ -8,6 +8,7 @@
 // resolves under each terminal scope, and the validation codes of each rule.
 // A change to where the vocabulary lives must leave all of this as it is, so
 // that the rules files of users keep loading and give the same result.
+// One value is newer: the default weight of the tab labels is 600, not 700.
 
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>

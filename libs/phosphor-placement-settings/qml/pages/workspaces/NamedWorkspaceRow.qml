@@ -144,7 +144,7 @@ ExpandableRowDelegate {
         Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
     }
 
-    // Title column, RuleRow's shape: bold name over a dimmed one-line
+    // Title column, RuleRow's shape: strong name over a dimmed one-line
     // summary of where the workspace lives.
     ColumnLayout {
         Layout.fillWidth: true
@@ -153,7 +153,7 @@ ExpandableRowDelegate {
         Label {
             Layout.fillWidth: true
             elide: Text.ElideRight
-            font.bold: true
+            font.weight: Font.DemiBold
             text: row.accessibleRowName
         }
 

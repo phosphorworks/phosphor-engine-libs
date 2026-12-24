@@ -561,7 +561,7 @@ ColumnLayout {
                         // upper-case only the first word.
                         text: delegate.kind === "all" ? PlacementI18n.i18nc("Match-tree group where every child must match", "ALL of") : delegate.kind === "any" ? PlacementI18n.i18nc("Match-tree group where at least one child must match", "ANY of") : PlacementI18n.i18nc("Match-tree group where no child may match", "NONE of")
                         font.pointSize: SmallText.pointSize
-                        font.bold: true
+                        font.weight: Font.DemiBold
                         // Foreground textColor guarantees high contrast
                         // against the tinted pill fill on every theme.
                         color: Kirigami.Theme.textColor
@@ -608,7 +608,7 @@ ColumnLayout {
                         Layout.alignment: Qt.AlignVCenter
                         Layout.minimumWidth: Math.max(Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 13 - delegate._effectiveDepth * delegate._indentStep)
                         text: root._fieldLabel(delegate.fieldWire)
-                        font.bold: true
+                        font.weight: Font.DemiBold
                     }
 
                     // Operator-label column with a fixed minimum (depth no

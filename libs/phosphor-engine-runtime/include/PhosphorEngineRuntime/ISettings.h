@@ -465,7 +465,7 @@ public:
     static constexpr int ScrollingTabIndicatorStyleDefault = 1;
     static constexpr int ScrollingTabIndicatorGapsBetweenTabsDefault = 0;
     static constexpr int ScrollingTabIndicatorCornerRadiusDefault = 0;
-    static constexpr int ScrollingTabIndicatorFontWeightDefault = 700;
+    static constexpr int ScrollingTabIndicatorFontWeightDefault = 600;
     static constexpr bool ScrollingTabIndicatorFontItalicDefault = false;
     static constexpr bool ScrollingTabIndicatorFontUnderlineDefault = false;
     static constexpr bool ScrollingTabIndicatorFontStrikeoutDefault = false;

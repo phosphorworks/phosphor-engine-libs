@@ -14,7 +14,7 @@ import org.phosphor.placementsettings
  * Mirrors `MatchExpressionView` structurally for visual consistency: each
  * action renders at depth-1 in a flat tree, with a vertical guide and
  * L-stub at column 0 plus a blue bullet at the row's content edge. The
- * row carries a bold action-type label, then a sequence of
+ * row carries a strong action-type label, then a sequence of
  * `LABEL value-pill` pairs (one per parameter), all aligned in tabular
  * columns that line up with the WHEN section's operator and value-pill
  * columns above.
@@ -603,7 +603,7 @@ ColumnLayout {
                     Layout.alignment: Qt.AlignVCenter
                     Layout.minimumWidth: Math.max(Kirigami.Units.gridUnit * 4, Kirigami.Units.gridUnit * 13 - root._indentStep)
                     text: root._typeLabel(actionDelegate._action.type)
-                    font.bold: true
+                    font.weight: Font.DemiBold
                 }
 
                 // Per-parameter LABEL + value pill pairs. First param's

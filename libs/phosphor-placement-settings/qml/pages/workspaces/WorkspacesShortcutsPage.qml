@@ -294,7 +294,7 @@ SettingsFlickable {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: Kirigami.Units.gridUnit * 8
                                 elide: Text.ElideRight
-                                font.bold: true
+                                font.weight: Font.DemiBold
                             }
 
                             WideComboBox {

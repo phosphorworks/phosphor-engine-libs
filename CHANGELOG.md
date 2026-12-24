@@ -62,6 +62,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- The strong weight of a text is 600 in place of 700, as in Phosphor.Design. It is the new default of the numbers of the
+  zones (`labelFontWeight`) and of the labels of the tabs (`scrollingTabIndicatorFontWeight`). A saved
+  weight stays. The settings did not save the weight 700, because it was the default. A user who wants it must select it
+  again.
+- `phosphor-engine-runtime`: the shortcut list underlines the text that matches a search, as the palette of the design
+  does. Before, that text was bold.
 - `phosphor-tiles`, `phosphor-tile-engine`: a `TilingState` has a `TuningSource`, the algorithm and the overrides that
   gave its values. `PerScreenConfigResolver::forgetScreen` and `forgetRememberedAlgorithmsForUnknownScreens` are gone,
   because the resolver remembers no algorithm. `applyGlobalAlgorithmChange` takes no argument.

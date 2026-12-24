@@ -47,7 +47,7 @@ public:
      * @param backgroundColor Background color for outline contrast (default Qt::black)
      * @param fontFamily Font family name (empty = system default)
      * @param fontSizeScale Multiplier on auto-calculated font size (default 1.0)
-     * @param fontWeight QFont::Weight value 100-900 (default QFont::Bold)
+     * @param fontWeight QFont::Weight value 100-900 (default QFont::DemiBold)
      * @param fontItalic Whether to use italic style (default false)
      * @param fontUnderline Whether to underline text (default false)
      * @param fontStrikeout Whether to strike out text (default false)
@@ -57,7 +57,7 @@ public:
                                                      qreal devicePixelRatio, const QColor& labelFontColor,
                                                      bool showNumbers, const QColor& backgroundColor = Qt::black,
                                                      const QString& fontFamily = QString(), qreal fontSizeScale = 1.0,
-                                                     int fontWeight = QFont::Bold, bool fontItalic = false,
+                                                     int fontWeight = QFont::DemiBold, bool fontItalic = false,
                                                      bool fontUnderline = false, bool fontStrikeout = false);
 };
 
