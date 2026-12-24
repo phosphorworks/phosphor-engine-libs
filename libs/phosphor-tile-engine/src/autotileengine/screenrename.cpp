@@ -110,6 +110,7 @@ void AutotileEngine::renameScreen(const QString& oldPhysicalId, const QString& n
     }
     PhosphorEngine::renameScreenKeys(m_strictInitialOrderScreens, oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeys(m_pendingRetileScreens, oldPhysicalId, newPhysicalId);
+    PhosphorEngine::renameScreenKeys(m_changedBackgroundScreens, oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeys(m_retileRetryScreens, oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeys(m_retileRetryCount, oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeys(m_pendingFocusByScreen, oldPhysicalId, newPhysicalId);

@@ -192,6 +192,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - `phosphor-tile-engine`, `phosphor-engine-runtime`: a screen that changes to tiling keeps its focused window. Before,
   `managedFocusedWindow` was empty until the user changed the focus, so a window map marked the wrong window.
+- `phosphor-tile-engine`: `placementChanged` also tells of a tile that comes to or leaves a desktop that is not on
+  screen. Before, a rule on the number of tiles gave another layout there, and no signal told of it.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-tile-engine`: a desktop whose layout waits for the geometry of its screen is laid out when it comes back
+  into view. Before, it kept its old layout when the desktop changed before the geometry came back.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-engine-runtime`: when another process saves a layout for a monitor with a layout switch of this session
   only, the snapped windows move to the zones of the saved layout. Before, the layout changed and the windows stayed.
   The same goes for a layout that it saves together with a gap rule or with a setting.

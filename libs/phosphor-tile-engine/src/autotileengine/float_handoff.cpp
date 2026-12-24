@@ -490,7 +490,7 @@ void AutotileEngine::handoffReceive(const HandoffContext& ctx)
     if (destInView) {
         retileAfterOperation(ctx.toScreenId, true);
     } else {
-        m_dirtyBackgroundContexts.insert(destKey);
+        noteBackgroundChange(destKey);
     }
 }
 
@@ -578,7 +578,7 @@ void AutotileEngine::handoffRelease(const QString& windowId)
     // desktop's state is memoed like releaseMembership's, since the
     // identical-set switch back retiles nothing on its own (F1031).
     if (key != currentKeyForScreen(key.screenId)) {
-        m_dirtyBackgroundContexts.insert(key);
+        noteBackgroundChange(key);
     } else if (isAutotileScreen(key.screenId)) {
         scheduleRetileForScreen(key.screenId);
     }
@@ -708,7 +708,7 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
                 if (heldState && heldState->isFloating(windowId)) {
                     heldState->setFloating(windowId, false);
                     if (held != currentKeyForScreen(held.screenId)) {
-                        m_dirtyBackgroundContexts.insert(held);
+                        noteBackgroundChange(held);
                     }
                 }
             }
@@ -885,8 +885,8 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
         dropMinSizeOnReturnToTiles(windowId);
     }
 
-    const QString screenId = m_states.keyForWindow(windowId).screenId;
-    retileAfterOperation(screenId, true);
+    const QString screenId = floatedKey.screenId;
+    retileContextAfterChange(floatedKey);
 
     qCInfo(PhosphorTileEngine::lcTileEngine)
         << "Window" << (shouldFloat ? "floated from" : "unfloated to") << "autotile -" << windowId;

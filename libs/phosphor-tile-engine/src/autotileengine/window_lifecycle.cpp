@@ -310,7 +310,7 @@ void AutotileEngine::windowOpened(const QString& rawWindowId, const QString& scr
                 // a removal from a background one is remembered and retiled
                 // when that context comes back on screen.
                 if (oldKey != currentKeyForScreen(oldKey.screenId)) {
-                    m_dirtyBackgroundContexts.insert(oldKey);
+                    noteBackgroundChange(oldKey);
                 }
                 // A move out of every context the window held, not only the
                 // one resolved above: its other desktops' states would keep
@@ -762,7 +762,7 @@ void AutotileEngine::migrateWindowBetweenKeys(const QString& windowId, const Til
     // one is remembered and retiled when the context comes back on screen.
     scheduleRetileForScreen(oldKey.screenId);
     if (oldKey != currentKeyForScreen(oldKey.screenId)) {
-        m_dirtyBackgroundContexts.insert(oldKey);
+        noteBackgroundChange(oldKey);
     }
     if (isAutotileScreen(newScreenId)) {
         // Re-add to the new screen's normal flow (will be overflow-checked
@@ -1402,7 +1402,7 @@ void AutotileEngine::onWindowRemoved(const QString& windowId)
         if (removedKey == currentKeyForScreen(removedKey.screenId)) {
             currentTouched = true;
         } else {
-            m_dirtyBackgroundContexts.insert(removedKey);
+            noteBackgroundChange(removedKey);
         }
     }
     if (!currentTouched) {

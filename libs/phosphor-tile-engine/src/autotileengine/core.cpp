@@ -110,7 +110,7 @@ int AutotileEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
         // onWindowRemoved keeps).
         for (const TilingStateKey& held : m_states.membershipsForWindow(windowId)) {
             if (held != currentKeyForScreen(held.screenId)) {
-                m_dirtyBackgroundContexts.insert(held);
+                noteBackgroundChange(held);
             }
         }
         const QString screenId = removeTrackedWindowNoRetile(windowId);
@@ -338,6 +338,7 @@ void AutotileEngine::connectSignals()
                     m_dirtyBackgroundContexts.removeIf([&orphanedVsIds](const TilingStateKey& key) {
                         return orphanedVsIds.contains(key.screenId);
                     });
+                    m_changedBackgroundScreens.subtract(orphanedVsIds);
                     if (!orphanedVsIds.isEmpty()) {
                         cancelPendingOverflowMovesForRemovedScreens(orphanedVsIds);
                     }

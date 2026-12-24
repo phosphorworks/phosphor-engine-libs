@@ -866,6 +866,13 @@ void EngineRuntime::initEnginesAndWiring()
         // suppresses this engine's first post-flip resolve.
         const auto owned = qMakePair(static_cast<const void*>(engine.get()), count);
         const auto it = m_lastTiledCountByScreen.constFind(screenId);
+        // The other engine runs the screen, and the change is on a desktop out
+        // of view. To take the entry over would recompute here and again at the
+        // next signal of the other engine.
+        if (it != m_lastTiledCountByScreen.constEnd() && it.value().first != owned.first
+            && !engine->isActiveOnScreen(screenId)) {
+            return;
+        }
         if (it != m_lastTiledCountByScreen.constEnd() && it.value() == owned) {
             return; // count unchanged — nothing a count rule could key on moved
         }

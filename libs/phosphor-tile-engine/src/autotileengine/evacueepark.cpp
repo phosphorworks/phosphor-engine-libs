@@ -262,7 +262,7 @@ bool AutotileEngine::readoptParked(const QString& windowId, const QString& parke
             } else {
                 notifyAlgorithmWindowAdded(state, key.screenId, canonical);
             }
-            m_dirtyBackgroundContexts.insert(key);
+            noteBackgroundChange(key);
         }
         m_states.addMembership(canonical, key);
         // After the membership, so the minimum is capped to the screen.
