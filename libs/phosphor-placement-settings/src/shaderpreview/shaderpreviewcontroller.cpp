@@ -324,7 +324,8 @@ QString ShaderPreviewController::shaderParamPreamble(const QString& shaderId) co
     return PhosphorShaders::ShaderRegistry::paramPreamble(si);
 }
 
-QImage ShaderPreviewController::buildLabelsTexture(const QVariantList& zones, QQuickItem* target) const
+QImage ShaderPreviewController::buildLabelsTexture(const QVariantList& zones, QQuickItem* target,
+                                                   const QString& fontFamily) const
 {
     if (zones.isEmpty() || !target) {
         return QImage();
@@ -338,7 +339,9 @@ QImage ShaderPreviewController::buildLabelsTexture(const QVariantList& zones, QQ
     // integer buffer scale (2 on a 1.15 output), while the shader's
     // iResolution comes from QQuickWindow::effectiveDevicePixelRatio.
     const qreal dpr = target->window() ? target->window()->effectiveDevicePixelRatio() : 1.0;
-    return PhosphorZoneRendering::ZoneLabelTextureBuilder::build(zones, size, dpr, Qt::white, true).toImage();
+    return PhosphorZoneRendering::ZoneLabelTextureBuilder::build(zones, size, dpr, Qt::white, true, Qt::black,
+                                                                 fontFamily)
+        .toImage();
 }
 
 QImage ShaderPreviewController::loadWallpaperTexture() const

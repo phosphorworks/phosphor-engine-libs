@@ -403,8 +403,7 @@ SettingsFlickable {
     FontPickerDialog {
         id: fontPickerDialog
 
-        // The font of a zone label with no family of its own in the plain
-        // overlay. A zone shader draws that label in the font of the process.
+        // The font of a zone label with no family of its own.
         defaultFamily: Design.Metrics.fontMono
         fonts: root.controller.parts.fonts
         onAccepted: {

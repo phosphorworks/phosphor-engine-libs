@@ -9,6 +9,7 @@ import org.kde.kirigami as Kirigami
 import org.phosphor.zonerendering as ZoneRendering
 
 import Phosphor.Components as Components
+import Phosphor.Design as Design
 import org.phosphor.placementsettings
 
 /**
@@ -1014,7 +1015,7 @@ Kirigami.Dialog {
                     // config rebuild below (iTime) does not re-run C++ calls.
                     // These recompute only when zones / size / shader change.
                     readonly property string _preamble: (root._zonePreview && root.previewController) ? root.previewController.shaderParamPreamble(root.effect.id) : ""
-                    readonly property var _labelsTex: (root._zonePreview && root.previewController && _zones.length > 0) ? root.previewController.buildLabelsTexture(_zones, livePreviewPane) : null
+                    readonly property var _labelsTex: (root._zonePreview && root.previewController && _zones.length > 0) ? root.previewController.buildLabelsTexture(_zones, livePreviewPane, (PlacementContext.settings ? PlacementContext.settings.labelFontFamily : "") || Design.Metrics.fontMono) : null
                     readonly property var _wallpaperTex: (root._zonePreview && root.previewController && root._shaderInfo.wallpaper === true) ? root.previewController.loadWallpaperTexture() : null
                     // Cached so the per-frame config rebuild below doesn't read it
                     // off the controller every frame (a QVariant vector copy) and
