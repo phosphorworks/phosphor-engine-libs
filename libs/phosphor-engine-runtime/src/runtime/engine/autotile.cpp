@@ -781,7 +781,7 @@ void EngineRuntime::putBackOnZones(const QSet<QString>& screenIds)
     // An empty list would mean every screen.
     const QSet<QString> onZones = screenIds - tilingScreens();
     if (!onZones.isEmpty() && m_snapService) {
-        m_snapService->reapplySnapZones(QStringList(onZones.begin(), onZones.end()), /*restatement=*/true);
+        m_snapService->reapplySnapZones(QStringList(onZones.begin(), onZones.end()));
     }
 }
 
@@ -899,7 +899,7 @@ void EngineRuntime::restateSnapGapChanges(const QSet<QString>& alreadyPlaced)
     // A re-statement batch like the settings gap path (m_gapResnapTimer): no OSD,
     // no Snap Assist. reapplySnapZones keeps it to the screens snapping runs on,
     // so a tiled screen's frozen snap zones are left as memory (F469).
-    m_snapService->reapplySnapZones(toRestate, /*restatement=*/true);
+    m_snapService->reapplySnapZones(toRestate);
 }
 
 SnapGapTracker::Verdict EngineRuntime::snapGapVerdict(const QString& screenId) const
@@ -1424,6 +1424,14 @@ QVector<ZoneAssignmentEntry> EngineRuntime::buildAutotileRestoreEntries(const QS
             continue;
         }
         const QString& screenId = it.key().screenId;
+        // An order outlives its desktop's turn in view. A caller for every
+        // desktop also meets the ones that still tile, and those keep their
+        // windows.
+        if (desktop < 0
+            && routedModeForContext(screenId, it.key().desktop, it.key().activity)
+                != PhosphorZones::AssignmentEntry::Snapping) {
+            continue;
+        }
         for (const QString& windowId : it.value()) {
             if (excludeWindows.contains(windowId))
                 continue;

@@ -195,9 +195,10 @@ struct ZoneAssignmentEntry
     /// corrupts off-desktop windows caught in a cross-desktop batch).
     int virtualDesktop = 0;
     /// The entry re-states a placement the window already has (a carry to the
-    /// desktop it moved to, a re-apply, a gap reflow) rather than making one,
-    /// so the batch is relayed as action "restate": no Snap Assist, no
-    /// layout-switch animation.
+    /// desktop it moved to, a re-apply, a gap reflow), or maps it to a new layout,
+    /// rather than making one. So it is no snap of the user: the last used zone
+    /// and the auto-snapped flag stay. The caller chooses the action of the
+    /// batch: "restate" has no Snap Assist and no layout-switch animation.
     bool restatement = false;
 };
 

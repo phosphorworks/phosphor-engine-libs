@@ -935,14 +935,14 @@ private:
      * Returns the batch so the caller can feed it to
      * `SnapEngine::emitBatchedResnap` — one batched signal per autotile
      * toggle instead of per-window D-Bus chatter. Zone-snapped windows are
-     * placed by the zone resnap beside each caller (reapplySnapZones, calculateResnapFromAutotileOrder).
+     * placed by the zone resnap beside each caller (SnapService::layOutAfterTiling,
+     * calculateResnapFromAutotileOrder).
      *
      * @param excludeWindows Window ids to leave out of the entries (already
      *        handled elsewhere in the calling flow).
-     * @param desktop,activity Together restrict to ONE context: when desktop
-     *        is -1 BOTH are ignored (any context, activity included); when
-     *        desktop >= 0 the saved key must match both exactly, so an empty
-     *        activity selects the no-activity context, not every activity.
+     * @param desktop The desktop of the saved orders. With -1, every desktop
+     *        that runs snapping now: one that still tiles keeps its windows.
+     * @param activity The activity of the saved orders. Empty for every one.
      * @param onlyScreenId When non-empty, restrict to that screen's saved
      *        orders — the per-screen toggle must not emit restores for
      *        windows still tiled on other screens.

@@ -27,6 +27,7 @@
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorRules/MatchTypes.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorZones/ScrollingTemplateStore.h>
 #include <PhosphorZones/IZoneLayoutRegistry.h>
 #include <PhosphorZones/ZonesLayoutSource.h>
@@ -536,14 +537,26 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         // skips non-snap screens) so resnap uses original snap assignments.
         // The scrolling arm is the master-switch twin: its released windows
         // fell through updateEngineScreens' derive pass to snapping in the
-        // same recompute above.
-        if (((autotileToggled && !autotileNow) || (scrollingToggled && !scrollingNow)) && m_windowTracker
-            && m_snapService && m_snapEngine) {
-            // Silent, and only the screens that went from tiling to snapping.
-            // None left is none to resnap: reapplySnapZones reads an empty
-            // list as every snapping screen (F1042).
+        // same recompute above. Snapping switched on also takes a screen
+        // that tiled through the global defaults off tiling.
+        const bool tilingSwitchedOff = (autotileToggled && !autotileNow) || (scrollingToggled && !scrollingNow);
+        if ((tilingSwitchedOff || !leftTiling.isEmpty()) && m_windowTracker && m_snapService && m_snapEngine) {
+            // Silent, and only the screens that went from tiling to snapping
+            // (F1042). To the layout that each desktop has now, because the
+            // same save can bring a new default layout. The windows of a
+            // desktop out of view move too: no desktop switch lays them out.
+            // One that still tiles keeps its windows.
+            QSet<QString> laidOut;
             if (!leftTiling.isEmpty()) {
-                m_snapService->reapplySnapZones(QStringList(leftTiling.begin(), leftTiling.end()), false);
+                laidOut = m_snapService->layOutAfterTiling(
+                    leftTiling, PhosphorZones::LayoutUtils::buildGlobalZonePositionMap(m_layoutManager->layouts()),
+                    [this](const QString& screenId, int desktop) -> const PhosphorZones::Layout* {
+                        const int shown = desktop > 0 ? desktop : currentDesktopForScreen(screenId);
+                        return routedModeForContext(screenId, shown, currentActivity())
+                                == PhosphorZones::AssignmentEntry::Snapping
+                            ? m_layoutManager->layoutForScreen(screenId, shown, currentActivity())
+                            : nullptr;
+                    });
                 m_reshapeTracker.noteBackOnZones(leftTiling);
             }
             // Batched float-restore: one resnap signal per autotile-disabled
@@ -562,7 +575,9 @@ void EngineRuntime::initLayoutAndSettingsWiring()
                 // exclusion set keeps buildAutotileRestoreEntries from also
                 // emitting a pre-tile rect for a window that has a zone restore
                 // here (its own floating guard covers the float half).
-                QSet<QString> restoredWindows;
+                // Nor for one that is laid out above: a second restore of a
+                // minimized window would forget its free geometry.
+                QSet<QString> restoredWindows = laidOut;
                 for (const ZoneAssignmentEntry& e : m_pendingSnapFloatRestores) {
                     restoredWindows.insert(e.windowId);
                 }
@@ -585,12 +600,11 @@ void EngineRuntime::initLayoutAndSettingsWiring()
                 concreteSnap->emitBatchedResnap(entries);
             }
         }
-        // Any other save can release windows too: one that demotes a screen
-        // resolved through the global defaults (switching snapping on moves
-        // such a screen off tiling) runs the same derive pass. Nothing above
-        // consumes the snap-zone half of those releases, so it goes out here,
-        // as every other recompute without a resnap of its own does. A no-op
-        // when the master-switch arm above already took the batch.
+        // Any other save runs the same derive pass and can release windows with
+        // no screen that left tiling. Nothing above consumes the snap-zone half
+        // of those releases, so it goes out here, as every other recompute
+        // without a resnap of its own does. A no-op when the arm above already
+        // took the batch.
         flushPendingSnapZoneRestores();
 
         // Re-resolve the active layout from assignments for the current context.

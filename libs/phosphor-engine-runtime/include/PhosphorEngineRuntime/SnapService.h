@@ -20,6 +20,10 @@ namespace PhosphorContext {
 class IContextResolver;
 } // namespace PhosphorContext
 
+namespace PhosphorZones {
+class Layout;
+}
+
 namespace PhosphorSnapEngine {
 class SnapEngine;
 }
@@ -88,9 +92,23 @@ public:
 
     /// Re-apply the zones the windows hold on the screens snapping runs on in
     /// an enabled context (only @p screens when not empty), for a settings
-    /// reflow. A re-statement batch ("restate": no Snap Assist) by default;
-    /// never an OSD. Not a D-Bus slot.
-    void reapplySnapZones(const QStringList& screens = {}, bool restatement = true);
+    /// reflow. A re-statement batch ("restate": no Snap Assist), never an OSD. Not a D-Bus slot.
+    void reapplySnapZones(const QStringList& screens = {});
+
+    /// The layout for the windows of a desktop, 0 for the one that the screen
+    /// shows. Null to leave the windows alone.
+    using LayoutLookup = std::function<const PhosphorZones::Layout*(const QString& screenId, int desktop)>;
+
+    /// Put the snapped windows of @p screens, which left tiling, on the layouts
+    /// that @p layoutFor gives, on every desktop, with no OSD. A window keeps
+    /// its zones when its layout has one of them. Else it gets the zone with
+    /// the same number (@p zonePositions, from buildGlobalZonePositionMap), or
+    /// its free geometry when the layout has fewer zones. It stays where it is
+    /// when it has no free geometry, or when its layout has no zones. A window
+    /// on several desktops moves only for the one that the screen shows.
+    /// @return the windows that it laid out.
+    QSet<QString> layOutAfterTiling(const QSet<QString>& screens, const QHash<QString, int>& zonePositions,
+                                    const LayoutLookup& layoutFor);
 
     /**
      * @brief Set the frozen-snapshot resolver used by snaprestore's disable
