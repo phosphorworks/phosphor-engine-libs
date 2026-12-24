@@ -7,7 +7,7 @@
 # overflow, per-screen resolver). Depends on phosphor-engine for
 # the IPlacementEngine contract and phosphor-tiles for tiling algorithms.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORTILEENGINE_VERSION "0.2.0")
 
@@ -25,7 +25,7 @@ endif()
 
 if(NOT PROJECT_VERSION)
     project(PhosphorTileEngine VERSION ${PHOSPHORTILEENGINE_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
 
@@ -146,7 +146,7 @@ target_include_directories(PhosphorTileEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
 )
 
-target_compile_features(PhosphorTileEngine PUBLIC cxx_std_20)
+target_compile_features(PhosphorTileEngine PUBLIC cxx_std_23)
 
 # Same Qt6 / GCC 14 -Wsfinae-incomplete interaction as the
 # PhosphorZones target: this engine includes Layout.h after a

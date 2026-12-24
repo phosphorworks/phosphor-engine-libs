@@ -3,7 +3,7 @@
 #
 # PhosphorSnapEngine — Zone-based snap placement engine.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORSNAPENGINE_VERSION "0.2.0")
 
@@ -21,7 +21,7 @@ endif()
 
 if(NOT PROJECT_VERSION)
     project(PhosphorSnapEngine VERSION ${PHOSPHORSNAPENGINE_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
 
@@ -137,7 +137,7 @@ target_include_directories(PhosphorSnapEngine
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
 )
 
-target_compile_features(PhosphorSnapEngine PUBLIC cxx_std_20)
+target_compile_features(PhosphorSnapEngine PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorSnapEngine
     PUBLIC

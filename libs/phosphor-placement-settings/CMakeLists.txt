@@ -298,7 +298,7 @@ endif()
 
 target_include_directories(PhosphorPlacementSettings PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
-target_compile_features(PhosphorPlacementSettings PUBLIC cxx_std_20)
+target_compile_features(PhosphorPlacementSettings PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorPlacementSettings
     PUBLIC

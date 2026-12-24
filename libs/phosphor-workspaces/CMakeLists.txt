@@ -12,7 +12,7 @@
 #     session's backends, KWin's virtual desktops over the session bus and
 #     Plasma's activities over PlasmaActivities.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 # 0.2.0: WorkspaceMap and WorkspaceReconciler joined the public API and
 # VirtualDesktopManager's interface changed.
@@ -36,7 +36,7 @@ endif()
 
 if(NOT PROJECT_VERSION)
     project(PhosphorWorkspaces VERSION ${PHOSPHORWORKSPACES_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
 
@@ -107,7 +107,7 @@ target_include_directories(PhosphorWorkspaces
         $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
 )
 
-target_compile_features(PhosphorWorkspaces PUBLIC cxx_std_20)
+target_compile_features(PhosphorWorkspaces PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorWorkspaces
     PUBLIC
@@ -141,7 +141,7 @@ target_include_directories(PhosphorWorkspacesPlasma
         $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
 )
 
-target_compile_features(PhosphorWorkspacesPlasma PUBLIC cxx_std_20)
+target_compile_features(PhosphorWorkspacesPlasma PUBLIC cxx_std_23)
 
 # The public headers forward-declare the QDBus types they name, so QtDBus
 # stays PRIVATE: a consumer of the backends gets no D-Bus it did not ask for.
