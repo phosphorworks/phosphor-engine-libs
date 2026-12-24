@@ -54,9 +54,9 @@ public Q_SLOTS:
     QString duplicateLayout(const QString& id);
     QString importLayout(const QString& filePath);
     bool exportLayout(const QString& layoutId, const QString& filePath);
-    void setLayoutHidden(const QString& layoutId, bool hidden);
-    void setLayoutAutoAssign(const QString& layoutId, bool enabled);
-    void setLayoutAspectRatioClass(const QString& layoutId, int aspectRatioClass);
+    bool setLayoutHidden(const QString& layoutId, bool hidden);
+    bool setLayoutAutoAssign(const QString& layoutId, bool enabled);
+    bool setLayoutAspectRatioClass(const QString& layoutId, int aspectRatioClass);
     bool updateLayout(const QString& layoutJson);
     QString createLayoutFromJson(const QString& layoutJson);
     bool openEditor();

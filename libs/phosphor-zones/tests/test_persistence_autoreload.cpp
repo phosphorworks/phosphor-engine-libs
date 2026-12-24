@@ -595,6 +595,55 @@ private Q_SLOTS:
         QVERIFY(!afterBadRead->isSystemLayout());
     }
 
+    /// The flags go to the settings file, so a bundled layout gets no copy for them.
+    void flags_makeNoCopyOfABundledLayout()
+    {
+        QTemporaryDir systemData;
+        QTemporaryDir userData;
+        QVERIFY(systemData.isValid());
+        QVERIFY(userData.isValid());
+        const QByteArray prevDataDirs = qgetenv("XDG_DATA_DIRS");
+        const QByteArray prevDataHome = qgetenv("XDG_DATA_HOME");
+        qputenv("XDG_DATA_DIRS", systemData.path().toUtf8());
+        qputenv("XDG_DATA_HOME", userData.path().toUtf8());
+        const auto restoreEnv = qScopeGuard([&prevDataDirs, &prevDataHome]() {
+            if (prevDataDirs.isNull()) {
+                qunsetenv("XDG_DATA_DIRS");
+            } else {
+                qputenv("XDG_DATA_DIRS", prevDataDirs);
+            }
+            if (prevDataHome.isNull()) {
+                qunsetenv("XDG_DATA_HOME");
+            } else {
+                qputenv("XDG_DATA_HOME", prevDataHome);
+            }
+        });
+        const QString subDir = QStringLiteral("phosphor-flags-test/layouts");
+        const QUuid id = QUuid::createUuid();
+        const QString fileName = id.toString(QUuid::WithoutBraces) + QLatin1String(".json");
+        QVERIFY(QDir().mkpath(systemData.filePath(subDir)));
+        QVERIFY(writeAtomicJson(systemData.filePath(subDir) + QLatin1Char('/') + fileName,
+                                makeLayoutJson(id, QStringLiteral("Bundled"))));
+
+        PhosphorRules::RuleStore ruleStore(userData.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, subDir);
+        registry.setLiveReload(false);
+        registry.loadLayouts();
+        QVERIFY(registry.layoutById(id));
+        QVERIFY(registry.layoutById(id)->isSystemLayout());
+        QVERIFY(registry.setLayoutHidden(id, true));
+        QVERIFY(registry.setLayoutAutoAssign(id, true));
+        QVERIFY(registry.layoutById(id)->isSystemLayout());
+        QVERIFY(QDir(userData.filePath(subDir)).entryList({QStringLiteral("*.json")}).isEmpty());
+
+        LayoutRegistry again(&ruleStore, subDir);
+        again.setLiveReload(false);
+        again.loadLayouts();
+        QVERIFY(again.layoutById(id));
+        QVERIFY(again.layoutById(id)->hiddenFromSelector());
+        QVERIFY(again.layoutById(id)->autoAssign());
+    }
+
     void scrollingTemplates_transientBadReadOnUserOverrideKeepsUserTemplateOverSystem()
     {
         QTemporaryDir systemData;

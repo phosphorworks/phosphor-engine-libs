@@ -181,14 +181,17 @@ public Q_SLOTS:
     QString importLayout(const QString& filePath);
     bool exportLayout(const QString& layoutId, const QString& filePath);
 
+    // Each of the three returns false when the layout is not known or the change
+    // could not be saved. The layout then keeps its old value.
+
     // Visibility filtering
-    void setLayoutHidden(const QString& layoutId, bool hidden);
+    bool setLayoutHidden(const QString& layoutId, bool hidden);
 
     // Auto-assign
-    void setLayoutAutoAssign(const QString& layoutId, bool enabled);
+    bool setLayoutAutoAssign(const QString& layoutId, bool enabled);
 
     // Aspect ratio classification
-    void setLayoutAspectRatioClass(const QString& layoutId, int aspectRatioClass);
+    bool setLayoutAspectRatioClass(const QString& layoutId, int aspectRatioClass);
 
     // Editor support
     bool updateLayout(const QString& layoutJson);
@@ -855,6 +858,12 @@ private:
     // without debouncing, each hit would wake every KCM/editor client on
     // the bus. 200 ms is well under any human-visible refresh latency.
     QTimer m_layoutSourceCoalesce;
+
+    /// Save one property of @p layout. @p save gets the ID and can load the
+    /// layouts anew, so @p layout is not read after it.
+    bool saveProperty(const PhosphorZones::Layout* layout, const std::function<bool(const QUuid&)>& save);
+    /// saveProperty() is at work, so its signals of the list say nothing new.
+    bool m_savesProperty = false;
 };
 
 } // namespace PhosphorEngineRuntime

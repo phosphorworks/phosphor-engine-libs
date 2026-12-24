@@ -9,6 +9,7 @@
 #include <QTimer>
 #include <QVariantList>
 
+#include <functional>
 #include <optional>
 
 namespace PhosphorLayout {
@@ -41,6 +42,9 @@ struct LayoutList
     /// getLayoutList reads in flight. A count, not a flag: a burst readily
     /// puts two in flight, and a flag would be cleared by the first reply.
     int pendingDaemonReads = 0;
+    /// Those of them that began before the last change that the engine makes
+    /// for this program. Their lists have the old value.
+    int staleDaemonReads = 0;
     /// The local view withheld while a read is in flight. Engaged (not merely
     /// non-empty) marks a withheld view, so a wipe to zero layouts is adopted
     /// too.
@@ -62,13 +66,16 @@ struct DaemonReplyOutcome
     bool layoutsChanged = false;
     /// Not empty: select this id (layoutAdded).
     QString selectId;
+    /// The last read was a stale one, so the list needs a new read.
+    bool readAgain = false;
 };
 /// A daemon reply landed: @p reply is the sorted list, or nullopt for an
 /// error. An error with a newer read in flight changes nothing. The last
 /// error adopts the withheld view, drops the pending selection and always
 /// announces the list, because local reloads inside the gate were held
 /// back. A success drops the withheld view, adopts a list that differs, and
-/// hands out the pending selection.
+/// hands out the pending selection. A stale read changes nothing, and
+/// the last one asks for a new read.
 DaemonReplyOutcome adoptDaemonReply(LayoutList& list, std::optional<QVariantList> reply);
 /// Sorts a merged layout list: tiling algorithms last, everything else
 /// first, then by displayName with no regard to case. Manual layouts and
@@ -180,6 +187,22 @@ private:
     void recalcLocalLayouts();
     QString saveTemplate(const QVariantMap& templateData);
     void launchEditor(const QString& method, const QVariantList& args);
+    /// A change of one value of a layout: the method of the engine with its
+    /// argument, and the value in the row of the list.
+    struct LayoutChange
+    {
+        QString layoutId;
+        QString method;
+        QVariant argument;
+        QString rowKey;
+        QVariant rowValue;
+        QString failureText;
+    };
+    /// Lets the engine make the change, so that it applies there at once, also
+    /// when the engine does not watch its files. Without an engine, @p save
+    /// saves the change in this program.
+    void changeLayout(const LayoutChange& change, const std::function<bool()>& save);
+    void showLayoutChange(const LayoutChange& change);
     int finishLayoutImport(const PhosphorEngineRuntime::LayoutImportResult& result);
 
     PhosphorZones::LayoutRegistry& m_registry;
