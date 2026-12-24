@@ -38,7 +38,7 @@ namespace {
 constexpr QSize kSceneSize(1024, 576);
 
 /// Paint a faux window mirroring the anatomy of the DecorationPreviewCard of the pages
-/// (the same ratios: 0.2 title bar with a bold caption, four text rules at
+/// (the same ratios: 0.2 title bar with a strong caption, four text rules at
 /// 0.055 height and 35% text color, the saturated accent block), so the
 /// composed scene textures (the desktop endpoints and the strip columns)
 /// show the SAME stand-in window the live card classes stage. Two subjects
@@ -83,7 +83,7 @@ void paintFauxWindow(QPainter& p, const QRectF& r, const QString& title,
     // Caption, with the card's same drop-out rule below a legible bar.
     if (barRect.height() >= 10.0 && !title.isEmpty()) {
         QFont f = p.font();
-        f.setBold(true);
+        f.setWeight(QFont::DemiBold);
         f.setPixelSize(qMax(4, qRound(barRect.height() * 0.5)));
         p.setFont(f);
         p.setPen(titleText);

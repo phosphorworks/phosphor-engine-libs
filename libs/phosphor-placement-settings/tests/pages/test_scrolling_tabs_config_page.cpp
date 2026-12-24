@@ -177,7 +177,7 @@ private Q_SLOTS:
     }
 
     /// The reset of the Font row puts the five font settings to their
-    /// defaults (no family, bold, no effect) and leaves the rest alone.
+    /// defaults (no family, weight 600, no effect) and leaves the rest alone.
     void fontReset_touchesOnlyTheFont()
     {
         IsolatedConfigGuard guard;
@@ -195,8 +195,8 @@ private Q_SLOTS:
                                 QStringLiteral("tabIndicatorFontStrikeout")});
 
         QCOMPARE(settings.scrollingTabIndicatorFontFamily(), QString());
-        QCOMPARE(settings.scrollingTabIndicatorFontWeight(), 700);
-        QCOMPARE(tabs.meta("tabIndicatorFontWeight", "defaultValue").toInt(), 700);
+        QCOMPARE(settings.scrollingTabIndicatorFontWeight(), 600);
+        QCOMPARE(tabs.meta("tabIndicatorFontWeight", "defaultValue").toInt(), 600);
         QVERIFY(!settings.scrollingTabIndicatorFontItalic());
         QVERIFY(!settings.scrollingTabIndicatorFontUnderline());
         QVERIFY(!settings.scrollingTabIndicatorFontStrikeout());

@@ -123,7 +123,7 @@ Item {
             Label {
                 Layout.fillWidth: true
                 text: root.templateName
-                font.weight: root.selected ? Font.Bold : Font.Normal
+                font.weight: root.selected ? Font.DemiBold : Font.Normal
                 horizontalAlignment: Text.AlignHCenter
                 elide: Text.ElideRight
             }

@@ -69,7 +69,7 @@ ExpandableRowDelegate {
         Label {
             Layout.fillWidth: true
             text: row.setName
-            font.bold: true
+            font.weight: Font.DemiBold
             elide: Text.ElideRight
         }
 

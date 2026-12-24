@@ -14,7 +14,7 @@ import org.phosphor.placementsettings
  * Rectangle + MouseArea (matches `MonitorOverviewTile`'s house style, because
  * ItemDelegate + custom contentItem in a GridLayout left tiles rendering an
  * empty background because the Control's default sizing path couldn't see
- * past the overridden contentItem). Renders icon + bold title + small
+ * past the overridden contentItem). Renders icon + strong title + small
  * description with hover/press highlight; `activated` fires on click.
  */
 Rectangle {
@@ -84,7 +84,7 @@ Rectangle {
             // name (the retitled exclude template) would push the
             // description out of the tile instead of eliding.
             elide: Text.ElideRight
-            font.bold: true
+            font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter
             maximumLineCount: 2
             text: tile.label

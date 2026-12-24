@@ -55,7 +55,7 @@ SettingsFlickable {
     readonly property bool indicatorOn: root.controller.values.tabIndicatorEnabled
 
     /// The five settings of the Font row. Its reset button puts them to their
-    /// defaults (no family, which follows the system font, bold, and none of
+    /// defaults (no family, which follows the system font, weight 600, and none of
     /// the three effects), and shows only while one of them differs.
     readonly property var _fontAnchors: ["tabIndicatorFontFamily", "tabIndicatorFontWeight", "tabIndicatorFontItalic", "tabIndicatorFontUnderline", "tabIndicatorFontStrikeout"]
     readonly property bool _fontIsDefault: root._fontAnchors.every(anchor => root.controller.values[anchor] === root.controller.meta(anchor).defaultValue)

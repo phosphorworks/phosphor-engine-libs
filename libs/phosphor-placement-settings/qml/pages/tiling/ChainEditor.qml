@@ -250,7 +250,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: root.chain && root.chain.length > 0
         items: root.chain || []
-        // Collapsed pack row (bold name + one-line description + margins) is
+        // Collapsed pack row (strong name + one-line description + margins) is
         // shorter than a rule row, so pin the grip band to fit it.
         headerRowHeight: Kirigami.Units.gridUnit * 3
         idOf: function (item) {
@@ -322,7 +322,7 @@ ColumnLayout {
                 Label {
                     Layout.fillWidth: true
                     text: root._displayName(packDelegate.packId)
-                    font.bold: true
+                    font.weight: Font.DemiBold
                     opacity: packDelegate._layerEnabled ? 1 : 0.5
                     elide: Text.ElideRight
                 }

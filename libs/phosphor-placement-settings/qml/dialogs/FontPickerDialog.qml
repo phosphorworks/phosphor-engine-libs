@@ -22,7 +22,7 @@ Kirigami.Dialog {
     // Output properties (committed on accept). An empty family is the first
     // row, the default font.
     property string selectedFamily: ""
-    property int selectedWeight: Font.Bold
+    property int selectedWeight: Font.DemiBold
     property bool selectedItalic: false
     property bool selectedUnderline: false
     property bool selectedStrikeout: false
@@ -33,11 +33,11 @@ Kirigami.Dialog {
     // cannot downgrade the request for every family visited afterwards.
     property string workingFamily: ""
     property string workingStyle: ""
-    property int workingWeight: Font.Bold
+    property int workingWeight: Font.DemiBold
     property bool workingItalic: false
     property bool workingUnderline: false
     property bool workingStrikeout: false
-    property int requestedWeight: Font.Bold
+    property int requestedWeight: Font.DemiBold
     property bool requestedItalic: false
     property var allFontFamilies: []
     property string searchText: ""

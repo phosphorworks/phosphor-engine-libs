@@ -297,7 +297,7 @@ ColumnLayout {
     // ── WHEN: the match-expression tree ──
     Label {
         text: PlacementI18n.i18n("WHEN")
-        font.bold: true
+        font.weight: Font.DemiBold
         opacity: 0.7
         font.capitalization: Font.AllUppercase
     }

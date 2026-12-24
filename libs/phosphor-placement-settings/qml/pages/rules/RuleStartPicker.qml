@@ -89,7 +89,7 @@ ColumnLayout {
     // ── Quick-start templates ──
     Label {
         Layout.fillWidth: true
-        font.bold: true
+        font.weight: Font.DemiBold
         font.capitalization: Font.AllUppercase
         opacity: 0.7
         text: PlacementI18n.i18n("Quick start")
@@ -127,7 +127,7 @@ ColumnLayout {
     // ── Subjects (start from scratch) ──
     Label {
         Layout.fillWidth: true
-        font.bold: true
+        font.weight: Font.DemiBold
         font.capitalization: Font.AllUppercase
         opacity: 0.7
         text: root._templates.length > 0 ? PlacementI18n.i18n("Or start from scratch") : PlacementI18n.i18n("What should this rule be about?")

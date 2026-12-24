@@ -274,7 +274,7 @@ T.Control {
                     globalAutoAssign: root.globalAutoAssign
                     fontFamily: root.appSettings ? root.appSettings.labelFontFamily : ""
                     fontSizeScale: root.appSettings ? root.appSettings.labelFontSizeScale : 1
-                    fontWeight: root.appSettings ? root.appSettings.labelFontWeight : Font.Bold
+                    fontWeight: root.appSettings ? root.appSettings.labelFontWeight : Font.DemiBold
                     fontItalic: root.appSettings ? root.appSettings.labelFontItalic : false
                     fontUnderline: root.appSettings ? root.appSettings.labelFontUnderline : false
                     fontStrikeout: root.appSettings ? root.appSettings.labelFontStrikeout : false
@@ -513,7 +513,7 @@ T.Control {
                     objectName: "inUseLabel"
                     visible: root.isInUse
                     font.pointSize: SmallText.pointSize
-                    font.bold: true
+                    font.weight: Font.DemiBold
                     color: Kirigami.Theme.textColor
                     text: PlacementI18n.i18nc("@info:status the layout card runs on a screen", "In use")
                     // The card's accessible description already says where it

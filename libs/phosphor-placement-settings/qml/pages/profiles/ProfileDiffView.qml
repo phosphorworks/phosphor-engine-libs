@@ -234,7 +234,7 @@ ColumnLayout {
                     Layout.maximumWidth: isLeaf ? Layout.preferredWidth : Number.POSITIVE_INFINITY
                     text: entryDelegate.modelData.label
                     elide: isLeaf ? Text.ElideMiddle : Text.ElideRight
-                    font.bold: true
+                    font.weight: Font.DemiBold
                     opacity: isLeaf ? 1 : 0.7
                 }
 

@@ -39,7 +39,7 @@ Item {
     property real inactiveOpacity: 1
     property string fontFamily: ""
     property real fontSizeScale: 1
-    property int fontWeight: Font.Bold
+    property int fontWeight: Metrics.weightStrong
     property bool fontItalic: false
     property bool fontUnderline: false
     property bool fontStrikeout: false

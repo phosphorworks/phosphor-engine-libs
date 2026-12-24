@@ -147,8 +147,8 @@ private Q_SLOTS:
     }
 
     /// The reset button of the Font row puts the five font settings and the
-    /// label scale to their defaults (no family, bold, no effect, a scale of
-    /// 1), and leaves the label color alone.
+    /// label scale to their defaults (no family, weight 600, no effect, a
+    /// scale of 1), and leaves the label color alone.
     void fontReset_touchesOnlyTheFontAndScale()
     {
         IsolatedConfigGuard guard;
@@ -167,8 +167,8 @@ private Q_SLOTS:
                                 QStringLiteral("labelFontStrikeout"), QStringLiteral("labelScale")});
 
         QCOMPARE(settings.labelFontFamily(), QString());
-        QCOMPARE(settings.labelFontWeight(), 700);
-        QCOMPARE(page.meta("labelFontWeight", "defaultValue").toInt(), 700);
+        QCOMPARE(settings.labelFontWeight(), 600);
+        QCOMPARE(page.meta("labelFontWeight", "defaultValue").toInt(), 600);
         QVERIFY(!settings.labelFontItalic());
         QVERIFY(!settings.labelFontUnderline());
         QVERIFY(!settings.labelFontStrikeout());

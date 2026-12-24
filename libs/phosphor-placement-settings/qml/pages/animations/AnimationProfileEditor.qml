@@ -799,7 +799,7 @@ ColumnLayout {
                 Label {
                     Layout.fillWidth: true
                     text: root.shaderName
-                    font.bold: true
+                    font.weight: Font.DemiBold
                     elide: Text.ElideRight
                 }
 

@@ -175,7 +175,7 @@ Item {
         property string aspectRatioClass: "any"
         property string fontFamily: ""
         property real fontSizeScale: 1
-        property int fontWeight: Font.Bold
+        property int fontWeight: Metrics.weightStrong
         property bool fontItalic: false
         property bool fontUnderline: false
         property bool fontStrikeout: false
@@ -531,7 +531,7 @@ Item {
         property color borderColor: Components.ZoneColorDefaults.previewZoneBorderColor
         property string fontFamily: ""
         property real fontSizeScale: 1
-        property int fontWeight: Font.Bold
+        property int fontWeight: Metrics.weightStrong
         property bool fontItalic: false
         property bool fontUnderline: false
         property bool fontStrikeout: false
@@ -691,7 +691,7 @@ Item {
         property color labelFontColor: Theme.text
         property string fontFamily: ""
         property real fontSizeScale: 1
-        property int fontWeight: Font.Bold
+        property int fontWeight: Metrics.weightStrong
         property bool fontItalic: false
         property bool fontUnderline: false
         property bool fontStrikeout: false

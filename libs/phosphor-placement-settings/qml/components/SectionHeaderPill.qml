@@ -31,7 +31,7 @@ Rectangle {
 
         anchors.centerIn: parent
         font.pointSize: SmallText.pointSize
-        font.bold: true
+        font.weight: Font.DemiBold
         font.capitalization: Font.AllUppercase
         color: Kirigami.Theme.textColor
     }

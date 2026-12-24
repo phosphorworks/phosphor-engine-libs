@@ -58,7 +58,7 @@ struct LabelFontSettings
     QColor backgroundColor = Qt::black;
     QString fontFamily;
     qreal fontSizeScale = 1.0;
-    int fontWeight = QFont::Bold;
+    int fontWeight = QFont::DemiBold;
     bool fontItalic = false;
     bool fontUnderline = false;
     bool fontStrikeout = false;

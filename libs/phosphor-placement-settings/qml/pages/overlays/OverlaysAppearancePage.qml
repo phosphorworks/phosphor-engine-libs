@@ -31,7 +31,7 @@ SettingsFlickable {
 
     /// The five settings of the Font row. Its reset button puts them and the
     /// label scale to their defaults (no family, which is the default
-    /// font, bold, none of the three effects, and a scale of 1).
+    /// font, weight 600, none of the three effects, and a scale of 1).
     readonly property var _fontAnchors: ["labelFontFamily", "labelFontWeight", "labelFontItalic", "labelFontUnderline", "labelFontStrikeout"]
     readonly property bool _fontIsDefault: root._fontAnchors.every(anchor => root.controller.values[anchor] === root.controller.meta(anchor).defaultValue)
 

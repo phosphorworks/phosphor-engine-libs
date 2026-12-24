@@ -2027,7 +2027,7 @@
             "domain": "context",
             "params": [
                 {
-                    "defaultDisplay": 700,
+                    "defaultDisplay": 600,
                     "key": "value",
                     "kind": "number",
                     "max": 900,

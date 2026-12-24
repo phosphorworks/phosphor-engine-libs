@@ -18,8 +18,8 @@ Item {
     /// `shortcuts` docs on CheatsheetContent for the field list.
     required property var modelData
     required property int index
-    /// Lowercased query terms currently filtering the sheet, used to bold the
-    /// matched runs of the label. Empty when no filter is active.
+    /// Lowercased query terms currently filtering the sheet, used to underline
+    /// the matched runs of the label. Empty when no filter is active.
     property list<string> queryTerms: []
     /// True when this row's tooltip is the one the sheet has latched open
     /// from a touch long-press.
@@ -38,11 +38,9 @@ Item {
     /// stays a two-way pick.
     readonly property string effectiveDescription: root.layoutsAreTemplates ? (root.modelData.templatesDescription || root.modelData.description || "") : (root.modelData.description || "")
 
-    /// The label with every run matching a query term wrapped in <b>, as
-    /// Text.StyledText markup. Bold rather than a color: the markup would
-    /// have to carry a literal hex value, and a theme color serialized into
-    /// HTML is exactly the kind of hardcoded color the sheet otherwise
-    /// avoids. Weight reads as well and costs nothing in either theme.
+    /// The label with every run matching a query term wrapped in <u>, as
+    /// Text.StyledText markup. The palette of the design underlines a match
+    /// too. This markup does not add the accent color of the palette.
     function markUpLabel(text, terms) {
         function escaped(s) {
             return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -86,7 +84,7 @@ Item {
             while (pos < text.length && marks[pos] === on)
                 ++pos;
             const chunk = escaped(text.substring(start, pos));
-            out += on ? "<b>" + chunk + "</b>" : chunk;
+            out += on ? "<u>" + chunk + "</u>" : chunk;
         }
         return out;
     }
