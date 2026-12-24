@@ -91,6 +91,10 @@ target_compile_definitions(test_interactive_resize
 phosphorengineruntime_add_test(test_known_desktops_save)
 target_link_libraries(test_known_desktops_save PRIVATE PhosphorPlacement::PhosphorPlacement PhosphorRules::PhosphorRules
                                                        PhosphorZones::PhosphorZones)
+phosphorengineruntime_add_test(test_layout_service_scrolling)
+target_link_libraries(test_layout_service_scrolling PRIVATE PhosphorEngineRules::PhosphorEngineRules
+                                                            PhosphorPaths::PhosphorPaths PhosphorRules::PhosphorRules
+                                                            PhosphorZones::PhosphorZones)
 phosphorengineruntime_add_test(test_shortcut_names)
 target_link_libraries(test_shortcut_names PRIVATE PhosphorPaths::PhosphorPaths PhosphorShortcuts::PhosphorShortcuts)
 phosphorengineruntime_add_test(test_strip_zones)

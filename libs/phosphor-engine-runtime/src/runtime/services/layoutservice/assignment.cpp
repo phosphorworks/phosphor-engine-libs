@@ -999,20 +999,14 @@ bool LayoutService::deleteScrollingTemplate(const QString& id)
         qCWarning(lcDbusLayout) << "deleteScrollingTemplate: store refused to delete" << id;
         return false;
     }
-    // The id-keyed scrub the delete flow owes (same purge layout deletion
-    // drives): every assignment rule AND every quick slot referencing the
-    // deleted template loses that reference; only when the id no longer
-    // resolves at all — a user file shadowing a bundled template resurfaces
-    // the original under the SAME id, and scrubbing then would drop live
-    // assignments to it.
+    // Scrub every assignment rule and quick slot that references the deleted
+    // template, matching layout deletion. Skip the scrub when the id still
+    // resolves, because deleting a user override resurfaces the bundled
+    // template under the same id.
     if (!store->contains(parsed)) {
-        // The purge answers true when it changed a rule OR swept a quick
-        // slot; either way subscribers holding slot state (the settings
-        // quick-shortcut cards) need a refresh hint, and this signal is
-        // their only revision bump.
-        if (m_layoutManager->purgeLayoutIdFromAssignments(parsed.toString())) {
-            Q_EMIT quickLayoutSlotsChanged();
-        }
+        // purgeLayoutIdFromAssignments emits LayoutRegistry::quickLayoutSlotsChanged
+        // (forwarded by connectLayoutManagerSignals) whenever a quick slot changes.
+        m_layoutManager->purgeLayoutIdFromAssignments(parsed.toString());
     }
     qCInfo(lcDbusLayout) << "Deleted scrolling template" << id;
     return true;

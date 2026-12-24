@@ -695,7 +695,7 @@ QString LayoutStore::saveTemplate(const QVariantMap& templateData)
     const QString payload =
         QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(templateData)).toJson(QJsonDocument::Compact));
     QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("saveTemplate"), {payload});
+                                                QStringLiteral("saveScrollingTemplate"), {payload});
     if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()
         || reply.arguments().first().toString().isEmpty()) {
         const QString error = reply.type() == QDBusMessage::ErrorMessage
@@ -719,7 +719,7 @@ void LayoutStore::deleteTemplate(const QString& templateId)
         m_list.pendingSelectId.clear();
     }
     QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("deleteTemplate"), {templateId});
+                                                QStringLiteral("deleteScrollingTemplate"), {templateId});
     if (reply.type() == QDBusMessage::ErrorMessage) {
         qCWarning(lcCore) << "deleteTemplate failed:" << reply.errorMessage();
         Q_EMIT operationFailed(PlacementI18n::tr("Could not delete the template: %1").arg(reply.errorMessage()));
@@ -737,7 +737,7 @@ void LayoutStore::deleteTemplate(const QString& templateId)
 void LayoutStore::duplicateTemplate(const QString& templateId)
 {
     QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("duplicateTemplate"), {templateId});
+                                                QStringLiteral("duplicateScrollingTemplate"), {templateId});
     if (reply.type() == QDBusMessage::ErrorMessage) {
         qCWarning(lcCore) << "duplicateTemplate failed:" << reply.errorMessage();
         Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate the template: %1").arg(reply.errorMessage()));
