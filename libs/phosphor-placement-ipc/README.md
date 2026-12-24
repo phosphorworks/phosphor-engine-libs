@@ -19,10 +19,12 @@ runs the engine. The program makes the routers, opens their sockets, and knows w
 
 | Type | Role |
 | --- | --- |
-| `Names.h` | The role socket (`roleSocketPath()`), the version of the interface, and the names of the targets, events and capabilities. |
+| `Names.h` | The role socket (`roleSocketPath()`), the version of the interface, and the names of the targets, the events, the capabilities, the window states and the modes. |
 | `PlacementStatus` | The answer of `placement.status()`: the host, its capabilities, the lock state, and the screens of each engine. |
 | `ScreenInfo`, `ScreenPart` | A monitor, and the parts that the user split it into. |
 | `DesktopInfo`, `ActivityList` | The virtual desktops and the activities. |
+| `WindowInfo`, `ZoneInfo`, `TileInfo` | A window, a zone with its windows, and a window of a screen that tiles or scrolls. |
+| `ShortcutInfo` | An action that a key can start. |
 | `PlacementIpcHost` | Registers the targets on one router or more, and decides which calls run while the session is locked. |
 
 ## Use
@@ -64,7 +66,14 @@ m_placement->setSessionLocked(false);
 | Function or event | What it gives |
 | --- | --- |
 | `placement.status()` | `PlacementStatus`. `tilingEnabled` and `managedScreens` are about the screens that tile or scroll. `scrollingEnabled` is the setting of the user. |
-| `placement.statusChanged(status)` | The new status. A change of only `focusedWindow` sends no event. |
+| `placement.statusChanged(status)` | The new status. A change of only `focusedWindow` or `revision` sends no event. |
+| `placement.windows(filter)`, `placement.window(windowId)` | One `WindowInfo` for each window, or the one with the ID. `active` is the window with the focus. The filter has `screen` and `desktop`. A title is empty while the session is locked. |
+| `placement.windowsChanged(change)` | `revision`, the new `WindowInfo` objects in `changed`, and the IDs in `removed`. A change of only the geometry sends no event. The titles of a locked session come after the unlock. |
+| `placement.focusChanged(change)` | The `windowId` of the window with the focus, and its `screen`. |
+| `placement.zones(screen)` | One `ZoneInfo` for each zone of the desktop that the screen shows. `windowsChanged` tells of other windows in them. New gaps or a new free area send no event. |
+| `placement.tiles(screen)` | One `TileInfo` for each window of a screen that tiles or scrolls. |
+| `placement.tilesChanged(change)` | The `screen` with another answer of `tiles()`. |
+| `placement.shortcuts()`, `placement.shortcutsChanged()` | One `ShortcutInfo` for each action. |
 | `screens.list()` | One `ScreenInfo` for each monitor, with its parts. |
 | `screens.get(screen)` | One `ScreenInfo`, also for a part, which has a `monitor`. An empty `screen` is the screen with the focus. |
 | `screens.setVirtual(screen, parts)` | Splits the monitor and saves it, or removes the split with an empty list. The position of a part in the list is the number in its ID. A part without a `name` gets a default one. The result is the monitor. |
@@ -73,9 +82,18 @@ m_placement->setSessionLocked(false);
 | `desktops.activities()` | `ActivityList`. |
 | `desktops.changed(change)` | `revision`. |
 | `desktops.activitiesChanged(change)` | `current`, the ID of the current activity. |
+| `strip.get(screen)` | The strip of a screen that scrolls: `model`, `visible`, `blueprint`, `presets` and `groups`. `WRONG_MODE` for another screen. |
+| `strip.changed(change)` | The `screen` with a strip that can have changed. |
 
-`revision` counts the `changed` events of a target. To have a list and each later event of it, subscribe with the query
-of the event (`IpcClient::subscribeWithQuery()`).
+`revision` counts the events `changed` or `windowsChanged` of a target. To have a list and each later event of it,
+subscribe with the query of the event (`IpcClient::subscribeWithQuery()`).
+
+The host reads the engine only for a query, and for an event that a client has subscribed to. So the first event after
+a subscription can tell of a change that came before it.
+
+`windows()` has each window that the engine places. On a desktop with zones it also has the free ones, which are in no
+zone. `state` tells them apart: `snapped`, `tiled`, `floating` or `free`. A dialog that the engine does not place is not
+in the list.
 
 The function table of the router has the arguments, the results and the errors, so the `schema` of a target shows them.
 
@@ -83,4 +101,4 @@ The function table of the router has the arguments, the results and the errors, 
 
 - `PhosphorPlacementIpc`: `Qt6::Core`, `PhosphorIpc::PhosphorIpcCore`
 - `PhosphorPlacementIpcHost`: `PhosphorPlacementIpc`, `phosphor-engine-runtime`, `phosphor-screens`,
-  `phosphor-workspaces`, `phosphor-identity`, `Qt6::Gui`
+  `phosphor-workspaces`, `phosphor-zones`, `phosphor-engine`, `phosphor-identity`, `Qt6::Gui`

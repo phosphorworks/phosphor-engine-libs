@@ -13,7 +13,8 @@ else()
     endfunction()
 endif()
 
-foreach(package IN ITEMS PhosphorEngineRules PhosphorLayer PhosphorPaths PhosphorRules PhosphorZones)
+foreach(package IN ITEMS PhosphorEngineRules PhosphorLayer PhosphorPaths PhosphorProtocol PhosphorRules
+                         PhosphorZones)
     if(NOT TARGET ${package}::${package})
         find_package(${package} CONFIG REQUIRED)
     endif()
@@ -37,6 +38,7 @@ target_link_libraries(test_placement_ipc_host
         PhosphorEngineRules::PhosphorEngineRules
         PhosphorLayer::PhosphorLayer
         PhosphorPaths::PhosphorPaths
+        PhosphorProtocol::PhosphorProtocol
         PhosphorRules::PhosphorRules
         PhosphorScreens::PhosphorScreens
         PhosphorWorkspaces::PhosphorWorkspaces

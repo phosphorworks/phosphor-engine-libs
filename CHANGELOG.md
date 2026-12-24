@@ -17,6 +17,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `PhosphorPlacementIpcHost` has `PlacementIpcHost`, which gives the routers of a host the targets `placement`,
   `screens` and `desktops`.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-placement-ipc`: the target `placement` gives the windows, the zones, the tiles and the shortcuts. It sends
+  an event when the windows, the focus, the tiles or the shortcuts change. The new target `strip` gives the strip of a
+  screen that scrolls. `placement.status()` has `revision`, the number of the last event of the windows.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-engine-runtime`: add `WindowTracker::openWindows()`, the rows of `getWindowStatesForDesktop()` for every
+  desktop at once.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-engine-runtime`: add `EngineRuntime::focusedScreenId()`, the screen with the focus, and
   `Settings::saveVirtualScreenConfig()`, which applies a split only after the file is written.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))

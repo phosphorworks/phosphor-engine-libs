@@ -42,6 +42,12 @@ endif()
 if(NOT TARGET PhosphorWorkspaces::PhosphorWorkspaces)
     find_package(PhosphorWorkspaces CONFIG REQUIRED)
 endif()
+if(NOT TARGET PhosphorZones::PhosphorZones)
+    find_package(PhosphorZones CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorEngine::PhosphorEngine)
+    find_package(PhosphorEngine CONFIG REQUIRED)
+endif()
 if(NOT COMMAND phosphor_install_targets)
     find_package(PhosphorPaths REQUIRED)
 endif()
@@ -94,11 +100,16 @@ add_library(PhosphorPlacementIpcHost SHARED
     src/placementipchost.cpp
     src/targets/desktopstarget.cpp
     src/targets/desktopstarget.h
+    src/targets/enginetarget.cpp
     src/targets/enginetarget.h
+    src/targets/placementreads.cpp
+    src/targets/placementreads.h
     src/targets/placementtarget.cpp
     src/targets/placementtarget.h
     src/targets/screenstarget.cpp
     src/targets/screenstarget.h
+    src/targets/striptarget.cpp
+    src/targets/striptarget.h
 )
 add_library(PhosphorPlacementIpcHost::PhosphorPlacementIpcHost ALIAS PhosphorPlacementIpcHost)
 
@@ -113,9 +124,11 @@ target_link_libraries(PhosphorPlacementIpcHost
         PhosphorEngineRuntime::PhosphorEngineRuntime
     PRIVATE
         Qt6::Gui
+        PhosphorEngine::PhosphorEngine
         PhosphorIdentity::PhosphorIdentity
         PhosphorScreens::PhosphorScreens
         PhosphorWorkspaces::PhosphorWorkspaces
+        PhosphorZones::PhosphorZones
 )
 
 set_target_properties(PhosphorPlacementIpcHost PROPERTIES

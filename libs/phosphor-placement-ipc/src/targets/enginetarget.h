@@ -3,10 +3,19 @@
 
 #pragma once
 
+#include <PhosphorIpc/IpcCallContext.h>
+#include <PhosphorIpc/IpcAccess.h>
+
+#include <QJsonObject>
+#include <QLatin1StringView>
 #include <QObject>
+#include <QString>
 #include <QTimer>
 
+#include <functional>
 #include <memory>
+#include <optional>
+#include <utility>
 
 namespace PhosphorEngineRuntime {
 class EngineRuntime;
@@ -16,7 +25,7 @@ namespace PhosphorPlacementIpc {
 
 /// A target whose state comes from the engine. It lives a little longer than its
 /// use of the engine, because a call of it can run when the engine stops.
-class EngineTarget : public QObject
+class EngineTarget : public QObject, protected PhosphorIpc::IpcCallContext
 {
 public:
     explicit EngineTarget(PhosphorEngineRuntime::EngineRuntime* runtime)
@@ -26,8 +35,20 @@ public:
         m_timer.setSingleShot(true);
         m_timer.setInterval(0);
         m_timer.callOnTimeout(this, [this] {
-            refresh();
+            refreshAwaited();
         });
+    }
+
+    /// @p check tells whether a client waits for the event, or for any event of
+    /// this target when the name is empty. Without one, no client does.
+    void setSubscriberCheck(std::function<bool(QLatin1StringView event)> check)
+    {
+        m_hasSubscribers = std::move(check);
+    }
+    /// A client waits for an event now. What changed before, it gets too.
+    void subscriberCame()
+    {
+        startTimer();
     }
 
     /// Ends each connection from the engine. No refresh() comes after it.
@@ -40,16 +61,31 @@ public:
     }
 
 protected:
-    /// Emits the signals for what changed since the last time. Each query calls it
-    /// first, so that the next event tells what changed after its answer.
+    /// Emits the signals for what changed since the last time. Each query first does
+    /// this for what it reads, so that the next event tells what changed after its
+    /// answer.
     virtual void refresh() = 0;
+    /// Runs after the signals of the engine. It reads nothing without a client that
+    /// waits for the events. The next query, or the next subscriber, gets the change.
+    virtual void refreshAwaited()
+    {
+        if (hasSubscribers()) {
+            refresh();
+        }
+    }
+    [[nodiscard]] bool hasSubscribers(QLatin1StringView event = {}) const
+    {
+        return m_hasSubscribers && m_hasSubscribers(event);
+    }
+    /// For the debug log: each read of the engine.
+    static void logRead(const char* part);
 
     /// Null after close().
     [[nodiscard]] PhosphorEngineRuntime::EngineRuntime* engine() const
     {
         return m_runtime;
     }
-    /// One refresh() follows the signals of one turn of the event loop.
+    /// One refreshAwaited() follows the signals of one turn of the event loop.
     template<typename Sender, typename Signal>
     void watch(Sender* sender, Signal signal)
     {
@@ -57,16 +93,36 @@ protected:
             m_timer.start();
         });
     }
+    /// Runs @p function in the signal, with its arguments.
+    template<typename Sender, typename Signal, typename Function>
+    void watch(Sender* sender, Signal signal, Function&& function)
+    {
+        connect(sender, signal, m_watch.get(), std::forward<Function>(function));
+    }
+    void startTimer()
+    {
+        m_timer.start();
+    }
     void stopTimer()
     {
         m_timer.stop();
     }
+
+    /// The screen with the ID, or the one with the focus for an empty one. Fails
+    /// the call with NO_SCREEN and gives nothing when windows cannot go on it.
+    std::optional<QString> screenArgument(const QString& screen);
+    static PhosphorIpc::IpcErrorInfo noScreenInfo();
+    /// Fails the running call. The result is an empty object, for the method.
+    QJsonObject fail(const char* code, const QString& message, const QJsonObject& detail = {});
+    /// INVALID_ARG, with the place of the wrong value.
+    QJsonObject failArgument(const QString& argument, const QString& message, int index = -1, const QString& path = {});
 
 private:
     PhosphorEngineRuntime::EngineRuntime* m_runtime;
     // The receiver of the signals from the engine.
     std::unique_ptr<QObject> m_watch;
     QTimer m_timer;
+    std::function<bool(QLatin1StringView)> m_hasSubscribers;
 };
 
 } // namespace PhosphorPlacementIpc

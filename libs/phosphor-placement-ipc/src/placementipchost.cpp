@@ -6,6 +6,7 @@
 #include "targets/desktopstarget.h"
 #include "targets/placementtarget.h"
 #include "targets/screenstarget.h"
+#include "targets/striptarget.h"
 
 #include <PhosphorPlacementIpc/Names.h>
 
@@ -40,7 +41,20 @@ struct PlacementIpcHost::Private
     template<typename Target>
     void add(QLatin1StringView name, Target* target)
     {
-        entries.push_back({QString(name), target, Target::functionInfo(), Target::eventInfo()});
+        const QList<PhosphorIpc::IpcEventInfo> events = Target::eventInfo();
+        target->setSubscriberCheck([this, target = QString(name), events](QLatin1StringView event) {
+            return std::any_of(events.cbegin(), events.cend(), [&](const PhosphorIpc::IpcEventInfo& info) {
+                return (event.isEmpty() || info.name == event) && hasSubscribers(target, info.name);
+            });
+        });
+        entries.push_back({QString(name), target, Target::functionInfo(), events});
+    }
+
+    [[nodiscard]] bool hasSubscribers(const QString& target, const QString& event) const
+    {
+        return std::any_of(routers.cbegin(), routers.cend(), [&](const QPointer<PhosphorIpc::IpcRouter>& router) {
+            return router && router->hasSubscribers(target, event);
+        });
     }
 
     // Sends the signal of the target as an event.
@@ -90,13 +104,20 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     d->placement = new PlacementTarget(runtime, std::move(options));
     auto* const screens = new ScreensTarget(runtime);
     auto* const desktops = new DesktopsTarget(runtime);
+    auto* const strip = new StripTarget(runtime);
     d->add(Target::Placement, d->placement);
     d->add(Target::Screens, screens);
     d->add(Target::Desktops, desktops);
+    d->add(Target::Strip, strip);
     d->forward(Target::Placement, d->placement, &PlacementTarget::statusChanged, Event::StatusChanged);
+    d->forward(Target::Placement, d->placement, &PlacementTarget::windowsChanged, Event::WindowsChanged);
+    d->forward(Target::Placement, d->placement, &PlacementTarget::focusChanged, Event::FocusChanged);
+    d->forward(Target::Placement, d->placement, &PlacementTarget::tilesChanged, Event::TilesChanged);
+    d->forward(Target::Placement, d->placement, &PlacementTarget::shortcutsChanged, Event::ShortcutsChanged);
     d->forward(Target::Screens, screens, &ScreensTarget::changed, Event::Changed);
     d->forward(Target::Desktops, desktops, &DesktopsTarget::changed, Event::Changed);
     d->forward(Target::Desktops, desktops, &DesktopsTarget::activitiesChanged, Event::ActivitiesChanged);
+    d->forward(Target::Strip, strip, &StripTarget::changed, Event::Changed);
     connect(
         runtime, &PhosphorEngineRuntime::EngineRuntime::servicesClosing, this,
         [this] {
@@ -128,6 +149,14 @@ bool PlacementIpcHost::registerOn(PhosphorIpc::IpcRouter& router)
     }
     if (!d->routers.contains(&router)) {
         d->routers.append(&router);
+        connect(&router, &PhosphorIpc::IpcRouter::subscribersChanged, this,
+                [this](const QString& name, const QString& event) {
+                    for (const Private::Entry& entry : d->entries) {
+                        if (entry.target && entry.name == name && d->hasSubscribers(name, event)) {
+                            entry.target->subscriberCame();
+                        }
+                    }
+                });
     }
     return true;
 }
@@ -137,6 +166,7 @@ void PlacementIpcHost::unregister()
     const QList<QPointer<PhosphorIpc::IpcRouter>> routers = std::exchange(d->routers, {});
     for (const QPointer<PhosphorIpc::IpcRouter>& router : routers) {
         if (router) {
+            disconnect(router.data(), nullptr, this, nullptr);
             d->removeFrom(*router);
         }
     }

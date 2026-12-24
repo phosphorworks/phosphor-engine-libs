@@ -31,13 +31,37 @@ namespace Target {
 inline constexpr QLatin1StringView Placement("placement");
 inline constexpr QLatin1StringView Screens("screens");
 inline constexpr QLatin1StringView Desktops("desktops");
+inline constexpr QLatin1StringView Strip("strip");
 } // namespace Target
 
 namespace Event {
 inline constexpr QLatin1StringView Changed("changed");
 inline constexpr QLatin1StringView StatusChanged("statusChanged");
 inline constexpr QLatin1StringView ActivitiesChanged("activitiesChanged");
+inline constexpr QLatin1StringView WindowsChanged("windowsChanged");
+inline constexpr QLatin1StringView FocusChanged("focusChanged");
+inline constexpr QLatin1StringView TilesChanged("tilesChanged");
+inline constexpr QLatin1StringView ShortcutsChanged("shortcutsChanged");
 } // namespace Event
+
+/// The member `state` of a window.
+namespace WindowState {
+/// In one zone or more
+inline constexpr QLatin1StringView Snapped("snapped");
+/// In the layout of a screen that tiles or scrolls
+inline constexpr QLatin1StringView Tiled("tiled");
+/// Out of the layout, because the user or a rule says so
+inline constexpr QLatin1StringView Floating("floating");
+/// On a desktop with zones, and in none of them
+inline constexpr QLatin1StringView Free("free");
+} // namespace WindowState
+
+/// How a screen places its windows.
+namespace Mode {
+inline constexpr QLatin1StringView Snapping("snapping");
+inline constexpr QLatin1StringView Tiling("tiling");
+inline constexpr QLatin1StringView Scrolling("scrolling");
+} // namespace Mode
 
 /// The optional parts of a host, as placement.status() lists them.
 namespace Capability {

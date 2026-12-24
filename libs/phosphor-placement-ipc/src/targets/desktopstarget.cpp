@@ -80,33 +80,56 @@ ActivityList DesktopsTarget::activityList() const
 
 QJsonArray DesktopsTarget::list()
 {
-    refresh();
+    refreshDesktops();
     return listToJson(desktops());
 }
 
 QJsonObject DesktopsTarget::activities()
 {
-    refresh();
+    refreshActivities();
     return activityList().toJson();
 }
 
 void DesktopsTarget::refresh()
 {
-    stopTimer();
+    refreshDesktops();
+    refreshActivities();
+}
+
+void DesktopsTarget::refreshAwaited()
+{
+    // The change of the other event stays for its next subscriber.
+    if (hasSubscribers(Event::Changed)) {
+        refreshDesktops();
+    }
+    if (hasSubscribers(Event::ActivitiesChanged)) {
+        refreshActivities();
+    }
+}
+
+void DesktopsTarget::refreshDesktops()
+{
     if (!engine()) {
         return;
     }
+    logRead("desktops");
     const QList<DesktopInfo> now = desktops();
-    const bool desktopsDiffer = now != m_known;
-    m_known = now;
-    const ActivityList nowActivities = activityList();
-    const bool activitiesDiffer = nowActivities != m_knownActivities;
-    m_knownActivities = nowActivities;
-    if (desktopsDiffer) {
+    if (now != m_known) {
+        m_known = now;
         Q_EMIT changed({{QStringLiteral("revision"), ++m_revision}});
     }
-    if (activitiesDiffer) {
-        Q_EMIT activitiesChanged({{QStringLiteral("current"), nowActivities.current}});
+}
+
+void DesktopsTarget::refreshActivities()
+{
+    if (!engine()) {
+        return;
+    }
+    logRead("activities");
+    const ActivityList now = activityList();
+    if (now != m_knownActivities) {
+        m_knownActivities = now;
+        Q_EMIT activitiesChanged({{QStringLiteral("current"), now.current}});
     }
 }
 

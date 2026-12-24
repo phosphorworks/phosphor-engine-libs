@@ -43,6 +43,27 @@ constexpr QLatin1StringView kScrollingEnabled("scrollingEnabled");
 constexpr QLatin1StringView kScrollingScreens("scrollingScreens");
 constexpr QLatin1StringView kScreens("screens");
 constexpr QLatin1StringView kFocusedWindow("focusedWindow");
+constexpr QLatin1StringView kRevision("revision");
+constexpr QLatin1StringView kWindowId("windowId");
+constexpr QLatin1StringView kAppId("appId");
+constexpr QLatin1StringView kDesktopFile("desktopFile");
+constexpr QLatin1StringView kTitle("title");
+constexpr QLatin1StringView kDesktop("desktop");
+constexpr QLatin1StringView kDesktops("desktops");
+constexpr QLatin1StringView kState("state");
+constexpr QLatin1StringView kZoneIds("zones");
+constexpr QLatin1StringView kFloating("floating");
+constexpr QLatin1StringView kUrgent("urgent");
+constexpr QLatin1StringView kWindows("windows");
+constexpr QLatin1StringView kMonocle("monocle");
+constexpr QLatin1StringView kMaximized("maximized");
+constexpr QLatin1StringView kFocused("focused");
+constexpr QLatin1StringView kGroup("group");
+constexpr QLatin1StringView kLabel("label");
+constexpr QLatin1StringView kDescription("description");
+constexpr QLatin1StringView kTemplateDescription("templateDescription");
+constexpr QLatin1StringView kMode("mode");
+constexpr QLatin1StringView kSequences("sequences");
 constexpr QLatin1StringView kX("x");
 constexpr QLatin1StringView kY("y");
 constexpr QLatin1StringView kWidth("width");
@@ -210,6 +231,124 @@ std::optional<ActivityList> ActivityList::fromJson(const QJsonObject& object)
     return list;
 }
 
+QJsonObject WindowInfo::toJson() const
+{
+    QJsonObject object{{kWindowId, windowId},
+                       {kAppId, appId},
+                       {kDesktopFile, desktopFile},
+                       {kTitle, title},
+                       {kScreen, screen},
+                       {kDesktop, desktop},
+                       {kState, state},
+                       {kZoneIds, QJsonArray::fromStringList(zones)},
+                       {kGeometry, rectToJson(geometry)},
+                       {kFloating, floating},
+                       {kUrgent, urgent}};
+    if (!desktops.isEmpty()) {
+        QJsonArray numbers;
+        for (const int number : desktops) {
+            numbers.append(number);
+        }
+        object.insert(kDesktops, numbers);
+    }
+    return object;
+}
+
+std::optional<WindowInfo> WindowInfo::fromJson(const QJsonObject& object)
+{
+    WindowInfo info;
+    info.windowId = object.value(kWindowId).toString();
+    if (info.windowId.isEmpty()) {
+        return std::nullopt;
+    }
+    info.appId = object.value(kAppId).toString();
+    info.desktopFile = object.value(kDesktopFile).toString();
+    info.title = object.value(kTitle).toString();
+    info.screen = object.value(kScreen).toString();
+    info.desktop = object.value(kDesktop).toInt();
+    const QJsonArray numbers = object.value(kDesktops).toArray();
+    for (const QJsonValue& number : numbers) {
+        if (number.toInt() > 0) {
+            info.desktops.append(number.toInt());
+        }
+    }
+    info.state = object.value(kState).toString();
+    info.zones = stringList(object.value(kZoneIds));
+    info.geometry = pixelRect(object.value(kGeometry));
+    info.floating = object.value(kFloating).toBool();
+    info.urgent = object.value(kUrgent).toBool();
+    return info;
+}
+
+QJsonObject ZoneInfo::toJson() const
+{
+    return {{kId, id},
+            {kNumber, number},
+            {kGeometry, rectToJson(geometry)},
+            {kWindows, QJsonArray::fromStringList(windows)}};
+}
+
+std::optional<ZoneInfo> ZoneInfo::fromJson(const QJsonObject& object)
+{
+    ZoneInfo info;
+    info.id = object.value(kId).toString();
+    if (info.id.isEmpty()) {
+        return std::nullopt;
+    }
+    info.number = object.value(kNumber).toInt();
+    info.geometry = pixelRect(object.value(kGeometry));
+    info.windows = stringList(object.value(kWindows));
+    return info;
+}
+
+QJsonObject TileInfo::toJson() const
+{
+    return {{kWindowId, windowId}, {kGeometry, rectToJson(geometry)}, {kFloating, floating},
+            {kMonocle, monocle},   {kMaximized, maximized},           {kFocused, focused}};
+}
+
+std::optional<TileInfo> TileInfo::fromJson(const QJsonObject& object)
+{
+    TileInfo info;
+    info.windowId = object.value(kWindowId).toString();
+    if (info.windowId.isEmpty()) {
+        return std::nullopt;
+    }
+    info.geometry = pixelRect(object.value(kGeometry));
+    info.floating = object.value(kFloating).toBool();
+    info.monocle = object.value(kMonocle).toBool();
+    info.maximized = object.value(kMaximized).toBool();
+    info.focused = object.value(kFocused).toBool();
+    return info;
+}
+
+QJsonObject ShortcutInfo::toJson() const
+{
+    return {{kId, id},
+            {kGroup, group},
+            {kLabel, label},
+            {kDescription, description},
+            {kTemplateDescription, templateDescription},
+            {kMode, mode},
+            {kSequences, QJsonArray::fromStringList(sequences)}};
+}
+
+std::optional<ShortcutInfo> ShortcutInfo::fromJson(const QJsonObject& object)
+{
+    ShortcutInfo info;
+    info.id = object.value(kId).toString();
+    if (info.id.isEmpty()) {
+        return std::nullopt;
+    }
+    info.group = object.value(kGroup).toString();
+    info.label = object.value(kLabel).toString();
+    info.description = object.value(kDescription).toString();
+    info.templateDescription = object.value(kTemplateDescription).toString();
+    info.mode = object.value(kMode).toString();
+    info.sequences = stringList(object.value(kSequences));
+    return info;
+}
+
 QJsonObject PlacementStatus::toJson() const
 {
     return {{kRunning, running},
@@ -218,6 +357,7 @@ QJsonObject PlacementStatus::toJson() const
             {kHost, QJsonObject{{kName, hostName}, {kVersion, hostVersion}}},
             {kInProcess, inProcess},
             {kCapabilities, QJsonArray::fromStringList(capabilities)},
+            {kRevision, revision},
             {kTilingEnabled, tilingEnabled},
             {kManagedScreens, QJsonArray::fromStringList(managedScreens)},
             {kScrollingEnabled, scrollingEnabled},
@@ -242,6 +382,7 @@ std::optional<PlacementStatus> PlacementStatus::fromJson(const QJsonObject& obje
     status.hostVersion = host.value(kVersion).toString();
     status.inProcess = object.value(kInProcess).toBool();
     status.capabilities = stringList(object.value(kCapabilities));
+    status.revision = object.value(kRevision).toInteger();
     status.tilingEnabled = object.value(kTilingEnabled).toBool();
     status.managedScreens = stringList(object.value(kManagedScreens));
     status.scrollingEnabled = object.value(kScrollingEnabled).toBool();
