@@ -13,10 +13,16 @@
  * real in-process registry in an isolated data directory.
  */
 
+#include <QDBusConnection>
+#include <QDir>
 #include <QFile>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QSemaphore>
 #include <QSignalSpy>
 #include <QTest>
+#include <QThread>
+#include <QTimer>
 
 #include "placementsettingsnamespace.h"
 #include "helpers/IsolatedConfigGuard.h"
@@ -26,15 +32,21 @@
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/LayoutBundleBuilder.h>
+#include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorLayoutApi/LayoutSourceBundle.h>
+#include <PhosphorPlacementDBus/LayoutAdaptor.h>
+#include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/ScrollingTemplate.h>
 #include <PhosphorZones/ScrollingTemplateStore.h>
 #include <PhosphorZones/Zone.h>
+
+#include <utility>
 
 using namespace PhosphorPlacementSettings;
 using PhosphorPlacementSettings::TestHelpers::IsolatedConfigGuard;
@@ -80,6 +92,117 @@ bool containsId(const QVariantList& list, const QString& id)
     }
     return false;
 }
+
+/// Hosts a real LayoutService and LayoutAdaptor on its own D-Bus connection.
+/// Synchronous DaemonDBus::callDaemon() calls from the main thread exercise
+/// live wire method names without blocking the server event loop.
+class InProcessLayoutDaemon
+{
+public:
+    InProcessLayoutDaemon(const QString& connectionName, const QString& rulesPath, const QString& layoutsDir,
+                          const QString& templatesSubdir)
+        : m_connectionName(connectionName)
+        , m_rules(rulesPath)
+        , m_templates(templatesSubdir)
+        , m_registry(&m_rules, ConfigDefaults::layoutsSubdir())
+        , m_service(&m_registry)
+    {
+        m_templates.setLiveReload(false);
+        m_templates.loadTemplates();
+        m_registry.setLayoutDirectory(layoutsDir);
+        m_registry.setLiveReload(false);
+        m_registry.setScrollingTemplateStore(&m_templates);
+        new PhosphorPlacementDBus::LayoutAdaptor(&m_service, &m_host);
+
+        QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, m_connectionName);
+        m_registered = bus.isConnected()
+            && bus.registerObject(QString(PhosphorProtocol::Service::ObjectPath), &m_host,
+                                  QDBusConnection::ExportAdaptors)
+            && bus.registerService(QString(PhosphorProtocol::Service::Name));
+    }
+
+    ~InProcessLayoutDaemon()
+    {
+        if (!m_connectionName.isEmpty()) {
+            {
+                QDBusConnection bus(m_connectionName);
+                bus.unregisterService(QString(PhosphorProtocol::Service::Name));
+                bus.unregisterObject(QString(PhosphorProtocol::Service::ObjectPath));
+            }
+            QDBusConnection::disconnectFromBus(m_connectionName);
+        }
+    }
+
+    bool isRegistered() const
+    {
+        return m_registered;
+    }
+
+    QObject& host()
+    {
+        return m_host;
+    }
+
+private:
+    QString m_connectionName;
+    PhosphorRules::RuleStore m_rules;
+    PhosphorZones::ScrollingTemplateStore m_templates;
+    PhosphorZones::LayoutRegistry m_registry;
+    PhosphorEngineRuntime::LayoutService m_service;
+    QObject m_host;
+    bool m_registered = false;
+};
+
+class LayoutDaemonThread final : public QThread
+{
+public:
+    LayoutDaemonThread(QString connectionName, QString rulesPath, QString layoutsDir, QString templatesSubdir)
+        : m_connectionName(std::move(connectionName))
+        , m_rulesPath(std::move(rulesPath))
+        , m_layoutsDir(std::move(layoutsDir))
+        , m_templatesSubdir(std::move(templatesSubdir))
+    {
+    }
+
+    ~LayoutDaemonThread() override
+    {
+        stopAndWait();
+    }
+
+    bool startAndWaitReady()
+    {
+        start();
+        m_ready.acquire();
+        return m_registered;
+    }
+
+    void stopAndWait()
+    {
+        if (isRunning()) {
+            quit();
+            wait();
+        }
+    }
+
+protected:
+    void run() override
+    {
+        InProcessLayoutDaemon daemon(m_connectionName, m_rulesPath, m_layoutsDir, m_templatesSubdir);
+        m_registered = daemon.isRegistered();
+        QTimer::singleShot(0, &daemon.host(), [this]() {
+            m_ready.release();
+        });
+        exec();
+    }
+
+private:
+    QString m_connectionName;
+    QString m_rulesPath;
+    QString m_layoutsDir;
+    QString m_templatesSubdir;
+    QSemaphore m_ready;
+    bool m_registered = false;
+};
 
 } // namespace
 
@@ -457,6 +580,91 @@ private Q_SLOTS:
         QVERIFY(verifyReg.loadAutotileOverrides(QStringLiteral("bsp"))
                     .value(QStringLiteral("hiddenFromSelector"))
                     .toBool());
+    }
+
+    /// Scrolling template CRUD calls saveScrollingTemplate,
+    /// duplicateScrollingTemplate, and deleteScrollingTemplate over D-Bus
+    /// against the real LayoutAdaptor without falling into UnknownMethod errors.
+    void scrollingTemplates_dbusCrudMatchesLayoutAdaptor()
+    {
+        QVERIFY2(QDBusConnection::sessionBus().isConnected(),
+                 "Isolated test session bus must be available for D-Bus CRUD checks");
+
+        IsolatedConfigGuard guard;
+        const QString layoutsDir = guard.dataPath() + QStringLiteral("/layouts");
+        QVERIFY(QDir().mkpath(layoutsDir));
+
+        LayoutDaemonThread daemon(QStringLiteral("test-layout-store-daemon"), ConfigDefaults::rulesFilePath(),
+                                  layoutsDir, ConfigDefaults::scrollingTemplatesSubdir());
+        QVERIFY(daemon.startAndWaitReady());
+
+        Registries reg;
+        reg.layouts.setLiveReload(false);
+        reg.templates.setLiveReload(false);
+
+        LayoutStore store(reg.layouts, reg.sources, reg.templates);
+        QSignalSpy failed(&store, &LayoutStore::operationFailed);
+
+        const int initialCount = reg.templates.count();
+
+        PhosphorZones::ScrollingTemplate templ;
+        templ.name = QStringLiteral("Wide Split");
+        templ.columns = {{0.6, 0}, {0.4, 1}};
+        const QString templatePath = guard.dataPath() + QStringLiteral("/wide-split.json");
+        {
+            QFile out(templatePath);
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            out.write(QJsonDocument(templ.toJson()).toJson(QJsonDocument::Compact));
+        }
+
+        store.importTemplate(templatePath);
+        QCOMPARE(failed.count(), 0);
+
+        reg.templates.loadTemplates();
+        QCOMPARE(reg.templates.count(), initialCount + 1);
+        QString savedId;
+        for (const PhosphorZones::ScrollingTemplate& item : reg.templates.templates()) {
+            if (item.name == QStringLiteral("Wide Split")) {
+                savedId = item.id.toString();
+                break;
+            }
+        }
+        QVERIFY(!savedId.isEmpty());
+
+        store.duplicateTemplate(savedId);
+        QCOMPARE(failed.count(), 0);
+
+        reg.templates.loadTemplates();
+        QCOMPARE(reg.templates.count(), initialCount + 2);
+
+        store.deleteTemplate(savedId);
+        QCOMPARE(failed.count(), 0);
+
+        reg.templates.loadTemplates();
+        QVERIFY(!reg.templates.contains(QUuid::fromString(savedId)));
+        QCOMPARE(reg.templates.count(), initialCount + 1);
+
+        // Refusals arrive as valid ReplyMessage answers rather than D-Bus
+        // UnknownMethod errors, proving the wire method names match.
+        store.deleteTemplate(QUuid::createUuid().toString());
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.at(0).at(0).toString(), PlacementI18n::tr("Could not delete the template."));
+
+        const QString namelessPath = guard.dataPath() + QStringLiteral("/nameless.json");
+        {
+            QFile out(namelessPath);
+            QVERIFY(out.open(QIODevice::WriteOnly));
+            out.write("{}");
+        }
+        store.importTemplate(namelessPath);
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(failed.at(1).at(0).toString(),
+                 PlacementI18n::tr("Could not save the template: %1")
+                     .arg(PlacementI18n::tr("The daemon refused the template. Check that it has a name.")));
+
+        store.duplicateTemplate(QUuid::createUuid().toString());
+        QCOMPARE(failed.count(), 3);
+        QCOMPARE(failed.at(2).at(0).toString(), PlacementI18n::tr("Could not duplicate the template."));
     }
 };
 

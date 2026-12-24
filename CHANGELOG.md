@@ -310,6 +310,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   argument of `QObject::destroyed` to `Surface`. The object is a plain `QObject` at that point, so the cast was
   undefined behavior, which UBSan reported at shutdown. The slot takes the pointer from its capture and uses it as a
   key only.
+- `phosphor-engine-runtime`: `LayoutService::deleteScrollingTemplate` emits `quickLayoutSlotsChanged` once when deleting a
+  template clears a quick slot, and zero times when no slot changes.
+- `phosphor-placement-settings`: `LayoutStore` calls `saveScrollingTemplate`, `deleteScrollingTemplate`, and
+  `duplicateScrollingTemplate` over D-Bus to match `LayoutService`.
 
 ### Removed
 
