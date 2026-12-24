@@ -62,6 +62,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- The libraries need phosphor-libs 2bae45fd. A save of `rules.json` or `config.json` now takes a lock and keeps the
+  changes of another process. A `rules.json` that has an error or became empty is no longer overwritten. The rules in
+  memory stay in effect, and a save fails until the file is correct.
+  ([workspace#198](https://github.com/phosphorworks/workspace/issues/198))
 - The strong weight of a text is 600 in place of 700, as in Phosphor.Design. It is the new default of the numbers of the
   zones (`labelFontWeight`) and of the labels of the tabs (`scrollingTabIndicatorFontWeight`). A saved
   weight stays. The settings did not save the weight 700, because it was the default. A user who wants it must select it
