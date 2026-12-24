@@ -1077,14 +1077,14 @@ public:
     bool showZonesOnAllMonitors() const override;
     void setShowZonesOnAllMonitors(bool show) override;
     QStringList disabledMonitors(PhosphorZones::AssignmentEntry::Mode mode) const override;
-    void setDisabledMonitors(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& screenIdOrNames) override;
+    bool setDisabledMonitors(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& screenIdOrNames) override;
     bool isMonitorDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName) const override;
     QStringList disabledDesktops(PhosphorZones::AssignmentEntry::Mode mode) const override;
-    void setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override;
+    bool setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override;
     bool isDesktopDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName,
                            int desktop) const override;
     QStringList disabledActivities(PhosphorZones::AssignmentEntry::Mode mode) const override;
-    void setDisabledActivities(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override;
+    bool setDisabledActivities(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override;
     bool isActivityDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName,
                             const QString& activityId) const override;
     bool showZoneNumbers() const override;
@@ -2487,15 +2487,28 @@ public:
     /// The file this instance's config backend reads and writes, for messages
     /// that have to name it.
     QString configFilePath() const;
-    /// Restore factory defaults. Returns false when NOTHING was reset, which
-    /// happens two ways. When config.json cannot be read (configUnreadable(),
-    /// after looking at it again), reset refuses before touching anything.
-    /// When the cleared configuration could not be written, the deletions are
-    /// dropped, the store is reparsed from disk with the unsaved edits put
-    /// back, and the session file and rule store are left untouched. Callers
-    /// must gate the rest of their reset sequence on this rather than assuming
-    /// it landed.
+    /// The path of rules.json, for messages that name it.
+    QString rulesFilePath() const;
+    /// Restore factory defaults: the configuration, the disable lists in
+    /// rules.json and the session file, or nothing. Returns false when it did
+    /// not reset everything, and resetProblem() then has the cause. It refuses
+    /// before it touches anything when config.json or rules.json cannot be
+    /// read, after it looks at them again. When a write fails, it puts the
+    /// earlier part and the unsaved edits back. Callers must gate the rest of
+    /// their reset sequence on this rather than assuming it landed.
     bool reset() override;
+    /// Why the last reset() returned false.
+    enum class ResetProblem {
+        None,
+        ConfigUnreadable, ///< Nothing was reset
+        ConfigNotWritten, ///< Nothing was reset
+        RulesNotWritten, ///< rules.json cannot be read or written, so nothing was reset
+        OnlyDisableLists, ///< The write of config.json failed, and then the one that puts the disable lists back
+    };
+    ResetProblem resetProblem() const
+    {
+        return m_resetProblem;
+    }
 
     /// Write the current settings to @p filePath as a standalone config file,
     /// without touching the live config or the per-page Discard baseline.
@@ -2808,8 +2821,9 @@ private:
     /// Rule store — @p axisInt is a `DisableAxis` value (the enum in
     /// settings/settings_detail.h; passed as an int so the header stays decoupled). Drops
     /// malformed composite entries, fires @p signalFn + @c settingsChanged
-    /// only on a real (canonical-set) change.
-    void writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, int axisInt, const QStringList& entries,
+    /// only on a real (canonical-set) change. Returns false, and changes
+    /// nothing, when rules.json cannot be written.
+    bool writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, int axisInt, const QStringList& entries,
                              DisableModeSignalFn signalFn);
 
     /// Shared reader for the three per-mode disable lists. Enumerates the
@@ -2879,6 +2893,10 @@ private:
     /// @p withDisableLists) the per-mode disable lists in canonical form.
     struct AnnouncedState;
     AnnouncedState captureAnnouncedState(bool withDisableLists) const;
+
+    /// Announce each disable list that is not as in @p before. Returns whether
+    /// one moved.
+    bool announceDisableListsIfMoved(const AnnouncedState& before);
 
     /// Shared body of load(), reloadPreservingLocalEdits() and reset(). With
     /// @p preserveLocalEdits the keys isKeyModified() reports are re-applied
@@ -3128,6 +3146,7 @@ private:
     bool m_announcingPaletteChange = false;
     // Raised around the edit-preserving reload body; see isAnnouncingReload().
     bool m_announcingReload = false;
+    ResetProblem m_resetProblem = ResetProblem::None;
     // configUnreadable() as last announced through configUnreadableChanged.
     bool m_announcedConfigUnreadable = false;
     void announceConfigUnreadableIfMoved();

@@ -232,7 +232,8 @@ bool setMonitorDisabledFor(ISettings* settings, PhosphorZones::AssignmentEntry::
             changed = true;
         }
         if (changed) {
-            settings->setDisabledMonitors(mode, list);
+            if (!settings->setDisabledMonitors(mode, list))
+                return false;
             if (onChanged)
                 onChanged();
         }
@@ -242,7 +243,8 @@ bool setMonitorDisabledFor(ISettings* settings, PhosphorZones::AssignmentEntry::
             changed |= list.removeAll(screenName) > 0;
         }
         if (changed) {
-            settings->setDisabledMonitors(mode, list);
+            if (!settings->setDisabledMonitors(mode, list))
+                return false;
             if (onChanged)
                 onChanged();
         }

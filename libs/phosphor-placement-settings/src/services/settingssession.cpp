@@ -443,15 +443,26 @@ void SettingsSession::defaults()
     // swallows every subsequent edit for the rest of the session.
     ScopedFlag loadingScope(m_loading);
 
-    // Nothing below may proceed on a reset that did not land. A failed commit
-    // leaves the previous configuration on disk and in the store, so notifying
-    // the daemon, resetting its managed rules and clearing the staging would
-    // half-apply a factory reset the config itself never took.
-    const bool resetWritten = m_s.settings->reset();
-    if (!resetWritten) {
-        qCWarning(lcConfig) << "defaults: the cleared configuration could not be written — nothing was reset";
-        Q_EMIT pageResetFailed(
-            QString(), QString(m_s.settings->configUnreadable() ? ReasonConfigUnreadable : ReasonResetNotWritten));
+    // Nothing below may proceed on a reset that did not land. Settings::reset()
+    // puts back what it changed, so the staging and the managed rules of the
+    // service must stay too.
+    if (!m_s.settings->reset()) {
+        QLatin1String reason = ReasonResetNotWritten;
+        switch (m_s.settings->resetProblem()) {
+        case Settings::ResetProblem::RulesNotWritten:
+            reason = ReasonRulesNotWritten;
+            break;
+        case Settings::ResetProblem::OnlyDisableLists:
+            reason = ReasonOnlyDisableListsReset;
+            break;
+        default:
+            if (m_s.settings->configUnreadable()) {
+                reason = ReasonConfigUnreadable;
+            }
+            break;
+        }
+        qCWarning(lcConfig) << "defaults: the reset did not land:" << reason;
+        Q_EMIT pageResetFailed(QString(), QString(reason));
         return;
     }
     // A factory reset that landed removed every group of the schema from the

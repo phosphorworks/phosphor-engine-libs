@@ -12,8 +12,16 @@
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/SettingsSchema.h>
+#include <PhosphorEngineRuntime/SettingsService.h>
 
 #include <PhosphorConfig/Schema.h>
+#include <PhosphorEngineRules/ActionParams.h>
+#include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorRules/Rule.h>
+#include <PhosphorRules/RuleAction.h>
+#include <PhosphorRules/RuleSet.h>
+#include <PhosphorRules/RuleStore.h>
+#include <PhosphorZones/AssignmentEntry.h>
 
 #include <QDir>
 #include <QFile>
@@ -25,6 +33,7 @@
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUuid>
 
 #include <memory>
 
@@ -65,6 +74,23 @@ bool stampTestProfile(QJsonObject& delta, bool hasParent)
     delta[ConfigDefaults::versionKey()] = TestSchemaVersion;
     delta[QStringLiteral("_hasParent")] = hasParent;
     return true;
+}
+
+constexpr auto kMode = PhosphorZones::AssignmentEntry::Snapping;
+const QString kMonitor = QStringLiteral("Acme:DisplayA:1001");
+
+/// One value of config.json and one of rules.json that are not the defaults.
+bool changeAndSave(Settings& settings)
+{
+    settings.setShowOsd(false);
+    settings.setDisabledMonitors(kMode, {kMonitor});
+    return settings.save() && !settings.showOsd() && settings.disabledMonitors(kMode) == QStringList{kMonitor};
+}
+
+bool breakFile(const QString& path)
+{
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write("{ broken user edit") > 0;
 }
 
 QJsonObject readConfigFile()
@@ -147,6 +173,188 @@ private Q_SLOTS:
         });
         QCOMPARE(hostQuarantineCopies(QStringLiteral("/config.json")),
                  QStringList{QStringLiteral("/config.json.broken")});
+    }
+
+    /// A factory reset takes the disable lists with it.
+    void resetTakesEverything()
+    {
+        Settings settings;
+        QVERIFY(changeAndSave(settings));
+        QVERIFY(settings.reset());
+        QCOMPARE(settings.resetProblem(), Settings::ResetProblem::None);
+        QVERIFY(settings.showOsd());
+        QVERIFY(settings.disabledMonitors(kMode).isEmpty());
+        const Settings again;
+        QVERIFY(again.showOsd());
+        QVERIFY(again.disabledMonitors(kMode).isEmpty());
+    }
+
+    /// With rules.json broken, a factory reset changes nothing: not in memory,
+    /// not in config.json, and no listener hears of a change.
+    void resetWithBrokenRulesChangesNothing()
+    {
+        Settings settings;
+        QVERIFY(changeAndSave(settings));
+        const QJsonObject before = readConfigFile();
+        QVERIFY(breakFile(settings.rulesFilePath()));
+        QSignalSpy changed(&settings, &Settings::settingsChanged);
+        // The first call finds the broken file while it writes, and the second
+        // one before it starts.
+        for (int i = 0; i < 2; ++i) {
+            QVERIFY(!settings.reset());
+            QCOMPARE(settings.resetProblem(), Settings::ResetProblem::RulesNotWritten);
+            QVERIFY(!settings.showOsd());
+            QCOMPARE(settings.disabledMonitors(kMode), QStringList{kMonitor});
+            QCOMPARE(readConfigFile(), before);
+        }
+        QCOMPARE(changed.count(), 0);
+        // After the repair, the same reset works.
+        QVERIFY(QFile::remove(settings.rulesFilePath()));
+        QVERIFY(settings.reset());
+        QVERIFY(settings.showOsd());
+        QVERIFY(settings.disabledMonitors(kMode).isEmpty());
+    }
+
+    /// With config.json broken, the disable lists come back, in memory and in
+    /// the file.
+    void resetWithBrokenConfigPutsTheRulesBack()
+    {
+        PhosphorRules::RuleStore store(ConfigDefaults::rulesFilePath());
+        Settings settings(&store, nullptr);
+        QVERIFY(changeAndSave(settings));
+        QVERIFY(breakFile(ConfigDefaults::configFilePath()));
+        // Each time that a listener hears of the rules, the settings have their
+        // old values, not the ones of the reset that failed.
+        QList<bool> showOsd;
+        connect(&store, &PhosphorRules::RuleStore::rulesChanged, &store, [&] {
+            showOsd.append(settings.showOsd());
+        });
+        QVERIFY(!settings.reset());
+        QCOMPARE(showOsd, QList<bool>({false, false}));
+        QCOMPARE(settings.resetProblem(), Settings::ResetProblem::ConfigNotWritten);
+        QVERIFY(!settings.showOsd());
+        QCOMPARE(settings.disabledMonitors(kMode), QStringList{kMonitor});
+        const PhosphorRules::RuleStore stored(settings.rulesFilePath());
+        QCOMPARE(stored.count(), 1);
+    }
+
+    /// When the disable lists cannot come back either, the result says so and
+    /// the listeners hear of the lists.
+    void resetThatCannotPutTheRulesBackSaysSo()
+    {
+        PhosphorRules::RuleStore store(ConfigDefaults::rulesFilePath());
+        Settings settings(&store, nullptr);
+        QVERIFY(changeAndSave(settings));
+        QVERIFY(breakFile(ConfigDefaults::configFilePath()));
+        QMetaObject::Connection connection;
+        connection = connect(&store, &PhosphorRules::RuleStore::rulesChanged, &store, [&] {
+            disconnect(connection);
+            QVERIFY(breakFile(store.filePath()));
+        });
+        QSignalSpy lists(&settings, &Settings::disabledMonitorsChanged);
+        QVERIFY(!settings.reset());
+        QCOMPARE(settings.resetProblem(), Settings::ResetProblem::OnlyDisableLists);
+        QVERIFY(!settings.showOsd());
+        QVERIFY(settings.disabledMonitors(kMode).isEmpty());
+        QCOMPARE(lists.count(), 1);
+    }
+
+    /// A disable list that cannot be written stays as it was.
+    void disableListWithBrokenRulesStays()
+    {
+        Settings settings;
+        QVERIFY(changeAndSave(settings));
+        QVERIFY(breakFile(settings.rulesFilePath()));
+        QSignalSpy lists(&settings, &Settings::disabledMonitorsChanged);
+        QVERIFY(!settings.setDisabledMonitors(kMode, {}));
+        QVERIFY(!settings.setDisabledDesktops(kMode, {kMonitor + QStringLiteral("/2")}));
+        QVERIFY(!settings.setDisabledActivities(kMode, {kMonitor + QStringLiteral("/work")}));
+        QCOMPARE(settings.disabledMonitors(kMode), QStringList{kMonitor});
+        QVERIFY(settings.disabledDesktops(kMode).isEmpty());
+        QVERIFY(settings.disabledActivities(kMode).isEmpty());
+        QCOMPARE(lists.count(), 0);
+
+        // A client of the service gets the same answer.
+        SettingsService service(&settings);
+        const QString key = QStringLiteral("snappingDisabledMonitors");
+        QVERIFY(!service.setSetting(key, QStringList()));
+        QVERIFY(QFile::remove(settings.rulesFilePath()));
+        settings.load();
+        QVERIFY(service.setSetting(key, QStringList()));
+        QVERIFY(settings.disabledMonitors(kMode).isEmpty());
+    }
+
+    /// The broken file stops the reset also when no disable rule is in memory.
+    void resetWithBrokenRulesAndNoListChangesNothing()
+    {
+        Settings settings;
+        settings.setShowOsd(false);
+        QVERIFY(settings.save());
+        QVERIFY(breakFile(settings.rulesFilePath()));
+        QVERIFY(!settings.reset());
+        QCOMPARE(settings.resetProblem(), Settings::ResetProblem::RulesNotWritten);
+        QVERIFY(!settings.showOsd());
+    }
+
+    /// Another process wrote a list, and this one did not read it yet.
+    void resetTakesAListOfAnotherProcess()
+    {
+        PhosphorRules::RuleStore store(ConfigDefaults::rulesFilePath());
+        Settings settings(&store, nullptr);
+        {
+            Settings other;
+            QVERIFY(changeAndSave(other));
+        }
+        QVERIFY(settings.disabledMonitors(kMode).isEmpty());
+        QVERIFY(settings.reset());
+        QVERIFY(settings.disabledMonitors(kMode).isEmpty());
+        const Settings again;
+        QVERIFY(again.disabledMonitors(kMode).isEmpty());
+    }
+
+    /// A rule whose save was refused, for a file that can be read, is still in
+    /// memory only. The reset reads the file again and must not lose the rule.
+    void resetKeepsARuleOfARefusedSave()
+    {
+        PhosphorRules::RuleStore store(ConfigDefaults::rulesFilePath());
+        Settings settings(&store, nullptr);
+        QVERIFY(changeAndSave(settings));
+        PhosphorRules::Rule rule;
+        rule.id = QUuid::createUuid();
+        rule.name = QStringLiteral("Keep me");
+        PhosphorRules::RuleAction action;
+        action.type = QString(PhosphorEngineRules::ActionType::LockContext);
+        action.params.insert(QString(PhosphorEngineRules::ActionParam::Value), true);
+        rule.actions.append(action);
+        // A directory in the place of the lock file refuses each save.
+        const QString lock = store.filePath() + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        QVERIFY(!store.addRule(rule));
+        QVERIFY(store.contains(rule.id));
+        QVERIFY(!store.loadFailed());
+        QVERIFY(QDir().rmdir(lock));
+
+        QVERIFY(settings.reset());
+        QVERIFY(settings.disabledMonitors(kMode).isEmpty());
+        const PhosphorRules::RuleStore stored(store.filePath());
+        QCOMPARE(stored.count(), 1);
+        QVERIFY(stored.contains(rule.id));
+    }
+
+    /// The reset loads the repaired file first. Its lists are news too.
+    void resetAfterARepairAnnouncesTheLists()
+    {
+        Settings settings;
+        QVERIFY(changeAndSave(settings));
+        QVERIFY(breakFile(settings.rulesFilePath()));
+        QVERIFY(!settings.reset());
+        PhosphorRules::RuleSet empty;
+        QVERIFY(empty.saveToFile(settings.rulesFilePath()));
+        QSignalSpy lists(&settings, &Settings::disabledMonitorsChanged);
+        QVERIFY(settings.reset());
+        QVERIFY(settings.disabledMonitors(kMode).isEmpty());
+        QCOMPARE(lists.count(), 1);
     }
 
     /// The switch for the displays is on by default. The model does not read the

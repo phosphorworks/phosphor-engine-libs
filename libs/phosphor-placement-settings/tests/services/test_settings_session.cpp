@@ -560,6 +560,99 @@ private Q_SLOTS:
         QCOMPARE(changed.count(), 2);
     }
 
+    /// With rules.json broken, a factory reset changes nothing, keeps the
+    /// unsaved edits, and names the cause.
+    void defaults_withBrokenRulesChangesNothing()
+    {
+        Fixture f;
+        const QString monitor = QStringLiteral("Acme:DisplayA:1001");
+        const auto mode = PhosphorZones::AssignmentEntry::Snapping;
+        f.settings.setDisabledMonitors(mode, {monitor});
+        const int edited = f.editedFrameRate();
+        f.settings.setShaderFrameRate(edited);
+        settle();
+        QFile file(f.settings.rulesFilePath());
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write("{ broken user edit") > 0);
+        file.close();
+
+        QSignalSpy refused(f.session.get(), &SettingsSession::pageResetFailed);
+        f.session->defaults();
+        QCOMPARE(refused.count(), 1);
+        QCOMPARE(refused.at(0).at(0).toString(), QString());
+        QCOMPARE(refused.at(0).at(1).toString(), QString(SettingsSession::ReasonRulesNotWritten));
+        QCOMPARE(f.settings.disabledMonitors(mode), QStringList{monitor});
+        QCOMPARE(f.settings.shaderFrameRate(), edited);
+        QVERIFY(f.session->isPageDirty(QStringLiteral("general")));
+    }
+
+    /// With config.json broken, the page names it when it cannot be read, and
+    /// says "not written" when the write finds the problem.
+    void defaults_withBrokenConfigNamesTheCause()
+    {
+        Fixture f;
+        f.settings.setShaderFrameRate(f.editedFrameRate());
+        QVERIFY(f.settings.save());
+        const int saved = f.settings.shaderFrameRate();
+        QFile file(f.settings.configFilePath());
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write("{ broken user edit") > 0);
+        file.close();
+        f.settings.load();
+        QVERIFY(f.settings.configUnreadable());
+        QSignalSpy refused(f.session.get(), &SettingsSession::pageResetFailed);
+        f.session->defaults();
+        QCOMPARE(refused.count(), 1);
+        QCOMPARE(refused.at(0).at(1).toString(), QString(SettingsSession::ReasonConfigUnreadable));
+        QCOMPARE(f.settings.resetProblem(), Settings::ResetProblem::ConfigUnreadable);
+        QCOMPARE(f.settings.shaderFrameRate(), saved);
+    }
+
+    /// When only the disable lists were reset, the page says that.
+    void defaults_thatCannotPutTheRulesBackSaysSo()
+    {
+        Fixture f;
+        f.settings.setShaderFrameRate(f.editedFrameRate());
+        QVERIFY(f.settings.save());
+        QVERIFY(f.settings.setDisabledMonitors(PhosphorZones::AssignmentEntry::Snapping,
+                                               {QStringLiteral("Acme:DisplayA:1001")}));
+        const auto breakFile = [](const QString& path) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write("{ broken user edit") > 0;
+        };
+        QVERIFY(breakFile(f.settings.configFilePath()));
+        QMetaObject::Connection connection;
+        const QString rulesPath = f.settings.rulesFilePath();
+        connection = connect(&f.rules, &PhosphorRules::RuleStore::rulesChanged, &f.rules, [&] {
+            disconnect(connection);
+            QVERIFY(breakFile(rulesPath));
+        });
+        QSignalSpy refused(f.session.get(), &SettingsSession::pageResetFailed);
+        f.session->defaults();
+        QCOMPARE(refused.count(), 1);
+        QCOMPARE(refused.at(0).at(1).toString(), QString(SettingsSession::ReasonOnlyDisableListsReset));
+    }
+
+    /// The monitor switch says when its list cannot be written.
+    void monitorSwitch_withBrokenRulesFails()
+    {
+        Fixture f;
+        const QString monitor = QStringLiteral("Acme:DisplayA:1001");
+        const auto mode = PhosphorZones::AssignmentEntry::Snapping;
+        f.screens.setMonitorDisabled(mode, monitor, true);
+        QVERIFY(f.screens.isMonitorDisabled(mode, monitor));
+        QFile file(f.settings.rulesFilePath());
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write("{ broken user edit") > 0);
+        file.close();
+        QSignalSpy failed(&f.screens, &ScreenHelper::monitorDisableFailed);
+        QSignalSpy edited(&f.screens, &ScreenHelper::needsSave);
+        f.screens.setMonitorDisabled(mode, monitor, false);
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(edited.count(), 0);
+        QVERIFY(f.screens.isMonitorDisabled(mode, monitor));
+    }
+
     /// A factory reset writes the defaults and leaves the config pages clean
     /// without needing a running daemon. When quicklayouts.json is unreadable,
     /// each Quick Shortcuts page reports ReasonConfigUnreadable.

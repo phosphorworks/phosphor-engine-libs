@@ -77,7 +77,8 @@ Q_SIGNALS:
     /// and Qt-fallback states. QML chrome should re-read daemonUnavailable.
     void daemonUnavailableChanged();
     /// Emitted when setMonitorDisabled() couldn't resolve the connector name
-    /// to a canonical screen id and the toggle was rejected. QML toggle
+    /// to a canonical screen id, or could not write the list, and the toggle
+    /// was rejected. QML toggle
     /// handlers should listen on this and revert their visual state.
     void monitorDisableFailed(const QString& screenName);
 

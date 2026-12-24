@@ -150,7 +150,7 @@ QStringList Settings::disableEntriesFor(PhosphorZones::AssignmentEntry::Mode mod
     return out;
 }
 
-void Settings::writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, int axisInt, const QStringList& entries,
+bool Settings::writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, int axisInt, const QStringList& entries,
                                    DisableModeSignalFn signalFn)
 {
     namespace CRB = PhosphorEngineRules::ContextRuleBridge;
@@ -174,7 +174,7 @@ void Settings::writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, in
     // copies just to discover that is wasted work. Pure micro-optimization,
     // not a correctness guard against UUID churn.
     if (before == after) {
-        return;
+        return true;
     }
 
     // Rebuild the rule list: keep every rule that is NOT a disable rule of
@@ -270,55 +270,17 @@ void Settings::writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, in
         kept.append(CRB::makeDisableRule(name, screenId, desktop, activity, modeToken, CRB::kContextBandBase));
     }
 
-    if (!m_ruleStore->setAllRules(kept)) {
-        // Persistence failed — the in-memory rule set still advanced,
-        // so consumers wired to `rulesChanged(persisted=false)` already
-        // know. Surface it on the settings-side log too so users
-        // grepping `lcConfig` see the failure. Then try to roll the
-        // in-memory store back to its on-disk state (mirrors the
-        // reset() rollback below) so subsequent reads through this
-        // Settings instance return the same view as cross-process
-        // consumers reading the unmodified file.
-        //
-        // The aggregate `settingsChanged()` emit is GATED on whether that
-        // rollback actually restored the original set (see the
-        // emit-on-change note below it), NOT skipped outright. In the
-        // double-failure case the rollback leaves the value diverged and
-        // the emit does fire, so a dirty-state tracker can re-read the
-        // advanced in-memory value and mark itself clean while disk still
-        // holds the old list. That is the lesser of the two divergences:
-        // staying silent instead strands every disable-list UI on a set
-        // the getters no longer report.
-        //
-        // BEST-EFFORT, not guaranteed: load() deliberately keeps the
-        // in-memory set when it cannot read the file, and an unreadable
-        // file is a plausible reason the persist failed in the first
-        // place. In that double failure the in-memory state stays
-        // diverged from disk until the next successful save or load.
-        // Nothing better is available here — inventing a second recovery
-        // path for a store we already know we cannot write would be
-        // guessing.
-        qCWarning(lcConfig) << "writeDisableEntries: failed to persist window-rule store for mode" << mode << "axis"
-                            << axisInt;
-        m_ruleStore->load();
-        // Emit only if the rollback did NOT restore the original set — which is exactly the
-        // emit-on-change rule, applied to the state we actually ended up in.
-        //
-        // The usual case is that load() puts the entries back where they started, so nothing
-        // changed and nothing is announced; firing then would make every disable-list UI
-        // re-read a set identical to the one it is already showing. But load() is best-effort
-        // (it keeps the advanced in-memory set when it cannot read the file, and an unreadable
-        // file is a plausible reason the write failed in the first place), so the rollback can
-        // leave the value MOVED. Announcing nothing there would strand every UI on the old
-        // list while the getters report the new one — which is the same silent divergence,
-        // just from the other side.
-        if (canonicalDisableEntries(axis, disableEntriesFor(mode, axisInt)) != before) {
-            announceDisableListChange(mode, signalFn);
-        }
-        return;
+    // All or nothing: after a refused write, the lists of this instance are
+    // still the ones that every reader of the file sees, so nothing changed
+    // and nothing is announced.
+    if (!m_ruleStore->commitAllRules(kept)) {
+        qCWarning(lcConfig) << "writeDisableEntries: failed to write the rules file for mode" << mode << "axis"
+                            << axisInt << "so the list stays as it was";
+        return false;
     }
 
     announceDisableListChange(mode, signalFn);
+    return true;
 }
 
 void Settings::announceDisableListChange(PhosphorZones::AssignmentEntry::Mode mode, DisableModeSignalFn signalFn)
@@ -365,10 +327,10 @@ QStringList Settings::disabledMonitors(PhosphorZones::AssignmentEntry::Mode mode
     return deduped;
 }
 
-void Settings::setDisabledMonitors(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& screenIdOrNames)
+bool Settings::setDisabledMonitors(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& screenIdOrNames)
 {
-    writeDisableEntries(mode, static_cast<int>(DisableAxis::Monitor), screenIdOrNames,
-                        &Settings::disabledMonitorsChanged);
+    return writeDisableEntries(mode, static_cast<int>(DisableAxis::Monitor), screenIdOrNames,
+                               &Settings::disabledMonitorsChanged);
 }
 
 bool Settings::isMonitorDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName) const
@@ -390,9 +352,10 @@ QStringList Settings::disabledDesktops(PhosphorZones::AssignmentEntry::Mode mode
     return disableEntriesFor(mode, static_cast<int>(DisableAxis::Desktop));
 }
 
-void Settings::setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries)
+bool Settings::setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries)
 {
-    writeDisableEntries(mode, static_cast<int>(DisableAxis::Desktop), entries, &Settings::disabledDesktopsChanged);
+    return writeDisableEntries(mode, static_cast<int>(DisableAxis::Desktop), entries,
+                               &Settings::disabledDesktopsChanged);
 }
 
 bool Settings::isDesktopDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName,
@@ -420,9 +383,10 @@ QStringList Settings::disabledActivities(PhosphorZones::AssignmentEntry::Mode mo
     return disableEntriesFor(mode, static_cast<int>(DisableAxis::Activity));
 }
 
-void Settings::setDisabledActivities(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries)
+bool Settings::setDisabledActivities(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries)
 {
-    writeDisableEntries(mode, static_cast<int>(DisableAxis::Activity), entries, &Settings::disabledActivitiesChanged);
+    return writeDisableEntries(mode, static_cast<int>(DisableAxis::Activity), entries,
+                               &Settings::disabledActivitiesChanged);
 }
 
 bool Settings::isActivityDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName,

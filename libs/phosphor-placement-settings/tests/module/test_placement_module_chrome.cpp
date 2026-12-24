@@ -13,6 +13,7 @@
 #include <PhosphorControl/PageController.h>
 #include <PhosphorControl/PageToggle.h>
 #include <PhosphorControl/StagingDomain.h>
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/PlacementSettingsHost.h>
 
 #include <QFile>
@@ -224,6 +225,43 @@ private Q_SLOTS:
         library->resetToDefaults();
         QTRY_COMPARE(notified.count(), 1);
         QCOMPARE(notified.first().first().toString(), QStringLiteral("This page cannot be reset."));
+    }
+
+    /// The text of a reset that changed only the lists in the rules file. The
+    /// test sends the reason itself, because this needs two failed writes.
+    void notification_onAResetOfTheDisableListsOnly()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QSignalSpy notified(&h.app, &PhosphorControl::ApplicationController::notificationRequested);
+        auto* const edits = h.parts(QStringLiteral("general")).value(QStringLiteral("edits")).value<QObject*>();
+        QVERIFY(edits != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(edits, "resetFailed", Q_ARG(QString, QString()),
+                                          Q_ARG(QString, QStringLiteral("only-disable-lists-reset"))));
+        QTRY_COMPARE(notified.count(), 1);
+        const QString text = notified.first().first().toString();
+        QVERIFY2(text.contains(QLatin1String("could not be put back")), qPrintable(text));
+    }
+
+    /// Restore Defaults with a rules file that cannot be read names the file.
+    void notification_onAResetWithBrokenRules()
+    {
+        QString rules;
+        bool written = false;
+        ModuleHarness h([&rules, &written](const QString& configPath) {
+            rules = PhosphorEngineRuntime::ConfigDefaults::rulesFilePathBeside(configPath);
+            QFile file(rules);
+            written = file.open(QIODevice::WriteOnly) && file.write("{ this is not json") > 0;
+        });
+        QVERIFY2(written, qPrintable(rules));
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QSignalSpy notified(&h.app, &PhosphorControl::ApplicationController::notificationRequested);
+        auto* const edits = h.parts(QStringLiteral("general")).value(QStringLiteral("edits")).value<QObject*>();
+        QVERIFY(edits != nullptr);
+        QVERIFY(QMetaObject::invokeMethod(edits, "resetAll"));
+        QTRY_COMPARE(notified.count(), 1);
+        const QString text = notified.first().first().toString();
+        QVERIFY2(text.startsWith(QLatin1String("Nothing was reset")) && text.contains(rules), qPrintable(text));
     }
 };
 
