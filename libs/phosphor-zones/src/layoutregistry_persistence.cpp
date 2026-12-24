@@ -178,6 +178,27 @@ QString normalizeWatchPath(const QString& path)
     return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
 }
 
+/// @p now with the change from @p from to @p to. A setting that is in neither stays, for example one that the file of
+/// a layout has itself.
+QJsonObject withChange(QJsonObject now, const QJsonObject& from, const QJsonObject& to)
+{
+    for (auto it = from.constBegin(); it != from.constEnd(); ++it) {
+        if (!to.contains(it.key())) {
+            now.remove(it.key());
+        }
+    }
+    for (auto it = to.constBegin(); it != to.constEnd(); ++it) {
+        const QJsonValue before = from.value(it.key());
+        const QJsonValue current = now.value(it.key());
+        if (it.value().isObject() && current.isObject()) {
+            now.insert(it.key(), withChange(current.toObject(), before.toObject(), it.value().toObject()));
+        } else if (it.value() != before || !now.contains(it.key())) {
+            now.insert(it.key(), it.value());
+        }
+    }
+    return now;
+}
+
 bool layoutsEquivalent(const QVector<Layout*>& a, const QVector<Layout*>& b)
 {
     if (a.size() != b.size()) {
@@ -213,7 +234,7 @@ public:
 
     QStringList performScan(const QStringList& /*directoriesInScanOrder*/) override
     {
-        if (m_owner->m_suppressWatcherScan) {
+        if (m_owner->m_suppressWatcherScan || (m_owner->m_reloadHeld && !m_owner->m_reloadRequested)) {
             return m_owner->m_lastScannedLayoutFiles;
         }
         return m_owner->reloadLayoutsFromWatcher();
@@ -451,8 +472,20 @@ QStringList LayoutRegistry::scanLayoutsFromDirectories(const QStringList& direct
     return watchedFiles;
 }
 
+void LayoutRegistry::announceGoneLayouts(const QVector<Layout*>& before)
+{
+    for (Layout* layout : before) {
+        if (layout && !layoutById(layout->id())) {
+            Q_EMIT layoutRemoved(layout);
+        }
+    }
+}
+
 void LayoutRegistry::loadLayouts()
 {
+    finishUnmovedLayoutFiles();
+    m_settingsBeforeAbsorb.reset(); // All layouts get the settings below.
+    m_layoutsLoaded = true;
     ensureLayoutDirectory();
 
     const QUuid activeIdBefore = m_activeLayout ? m_activeLayout->id() : QUuid();
@@ -523,6 +556,7 @@ void LayoutRegistry::loadLayouts()
     const bool hadActive = !activeIdBefore.isNull();
     m_activeLayout = hadActive ? layoutById(activeIdBefore) : nullptr;
     m_previousLayout = previousIdBefore.isNull() ? nullptr : layoutById(previousIdBefore);
+    announceGoneLayouts(retired);
 
     if (!m_activeLayout && !m_layouts.isEmpty()) {
         PhosphorZones::Layout* initial = defaultLayout();
@@ -546,8 +580,51 @@ void LayoutRegistry::loadLayouts()
     Q_EMIT layoutsChanged();
 }
 
+QVector<Layout*> LayoutRegistry::layoutsWithNewSettings(const LayoutSettingsStore& before)
+{
+    QVector<Layout*> layouts;
+    layouts.reserve(m_layouts.size());
+    for (Layout* layout : std::as_const(m_layouts)) {
+        layouts.append(layout);
+        const QString id = layout ? layout->id().toString() : QString();
+        const QJsonObject from = before.settingsFor(id);
+        const QJsonObject to = m_layoutSettings.settingsFor(id);
+        if (!layout || from == to) {
+            continue;
+        }
+        const QJsonObject full = layout->toJson();
+        const QJsonObject merged = LayoutSettingsStore::mergeSettings(
+            LayoutSettingsStore::stripSettings(full), withChange(LayoutSettingsStore::extractSettings(full), from, to));
+        if (merged == full || !isLayoutJsonValid(merged, layout->sourcePath())) {
+            continue;
+        }
+        if (Layout* const changed = Layout::fromJson(merged, this)) {
+            changed->setSourcePath(layout->sourcePath());
+            changed->setDefaultOrder(layout->defaultOrder());
+            layout->isDirty() ? changed->markDirty() : changed->clearDirty();
+            layouts.last() = changed;
+        }
+    }
+    return layouts;
+}
+
+void LayoutRegistry::absorbLayoutSettings(LayoutSettingsStore merged)
+{
+    LayoutSettingsStore before = std::exchange(m_layoutSettings, std::move(merged));
+    if (!m_settingsBeforeAbsorb) {
+        m_settingsBeforeAbsorb = std::move(before);
+    }
+}
+
 QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool settingsAlreadyChanged)
 {
+    // A write of the runtime took the settings of others from the file that they share. While the reload is held, the
+    // files of the layouts still wait, so only the settings of the layouts in memory change.
+    const std::optional<LayoutSettingsStore> before = std::exchange(m_settingsBeforeAbsorb, std::nullopt);
+    const bool onlySettings = m_reloadHeld && !m_reloadRequested && !reloadSettings;
+    if (!onlySettings) {
+        finishUnmovedLayoutFiles();
+    }
     bool settingsChanged = settingsAlreadyChanged;
     if (reloadSettings) {
         m_layoutSettings.loadFromFile(layoutSettingsFilePath(), &settingsChanged);
@@ -557,8 +634,13 @@ QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool s
     QVector<Layout*> candidate;
     QSet<QString> failedPaths;
     QVector<QPair<Layout*, QString>> reissuedLayouts;
-    const QStringList watchedFiles = scanLayoutsFromDirectories(allDirs, candidate, failedPaths, &reissuedLayouts);
-    m_lastScannedLayoutFiles = watchedFiles;
+    QStringList watchedFiles = m_lastScannedLayoutFiles;
+    if (onlySettings) {
+        candidate = layoutsWithNewSettings(before.value_or(m_layoutSettings));
+    } else {
+        watchedFiles = scanLayoutsFromDirectories(allDirs, candidate, failedPaths, &reissuedLayouts);
+        m_lastScannedLayoutFiles = watchedFiles;
+    }
 
     if (layoutsEquivalent(m_layouts, candidate)) {
         // Self-write echo or no-op rescan: discard candidate objects without
@@ -624,6 +706,7 @@ QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool s
     const bool hadActive = !activeIdBefore.isNull();
     m_activeLayout = hadActive ? layoutById(activeIdBefore) : nullptr;
     m_previousLayout = previousIdBefore.isNull() ? nullptr : layoutById(previousIdBefore);
+    announceGoneLayouts(retired);
 
     if (!m_activeLayout && !m_layouts.isEmpty()) {
         PhosphorZones::Layout* initial = defaultLayout();
@@ -666,6 +749,127 @@ void LayoutRegistry::setLiveReload(bool enabled)
         m_layoutDirWatcher.reset();
         m_layoutScanStrategy.reset();
     }
+}
+
+void LayoutRegistry::setReloadHeld(bool held)
+{
+    m_reloadHeld = held;
+}
+
+void LayoutRegistry::reloadChangedFiles(bool onlyWhileReleased)
+{
+    if (!m_layoutsLoaded) {
+        return;
+    }
+    // The quick slots name layouts, so they come second. A slot of the first step can hold the reload again.
+    readLayoutFilesNow();
+    if ((!m_reloadHeld || !onlyWhileReleased) && readQuickLayouts()) {
+        Q_EMIT quickLayoutSlotsChanged();
+    }
+}
+
+void LayoutRegistry::finishLayoutMoves(const QList<MovedLayout>& moved, const LayoutFileEdit& moveFile)
+{
+    if (!m_reloadHeld || !m_layoutsLoaded) {
+        for (const MovedLayout& move : moved) {
+            if (move.layout) {
+                move.layout->endBatchModify();
+            }
+        }
+        // A save above wrote the moved values into its file, and that file waits no more.
+        for (QList<LayoutFileEdit>& edits : m_unmovedLayoutFiles) {
+            edits.append(moveFile);
+        }
+        return;
+    }
+    // The files first: a layout of the system gets its file of the user below, with the moved values already.
+    const QFileInfoList files = QDir(m_layoutDirectory).entryInfoList({QStringLiteral("*.json")}, QDir::Files);
+    for (const QFileInfo& info : files) {
+        const QString path = info.absoluteFilePath();
+        QList<LayoutFileEdit> edits = m_unmovedLayoutFiles.take(path);
+        edits.append(moveFile);
+        if (!editLayoutFile(path, edits)) {
+            m_unmovedLayoutFiles.insert(path, edits);
+        }
+    }
+    const QScopedValueRollback<bool> own(m_filesMoveApart, true);
+    for (const MovedLayout& move : moved) {
+        if (!move.layout) {
+            continue;
+        }
+        const bool hasOwnFile = hasUserFile(*move.layout);
+        move.layout->endBatchModify();
+        if (hasOwnFile && move.layout && !move.wasDirty) {
+            move.layout->clearDirty();
+        }
+    }
+}
+
+bool LayoutRegistry::hasUserFile(const Layout& layout) const
+{
+    // Another program can have made the user file of a layout of the system.
+    return !layout.isSystemLayout() || QFile::exists(layoutFilePath(layout.id()));
+}
+
+bool LayoutRegistry::editLayoutFile(const QString& path, const QList<LayoutFileEdit>& edits)
+{
+    const auto edit = [&edits](QJsonObject& layout) {
+        bool changed = false;
+        for (const LayoutFileEdit& one : edits) {
+            changed = one(layout) || changed;
+        }
+        return changed;
+    };
+    // A reload reports a file that is broken. A layout without a valid file stays as it is.
+    const auto read = [&path](QJsonObject& layout) {
+        QFile file(path);
+        if (!file.open(QIODevice::ReadOnly)) {
+            return !file.exists();
+        }
+        layout = QJsonDocument::fromJson(file.readAll()).object();
+        return true;
+    };
+    // Most files need no edit, and then this takes no lock.
+    QJsonObject layout;
+    bool ok = read(layout);
+    if (ok && (layout.isEmpty() || !edit(layout))) {
+        return true;
+    }
+    if (ok) {
+        const auto lock = PhosphorFsLoader::FileLock::acquire(path);
+        layout = {};
+        ok = lock.isLocked() && read(layout);
+        if (ok && (layout.isEmpty() || !edit(layout))) {
+            return true;
+        }
+        QSaveFile out(path);
+        ok = ok && stageJson(out, QJsonDocument(layout), path) && out.commit();
+    }
+    if (!ok) {
+        qCWarning(lcZonesLib) << "Could not move the screens and desktops in" << path;
+    }
+    return ok;
+}
+
+void LayoutRegistry::finishUnmovedLayoutFiles()
+{
+    const QHash<QString, QList<LayoutFileEdit>> waiting = std::exchange(m_unmovedLayoutFiles, {});
+    for (auto it = waiting.cbegin(); it != waiting.cend(); ++it) {
+        if (!editLayoutFile(it.key(), it.value())) {
+            m_unmovedLayoutFiles.insert(it.key(), it.value());
+        }
+    }
+}
+
+void LayoutRegistry::readLayoutFilesNow()
+{
+    if (!m_layoutDirWatcher) {
+        reloadLayoutsFromWatcher(/*reloadSettings=*/true, /*settingsAlreadyChanged=*/false);
+        return;
+    }
+    // Through the watcher, so that it also follows the files that are new.
+    const QScopedValueRollback<bool> requested(m_reloadRequested, true);
+    m_layoutDirWatcher->rescanNow();
 }
 
 void LayoutRegistry::setWatchDebounceForTest(int ms)
@@ -715,6 +919,9 @@ void LayoutRegistry::ensureLayoutDirWatcher()
 
 void LayoutRegistry::onSidecarFilesChanged(const QStringList& paths)
 {
+    if (m_reloadHeld) {
+        return;
+    }
     const QString quickPath = normalizeWatchPath(quickLayoutsFilePath());
     const QString settingsPath = normalizeWatchPath(layoutSettingsFilePath());
     if (paths.contains(quickPath)) {
@@ -722,7 +929,8 @@ void LayoutRegistry::onSidecarFilesChanged(const QStringList& paths)
             Q_EMIT quickLayoutSlotsChanged();
         }
     }
-    if (paths.contains(settingsPath)) {
+    // A slot of quickLayoutSlotsChanged can hold the reload.
+    if (paths.contains(settingsPath) && !m_reloadHeld) {
         reloadLayoutSettingsFromWatcher();
     }
 }
@@ -798,8 +1006,10 @@ bool LayoutRegistry::updateLayoutSettingsFlag(const QUuid& id, QLatin1String key
     }
 
     const bool absorbedExternal = (candidate != intended);
-    m_layoutSettings = std::move(candidate);
-    if (absorbedExternal && !m_layouts.isEmpty()) {
+    if (!absorbedExternal) {
+        m_layoutSettings = std::move(candidate);
+    } else {
+        absorbLayoutSettings(std::move(candidate));
         // Reload in-memory layouts so concurrent settings absorbed from disk
         // during the 3-way merge apply to every affected Layout instance.
         reloadLayoutsFromWatcher(/*reloadSettings=*/false, /*settingsAlreadyChanged=*/true);
@@ -878,6 +1088,9 @@ bool LayoutRegistry::setLayoutAspectRatioClass(const QUuid& id, int aspectRatioC
 void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
 {
     if (!layout || !layout->isDirty()) {
+        return;
+    }
+    if (m_filesMoveApart && hasUserFile(*layout)) {
         return;
     }
 
@@ -998,11 +1211,16 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
         }
         candidateSettings.commitBaseline();
         absorbedExternalSettings = (candidateSettings != intendedSettings);
-        m_layoutSettings = std::move(candidateSettings);
+        if (absorbedExternalSettings) {
+            absorbLayoutSettings(std::move(candidateSettings));
+        } else {
+            m_layoutSettings = std::move(candidateSettings);
+        }
     }
 
     // Update sourcePath so isSystemLayout() returns correctly after saving
     layout->setSourcePath(filePath);
+    m_unmovedLayoutFiles.remove(QFileInfo(filePath).absoluteFilePath());
     layout->clearDirty();
 
     // Defer reloading m_layouts until the outer caller (such as saveLayouts())

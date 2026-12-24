@@ -76,7 +76,8 @@
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleStore.h>
-#include <PhosphorRules/RuleStoreWatcher.h>
+#include <PhosphorFsLoader/IScanStrategy.h>
+#include <PhosphorFsLoader/WatchedDirectorySet.h>
 #include <PhosphorFsLoader/WatchedFileSet.h>
 
 #include <sys/stat.h>
@@ -130,6 +131,29 @@ namespace {
 constexpr int GEOMETRY_UPDATE_DEBOUNCE_MS = 400;
 } // anonymous namespace
 
+/// The scan of the rules.json watcher. It is the one of PhosphorRules::RuleStoreWatcher, but it can wait.
+class EngineRuntime::RulesFileScan final : public PhosphorFsLoader::IScanStrategy
+{
+public:
+    explicit RulesFileScan(EngineRuntime& runtime)
+        : m_runtime(runtime)
+    {
+    }
+
+    QStringList performScan(const QStringList& /*directoriesInScanOrder*/) override
+    {
+        if (m_runtime.m_fileReloadEnabled) {
+            m_runtime.m_ruleStore->load();
+        }
+        // Without the file, the watch of the directory reports its creation.
+        const QString path = m_runtime.m_ruleStore->filePath();
+        return QFileInfo::exists(path) ? QStringList{path} : QStringList{};
+    }
+
+private:
+    EngineRuntime& m_runtime;
+};
+
 EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     : QObject(parent)
     // Don't pass 'this' as parent for unique_ptr-managed objects.
@@ -141,7 +165,8 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     // import, hand edits), so a watcher below keeps the store current.
     // Declared/constructed before m_layoutManager so the registry can borrow it.
     , m_ruleStore(std::make_unique<PhosphorRules::RuleStore>(ConfigDefaults::rulesFilePath()))
-    , m_ruleStoreWatcher(std::make_unique<PhosphorRules::RuleStoreWatcher>(*m_ruleStore))
+    , m_rulesFileScan(std::make_unique<RulesFileScan>(*this))
+    , m_ruleStoreWatcher(std::make_unique<PhosphorFsLoader::WatchedDirectorySet>(*m_rulesFileScan))
     , m_layoutManager(
           std::make_unique<PhosphorZones::LayoutRegistry>(m_ruleStore.get(), ConfigDefaults::layoutsSubdir()))
     , m_layoutComputeService(std::make_unique<PhosphorZones::LayoutComputeService>(nullptr))
@@ -219,12 +244,13 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     }
 
     // Start watching rules.json now that the store has loaded in its
-    // constructor: start() runs one immediate synchronous reload (an
+    // constructor. The registration runs one immediate synchronous reload (an
     // idempotent no-op against what the store already holds). From here on an
     // out-of-process edit reaches the store through the same rulesChanged path
     // a D-Bus reloadRules takes, so the rule engines, exclusion slice and
     // reconcile passes all follow it.
-    m_ruleStoreWatcher->start();
+    m_ruleStoreWatcher->registerDirectory(QFileInfo(m_ruleStore->filePath()).absolutePath(),
+                                          PhosphorFsLoader::LiveReload::On);
 
     // Watch config.json so out-of-process edits (settings UI saves, imports,
     // hand edits) reload live through reloadPreservingLocalEdits() without a
@@ -233,7 +259,7 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     m_lastConfigStamp = readConfigFileStamp(m_settings->configFilePath());
     connect(m_configWatcher.get(), &PhosphorFsLoader::WatchedFileSet::filesChanged, this,
             &EngineRuntime::onConfigFileChanged);
-    connect(m_settings.get(), &Settings::screenRenameFinished, this, &EngineRuntime::flushPendingConfigReload);
+    connect(m_settings.get(), &Settings::screenRenameFinished, this, &EngineRuntime::onScreenRenameFinished);
     m_configWatcher->setPaths({m_settings->configFilePath()});
 
     // Configure geometry update debounce timer
@@ -392,6 +418,72 @@ EngineRuntime::ConfigFileStamp EngineRuntime::readConfigFileStamp(const QString&
 void EngineRuntime::onConfigFileChanged(const QStringList& paths)
 {
     Q_UNUSED(paths)
+    if (m_fileReloadEnabled) {
+        reloadConfigFile();
+    }
+}
+
+void EngineRuntime::setFileReloadEnabled(bool enabled)
+{
+    // During the rename of a screen, a part of the state has the new identifier and a part the old one.
+    m_releaseAfterRename = enabled && !m_fileReloadEnabled && m_settings && m_settings->isScreenRenaming();
+    if (m_fileReloadEnabled == enabled || m_releaseAfterRename) {
+        return;
+    }
+    // The watchers stay and only their reads wait, so a slot of a reload can call this.
+    m_fileReloadEnabled = enabled;
+    if (enabled) {
+        readChangedFiles(/*onlyWhileEnabled=*/true);
+        return;
+    }
+    // The release reads the settings anyway.
+    m_pendingConfigReload = false;
+    m_layoutManager->setReloadHeld(true);
+    m_scrollingTemplateStore->setReloadHeld(true);
+    if (m_scriptedAlgorithmLoader) {
+        m_scriptedAlgorithmLoader->setReloadHeld(true);
+    }
+}
+
+void EngineRuntime::reloadChangedFiles()
+{
+    if (m_settings && m_settings->isScreenRenaming()) {
+        m_readAfterRename = true;
+        return;
+    }
+    readChangedFiles(/*onlyWhileEnabled=*/false);
+}
+
+void EngineRuntime::readChangedFiles(bool onlyWhileEnabled)
+{
+    // A slot of a step can turn the reload off again.
+    const auto goesOn = [this, onlyWhileEnabled] {
+        return !m_shuttingDown && (m_fileReloadEnabled || !onlyWhileEnabled);
+    };
+    // Each kind stays held until its own read, so that a slot of an earlier step finds it as one that waits.
+    // The settings name algorithms, layouts and templates. The rules name those and virtual screens.
+    if (goesOn() && m_scriptedAlgorithmLoader) {
+        m_scriptedAlgorithmLoader->setReloadHeld(!m_fileReloadEnabled);
+        m_scriptedAlgorithmLoader->scanAndRegister();
+    }
+    if (goesOn()) {
+        m_scrollingTemplateStore->setReloadHeld(!m_fileReloadEnabled);
+        m_scrollingTemplateStore->reloadChangedFiles();
+    }
+    if (goesOn()) {
+        m_layoutManager->setReloadHeld(!m_fileReloadEnabled);
+        m_layoutManager->reloadChangedFiles(/*onlyWhileReleased=*/onlyWhileEnabled);
+    }
+    if (goesOn()) {
+        reloadConfigFile();
+    }
+    if (goesOn()) {
+        m_ruleStore->load();
+    }
+}
+
+void EngineRuntime::reloadConfigFile()
+{
     if (m_shuttingDown || !m_settings) {
         return;
     }
@@ -408,8 +500,14 @@ void EngineRuntime::onConfigFileChanged(const QStringList& paths)
     m_settings->reloadPreservingLocalEdits();
 }
 
-void EngineRuntime::flushPendingConfigReload()
+void EngineRuntime::onScreenRenameFinished()
 {
+    const bool read = std::exchange(m_readAfterRename, false);
+    if (std::exchange(m_releaseAfterRename, false)) {
+        setFileReloadEnabled(true);
+    } else if (read) {
+        reloadChangedFiles();
+    }
     if (!m_pendingConfigReload || m_shuttingDown || !m_settings || m_settings->isScreenRenaming()) {
         return;
     }
@@ -424,7 +522,7 @@ void EngineRuntime::syncConfigBeforeRuleReconcile()
         return;
     }
     const ConfigFileStamp currentStamp = readConfigFileStamp(m_settings->configFilePath());
-    const bool diskChanged = (currentStamp != m_lastConfigStamp);
+    const bool diskChanged = m_fileReloadEnabled && currentStamp != m_lastConfigStamp;
     if (!m_pendingConfigReload && !diskChanged) {
         return;
     }

@@ -12,8 +12,11 @@
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorEngineRules/ContextRuleBridge.h>
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/DesktopRuleRemap.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/IWorkspaceHost.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
@@ -31,6 +34,8 @@
 #include <PhosphorRules/MatchExpression.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleAction.h>
+#include <PhosphorRules/RuleSet.h>
+#include <PhosphorRules/RuleStore.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorSnapEngine/PlacementDirective.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
@@ -501,6 +506,50 @@ private Q_SLOTS:
         host.ownDynamicWorkspaces = false;
         QVERIFY(world.removeDesktop(2));
         QVERIFY(!world.runtime->ruleService()->windowRulesHeldOnRenumber());
+    }
+
+    // Another program saves rules while the host holds the reload of the files.
+    // Then a desktop goes, and the others get new numbers. The rules of the
+    // runtime and the ones that wait in the file both move, and the runtime
+    // reads the ones of the file only after the release.
+    void renumber_movesTheRulesThatWaitInTheFile()
+    {
+        const auto ruleFor = [](const QString& layout, int desktop) {
+            return PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+                layout, kScreen, desktop, QString(), QStringLiteral("snapping"), layout, QString(), 10, QString());
+        };
+        const auto summary = [](const QList<PhosphorRules::Rule>& rules) {
+            QStringList out;
+            for (const PhosphorRules::Rule& rule : rules) {
+                out.append(
+                    QStringLiteral("%1 on %2").arg(rule.name).arg(PhosphorEngineRuntime::contextSettingDesktop(rule)));
+            }
+            out.sort();
+            return out;
+        };
+        World world;
+        QVERIFY(world.start());
+        const QString path = PhosphorEngineRuntime::ConfigDefaults::rulesFilePath();
+        const auto current = [&world, &summary] {
+            const QJsonObject json =
+                QJsonDocument::fromJson(world.runtime->ruleService()->getAllRules().toUtf8()).object();
+            const auto set = PhosphorRules::RuleSet::fromJson(json);
+            return set ? summary(set->rules()) : QStringList{QStringLiteral("broken")};
+        };
+        QVERIFY(PhosphorRules::RuleStore(path).setAllRules({ruleFor(QStringLiteral("own"), 2)}));
+        world.runtime->reloadChangedFiles();
+        QCOMPARE(current(), QStringList{QStringLiteral("own on 2")});
+        world.runtime->setFileReloadEnabled(false);
+        QVERIFY(PhosphorRules::RuleStore(path).setAllRules(
+            {ruleFor(QStringLiteral("saved"), 2), ruleFor(QStringLiteral("saved"), 3)}));
+
+        QVERIFY(world.removeDesktop(1));
+        QCOMPARE(current(), QStringList{QStringLiteral("own on 1")});
+        const QStringList saved{QStringLiteral("saved on 1"), QStringLiteral("saved on 2")};
+        QCOMPARE(summary(PhosphorRules::RuleStore(path).ruleSet().rules()), saved);
+
+        world.runtime->setFileReloadEnabled(true);
+        QCOMPARE(current(), saved);
     }
 
     // The shell's move names the desktop by the id it has when the daemon

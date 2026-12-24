@@ -20,6 +20,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QStandardPaths>
 
@@ -63,7 +64,10 @@ public:
 
     QStringList performScan(const QStringList& directoriesInScanOrder) override
     {
-        return m_loader->performScan(directoriesInScanOrder);
+        if (!m_loader->m_reloadHeld || m_loader->m_scanRequested) {
+            m_loader->m_lastWatchedFiles = m_loader->performScan(directoriesInScanOrder);
+        }
+        return m_loader->m_lastWatchedFiles;
     }
 
 private:
@@ -281,8 +285,14 @@ void ScriptedAlgorithmLoader::scanAndRegister(PhosphorFsLoader::LiveReload liveR
     // `[sys-lowest, ..., sys-highest, user]` shape (it builds the list
     // explicitly via locateAll-reverse + user-append), so
     // `LowestPriorityFirst` is the literal-truth declaration.
+    const QScopedValueRollback<bool> requested(m_scanRequested, true);
     m_watcher->setDirectories(algorithmDirectories(), liveReload,
                               PhosphorFsLoader::RegistrationOrder::LowestPriorityFirst);
+}
+
+void ScriptedAlgorithmLoader::setReloadHeld(bool held)
+{
+    m_reloadHeld = held;
 }
 
 QStringList ScriptedAlgorithmLoader::performScan(const QStringList& directoriesInScanOrder)

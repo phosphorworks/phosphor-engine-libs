@@ -81,7 +81,7 @@ public:
 
     QStringList performScan(const QStringList& /*directoriesInScanOrder*/) override
     {
-        if (m_owner->m_suppressWatcherScan) {
+        if (m_owner->m_suppressWatcherScan || (m_owner->m_reloadHeld && !m_owner->m_reloadRequested)) {
             return m_owner->m_lastScannedFiles;
         }
         return m_owner->reloadTemplatesFromWatcher();
@@ -122,6 +122,25 @@ void ScrollingTemplateStore::setLiveReload(bool enabled)
         m_dirWatcher.reset();
         m_scanStrategy.reset();
     }
+}
+
+void ScrollingTemplateStore::setReloadHeld(bool held)
+{
+    m_reloadHeld = held;
+}
+
+void ScrollingTemplateStore::reloadChangedFiles()
+{
+    if (m_templateSubdirectory.isEmpty()) {
+        return;
+    }
+    if (!m_dirWatcher) {
+        reloadTemplatesFromWatcher();
+        return;
+    }
+    // Through the watcher, so that it also follows the files that are new.
+    const QScopedValueRollback<bool> requested(m_reloadRequested, true);
+    m_dirWatcher->rescanNow();
 }
 
 void ScrollingTemplateStore::setWatchDebounceForTest(int ms)

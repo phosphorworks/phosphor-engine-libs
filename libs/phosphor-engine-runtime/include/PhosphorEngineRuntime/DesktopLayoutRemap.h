@@ -63,7 +63,7 @@ inline int renumberLayoutAllowedDesktops(PhosphorZones::LayoutRegistry& registry
         return 0;
     }
     return registry.renumberAllowedDesktops(
-        [&remap](int desktop) {
+        [remap](int desktop) {
             return remap.settingTarget(desktop);
         },
         applies);

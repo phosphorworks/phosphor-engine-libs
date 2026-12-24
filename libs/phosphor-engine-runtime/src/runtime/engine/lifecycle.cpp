@@ -43,6 +43,7 @@
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/LayoutComputeService.h>
 #include <PhosphorZones/ScrollingTemplateStore.h>
+#include <PhosphorFsLoader/WatchedDirectorySet.h>
 #include <PhosphorFsLoader/WatchedFileSet.h>
 #include <PhosphorTiles/ScriptedAlgorithmLoader.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
@@ -53,7 +54,6 @@
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
-#include <PhosphorRules/RuleStoreWatcher.h>
 
 #include <QGuiApplication>
 #include <QSignalBlocker>

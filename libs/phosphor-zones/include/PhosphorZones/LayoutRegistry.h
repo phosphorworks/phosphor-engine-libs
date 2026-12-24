@@ -17,6 +17,7 @@
 #include <PhosphorRules/RuleEvaluator.h>
 #include <PhosphorRules/RuleStore.h>
 
+#include <QPointer>
 #include <QHash>
 #include <QPair>
 #include <QSet>
@@ -538,7 +539,8 @@ public:
     ///
     /// @p settingTarget answers the number that a saved setting of the
     /// desktop that had an old number takes, or 0 when that setting is
-    /// lost. Each list changes as LayoutUtils::renumberAllowedDesktopList
+    /// lost. It must own what it uses, because a file that cannot be written gets its
+    /// move later. Each list changes as LayoutUtils::renumberAllowedDesktopList
     /// changes it, so a lost entry goes. A layout that loses every entry is
     /// allowed on every desktop again (an empty list), as a context whose
     /// settings were lost goes back to the defaults. @p applies, when set,
@@ -1304,6 +1306,14 @@ public:
     void stopWatching();
     /// Enable or disable automatic watcher installation on load (default true).
     void setLiveReload(bool enabled);
+    /// While @p held is true, a file that changes is not read. The watchers stay, and
+    /// they still follow the files. A release reads nothing: call reloadChangedFiles().
+    void setReloadHeld(bool held);
+    /// Read the layouts, the quick slots and the layout settings again now, also
+    /// without a watcher or while the reload is held. Emits only what changed. Does
+    /// nothing before the first loadLayouts(). With @p onlyWhileReleased, it stops
+    /// when a slot holds the reload.
+    void reloadChangedFiles(bool onlyWhileReleased = false);
     /// Test-only: override the watcher debounce interval in milliseconds.
     void setWatchDebounceForTest(int ms);
 
@@ -1444,6 +1454,34 @@ private:
                                            QSet<QString>& outFailedPaths,
                                            QVector<QPair<Layout*, QString>>* outReissued = nullptr) const;
     QStringList reloadLayoutsFromWatcher(bool reloadSettings = true, bool settingsAlreadyChanged = false);
+    /// Another program deleted the layouts of @p before that the registry does not have now. As in
+    /// removeLayout(), this comes while their objects exist and before the choice of a new active layout.
+    void announceGoneLayouts(const QVector<Layout*>& before);
+    /// Read the layouts now, through the watcher when there is one.
+    void readLayoutFilesNow();
+    /// A layout whose screens or desktops the registry moves itself, in a batch of the layout.
+    struct MovedLayout
+    {
+        QPointer<Layout> layout;
+        bool wasDirty = false;
+    };
+    /// Changes the object of a layout file and returns whether it did. It must own what it uses.
+    using LayoutFileEdit = std::function<bool(QJsonObject&)>;
+    /// End the batches of @p moved, which announces the edits and saves the layouts. While the
+    /// reload is held, a save would write the layouts of memory over a change of another program.
+    /// The files then get the same move apart, through @p moveFile, and nothing is read. A file
+    /// that cannot be written keeps its copy of @p moveFile for later.
+    void finishLayoutMoves(const QList<MovedLayout>& moved, const LayoutFileEdit& moveFile);
+    [[nodiscard]] bool hasUserFile(const Layout& layout) const;
+    /// Write the file at @p path when @p edits change its object. False when the file could not be read or written.
+    [[nodiscard]] static bool editLayoutFile(const QString& path, const QList<LayoutFileEdit>& edits);
+    /// Try the files again that finishLayoutMoves() could not write. A list that another program moved itself since
+    /// then moves twice, because the file does not say which numbers it has.
+    void finishUnmovedLayoutFiles();
+    /// The layouts of the memory, with new objects where a setting changed since @p before.
+    [[nodiscard]] QVector<Layout*> layoutsWithNewSettings(const LayoutSettingsStore& before);
+    /// Take @p merged, which has settings of another program that a write of the runtime found in the file.
+    void absorbLayoutSettings(LayoutSettingsStore merged);
     void ensureSidecarWatcher();
     void ensureLayoutDirWatcher();
     void onSidecarFilesChanged(const QStringList& paths);
@@ -1983,8 +2021,16 @@ private:
     /// Settings are split out of the structural layout file on save and merged
     /// back in on load — see layoutregistry_persistence.cpp.
     LayoutSettingsStore m_layoutSettings;
+    /// The settings that the layouts of the memory still have, until the reload after absorbLayoutSettings().
+    std::optional<LayoutSettingsStore> m_settingsBeforeAbsorb;
     bool m_liveReload = true;
     bool m_suppressWatcherScan = false;
+    bool m_reloadHeld = false;
+    bool m_reloadRequested = false;
+    bool m_filesMoveApart = false; ///< finishLayoutMoves() writes the user files itself
+    /// The files that finishLayoutMoves() could not write, with the moves that they miss.
+    QHash<QString, QList<LayoutFileEdit>> m_unmovedLayoutFiles;
+    bool m_layoutsLoaded = false;
     bool m_deferredSettingsReloadScheduled = false;
     int m_watchDebounceOverrideMs = -1;
     QStringList m_lastScannedLayoutFiles;

@@ -47,10 +47,10 @@ class VirtualDesktopManager;
 
 namespace PhosphorRules {
 class RuleStore;
-class RuleStoreWatcher;
 }
 
 namespace PhosphorFsLoader {
+class WatchedDirectorySet;
 class WatchedFileSet;
 }
 

@@ -10,6 +10,7 @@
 
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/LayoutUtils.h>
+#include <PhosphorZones/ZoneJsonKeys.h>
 
 #include "layoutregistry_rulehelpers_p.h"
 
@@ -17,6 +18,9 @@
 #include <PhosphorRules/MatchExpression.h>
 #include <PhosphorRules/Rule.h>
 #include "zoneslogging.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
 
 #include <utility>
 
@@ -49,7 +53,7 @@ void LayoutRegistry::renameScreen(const QString& oldId, const QString& newId,
         return;
     }
     // The screen itself or a virtual screen of it ("<id>/vs:N").
-    const auto renamed = [&](const QString& screenId) -> QString {
+    const auto renamed = [oldId, newId](const QString& screenId) -> QString {
         if (screenId == oldId) {
             return newId;
         }
@@ -57,6 +61,20 @@ void LayoutRegistry::renameScreen(const QString& oldId, const QString& newId,
             return newId + screenId.mid(oldId.size());
         }
         return QString();
+    };
+    const auto renameIn = [renamed](QStringList& screens) {
+        bool changed = false;
+        for (QString& screen : screens) {
+            const QString to = renamed(screen);
+            if (!to.isEmpty()) {
+                screen = to;
+                changed = true;
+            }
+        }
+        if (changed) {
+            screens.removeDuplicates();
+        }
+        return changed;
     };
     QList<std::pair<CombinedAssignmentKey, AssignmentEntry>> moved;
     for (auto it = m_sessionAssignments.begin(); it != m_sessionAssignments.end();) {
@@ -71,22 +89,15 @@ void LayoutRegistry::renameScreen(const QString& oldId, const QString& newId,
     for (const auto& [key, entry] : std::as_const(moved)) {
         m_sessionAssignments.insert(key, entry);
     }
+    QList<MovedLayout> edited;
     for (Layout* layout : std::as_const(m_layouts)) {
         if (!layout) {
             continue;
         }
         QStringList screens = layout->allowedScreens();
-        bool changed = false;
-        for (QString& screen : screens) {
-            const QString to = renamed(screen);
-            if (!to.isEmpty()) {
-                screen = to;
-                changed = true;
-            }
-        }
-        if (changed) {
-            screens.removeDuplicates();
-            // layoutModified saves the layout.
+        if (renameIn(screens)) {
+            edited.append({layout, layout->isDirty()});
+            layout->beginBatchModify();
             layout->setAllowedScreens(screens);
         }
     }
@@ -100,6 +111,16 @@ void LayoutRegistry::renameScreen(const QString& oldId, const QString& newId,
             qCWarning(lcZonesLib) << "renameScreen: could not save the rules of" << oldId << "moved to" << newId;
         }
     }
+    // After the rules. Until then the new id has no assignment, and a listener of layoutModified would find the
+    // default layout on the screen.
+    finishLayoutMoves(edited, [renameIn](QJsonObject& layout) {
+        QStringList screens = layout.value(ZoneJsonKeys::AllowedScreens).toVariant().toStringList();
+        if (!renameIn(screens)) {
+            return false;
+        }
+        layout.insert(ZoneJsonKeys::AllowedScreens, QJsonArray::fromStringList(screens));
+        return true;
+    });
     if (!moved.isEmpty()) {
         qCInfo(lcZonesLib) << "renameScreen:" << moved.size() << "session assignment(s) moved from" << oldId << "to"
                            << newId;
@@ -153,12 +174,16 @@ int LayoutRegistry::renumberAllowedDesktops(const std::function<int(int)>& setti
     if (!settingTarget) {
         return 0;
     }
+    // The desktops of a file move only when its layout in memory passes @p applies and the file has the same list.
+    QHash<QUuid, QList<int>> applied;
+    QList<MovedLayout> edited;
     int changed = 0;
     for (Layout* layout : std::as_const(m_layouts)) {
         if (!layout || layout->allowedDesktops().isEmpty() || (applies && !applies(*layout))) {
             continue;
         }
         const QList<int> before = layout->allowedDesktops();
+        applied.insert(layout->id(), before);
         const QList<int> after = LayoutUtils::renumberAllowedDesktopList(before, settingTarget);
         if (after == before) {
             continue;
@@ -167,10 +192,28 @@ int LayoutRegistry::renumberAllowedDesktops(const std::function<int(int)>& setti
             qCInfo(lcZonesLib) << "renumberAllowedDesktops: every desktop that" << layout->name()
                                << "was allowed on was removed, it is allowed on every desktop again";
         }
-        // layoutModified saves the layout.
+        edited.append({layout, layout->isDirty()});
+        layout->beginBatchModify();
         layout->setAllowedDesktops(after);
         ++changed;
     }
+    finishLayoutMoves(edited, [settingTarget, applied, picks = bool(applies)](QJsonObject& layout) {
+        QList<int> before;
+        for (const QJsonValue& desktop : layout.value(ZoneJsonKeys::AllowedDesktops).toArray()) {
+            before.append(desktop.toInt());
+        }
+        const auto id = QUuid::fromString(layout.value(ZoneJsonKeys::Id).toString());
+        if (before.isEmpty() || (picks && applied.value(id) != before)) {
+            return false;
+        }
+        const QList<int> after = LayoutUtils::renumberAllowedDesktopList(before, settingTarget);
+        if (after == before) {
+            return false;
+        }
+        layout.insert(ZoneJsonKeys::AllowedDesktops,
+                      QJsonArray::fromVariantList(QVariantList(after.cbegin(), after.cend())));
+        return true;
+    });
     if (changed > 0) {
         Q_EMIT layoutsChanged();
     }

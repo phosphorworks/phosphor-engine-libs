@@ -240,6 +240,27 @@ public:
     /// The system is about to sleep (@p goingToSleep) or has resumed. The
     /// overlay's shader clock restarts on resume.
     void prepareForSleep(bool goingToSleep);
+    /// Whether a change of a file from outside applies by itself: the settings, the
+    /// rules, the layouts, the quick slots, the layout settings, the scrolling templates
+    /// and the scripts of tiling algorithms. Curves and shaders are not a part of this.
+    /// On by default. A host turns it off, for example while the session is locked. When
+    /// it goes on again, the runtime reads what changed meanwhile.
+    ///
+    /// A slot of a reload can call this. It must not call stop(). While the identifier of a
+    /// screen changes, a release and reloadChangedFiles() wait until all has moved.
+    ///
+    /// A write of the runtime can still take the changes of others in the settings and the
+    /// layout settings, or it would drop them. The rename of a screen writes the settings.
+    /// Rules and layouts of others wait: a rename or a new desktop number moves in their
+    /// files, and the runtime reads them later.
+    void setFileReloadEnabled(bool enabled);
+    [[nodiscard]] bool isFileReloadEnabled() const
+    {
+        return m_fileReloadEnabled;
+    }
+    /// Read the files of setFileReloadEnabled() now, also while that is off. An
+    /// unsaved setting keeps its value.
+    void reloadChangedFiles();
     /// Override the config.json watcher debounce interval in tests.
     void setConfigWatchDebounceForTest(int ms);
     /// The compositor bridge (re)registered: any drag state held from the
@@ -1381,8 +1402,13 @@ private:
 
     /// Handle config.json changes observed by @ref m_configWatcher.
     void onConfigFileChanged(const QStringList& paths);
-    /// Flush a config.json reload deferred while Settings::isScreenRenaming().
-    void flushPendingConfigReload();
+    /// Read the files of setFileReloadEnabled(). With @p onlyWhileEnabled, read no
+    /// further kind of file after a slot turned the reload off again.
+    void readChangedFiles(bool onlyWhileEnabled);
+    /// Reload config.json now, or after a screen rename that runs.
+    void reloadConfigFile();
+    /// Do the release and the reloads that waited while Settings::isScreenRenaming().
+    void onScreenRenameFinished();
     /// Reload config.json ahead of rules.json reconciliation when config.json
     /// has a pending or concurrent on-disk update.
     void syncConfigBeforeRuleReconcile();
@@ -1403,7 +1429,10 @@ private:
     // RuleAdaptor, which borrow it. The watcher reloads it on an out-of-process
     // write (daemon saves are idempotent no-ops); stop() resets it first.
     std::unique_ptr<PhosphorRules::RuleStore> m_ruleStore;
-    std::unique_ptr<PhosphorRules::RuleStoreWatcher> m_ruleStoreWatcher;
+    class RulesFileScan;
+    bool m_fileReloadEnabled = true;
+    std::unique_ptr<RulesFileScan> m_rulesFileScan;
+    std::unique_ptr<PhosphorFsLoader::WatchedDirectorySet> m_ruleStoreWatcher;
     // Filtered slice of m_ruleStore — only rules carrying an `Exclude` or
     // `ExcludePlacement` action (a kept rule may carry other actions too),
     // built via `PhosphorEngineRules::ExclusionRules::excludePlacementRulesFrom` and
@@ -1521,6 +1550,8 @@ private:
     /// or hand edit) and reloads through Settings::reloadPreservingLocalEdits().
     std::unique_ptr<PhosphorFsLoader::WatchedFileSet> m_configWatcher;
     bool m_pendingConfigReload = false;
+    bool m_releaseAfterRename = false; ///< setFileReloadEnabled(true) came during a rename
+    bool m_readAfterRename = false; ///< reloadChangedFiles() came during a rename
     ConfigFileStamp m_lastConfigStamp;
     // Single source of truth for live-window instance identity + metadata.
     // Populated by the kwin-effect bridge. Consumers query appIdFor() etc.

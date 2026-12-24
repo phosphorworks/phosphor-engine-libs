@@ -60,6 +60,12 @@ public:
     void stopWatching();
     /// Enable or disable automatic directory watching on @ref loadTemplates.
     void setLiveReload(bool enabled);
+    /// While @p held is true, a file that changes is not read. The watcher stays, and
+    /// it still follows the files. A release reads nothing: call reloadChangedFiles().
+    void setReloadHeld(bool held);
+    /// Read the templates again now, also without a watcher or while the reload is
+    /// held. Emits only a change.
+    void reloadChangedFiles();
     /// Override the directory watcher debounce interval in tests.
     void setWatchDebounceForTest(int ms);
 
@@ -141,6 +147,8 @@ private:
     QHash<QUuid, ScrollingTemplate> m_templates;
     bool m_liveReload = true;
     bool m_suppressWatcherScan = false;
+    bool m_reloadHeld = false;
+    bool m_reloadRequested = false;
     int m_watchDebounceOverrideMs = -1;
     QStringList m_lastScannedFiles;
     std::unique_ptr<TemplateScanStrategy> m_scanStrategy;
