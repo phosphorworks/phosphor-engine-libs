@@ -147,7 +147,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `setDisabledActivities()` of the settings interfaces return whether the list was written.
   `SettingsService::setSetting()` passes this on for the keys of these lists.
   ([workspace#198](https://github.com/phosphorworks/workspace/issues/198))
-- The libraries need phosphor-libs d9c578fb. A save of `rules.json` or `config.json` now takes a lock and keeps the
+- The libraries need phosphor-libs dfc77c22. A save of `rules.json` or `config.json` now takes a lock and keeps the
   changes of another process. A `rules.json` that has an error or became empty is no longer overwritten. The rules in
   memory stay in effect, and a save fails until the file is correct.
   ([workspace#198](https://github.com/phosphorworks/workspace/issues/198))
