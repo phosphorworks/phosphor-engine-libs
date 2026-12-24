@@ -791,6 +791,9 @@ void AutotileEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId
     m_pendingRetileScreens.removeIf([&matches](const QString& screenId) {
         return matches(screenId);
     });
+    m_changedBackgroundScreens.removeIf([&matches](const QString& screenId) {
+        return matches(screenId);
+    });
     m_retileRetryScreens.removeIf([&matches](const QString& screenId) {
         return matches(screenId);
     });

@@ -28,6 +28,7 @@
 #include <QScopeGuard>
 
 #include <algorithm>
+#include <utility>
 
 namespace PhosphorTileEngine {
 
@@ -319,7 +320,7 @@ void AutotileEngine::releaseMembership(const QString& windowId, const TilingStat
         // nothing either, so the hole would stay until the next insert or
         // close there. Remember the context, and retile it when it comes
         // back into view (see m_dirtyBackgroundContexts).
-        m_dirtyBackgroundContexts.insert(key);
+        noteBackgroundChange(key);
     }
     qCInfo(PhosphorTileEngine::lcTileEngine)
         << "reconcileDesktopMemberships: released" << windowId << "from desktop" << key.desktop << "of" << key.screenId
@@ -340,6 +341,61 @@ void AutotileEngine::dropFromOtherContexts(const QString& windowId, const Tiling
             continue;
         }
         releaseMembership(windowId, key);
+    }
+}
+
+void AutotileEngine::noteBackgroundChange(const TilingStateKey& key)
+{
+    m_dirtyBackgroundContexts.insert(key);
+    queuePlacementChanged(key.screenId);
+}
+
+void AutotileEngine::queuePlacementChanged(const QString& screenId)
+{
+    if (m_changedBackgroundScreens.isEmpty()) {
+        QMetaObject::invokeMethod(this, &AutotileEngine::announceBackgroundChanges, Qt::QueuedConnection);
+    }
+    m_changedBackgroundScreens.insert(screenId);
+}
+
+QList<TilingStateKey> AutotileEngine::contextsWithPendingRetile() const
+{
+    // A retile that found no geometry waits for its next try.
+    const QSet<QString> screens = m_pendingRetileScreens | m_retileRetryScreens;
+    QList<TilingStateKey> contexts;
+    contexts.reserve(screens.size());
+    for (const QString& screenId : screens) {
+        const TilingStateKey key = currentKeyForScreen(screenId);
+        if (m_states.containsKey(key)) {
+            contexts.append(key);
+        }
+    }
+    return contexts;
+}
+
+void AutotileEngine::noteLeftWithPendingRetile(const QList<TilingStateKey>& contexts)
+{
+    for (const TilingStateKey& key : contexts) {
+        if (key != currentKeyForScreen(key.screenId)) {
+            noteBackgroundChange(key);
+        }
+    }
+}
+
+void AutotileEngine::retileContextAfterChange(const TilingStateKey& key)
+{
+    if (key == currentKeyForScreen(key.screenId)) {
+        retileAfterOperation(key.screenId, true);
+    } else {
+        noteBackgroundChange(key);
+    }
+}
+
+void AutotileEngine::announceBackgroundChanges()
+{
+    const QSet<QString> screens = std::exchange(m_changedBackgroundScreens, {});
+    for (const QString& screenId : screens) {
+        Q_EMIT placementChanged(screenId);
     }
 }
 

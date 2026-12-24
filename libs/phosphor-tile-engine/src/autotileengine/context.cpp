@@ -135,11 +135,16 @@ void AutotileEngine::setCurrentDesktop(int desktop)
     // armed flag into m_isDesktopContextSwitch (|= so a simultaneous activity
     // change's flag is not lost).
     const int previous = m_context.currentDesktop();
+    const QList<TilingStateKey> waiting = contextsWithPendingRetile();
     const PhosphorEngine::ContextChange change = m_context.setCurrentDesktop(desktop);
     if (change.changed) {
+        noteLeftWithPendingRetile(waiting);
         qCInfo(PhosphorTileEngine::lcTileEngine)
             << "Switching autotile context: desktop" << previous << "->" << desktop;
         m_isDesktopContextSwitch |= change.armSwitch;
+        for (const QString& screenId : std::as_const(m_autotileScreens)) {
+            retileIfDirtyBackground(screenId);
+        }
     }
 }
 
@@ -151,8 +156,10 @@ void AutotileEngine::setCurrentDesktopForScreen(const QString& screenId, int des
     // exists to provide. Arm the (global) desktop-switch flag exactly like
     // setCurrentDesktop so the effect's desktop-switch pass runs.
     const int previous = m_context.screenDesktop(screenId);
+    const QList<TilingStateKey> waiting = contextsWithPendingRetile();
     const PhosphorEngine::ContextChange change = m_context.setCurrentDesktopForScreen(screenId, desktop);
     if (change.changed) {
+        noteLeftWithPendingRetile(waiting);
         qCInfo(PhosphorTileEngine::lcTileEngine)
             << "Switching autotile context for screen" << screenId << "desktop" << previous << "->" << desktop;
         m_isDesktopContextSwitch |= change.armSwitch;
@@ -239,8 +246,10 @@ void AutotileEngine::setCurrentActivity(const QString& activity)
     // only log the actual change and OR the armed flag (|= so a simultaneous
     // desktop change's flag is not lost).
     const QString previous = m_context.currentActivity();
+    const QList<TilingStateKey> waiting = contextsWithPendingRetile();
     const PhosphorEngine::ContextChange change = m_context.setCurrentActivity(activity);
     if (change.changed) {
+        noteLeftWithPendingRetile(waiting);
         qCInfo(PhosphorTileEngine::lcTileEngine)
             << "Switching autotile context: activity" << previous << "->" << activity;
         m_isDesktopContextSwitch |= change.armSwitch;
@@ -329,6 +338,8 @@ void AutotileEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicat
                 // Pin to current effective desktop (which is the desktop where
                 // the PhosphorTiles::TilingState actually lives).
                 m_context.setStickyPin(screenId, key.desktop);
+                // Every other desktop has the tiles of the pinned one now.
+                queuePlacementChanged(screenId);
                 qCInfo(PhosphorTileEngine::lcTileEngine)
                     << "Pinning screen" << screenId << "to desktop" << key.desktop << "(all"
                     << (tiled.size() + floating.size()) << "windows sticky)";
@@ -336,6 +347,7 @@ void AutotileEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicat
         } else {
             if (phase == PhosphorEngine::StickyPinPhase::Release && m_context.hasStickyPin(screenId)) {
                 int pinnedDesktop = m_context.takeStickyPin(screenId);
+                queuePlacementChanged(screenId);
                 qCInfo(PhosphorTileEngine::lcTileEngine)
                     << "Unpinning screen" << screenId << "from desktop" << pinnedDesktop;
 

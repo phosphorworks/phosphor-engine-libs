@@ -248,7 +248,7 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
     // If we removed the window from a different screen, retile that one too so
     // its remaining windows fill the gap left by the departure.
     if (preview.hadPriorState && !preview.priorSameScreen) {
-        retileAfterOperation(preview.priorKey.screenId, /*operationSucceeded=*/true);
+        retileContextAfterChange(preview.priorKey);
     }
     return true;
 }
@@ -480,7 +480,7 @@ void AutotileEngine::cancelDragInsertPreview(bool dragStillActive)
 
     retileAfterOperation(p.targetScreenId, /*operationSucceeded=*/true);
     if (p.hadPriorState && !p.priorSameScreen) {
-        retileAfterOperation(p.priorKey.screenId, /*operationSucceeded=*/true);
+        retileContextAfterChange(p.priorKey);
     }
 }
 

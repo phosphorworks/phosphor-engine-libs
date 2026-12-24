@@ -1564,6 +1564,20 @@ private:
     /// none), with the algorithm's remove hook per state. For the paths on
     /// which the window leaves the engine or its screen.
     void dropFromOtherContexts(const QString& windowId, const PhosphorEngine::TilingStateKey& keepKey);
+    /// The tiles of @p key changed while it is not on screen. Its next return
+    /// retiles it, and placementChanged tells of the change now, because a rule
+    /// can depend on the number of tiles there.
+    void noteBackgroundChange(const PhosphorEngine::TilingStateKey& key);
+    /// Queues placementChanged, because the callers are in the middle of a
+    /// change. One signal for each screen follows a burst.
+    void queuePlacementChanged(const QString& screenId);
+    void announceBackgroundChanges();
+    /// The contexts on screen that wait for a retile. A switch away from one
+    /// before that retile leaves it with a change that nothing told of.
+    QList<PhosphorEngine::TilingStateKey> contextsWithPendingRetile() const;
+    void noteLeftWithPendingRetile(const QList<PhosphorEngine::TilingStateKey>& contexts);
+    /// Retiles @p key when it is on screen, and else notes its change.
+    void retileContextAfterChange(const PhosphorEngine::TilingStateKey& key);
     /// Retile @p screenId if its current context was mutated while in the
     /// background (see m_dirtyBackgroundContexts).
     void retileIfDirtyBackground(const QString& screenId);
@@ -2271,9 +2285,13 @@ private:
     /// Nothing retiles a background context, and the identical-set desktop
     /// switch deliberately retiles nothing, so the hole the release left
     /// would stay until the next insert or close there. Each entry is
-    /// consumed by the context's next return (setCurrentDesktopForScreen /
-    /// setCurrentActivity), which schedules the retile it owes.
+    /// consumed by the context's next return (setCurrentDesktop,
+    /// setCurrentDesktopForScreen or setCurrentActivity), which schedules the
+    /// retile it owes. A context whose retile ran out of tries with no
+    /// geometry is here too, until a retile finds one.
     QSet<PhosphorEngine::TilingStateKey> m_dirtyBackgroundContexts;
+    /// The screens that announceBackgroundChanges() tells of.
+    QSet<QString> m_changedBackgroundScreens;
     bool m_retilePending = false;
 
     // Bounded retry for transient screen geometry failures.

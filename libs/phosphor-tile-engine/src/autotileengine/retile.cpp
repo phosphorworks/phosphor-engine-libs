@@ -132,6 +132,9 @@ void AutotileEngine::scheduleRetileRetry(const QString& screenId)
             << "- screen geometry may be permanently unavailable";
         m_retileRetryCount.remove(screenId);
         m_retileRetryScreens.remove(screenId);
+        // The geometry can come back while the screen shows another desktop.
+        // This one is then laid out when it comes back into view.
+        m_dirtyBackgroundContexts.insert(currentKeyForScreen(screenId));
         return;
     }
     ++count;
@@ -578,6 +581,7 @@ void AutotileEngine::retileScreen(const QString& screenId)
         // Geometry valid — clear any pending retry state for this screen.
         m_retileRetryCount.remove(screenId);
         m_retileRetryScreens.remove(screenId);
+        m_dirtyBackgroundContexts.remove(currentKeyForScreen(screenId));
     }
 
     // Step 1: Recover overflow windows when room is available.
@@ -661,6 +665,8 @@ void AutotileEngine::retileScreen(const QString& screenId)
         // batch/passive channel.
         Q_EMIT windowFloatingStateSynced(wid, false, screenId);
     }
+    // This signal also tells of the desktops out of view.
+    m_changedBackgroundScreens.remove(screenId);
     Q_EMIT placementChanged(screenId);
 }
 
