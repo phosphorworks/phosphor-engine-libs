@@ -260,7 +260,7 @@ void OverlayService::updateLabelsTextureForWindow(QQuickItem* slot, const QVaria
     if (!slot) {
         return;
     }
-    const LabelFontSettings lfs = extractLabelFontSettings(m_settings);
+    const LabelFontSettings lfs = extractLabelFontSettings(m_settings, slot);
     // Slot is anchors.fill: parent on the shell window, so its size
     // matches the shell - which has been sized to the per-screen rect.
     const QSize size(qMax(1, static_cast<int>(slot->width())), qMax(1, static_cast<int>(slot->height())));

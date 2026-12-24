@@ -78,7 +78,10 @@ public:
     /// a width/height pair because the ratio is only reachable through its
     /// window, and a logical-resolution texture is upscaled by the shader (see
     /// ZoneLabelTextureBuilder::build). A null item yields a null image.
-    Q_INVOKABLE QImage buildLabelsTexture(const QVariantList& zones, QQuickItem* target) const;
+    /// @p fontFamily is the family of the numbers. An empty one gives the font of
+    /// the process.
+    Q_INVOKABLE QImage buildLabelsTexture(const QVariantList& zones, QQuickItem* target,
+                                          const QString& fontFamily) const;
 
     /// Current Plasma wallpaper as a texture, or null if unavailable. This is
     /// the SAMPLER feed, for a pack that declares `useWallpaper`.

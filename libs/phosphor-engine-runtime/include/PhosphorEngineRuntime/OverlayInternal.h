@@ -64,15 +64,23 @@ struct LabelFontSettings
     bool fontStrikeout = false;
 };
 
-inline LabelFontSettings extractLabelFontSettings(const IZoneVisualizationSettings* settings)
+/// @p slot is the main overlay slot. With no font family in the settings, its
+/// `defaultLabelFontFamily` gives the family: the font of the design is known to
+/// QML only, and the plain overlay shows the same one.
+inline LabelFontSettings extractLabelFontSettings(const IZoneVisualizationSettings* settings, const QObject* slot)
 {
     LabelFontSettings s;
+    if (slot) {
+        s.fontFamily = slot->property("defaultLabelFontFamily").toString();
+    }
     if (!settings) {
         return s;
     }
     s.fontColor = settings->labelFontColor();
     s.backgroundColor = QGuiApplication::palette().color(QPalette::Active, QPalette::Base);
-    s.fontFamily = settings->labelFontFamily();
+    if (const QString family = settings->labelFontFamily(); !family.isEmpty()) {
+        s.fontFamily = family;
+    }
     s.fontSizeScale = settings->labelFontSizeScale();
     s.fontWeight = settings->labelFontWeight();
     s.fontItalic = settings->labelFontItalic();

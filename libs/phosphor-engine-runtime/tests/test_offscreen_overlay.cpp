@@ -263,6 +263,22 @@ QQuickItem* findCheatsheetContent(QQuickItem* item)
     return nullptr;
 }
 
+/// The slot of the zone overlay in the shell.
+QQuickItem* findMainOverlaySlot(QQuickItem* item)
+{
+    if (item->metaObject()->indexOfProperty("labelsTexture") >= 0
+        && item->metaObject()->indexOfProperty("previewZones") >= 0) {
+        return item;
+    }
+    const auto children = item->childItems();
+    for (QQuickItem* child : children) {
+        if (QQuickItem* found = findMainOverlaySlot(child)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
 /// The slot of the displays in the shell.
 QQuickItem* findOsdSlot(QQuickItem* item)
 {
@@ -1030,6 +1046,26 @@ private Q_SLOTS:
             // returns the idle shell to Hidden.
             Q_EMIT offscreenWindow->frameSwapped();
             QCoreApplication::processEvents();
+
+            // The zone numbers that a shader draws have the font of the plain
+            // overlay: the family of the user, or the font of the design.
+            {
+                QQuickItem* const mainSlot = findMainOverlaySlot(offscreenWindow->contentItem());
+                QVERIFY(mainSlot != nullptr);
+                Settings labelSettings;
+                const auto forget = qScopeGuard([&labelSettings]() {
+                    labelSettings.setLabelFontFamily(QString());
+                });
+                labelSettings.setLabelFontFamily(QString());
+                auto* const metrics = qmlEngine(mainSlot)->singletonInstance<QObject*>("Phosphor.Design", "Metrics");
+                QVERIFY(metrics != nullptr);
+                const QString designFont = metrics->property("fontMono").toString();
+                QVERIFY(!designFont.isEmpty());
+                QCOMPARE(extractLabelFontSettings(&labelSettings, mainSlot).fontFamily, designFont);
+                labelSettings.setLabelFontFamily(QStringLiteral("Label Test Font"));
+                QCOMPARE(extractLabelFontSettings(&labelSettings, mainSlot).fontFamily,
+                         QStringLiteral("Label Test Font"));
+            }
 
             // A display that is up takes the colors of a new scheme.
             // The pack stands for the border of a card, which has a tone of the text

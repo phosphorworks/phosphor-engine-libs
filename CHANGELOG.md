@@ -253,6 +253,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-placement-settings`: the field for a new preset size shows "55%", with no gap before the sign.
 - Four texts of the overlays show at weight 500, as the design says: the number of the navigation OSD, a shader error,
   and the notes for no zones and no layouts. They set no weight, so they showed at 400.
+- `phosphor-engine-runtime`, `phosphor-placement-settings`: the zone numbers that a zone shader draws, on the screen and
+  in the preview of a shader, have the font of the plain overlay when the user selected none. They had the font of the
+  process. The preview also shows the font that the user selected. `extractLabelFontSettings()` takes the overlay slot,
+  which breaks the API.
 - `phosphor-scroll-engine`: a cancelled interactive resize leaves the strip as it is. Before, the strip went back to the
   start of the resize. It lost each window that opened since then and showed a gap for each window that closed.
 - `phosphor-tile-engine`: an interactive resize that ends after a window opened or closed changes no split ratio. Before,

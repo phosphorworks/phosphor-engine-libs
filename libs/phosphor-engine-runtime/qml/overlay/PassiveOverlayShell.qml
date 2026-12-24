@@ -690,6 +690,9 @@ Item {
         property color pictureBorderColor: Components.ZoneColorDefaults.previewZoneBorderColor
         property color labelFontColor: Theme.text
         property string fontFamily: ""
+        // The family of the zone numbers when `fontFamily` is empty. The C++ side
+        // reads it for the numbers that a zone shader draws.
+        readonly property string defaultLabelFontFamily: Metrics.fontMono
         property real fontSizeScale: 1
         property int fontWeight: Metrics.weightStrong
         property bool fontItalic: false
