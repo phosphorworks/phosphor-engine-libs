@@ -210,6 +210,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: after a repair of a broken `rules.json`, the next change of a disable list reads the file
   again first. Before, a host that holds the reload of changed files got a refusal for each change until a restart. The
   change keeps the entries that the file got or lost in the repair.
+- `phosphor-zones`: a new layout does not replace the other layouts in memory. When its file came before theirs, the
+  registry built each layout again after its own save, and the highlighted zones were lost.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-tile-engine`, `phosphor-engine-runtime`: a screen that changes to tiling keeps its focused window. Before,
   `managedFocusedWindow` was empty until the user changed the focus, so a window map marked the wrong window.
 - `phosphor-placement-settings`: the switches for the visibility, the automatic assignment and the aspect ratio of a
