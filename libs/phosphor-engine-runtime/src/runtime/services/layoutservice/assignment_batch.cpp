@@ -42,7 +42,7 @@ void LayoutService::stageOrApply(const QString& resolvedId)
 void LayoutService::markScreensWithStoredAssignments(AssignmentFamily family)
 {
     // Every batch setter routes through LayoutRegistry::applyBatchAssignments,
-    // which DROPS every rule of the family before rebuilding from the incoming
+    // which clears each context of the family that is not in the incoming
     // map. A screen whose assignment is removed by being absent from that map
     // therefore changes, but marking only the map's own keys never recorded it —
     // so it was never resnapped and never appeared in assignmentChangesApplied,
@@ -132,8 +132,8 @@ void LayoutService::setAllScreenAssignments(const QVariantMap& assignments)
         QString layoutId = it.value().toString();
         // The reserved snapping opt-out word is a storable value, not a UUID:
         // rejecting it here is DATA LOSS, because the paired getter emits it
-        // and the batch apply drops the whole rule family before this
-        // validation re-adds entries — a skipped key deletes the stored
+        // and the batch apply clears a context that is not in the list. A
+        // skipped key deletes the stored
         // opt-out on a get->set round trip. Same exemption setAssignmentEntry
         // gives the word.
         if (!layoutId.isEmpty() && requiresManualLayoutValidation(layoutId)) {
@@ -186,8 +186,8 @@ void LayoutService::setAllDesktopAssignments(const QVariantMap& assignments)
         QString layoutId = it.value().toString();
         // The reserved snapping opt-out word is a storable value, not a UUID:
         // rejecting it here is DATA LOSS, because the paired getter emits it
-        // and the batch apply drops the whole rule family before this
-        // validation re-adds entries — a skipped key deletes the stored
+        // and the batch apply clears a context that is not in the list. A
+        // skipped key deletes the stored
         // opt-out on a get->set round trip. Same exemption setAssignmentEntry
         // gives the word.
         if (!layoutId.isEmpty() && requiresManualLayoutValidation(layoutId)) {
@@ -228,8 +228,8 @@ void LayoutService::setAllActivityAssignments(const QVariantMap& assignments)
         QString layoutId = it.value().toString();
         // The reserved snapping opt-out word is a storable value, not a UUID:
         // rejecting it here is DATA LOSS, because the paired getter emits it
-        // and the batch apply drops the whole rule family before this
-        // validation re-adds entries — a skipped key deletes the stored
+        // and the batch apply clears a context that is not in the list. A
+        // skipped key deletes the stored
         // opt-out on a get->set round trip. Same exemption setAssignmentEntry
         // gives the word.
         if (!layoutId.isEmpty() && requiresManualLayoutValidation(layoutId)) {
@@ -272,8 +272,8 @@ void LayoutService::setAllCombinedAssignments(const QVariantMap& assignments)
         const QString layoutId = it.value().toString();
         // The reserved snapping opt-out word is a storable value, not a UUID:
         // rejecting it here is DATA LOSS, because the paired getter emits it
-        // and the batch apply drops the whole rule family before this
-        // validation re-adds entries — a skipped key deletes the stored
+        // and the batch apply clears a context that is not in the list. A
+        // skipped key deletes the stored
         // opt-out on a get->set round trip. Same exemption setAssignmentEntry
         // gives the word.
         if (!layoutId.isEmpty() && requiresManualLayoutValidation(layoutId)) {

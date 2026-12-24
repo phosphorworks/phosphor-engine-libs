@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
-// An assignment whose save is refused is still in effect, so the registry
-// tells its listeners and finishes the change.
+// An assignment takes effect: also when its save is refused, and also when the
+// user switched its rule off before.
 
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/Layout.h>
@@ -30,7 +30,11 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
+#include <functional>
 #include <memory>
+#include <optional>
+#include <utility>
 
 using PhosphorZones::AssignmentEntry;
 using PhosphorZones::Layout;
@@ -69,6 +73,21 @@ private:
         QFile file(m_store->filePath());
         QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
         QVERIFY(file.write("{ broken user edit") > 0);
+    }
+
+    static QUuid assignmentId(int desktop)
+    {
+        return PhosphorEngineRules::ContextRuleBridge::assignmentRuleIdFor(kScreen, desktop, QString());
+    }
+
+    bool switchOff(const QUuid& id)
+    {
+        std::optional<PhosphorRules::Rule> rule = m_store->ruleSet().ruleById(id);
+        if (!rule) {
+            return false;
+        }
+        rule->enabled = false;
+        return m_store->updateRule(*rule);
     }
 
 private Q_SLOTS:
@@ -723,6 +742,515 @@ private Q_SLOTS:
         QCOMPARE(m_registry->sessionAssignmentCount(), 0);
         QCOMPARE(assigned.count(), 2);
         QCOMPARE(m_store->ruleSet().rules(), rules);
+    }
+
+    /// Each write of an assignment switches its rule on again.
+    void switchedOffRule_isSwitchedOnByAnAssignment()
+    {
+        const QString first = m_first->id().toString();
+        const auto now = [this](int desktop) {
+            return m_registry->layoutForScreen(kScreen, desktop, QString());
+        };
+        m_registry->assignLayout(kScreen, 1, QString(), m_first);
+        QVERIFY(switchOff(assignmentId(1)));
+        QCOMPARE(m_registry->assignmentSource(kScreen, 1, QString()), LayoutRegistry::AssignmentSource::Default);
+        m_registry->assignLayout(kScreen, 1, QString(), m_first);
+        QCOMPARE(now(1), m_first);
+        QVERIFY(m_store->ruleSet().ruleById(assignmentId(1))->enabled);
+
+        QVERIFY(switchOff(assignmentId(1)));
+        LayoutRegistry::AssignmentUpdate update;
+        update.screenId = kScreen;
+        update.virtualDesktop = 1;
+        update.entry.snappingLayout = m_second->id().toString();
+        QVERIFY(m_registry->saveAssignmentEntries({update}));
+        QCOMPARE(now(1), m_second);
+
+        // A caller that gives back the whole list switches on only what it changed.
+        m_registry->assignLayout(kScreen, 2, QString(), m_first);
+        QVERIFY(switchOff(assignmentId(1)));
+        QVERIFY(switchOff(assignmentId(2)));
+        m_registry->setAllDesktopAssignments({{{kScreen, 1}, m_second->id().toString()}, {{kScreen, 2}, first}});
+        QVERIFY(!m_store->ruleSet().ruleById(assignmentId(1))->enabled);
+        QVERIFY(!m_store->ruleSet().ruleById(assignmentId(2))->enabled);
+        m_registry->setAllDesktopAssignments({{{kScreen, 1}, first}, {{kScreen, 2}, first}});
+        QCOMPARE(now(1), m_first);
+        QVERIFY(m_store->ruleSet().ruleById(assignmentId(1))->enabled);
+        QVERIFY(!m_store->ruleSet().ruleById(assignmentId(2))->enabled);
+        PhosphorRules::RuleStore store(m_store->filePath());
+        QVERIFY(store.ruleSet().ruleById(assignmentId(1))->enabled);
+    }
+
+    /// The other actions of the rule stay off, because no caller asked for them.
+    void switchedOffRule_keepsItsOtherActionsOff()
+    {
+        PhosphorRules::RuleAction lock;
+        lock.type = QString(PhosphorEngineRules::ActionType::LockContext);
+        lock.params.insert(PhosphorEngineRules::ActionParam::Value, true);
+        const QString second = m_second->id().toString();
+        const QUuid id = assignmentId(1);
+        const QList<std::function<void()>> writers{
+            [this] {
+                m_registry->assignLayout(kScreen, 1, QString(), m_second);
+            },
+            [this, &second] {
+                LayoutRegistry::AssignmentUpdate update;
+                update.screenId = kScreen;
+                update.virtualDesktop = 1;
+                update.entry.snappingLayout = second;
+                QVERIFY(m_registry->saveAssignmentEntries({update}));
+            },
+            [this, &second] {
+                m_registry->setAllDesktopAssignments({{{kScreen, 1}, second}});
+            },
+        };
+        for (const auto& write : writers) {
+            QVERIFY(m_store->setAllRules({}));
+            m_registry->assignLayout(kScreen, 1, QString(), m_first);
+            PhosphorRules::Rule mixed = *m_store->ruleSet().ruleById(id);
+            mixed.name = QStringLiteral("Mine");
+            mixed.actions.append(lock);
+            mixed.enabled = false;
+            QVERIFY(m_store->updateRule(mixed));
+
+            write();
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+            QCOMPARE(m_store->ruleSet().rules().size(), 2);
+            const PhosphorRules::Rule assigned = *m_store->ruleSet().ruleById(id);
+            QVERIFY(assigned.enabled);
+            QVERIFY(assigned.name.isEmpty());
+            QCOMPARE(assigned.actions.size(), 2);
+            const auto isLeft = [this, &mixed, &lock] {
+                const QList<PhosphorRules::Rule> rules = m_store->ruleSet().rules();
+                return std::any_of(rules.begin(), rules.end(), [&](const PhosphorRules::Rule& rule) {
+                    return !rule.enabled && rule.name == mixed.name
+                        && rule.actions == QList<PhosphorRules::RuleAction>{lock};
+                });
+            };
+            QVERIFY(isLeft());
+
+            // The next assignment finds the new rule.
+            m_registry->assignLayout(kScreen, 1, QString(), m_first);
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_first);
+            QCOMPARE(m_store->ruleSet().rules().size(), 2);
+            QVERIFY(isLeft());
+        }
+    }
+
+    /// A rule with an ID of its own keeps it, and the assignment gets the ID that
+    /// the desktops renumber by.
+    void switchedOffRule_keepsItsId()
+    {
+        PhosphorRules::RuleAction lock;
+        lock.type = QString(PhosphorEngineRules::ActionType::LockContext);
+        lock.params.insert(PhosphorEngineRules::ActionParam::Value, true);
+        PhosphorRules::Rule own = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QStringLiteral("Mine"), kScreen, 1, QString(), QStringLiteral("snapping"), m_first->id().toString(),
+            QString(), 5, QString());
+        own.id = QUuid::createUuid();
+        own.enabled = false;
+        own.actions.append(lock);
+        QVERIFY(m_store->setAllRules({own}));
+        m_registry->assignLayout(kScreen, 1, QString(), m_second);
+        QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+        QVERIFY(m_store->ruleSet().ruleById(assignmentId(1)).has_value());
+        QCOMPARE(m_store->ruleSet().ruleById(own.id)->actions, QList<PhosphorRules::RuleAction>{lock});
+    }
+
+    /// The user moved a rule to another desktop, and it kept its ID. A list for both desktops
+    /// takes effect on both, in each order.
+    void movedRule_doesNotHideAnAssignment()
+    {
+        PhosphorRules::RuleAction lock;
+        lock.type = QString(PhosphorEngineRules::ActionType::LockContext);
+        lock.params.insert(PhosphorEngineRules::ActionParam::Value, true);
+        for (const auto& [from, to] : {std::pair{1, 2}, std::pair{2, 1}}) {
+            PhosphorRules::Rule moved = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+                QStringLiteral("Mine"), kScreen, to, QString(), QStringLiteral("snapping"), m_first->id().toString(),
+                QString(), 5, QString());
+            moved.id = assignmentId(from);
+            moved.actions.append(lock);
+            QVERIFY(m_store->setAllRules({moved}));
+            const QString second = m_second->id().toString();
+            m_registry->setAllDesktopAssignments({{{kScreen, 1}, second}, {{kScreen, 2}, second}});
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 2, QString()), m_second);
+            QCOMPARE(m_store->ruleSet().rules().size(), 2);
+        }
+    }
+
+    /// A context that is not in the list loses its assignment, and its rule keeps the rest.
+    void listWithoutTheContext_clearsIt()
+    {
+        PhosphorRules::RuleAction lock;
+        lock.type = QString(PhosphorEngineRules::ActionType::LockContext);
+        lock.params.insert(PhosphorEngineRules::ActionParam::Value, true);
+        m_registry->assignLayout(kScreen, 1, QString(), m_first);
+        PhosphorRules::Rule mixed = *m_store->ruleSet().ruleById(assignmentId(1));
+        mixed.actions.append(lock);
+        QVERIFY(m_store->updateRule(mixed));
+        m_registry->setAllDesktopAssignments({});
+        QVERIFY(!m_registry->hasExplicitAssignment(kScreen, 1, QString()));
+        QCOMPARE(m_store->ruleSet().ruleById(mixed.id)->actions, QList<PhosphorRules::RuleAction>{lock});
+    }
+
+    /// Of two rules for one context, the assignment changes the one in effect.
+    void secondRuleOfTheContext_takesTheAssignment()
+    {
+        PhosphorRules::Rule own = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QStringLiteral("Mine"), kScreen, 1, QString(), QStringLiteral("snapping"), m_first->id().toString(),
+            QString(), 500, QString());
+        own.id = QUuid::createUuid();
+        for (const bool isBatch : {false, true}) {
+            QVERIFY(m_store->setAllRules({}));
+            m_registry->assignLayout(kScreen, 1, QString(), m_first);
+            QVERIFY(switchOff(assignmentId(1)));
+            QVERIFY(m_store->addRule(own));
+            if (isBatch) {
+                LayoutRegistry::AssignmentUpdate update;
+                update.screenId = kScreen;
+                update.virtualDesktop = 1;
+                update.entry.snappingLayout = m_second->id().toString();
+                QVERIFY(m_registry->saveAssignmentEntries({update}));
+            } else {
+                m_registry->assignLayout(kScreen, 1, QString(), m_second);
+            }
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+            QVERIFY(!m_store->ruleSet().ruleById(assignmentId(1))->enabled);
+            QCOMPARE(m_store->ruleSet().ruleById(own.id)->name, own.name);
+        }
+    }
+
+    /// The lists show the assignment that is in effect, so giving one back changes no rule.
+    void secondRuleOfTheContext_survivesARoundTrip()
+    {
+        const auto ruleOf = [](PhosphorZones::Layout* layout, int priority, bool isEnabled) {
+            PhosphorRules::Rule rule = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+                QString(), kScreen, 1, QString(), QStringLiteral("snapping"), layout->id().toString(), QString(),
+                priority, QString());
+            rule.id = QUuid::createUuid();
+            rule.enabled = isEnabled;
+            return rule;
+        };
+        const auto withoutMode = [](PhosphorRules::Rule rule) {
+            rule.actions.removeIf([](const PhosphorRules::RuleAction& action) {
+                return action.type == QLatin1String(PhosphorEngineRules::ActionType::SetEngineMode);
+            });
+            return rule;
+        };
+        const auto roundTrip = [this] {
+            QHash<QPair<QString, int>, QString> ids;
+            const auto entries = m_registry->desktopAssignments();
+            for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
+                ids.insert(it.key(), it.value().activeLayoutId());
+            }
+            m_registry->setAllDesktopAssignments(ids);
+        };
+        const QList<QList<PhosphorRules::Rule>> lists{
+            {ruleOf(m_first, 500, true), ruleOf(m_second, 100, true)},
+            {ruleOf(m_first, 100, true), ruleOf(m_second, 500, false)},
+            {ruleOf(m_second, 100, true), withoutMode(ruleOf(m_first, 500, true))},
+            {ruleOf(m_second, 100, false), withoutMode(ruleOf(m_first, 500, true))},
+        };
+        for (const QList<PhosphorRules::Rule>& list : lists) {
+            QVERIFY(m_store->setAllRules(list));
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_first);
+            QCOMPARE(m_registry->desktopAssignments().value({kScreen, 1}).snappingLayout, m_first->id().toString());
+            roundTrip();
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_first);
+            QCOMPARE(m_store->ruleSet().rules(), list);
+        }
+        QVERIFY(m_store->setAllRules({ruleOf(m_first, 500, false), ruleOf(m_second, 100, false)}));
+        roundTrip();
+        QVERIFY(!m_registry->hasEnabledAssignment(kScreen, 1, QString()));
+    }
+
+    /// The list keeps a rule whose layout is not loaded, and one with an ID in another
+    /// form stays off.
+    void unknownLayout_survivesARoundTrip()
+    {
+        PhosphorRules::Rule missing = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QString(), kScreen, 1, QString(), QStringLiteral("snapping"), QUuid::createUuid().toString(), QString(), 5,
+            QString());
+        PhosphorRules::Rule bare = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QString(), kScreen, 2, QString(), QStringLiteral("snapping"),
+            m_first->id().toString(QUuid::WithoutBraces).toUpper(), QString(), 6, QString());
+        bare.enabled = false;
+        const QList<PhosphorRules::Rule> list{missing, bare};
+        QVERIFY(m_store->setAllRules(list));
+        QHash<QPair<QString, int>, QString> ids;
+        const auto entries = m_registry->desktopAssignments();
+        QCOMPARE(entries.size(), 2);
+        for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
+            ids.insert(it.key(), it.value().activeLayoutId());
+        }
+        m_registry->setAllDesktopAssignments(ids);
+        QCOMPARE(m_store->ruleSet().rules(), list);
+    }
+
+    /// No list has a rule without a mode. A caller that names its layout does not
+    /// give a mode to a layout that is not loaded.
+    void unknownLayout_givesNoModeToALayoutOnlyRule()
+    {
+        const QString gone = QUuid::createUuid().toString();
+        PhosphorRules::Rule layoutOnly = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QString(), kScreen, 1, QString(), QStringLiteral("snapping"), gone, QString(), 5, QString());
+        layoutOnly.actions.removeIf([](const PhosphorRules::RuleAction& action) {
+            return action.type == QLatin1String(PhosphorEngineRules::ActionType::SetEngineMode);
+        });
+        const QList<PhosphorRules::Rule> list{layoutOnly};
+        QVERIFY(m_store->setAllRules(list));
+        QCOMPARE(m_registry->exactContextEntry(kScreen, 1, QString()).snappingLayout, gone);
+        for (const QString& id : {gone, QString()}) {
+            m_registry->setAllDesktopAssignments({{{kScreen, 1}, id}});
+            QCOMPARE(m_store->ruleSet().rules(), list);
+        }
+    }
+
+    /// The evaluator takes the last of two actions of a type, and so do the readers.
+    void secondActionOfAType_isTheOneInEffect()
+    {
+        m_registry->assignLayout(kScreen, 1, QString(), m_first);
+        PhosphorRules::Rule rule = *m_store->ruleSet().ruleById(assignmentId(1));
+        PhosphorRules::RuleAction second;
+        second.type = QString(PhosphorEngineRules::ActionType::SetSnappingLayout);
+        second.params.insert(PhosphorEngineRules::ActionParam::LayoutId, m_second->id().toString());
+        rule.actions.append(second);
+        QVERIFY(m_store->updateRule(rule));
+        QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+        QCOMPARE(m_registry->exactContextEntry(kScreen, 1, QString()).snappingLayout, m_second->id().toString());
+        m_registry->assignLayout(kScreen, 1, QString(), m_first);
+        QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_first);
+    }
+
+    void clear_takesEachRuleOfTheContext()
+    {
+        PhosphorRules::Rule own = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QStringLiteral("Mine"), kScreen, 1, QString(), QStringLiteral("snapping"), m_second->id().toString(),
+            QString(), 1, QString());
+        own.id = QUuid::createUuid();
+        for (const bool isBatch : {false, true}) {
+            QVERIFY(m_store->setAllRules({own}));
+            m_registry->assignLayout(kScreen, 2, QString(), m_first);
+            PhosphorRules::Rule top = own;
+            top.id = QUuid::createUuid();
+            top.priority = 900;
+            QVERIFY(m_store->addRule(top));
+            if (isBatch) {
+                LayoutRegistry::AssignmentUpdate update;
+                update.screenId = kScreen;
+                update.virtualDesktop = 1;
+                update.isCleared = true;
+                QVERIFY(m_registry->saveAssignmentEntries({update}));
+            } else {
+                m_registry->clearAssignment(kScreen, 1, QString());
+            }
+            QVERIFY(!m_registry->hasExplicitAssignment(kScreen, 1, QString()));
+            QCOMPARE(m_store->ruleSet().rules().size(), 1);
+        }
+    }
+
+    /// A rule with only a layout can be below the rule of the screen.
+    void layoutOnlyRule_takesEffectWithAnAssignment()
+    {
+        const QString second = m_second->id().toString();
+        const QList<std::function<void()>> writers{
+            [this] {
+                m_registry->assignLayout(kScreen, 1, QString(), m_second);
+            },
+            [this, &second] {
+                LayoutRegistry::AssignmentUpdate update;
+                update.screenId = kScreen;
+                update.virtualDesktop = 1;
+                update.entry.snappingLayout = second;
+                QVERIFY(m_registry->saveAssignmentEntries({update}));
+            },
+            [this, &second] {
+                m_registry->setAllDesktopAssignments({{{kScreen, 1}, second}});
+            },
+        };
+        for (const auto& write : writers) {
+            QVERIFY(m_store->setAllRules({}));
+            m_registry->assignLayout(kScreen, 0, QString(), m_first);
+            PhosphorRules::Rule own = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+                QStringLiteral("Mine"), kScreen, 1, QString(), QStringLiteral("snapping"), m_first->id().toString(),
+                QString(), 0, QString());
+            own.id = QUuid::createUuid();
+            own.actions.removeIf([](const PhosphorRules::RuleAction& action) {
+                return action.type == QLatin1String(PhosphorEngineRules::ActionType::SetEngineMode);
+            });
+            QVERIFY(m_store->addRule(own));
+            write();
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 2, QString()), m_first);
+            QCOMPARE(m_store->ruleSet().ruleById(own.id)->name, own.name);
+        }
+    }
+
+    /// Such a rule can also be above the others, and then it stays there.
+    void layoutOnlyRule_keepsAHigherPriority()
+    {
+        const auto layoutOnly = [this](int desktop, int priority) {
+            PhosphorRules::Rule rule = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+                QString(), kScreen, desktop, QString(), QStringLiteral("snapping"), m_first->id().toString(), QString(),
+                priority, QString());
+            rule.actions.removeIf([](const PhosphorRules::RuleAction& action) {
+                return action.type == QLatin1String(PhosphorEngineRules::ActionType::SetEngineMode);
+            });
+            return rule;
+        };
+        QVERIFY(m_store->setAllRules({layoutOnly(0, 500), layoutOnly(1, 900)}));
+        m_registry->assignLayout(kScreen, 1, QString(), m_second);
+        QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+    }
+
+    /// An entry without a layout takes the layout of the other rules of the context away.
+    void entryWithoutALayout_isNotFilledByAnotherRule()
+    {
+        const QString kTiling = QStringLiteral("tiling");
+        PhosphorRules::Rule modeOnly = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QString(), kScreen, 1, QString(), kTiling, QString(), QString(), 500, QString());
+        PhosphorRules::Rule algorithm = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QString(), kScreen, 1, QString(), kTiling, QString(), QStringLiteral("bsp"), 100, QString());
+        algorithm.id = QUuid::createUuid();
+        QVERIFY(m_store->setAllRules({modeOnly, algorithm}));
+        QCOMPARE(m_registry->exactContextEntry(kScreen, 1, QString()).tilingAlgorithm, QStringLiteral("bsp"));
+        LayoutRegistry::AssignmentUpdate update;
+        update.screenId = kScreen;
+        update.virtualDesktop = 1;
+        update.entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        QVERIFY(m_registry->saveAssignmentEntries({update}));
+        QCOMPARE(m_registry->exactContextEntry(kScreen, 1, QString()), update.entry);
+    }
+
+    /// The list of the desktops announces the desktop that changed, also when the screen
+    /// shows another one.
+    void desktopList_announcesTheChangedDesktop()
+    {
+        m_registry->assignLayout(kScreen, 2, QString(), m_first);
+        QSignalSpy spy(m_registry.get(), &LayoutRegistry::layoutAssigned);
+        m_registry->setAllDesktopAssignments({{{kScreen, 2}, m_second->id().toString()}});
+        QVERIFY(std::any_of(spy.cbegin(), spy.cend(), [this](const QList<QVariant>& arguments) {
+            return arguments.at(0) == kScreen && arguments.at(1) == 2
+                && arguments.at(2).value<PhosphorZones::Layout*>() == m_second;
+        }));
+    }
+
+    /// A rule with only a layout does not hide the mode of a second rule of the context.
+    void layoutOnlyRule_keepsTheModeOfTheOtherRule()
+    {
+        m_registry->assignLayoutById(kScreen, 1, QString(),
+                                     PhosphorLayout::LayoutId::makeAutotileId(QStringLiteral("bsp")));
+        PhosphorRules::Rule own = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QString(), kScreen, 1, QString(), QStringLiteral("snapping"), m_first->id().toString(), QString(),
+            m_store->ruleSet().ruleById(assignmentId(1))->priority, QString());
+        own.id = QUuid::createUuid();
+        own.priority += 100;
+        own.actions.removeIf([](const PhosphorRules::RuleAction& action) {
+            return action.type == QLatin1String(PhosphorEngineRules::ActionType::SetEngineMode);
+        });
+        QVERIFY(m_store->addRule(own));
+        QVERIFY(m_registry->exactContextDeclaresEngineMode(kScreen, 1, QString()));
+        const PhosphorZones::AssignmentEntry entry = m_registry->exactContextEntry(kScreen, 1, QString());
+        QCOMPARE(entry.mode, PhosphorZones::AssignmentEntry::Autotile);
+        QCOMPARE(entry.snappingLayout, m_first->id().toString());
+
+        // The change of one field takes effect and keeps the others.
+        m_registry->assignLayout(kScreen, 1, QString(), m_second);
+        QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+        QCOMPARE(m_registry->exactContextEntry(kScreen, 1, QString()).tilingAlgorithm, QStringLiteral("bsp"));
+    }
+
+    /// A rule that lost its assignment keeps its other actions, and gets the next
+    /// assignment back, above the one of the whole screen. It stays one rule,
+    /// with its ID and its name.
+    void clearedRule_doesNotHideTheNextAssignment()
+    {
+        PhosphorRules::RuleAction lock;
+        lock.type = QString(PhosphorEngineRules::ActionType::LockContext);
+        lock.params.insert(PhosphorEngineRules::ActionParam::Value, true);
+        const QString second = m_second->id().toString();
+        const QUuid id = assignmentId(1);
+        const QList<std::function<void()>> writers{
+            [this] {
+                m_registry->assignLayout(kScreen, 1, QString(), m_second);
+            },
+            [this, &second] {
+                LayoutRegistry::AssignmentUpdate update;
+                update.screenId = kScreen;
+                update.virtualDesktop = 1;
+                update.entry.snappingLayout = second;
+                QVERIFY(m_registry->saveAssignmentEntries({update}));
+            },
+            [this, &second] {
+                m_registry->setAllDesktopAssignments({{{kScreen, 1}, second}});
+            },
+        };
+        for (const auto& write : writers) {
+            QVERIFY(m_store->setAllRules({}));
+            m_registry->assignLayout(kScreen, 1, QString(), m_first);
+            PhosphorRules::Rule mixed = *m_store->ruleSet().ruleById(id);
+            mixed.name = QStringLiteral("Mine");
+            mixed.actions.append(lock);
+            QVERIFY(m_store->updateRule(mixed));
+            m_registry->clearAssignment(kScreen, 1, QString());
+            const PhosphorRules::Rule cleared = *m_store->ruleSet().ruleById(id);
+            QCOMPARE(cleared.actions, QList<PhosphorRules::RuleAction>{lock});
+            m_registry->assignLayout(kScreen, 0, QString(), m_first);
+
+            write();
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 2, QString()), m_first);
+            QCOMPARE(m_store->ruleSet().rules().size(), 2);
+            const PhosphorRules::Rule assigned = *m_store->ruleSet().ruleById(id);
+            QCOMPARE(assigned.name, cleared.name);
+            QCOMPARE(assigned.actions.size(), 3);
+            QVERIFY(assigned.actions.contains(lock));
+
+            // A cleared rule that the user switches off keeps its actions off.
+            m_registry->clearAssignment(kScreen, 1, QString());
+            QVERIFY(switchOff(id));
+            write();
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+            const QList<PhosphorRules::Rule> rules = m_store->ruleSet().rules();
+            QCOMPARE(rules.size(), 3);
+            QVERIFY(std::any_of(rules.begin(), rules.end(), [&cleared](const PhosphorRules::Rule& rule) {
+                return rule.name == cleared.name && rule.actions == cleared.actions && !rule.enabled;
+            }));
+        }
+    }
+
+    /// A second rule of the context that is switched off does not take the
+    /// assignment away from the cleared rule. That holds also when the second
+    /// rule already stores the same assignment.
+    void clearedRule_getsTheAssignmentBeforeASwitchedOffRule()
+    {
+        PhosphorRules::RuleAction lock;
+        lock.type = QString(PhosphorEngineRules::ActionType::LockContext);
+        lock.params.insert(PhosphorEngineRules::ActionParam::Value, true);
+        const QUuid id = assignmentId(1);
+        for (Layout* const layout : {m_first, m_second}) {
+            QVERIFY(m_store->setAllRules({}));
+            m_registry->assignLayout(kScreen, 1, QString(), m_first);
+            PhosphorRules::Rule mixed = *m_store->ruleSet().ruleById(id);
+            mixed.actions.append(lock);
+            QVERIFY(m_store->updateRule(mixed));
+            PhosphorRules::Rule off = mixed;
+            off.id = QUuid::createUuid();
+            off.enabled = false;
+            QVERIFY(m_store->addRule(off));
+            m_registry->clearAssignment(kScreen, 1, QString());
+            QCOMPARE(m_store->ruleSet().ruleById(id)->actions, QList<PhosphorRules::RuleAction>{lock});
+            QCOMPARE(m_store->ruleSet().ruleById(off.id)->actions, off.actions);
+
+            m_registry->assignLayout(kScreen, 1, QString(), layout);
+            QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), layout);
+            QCOMPARE(m_store->ruleSet().rules().size(), 2);
+            QCOMPARE(m_store->ruleSet().ruleById(id)->actions.size(), 3);
+            const PhosphorRules::Rule kept = *m_store->ruleSet().ruleById(off.id);
+            QVERIFY(!kept.enabled);
+            QCOMPARE(kept.actions, off.actions);
+        }
     }
 };
 

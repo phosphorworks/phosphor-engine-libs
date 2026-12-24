@@ -256,8 +256,8 @@ bool LayoutRegistry::shouldSkipLayoutAssignment(const QString& layoutId, const Q
         // Autotile ids, the bare scrolling sentinel, and the snapping opt-out
         // word are valid without a PhosphorZones::Layout* lookup. Skipping any
         // of them here would be DATA LOSS in the batch path:
-        // applyBatchAssignments drops the addressed rule family before this
-        // validation re-adds entries, so a rejected Scrolling context — or a
+        // applyBatchAssignments clears each context of the family whose entry
+        // this validation refuses, so a rejected Scrolling context — or a
         // snapping context explicitly set to no layout — would lose its
         // assignment for good on a get->set round trip.
         return false;

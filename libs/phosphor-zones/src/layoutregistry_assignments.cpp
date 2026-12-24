@@ -106,142 +106,27 @@ bool LayoutRegistry::upsertAssignmentRule(const QString& screenId, int virtualDe
                                           const AssignmentEntry& entry)
 {
     const OwnRuleWrite ownWrite(this);
-
-    // Pass the entry's mode through `modeToWireString` so a future Mode
-    // (e.g. Scrolling) round-trips without collapsing to Snapping/Autotile.
-    // The earlier `bool autotile` shape silently produced "snapping" for any
-    // mode that wasn't Autotile, which would corrupt a Scrolling assignment
-    // on save and round-trip back as Snapping on load.
-    const QString modeToken = modeToWireString(entry.mode);
-
-    const PWR::Rule* existing = findExactContextRule(screenId, virtualDesktop, activity);
-    // Priority is the only precedence value (highest wins per slot). On UPDATE
-    // preserve the rule's stored priority; on CREATE seed a winning top value so
-    // a freshly authored assignment outranks any prior one.
-    const int priority =
-        existing != nullptr ? existing->priority : nextAssignmentPriority(m_ruleStore->ruleSet().rules());
-    // Pass an empty rule name — the settings UI renders an auto-friendly
-    // title from the rule's match (with lookup-resolved screen/activity
-    // labels). Stamping a raw `screenId · Desktop N · Activity` here would
-    // bake connector strings and activity UUIDs into the stored rule.
-    PWR::Rule rule = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
-        QString(), screenId, virtualDesktop, activity, modeToken, entry.snappingLayout, entry.tilingAlgorithm, priority,
-        entry.scrollingTemplateLayout);
-
-    if (existing == nullptr) {
-        // A rule may already hold this DETERMINISTIC id without being claimable
-        // as an assignment — removeAssignmentRule strips the slot actions and
-        // keeps the rule alive for whatever else it carried, and a user can
-        // hand-edit one the same way. addRule rejects the colliding id, and
-        // reporting that as success made the context permanently unassignable
-        // with no diagnostic. Update the existing rule in place instead,
-        // merging the new slot actions onto its surviving ones.
-        const std::optional<PWR::Rule> byId = m_ruleStore->ruleSet().ruleById(rule.id);
-        if (byId.has_value()) {
-            PWR::Rule merged = rule;
-            merged.name = byId->name;
-            merged.managed = byId->managed;
-            merged.enabled = byId->enabled;
-            // Preserve the stored priority like the exact-rule branch above:
-            // a reclaim is an update of an existing rule, and re-seeding it to
-            // the fresh top value would silently change its precedence against
-            // the other context rules (and defeat the no-op guard below, since
-            // Rule::operator== compares priority).
-            merged.priority = byId->priority;
-            carryOverNonAssignmentActions(merged, *byId);
-            if (merged == *byId) {
-                retryRefusedSave(*m_ruleStore);
-                return false;
-            }
-            // As below: the assignment is in effect also when its save fails.
-            m_ruleStore->updateRule(merged);
-            return true;
-        }
-        // addRule() also answers false when only the save failed. The rule is
-        // in effect then, so the rest must follow.
-        if (!m_ruleStore->addRule(rule) && !m_ruleStore->contains(rule.id)) {
-            return false;
-        }
-        // The fresh top priority must not shadow the narrower assignments it
-        // now outranks: a screen-level write (the mode toggle, a bare
-        // assignLayoutToScreen) after per-desktop ones would otherwise
-        // resolve every desktop of that screen to itself.
-        QList<PWR::Rule> rules = m_ruleStore->ruleSet().rules();
-        for (const QUuid& id : liftNarrowerAssignmentsAbove(rules, rule)) {
-            for (const PWR::Rule& lifted : std::as_const(rules)) {
-                if (lifted.id == id) {
-                    m_ruleStore->updateRule(lifted);
-                    break;
-                }
-            }
-        }
-        return true;
-    }
-    rule.id = existing->id; // preserve the rule's identity across the update
-    // makeAssignmentRule always stamps enabled = true; an upsert must not
-    // silently re-enable a rule the user disabled. A disabled context
-    // assignment is still an explicit assignment — preserve the flag.
-    rule.enabled = existing->enabled;
-    // Preserve the user-facing identity too. makeAssignmentRule is handed an
-    // empty name, and the shape fallback in findExactContextRule claims
-    // user-authored pure assignment rules — which the rules editor lets the
-    // user name — so rebuilding without these blanked the name on the next
-    // Monitors-page write. It also broke the guard below: Rule::operator==
-    // compares name, so a named rule never compared equal and every
-    // identical re-apply still bumped the revision.
-    rule.name = existing->name;
-    rule.managed = existing->managed;
-    // And every action that is not one of the four assignment slots. The
-    // deterministic context id means this rebuild lands on the stored rule
-    // regardless of any purity gate upstream, so a merge is the only
-    // non-destructive rebuild. Runs before the no-op guard so a rule whose
-    // extra actions are unchanged still compares equal.
-    carryOverNonAssignmentActions(rule, *existing);
-    // NO-OP GUARD. RuleSet::updateRule has no equality check of its own, so an
-    // identical re-apply (the KCM's "apply all" over unchanged values) still
-    // bumped the store's monotonic revision — which drops all five context
-    // caches, rewrites rules.json and fans out rulesChanged — and the callers
-    // then emitted layoutAssigned for a layout that did not change. Violates
-    // "only emit signals when the value actually changes".
-    //
-    // Scoped deliberately to the WRITE, not to any downstream apply pass:
-    // suppressing an apply is what previously broke the scrolling→snapping
-    // restore. A genuine change still writes and still emits.
-    if (rule == *existing) {
+    QList<PWR::Rule> rules = m_ruleStore->ruleSet().rules();
+    if (!assignContext(rules, screenId, virtualDesktop, activity, entry)) {
         retryRefusedSave(*m_ruleStore);
         return false;
     }
-    m_ruleStore->updateRule(rule);
+    // The assignment is in effect also when its save fails.
+    m_ruleStore->setAllRules(rules);
     return true;
 }
 
 bool LayoutRegistry::removeAssignmentRule(const QString& screenId, int virtualDesktop, const QString& activity)
 {
     const OwnRuleWrite ownWrite(this);
-    const PWR::Rule* rule = findExactContextRule(screenId, virtualDesktop, activity);
-    if (rule == nullptr) {
+    QList<PWR::Rule> rules = m_ruleStore->ruleSet().rules();
+    if (!clearAssignmentRules(rules, screenId, virtualDesktop, activity)) {
         // The rule can still be in the file after a refused save.
         retryRefusedSave(*m_ruleStore);
         return false;
     }
-    // Symmetric with the rebuild paths' merge. findExactContextRule claims
-    // MIXED rules (a context assignment the user also hung a SetOpacity or
-    // LockContext on), so a wholesale removeRule here would destroy those
-    // extra actions when the user merely CLEARS the context's assignment on
-    // the Monitors page. Strip the four assignment slots instead and keep the
-    // rule alive for whatever else it carries; only delete it outright when
-    // nothing survives. Same shape purgeLayoutIdFromAssignments already
-    // uses for its Shape-2 rules.
-    PWR::Rule stripped;
-    carryOverNonAssignmentActions(stripped, *rule);
-    if (stripped.actions.isEmpty()) {
-        // The rule is gone from memory also when the save fails.
-        m_ruleStore->removeRule(rule->id);
-        return true;
-    }
-    PWR::Rule kept = *rule;
-    kept.actions = stripped.actions;
-    m_ruleStore->updateRule(kept);
+    // The assignment is gone from memory also when the save fails.
+    m_ruleStore->setAllRules(rules);
     return true;
 }
 
@@ -407,7 +292,7 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool*
         // A LAYOUT-ONLY exact-context rule (a SetSnappingLayout or
         // SetScrollingTemplate with no mode action) is a first-class supported
         // shape: findExactContextRule claims it through the same
-        // hasAnyAssignmentSlotAction test, and the batch rebuild spares it.
+        // hasAnyAssignmentSlotAction test.
         // Gating on the narrower predicate meant such a rule got neither the
         // sentinel rewrite nor an `affected` entry, so deleting its layout
         // erased the action outright, dropped the rule, and handed the context
@@ -855,31 +740,6 @@ bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& update
     QList<PWR::Rule> rules = m_ruleStore->ruleSet().rules();
     QSet<QPair<QString, int>> affected;
 
-    const auto findExactIndex = [&rules](const QString& screenId, int virtualDesktop,
-                                         const QString& activity) -> qsizetype {
-        const QUuid candidateId =
-            PhosphorEngineRules::ContextRuleBridge::assignmentRuleIdFor(screenId, virtualDesktop, activity);
-        qsizetype shapeMatch = -1;
-        for (qsizetype i = 0; i < rules.size(); ++i) {
-            const PWR::Rule& rule = rules.at(i);
-            if (rule.id == candidateId) {
-                if (hasEngineModeAction(rule) && matchIsExactContext(rule.match, screenId, virtualDesktop, activity)) {
-                    return i;
-                }
-                if (shapeMatch < 0 && hasAnyAssignmentSlotAction(rule)
-                    && matchIsExactContext(rule.match, screenId, virtualDesktop, activity)) {
-                    shapeMatch = i;
-                }
-                continue;
-            }
-            if (shapeMatch < 0 && hasAnyAssignmentSlotAction(rule)
-                && matchIsExactContext(rule.match, screenId, virtualDesktop, activity)) {
-                shapeMatch = i;
-            }
-        }
-        return shapeMatch;
-    };
-
     for (const AssignmentUpdate& update : updates) {
         // The screen shows another layout without them, also when no rule
         // changes.
@@ -888,68 +748,15 @@ bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& update
             affected.unite(dropped);
             affected.insert(qMakePair(update.screenId, update.virtualDesktop));
         }
-        const qsizetype existingIdx = findExactIndex(update.screenId, update.virtualDesktop, update.activity);
         if (update.isCleared) {
-            if (existingIdx >= 0) {
-                // The rule can hold more than the assignment, as in
-                // removeAssignmentRule().
-                PWR::Rule stripped;
-                carryOverNonAssignmentActions(stripped, rules.at(existingIdx));
-                if (stripped.actions.isEmpty()) {
-                    rules.removeAt(existingIdx);
-                } else {
-                    rules[existingIdx].actions = stripped.actions;
-                }
+            if (clearAssignmentRules(rules, update.screenId, update.virtualDesktop, update.activity)) {
                 affected.insert(qMakePair(update.screenId, update.virtualDesktop));
             }
             continue;
         }
-        const QString modeToken = modeToWireString(update.entry.mode);
-        const int priority = existingIdx >= 0 ? rules.at(existingIdx).priority : nextAssignmentPriority(rules);
-
-        PWR::Rule rule = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
-            QString(), update.screenId, update.virtualDesktop, update.activity, modeToken, update.entry.snappingLayout,
-            update.entry.tilingAlgorithm, priority, update.entry.scrollingTemplateLayout);
-
-        if (existingIdx >= 0) {
-            const PWR::Rule& existing = rules.at(existingIdx);
-            rule.id = existing.id;
-            rule.enabled = existing.enabled;
-            rule.name = existing.name;
-            rule.managed = existing.managed;
-            carryOverNonAssignmentActions(rule, existing);
-            if (rule != existing) {
-                rules[existingIdx] = std::move(rule);
-                affected.insert(qMakePair(update.screenId, update.virtualDesktop));
-            }
-            continue;
+        if (assignContext(rules, update.screenId, update.virtualDesktop, update.activity, update.entry)) {
+            affected.insert(qMakePair(update.screenId, update.virtualDesktop));
         }
-
-        qsizetype collidingIdx = -1;
-        for (qsizetype i = 0; i < rules.size(); ++i) {
-            if (rules.at(i).id == rule.id) {
-                collidingIdx = i;
-                break;
-            }
-        }
-        if (collidingIdx >= 0) {
-            const PWR::Rule& byId = rules.at(collidingIdx);
-            PWR::Rule merged = std::move(rule);
-            merged.name = byId.name;
-            merged.managed = byId.managed;
-            merged.enabled = byId.enabled;
-            merged.priority = byId.priority;
-            carryOverNonAssignmentActions(merged, byId);
-            if (merged != byId) {
-                rules[collidingIdx] = std::move(merged);
-                affected.insert(qMakePair(update.screenId, update.virtualDesktop));
-            }
-            continue;
-        }
-
-        rules.append(rule);
-        liftNarrowerAssignmentsAbove(rules, rule);
-        affected.insert(qMakePair(update.screenId, update.virtualDesktop));
     }
 
     // commitAllRules() keeps the old rules when the write is refused, so the
@@ -1097,6 +904,12 @@ bool LayoutRegistry::hasExplicitAssignment(const QString& screenId, int virtualD
     return hasExactContextRule(screenId, virtualDesktop, activity);
 }
 
+bool LayoutRegistry::hasEnabledAssignment(const QString& screenId, int virtualDesktop, const QString& activity) const
+{
+    const PWR::Rule* const rule = findExactContextRule(screenId, virtualDesktop, activity);
+    return rule && rule->enabled;
+}
+
 // Shared predicate for the two cascade visitors below: a resolved entry
 // with an EMPTY activeLayoutId() is still an EXPLICIT Snapping mode pin
 // when the user stored an ENABLED exact-context rule for this tuple that
@@ -1121,14 +934,10 @@ bool LayoutRegistry::hasExplicitSnappingModePin(const QString& sid, int virtualD
     if (const AssignmentEntry* session = sessionAssignmentFor(sid, virtualDesktop, activity)) {
         return session->mode == AssignmentEntry::Snapping;
     }
-    const PWR::Rule* exact = findExactContextRule(sid, virtualDesktop, activity);
-    // `enabled` is belt-and-braces: the evaluator already skips disabled
-    // rules, so a resolution that reaches this predicate normally came from
-    // an enabled rule — but findExactContextRule deliberately IGNORES the
-    // flag (upsert semantics), so the conjunct keeps the pin from anchoring
-    // on a disabled exact rule should the two ever pair up via a broader
-    // enabled rule resolving the same tuple.
-    return exact != nullptr && exact->enabled && hasEngineModeAction(*exact);
+    // The evaluator skips a rule that is switched off, so it is no pin.
+    const QList<PWR::Rule>& rules = m_ruleStore->ruleSet().rules();
+    const qsizetype exact = exactContextIndex(rules, sid, virtualDesktop, activity, true);
+    return exact >= 0 && rules.at(exact).enabled;
 }
 
 QString LayoutRegistry::assignmentIdForScreen(const QString& screenId, int virtualDesktop,

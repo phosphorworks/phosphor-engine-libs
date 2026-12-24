@@ -1223,7 +1223,8 @@ int EngineRuntime::restoreTilingAssignments()
  * A screen whose resolved assignment is already autotile or scrolling, or the
  * explicit snapping opt-out, is left alone, and so is one with nothing to
  * convert to (the global default is the no-algorithm word and the screen kept
- * no algorithm of its own).
+ * no algorithm of its own), and so is one whose rules the user switched off.
+ * When only the rule of the desktop is off, the rules of the whole screen change.
  * @note Callers MUST call updateEngineScreens() + updateLayoutFilter() and
  *       diffActiveAssignments() afterward — this function derives no per-screen
  *       state and publishes nothing itself. See the daemon.h docblock.
@@ -1248,6 +1249,13 @@ void EngineRuntime::handleSnappingToAutotile()
     // algorithm customization (mixed-mode: screen A snap → autotile, screen B
     // already autotile stays on its configured algorithm).
     const QString activity = currentActivity();
+    const auto isSwitchedOff = [this](const QString& screenId, int desktop) {
+        return m_layoutManager->hasExplicitAssignment(screenId, desktop, QString())
+            && !m_layoutManager->hasEnabledAssignment(screenId, desktop, QString());
+    };
+    const auto hasActivityRule = [this, &activity](const QString& screenId, int desktop) {
+        return !activity.isEmpty() && m_layoutManager->hasEnabledAssignment(screenId, desktop, activity);
+    };
     QStringList screensToConvert;
     const QStringList effectiveIds = m_screenManager->effectiveScreenIds();
     for (const QString& screenId : effectiveIds) {
@@ -1277,6 +1285,11 @@ void EngineRuntime::handleSnappingToAutotile()
         // avoids stamping a decision the user did not make.
         if (defaultAlgoId == PhosphorZones::NoTilingAlgorithm
             && m_layoutManager->tilingAlgorithmForScreen(screenId, desktop, activity).isEmpty()) {
+            continue;
+        }
+        // The rules that would hold the assignment are all switched off by the user.
+        if (isSwitchedOff(screenId, desktop) && isSwitchedOff(screenId, 0) && !hasActivityRule(screenId, desktop)
+            && !hasActivityRule(screenId, 0)) {
             continue;
         }
         screensToConvert.append(screenId);
@@ -1360,11 +1373,32 @@ void EngineRuntime::handleSnappingToAutotile()
             // stands rather than deleted: it keeps that activity's snapping
             // layout for when snapping comes back (assignLayoutById carries
             // the stored fields over), and it is the entry that answers the
-            // engine mode there whenever it outranks the one written below.
-            if (!activity.isEmpty() && m_layoutManager->hasExplicitAssignment(screenId, desktop, activity)) {
+            // engine mode there whenever it outranks the one written below. One
+            // that the user switched off answers nothing and stays off.
+            if (hasActivityRule(screenId, desktop)) {
                 m_layoutManager->assignLayoutById(screenId, desktop, activity, autotileId);
             }
-            m_layoutManager->assignLayoutById(screenId, desktop, QString(), autotileId);
+            // A desktop rule that the user switched off stays off too. The rules
+            // of the whole screen that are on change in its place. Without any
+            // rule that is on, the whole screen gets a new one.
+            if (!isSwitchedOff(screenId, desktop)) {
+                m_layoutManager->assignLayoutById(screenId, desktop, QString(), autotileId);
+                // The rule of the activity for all desktops can stand above it.
+                if (hasActivityRule(screenId, 0)
+                    && !PhosphorLayout::LayoutId::isAutotile(
+                        m_layoutManager->assignmentIdForScreen(screenId, desktop, activity))) {
+                    m_layoutManager->assignLayoutById(screenId, 0, activity, autotileId);
+                }
+                continue;
+            }
+            const bool hasScreenActivityRule = hasActivityRule(screenId, 0);
+            if (hasScreenActivityRule) {
+                m_layoutManager->assignLayoutById(screenId, 0, activity, autotileId);
+            }
+            if (m_layoutManager->hasEnabledAssignment(screenId, 0, QString())
+                || (!isSwitchedOff(screenId, 0) && !hasScreenActivityRule && !hasActivityRule(screenId, desktop))) {
+                m_layoutManager->assignLayoutById(screenId, 0, QString(), autotileId);
+            }
         }
     }
     // No reconcile here either, for the same reason as handleAutotileDisabled:

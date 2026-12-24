@@ -17,7 +17,10 @@
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
 
+#include <QUuid>
+
 #include <algorithm>
+#include <utility>
 
 namespace PhosphorZones::RuleHelpers {
 
@@ -147,10 +150,8 @@ bool isPureAssignmentRule(const PWR::Rule& rule)
     // NOT the claim predicate. findExactContextRule used to gate on this and
     // now uses hasAnyAssignmentSlotAction, because the rebuild paths carry
     // non-assignment actions across (carryOverNonAssignmentActions) and so no
-    // longer strip a mixed rule. The remaining users are the ones that need
-    // "pure" specifically: purgeLayoutIdFromAssignments' Shape-1 gate,
-    // and the two batch family DROPS, which spare a mixed rule so the rebuild
-    // can merge onto it rather than shadow it.
+    // longer strip a mixed rule. The remaining user is the one that needs
+    // "pure" specifically: purgeLayoutIdFromAssignments' Shape-1 gate.
     if (rule.actions.isEmpty()) {
         return false;
     }
@@ -168,8 +169,7 @@ bool hasAnyAssignmentSlotAction(const PWR::Rule& rule)
     // what else the rule carries. isPureAssignmentRule is the stricter "and
     // nothing else" form; this is the claim predicate, used where a MIXED
     // rule is still legitimately the rule that assigns a context. Admits a
-    // layout-only rule (SetSnappingLayout with no SetEngineMode), which the
-    // batch rebuild relies on.
+    // layout-only rule (SetSnappingLayout with no SetEngineMode).
     for (const PWR::RuleAction& action : rule.actions) {
         if (isAssignmentSlotAction(action)) {
             return true;
@@ -200,6 +200,177 @@ void carryOverNonAssignmentActions(PWR::Rule& rebuilt, const PWR::Rule& existing
     for (const PWR::RuleAction& action : existing.actions) {
         if (!isAssignmentSlotAction(action)) {
             rebuilt.actions.append(action);
+        }
+    }
+}
+
+qsizetype exactContextIndex(const QList<PWR::Rule>& rules, const QString& screenId, int virtualDesktop,
+                            const QString& activity, bool needsMode)
+{
+    const QUuid bridgeId = CRB::assignmentRuleIdFor(screenId, virtualDesktop, activity);
+    qsizetype active = -1;
+    qsizetype switchedOff = -1;
+    for (qsizetype i = 0; i < rules.size(); ++i) {
+        const PWR::Rule& rule = rules.at(i);
+        if (!(needsMode ? hasEngineModeAction(rule) : hasAnyAssignmentSlotAction(rule))
+            || !matchIsExactContext(rule.match, screenId, virtualDesktop, activity)) {
+            continue;
+        }
+        if (rule.enabled) {
+            // The first one of a priority wins, as in the evaluator.
+            if (active < 0 || rule.priority > rules.at(active).priority) {
+                active = i;
+            }
+        } else if (switchedOff < 0 || rule.id == bridgeId) {
+            switchedOff = i;
+        }
+    }
+    return active >= 0 ? active : switchedOff;
+}
+
+std::optional<AssignmentEntry> storedEntry(const QList<PWR::Rule>& rules, const QString& screenId, int virtualDesktop,
+                                           const QString& activity)
+{
+    const qsizetype index = exactContextIndex(rules, screenId, virtualDesktop, activity);
+    if (index < 0) {
+        return std::nullopt;
+    }
+    if (!rules.at(index).enabled) {
+        return entryFromRuleMatchActions(rules.at(index));
+    }
+    QList<const PWR::Rule*> active;
+    for (const PWR::Rule& rule : rules) {
+        if (rule.enabled && hasAnyAssignmentSlotAction(rule)
+            && matchIsExactContext(rule.match, screenId, virtualDesktop, activity)) {
+            active.append(&rule);
+        }
+    }
+    std::stable_sort(active.begin(), active.end(), [](const PWR::Rule* a, const PWR::Rule* b) {
+        return a->priority > b->priority;
+    });
+    PWR::Rule merged;
+    for (const PWR::Rule* const rule : std::as_const(active)) {
+        // From the end, because the evaluator takes the last action of a type.
+        for (auto it = rule->actions.crbegin(); it != rule->actions.crend(); ++it) {
+            const PWR::RuleAction& action = *it;
+            const bool isFilled =
+                std::any_of(merged.actions.cbegin(), merged.actions.cend(), [&action](const PWR::RuleAction& other) {
+                    return other.type == action.type;
+                });
+            if (isAssignmentSlotAction(action) && !isFilled) {
+                merged.actions.append(action);
+            }
+        }
+    }
+    return entryFromRuleMatchActions(merged);
+}
+
+bool storesEngineMode(const QList<PWR::Rule>& rules, const QString& screenId, int virtualDesktop,
+                      const QString& activity)
+{
+    const qsizetype withMode = exactContextIndex(rules, screenId, virtualDesktop, activity, true);
+    return withMode >= 0
+        && (rules.at(withMode).enabled
+            || !rules.at(exactContextIndex(rules, screenId, virtualDesktop, activity)).enabled);
+}
+
+bool assignContext(QList<PWR::Rule>& rules, const QString& screenId, int virtualDesktop, const QString& activity,
+                   const AssignmentEntry& entry)
+{
+    qsizetype index = exactContextIndex(rules, screenId, virtualDesktop, activity);
+    bool isCleared = false;
+    if (index < 0 || !rules.at(index).enabled) {
+        // A clear leaves the other actions of the rule in place. It is still the
+        // rule of this context, so the new assignment goes back into it. It also
+        // goes before a second rule that is switched off.
+        const QUuid bridgeId = CRB::assignmentRuleIdFor(screenId, virtualDesktop, activity);
+        const auto cleared = std::find_if(rules.cbegin(), rules.cend(), [&](const PWR::Rule& rule) {
+            return rule.enabled && rule.id == bridgeId
+                && matchIsExactContext(rule.match, screenId, virtualDesktop, activity);
+        });
+        isCleared = cleared != rules.cend();
+        if (isCleared) {
+            index = std::distance(rules.cbegin(), cleared);
+        }
+    }
+    if (index >= 0 && !isCleared && rules.at(index).enabled
+        && storesEngineMode(rules, screenId, virtualDesktop, activity)
+        && storedEntry(rules, screenId, virtualDesktop, activity) == entry) {
+        return false;
+    }
+    const bool keepsPriority = index >= 0 && hasEngineModeAction(rules.at(index));
+    const int stored = index >= 0 ? rules.at(index).priority : 0;
+    const int priority = keepsPriority ? stored : std::max(stored, nextAssignmentPriority(rules));
+    const QList<PWR::Rule> before = rules;
+    // An empty name: the user interface makes a title from the match, with the
+    // names of the screen and the activity.
+    PWR::Rule rule =
+        CRB::makeAssignmentRule(QString(), screenId, virtualDesktop, activity, modeToWireString(entry.mode),
+                                entry.snappingLayout, entry.tilingAlgorithm, priority, entry.scrollingTemplateLayout);
+    PWR::Rule others;
+    if (index >= 0) {
+        carryOverNonAssignmentActions(others, rules.at(index));
+    }
+    const bool staysOff = index >= 0 && !rules.at(index).enabled && !others.actions.isEmpty();
+    if (index >= 0 && !staysOff) {
+        const PWR::Rule& existing = rules.at(index);
+        rule.id = existing.id;
+        rule.name = existing.name;
+        rule.managed = existing.managed;
+        rule.actions += others.actions;
+        rules[index] = rule;
+    } else {
+        if (staysOff) {
+            rules[index].actions = others.actions;
+        }
+        // Another rule can have the id of the bridge: it is switched off, or
+        // the user changed its match. The new one needs this id,
+        // so that a renumbering of the desktops finds it.
+        for (PWR::Rule& other : rules) {
+            if (other.id == rule.id) {
+                other.id = QUuid::createUuid();
+            }
+        }
+        // Of two rules with one priority, the first one wins, so this one takes
+        // the place of the old one.
+        rules.insert(staysOff ? index : rules.size(), rule);
+    }
+    if (!keepsPriority) {
+        liftNarrowerAssignmentsAbove(rules, rule);
+    }
+    if (storedEntry(rules, screenId, virtualDesktop, activity) != entry) {
+        for (PWR::Rule& other : rules) {
+            if (other.enabled && other.id != rule.id
+                && matchIsExactContext(other.match, screenId, virtualDesktop, activity)) {
+                other.actions.removeIf(isAssignmentSlotAction);
+            }
+        }
+        rules.removeIf([](const PWR::Rule& other) {
+            return other.actions.isEmpty();
+        });
+    }
+    return rules != before;
+}
+
+bool clearAssignmentRules(QList<PWR::Rule>& rules, const QString& screenId, int virtualDesktop, const QString& activity)
+{
+    bool isChanged = false;
+    for (;;) {
+        const qsizetype index = exactContextIndex(rules, screenId, virtualDesktop, activity);
+        if (index < 0 || (isChanged && !rules.at(index).enabled)) {
+            return isChanged;
+        }
+        isChanged = true;
+        PWR::Rule others;
+        carryOverNonAssignmentActions(others, rules.at(index));
+        const bool wasEnabled = rules.at(index).enabled;
+        if (others.actions.isEmpty()) {
+            rules.removeAt(index);
+        } else {
+            rules[index].actions = others.actions;
+        }
+        if (!wasEnabled) {
+            return true;
         }
     }
 }

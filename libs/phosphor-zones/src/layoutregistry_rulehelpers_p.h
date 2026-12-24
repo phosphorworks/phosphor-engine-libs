@@ -25,6 +25,8 @@
 #include <QSet>
 #include <QString>
 
+#include <optional>
+
 namespace PhosphorRules {
 class MatchExpression;
 struct Rule;
@@ -129,12 +131,8 @@ bool hasScrollingTemplateAction(const PWR::Rule& rule);
 
 // True when every action on @p rule is one of the four assignment slots
 // (SetEngineMode / SetSnappingLayout / SetTilingAlgorithm /
-// SetScrollingTemplate). False on an empty action list. Used by the
-// shape-based fallback in
-// findExactContextRule to refuse to claim a user-authored rule that
-// carries non-assignment actions (SetOpacity, OverrideAnimation*, Float,
-// Exclude, ...) — admitting it would silently strip those actions
-// through the assignment-rebuild path.
+// SetScrollingTemplate). False on an empty action list. Used by
+// purgeLayoutIdFromAssignments.
 bool isPureAssignmentRule(const PWR::Rule& rule);
 
 // True when @p rule fills at least ONE assignment slot, whatever else it
@@ -153,9 +151,45 @@ bool hasAnyAssignmentSlotAction(const PWR::Rule& rule);
 // context rule in the rules editor.
 void carryOverNonAssignmentActions(PWR::Rule& rebuilt, const PWR::Rule& existing);
 
+// The index of the rule that assigns exactly this context, or -1. A rule that
+// also has other actions counts. When several rules do it, the one in effect
+// counts: the enabled rule with the highest priority. When all of them are
+// switched off, it is the one with the id of the bridge, or else the first one.
+// With @p needsMode, only a rule that also sets the engine mode counts.
+qsizetype exactContextIndex(const QList<PWR::Rule>& rules, const QString& screenId, int virtualDesktop,
+                            const QString& activity, bool needsMode = false);
+
+// The assignment that is stored for exactly this context, or nothing without a
+// rule. Each slot comes from the rule that the evaluator takes it from: the
+// enabled one with the highest priority that fills it. When all the rules are
+// switched off, it is the entry of the one that exactContextIndex() gives.
+std::optional<AssignmentEntry> storedEntry(const QList<PWR::Rule>& rules, const QString& screenId, int virtualDesktop,
+                                           const QString& activity);
+
+// Whether storedEntry() has its mode from a rule, and not by default.
+bool storesEngineMode(const QList<PWR::Rule>& rules, const QString& screenId, int virtualDesktop,
+                      const QString& activity);
+
+// Gives exactly this context the assignment @p entry, in effect. It goes to the
+// rule of the context, which keeps its id, name, priority and other actions and
+// is switched on. The other actions of a rule that the user switched off stay
+// off: that rule keeps them, and the assignment gets a rule of its own. So does
+// a context without a rule. A rule that set no mode can be below the wider
+// assignments, so it gets the priority of a new one. Another enabled rule of the
+// context loses its assignment when it would change the result. Returns whether
+// the rules changed.
+bool assignContext(QList<PWR::Rule>& rules, const QString& screenId, int virtualDesktop, const QString& activity,
+                   const AssignmentEntry& entry);
+
+// Takes the assignment from each enabled rule of exactly this context, or from
+// the switched-off one when none is enabled. A rule with other actions keeps
+// them. Returns whether the rules changed.
+bool clearAssignmentRules(QList<PWR::Rule>& rules, const QString& screenId, int virtualDesktop,
+                          const QString& activity);
+
 // Shape predicates for the per-screen-base / per-desktop / per-activity
-// context rule families — used by the batch setters to drop one family
-// before writing the new entries, and by the introspection helpers to keep
+// context rule families — used by the batch setters to clear the
+// contexts of one family that are not in the list, and by the introspection helpers to keep
 // their family filter identical to the batch setters'. Each gates on
 // MatchExpression::isContextOnly() before decoding (see matchIsExactContext
 // for why a window-property leaf must never classify as a context family

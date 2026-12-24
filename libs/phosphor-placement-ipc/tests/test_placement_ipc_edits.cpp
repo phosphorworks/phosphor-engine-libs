@@ -8,10 +8,13 @@
 
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIpc/IpcProtocol.h>
+#include <PhosphorTileEngine/AutotileConfig.h>
+#include <PhosphorTileEngine/AutotileEngine.h>
 
 #include <QFile>
 #include <QFileInfo>
 
+#include <algorithm>
 #include <functional>
 
 using namespace PlacementIpcTest;
@@ -521,6 +524,259 @@ private Q_SLOTS:
         QCoreApplication::processEvents();
         QCOMPARE(reasonOf(assignments("applySlot", {kSnapping, 1, kScreenA})), QStringLiteral("locked"));
         QCOMPARE(listed(), before);
+    }
+
+    /// An assignment has its effect, also when the user switched its rule off.
+    void switchedOffAssignment()
+    {
+        const QString layout = addLayout();
+        const QString other = addLayout();
+        const auto assign = [this](const QString& id) {
+            return faultOf(applyChanges({QJsonObject{{QStringLiteral("screen"), kScreenA},
+                                                     {QStringLiteral("desktop"), 1},
+                                                     {kMode, kSnapping},
+                                                     {kLayout, id}}}));
+        };
+        const auto switchOff = [this] {
+            const QJsonArray stored = storedRules();
+            return stored.size() == 1
+                ? faultOf(rules("setEnabled", {stored.at(0).toObject().value(QLatin1StringView("id")), false}))
+                : QString::number(stored.size());
+        };
+        QCOMPARE(assign(layout), kNoFault);
+        QCOMPARE(switchOff(), kNoFault);
+        QVERIFY(effect(kScreenA, 1).source != kSaved);
+        QCOMPARE(assign(layout), kNoFault);
+        QCOMPARE(effect(kScreenA, 1).source, kSaved);
+        QCOMPARE(effect(kScreenA, 1).layout, layout);
+
+        // A number key writes the rule of the current activity.
+        QCOMPARE(
+            faultOf(applyChanges(
+                {QJsonObject{{QStringLiteral("screen"), kScreenA}, {QStringLiteral("desktop"), 1}, {kClear, true}}})),
+            kNoFault);
+        QVERIFY(m_runtime->layoutManager()->applyQuickLayoutSlotEdits({{EngineMode::Snapping, 1, other}}));
+        const auto press = [this] {
+            const IpcReply reply = assignments("applySlot", {kSnapping, 1, kScreenA});
+            return reply.isError()
+                ? reply.errorCode
+                : AssignmentInfo::fromJson(reply.result.toObject()).value_or(AssignmentInfo()).source;
+        };
+        QCOMPARE(press(), kSaved);
+        QCOMPARE(switchOff(), kNoFault);
+        QVERIFY(effect(kScreenA, 1).source != kSaved);
+        QCOMPARE(press(), kSaved);
+        QCOMPARE(effect(kScreenA, 1).layout, other);
+        QCOMPARE(storedRules().size(), 1);
+    }
+
+    /// The switch of a mode in the settings names no assignment, so a rule of
+    /// the desktop stays off. The rule of the screen changes in its place, when it
+    /// is on.
+    void switchedOffDesktopAssignment_staysOffWhenTheModeChanges_data()
+    {
+        QTest::addColumn<bool>("hasScreenRule");
+        QTest::addColumn<bool>("isScreenRuleOn");
+        QTest::newRow("no rule of the screen") << false << false;
+        QTest::newRow("rule of the screen") << true << true;
+        QTest::newRow("both rules off") << true << false;
+    }
+    void switchedOffDesktopAssignment_staysOffWhenTheModeChanges()
+    {
+        QFETCH(const bool, hasScreenRule);
+        QFETCH(const bool, isScreenRuleOn);
+        const QString layout = addLayout();
+        m_runtime->settings()->setSnappingEnabled(true);
+        m_runtime->settings()->setAutotileEnabled(true);
+        QCOMPARE(faultOf(applyChanges({QJsonObject{{QStringLiteral("screen"), kScreenA},
+                                                   {QStringLiteral("desktop"), 1},
+                                                   {kMode, kSnapping},
+                                                   {kLayout, layout}}})),
+                 kNoFault);
+        const QJsonArray stored = storedRules();
+        QCOMPARE(stored.size(), 1);
+        const QJsonValue id = stored.at(0).toObject().value(QLatin1StringView("id"));
+        QCOMPARE(faultOf(rules("setEnabled", {id, false})), kNoFault);
+        if (hasScreenRule) {
+            QCOMPARE(faultOf(applyChanges(
+                         {QJsonObject{{QStringLiteral("screen"), kScreenA}, {kMode, kSnapping}, {kLayout, layout}}})),
+                     kNoFault);
+            const QJsonArray both = storedRules();
+            QCOMPARE(both.size(), 2);
+            for (const QJsonValue& rule : both) {
+                const QJsonValue other = rule[QLatin1StringView("id")];
+                if (other != id && !isScreenRuleOn) {
+                    QCOMPARE(faultOf(rules("setEnabled", {other, false})), kNoFault);
+                }
+            }
+        }
+
+        m_runtime->settings()->setSnappingEnabled(false);
+        // Without a rule that is on, the default mode of the screen is tiling now.
+        QTRY_COMPARE(effect(kScreenA, 1).mode, kTiling);
+        const QJsonArray after = storedRules();
+        QCOMPARE(after.size(), hasScreenRule ? 2 : 1);
+        for (const QJsonValue& rule : after) {
+            const bool isOn = rule[QLatin1StringView("enabled")].toBool(true);
+            QCOMPARE(isOn, rule[QLatin1StringView("id")] != id && isScreenRuleOn);
+        }
+        m_runtime->settings()->setSnappingEnabled(true);
+    }
+    /// The rule of the activity for all desktops changes in place of the switched-off one.
+    void switchedOffDesktopAssignment_changesTheRuleOfTheActivity()
+    {
+        const QString layout = addLayout();
+        const QString activity = m_activities->currentActivity();
+        QVERIFY(!activity.isEmpty());
+        m_runtime->settings()->setSnappingEnabled(true);
+        m_runtime->settings()->setAutotileEnabled(true);
+        QCOMPARE(faultOf(applyChanges({QJsonObject{{QStringLiteral("screen"), kScreenA},
+                                                   {QStringLiteral("desktop"), 1},
+                                                   {kMode, kSnapping},
+                                                   {kLayout, layout}}})),
+                 kNoFault);
+        const QJsonValue id = storedRules().at(0).toObject().value(QLatin1StringView("id"));
+        QCOMPARE(faultOf(rules("setEnabled", {id, false})), kNoFault);
+        QCOMPARE(faultOf(applyChanges({QJsonObject{{QStringLiteral("screen"), kScreenA},
+                                                   {QStringLiteral("activity"), activity},
+                                                   {kMode, kSnapping},
+                                                   {kLayout, layout}}})),
+                 kNoFault);
+        QCOMPARE(effect(kScreenA, 1).mode, kSnapping);
+
+        m_runtime->settings()->setSnappingEnabled(false);
+        QTRY_COMPARE(effect(kScreenA, 1).mode, kTiling);
+        // No rule comes for the screen, and the one of the desktop stays off.
+        const QJsonArray after = storedRules();
+        QCOMPARE(after.size(), 2);
+        for (const QJsonValue& rule : after) {
+            QCOMPARE(rule[QLatin1StringView("enabled")].toBool(true), rule[QLatin1StringView("id")] != id);
+        }
+        m_runtime->settings()->setSnappingEnabled(true);
+    }
+    /// The rule of the activity can stand above the one of the desktop, so both change.
+    void activityAssignment_doesNotHideTheModeOfTheDesktop()
+    {
+        const QString layout = addLayout();
+        const QString activity = m_activities->currentActivity();
+        QVERIFY(!activity.isEmpty());
+        m_runtime->settings()->setSnappingEnabled(true);
+        m_runtime->settings()->setAutotileEnabled(true);
+        const QJsonObject change{{QStringLiteral("screen"), kScreenA}, {kMode, kSnapping}, {kLayout, layout}};
+        QJsonObject ofDesktop = change;
+        ofDesktop.insert(QStringLiteral("desktop"), 1);
+        QJsonObject ofActivity = change;
+        ofActivity.insert(QStringLiteral("activity"), activity);
+        QCOMPARE(faultOf(applyChanges({ofDesktop})), kNoFault);
+        QCOMPARE(faultOf(applyChanges({ofActivity})), kNoFault);
+        QCOMPARE(effect(kScreenA, 1).mode, kSnapping);
+
+        m_runtime->settings()->setSnappingEnabled(false);
+        QTRY_COMPARE(effect(kScreenA, 1).mode, kTiling);
+        QCOMPARE(storedRules().size(), 2);
+        m_runtime->settings()->setSnappingEnabled(true);
+    }
+    /// A rule without a screen keeps the screen on zones. The engine changes no
+    /// rule that is off for it, and a new one comes only when the screen has none.
+    void switchedOffAssignments_underARuleForAllScreens_data()
+    {
+        QTest::addColumn<bool>("hasScreenRule");
+        QTest::newRow("both rules off") << true;
+        QTest::newRow("no rule of the screen") << false;
+    }
+    void switchedOffAssignments_underARuleForAllScreens()
+    {
+        QFETCH(const bool, hasScreenRule);
+        const QString layout = addLayout();
+        const QString tuned = QStringLiteral("columns");
+        m_runtime->settings()->setSnappingEnabled(true);
+        m_runtime->settings()->setAutotileEnabled(true);
+        m_runtime->settings()->setDefaultAutotileAlgorithm(tuned);
+        auto* const engine = qobject_cast<PhosphorTileEngine::AutotileEngine*>(m_runtime->autotileEngine());
+        QVERIFY(engine);
+        QTRY_COMPARE(engine->algorithmId(), tuned);
+        const QJsonObject allScreens{
+            {QStringLiteral("match"),
+             MatchExpression::makeLeaf(PhosphorRules::Field::VirtualDesktop, PhosphorRules::Operator::Equals, 1)
+                 .toJson()},
+            {QStringLiteral("actions"),
+             QJsonArray{
+                 QJsonObject{{QStringLiteral("type"), QString(PhosphorEngineRules::ActionType::SetEngineMode)},
+                             {QString(PhosphorEngineRules::ActionParam::Mode), kSnapping}},
+                 QJsonObject{{QStringLiteral("type"), QString(PhosphorEngineRules::ActionType::SetSnappingLayout)},
+                             {QString(PhosphorEngineRules::ActionParam::LayoutId), layout}}}}};
+        const IpcReply saved = rules("save", {allScreens});
+        QCOMPARE(faultOf(saved), kNoFault);
+        const QJsonValue common = saved.result.toObject().value(QLatin1StringView("id"));
+
+        QJsonObject change{{QStringLiteral("screen"), kScreenA}, {kMode, kSnapping}, {kLayout, layout}};
+        if (hasScreenRule) {
+            QCOMPARE(faultOf(applyChanges({change})), kNoFault);
+        }
+        change.insert(QStringLiteral("desktop"), 1);
+        QCOMPARE(faultOf(applyChanges({change})), kNoFault);
+        const QJsonArray before = storedRules();
+        QCOMPARE(before.size(), hasScreenRule ? 3 : 2);
+        for (const QJsonValue& rule : before) {
+            if (const QJsonValue id = rule[QLatin1StringView("id")]; id != common) {
+                QCOMPARE(faultOf(rules("setEnabled", {id, false})), kNoFault);
+            }
+        }
+        const QJsonArray off = storedRules();
+        QCOMPARE(effect(kScreenA, 1).mode, kSnapping);
+        engine->setGlobalSplitRatio(0.65);
+
+        m_runtime->settings()->setSnappingEnabled(false);
+        QCoreApplication::processEvents();
+        // A new rule of the screen comes only without one, and nothing goes on.
+        // The second screen has no rule that is off, so it always gets one.
+        const QJsonArray after = storedRules();
+        QCOMPARE(after.size(), 4);
+        int enabled = 0;
+        for (const QJsonValue& rule : after) {
+            enabled += rule[QLatin1StringView("enabled")].toBool(true) ? 1 : 0;
+        }
+        QCOMPARE(enabled, hasScreenRule ? 2 : 3);
+        // Another priority is no change for the user: a rule of a desktop stays
+        // above a new one of its screen.
+        for (const QJsonValue& rule : off) {
+            const QJsonValue id = rule[QLatin1StringView("id")];
+            const auto same = std::ranges::find_if(after, [&id](const QJsonValue& other) {
+                return other[QLatin1StringView("id")] == id;
+            });
+            QVERIFY(same != after.end());
+            QCOMPARE((*same)[QLatin1StringView("enabled")].toBool(true), id == common);
+            QCOMPARE((*same)[QLatin1StringView("actions")], rule[QLatin1StringView("actions")]);
+        }
+        QCOMPARE(engine->algorithmId(), tuned);
+        QCOMPARE(engine->config()->splitRatio, 0.65);
+        m_runtime->settings()->setSnappingEnabled(true);
+    }
+    /// The same for the rule of an activity.
+    void switchedOffAssignment_staysOffWhenTheModeChanges()
+    {
+        const QString layout = addLayout();
+        m_runtime->settings()->setSnappingEnabled(true);
+        m_runtime->settings()->setAutotileEnabled(true);
+        QVERIFY(m_runtime->layoutManager()->applyQuickLayoutSlotEdits({{EngineMode::Snapping, 1, layout}}));
+        QCOMPARE(faultOf(assignments("applySlot", {kSnapping, 1, kScreenA})), kNoFault);
+        const QJsonArray stored = storedRules();
+        QCOMPARE(stored.size(), 1);
+        const QJsonValue id = stored.at(0).toObject().value(QLatin1StringView("id"));
+        QCOMPARE(faultOf(rules("setEnabled", {id, false})), kNoFault);
+
+        m_runtime->settings()->setSnappingEnabled(false);
+        QTRY_COMPARE(effect(kScreenA, 1).mode, kTiling);
+        bool isStored = false;
+        const QJsonArray after = storedRules();
+        for (const QJsonValue& rule : after) {
+            if (rule[QLatin1StringView("id")] == id) {
+                isStored = true;
+                QVERIFY(!rule[QLatin1StringView("enabled")].toBool(true));
+            }
+        }
+        QVERIFY(isStored);
+        m_runtime->settings()->setSnappingEnabled(true);
     }
 
     void saveRule()
