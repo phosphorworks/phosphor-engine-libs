@@ -473,12 +473,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         // The screens a tiling engine runs on before the switch, so the
         // re-apply below reaches only the ones that went back to snapping: a
         // screen still tiled keeps its snap zones as frozen memory (F469).
-        QSet<QString> tiledBefore;
-        if (m_screenModeRouter && m_screenManager) {
-            const auto parts = m_screenModeRouter->partitionByMode(m_screenManager->effectiveScreenIds());
-            tiledBefore = QSet<QString>(parts.autotile.begin(), parts.autotile.end());
-            tiledBefore.unite(QSet<QString>(parts.scrolling.begin(), parts.scrolling.end()));
-        }
+        const QSet<QString> tiledBefore = tilingScreens();
 
         // Capture autotile window order BEFORE any mode switch destroys PhosphorTiles::TilingState.
         // Saved for deterministic re-seeding when autotile is re-enabled.
@@ -534,12 +529,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
 
         // The screens a tiling engine ran on before the switch and none runs
         // on now: the only ones whose windows this save released.
-        QSet<QString> leftTiling = tiledBefore;
-        if (m_screenModeRouter && m_screenManager) {
-            const auto parts = m_screenModeRouter->partitionByMode(m_screenManager->effectiveScreenIds());
-            leftTiling.subtract(QSet<QString>(parts.autotile.begin(), parts.autotile.end()));
-            leftTiling.subtract(QSet<QString>(parts.scrolling.begin(), parts.scrolling.end()));
-        }
+        const QSet<QString> leftTiling = tiledBefore - tilingScreens();
 
         // Resnap after a tiling-family engine is disabled: restore windows to
         // their pre-tiling zone positions. PhosphorZones::Zone assignments are
@@ -555,6 +545,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
             // list as every snapping screen (F1042).
             if (!leftTiling.isEmpty()) {
                 m_snapService->reapplySnapZones(QStringList(leftTiling.begin(), leftTiling.end()), false);
+                m_reshapeTracker.noteBackOnZones(leftTiling);
             }
             // Batched float-restore: one resnap signal per autotile-disabled
             // toggle instead of per-window D-Bus chatter. Downcast mirrors
@@ -623,6 +614,11 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         // the adaptor's mirror is seeded by the priming diffActiveAssignments()
         // in initEngines once the adaptor is up.
         diffActiveAssignments();
+        // A rule edit that waits for its reconcile must not apply the screens
+        // once more that a master switch moved and that are laid out above.
+        if (snappingToggled || autotileToggled || scrollingToggled) {
+            m_reshapeTracker.dropSwitchedModes();
+        }
 
         // Re-filter an open cheatsheet. The sheet picks its mode from the
         // master switches (EngineRuntime::modeEnabled), so a save that flips one

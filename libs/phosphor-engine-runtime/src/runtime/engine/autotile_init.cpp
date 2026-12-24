@@ -569,7 +569,12 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
     }
 
     // If apply failed (e.g. layout was deleted), restore the correct filter
-    if (!applied) {
+    if (applied) {
+        // The toggle lays the screen out, so a record of an edit or a reshape
+        // before it is spent. The arms that write the entry directly send no
+        // signal that drops it (signals.cpp).
+        m_reshapeTracker.dropRecords({screenId});
+    } else {
         updateLayoutFilter();
     }
 
@@ -638,12 +643,7 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
             // boundary would discard the float half instead of replaying it.
             if (applied && m_layoutManager->resolveLayoutForScreen(screenId) && m_windowTracker
                 && m_windowTracker->service() && m_snapService) {
-                QSet<QString> engineManagedScreens;
-                if (m_screenModeRouter && m_screenManager) {
-                    const auto parts = m_screenModeRouter->partitionByMode(m_screenManager->effectiveScreenIds());
-                    engineManagedScreens = QSet<QString>(parts.autotile.begin(), parts.autotile.end());
-                    engineManagedScreens.unite(QSet<QString>(parts.scrolling.begin(), parts.scrolling.end()));
-                }
+                const QSet<QString> engineManagedScreens = tilingScreens();
                 // The toggled screen's OWN desktop, not the global
                 // current one: under per-output virtual desktops
                 // (#648) the two differ, and this path knows which

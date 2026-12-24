@@ -25,6 +25,27 @@
 
 namespace PhosphorEngineRuntime {
 
+void DragResolver::pickLayout(const QString& screenId, int virtualDesktop, const QString& activity,
+                              PhosphorZones::Layout* layout)
+{
+    if (!m_layoutManager || !m_windowTracking || !layout) {
+        return;
+    }
+    {
+        // A layout picked from the zone selector is a layout switch: it follows
+        // the session-only setting like the picker and the shortcuts.
+        const PhosphorZones::LayoutRegistry::LayoutSwitchScope layoutSwitch(m_layoutManager);
+        m_layoutManager->assignLayout(screenId, virtualDesktop, activity, layout);
+    }
+    // The other windows on the screen move like a quick-layout switch: each to
+    // the same-numbered zone of the new layout, or its float spot past its zone
+    // count. Before the active-layout write, whose prune would drop their old
+    // zones first.
+    m_windowTracking->resnapScreensToTheirLayouts({}, {screenId}, virtualDesktop);
+    m_layoutManager->setActiveLayout(layout);
+    Q_EMIT layoutPicked(screenId);
+}
+
 void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY, int modifiers, int mouseButtons,
                                int& snapX, int& snapY, int& snapWidth, int& snapHeight, bool& shouldApplyGeometry,
                                QString& releaseScreenIdOut, bool& restoreSizeOnlyOut, bool& snapAssistRequestedOut,
@@ -437,22 +458,8 @@ void DragResolver::dragStopped(const QString& windowId, int cursorX, int cursorY
                             // Routing through `m_layoutManager->currentVirtualDesktop()`
                             // (a third, independent read) would reintroduce the
                             // split-snapshot race the resolver was added to remove.
-                            {
-                                // A layout picked from the zone selector is a
-                                // layout switch: it follows the session-only
-                                // setting like the picker and the shortcuts.
-                                const PhosphorZones::LayoutRegistry::LayoutSwitchScope layoutSwitch(m_layoutManager);
-                                m_layoutManager->assignLayout(selectorScreenId, selectorCtx.virtualDesktop,
-                                                              selectorCtx.activity, selectedLayout);
-                            }
-                            // The other windows on the screen move like a
-                            // quick-layout switch: each to the same-numbered
-                            // zone of the new layout, or its float spot past
-                            // its zone count. Before the active-layout write,
-                            // whose prune would drop their old zones first.
-                            m_windowTracking->resnapScreensToTheirLayouts({}, {selectorScreenId},
-                                                                          selectorCtx.virtualDesktop);
-                            m_layoutManager->setActiveLayout(selectedLayout);
+                            pickLayout(selectorScreenId, selectorCtx.virtualDesktop, selectorCtx.activity,
+                                       selectedLayout);
                         }
                     }
                 }

@@ -210,7 +210,13 @@ bool LayoutRegistry::writeAssignment(const QString& screenId, int virtualDesktop
                                      const AssignmentEntry& entry)
 {
     if (!sessionLayoutSwitchActive()) {
-        return upsertAssignmentRule(screenId, virtualDesktop, activity, entry);
+        // A saved assignment replaces the session switches that would hide it.
+        // They go also when the rule does not change, because an identical
+        // save must still bring the saved assignment back into force.
+        const auto dropped = dropSessionAssignmentsCovering(screenId, virtualDesktop, activity);
+        const bool written = upsertAssignmentRule(screenId, virtualDesktop, activity, entry);
+        announceDroppedSessionAssignments(dropped, screenId, virtualDesktop);
+        return written;
     }
     m_sessionAssignments.insert(CombinedAssignmentKey{screenId, virtualDesktop, activity}, entry);
     qCDebug(lcZonesLib) << "Session layout switch: screen=" << screenId << "desktop=" << virtualDesktop
@@ -221,7 +227,14 @@ bool LayoutRegistry::writeAssignment(const QString& screenId, int virtualDesktop
 bool LayoutRegistry::eraseAssignment(const QString& screenId, int virtualDesktop, const QString& activity)
 {
     if (!sessionLayoutSwitchActive()) {
-        return removeAssignmentRule(screenId, virtualDesktop, activity);
+        // Clearing a saved assignment clears the session switches that cover
+        // it too, so the context shows the result of the clear. A clear that
+        // removed only a session switch still changed what the context
+        // resolves to, so that counts in the result.
+        const auto dropped = dropSessionAssignmentsCovering(screenId, virtualDesktop, activity);
+        const bool removed = removeAssignmentRule(screenId, virtualDesktop, activity);
+        announceDroppedSessionAssignments(dropped, screenId, virtualDesktop);
+        return removed || !dropped.isEmpty();
     }
     // A session switch never changes a saved assignment, so it removes only
     // its own entry. A saved rule of this tuple stays, and the session entry
@@ -299,6 +312,15 @@ QSet<QPair<QString, int>> LayoutRegistry::dropSessionAssignmentsCovering(const Q
     return dropped;
 }
 
+void LayoutRegistry::announceDroppedSessionAssignments(QSet<QPair<QString, int>> dropped,
+                                                       const QString& writtenScreenId, int writtenDesktop)
+{
+    dropped.remove(qMakePair(writtenScreenId, writtenDesktop));
+    for (const auto& [sid, desk] : std::as_const(dropped)) {
+        emitLayoutAssigned(sid, desk, assignmentIdForScreen(sid, desk, m_currentActivity));
+    }
+}
+
 QSet<QPair<QString, int>> LayoutRegistry::dropSessionAssignmentsNaming(const QString& layoutId)
 {
     // Dropped, not rewritten to the reserved no-layout word as the saved
@@ -340,7 +362,7 @@ void LayoutRegistry::onRulesChangedForSession()
     // The registry's own writes keep the session layer as their callers
     // decided: a saved assignment already dropped what covers it, and a
     // delete or an autotile flip treats the session entries itself.
-    if (m_ownRuleWriteDepth > 0 || m_sessionAssignments.isEmpty()) {
+    if (m_ownRuleWriteDepth > 0) {
         return;
     }
     QList<PhosphorRules::Rule> changed;
@@ -369,6 +391,7 @@ void LayoutRegistry::onRulesChangedForSession()
             affected.insert(qMakePair(dims.screenId, dims.virtualDesktop));
         }
     }
+    Q_EMIT outsideRuleEdit();
     for (const auto& [sid, desk] : std::as_const(affected)) {
         emitLayoutAssigned(sid, desk, assignmentIdForScreen(sid, desk, m_currentActivity));
     }

@@ -174,6 +174,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`: when another process saves a layout for a monitor with a layout switch of this session
+  only, the snapped windows move to the zones of the saved layout. Before, the layout changed and the windows stayed.
+  The same goes for a layout that it saves together with a gap rule or with a setting.
+  `ScreenReshapeTracker` has `noteEdited()`, `dropSwitchedModes()`, `noteLeftTiling()`, `noteBackOnZones()`,
+  `leftTiling()`, `remapDesktops()`, `isEmpty()` and `renameRecords()` for this. `takeVerdictChanges()` takes the
+  screens of the diff before it, and `Lookups` and `SnapshotEntry` have a new member each. The new signal
+  `DragResolver::layoutPicked()` tells of a layout that a drop on the zone selector picked, and `pickLayout()` does
+  what such a drop does.
+- `phosphor-zones`: a saved assignment that ends a session switch of a whole monitor also sends `layoutAssigned` for
+  that switch. Before, the layout shortcuts continued from the old layout on the other desktops of the monitor.
+  A batch that leaves a saved assignment out ends the session switch that covers it, as a single clear does.
+  The new signal `LayoutRegistry::outsideRuleEdit()` tells of a rule edit that did not come from the registry.
 - `phosphor-engine-runtime`, `phosphor-placement-settings`: Restore Defaults changes nothing when `rules.json`
   cannot be written. Before, it reset the other settings and said that nothing was reset. The message now names
   `rules.json`. When `config.json` cannot be written, it puts the lists in `rules.json` back. If that also fails, only

@@ -57,12 +57,14 @@ phosphorengineruntime_add_test(test_desktop_rule_remap)
 phosphorengineruntime_add_test(test_layout_picker_renumber)
 phosphorengineruntime_add_test(test_workspace_reap_rules)
 phosphorengineruntime_add_test(test_screen_rename)
+phosphorengineruntime_add_test(test_screen_reshape_tracker)
 phosphorengineruntime_add_test(test_screen_rename_release)
 phosphorengineruntime_add_test(test_compositor_screens)
 target_link_libraries(test_compositor_screens PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)
 phosphorengineruntime_add_test(test_config_autoreload)
 target_link_libraries(test_config_autoreload PRIVATE PhosphorEngineRules::PhosphorEngineRules
-                                                     PhosphorFsLoader::PhosphorFsLoader PhosphorRules::PhosphorRules
+                                                     PhosphorFsLoader::PhosphorFsLoader
+                                                     PhosphorProtocol::PhosphorProtocol PhosphorRules::PhosphorRules
                                                      PhosphorZones::PhosphorZones)
 phosphorengineruntime_add_test(test_engine_placement_transport)
 target_link_libraries(test_engine_placement_transport PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)

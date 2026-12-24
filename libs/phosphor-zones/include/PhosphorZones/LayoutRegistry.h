@@ -461,10 +461,11 @@ public:
     // result for that field. This is the same result a saved rule at the top
     // priority gives.
     //
-    // A saved write (upsertAssignmentRule or removeAssignmentRule, which
-    // every saved assignment write goes through) drops each session entry on
-    // the same screen whose key covers the written tuple, so a saved
-    // assignment is never hidden by a session switch made before it. A rule
+    // A saved write drops each session entry on the same screen whose key
+    // covers the written tuple, so a saved assignment is never hidden by a
+    // session switch made before it. A clear does so too, also a batch that
+    // leaves a saved assignment out. Each dropped entry gets a layoutAssigned
+    // too, because it can cover more desktops than the written tuple. A rule
     // edit that does not come from this registry (the rules editor, a reload
     // of the rule file, a bus client) does the same for each changed rule
     // that pins a screen and fills an assignment slot. The exact-context
@@ -1409,6 +1410,11 @@ Q_SIGNALS:
     /// Emitted when layout-settings.json changes from a local edit or an
     /// external reload. Never emitted on a no-op reload.
     void layoutSettingsChanged();
+    /// The rules changed, and not through this registry: the rules editor, a
+    /// reload of the rule file, a client. The writer of such an edit moves no
+    /// windows, so the receiver must do it. The session switches that the edit
+    /// ends are gone already, and layoutAssigned for them comes after this.
+    void outsideRuleEdit();
 
 private:
     class LayoutScanStrategy;
@@ -1654,6 +1660,10 @@ private:
     /// every desktop.
     QSet<QPair<QString, int>> dropSessionAssignmentsCovering(const QString& screenId, int virtualDesktop,
                                                              const QString& activity);
+    /// Emit layoutAssigned for each pair of @p dropped, but not for the pair
+    /// that the caller announces itself.
+    void announceDroppedSessionAssignments(QSet<QPair<QString, int>> dropped, const QString& writtenScreenId,
+                                           int writtenDesktop);
     /// Drop each session entry that names @p layoutId as its snapping layout
     /// or scrolling template. Returns the (screen, desktop) pairs dropped.
     QSet<QPair<QString, int>> dropSessionAssignmentsNaming(const QString& layoutId);
