@@ -95,7 +95,7 @@ void OverlayControlService::highlightZone(const QString& zoneId)
         qCWarning(lcDbus) << "highlightZone: overlay service or zone detector not wired";
         return;
     }
-    auto* zone = Lookups::getZoneFromActiveLayout(m_layoutRegistry, zoneId, QStringLiteral("highlight zone"));
+    auto* zone = Lookups::findZoneInAnyLayout(m_layoutRegistry, zoneId, QStringLiteral("highlight zone"), lcDbus);
     if (!zone) {
         return;
     }
@@ -117,11 +117,6 @@ void OverlayControlService::highlightZones(const QStringList& zoneIds)
         return;
     }
 
-    if (!m_layoutRegistry || !m_layoutRegistry->activeLayout()) {
-        qCWarning(lcDbus) << "highlightZones: no active layout";
-        return;
-    }
-
     if (!m_overlayService || !m_zoneDetector) {
         qCWarning(lcDbus) << "highlightZones: overlay service or zone detector not wired";
         return;
@@ -130,13 +125,11 @@ void OverlayControlService::highlightZones(const QStringList& zoneIds)
     QVector<PhosphorZones::Zone*> zones;
     QStringList overlayIds;
     for (const auto& id : zoneIds) {
-        auto uuidOpt = Utils::parseUuid(id);
-        if (uuidOpt) {
-            auto* zone = m_layoutRegistry->activeLayout()->zoneById(*uuidOpt);
-            if (zone) {
-                zones.append(zone);
-                overlayIds.append(zone->id().toString());
-            }
+        // Another screen or desktop can have another layout than the active one.
+        if (auto* zone =
+                Lookups::findZoneInAnyLayout(m_layoutRegistry, id, QStringLiteral("highlight zones"), lcDbus)) {
+            zones.append(zone);
+            overlayIds.append(zone->id().toString());
         }
     }
 
