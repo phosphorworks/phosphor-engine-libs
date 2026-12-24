@@ -3,9 +3,11 @@
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QStandardPaths>
-#include <QFile>
 
 #include <PhosphorAnimation/CurveLoader.h>
 #include <PhosphorAnimation/CurveRegistry.h>
@@ -75,6 +77,9 @@
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorRules/RuleStoreWatcher.h>
+#include <PhosphorFsLoader/WatchedFileSet.h>
+
+#include <sys/stat.h>
 
 #include <PhosphorEngineRuntime/EngineFactory.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
@@ -163,6 +168,7 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     // adjacentThresholdChanged lambda that derefs it.
     , m_zoneDetector(std::make_unique<PhosphorZones::ZoneDetector>(nullptr))
     , m_settings(std::make_unique<Settings>(m_configBackend.get(), &m_curveRegistry, m_ruleStore.get(), nullptr))
+    , m_configWatcher(std::make_unique<PhosphorFsLoader::WatchedFileSet>())
     , m_windowRegistry(std::make_unique<PhosphorEngine::WindowRegistry>(nullptr))
     , m_physicalScreenSource(std::move(platform.physicalScreens))
     , m_panelSource(platform.panels ? std::move(platform.panels) : std::make_unique<PhosphorScreens::NoOpPanelSource>())
@@ -204,6 +210,14 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     // because that idiom reads as an accidental typo.
     ensureScreenIdResolver();
 
+    // Ensure the app config directory exists before arming the file watchers so
+    // a fresh profile watches its own directory directly instead of climbing to
+    // the XDG config root.
+    const QString configDir = QFileInfo(m_settings->configFilePath()).absolutePath();
+    if (!configDir.isEmpty()) {
+        QDir().mkpath(configDir);
+    }
+
     // Start watching rules.json now that the store has loaded in its
     // constructor: start() runs one immediate synchronous reload (an
     // idempotent no-op against what the store already holds). From here on an
@@ -211,6 +225,16 @@ EngineRuntime::EngineRuntime(Platform platform, QObject* parent)
     // a D-Bus reloadRules takes, so the rule engines, exclusion slice and
     // reconcile passes all follow it.
     m_ruleStoreWatcher->start();
+
+    // Watch config.json so out-of-process edits (settings UI saves, imports,
+    // hand edits) reload live through reloadPreservingLocalEdits() without a
+    // blocking D-Bus reloadSettings() call. Self-writes are echo-suppressed
+    // because reloadFromDisk() diffs every property and emits nothing on no-op.
+    m_lastConfigStamp = readConfigFileStamp(m_settings->configFilePath());
+    connect(m_configWatcher.get(), &PhosphorFsLoader::WatchedFileSet::filesChanged, this,
+            &EngineRuntime::onConfigFileChanged);
+    connect(m_settings.get(), &Settings::screenRenameFinished, this, &EngineRuntime::flushPendingConfigReload);
+    m_configWatcher->setPaths({m_settings->configFilePath()});
 
     // Configure geometry update debounce timer
     // This prevents cascading recalculations when multiple geometry changes occur rapidly.
@@ -336,6 +360,81 @@ void EngineRuntime::prepareForSleep(bool goingToSleep)
     if (m_overlayService) {
         m_overlayService->prepareForSleep(goingToSleep);
     }
+}
+
+void EngineRuntime::setConfigWatchDebounceForTest(int ms)
+{
+    if (m_configWatcher) {
+        m_configWatcher->setDebounceInterval(ms);
+    }
+}
+
+EngineRuntime::ConfigFileStamp EngineRuntime::readConfigFileStamp(const QString& path)
+{
+    ConfigFileStamp stamp;
+    if (path.isEmpty()) {
+        return stamp;
+    }
+    struct stat st{};
+    const QByteArray nativePath = QFile::encodeName(path);
+    if (::stat(nativePath.constData(), &st) != 0) {
+        return stamp;
+    }
+    stamp.exists = true;
+    stamp.dev = static_cast<quint64>(st.st_dev);
+    stamp.inode = static_cast<quint64>(st.st_ino);
+    stamp.size = static_cast<qint64>(st.st_size);
+    stamp.mtimeSec = static_cast<qint64>(st.st_mtim.tv_sec);
+    stamp.mtimeNsec = static_cast<qint64>(st.st_mtim.tv_nsec);
+    return stamp;
+}
+
+void EngineRuntime::onConfigFileChanged(const QStringList& paths)
+{
+    Q_UNUSED(paths)
+    if (m_shuttingDown || !m_settings) {
+        return;
+    }
+    if (m_settings->isScreenRenaming()) {
+        // Never drop a config reload arriving mid-rename: defer it and flush
+        // as soon as Settings::endScreenRename() completes.
+        m_pendingConfigReload = true;
+        return;
+    }
+    m_pendingConfigReload = false;
+    // Capture the stamp before reloading so a concurrent write that lands
+    // during reloadPreservingLocalEdits() stays visible on the next check.
+    m_lastConfigStamp = readConfigFileStamp(m_settings->configFilePath());
+    m_settings->reloadPreservingLocalEdits();
+}
+
+void EngineRuntime::flushPendingConfigReload()
+{
+    if (!m_pendingConfigReload || m_shuttingDown || !m_settings || m_settings->isScreenRenaming()) {
+        return;
+    }
+    m_pendingConfigReload = false;
+    m_lastConfigStamp = readConfigFileStamp(m_settings->configFilePath());
+    m_settings->reloadPreservingLocalEdits();
+}
+
+void EngineRuntime::syncConfigBeforeRuleReconcile()
+{
+    if (m_shuttingDown || !m_settings) {
+        return;
+    }
+    const ConfigFileStamp currentStamp = readConfigFileStamp(m_settings->configFilePath());
+    const bool diskChanged = (currentStamp != m_lastConfigStamp);
+    if (!m_pendingConfigReload && !diskChanged) {
+        return;
+    }
+    if (m_settings->isScreenRenaming()) {
+        m_pendingConfigReload = true;
+        return;
+    }
+    m_pendingConfigReload = false;
+    m_lastConfigStamp = currentStamp;
+    m_settings->reloadPreservingLocalEdits();
 }
 
 } // namespace PhosphorEngineRuntime

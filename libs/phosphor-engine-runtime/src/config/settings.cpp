@@ -586,6 +586,30 @@ void Settings::reloadPreservingLocalEdits()
     qCDebug(lcConfig) << "Settings reloaded with unsaved edits kept";
 }
 
+bool Settings::adoptExternalChanges()
+{
+    const QHash<QString, QVariantMap> baselineBefore = m_baseline;
+    const MemberState memberBaseBefore = m_memberBase;
+    const bool unreadableBefore = configUnreadable();
+    reloadFromDisk(true);
+    const bool virtualBaseMoved = [&] {
+        if (memberBaseBefore.virtualScreens.size() != m_memberBase.virtualScreens.size()) {
+            return true;
+        }
+        for (auto it = m_memberBase.virtualScreens.constBegin(); it != m_memberBase.virtualScreens.constEnd(); ++it) {
+            const auto was = memberBaseBefore.virtualScreens.constFind(it.key());
+            if (was == memberBaseBefore.virtualScreens.constEnd() || !was.value().approxEqual(it.value())) {
+                return true;
+            }
+        }
+        return false;
+    }();
+    return m_baseline != baselineBefore || memberBaseBefore.zoneSelector != m_memberBase.zoneSelector
+        || memberBaseBefore.scrollingZoneSelector != m_memberBase.scrollingZoneSelector
+        || memberBaseBefore.autotile != m_memberBase.autotile || memberBaseBefore.scrolling != m_memberBase.scrolling
+        || virtualBaseMoved || configUnreadable() != unreadableBefore;
+}
+
 Settings::AnnouncedState Settings::captureAnnouncedState(bool withDisableLists) const
 {
     AnnouncedState state;

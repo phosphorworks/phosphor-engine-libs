@@ -778,6 +778,12 @@ void EngineRuntime::reconcileActiveAssignments()
     if (m_suppressAssignmentReconcile) {
         return;
     }
+    // If config.json has a pending or concurrent on-disk update (for example a
+    // settings save that wrote config.json and rules.json back-to-back while
+    // the config watcher debounce is still ticking), reload config.json first
+    // so new virtual screens or setting changes are in place before rules
+    // reconcile.
+    syncConfigBeforeRuleReconcile();
     QSet<QString> changed = diffActiveAssignments();
     // A screen whose shape changed since the last reconcile counts when its
     // verdict differs from the one it had before the change, even if a diff

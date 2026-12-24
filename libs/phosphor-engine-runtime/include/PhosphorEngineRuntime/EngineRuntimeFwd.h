@@ -50,6 +50,10 @@ class RuleStore;
 class RuleStoreWatcher;
 }
 
+namespace PhosphorFsLoader {
+class WatchedFileSet;
+}
+
 namespace PhosphorZones {
 class Layout;
 class LayoutComputeService;

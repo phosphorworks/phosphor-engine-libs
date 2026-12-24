@@ -328,6 +328,9 @@ void PlacementComposition::build()
     buildStandardLayoutSourceBundle(m_sources, m_layoutRegistry.get(), m_algorithmRegistry.get(),
                                     m_templateStore.get());
     m_layoutRegistry->setScrollingTemplateStore(m_templateStore.get());
+    m_layoutRegistry->loadAssignments();
+    connect(m_layoutRegistry.get(), &PhosphorZones::LayoutRegistry::quickLayoutSlotsChanged, m_session.get(),
+            &SettingsSession::quickLayoutSlotsChanged);
     // External writes of the rules file reach the layout registry with no
     // service running too. load() is idempotent, so an overlap costs nothing.
     m_ruleStoreWatcher->start();
@@ -501,9 +504,10 @@ void PlacementComposition::build()
     m_decorationPage = new DecorationPageController(m_surfaceShaderRegistry.get(), m_settings.get(),
                                                     m_pointerShaderRegistry.get(), parts);
 
-    // The rule controller: it stages the rules, and the session commits and
-    // reverts them in save() and load().
-    m_rulesPage = new RuleController(scopedPageId(QStringLiteral("rules")), parts);
+    // The rule controller: stages rules and commits them directly to the
+    // locked, 3-way-merged local RuleStore so the daemon's file watcher picks
+    // them up with no D-Bus push.
+    m_rulesPage = new RuleController(scopedPageId(QStringLiteral("rules")), m_ruleStore.get(), parts);
     m_services.rules = m_rulesPage;
     // The dirty mark of the Rules page compares the staged model with the
     // last snapshot, so it follows each edit of the model. modelReset is not

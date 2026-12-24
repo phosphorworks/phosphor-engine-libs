@@ -19,6 +19,7 @@
 #include <PhosphorProtocol/ClientHelpers.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorRules/Rule.h>
+#include <PhosphorRules/RuleStore.h>
 
 #include <QList>
 #include <QSet>
@@ -116,6 +117,10 @@ void RuleController::stageUserRules(const QList<PhosphorRules::Rule>& userRules)
 
 void RuleController::resetManagedDefaults()
 {
+    if (m_ruleStore) {
+        m_ruleStore->load();
+        return;
+    }
     // Fire-and-forget: no out-args, and the model refresh comes from the daemon's
     // rulesChanged broadcast + the revert() the caller issues. Ordered before any
     // subsequent getAllRules on this connection, so a paired revert() sees the

@@ -526,6 +526,10 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId)
     // layout and native template id namespaces are disjoint UUID sets (the
     // same property the rule walk above relies on), so an id-keyed sweep
     // across all three arrays cannot touch a live binding of another kind.
+    QHash<int, QString> previousSlots[3];
+    for (int m = 0; m < 3; ++m) {
+        previousSlots[m] = m_quickLayoutSlots[m];
+    }
     bool slotRemoved = false;
     for (auto& slots : m_quickLayoutSlots) {
         for (auto it = slots.begin(); it != slots.end();) {
@@ -538,15 +542,14 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId)
         }
     }
     if (slotRemoved) {
-        writeQuickLayouts();
-        // No slot-changed signal exists at this level, deliberately: the
-        // refresh hint is the daemon's D-Bus quickLayoutSlotsChanged, and both
-        // adaptor delete verbs already emit it after a purge. The template
-        // verb gates the emit on this function's bool return
-        // (LayoutAdaptor::deleteScrollingTemplate); the layout verb
-        // (LayoutAdaptor::deleteLayout) emits unconditionally, since the
-        // registry call it drives the purge through returns void and a spare
-        // refresh is harmless. So the registry stays signal-free.
+        if (writeQuickLayouts()) {
+            Q_EMIT quickLayoutSlotsChanged();
+        } else {
+            for (int m = 0; m < 3; ++m) {
+                m_quickLayoutSlots[m] = previousSlots[m];
+            }
+            slotRemoved = false;
+        }
     }
 
     return changed || slotRemoved || !sessionAffected.isEmpty();
@@ -809,6 +812,109 @@ void LayoutRegistry::setAssignmentEntryDirect(const QString& screenId, int virtu
         layout = layoutById(QUuid::fromString(entry.snappingLayout));
     }
     Q_EMIT layoutAssigned(screenId, virtualDesktop, layout);
+}
+
+bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& updates)
+{
+    if (updates.isEmpty()) {
+        return true;
+    }
+
+    const OwnRuleWrite ownWrite(this);
+    QList<PWR::Rule> rules = m_ruleStore->ruleSet().rules();
+    bool anyChanged = false;
+    QSet<QPair<QString, int>> affected;
+
+    const auto findExactIndex = [&rules](const QString& screenId, int virtualDesktop,
+                                         const QString& activity) -> qsizetype {
+        const QUuid candidateId =
+            PhosphorEngineRules::ContextRuleBridge::assignmentRuleIdFor(screenId, virtualDesktop, activity);
+        qsizetype shapeMatch = -1;
+        for (qsizetype i = 0; i < rules.size(); ++i) {
+            const PWR::Rule& rule = rules.at(i);
+            if (rule.id == candidateId) {
+                if (hasEngineModeAction(rule) && matchIsExactContext(rule.match, screenId, virtualDesktop, activity)) {
+                    return i;
+                }
+                if (shapeMatch < 0 && hasAnyAssignmentSlotAction(rule)
+                    && matchIsExactContext(rule.match, screenId, virtualDesktop, activity)) {
+                    shapeMatch = i;
+                }
+                continue;
+            }
+            if (shapeMatch < 0 && hasAnyAssignmentSlotAction(rule)
+                && matchIsExactContext(rule.match, screenId, virtualDesktop, activity)) {
+                shapeMatch = i;
+            }
+        }
+        return shapeMatch;
+    };
+
+    for (const AssignmentUpdate& update : updates) {
+        dropSessionAssignmentsCovering(update.screenId, update.virtualDesktop, update.activity);
+        const QString modeToken = modeToWireString(update.entry.mode);
+        const qsizetype existingIdx = findExactIndex(update.screenId, update.virtualDesktop, update.activity);
+        const int priority = existingIdx >= 0 ? rules.at(existingIdx).priority : nextAssignmentPriority(rules);
+
+        PWR::Rule rule = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QString(), update.screenId, update.virtualDesktop, update.activity, modeToken, update.entry.snappingLayout,
+            update.entry.tilingAlgorithm, priority, update.entry.scrollingTemplateLayout);
+
+        if (existingIdx >= 0) {
+            const PWR::Rule& existing = rules.at(existingIdx);
+            rule.id = existing.id;
+            rule.enabled = existing.enabled;
+            rule.name = existing.name;
+            rule.managed = existing.managed;
+            carryOverNonAssignmentActions(rule, existing);
+            if (rule != existing) {
+                rules[existingIdx] = std::move(rule);
+                anyChanged = true;
+                affected.insert(qMakePair(update.screenId, update.virtualDesktop));
+            }
+            continue;
+        }
+
+        qsizetype collidingIdx = -1;
+        for (qsizetype i = 0; i < rules.size(); ++i) {
+            if (rules.at(i).id == rule.id) {
+                collidingIdx = i;
+                break;
+            }
+        }
+        if (collidingIdx >= 0) {
+            const PWR::Rule& byId = rules.at(collidingIdx);
+            PWR::Rule merged = std::move(rule);
+            merged.name = byId.name;
+            merged.managed = byId.managed;
+            merged.enabled = byId.enabled;
+            merged.priority = byId.priority;
+            carryOverNonAssignmentActions(merged, byId);
+            if (merged != byId) {
+                rules[collidingIdx] = std::move(merged);
+                anyChanged = true;
+                affected.insert(qMakePair(update.screenId, update.virtualDesktop));
+            }
+            continue;
+        }
+
+        rules.append(rule);
+        liftNarrowerAssignmentsAbove(rules, rule);
+        anyChanged = true;
+        affected.insert(qMakePair(update.screenId, update.virtualDesktop));
+    }
+
+    if (!anyChanged) {
+        return true;
+    }
+    if (!m_ruleStore->setAllRules(rules)) {
+        return false;
+    }
+
+    for (const auto& [sid, desk] : std::as_const(affected)) {
+        Q_EMIT layoutAssigned(sid, desk, nullptr);
+    }
+    return true;
 }
 
 // ── Queries ─────────────────────────────────────────────────────────────────

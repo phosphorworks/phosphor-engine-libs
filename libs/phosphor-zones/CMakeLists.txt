@@ -20,8 +20,9 @@
 # Dependencies. PUBLIC: Qt6 Core/Gui, PhosphorLayoutApi (the ILayoutSource
 # contract this library implements), PhosphorGeometry, and PhosphorRules
 # (LayoutRegistry's ctor takes a RuleStore, so the type is in a public
-# header). PRIVATE: PhosphorFsLoader (load-path schema validation),
-# PhosphorIdentity (virtual-screen id parsing), and PhosphorScreens::Runtime
+# header). PRIVATE: PhosphorFsLoader (schema validation, file locking, and
+# filesystem watching), PhosphorIdentity (virtual-screen id parsing), and
+# PhosphorScreens::Runtime
 # (ScreenManager geometry queries + assignment-cascade screen-id
 # normalization). Each edge is annotated at its target_link_libraries entry
 # below.
@@ -234,9 +235,11 @@ target_link_libraries(PhosphorZones
         # The action vocabulary the context resolution reads. No public
         # header names it.
         PhosphorEngineRules::PhosphorEngineRules
-        # LayoutRegistry validates layout files against the embedded JSON Schema
-        # via PhosphorFsLoader::SchemaValidator on load. PRIVATE — validation is
-        # an internal load-path detail, not part of any public header.
+        # PhosphorFsLoader provides schema validation (SchemaValidator),
+        # advisory file locking (FileLock), and live filesystem watching
+        # (WatchedDirectorySet, WatchedFileSet) for layouts, scrolling
+        # templates, and sidecar files. PRIVATE because these are internal
+        # persistence details and do not appear in public headers.
         PhosphorFsLoader::PhosphorFsLoader
         # Uses PhosphorIdentity::VirtualScreenId for virtual-screen id parsing
         # (geometryutils / layoutregistry_assignments); PRIVATE because the dep

@@ -145,19 +145,6 @@ private Q_SLOTS:
         QVERIFY(part.hasStagedConfig(QStringLiteral("DP-1")));
     }
 
-    /// With no daemon, the push fails and the staged edits stay for the next
-    /// Save. A split with no valid def is refused before any call.
-    void flushToDaemon_keepsTheEditsOnFailure()
-    {
-        VirtualScreenStaging part;
-        part.stage(QStringLiteral("DP-1"), {column(0.0, 0.0)});
-        QVERIFY(!part.flushToDaemon());
-        QVERIFY(part.hasStagedConfig(QStringLiteral("DP-1")));
-        // Nothing staged: nothing to send, and nothing fails.
-        VirtualScreenStaging empty;
-        QVERIFY(empty.flushToDaemon());
-    }
-
     /// The answer of the daemon becomes one map for each screen.
     void configFromJson_readsTheScreens()
     {

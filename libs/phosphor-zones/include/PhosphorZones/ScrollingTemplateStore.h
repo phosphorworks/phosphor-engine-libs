@@ -11,7 +11,14 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QUuid>
+
+#include <memory>
+
+namespace PhosphorFsLoader {
+class WatchedDirectorySet;
+}
 
 namespace PhosphorZones {
 
@@ -44,6 +51,17 @@ public:
     /// slash, the way LayoutRegistry takes its layout subdirectory. Empty
     /// disables the store: it loads nothing and refuses every save.
     explicit ScrollingTemplateStore(QString templateSubdirectory, QObject* parent = nullptr);
+    ~ScrollingTemplateStore() override;
+
+    /// Start watching template directories for external additions, edits, and
+    /// deletions. Enabled by default when @ref loadTemplates runs.
+    void startWatching();
+    /// Stop directory watching (for example during shutdown).
+    void stopWatching();
+    /// Enable or disable automatic directory watching on @ref loadTemplates.
+    void setLiveReload(bool enabled);
+    /// Override the directory watcher debounce interval in tests.
+    void setWatchDebounceForTest(int ms);
 
     /// The data-location subdirectory templates live in, relative to
     /// GenericDataLocation, as the constructor received it. UI code that opens
@@ -110,11 +128,23 @@ Q_SIGNALS:
     void templatesChanged();
 
 private:
+    class TemplateScanStrategy;
+
+    QStringList templateSearchDirectories() const;
+    QStringList scanTemplates(QHash<QUuid, ScrollingTemplate>& outLoaded) const;
+    QStringList reloadTemplatesFromWatcher();
+    void ensureDirWatcher();
     QString userTemplateFilePath(const QUuid& id) const;
     bool writeTemplateFile(const ScrollingTemplate& templ);
 
     QString m_templateSubdirectory;
     QHash<QUuid, ScrollingTemplate> m_templates;
+    bool m_liveReload = true;
+    bool m_suppressWatcherScan = false;
+    int m_watchDebounceOverrideMs = -1;
+    QStringList m_lastScannedFiles;
+    std::unique_ptr<TemplateScanStrategy> m_scanStrategy;
+    std::unique_ptr<PhosphorFsLoader::WatchedDirectorySet> m_dirWatcher;
 };
 
 } // namespace PhosphorZones

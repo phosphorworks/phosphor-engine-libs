@@ -7,8 +7,6 @@
 #include <QString>
 #include <QVariantList>
 
-class QDBusMessage;
-
 #include "placementsettingsnamespace.h"
 
 namespace PhosphorEngineRuntime {
@@ -20,21 +18,15 @@ namespace PhosphorPlacementSettings {
 class LayoutStore;
 class StagingService;
 
-/// The quick layout slot @p slotNumber of @p wireMode from a getQuickLayoutSlot
-/// reply. Empty, with a warning, when the reply carried nothing usable. A
-/// successful reply for an empty slot carries one empty argument and gives
-/// an empty id with no warning.
-QString quickSlotFromReply(const QDBusMessage& reply, int wireMode, int slotNumber);
-
 /// The quick layout slots of one placement mode: the nine Meta+Alt+digit
 /// slots, each holding a layout of that mode. A Quick Shortcuts page gives it
 /// to QuickLayoutSlotsCard as its `quickLayoutSlots` part (ConfigPage::parts).
 ///
-/// The slots are not config. The daemon keeps them, and an edit stages in
-/// StagingService until Save. The part reads the staged pick first, then the
-/// daemon's slot, and announces an edit with edited(). The part is also the
-/// source of LayoutComboBox, which reads `layouts`, `autoAssignAllLayouts`
-/// and `layoutsChanged`.
+/// The slots live in quicklayouts.json via LayoutRegistry, and an edit stages
+/// in StagingService until Save. The part reads the staged pick first, then
+/// the LayoutRegistry slot, and announces an edit with edited(). The part is
+/// also the source of LayoutComboBox, which reads `layouts`,
+/// `autoAssignAllLayouts` and `layoutsChanged`.
 class QuickLayoutSlots : public QObject
 {
     Q_OBJECT
@@ -56,7 +48,8 @@ public:
     bool autoAssignAllLayouts() const;
 
     /// The layout of slot @p slotNumber (1 to 9): the staged pick, else the
-    /// daemon's. Empty for an empty slot or a slot out of range.
+    /// saved LayoutRegistry slot. Empty for an empty slot or a slot out of
+    /// range.
     Q_INVOKABLE QString layoutId(int slotNumber) const;
     /// Stages @p layoutId for slot @p slotNumber until Save. An empty id
     /// clears the slot.

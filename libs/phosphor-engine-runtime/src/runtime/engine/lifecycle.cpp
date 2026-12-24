@@ -42,6 +42,8 @@
 #include <PhosphorSurface/SurfaceShaderRegistry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/LayoutComputeService.h>
+#include <PhosphorZones/ScrollingTemplateStore.h>
+#include <PhosphorFsLoader/WatchedFileSet.h>
 #include <PhosphorTiles/ScriptedAlgorithmLoader.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorWorkspaces/ActivityManager.h>
@@ -264,6 +266,14 @@ void EngineRuntime::stop()
     // subscribers are being detached). Seen in daemon tests.
     m_curveLoader.reset();
     m_ruleStoreWatcher.reset();
+    m_configWatcher.reset();
+    m_pendingConfigReload = false;
+    if (m_layoutManager) {
+        m_layoutManager->stopWatching();
+    }
+    if (m_scrollingTemplateStore) {
+        m_scrollingTemplateStore->stopWatching();
+    }
 
     // Idle wiring, ALSO before the m_running gate, for the same reason as the two
     // blocks above: setupIdleService() runs from init(), which precedes start(), so

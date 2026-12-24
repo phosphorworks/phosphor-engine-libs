@@ -25,15 +25,33 @@ QJsonObject LayoutRegistry::loadAutotileOverrides(const QString& algorithmId) co
     return m_layoutSettings.settingsFor(PhosphorLayout::LayoutId::makeAutotileId(algorithmId));
 }
 
-void LayoutRegistry::saveAutotileOverrides(const QString& algorithmId, const QJsonObject& overrides)
+bool LayoutRegistry::saveAutotileOverrides(const QString& algorithmId, const QJsonObject& overrides)
 {
+    const QString key = PhosphorLayout::LayoutId::makeAutotileId(algorithmId);
+    if (m_layoutSettings.settingsFor(key) == overrides) {
+        return true;
+    }
     // setSettingsFor clears the entry when overrides is empty, so a fully-reset
     // algorithm collapses back to its defaults rather than persisting an empty
-    // object.
-    m_layoutSettings.setSettingsFor(PhosphorLayout::LayoutId::makeAutotileId(algorithmId), overrides);
-    if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
+    // object. Write through a candidate copy so a failed save leaves the
+    // in-memory store untouched.
+    LayoutSettingsStore candidate = m_layoutSettings;
+    candidate.setSettingsFor(key, overrides);
+    const LayoutSettingsStore intended = candidate;
+    if (!candidate.saveToFile(layoutSettingsFilePath())) {
         qCWarning(lcZonesLib) << "Failed to persist autotile overrides for" << algorithmId;
+        return false;
     }
+    const bool absorbedExternal = (candidate != intended);
+    m_layoutSettings = std::move(candidate);
+    if (absorbedExternal && !m_layouts.isEmpty()) {
+        // Reload in-memory layouts so concurrent manual-layout settings
+        // absorbed from disk during the 3-way merge apply immediately.
+        reloadLayoutsFromWatcher(/*reloadSettings=*/false, /*settingsAlreadyChanged=*/true);
+    } else {
+        Q_EMIT layoutSettingsChanged();
+    }
+    return true;
 }
 
 void LayoutRegistry::seedDefaultLayoutSettingsIfFresh(const QJsonObject& defaults)

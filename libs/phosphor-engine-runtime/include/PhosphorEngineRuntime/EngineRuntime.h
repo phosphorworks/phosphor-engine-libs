@@ -240,6 +240,8 @@ public:
     /// The system is about to sleep (@p goingToSleep) or has resumed. The
     /// overlay's shader clock restarts on resume.
     void prepareForSleep(bool goingToSleep);
+    /// Override the config.json watcher debounce interval in tests.
+    void setConfigWatchDebounceForTest(int ms);
     /// The compositor bridge (re)registered: any drag state held from the
     /// previous bridge is stale, and the session-idle state is pushed again,
     /// since a new bridge starts from its own defaults.
@@ -1350,6 +1352,25 @@ private:
      */
     void syncModeFromAssignments();
 
+    /// Handle config.json changes observed by @ref m_configWatcher.
+    void onConfigFileChanged(const QStringList& paths);
+    /// Flush a config.json reload deferred while Settings::isScreenRenaming().
+    void flushPendingConfigReload();
+    /// Reload config.json ahead of rules.json reconciliation when config.json
+    /// has a pending or concurrent on-disk update.
+    void syncConfigBeforeRuleReconcile();
+    struct ConfigFileStamp
+    {
+        bool exists = false;
+        quint64 dev = 0;
+        quint64 inode = 0;
+        qint64 size = -1;
+        qint64 mtimeSec = 0;
+        qint64 mtimeNsec = 0;
+        bool operator==(const ConfigFileStamp&) const = default;
+    };
+    static ConfigFileStamp readConfigFileStamp(const QString& path);
+
     std::unique_ptr<PhosphorConfig::IBackend> m_configBackend;
     // Unified Rule store (rules.json), declared BEFORE m_layoutManager and the
     // RuleAdaptor, which borrow it. The watcher reloads it on an out-of-process
@@ -1469,6 +1490,11 @@ private:
     // dependency on m_settings and the order flip is safe.
     std::unique_ptr<PhosphorZones::ZoneDetector> m_zoneDetector;
     std::unique_ptr<Settings> m_settings;
+    /// Watches config.json for external writes (for example from a settings UI
+    /// or hand edit) and reloads through Settings::reloadPreservingLocalEdits().
+    std::unique_ptr<PhosphorFsLoader::WatchedFileSet> m_configWatcher;
+    bool m_pendingConfigReload = false;
+    ConfigFileStamp m_lastConfigStamp;
     // Single source of truth for live-window instance identity + metadata.
     // Populated by the kwin-effect bridge. Consumers query appIdFor() etc.
     // instead of parsing composite windowId strings.

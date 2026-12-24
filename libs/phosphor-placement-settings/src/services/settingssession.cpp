@@ -8,10 +8,11 @@
 //                   and the config-import success path.
 //   * load():       delegate the whole reload to adoptOnDiskState() and
 //                   clear the dirty state when it comes back clean.
-//   * save():       flush dirty settings to disk, notify the daemon to
-//                   reload, and push the three staged D-Bus surfaces
-//                   (virtual screens, quick slots, assignments). Per-page
-//                   stagers (animations + rules) commit through the
+//   * save():       flush dirty settings to config.json, write staged quick
+//                   slots to quicklayouts.json, and write staged assignments
+//                   to rules.json through locked, 3-way-merged stores. The
+//                   daemon picks up all three files via its file watchers.
+//                   Per-page stagers (animations + rules) commit through the
 //                   framework's own domain walk, not from here.
 //   * defaults():   restore factory defaults, stage the daemon-backed
 //                   clears the config reset cannot cover, and recompute
@@ -43,6 +44,7 @@
 #include <PhosphorProtocol/ClientHelpers.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorRules/RuleStore.h>
+#include <PhosphorZones/LayoutRegistry.h>
 
 #include <PhosphorEngineRuntime/Logging.h>
 
@@ -173,15 +175,17 @@ void SettingsSession::adoptOnDiskState()
     // mirroring the daemon-rulesChanged path in reloadLocalRuleStore().
     if (m_s.localRuleStore)
         m_s.localRuleStore->load();
-    // Rules are owned by the daemon (rules.json); re-fetch the daemon's
-    // authoritative set, dropping staged edits. Async: the reply handler
-    // re-derives dirty through the permanent revertFinished listener that
-    // the composition of the module connects (module/placementcomposition.cpp).
+    if (m_s.layoutStore)
+        m_s.layoutStore->registry().loadAssignments();
     if (m_s.rules)
         m_s.rules->revert();
     m_s.screens->refreshScreens();
-    m_s.layoutStore->scheduleLoad();
+    const bool hadStagedQuickSlots = m_s.staging->hasAnyStagedQuickSlots();
+    if (m_s.layoutStore)
+        m_s.layoutStore->scheduleLoad();
     m_s.staging->clearAll();
+    if (hadStagedQuickSlots)
+        Q_EMIT quickLayoutSlotsChanged();
     m_s.virtualScreens->clear();
     // Each order announces only a transition (CLAUDE.md's "only emit
     // signals when value actually changes" rule), so the startup load with
@@ -258,8 +262,8 @@ void SettingsSession::save()
     }
 
     // Persistence phase (pre-save): staged VS configs need to be in Settings
-    // before the save flushes to disk. Quick-layout slots (all three modes) are
-    // daemon-backed now and flush via D-Bus after notifyReload, below.
+    // before the save flushes config.json. Quick-layout slots (all three modes)
+    // flush directly to quicklayouts.json through LayoutRegistry below.
     // Verdict gated like the D-Bus flushes below: a staged split whose defs
     // all failed validation is skipped rather than written, and the badge has
     // to stay lit so the user knows the edit did not persist.
@@ -318,77 +322,37 @@ void SettingsSession::save()
     // the Settings-
     // backed surface.
 
-    // The three D-Bus flushes below all report TRANSPORT failure and all
-    // RETAIN their staging when they fail, so `commitOk` gates the same clean
-    // transition for every one of them: the badge re-lights with the data
-    // still staged and the next Save re-sends it. Treating them as infallible
-    // cleared the staging AND the badge while the daemon had never applied
-    // the edits. Transport-level only: a daemon-side rejection inside a void
-    // adaptor slot (e.g. setQuickLayoutSlot ignoring an out-of-range slot)
-    // still replies successfully and is not caught here.
+    // Settings::save() wrote the virtual screen configs to config.json above.
+    // The daemon config.json watcher reloads them automatically without a D-Bus
+    // push or reloadSettings() call. Clear virtual screen staging once the
+    // config write succeeded and every staged split passed validation.
+    if (configWritten && virtualScreensPersisted) {
+        m_s.virtualScreens->clear();
+    }
 
-    // When the config file was not written, skip the two steps that act on
-    // it. The virtual-screen configs live in that file, so pushing them would
-    // apply a split the file does not hold, and clear their staging for it;
-    // they stay staged for the Save after the file is repaired. And there is
-    // nothing new on disk for the daemon to reload. (The daemon-side flushes
-    // below can still start a stopped daemon, whose start then moves an
-    // unreadable file aside; onDaemonReady reports that.)
-    if (configWritten) {
-        // Flush staged VS configs to daemon BEFORE notifyReload so virtual
-        // screen IDs exist when assignments referencing them are processed.
-        if (!m_s.virtualScreens->flushToDaemon()) {
+    // Flush staged quick-layout slots directly to quicklayouts.json through
+    // the locked, 3-way-merged LayoutRegistry writer.
+    if (m_s.staging->hasAnyStagedQuickSlots()) {
+        if (!m_s.layoutStore || !m_s.staging->flushQuickSlots(m_s.layoutStore->registry())) {
             commitOk = false;
         }
-
-        // Notify daemon to reload settings (before D-Bus assignment mutations)
-        DaemonDBus::notifyReload();
     }
 
-    // Flush staged quick-layout slots (snapping + tiling + scrolling) via D-Bus
-    // (after reload).
-    if (!m_s.staging->flushQuickSlotsToDaemon()) {
-        commitOk = false;
-    }
-
-    // Flush staged assignment changes to daemon (same batch protocol as KCM).
-    // This must happen AFTER notifyReload so the reload doesn't overwrite
-    // the assignment changes.
+    // Flush staged assignment changes directly to rules.json through the
+    // locked, 3-way-merged LayoutRegistry writer (preserving rule names,
+    // priorities, and non-assignment actions).
     if (m_s.staging->hasPendingAssignments()) {
-        QDBusMessage batchOn = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                      QStringLiteral("setSaveBatchMode"), {true});
-        const bool batchActive = (batchOn.type() != QDBusMessage::ErrorMessage);
-        if (!batchActive) {
-            qCWarning(lcCore)
-                << "save: setSaveBatchMode(true) failed:" << batchOn.errorMessage()
-                << "— skipping flush+apply to avoid per-assignment writes the batch was meant to coalesce";
+        if (!m_s.layoutStore) {
             commitOk = false;
         } else {
-            // The local store is the settings app's own view of the template
-            // set, kept in step with the Layouts page, so it answers this
-            // without a round trip. See the parameter's doc for why a
-            // pre-check is needed at all: the daemon's setter refuses an
-            // unknown template with a successful-looking reply.
             const auto templateStillExists = [this](const QString& templateId) {
                 return m_s.layoutStore->hasTemplate(templateId);
             };
-            // StagingService is not a QObject, so a refusal cannot raise its
-            // own signal. It hands the ids back and this owns telling the
-            // user. Without a message the only trace would be the re-lit badge
-            // below, and the pick is gone from the staging map by design (the
-            // template was deleted, so retrying it could never succeed).
             QStringList refusedTemplates;
-            if (!m_s.staging->flushAssignmentsToDaemon(templateStillExists, &refusedTemplates)) {
+            if (!m_s.staging->flushAssignments(m_s.layoutStore->registry(), templateStillExists, &refusedTemplates)) {
                 commitOk = false;
             }
             if (!refusedTemplates.isEmpty()) {
-                // The id is a UUID of a template that no longer exists, so
-                // there is no name left to resolve and printing the raw id
-                // would tell the user nothing. Say what happened and what to
-                // do instead. Split at one because with no translator loaded
-                // tr() returns the one source string verbatim, so its
-                // grammatical number is fixed whatever n is; a single source
-                // would read "1 scrolling templates ... have" at n == 1.
                 Q_EMIT layoutOperationFailed(
                     refusedTemplates.size() == 1
                         ? PlacementI18n::tr("A scrolling template you picked has been deleted, so that monitor kept "
@@ -396,24 +360,6 @@ void SettingsSession::save()
                         : PlacementI18n::tr("%n scrolling templates you picked have been deleted, so those monitors "
                                             "kept their previous templates. Pick them again on the Overview page.",
                                             nullptr, static_cast<int>(refusedTemplates.size())));
-            }
-            QDBusMessage apply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                        QStringLiteral("applyAssignmentChanges"));
-            if (apply.type() == QDBusMessage::ErrorMessage) {
-                qCWarning(lcCore) << "save: applyAssignmentChanges failed:" << apply.errorMessage();
-                Q_EMIT layoutOperationFailed(
-                    PlacementI18n::tr("Failed to apply assignment changes: %1").arg(apply.errorMessage()));
-                commitOk = false;
-            }
-            // Only drop batch mode if we actually entered it. ALWAYS attempt
-            // to drop, because leaving the daemon in batch mode after a failure
-            // would break the next save attempt.
-            QDBusMessage batchOff =
-                DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                       QStringLiteral("setSaveBatchMode"), {false});
-            if (batchOff.type() == QDBusMessage::ErrorMessage) {
-                qCWarning(lcCore) << "save: setSaveBatchMode(false) failed:" << batchOff.errorMessage();
-                commitOk = false;
             }
         }
     }
@@ -429,16 +375,11 @@ void SettingsSession::save()
         order->endSave(configWritten);
     }
 
-    // Defer `m_saving = false` to the next event-loop tick. Although
-    // notifyReload() is synchronous at the D-Bus level, the daemon's
-    // reply-time emission of its own settingsChanged broadcast is a
-    // separate D-Bus message that lands in this process's connection
-    // queue and is dispatched only when control returns to the event
-    // loop. Clearing m_saving immediately exposes a narrow race where
-    // onExternalSettingsChanged() fires with m_saving=false and triggers
-    // a spurious load() that reverts just-saved assignments. Posting the
-    // reset through singleShot(0) drains those queued signals first, so
-    // onExternalSettingsChanged() sees m_saving=true and returns early.
+    // Defer `m_saving = false` to the next event-loop tick so any queued
+    // settingsChanged broadcast from the daemon drains before m_saving drops.
+    // Later echoes arriving after the daemon's async config.json watcher fires
+    // are also handled idempotently by onExternalSettingsChanged() against the
+    // committed baseline, so they never cause spurious reloads or false conflicts.
     //
     // A reload deferred while edits were pending is superseded by a save that
     // WROTE the config. onExternalSettingsChanged() already adopted the
@@ -520,6 +461,7 @@ void SettingsSession::defaults()
     // the external change unread, and the deferred reload must still run.
     m_pendingExternalReload = false;
 
+    const bool hadStagedQuickSlots = m_s.staging->hasAnyStagedQuickSlots();
     m_s.staging->clearAll();
     m_s.virtualScreens->clear();
     // Each order announces only a transition (same rationale as load() /
@@ -541,27 +483,27 @@ void SettingsSession::defaults()
     if (m_s.animations)
         m_s.animations->revertPending();
 
-    // Quick-layout slots are daemon-backed (mode-keyed LayoutRegistry), so
-    // m_s.settings->reset() above did not touch them and clearAll() only dropped
-    // whatever was staged. Stage the clears the same way per-page Reset does
-    // (through the same helper), so "Restore Defaults" actually unassigns the
-    // slots instead of leaving the user's assignments behind on the three
-    // per-mode Quick Shortcuts pages (the Workspaces one holds config keys,
-    // which reset() above already cleared). The clears flush on the next Save, which is what
-    // leaves those pages legitimately dirty below.
+    // Quick-layout slots live in quicklayouts.json (mode-keyed LayoutRegistry),
+    // so m_s.settings->reset() above does not touch them and clearAll() only
+    // drops staged edits. Stage the clears the same way per-page Reset does
+    // (through the same helper), so "Restore Defaults" unassigns the slots
+    // instead of leaving previous assignments on the three per-mode Quick
+    // Shortcuts pages (the Workspaces page holds config keys that reset()
+    // already cleared). The clears flush to quicklayouts.json on the next Save,
+    // which leaves those pages legitimately dirty below.
     //
     // The loop runs over WIRE MODES, matching AssignmentEntry::Mode, the same
-    // enumeration stageQuickSlotClears and flushQuickSlotsToDaemon key on.
+    // enumeration stageQuickSlotClears and flushQuickSlots key on.
     bool quickSlotsStaged = false;
     for (const int wireMode : {QuickSlotModeSnapping, QuickSlotModeTiling, QuickSlotModeScrolling}) {
         bool staged = false;
         if (!stageQuickSlotClears(wireMode, staged)) {
-            Q_EMIT pageResetFailed(quickShortcutsPageId(wireMode), QString(ReasonDaemonUnreachable));
+            Q_EMIT pageResetFailed(quickShortcutsPageId(wireMode), QString(ReasonConfigUnreadable));
             continue;
         }
         quickSlotsStaged = quickSlotsStaged || staged;
     }
-    if (quickSlotsStaged)
+    if (hadStagedQuickSlots || quickSlotsStaged)
         Q_EMIT quickLayoutSlotsChanged();
 
     // Refresh screen list, symmetric with load(), which calls this
@@ -570,26 +512,13 @@ void SettingsSession::defaults()
     // need a fresh snapshot too.
     m_s.screens->refreshScreens();
 
-    // Notify daemon to reload, because reset() wrote defaults to disk
-    DaemonDBus::notifyReload();
-
-    // Reset the daemon's managed baseline rules to factory and drop any staged
-    // rule edits. resetManagedDefaults() asks the daemon to overwrite just the
-    // managed baselines (preserving user rules) and broadcast rulesChanged; the
-    // paired revert() reloads the model from the reset set (ordered after the
-    // reset on the same D-Bus connection). The window border / title bar / gap
-    // values are plain config now (reset by m_s.settings->reset() above), so this is
-    // purely about the daemon-side managed rules, not the Windows appearance page.
-    //
-    // m_s.localRuleStore is deliberately NOT reloaded here. resetManagedDefaults is
-    // fire-and-forget, so rules.json still holds the pre-reset content at this
-    // point and a load() now would re-read exactly what is already in memory. The
-    // daemon's rulesChanged broadcast is what carries the rewrite back, through
-    // reloadLocalRuleStore (wired in subscribeToDaemon), and the
-    // RuleStoreWatcher covers the file for a session with no daemon at all, a
-    // session where this reset never reaches the daemon either.
+    // Settings::reset() wrote config.json and rules.json directly on disk.
+    // The daemon file watchers reload both automatically. Re-read the local
+    // rule store and drop staged rule edits so the rules page matches disk.
+    if (m_s.localRuleStore) {
+        m_s.localRuleStore->load();
+    }
     if (m_s.rules) {
-        m_s.rules->resetManagedDefaults();
         m_s.rules->revert();
     }
 
@@ -617,7 +546,7 @@ void SettingsSession::defaults()
     // Save that had nothing to write and a Discard that had nothing to revert.
     //
     // What IS genuinely unsaved after this is the staged quick-slot clears
-    // above: they are daemon-backed and only reach the daemon on the next Save.
+    // above: they live in quicklayouts.json and flush on the next Save.
     // Those pages therefore compute dirty on their own, through the same
     // isPageDirty the rest of the app uses. No special-casing is needed here, and
     // no exclusion list to keep in step with the page tree either (the old

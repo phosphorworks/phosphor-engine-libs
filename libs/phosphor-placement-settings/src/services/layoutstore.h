@@ -29,12 +29,12 @@ namespace PhosphorPlacementSettings {
 /// local view while a daemon read is in flight. Plain data: the functions
 /// below are its transitions.
 ///
-/// The local view comes from the in-process layout registry and carries no
-/// daemon-side enrichment (hasSystemOrigin, hiddenFromSelector, defaultOrder,
-/// the allow-lists). While a getLayoutList read is in flight, publishing it
-/// would strip that enrichment off every card for the length of the round
-/// trip, so it is withheld, and the last reply adopts it only when the daemon
-/// cannot answer.
+/// The local view comes from the in-process layout registry and enriches each
+/// entry with hasSystemOrigin, hiddenFromSelector, autoAssign, defaultOrder,
+/// allow-lists, and autotile overrides. While a getLayoutList read is in
+/// flight, publishing local updates would still race with daemon-side
+/// algorithm tuning and ordering, so local updates stay withheld and the last
+/// reply adopts them only when the daemon cannot answer.
 struct LayoutList
 {
     QVariantList layouts;
@@ -175,6 +175,7 @@ private Q_SLOTS:
 
 private:
     void onRegistryReloaded();
+    void onLayoutSettingsChanged();
     QVariantList localLayoutPreviews() const;
     void recalcLocalLayouts();
     QString saveTemplate(const QVariantMap& templateData);
