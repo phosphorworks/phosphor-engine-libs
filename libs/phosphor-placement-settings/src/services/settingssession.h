@@ -80,6 +80,12 @@ public:
     /// Raised by the global `defaults()` with an EMPTY page id, because a factory
     /// reset is not scoped to a page.
     static constexpr QLatin1String ReasonResetNotWritten{"reset-not-written"};
+    /// rules.json cannot be read or written, so nothing was reset. Carried as
+    /// ReasonResetNotWritten.
+    static constexpr QLatin1String ReasonRulesNotWritten{"rules-not-written"};
+    /// Only the lists that switch placement off were reset, because the config
+    /// file could not be written. Carried as ReasonResetNotWritten.
+    static constexpr QLatin1String ReasonOnlyDisableListsReset{"only-disable-lists-reset"};
     /// The config file could not be read, so it was not overwritten. Carried
     /// by `pageResetFailed` (a factory reset) and `configWriteFailed`.
     static constexpr QLatin1String ReasonConfigUnreadable{"config-unreadable"};
@@ -241,8 +247,9 @@ Q_SIGNALS:
     /// forwards it with the failures of the layout actions.
     void layoutOperationFailed(const QString& reason);
     /// Emitted when `resetPage` refuses, and (with an empty page id) when the
-    /// factory reset `defaults()` does, for `ReasonResetNotWritten` or
-    /// `ReasonConfigUnreadable`. resetPage returns void and stages nothing on
+    /// factory reset `defaults()` does, for `ReasonResetNotWritten`,
+    /// `ReasonConfigUnreadable`, `ReasonRulesNotWritten` or
+    /// `ReasonOnlyDisableListsReset`. resetPage returns void and stages nothing on
     /// that path, so without this the page reconciles CLEAN and the refusal is
     /// indistinguishable from a page already at its defaults. Its two
     /// branches emit it for unrelated reasons the shell must word differently:

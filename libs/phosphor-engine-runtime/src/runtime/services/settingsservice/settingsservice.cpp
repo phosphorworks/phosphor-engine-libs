@@ -188,7 +188,7 @@ void SettingsService::resetToDefaults()
     // behind look like a reset that did nothing.
     if (!m_settings->reset()) {
         qCWarning(lcDbusSettings)
-            << "resetToDefaults: the cleared configuration could not be written; settings are unchanged";
+            << "resetToDefaults: the reset is not complete. The message before this one gives the cause";
     }
 }
 

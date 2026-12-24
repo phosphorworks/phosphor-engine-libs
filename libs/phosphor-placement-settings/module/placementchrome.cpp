@@ -286,6 +286,19 @@ void PlacementChrome::onResetFailed(const QString& page, const QString& reason)
         notify(PlacementI18n::tr("Your settings could not be written, so nothing was reset."));
         return;
     }
+    if (reason == SettingsSession::ReasonRulesNotWritten) {
+        notify(PlacementI18n::tr("Nothing was reset because %1 cannot be read or written. Repair that file, then try "
+                                 "again.")
+                   .arg(m_sources.settings.rulesFilePath()));
+        return;
+    }
+    if (reason == SettingsSession::ReasonOnlyDisableListsReset) {
+        notify(
+            PlacementI18n::tr("Your settings could not be written, so they were not reset. The lists of the "
+                              "monitors, desktops and activities without placement were reset, and could not be "
+                              "put back."));
+        return;
+    }
     if (reason == SettingsSession::ReasonConfigUnreadable) {
         notify(PlacementI18n::tr("Nothing was reset because %1 cannot be read. Repair that file, then try again.")
                    .arg(m_sources.configFile.path()));

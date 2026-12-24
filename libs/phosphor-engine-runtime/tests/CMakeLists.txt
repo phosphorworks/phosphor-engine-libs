@@ -44,6 +44,8 @@ function(phosphorengineruntime_add_test name)
 endfunction()
 
 phosphorengineruntime_add_test(test_settings_model)
+target_link_libraries(test_settings_model PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
+                      PhosphorZones::PhosphorZones)
 phosphorengineruntime_add_test(test_trigger_list_setters)
 phosphorengineruntime_add_test(test_settings_without_gui)
 phosphorengineruntime_add_test(test_core_helpers)

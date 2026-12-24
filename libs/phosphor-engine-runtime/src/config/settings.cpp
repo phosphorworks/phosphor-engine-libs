@@ -646,6 +646,39 @@ Settings::AnnouncedState Settings::captureAnnouncedState(bool withDisableLists) 
     return state;
 }
 
+bool Settings::announceDisableListsIfMoved(const AnnouncedState& before)
+{
+    using Mode = PhosphorZones::AssignmentEntry::Mode;
+    // A screen rename compares the lists at its end and says each change once
+    // (endScreenRename).
+    const bool announce = m_screenRenameDepth == 0;
+    bool moved = false;
+    for (const Mode mode : PhosphorZones::allModes()) {
+        if (canonicalDisableEntries(DisableAxis::Monitor, disabledMonitors(mode))
+            != before.disabledMonitors.value(mode)) {
+            if (announce) {
+                Q_EMIT disabledMonitorsChanged(mode);
+            }
+            moved = true;
+        }
+        if (canonicalDisableEntries(DisableAxis::Desktop, disabledDesktops(mode))
+            != before.disabledDesktops.value(mode)) {
+            if (announce) {
+                Q_EMIT disabledDesktopsChanged(mode);
+            }
+            moved = true;
+        }
+        if (canonicalDisableEntries(DisableAxis::Activity, disabledActivities(mode))
+            != before.disabledActivities.value(mode)) {
+            if (announce) {
+                Q_EMIT disabledActivitiesChanged(mode);
+            }
+            moved = true;
+        }
+    }
+    return moved;
+}
+
 void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* before)
 {
     // The full load is wrapped in the settings app's own loading flag by its
@@ -814,35 +847,8 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // to do with these lists. A raw compare would read that as a change and
     // fire disabled*Changed + settingsChanged, which on the daemon side means
     // a retile nobody asked for.
-    using Mode = PhosphorZones::AssignmentEntry::Mode;
-    bool anyDisableChanged = false;
-    const bool compareDisableLists = !preserveLocalEdits && before->hasDisableLists;
-    // A screen rename compares the lists at its end and says each change once
-    // (endScreenRename).
-    const bool announceDisableLists = m_screenRenameDepth == 0;
-    for (const Mode mode : compareDisableLists ? PhosphorZones::allModes() : QList<Mode>{}) {
-        if (canonicalDisableEntries(DisableAxis::Monitor, disabledMonitors(mode))
-            != before->disabledMonitors.value(mode)) {
-            if (announceDisableLists) {
-                Q_EMIT disabledMonitorsChanged(mode);
-            }
-            anyDisableChanged = true;
-        }
-        if (canonicalDisableEntries(DisableAxis::Desktop, disabledDesktops(mode))
-            != before->disabledDesktops.value(mode)) {
-            if (announceDisableLists) {
-                Q_EMIT disabledDesktopsChanged(mode);
-            }
-            anyDisableChanged = true;
-        }
-        if (canonicalDisableEntries(DisableAxis::Activity, disabledActivities(mode))
-            != before->disabledActivities.value(mode)) {
-            if (announceDisableLists) {
-                Q_EMIT disabledActivitiesChanged(mode);
-            }
-            anyDisableChanged = true;
-        }
-    }
+    const bool anyDisableChanged =
+        !preserveLocalEdits && before->hasDisableLists && announceDisableListsIfMoved(*before);
 
     // Per-screen override maps are not Q_PROPERTYs, so the NOTIFY loop above
     // doesn't cover them. Emit their change signals here, gated on the
@@ -1807,6 +1813,11 @@ QList<Settings::GapRuleSlice> Settings::gapRuleSlices() const
 
 // ── reset ────────────────────────────────────────────────────────────────────
 
+QString Settings::rulesFilePath() const
+{
+    return m_ruleStore->filePath();
+}
+
 bool Settings::reset()
 {
     const auto announceUnreadable = qScopeGuard([this]() {
@@ -1821,6 +1832,31 @@ bool Settings::reset()
         reloadPreservingLocalEdits();
         if (configUnreadable()) {
             qCWarning(lcConfig) << "reset: the configuration file cannot be read, so nothing was reset";
+            m_resetProblem = ResetProblem::ConfigUnreadable;
+            return false;
+        }
+    }
+    // The same for rules.json. The file can also have disable lists that are
+    // not in memory yet: a repaired file, or a list that another process just
+    // wrote. The reset must take these too, so read the file again. A load
+    // drops the rules that an earlier refused save left in memory only, so
+    // write them before it when the file can be read.
+    {
+        const AnnouncedState beforeRules = captureAnnouncedState(true);
+        if (m_ruleStore->loadFailed()) {
+            m_ruleStore->load();
+        }
+        bool readable = !m_ruleStore->loadFailed() && m_ruleStore->commitAllRules(m_ruleStore->ruleSet().rules());
+        if (readable) {
+            m_ruleStore->load();
+            readable = !m_ruleStore->loadFailed();
+        }
+        if (announceDisableListsIfMoved(beforeRules)) {
+            Q_EMIT settingsChanged();
+        }
+        if (!readable) {
+            qCWarning(lcConfig) << "reset: the rules file cannot be read or written, so nothing was reset";
+            m_resetProblem = ResetProblem::RulesNotWritten;
             return false;
         }
     }
@@ -1841,6 +1877,25 @@ bool Settings::reset()
     // also keeps every signal, settingsChanged() included, to one emission.
     const AnnouncedState beforeReset = captureAnnouncedState(true);
 
+    // Per-mode disable lists live in rules.json as DisableEngine context
+    // rules, so drop every such rule (assignment, animation and exclude rules
+    // are untouched: reset() only owns the settings surface). They go FIRST:
+    // commitAllRules() changes nothing when it fails, and these few rules are
+    // easy to put back when the write of config.json fails.
+    const QList<PhosphorRules::Rule> rulesBeforeReset = m_ruleStore->ruleSet().rules();
+    QList<PhosphorRules::Rule> kept;
+    for (const PhosphorRules::Rule& rule : rulesBeforeReset) {
+        if (!PhosphorEngineRules::ContextRuleBridge::disableRuleMode(rule)) {
+            kept.append(rule);
+        }
+    }
+    const bool hadDisableRules = kept.size() != rulesBeforeReset.size();
+    if (!m_ruleStore->commitAllRules(kept)) {
+        qCWarning(lcConfig) << "reset: failed to write the rules file, so nothing was reset";
+        m_resetProblem = ResetProblem::RulesNotWritten;
+        return false;
+    }
+
     // Delete all managed groups (reset nukes everything).
     for (const QString& groupName : managedGroupNames()) {
         m_configBackend->deleteGroup(groupName);
@@ -1858,78 +1913,46 @@ bool Settings::reset()
     // Deferred policy debounces it), and the result gates whether the other two
     // stores are touched at all.
     //
-    // config.json goes FIRST, and a failure returns before the session file and
-    // the rule store are touched. reset() spans three files with no journal, so
-    // the only ordering that cannot half-apply is: do the one that can fail
-    // cleanly (nothing has been destroyed yet) before the two that are
-    // irreversible. Returning here is safe precisely because deleteGroup only
-    // mutated the backend's in-memory root, and the reparse below discards
-    // those deletions and restores the live state.
+    // The session file goes last, because nothing can put it back. Returning
+    // on a failure is safe because deleteGroup only mutated the backend's
+    // in-memory root, and the reparse below discards those deletions and
+    // restores the live state.
     if (!m_configBackend->commit()) {
         qCWarning(lcConfig) << "reset: failed to write the cleared configuration to disk — the deletions were "
                                "dropped and the previous values remain";
         // Back out of the deletions: reparse (the deletions were in memory
         // only), adopt the store from disk, merge the per-screen and
-        // virtual-screen members (reloadMembersKeepingEdits), leave the rule
-        // store alone, and put the unsaved edits back. The
-        // reparse comes first so the reload's own capture already reads the
-        // restored values and announces nothing for values that never
-        // observably changed. The session file and the rule store were never
-        // touched, so there is nothing else to undo.
+        // virtual-screen members (reloadMembersKeepingEdits), and put the
+        // unsaved edits back. The reparse comes first so the reload's own
+        // capture already reads the restored values and announces nothing for
+        // values that never observably changed.
         m_configBackend->reparseConfiguration();
         reloadFromDisk(true);
         reapplyLocalEdits(editsBeforeReset, namedBaselineBeforeReset);
         // A kept edit to one half of the width pair can disagree with the
         // other half on disk, as in reloadFromDisk's preserving branch.
         normalizeScrollingColumnWidthValue();
+        // The disable rules come back after that, because a listener of the
+        // rule store can read or reload these settings.
+        const bool rulesRestored = !hadDisableRules || m_ruleStore->commitAllRules(rulesBeforeReset);
+        if (!rulesRestored) {
+            qCWarning(lcConfig) << "reset: failed to put the disable rules back, so they stay reset";
+        }
+        m_resetProblem = rulesRestored ? ResetProblem::ConfigNotWritten : ResetProblem::OnlyDisableLists;
         // Diff against the true pre-reset observable state: silent when the
         // restore is complete, which with the edits put back is the usual
         // case, and one NOTIFY round for anything that still moved (a file
         // changed on disk meanwhile).
         emitAnimationProfileChangeIfMoved(beforeReset.animationProfile);
         emitChangedEditorSettings(beforeReset.editor);
-        if (emitChangedNotifyProperties(beforeReset.properties)) {
+        const bool propertiesMoved = emitChangedNotifyProperties(beforeReset.properties);
+        if (announceDisableListsIfMoved(beforeReset) || propertiesMoved) {
             Q_EMIT settingsChanged();
         }
         return false;
     }
     if (!QFile::remove(ConfigDefaults::sessionFilePath()) && QFile::exists(ConfigDefaults::sessionFilePath())) {
         qCWarning(lcConfig) << "Failed to remove session file:" << ConfigDefaults::sessionFilePath();
-    }
-
-    // Per-mode disable lists live in rules.json as DisableEngine
-    // context rules — drop every such rule from the store (assignment /
-    // animation / exclude rules are untouched: reset() only owns the
-    // settings surface). The store persists on setAllRules, so the reload
-    // below re-reads the now-cleared file. Their pre-clear state is in
-    // beforeReset, so the reload's per-mode loop fires exactly one signal per
-    // Mode whose list this actually changed.
-    bool ruleStorePersisted = true;
-    {
-        namespace CRB = PhosphorEngineRules::ContextRuleBridge;
-        QList<PhosphorRules::Rule> kept;
-        for (const PhosphorRules::Rule& rule : m_ruleStore->ruleSet().rules()) {
-            if (!CRB::disableRuleMode(rule)) {
-                kept.append(rule); // not a DisableEngine rule — preserve
-            }
-        }
-        if (kept.size() != m_ruleStore->count()) {
-            if (!m_ruleStore->setAllRules(kept)) {
-                ruleStorePersisted = false;
-                // Persistence failed — the in-memory store advanced but the
-                // on-disk file is stale. Roll back the in-memory state by
-                // reloading from disk so the per-mode re-emit doesn't fire
-                // `disabled*Changed` for changes that didn't land. The
-                // owned-store path would also reload in the reload below, but
-                // the borrowed-store path (daemon) skips the rule store there
-                // and would otherwise leave the in-memory store advanced, so
-                // reload explicitly through the store's own load().
-                qCWarning(lcConfig)
-                    << "reset: failed to persist window-rule store — rolling back in-memory state; disable "
-                       "rules will reappear on next launch";
-                m_ruleStore->load();
-            }
-        }
     }
 
     // The full reload: reparses config.json, reloads the per-screen members
@@ -1939,11 +1962,8 @@ bool Settings::reset()
     reloadFromDisk(false, &beforeReset);
 
     qCInfo(lcConfig) << "Settings reset to defaults";
-    // False when the rule-store arm failed to persist (the config arm already
-    // returned false on its own failure above): the caller must be able to
-    // tell "everything reset" from "config reset, per-mode disable rules
-    // survive on disk and reappear next launch".
-    return ruleStorePersisted;
+    m_resetProblem = ResetProblem::None;
+    return true;
 }
 
 } // namespace PhosphorEngineRuntime

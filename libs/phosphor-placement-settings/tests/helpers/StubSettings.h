@@ -247,14 +247,15 @@ public:
     {
         return m_disabledMonitors.value(static_cast<int>(mode));
     }
-    void setDisabledMonitors(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override
+    bool setDisabledMonitors(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override
     {
         if (m_disabledMonitors.value(static_cast<int>(mode)) == entries) {
-            return;
+            return true;
         }
         m_disabledMonitors.insert(static_cast<int>(mode), entries);
         Q_EMIT disabledMonitorsChanged(mode);
         Q_EMIT settingsChanged();
+        return true;
     }
     bool isMonitorDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName) const override
     {
@@ -264,14 +265,15 @@ public:
     {
         return m_disabledDesktops.value(static_cast<int>(mode));
     }
-    void setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override
+    bool setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override
     {
         if (m_disabledDesktops.value(static_cast<int>(mode)) == entries) {
-            return;
+            return true;
         }
         m_disabledDesktops.insert(static_cast<int>(mode), entries);
         Q_EMIT disabledDesktopsChanged(mode);
         Q_EMIT settingsChanged();
+        return true;
     }
     bool isDesktopDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName,
                            int desktop) const override
@@ -290,14 +292,15 @@ public:
     {
         return m_disabledActivities.value(static_cast<int>(mode));
     }
-    void setDisabledActivities(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override
+    bool setDisabledActivities(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override
     {
         if (m_disabledActivities.value(static_cast<int>(mode)) == entries) {
-            return;
+            return true;
         }
         m_disabledActivities.insert(static_cast<int>(mode), entries);
         Q_EMIT disabledActivitiesChanged(mode);
         Q_EMIT settingsChanged();
+        return true;
     }
     bool isActivityDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName,
                             const QString& activityId) const override

@@ -72,6 +72,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- **Breaking:** `phosphor-engine-runtime`: `setDisabledMonitors()`, `setDisabledDesktops()` and
+  `setDisabledActivities()` of the settings interfaces return whether the list was written.
+  `SettingsService::setSetting()` passes this on for the keys of these lists.
+  ([workspace#198](https://github.com/phosphorworks/workspace/issues/198))
 - The libraries need phosphor-libs d9c578fb. A save of `rules.json` or `config.json` now takes a lock and keeps the
   changes of another process. A `rules.json` that has an error or became empty is no longer overwritten. The rules in
   memory stay in effect, and a save fails until the file is correct.
@@ -170,6 +174,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`, `phosphor-placement-settings`: Restore Defaults changes nothing when `rules.json`
+  cannot be written. Before, it reset the other settings and said that nothing was reset. The message now names
+  `rules.json`. When `config.json` cannot be written, it puts the lists in `rules.json` back. If that also fails, only
+  these lists are reset, and the message says so. `Settings::resetProblem()` gives the cause.
+  The reset also takes a list that another process just wrote.
+  ([workspace#198](https://github.com/phosphorworks/workspace/issues/198))
+- `phosphor-engine-runtime`: a list of monitors, desktops or activities without placement stays as it was when
+  `rules.json` cannot be written. Before, with a file that has an error, it changed until the next start only.
+  ([workspace#198](https://github.com/phosphorworks/workspace/issues/198))
+- `phosphor-zones`: when `rules.json` cannot be written, a cleared assignment still updates the screen at once. A new
+  assignment of a screen no longer hides the ones of its desktops. The same assignment or clear again tries the refused
+  save again.
+  ([workspace#198](https://github.com/phosphorworks/workspace/issues/198))
 - `phosphor-engine-runtime`: on a snapping desktop, `getWindowStatesForDesktop` has the application windows that no
   engine holds, with no zone. Before, the windows of a desktop that changed from tiling to snapping were not in the
   list until they got a zone, so a map of the desktop was empty. `windowStateChanged` tells when such a window opens

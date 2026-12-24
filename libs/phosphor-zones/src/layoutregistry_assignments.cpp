@@ -90,6 +90,18 @@ auto resolveWithScreenFallback(const QString& screenId, TryFn&& tryOne) -> declt
 
 } // namespace
 
+namespace {
+
+/// Writes the rules in memory again when an earlier save was refused. The same
+/// assignment again changes nothing in memory, and must still reach the file.
+/// The store writes nothing when the file has the rules.
+void retryRefusedSave(PWR::RuleStore& store)
+{
+    store.setAllRules(store.ruleSet().rules());
+}
+
+} // namespace
+
 bool LayoutRegistry::upsertAssignmentRule(const QString& screenId, int virtualDesktop, const QString& activity,
                                           const AssignmentEntry& entry)
 {
@@ -142,11 +154,16 @@ bool LayoutRegistry::upsertAssignmentRule(const QString& screenId, int virtualDe
             merged.priority = byId->priority;
             carryOverNonAssignmentActions(merged, *byId);
             if (merged == *byId) {
+                retryRefusedSave(*m_ruleStore);
                 return false;
             }
-            return m_ruleStore->updateRule(merged);
+            // As below: the assignment is in effect also when its save fails.
+            m_ruleStore->updateRule(merged);
+            return true;
         }
-        if (!m_ruleStore->addRule(rule)) {
+        // addRule() also answers false when only the save failed. The rule is
+        // in effect then, so the rest must follow.
+        if (!m_ruleStore->addRule(rule) && !m_ruleStore->contains(rule.id)) {
             return false;
         }
         // The fresh top priority must not shadow the narrower assignments it
@@ -195,6 +212,7 @@ bool LayoutRegistry::upsertAssignmentRule(const QString& screenId, int virtualDe
     // suppressing an apply is what previously broke the scrolling→snapping
     // restore. A genuine change still writes and still emits.
     if (rule == *existing) {
+        retryRefusedSave(*m_ruleStore);
         return false;
     }
     m_ruleStore->updateRule(rule);
@@ -213,6 +231,8 @@ bool LayoutRegistry::removeAssignmentRule(const QString& screenId, int virtualDe
     const OwnRuleWrite ownWrite(this);
     const PWR::Rule* rule = findExactContextRule(screenId, virtualDesktop, activity);
     if (rule == nullptr) {
+        // The rule can still be in the file after a refused save.
+        retryRefusedSave(*m_ruleStore);
         return sessionDropped;
     }
     // Symmetric with the rebuild paths' merge. findExactContextRule claims
@@ -226,11 +246,14 @@ bool LayoutRegistry::removeAssignmentRule(const QString& screenId, int virtualDe
     PWR::Rule stripped;
     carryOverNonAssignmentActions(stripped, *rule);
     if (stripped.actions.isEmpty()) {
-        return m_ruleStore->removeRule(rule->id);
+        // The rule is gone from memory also when the save fails.
+        m_ruleStore->removeRule(rule->id);
+        return true;
     }
     PWR::Rule kept = *rule;
     kept.actions = stripped.actions;
-    return m_ruleStore->updateRule(kept);
+    m_ruleStore->updateRule(kept);
+    return true;
 }
 
 bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId)

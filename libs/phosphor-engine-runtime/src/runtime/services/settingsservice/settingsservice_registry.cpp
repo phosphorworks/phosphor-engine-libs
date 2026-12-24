@@ -314,8 +314,7 @@ void SettingsService::initializeRegistry()
         return m_settings->getterFn(modeEnum);                                                                         \
     };                                                                                                                 \
     m_setters[QStringLiteral(keyName)] = [this](const QVariant& v) {                                                   \
-        m_settings->setterFn(modeEnum, v.toStringList());                                                              \
-        return true;                                                                                                   \
+        return m_settings->setterFn(modeEnum, v.toStringList());                                                       \
     };                                                                                                                 \
     m_schemas[QStringLiteral(keyName)] = QStringLiteral("stringlist");
 

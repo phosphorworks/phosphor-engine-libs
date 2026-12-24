@@ -194,16 +194,17 @@ public:
     // Per-mode disable lists. The `mode` argument selects which list to read
     // or write — disabling a monitor for snap leaves the autotile gate untouched
     // and vice versa. Since the v4 schema these are stored as DisableEngine
-    // context rules in rules.json (not Display.* config keys).
+    // context rules in rules.json (not Display.* config keys). A setter answers
+    // false, and the list stays as it was, when that file cannot be written.
     virtual QStringList disabledMonitors(PhosphorZones::AssignmentEntry::Mode mode) const = 0;
-    virtual void setDisabledMonitors(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& screenIdOrNames) = 0;
+    virtual bool setDisabledMonitors(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& screenIdOrNames) = 0;
     virtual bool isMonitorDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName) const = 0;
     virtual QStringList disabledDesktops(PhosphorZones::AssignmentEntry::Mode mode) const = 0;
-    virtual void setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) = 0;
+    virtual bool setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) = 0;
     virtual bool isDesktopDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName,
                                    int desktop) const = 0;
     virtual QStringList disabledActivities(PhosphorZones::AssignmentEntry::Mode mode) const = 0;
-    virtual void setDisabledActivities(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) = 0;
+    virtual bool setDisabledActivities(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) = 0;
     virtual bool isActivityDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName,
                                     const QString& activityId) const = 0;
     virtual QStringList lockedScreens() const = 0;
