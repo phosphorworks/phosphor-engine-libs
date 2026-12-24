@@ -768,10 +768,17 @@ bool LayoutRegistry::updateLayoutSettingsFlag(const QUuid& id, QLatin1String key
         return false;
     }
 
-    const bool current =
-        (key == ZoneJsonKeys::HiddenFromSelector) ? layout->hiddenFromSelector() : layout->autoAssign();
-    if (current == value) {
+    const auto hasValue = [key, value](const Layout* candidate) {
+        return (key == ZoneJsonKeys::HiddenFromSelector ? candidate->hiddenFromSelector() : candidate->autoAssign())
+            == value;
+    };
+    if (hasValue(layout)) {
         return true;
+    }
+    // Earlier edits whose save failed get another try. The save below can
+    // load the layouts anew, which drops what is not in the files.
+    for (Layout* const edited : std::as_const(m_layouts)) {
+        saveLayout(edited);
     }
 
     const QString idStr = id.toString();
@@ -796,19 +803,27 @@ bool LayoutRegistry::updateLayoutSettingsFlag(const QUuid& id, QLatin1String key
         // Reload in-memory layouts so concurrent settings absorbed from disk
         // during the 3-way merge apply to every affected Layout instance.
         reloadLayoutsFromWatcher(/*reloadSettings=*/false, /*settingsAlreadyChanged=*/true);
-        return true;
+        // A layout whose file cannot be read stays as it was, without the new value.
+        layout = layoutById(id);
+        if (!layout || hasValue(layout)) {
+            return true;
+        }
     }
 
     {
         // Update the in-memory Layout without triggering layoutModified ->
         // saveLayout(), which would unnecessarily copy a system layout file.
         const QSignalBlocker blocker(layout);
+        // An edit that could not be saved still waits for the next save.
+        const bool waitsForSave = layout->isDirty();
         if (key == ZoneJsonKeys::HiddenFromSelector) {
             layout->setHiddenFromSelector(value);
         } else {
             layout->setAutoAssign(value);
         }
-        layout->clearDirty();
+        if (!waitsForSave) {
+            layout->clearDirty();
+        }
     }
     Q_EMIT layoutSettingsChanged();
     Q_EMIT layoutsChanged();
@@ -837,6 +852,7 @@ bool LayoutRegistry::setLayoutAspectRatioClass(const QUuid& id, int aspectRatioC
     if (previous == normalized) {
         return true;
     }
+    const bool waitsForSave = layout->isDirty();
     layout->setAspectRatioClassInt(normalized);
     // setAspectRatioClassInt emits layoutModified -> saveLayout(layout), which
     // clears dirty only once the locked atomic write succeeds.
@@ -850,8 +866,12 @@ bool LayoutRegistry::setLayoutAspectRatioClass(const QUuid& id, int aspectRatioC
     {
         const QSignalBlocker blocker(layout);
         layout->setAspectRatioClassInt(previous);
-        layout->clearDirty();
+        if (!waitsForSave) {
+            layout->clearDirty();
+        }
     }
+    // The listeners of layoutModified saw the value that did not last.
+    Q_EMIT layoutsChanged();
     return false;
 }
 

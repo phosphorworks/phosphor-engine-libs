@@ -31,6 +31,7 @@
 #include <PhosphorLayoutApi/AspectRatioClass.h>
 #include <PhosphorLayoutApi/ILayoutSource.h>
 #include <PhosphorLayoutApi/LayoutPreview.h>
+#include <QScopedValueRollback>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -182,7 +183,9 @@ void LayoutService::connectLayoutManagerSignals()
     // sidecar updates fire no layoutsChanged() and broadcast via the timer.
     connect(m_layoutManager, &PhosphorZones::LayoutRegistry::layoutSettingsChanged, this, [this]() {
         invalidateCache();
-        m_layoutSourceCoalesce.start();
+        if (!m_savesProperty) {
+            m_layoutSourceCoalesce.start();
+        }
     });
 }
 
@@ -209,6 +212,10 @@ void LayoutService::onActiveLayoutChanged(PhosphorZones::Layout* layout)
 
 void LayoutService::onLayoutsChanged()
 {
+    if (m_savesProperty) {
+        invalidateCache();
+        return;
+    }
     m_layoutSourceCoalesce.stop();
     invalidateCache();
     Q_EMIT layoutListChanged();
@@ -505,7 +512,29 @@ const QString kPropAutoAssign = QStringLiteral("autoAssign");
 const QString kPropAspectRatioClass = QStringLiteral("aspectRatioClass");
 } // namespace
 
-void LayoutService::setLayoutHidden(const QString& layoutId, bool hidden)
+bool LayoutService::saveProperty(const PhosphorZones::Layout* layout, const std::function<bool(const QUuid&)>& save)
+{
+    const QUuid id = layout->id();
+    const QVector<PhosphorZones::Layout*> before = m_layoutManager->layouts();
+    {
+        // layoutPropertyChanged tells of the change, and the list is the same.
+        const QScopedValueRollback quiet(m_savesProperty, true);
+        if (!save(id)) {
+            return false;
+        }
+    }
+    // The save found changes of another program in the file and loaded the
+    // layouts anew, so there is more to tell. The old layouts go later. One
+    // whose file cannot be read stays, so this compares all of them.
+    if (m_layoutManager->layouts() != before) {
+        Q_EMIT layoutListChanged();
+    }
+    // A later getLayout() serializes the layout with the new value.
+    invalidateLayoutJsonCacheFor(id);
+    return true;
+}
+
+bool LayoutService::setLayoutHidden(const QString& layoutId, bool hidden)
 {
     // Autotile algorithms have no backing Layout object — their per-id settings
     // (here, hiddenFromSelector for the curated picker) live in the unified
@@ -517,12 +546,12 @@ void LayoutService::setLayoutHidden(const QString& layoutId, bool hidden)
         // updateLayout's guard and reject it.
         if (algoId.isEmpty()) {
             qCWarning(lcDbusLayout) << "setLayoutHidden: autotile id with empty algorithm id rejected:" << layoutId;
-            return;
+            return false;
         }
         const QString hiddenKey = PhosphorZones::ZoneJsonKeys::HiddenFromSelector;
         QJsonObject overrides = m_layoutManager->loadAutotileOverrides(algoId);
         if (overrides.value(hiddenKey).toBool(false) == hidden) {
-            return;
+            return true;
         }
         // Persist only the hiding state; drop the key on re-show so the entry
         // collapses back to the algorithm default instead of storing "false".
@@ -531,15 +560,17 @@ void LayoutService::setLayoutHidden(const QString& layoutId, bool hidden)
         } else {
             overrides.remove(hiddenKey);
         }
-        m_layoutManager->saveAutotileOverrides(algoId, overrides);
+        if (!m_layoutManager->saveAutotileOverrides(algoId, overrides)) {
+            return false;
+        }
         qCInfo(lcDbusLayout) << "Set autotile" << layoutId << "hidden:" << hidden;
         Q_EMIT layoutPropertyChanged(layoutId, kPropHidden, QVariant(hidden));
-        return;
+        return true;
     }
 
     auto* layout = getValidatedLayout(layoutId, QStringLiteral("set layout hidden"));
     if (!layout) {
-        return;
+        return false;
     }
 
     // Value-equality guard: skip the mutation + cache invalidation +
@@ -547,17 +578,16 @@ void LayoutService::setLayoutHidden(const QString& layoutId, bool hidden)
     // one. Mirrors the Phase 1.1 guard in SettingsService::setSetting so
     // a settled checkbox cannot spam subscribers with no-op reloads.
     if (layout->hiddenFromSelector() == hidden) {
-        return;
+        return true;
     }
 
-    layout->setHiddenFromSelector(hidden);
-    // Note: saveLayouts() is triggered automatically via layoutModified signal
-
-    // Invalidate the cached JSON for this layout so a later getLayout()
-    // re-serializes with the new value. Subscribers that want the full
-    // shape after a property mutation pull via getLayout — the signal is
-    // deliberately narrow.
-    invalidateLayoutJsonCacheFor(layout->id());
+    // The registry writes the flag to the layout settings only, so a bundled
+    // layout gets no file of its own for it.
+    if (!saveProperty(layout, [this, hidden](const QUuid& id) {
+            return m_layoutManager->setLayoutHidden(id, hidden);
+        })) {
+        return false;
+    }
 
     qCInfo(lcDbusLayout) << "Set layout" << layoutId << "hidden:" << hidden;
     // Phase 4 of refactor/dbus-performance: emit the compact property
@@ -565,33 +595,36 @@ void LayoutService::setLayoutHidden(const QString& layoutId, bool hidden)
     // with the full 5–20 KB JSON payload. layoutListChanged is likewise
     // not emitted — the list didn't change.
     Q_EMIT layoutPropertyChanged(layoutId, kPropHidden, QVariant(hidden));
+    return true;
 }
 
-void LayoutService::setLayoutAutoAssign(const QString& layoutId, bool enabled)
+bool LayoutService::setLayoutAutoAssign(const QString& layoutId, bool enabled)
 {
     auto* layout = getValidatedLayout(layoutId, QStringLiteral("set layout auto-assign"));
     if (!layout) {
-        return;
+        return false;
     }
 
     if (layout->autoAssign() == enabled) {
-        return;
+        return true;
     }
 
-    layout->setAutoAssign(enabled);
-    // Note: saveLayouts() is triggered automatically via layoutModified signal
-
-    invalidateLayoutJsonCacheFor(layout->id());
+    if (!saveProperty(layout, [this, enabled](const QUuid& id) {
+            return m_layoutManager->setLayoutAutoAssign(id, enabled);
+        })) {
+        return false;
+    }
 
     qCInfo(lcDbusLayout) << "Set layout" << layoutId << "autoAssign:" << enabled;
     Q_EMIT layoutPropertyChanged(layoutId, kPropAutoAssign, QVariant(enabled));
+    return true;
 }
 
-void LayoutService::setLayoutAspectRatioClass(const QString& layoutId, int aspectRatioClass)
+bool LayoutService::setLayoutAspectRatioClass(const QString& layoutId, int aspectRatioClass)
 {
     auto* layout = getValidatedLayout(layoutId, QStringLiteral("set layout aspect ratio"));
     if (!layout) {
-        return;
+        return false;
     }
 
     // The bus hands us a raw int and any session process can reach it, so
@@ -604,15 +637,18 @@ void LayoutService::setLayoutAspectRatioClass(const QString& layoutId, int aspec
         static_cast<int>(PhosphorLayout::ScreenClassification::fromJsonValue(QJsonValue(aspectRatioClass)));
 
     if (static_cast<int>(layout->aspectRatioClass()) == normalized) {
-        return;
+        return true;
     }
 
-    layout->setAspectRatioClassInt(normalized);
-
-    invalidateLayoutJsonCacheFor(layout->id());
+    if (!saveProperty(layout, [this, normalized](const QUuid& id) {
+            return m_layoutManager->setLayoutAspectRatioClass(id, normalized);
+        })) {
+        return false;
+    }
 
     qCInfo(lcDbusLayout) << "Set layout" << layoutId << "aspectRatioClass:" << normalized;
     Q_EMIT layoutPropertyChanged(layoutId, kPropAspectRatioClass, QVariant(normalized));
+    return true;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1002,8 +1038,12 @@ void LayoutService::setLayoutSource(PhosphorLayout::ILayoutSource* source)
     // Coalesce bursts of contentsChanged (AlgorithmRegistry churn on
     // startup, scripted-algorithm hot-reload) into one layoutListChanged
     // D-Bus emission — see m_layoutSourceCoalesce member comment.
-    connect(m_layoutSource, &PhosphorLayout::ILayoutSource::contentsChanged, &m_layoutSourceCoalesce,
-            QOverload<>::of(&QTimer::start));
+    // The timer is the context, so that the disconnect above finds it.
+    connect(m_layoutSource, &PhosphorLayout::ILayoutSource::contentsChanged, &m_layoutSourceCoalesce, [this]() {
+        if (!m_savesProperty) {
+            m_layoutSourceCoalesce.start();
+        }
+    });
     // Kick the coalesce timer once on bind so a fully-populated source
     // (typical for AutotileLayoutSource over a registry that's been
     // populated synchronously by the built-in registration sweep) still

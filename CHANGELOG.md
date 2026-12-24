@@ -201,6 +201,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 - `phosphor-tile-engine`, `phosphor-engine-runtime`: a screen that changes to tiling keeps its focused window. Before,
   `managedFocusedWindow` was empty until the user changed the focus, so a window map marked the wrong window.
+- `phosphor-placement-settings`: the switches for the visibility, the automatic assignment and the aspect ratio of a
+  layout go through the engine, so they also apply at once in an engine that does not watch its files. Without an
+  engine, the page saves the change itself, as before. `LayoutService::setLayoutHidden()`, `setLayoutAutoAssign()` and
+  `setLayoutAspectRatioClass()` return whether the change is saved, also on D-Bus. The first two no longer make a copy
+  of a bundled layout file.
+- `phosphor-zones`: when the visibility or the automatic assignment of a layout changes, the registry first tries again
+  to save the earlier edits of layouts that failed. Before, the change made the registry forget the edit.
 - `phosphor-tile-engine`: `placementChanged` also tells of a tile that comes to or leaves a desktop that is not on
   screen. Before, a rule on the number of tiles gave another layout there, and no signal told of it.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))

@@ -29,6 +29,8 @@
 #include <PhosphorZones/ScrollingTemplateStore.h>
 #include <PhosphorZones/ZoneJsonKeys.h>
 
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
@@ -101,6 +103,16 @@ DaemonReplyOutcome adoptDaemonReply(LayoutList& list, std::optional<QVariantList
         --list.pendingDaemonReads;
     }
     const bool lastInFlight = list.pendingDaemonReads == 0;
+    // The replies come in the order of the reads, so the old ones come first.
+    const bool isStale = list.staleDaemonReads > 0;
+    if (isStale) {
+        --list.staleDaemonReads;
+    }
+    // An error of an old read is no answer to the change either.
+    if (isStale) {
+        outcome.readAgain = lastInFlight;
+        return outcome;
+    }
     if (!reply) {
         if (!lastInFlight) {
             // A newer read is still in flight and owns the refresh.
@@ -323,6 +335,9 @@ void LayoutStore::loadAsync()
                                       ? "— falling back to the local manual-layout previews."
                                       : "— a newer request is still in flight, leaving the refresh to it.");
         }
+        if (outcome.readAgain) {
+            loadAsync();
+        }
         if (outcome.layoutsChanged) {
             Q_EMIT layoutsChanged();
         }
@@ -505,6 +520,8 @@ bool LayoutStore::createLayout(const QString& name, const QString& type, int asp
                     Q_EMIT operationFailed(PlacementI18n::tr("Layout created, but aspect-ratio class could not be "
                                                              "applied: %1")
                                                .arg(arReply.errorMessage()));
+                } else if (!arReply.arguments().isEmpty() && !arReply.arguments().constFirst().toBool()) {
+                    Q_EMIT operationFailed(PlacementI18n::tr("Failed to update aspect ratio."));
                 }
             }
             if (openInEditor) {
@@ -881,119 +898,122 @@ void LayoutStore::exportLayout(const QString& layoutId, const QString& filePath)
     });
 }
 
-void LayoutStore::setLayoutHidden(const QString& layoutId, bool hidden)
+void LayoutStore::changeLayout(const LayoutChange& change, const std::function<bool()>& save)
 {
-    if (layoutId.isEmpty())
-        return;
-
-    bool ok = false;
-    if (PhosphorLayout::LayoutId::isAutotile(layoutId)) {
-        const QString algoId = PhosphorLayout::LayoutId::extractAlgorithmId(layoutId);
-        if (algoId.isEmpty()) {
+    const auto fail = [this, change](const QString& reason) {
+        qCWarning(lcCore) << change.method << "failed for" << change.layoutId << reason;
+        Q_EMIT operationFailed(change.failureText);
+    };
+    QDBusConnectionInterface* const bus = QDBusConnection::sessionBus().interface();
+    if (!bus || !bus->isServiceRegistered(QString(PhosphorProtocol::Service::Name))) {
+        if (!save()) {
+            fail(QStringLiteral("- not saved"));
             return;
         }
-        QJsonObject overrides = m_registry.loadAutotileOverrides(algoId);
-        if (hidden) {
-            overrides.insert(PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true);
-        } else {
-            overrides.remove(PhosphorZones::ZoneJsonKeys::HiddenFromSelector);
-        }
-        ok = m_registry.saveAutotileOverrides(algoId, overrides);
-    } else {
-        const QUuid uuid = QUuid::fromString(layoutId);
-        if (!uuid.isNull()) {
-            ok = m_registry.setLayoutHidden(uuid, hidden);
-        }
-    }
-
-    if (!ok) {
-        qCWarning(lcCore) << "setLayoutHidden failed for" << layoutId;
-        Q_EMIT operationFailed(PlacementI18n::tr("Failed to update layout visibility."));
+        showLayoutChange(change);
         return;
     }
+    // Shown before the answer, because the next click sends the opposite of the value in the row.
+    showLayoutChange(change);
+    // The reads under way have the old value.
+    m_list.staleDaemonReads = m_list.pendingDaemonReads;
+    auto* const watcher = new QDBusPendingCallWatcher(
+        PhosphorProtocol::ClientHelpers::asyncCall(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
+                                                   change.method, {change.layoutId, change.argument}),
+        this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, fail](QDBusPendingCallWatcher* w) {
+        w->deleteLater();
+        const QDBusMessage reply = w->reply();
+        // An engine of an older version answers with no value.
+        const bool isSaved = reply.type() != QDBusMessage::ErrorMessage
+            && (reply.arguments().isEmpty() || reply.arguments().constFirst().toBool());
+        if (!isSaved) {
+            // The page does not save the change itself: the engine can still make it after an error.
+            fail(reply.errorMessage());
+            loadAsync();
+        }
+    });
+}
 
-    // When no daemon read is in flight, onLayoutSettingsChanged() already
-    // refreshed m_list.layouts and emitted layoutsChanged(). Patch in place
-    // only if the visible row still holds the previous value (for example while
-    // a daemon getLayoutList call is withholding local refreshes).
-    bool updatedRow = false;
+void LayoutStore::showLayoutChange(const LayoutChange& change)
+{
+    // The list can still have the old value, for example while a read of the
+    // daemon withholds the local list.
     for (QVariant& item : m_list.layouts) {
         QVariantMap map = item.toMap();
-        if (map.value(QStringLiteral("id")).toString() == layoutId) {
-            if (!map.contains(PhosphorZones::ZoneJsonKeys::HiddenFromSelector)
-                || map.value(PhosphorZones::ZoneJsonKeys::HiddenFromSelector).toBool() != hidden) {
-                map.insert(PhosphorZones::ZoneJsonKeys::HiddenFromSelector, hidden);
-                item = map;
-                updatedRow = true;
-            }
-            break;
+        if (map.value(QStringLiteral("id")).toString() != change.layoutId) {
+            continue;
         }
+        if (map.value(change.rowKey) != change.rowValue) {
+            map.insert(change.rowKey, change.rowValue);
+            item = map;
+            Q_EMIT layoutsChanged();
+        }
+        return;
     }
-    if (updatedRow) {
-        Q_EMIT layoutsChanged();
+}
+
+void LayoutStore::setLayoutHidden(const QString& layoutId, bool hidden)
+{
+    if (layoutId.isEmpty()) {
+        return;
     }
+    changeLayout({.layoutId = layoutId,
+                  .method = QStringLiteral("setLayoutHidden"),
+                  .argument = hidden,
+                  .rowKey = PhosphorZones::ZoneJsonKeys::HiddenFromSelector,
+                  .rowValue = hidden,
+                  .failureText = PlacementI18n::tr("Failed to update layout visibility.")},
+                 [this, layoutId, hidden] {
+                     if (!PhosphorLayout::LayoutId::isAutotile(layoutId)) {
+                         return m_registry.setLayoutHidden(QUuid::fromString(layoutId), hidden);
+                     }
+                     const QString algoId = PhosphorLayout::LayoutId::extractAlgorithmId(layoutId);
+                     if (algoId.isEmpty()) {
+                         return false;
+                     }
+                     QJsonObject overrides = m_registry.loadAutotileOverrides(algoId);
+                     if (hidden) {
+                         overrides.insert(PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true);
+                     } else {
+                         overrides.remove(PhosphorZones::ZoneJsonKeys::HiddenFromSelector);
+                     }
+                     return m_registry.saveAutotileOverrides(algoId, overrides);
+                 });
 }
 
 void LayoutStore::setLayoutAutoAssign(const QString& layoutId, bool enabled)
 {
-    if (layoutId.isEmpty())
-        return;
-
-    const QUuid uuid = QUuid::fromString(layoutId);
-    if (uuid.isNull() || !m_registry.setLayoutAutoAssign(uuid, enabled)) {
-        qCWarning(lcCore) << "setLayoutAutoAssign failed for" << layoutId;
-        Q_EMIT operationFailed(PlacementI18n::tr("Failed to update auto-assign."));
+    if (layoutId.isEmpty()) {
         return;
     }
-
-    bool updatedRow = false;
-    for (QVariant& item : m_list.layouts) {
-        QVariantMap map = item.toMap();
-        if (map.value(QStringLiteral("id")).toString() == layoutId) {
-            if (!map.contains(PhosphorZones::ZoneJsonKeys::AutoAssign)
-                || map.value(PhosphorZones::ZoneJsonKeys::AutoAssign).toBool() != enabled) {
-                map.insert(PhosphorZones::ZoneJsonKeys::AutoAssign, enabled);
-                item = map;
-                updatedRow = true;
-            }
-            break;
-        }
-    }
-    if (updatedRow) {
-        Q_EMIT layoutsChanged();
-    }
+    changeLayout({.layoutId = layoutId,
+                  .method = QStringLiteral("setLayoutAutoAssign"),
+                  .argument = enabled,
+                  .rowKey = PhosphorZones::ZoneJsonKeys::AutoAssign,
+                  .rowValue = enabled,
+                  .failureText = PlacementI18n::tr("Failed to update auto-assign.")},
+                 [this, layoutId, enabled] {
+                     return m_registry.setLayoutAutoAssign(QUuid::fromString(layoutId), enabled);
+                 });
 }
 
 void LayoutStore::setLayoutAspectRatio(const QString& layoutId, int aspectRatioClass)
 {
-    if (layoutId.isEmpty())
-        return;
-
-    const QUuid uuid = QUuid::fromString(layoutId);
-    if (uuid.isNull() || !m_registry.setLayoutAspectRatioClass(uuid, aspectRatioClass)) {
-        qCWarning(lcCore) << "setLayoutAspectRatio failed for" << layoutId;
-        Q_EMIT operationFailed(PlacementI18n::tr("Failed to update aspect ratio."));
+    if (layoutId.isEmpty()) {
         return;
     }
-
     const PhosphorLayout::AspectRatioClass cls =
         PhosphorLayout::ScreenClassification::fromJsonValue(QJsonValue(aspectRatioClass));
-    const QString tag = PhosphorLayout::ScreenClassification::toString(cls);
-    bool updatedRow = false;
-    for (QVariant& item : m_list.layouts) {
-        QVariantMap map = item.toMap();
-        if (map.value(QStringLiteral("id")).toString() == layoutId) {
-            if (map.value(PhosphorZones::ZoneJsonKeys::AspectRatioClassKey).toString() != tag) {
-                map.insert(PhosphorZones::ZoneJsonKeys::AspectRatioClassKey, tag);
-                item = map;
-                updatedRow = true;
-            }
-            break;
-        }
-    }
-    if (updatedRow) {
-        Q_EMIT layoutsChanged();
-    }
+    changeLayout({.layoutId = layoutId,
+                  .method = QStringLiteral("setLayoutAspectRatioClass"),
+                  .argument = aspectRatioClass,
+                  .rowKey = PhosphorZones::ZoneJsonKeys::AspectRatioClassKey,
+                  .rowValue = PhosphorLayout::ScreenClassification::toString(cls),
+                  .failureText = PlacementI18n::tr("Failed to update aspect ratio.")},
+                 [this, layoutId, aspectRatioClass] {
+                     return m_registry.setLayoutAspectRatioClass(QUuid::fromString(layoutId), aspectRatioClass);
+                 });
 }
 
 QString LayoutStore::layoutFilePath(const QString& layoutId) const

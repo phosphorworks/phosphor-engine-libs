@@ -14,10 +14,15 @@
  */
 
 #include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusVariant>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QJsonDocument>
+#include <QJsonObject>
+#include <QScopeGuard>
 #include <QSemaphore>
 #include <QSignalSpy>
 #include <QTest>
@@ -36,6 +41,7 @@
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorLayoutApi/LayoutSourceBundle.h>
 #include <PhosphorPlacementDBus/LayoutAdaptor.h>
+#include <PhosphorProtocol/ClientHelpers.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
@@ -107,11 +113,14 @@ public:
         , m_registry(&m_rules, ConfigDefaults::layoutsSubdir())
         , m_service(&m_registry)
     {
+        PhosphorEngineRuntime::buildStandardLayoutSourceBundle(m_sources, &m_registry, &m_algorithms, &m_templates);
+        m_service.setLayoutSource(m_sources.composite());
         m_templates.setLiveReload(false);
         m_templates.loadTemplates();
         m_registry.setLayoutDirectory(layoutsDir);
         m_registry.setLiveReload(false);
         m_registry.setScrollingTemplateStore(&m_templates);
+        m_registry.loadLayouts();
         new PhosphorPlacementDBus::LayoutAdaptor(&m_service, &m_host);
 
         QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, m_connectionName);
@@ -148,10 +157,63 @@ private:
     PhosphorRules::RuleStore m_rules;
     PhosphorZones::ScrollingTemplateStore m_templates;
     PhosphorZones::LayoutRegistry m_registry;
+    PhosphorTiles::AlgorithmRegistry m_algorithms{nullptr};
+    PhosphorLayout::LayoutSourceBundle m_sources;
     PhosphorEngineRuntime::LayoutService m_service;
     QObject m_host;
     bool m_registered = false;
 };
+
+/// Takes the changes that the engine makes itself.
+class PropertyChanges final : public QObject
+{
+    Q_OBJECT
+
+public:
+    QStringList seen;
+    int lists = 0;
+
+    bool listen()
+    {
+        const bool hearsLists = QDBusConnection::sessionBus().connect(
+            QString(PhosphorProtocol::Service::Name), QString(PhosphorProtocol::Service::ObjectPath),
+            QString(PhosphorProtocol::Service::Interface::LayoutRegistry), QStringLiteral("layoutListChanged"), this,
+            SLOT(takeList()));
+        return hearsLists
+            && QDBusConnection::sessionBus().connect(
+                QString(PhosphorProtocol::Service::Name), QString(PhosphorProtocol::Service::ObjectPath),
+                QString(PhosphorProtocol::Service::Interface::LayoutRegistry), QStringLiteral("layoutPropertyChanged"),
+                this, SLOT(take(QString, QString, QDBusVariant)));
+    }
+
+private Q_SLOTS:
+    void take(const QString& layoutId, const QString& property, const QDBusVariant& value)
+    {
+        seen.append(layoutId + QLatin1Char(' ') + property + QLatin1Char('=') + value.variant().toString());
+    }
+    void takeList()
+    {
+        ++lists;
+    }
+};
+
+PhosphorZones::Layout* oneZone(const QString& name)
+{
+    auto* const layout = new PhosphorZones::Layout(name);
+    auto* const zone = new PhosphorZones::Zone(layout);
+    zone->setZoneNumber(1);
+    zone->setRelativeGeometry(QRectF(0.0, 0.0, 1.0, 1.0));
+    layout->addZone(zone);
+    return layout;
+}
+
+/// The layout as the engine has it.
+QJsonObject engineLayout(const QString& id)
+{
+    const QDBusMessage reply = PhosphorProtocol::ClientHelpers::syncCall(
+        QString(PhosphorProtocol::Service::Interface::LayoutRegistry), QStringLiteral("getLayout"), {id});
+    return QJsonDocument::fromJson(reply.arguments().value(0).toString().toUtf8()).object();
+}
 
 class LayoutDaemonThread final : public QThread
 {
@@ -476,8 +538,8 @@ private Q_SLOTS:
         QVERIFY(!finished.at(2).at(1).toString().isEmpty());
     }
 
-    /// Layout flag edits (hidden, autoAssign, aspectRatioClass) persist
-    /// directly through LayoutRegistry without needing a running daemon, keep
+    /// Without a daemon, layout flag edits (hidden, autoAssign,
+    /// aspectRatioClass) persist through the LayoutRegistry of this program, keep
     /// all enriched fields intact across rows, and emit layoutsChanged once per
     /// mutation.
     void flags_persistDirectlyWithoutDaemon()
@@ -485,15 +547,6 @@ private Q_SLOTS:
         IsolatedConfigGuard guard;
         Registries reg;
         reg.layouts.setLiveReload(false);
-
-        auto makeLayout = [](const QString& name) {
-            auto* layout = new PhosphorZones::Layout(name);
-            auto* zone = new PhosphorZones::Zone(layout);
-            zone->setZoneNumber(1);
-            zone->setRelativeGeometry(QRectF(0.0, 0.0, 1.0, 1.0));
-            layout->addZone(zone);
-            return layout;
-        };
 
         class StubAlgorithm final : public PhosphorTiles::TilingAlgorithm
         {
@@ -517,8 +570,8 @@ private Q_SLOTS:
         };
         QVERIFY(reg.algorithms.registerAlgorithm(QStringLiteral("bsp"), new StubAlgorithm(&reg.algorithms)));
 
-        auto* layout = makeLayout(QStringLiteral("FlagTest"));
-        auto* sibling = makeLayout(QStringLiteral("SiblingLayout"));
+        auto* layout = oneZone(QStringLiteral("FlagTest"));
+        auto* sibling = oneZone(QStringLiteral("SiblingLayout"));
         const QString id = layout->id().toString();
         const QString siblingId = sibling->id().toString();
         reg.layouts.addLayout(layout);
@@ -542,17 +595,19 @@ private Q_SLOTS:
         QSignalSpy changed(&store, &LayoutStore::layoutsChanged);
 
         store.setLayoutHidden(id, true);
-        QCOMPARE(changed.count(), 1);
+        QTRY_COMPARE(changed.count(), 1);
         store.setLayoutAutoAssign(id, true);
-        QCOMPARE(changed.count(), 2);
+        QTRY_COMPARE(changed.count(), 2);
         store.setLayoutAspectRatio(id, 2); // Ultrawide
-        QCOMPARE(changed.count(), 3);
+        QTRY_COMPARE(changed.count(), 3);
         store.setLayoutHidden(QStringLiteral("autotile:bsp"), true);
-        QCOMPARE(changed.count(), 4);
+        QTRY_COMPARE(changed.count(), 4);
         // Repeating an identical mutation emits no redundant signal.
         store.setLayoutHidden(id, true);
+        // The answer to a refused change comes after the one before it.
+        store.setLayoutAutoAssign(QStringLiteral("no-such-layout"), true);
+        QTRY_COMPARE(failed.count(), 1);
         QCOMPARE(changed.count(), 4);
-        QCOMPARE(failed.count(), 0);
 
         // Verify store.layouts() preserves BOTH hiddenFromSelector and
         // autoAssign together on the mutated row, plus sibling & autotile rows.
@@ -580,6 +635,223 @@ private Q_SLOTS:
         QVERIFY(verifyReg.loadAutotileOverrides(QStringLiteral("bsp"))
                     .value(QStringLiteral("hiddenFromSelector"))
                     .toBool());
+    }
+
+    /// The engine does not watch its files, and each change applies there at
+    /// once, because the engine makes it.
+    void flags_applyInAnEngineThatDoesNotReload()
+    {
+        IsolatedConfigGuard guard;
+        const QString layoutsDir = guard.dataPath() + QStringLiteral("/layouts");
+        QVERIFY(QDir().mkpath(layoutsDir));
+        Registries reg;
+        reg.layouts.setLiveReload(false);
+        reg.layouts.setLayoutDirectory(layoutsDir);
+        auto* const layout = oneZone(QStringLiteral("Mine"));
+        const QString id = layout->id().toString();
+        reg.layouts.addLayout(layout);
+        auto* const other = oneZone(QStringLiteral("Other"));
+        const QUuid otherId = other->id();
+        reg.layouts.addLayout(other);
+
+        LayoutDaemonThread daemon(QStringLiteral("test-layout-flags-daemon"), ConfigDefaults::rulesFilePath(),
+                                  layoutsDir, ConfigDefaults::scrollingTemplatesSubdir());
+        QVERIFY(daemon.startAndWaitReady());
+        QCOMPARE(engineLayout(id).value(QLatin1String("name")).toString(), QStringLiteral("Mine"));
+        // The start of the engine sends the list once, within 200 ms.
+        QTest::qWait(400);
+        PropertyChanges changes;
+        QVERIFY(changes.listen());
+
+        LayoutStore store(reg.layouts, reg.sources, reg.templates);
+        store.loadLocal();
+        QSignalSpy failed(&store, &LayoutStore::operationFailed);
+        const auto isHiddenInRow = [&store, &id] {
+            for (const QVariant& item : store.layouts()) {
+                const QVariantMap row = item.toMap();
+                if (row.value(QStringLiteral("id")).toString() == id) {
+                    return row.value(QStringLiteral("hiddenFromSelector")).toBool();
+                }
+            }
+            return false;
+        };
+        store.setLayoutHidden(id, true);
+        // A second click sends the opposite of the row, so the row does not wait for the answer.
+        QVERIFY(isHiddenInRow());
+        store.setLayoutAutoAssign(id, true);
+        store.setLayoutAspectRatio(id, 2); // Ultrawide
+        const QStringList manual{id + QStringLiteral(" hidden=true"), id + QStringLiteral(" autoAssign=true"),
+                                 id + QStringLiteral(" aspectRatioClass=2")};
+        QTRY_COMPARE(changes.seen, manual);
+        // The list is the same. Its signal would come within 200 ms.
+        QTest::qWait(400);
+        QCOMPARE(changes.lists, 0);
+        QVERIFY(isHiddenInRow());
+        store.setLayoutHidden(QStringLiteral("autotile:bsp"), true);
+        QTRY_COMPARE(changes.seen, manual + QStringList{QStringLiteral("autotile:bsp hidden=true")});
+        const QJsonObject changed = engineLayout(id);
+        QVERIFY(changed.value(QLatin1String("hiddenFromSelector")).toBool());
+        QVERIFY(changed.value(QLatin1String("autoAssign")).toBool());
+        QCOMPARE(changed.value(QLatin1String("aspectRatioClass")).toString(), QStringLiteral("ultrawide"));
+        QCOMPARE(failed.count(), 0);
+
+        // A change during a read of the list makes the page read again.
+        QSignalSpy reads(&store, &LayoutStore::registryReloaded);
+        connect(
+            &store, &LayoutStore::registryReloaded, &store,
+            [&store, &id] {
+                store.setLayoutAutoAssign(id, true);
+            },
+            Qt::SingleShotConnection);
+        store.scheduleLoad();
+        QTRY_COMPARE(reads.count(), 2);
+        QTest::qWait(400);
+        QCOMPARE(reads.count(), 2);
+        QVERIFY(isHiddenInRow());
+
+        // The engine finds a change of another program when it saves, so the whole list is new.
+        const int listsBefore = changes.lists;
+        QVERIFY(reg.layouts.setLayoutAutoAssign(otherId, true));
+        store.setLayoutAutoAssign(id, false);
+        QTRY_VERIFY(changes.lists > listsBefore);
+        QVERIFY(engineLayout(otherId.toString()).value(QLatin1String("autoAssign")).toBool());
+        QTRY_COMPARE(changes.seen.size(), 5);
+
+        // The engine cannot write its file, and the page tells the user.
+        QVERIFY(QDir().mkpath(QFileInfo(ConfigDefaults::rulesFilePath()).absolutePath()
+                              + QStringLiteral("/layout-settings.json.lock/busy")));
+        store.setLayoutHidden(id, false);
+        QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 20000);
+        QVERIFY(engineLayout(id).value(QLatin1String("hiddenFromSelector")).toBool());
+        QCOMPARE(changes.seen.size(), 5);
+        QTRY_VERIFY(isHiddenInRow());
+    }
+
+    /// A list signal that already waits still goes out, and a change of one
+    /// value adds none.
+    void flags_keepAListSignalThatWaits()
+    {
+        IsolatedConfigGuard guard;
+        Registries reg;
+        reg.layouts.setLiveReload(false);
+        auto* const layout = oneZone(QStringLiteral("Mine"));
+        const QString id = layout->id().toString();
+        reg.layouts.addLayout(layout);
+        PhosphorEngineRuntime::LayoutService service(&reg.layouts);
+        QSignalSpy lists(&service, &PhosphorEngineRuntime::LayoutService::layoutListChanged);
+        QSignalSpy properties(&service, &PhosphorEngineRuntime::LayoutService::layoutPropertyChanged);
+        service.setLayoutSource(reg.sources.composite());
+        QVERIFY(service.setLayoutHidden(id, true));
+        QCOMPARE(lists.count(), 0);
+        QTRY_COMPARE(lists.count(), 1);
+        QVERIFY(service.setLayoutHidden(id, false));
+        QVERIFY(service.setLayoutAutoAssign(id, true));
+        QVERIFY(service.setLayoutAspectRatioClass(id, 2));
+        QTest::qWait(400);
+        QCOMPARE(lists.count(), 1);
+        QCOMPARE(properties.count(), 4);
+    }
+
+    /// A read that began before a change has the old value.
+    void list_aReadBeforeAChangeIsNotAdopted()
+    {
+        LayoutList list;
+        list.layouts = kEnriched;
+        list.pendingSelectId = QStringLiteral("a");
+        beginDaemonRead(list);
+        beginDaemonRead(list);
+        list.staleDaemonReads = list.pendingDaemonReads;
+        DaemonReplyOutcome outcome = adoptDaemonReply(list, kLocal);
+        QVERIFY(!outcome.readAgain); // the next one is still under way
+        outcome = adoptDaemonReply(list, kLocal);
+        QVERIFY(outcome.readAgain);
+        QVERIFY(!outcome.layoutsChanged);
+        QCOMPARE(list.layouts, kEnriched);
+        QCOMPARE(list.pendingSelectId, QStringLiteral("a"));
+        // An error of an old read shows no old value either.
+        beginDaemonRead(list);
+        QVERIFY(!adoptLocalLayouts(list, kLocal));
+        list.staleDaemonReads = list.pendingDaemonReads;
+        outcome = adoptDaemonReply(list, std::nullopt);
+        QVERIFY(outcome.readAgain);
+        QCOMPARE(list.layouts, kEnriched);
+        QCOMPARE(list.pendingSelectId, QStringLiteral("a"));
+        beginDaemonRead(list);
+        outcome = adoptDaemonReply(list, kLocal);
+        QVERIFY(!outcome.readAgain);
+        QCOMPARE(list.layouts, kLocal);
+        QCOMPARE(outcome.selectId, QStringLiteral("a"));
+    }
+
+    /// A layout whose file cannot be read stays when the save loads the
+    /// layouts anew. It still gets its value, and the list is told.
+    void flags_tellOfOtherChangesBehindABadFile()
+    {
+        IsolatedConfigGuard guard;
+        const QString layoutsDir = guard.dataPath() + QStringLiteral("/layouts");
+        QVERIFY(QDir().mkpath(layoutsDir));
+        Registries reg;
+        reg.layouts.setLiveReload(false);
+        reg.layouts.setLayoutDirectory(layoutsDir);
+        auto* const layout = oneZone(QStringLiteral("Mine"));
+        const QUuid id = layout->id();
+        reg.layouts.addLayout(layout);
+        auto* const other = oneZone(QStringLiteral("Other"));
+        const QUuid otherId = other->id();
+        reg.layouts.addLayout(other);
+        {
+            Registries program;
+            program.layouts.setLiveReload(false);
+            program.layouts.setLayoutDirectory(layoutsDir);
+            program.layouts.loadLayouts();
+            QVERIFY(program.layouts.setLayoutAutoAssign(otherId, true));
+        }
+        QFile file(layout->sourcePath());
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        file.close();
+
+        PhosphorEngineRuntime::LayoutService service(&reg.layouts);
+        QSignalSpy lists(&service, &PhosphorEngineRuntime::LayoutService::layoutListChanged);
+        QVERIFY(service.setLayoutHidden(id.toString(), true));
+        QCOMPARE(reg.layouts.layoutById(id), layout);
+        QVERIFY(layout->hiddenFromSelector());
+        QVERIFY(reg.layouts.layoutById(otherId)->autoAssign());
+        QCOMPARE(lists.count(), 1);
+    }
+
+    /// An engine that answers with an error can still make the change, so the
+    /// page writes no file. The row goes back to the saved value.
+    void flags_afterAnErrorThePageWritesNothing()
+    {
+        IsolatedConfigGuard guard;
+        Registries reg;
+        reg.layouts.setLiveReload(false);
+        auto* const layout = oneZone(QStringLiteral("Mine"));
+        const QUuid id = layout->id();
+        reg.layouts.addLayout(layout);
+        LayoutStore store(reg.layouts, reg.sources, reg.templates);
+        store.loadLocal();
+        const QVariantList saved = store.layouts();
+        QVERIFY(containsId(saved, id.toString()));
+
+        // The name has an owner, and the object is not there.
+        const QString connection = QStringLiteral("test-layout-flags-no-object");
+        QDBusConnection owner = QDBusConnection::connectToBus(QDBusConnection::SessionBus, connection);
+        const auto leaveBus = qScopeGuard([&connection] {
+            QDBusConnection::disconnectFromBus(connection);
+        });
+        QVERIFY(owner.registerService(QString(PhosphorProtocol::Service::Name)));
+        QSignalSpy failed(&store, &LayoutStore::operationFailed);
+        store.setLayoutHidden(id.toString(), true);
+        QTRY_COMPARE(failed.count(), 1);
+        QTRY_COMPARE(store.layouts(), saved);
+        PhosphorRules::RuleStore rules(ConfigDefaults::rulesFilePath());
+        PhosphorZones::LayoutRegistry onDisk(&rules, ConfigDefaults::layoutsSubdir());
+        onDisk.setLiveReload(false);
+        onDisk.loadLayouts();
+        QVERIFY(onDisk.layoutById(id));
+        QVERIFY(!onDisk.layoutById(id)->hiddenFromSelector());
+        owner.unregisterService(QString(PhosphorProtocol::Service::Name));
     }
 
     /// Scrolling template CRUD calls saveScrollingTemplate,

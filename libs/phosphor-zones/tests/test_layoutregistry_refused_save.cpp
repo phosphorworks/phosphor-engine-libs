@@ -88,6 +88,69 @@ private Q_SLOTS:
         m_dir.reset();
     }
 
+    /// An edit whose save was refused is still saved later, also after a flag
+    /// that goes to the other file.
+    void refusedEdit_survivesAFlag()
+    {
+        const QUuid id = m_first->id();
+        const QString lock = m_first->sourcePath() + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        m_first->setName(QStringLiteral("Edited"));
+        QVERIFY(m_first->isDirty());
+        QVERIFY(m_registry->setLayoutHidden(id, true));
+        QVERIFY(m_registry->setLayoutAutoAssign(id, true));
+        QSignalSpy changed(m_registry.get(), &LayoutRegistry::layoutsChanged);
+        QVERIFY(!m_registry->setLayoutAspectRatioClass(id, 2));
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(m_first->isDirty());
+        QVERIFY(QDir().rmdir(lock));
+        m_registry->saveLayouts();
+        QVERIFY(!m_first->isDirty());
+
+        PhosphorRules::RuleStore store(m_store->filePath());
+        LayoutRegistry onDisk(&store, QStringLiteral("phosphor-zones-test/layouts"));
+        onDisk.setLayoutDirectory(m_dir->filePath(QStringLiteral("layouts")));
+        onDisk.loadLayouts();
+        const Layout* const saved = onDisk.layoutById(id);
+        QVERIFY(saved);
+        QCOMPARE(saved->name(), QStringLiteral("Edited"));
+        QVERIFY(saved->hiddenFromSelector());
+    }
+
+    /// The flag tries the edit again first, because the changes of another
+    /// program in the settings file make the registry load the layouts anew.
+    void refusedEdit_isSavedWithTheNextFlag()
+    {
+        const QUuid id = m_first->id();
+        const QUuid other = m_second->id();
+        const QString lock = m_first->sourcePath() + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        m_first->setName(QStringLiteral("Edited"));
+        QVERIFY(QDir().rmdir(lock));
+        QVERIFY(m_first->isDirty());
+        // The edit of the layout that the flag does not change is kept too.
+        const QString otherLock = m_second->sourcePath() + QStringLiteral(".lock");
+        QFile::remove(otherLock);
+        QVERIFY(QDir().mkpath(otherLock));
+        m_second->setName(QStringLiteral("Edited too"));
+        QVERIFY(QDir().rmdir(otherLock));
+        QVERIFY(m_second->isDirty());
+        {
+            PhosphorRules::RuleStore store(m_store->filePath());
+            LayoutRegistry program(&store, QStringLiteral("phosphor-zones-test/layouts"));
+            program.setLayoutDirectory(m_dir->filePath(QStringLiteral("layouts")));
+            program.loadLayouts();
+            QVERIFY(program.setLayoutAutoAssign(other, true));
+        }
+        QVERIFY(m_registry->setLayoutHidden(id, true));
+        QTRY_VERIFY(m_registry->layoutById(other)->autoAssign());
+        QCOMPARE(m_registry->layoutById(id)->name(), QStringLiteral("Edited"));
+        QCOMPARE(m_registry->layoutById(other)->name(), QStringLiteral("Edited too"));
+        QVERIFY(m_registry->layoutById(id)->hiddenFromSelector());
+    }
+
     void clearedAssignment_isAnnounced()
     {
         m_registry->assignLayout(kScreen, 1, QString(), m_second);

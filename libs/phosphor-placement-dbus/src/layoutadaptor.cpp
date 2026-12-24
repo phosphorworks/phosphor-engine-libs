@@ -106,25 +106,19 @@ bool LayoutAdaptor::exportLayout(const QString& layoutId, const QString& filePat
     return m_service ? m_service->exportLayout(layoutId, filePath) : bool{};
 }
 
-void LayoutAdaptor::setLayoutHidden(const QString& layoutId, bool hidden)
+bool LayoutAdaptor::setLayoutHidden(const QString& layoutId, bool hidden)
 {
-    if (m_service) {
-        m_service->setLayoutHidden(layoutId, hidden);
-    }
+    return m_service && m_service->setLayoutHidden(layoutId, hidden);
 }
 
-void LayoutAdaptor::setLayoutAutoAssign(const QString& layoutId, bool enabled)
+bool LayoutAdaptor::setLayoutAutoAssign(const QString& layoutId, bool enabled)
 {
-    if (m_service) {
-        m_service->setLayoutAutoAssign(layoutId, enabled);
-    }
+    return m_service && m_service->setLayoutAutoAssign(layoutId, enabled);
 }
 
-void LayoutAdaptor::setLayoutAspectRatioClass(const QString& layoutId, int aspectRatioClass)
+bool LayoutAdaptor::setLayoutAspectRatioClass(const QString& layoutId, int aspectRatioClass)
 {
-    if (m_service) {
-        m_service->setLayoutAspectRatioClass(layoutId, aspectRatioClass);
-    }
+    return m_service && m_service->setLayoutAspectRatioClass(layoutId, aspectRatioClass);
 }
 
 bool LayoutAdaptor::updateLayout(const QString& layoutJson)
