@@ -13,6 +13,10 @@
  * marks, and how an external change keeps the edits.
  */
 
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -20,6 +24,7 @@
 #include "helpers/TestHost.h"
 #include "helpers/IsolatedConfigGuard.h"
 #include "pages/namedworkspaces.h"
+#include "pages/pagekeys.h"
 #include "pages/placementorder.h"
 #include "pages/settingscatalog.h"
 #include "pages/virtualscreenstaging.h"
@@ -555,9 +560,9 @@ private Q_SLOTS:
         QCOMPARE(changed.count(), 2);
     }
 
-    /// A factory reset writes the defaults and leaves the config pages
-    /// clean. With no daemon, the quick layout slots of each mode cannot be
-    /// read, so each Quick Shortcuts page reports the reset as refused.
+    /// A factory reset writes the defaults and leaves the config pages clean
+    /// without needing a running daemon. When quicklayouts.json is unreadable,
+    /// each Quick Shortcuts page reports ReasonConfigUnreadable.
     void defaults_resetsAndReportsTheUnreadableSlots()
     {
         Fixture f;
@@ -566,14 +571,202 @@ private Q_SLOTS:
         f.session->save();
         settle();
         QVERIFY(f.settings.shaderFrameRate() != defaultRate);
+
+        // With readable (absent) quicklayouts.json, factory reset succeeds
+        // cleanly with zero D-Bus calls and zero refusals.
+        {
+            QSignalSpy refused(f.session.get(), &SettingsSession::pageResetFailed);
+            f.session->defaults();
+            QCOMPARE(f.settings.shaderFrameRate(), defaultRate);
+            QVERIFY(!f.session->isPageDirty(QStringLiteral("general")));
+            QCOMPARE(refused.count(), 0);
+        }
+
+        // Corrupt quicklayouts.json causes quick-slot reset staging to refuse
+        // with ReasonConfigUnreadable rather than silently clearing slots.
+        const QString quickPath =
+            QFileInfo(ConfigDefaults::rulesFilePath()).absolutePath() + QStringLiteral("/quicklayouts.json");
+        {
+            QFile bad(quickPath);
+            QVERIFY(bad.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            bad.write("{not-valid-json");
+            bad.close();
+        }
+        f.layouts.loadAssignments();
+        QVERIFY(f.layouts.quickLayoutsLoadFailed());
+
         QSignalSpy refused(f.session.get(), &SettingsSession::pageResetFailed);
         f.session->defaults();
-        QCOMPARE(f.settings.shaderFrameRate(), defaultRate);
-        QVERIFY(!f.session->isPageDirty(QStringLiteral("general")));
         QCOMPARE(refused.count(), 3);
         for (const QList<QVariant>& args : refused) {
-            QCOMPARE(args.at(1).toString(), QString(SettingsSession::ReasonDaemonUnreachable));
+            QCOMPARE(args.at(1).toString(), QString(SettingsSession::ReasonConfigUnreadable));
         }
+    }
+
+    /// A delayed daemon settingsChanged echo arriving after save() completed
+    /// (with m_saving already false) is a complete no-op when disk matches our
+    /// committed baseline, and preserves newly staged edits without setting a
+    /// pending reload or dropping staging.
+    void externalEcho_afterSaveIsNoOpAndPreservesNewEdits()
+    {
+        Fixture f;
+        const int savedRate = f.editedFrameRate();
+        f.settings.setShaderFrameRate(savedRate);
+        f.session->save();
+        settle();
+        QVERIFY(!f.session->needsSave());
+
+        // User immediately stages a new edit, a quick slot, and an assignment.
+        const int secondRate = (savedRate == 55) ? 50 : 55;
+        f.settings.setShaderFrameRate(secondRate);
+        f.staging.stageQuickSlot(QuickSlotModeTiling, 1, QStringLiteral("autotile:bsp"));
+        f.staging.stageAssignmentEntry(QStringLiteral("DP-1"), 0, QString(),
+                                       static_cast<int>(PhosphorZones::AssignmentEntry::Autotile), QString(),
+                                       QStringLiteral("bsp"));
+        QVERIFY(f.session->needsSave());
+
+        // Simulated ~100 ms late daemon settingsChanged echo of the earlier Save.
+        QVERIFY(QMetaObject::invokeMethod(f.session.get(), "onExternalSettingsChanged"));
+        settle();
+
+        // All newly staged edits survive intact.
+        QCOMPARE(f.settings.shaderFrameRate(), secondRate);
+        QString stagedSlot;
+        QVERIFY(f.staging.stagedQuickSlot(QuickSlotModeTiling, 1, stagedSlot));
+        QCOMPARE(stagedSlot, QStringLiteral("autotile:bsp"));
+        QVERIFY(f.staging.hasPendingAssignments());
+        QVERIFY(f.session->needsSave());
+    }
+
+    /// Save persists config, virtual screens, quick slots, and assignments
+    /// directly to disk with zero D-Bus calls, and preserves concurrent
+    /// external edits written between load and save across all three files.
+    void save_persistsAllFilesDirectlyAndPreservesConcurrentExternalEdits()
+    {
+        Fixture f;
+        f.layouts.setLiveReload(false);
+        f.layouts.loadAssignments();
+        QVERIFY(f.settings.save());
+
+        // Concurrent external writer modifies config.json, quicklayouts.json,
+        // and rules.json between our load and our save.
+        const int externalThreshold = (f.settings.adjacentThreshold() == 22) ? 30 : 22;
+        {
+            Settings extSettings;
+            extSettings.setAdjacentThreshold(externalThreshold);
+            QVERIFY(extSettings.save());
+        }
+        {
+            PhosphorRules::RuleStore extRules(ConfigDefaults::rulesFilePath());
+            PhosphorZones::LayoutRegistry extReg(&extRules, ConfigDefaults::layoutsSubdir());
+            extReg.setLiveReload(false);
+            extReg.loadAssignments();
+            QVERIFY(extReg.applyQuickLayoutSlotEdits(
+                {{PhosphorZones::AssignmentEntry::Autotile, 2, QStringLiteral("autotile:master-stack")}}));
+            QVERIFY(extReg.saveAssignmentEntries({{
+                QStringLiteral("HDMI-1"),
+                0,
+                QString(),
+                PhosphorZones::AssignmentEntry{PhosphorZones::AssignmentEntry::Autotile, QString(),
+                                               QStringLiteral("master-stack"), QString()},
+            }}));
+        }
+
+        // Now this session stages its own disjoint edits and saves with no daemon.
+        const int localRate = f.editedFrameRate();
+        f.settings.setShaderFrameRate(localRate);
+        f.virtualScreens.stage(QStringLiteral("DP-1"),
+                               QVariantList{
+                                   QVariantMap{{QStringLiteral("displayName"), QStringLiteral("Left")},
+                                               {QStringLiteral("x"), 0.0},
+                                               {QStringLiteral("y"), 0.0},
+                                               {QStringLiteral("width"), 0.5},
+                                               {QStringLiteral("height"), 1.0}},
+                                   QVariantMap{{QStringLiteral("displayName"), QStringLiteral("Right")},
+                                               {QStringLiteral("x"), 0.5},
+                                               {QStringLiteral("y"), 0.0},
+                                               {QStringLiteral("width"), 0.5},
+                                               {QStringLiteral("height"), 1.0}},
+                               });
+        f.staging.stageQuickSlot(QuickSlotModeTiling, 1, QStringLiteral("autotile:bsp"));
+        f.staging.stageAssignmentEntry(QStringLiteral("DP-1"), 0, QString(),
+                                       static_cast<int>(PhosphorZones::AssignmentEntry::Autotile), QString(),
+                                       QStringLiteral("bsp"));
+
+        f.session->save();
+        settle();
+
+        QVERIFY(!f.session->needsSave());
+        QVERIFY(!f.virtualScreens.hasStaged());
+        QVERIFY(!f.staging.hasPendingAssignments());
+        QVERIFY(!f.staging.hasAnyStagedQuickSlots());
+
+        // Verify a fresh reader sees BOTH our edits AND the concurrent external edits!
+        Settings verifySettings;
+        QCOMPARE(verifySettings.shaderFrameRate(), localRate);
+        QCOMPARE(verifySettings.adjacentThreshold(), externalThreshold);
+        QCOMPARE(verifySettings.virtualScreenConfig(QStringLiteral("DP-1")).screens.size(), 2);
+
+        PhosphorRules::RuleStore verifyRules(ConfigDefaults::rulesFilePath());
+        PhosphorZones::LayoutRegistry verifyReg(&verifyRules, ConfigDefaults::layoutsSubdir());
+        verifyReg.setLiveReload(false);
+        verifyReg.loadAssignments();
+        const auto tilingSlots = verifyReg.quickLayoutSlots(PhosphorZones::AssignmentEntry::Autotile);
+        QCOMPARE(tilingSlots.value(1), QStringLiteral("autotile:bsp"));
+        QCOMPARE(tilingSlots.value(2), QStringLiteral("autotile:master-stack"));
+        QCOMPARE(verifyReg.tilingAlgorithmForScreen(QStringLiteral("DP-1"), 1, QString()), QStringLiteral("bsp"));
+        QCOMPARE(verifyReg.tilingAlgorithmForScreen(QStringLiteral("HDMI-1"), 1, QString()),
+                 QStringLiteral("master-stack"));
+    }
+
+    /// Discarding via load() or resetting via defaults() when staged quick
+    /// slots exist over unchanged or empty disk slots must still emit
+    /// quickLayoutSlotsChanged() so Quick Shortcuts cards refresh.
+    void quickSlots_emitChangedWhenDiscardedOrResetOverUnchangedDisk()
+    {
+        Fixture f;
+        f.layouts.setLiveReload(false);
+        f.layouts.loadAssignments();
+        QVERIFY(f.settings.save());
+
+        // 1. Discard via load() against unchanged disk slots.
+        f.staging.stageQuickSlot(QuickSlotModeTiling, 1, QStringLiteral("autotile:bsp"));
+        QVERIFY(f.staging.hasAnyStagedQuickSlots());
+        {
+            QSignalSpy slotsSpy(f.session.get(), &SettingsSession::quickLayoutSlotsChanged);
+            f.session->load();
+            QCOMPARE(slotsSpy.count(), 1);
+            QVERIFY(!f.staging.hasAnyStagedQuickSlots());
+        }
+
+        // 2. Reset via defaults() over empty disk slots.
+        f.staging.stageQuickSlot(QuickSlotModeTiling, 2, QStringLiteral("autotile:master-stack"));
+        QVERIFY(f.staging.hasAnyStagedQuickSlots());
+        {
+            QSignalSpy slotsSpy(f.session.get(), &SettingsSession::quickLayoutSlotsChanged);
+            f.session->defaults();
+            QCOMPARE(slotsSpy.count(), 1);
+            QVERIFY(!f.staging.hasAnyStagedQuickSlots());
+        }
+    }
+
+    /// StagingService::flushAssignments() rejects a malformed scrollingTemplateId
+    /// even when no templateExists callback is supplied, instead of silently
+    /// coercing it to NoScrollingTemplate.
+    void staging_rejectsMalformedScrollingTemplateId()
+    {
+        Fixture f;
+        f.layouts.setLiveReload(false);
+        f.layouts.loadAssignments();
+
+        f.staging.stageAssignmentEntry(QStringLiteral("DP-1"), 0, QString(),
+                                       static_cast<int>(PhosphorZones::AssignmentEntry::Scrolling), QString(),
+                                       QString());
+        f.staging.stageScrollingTemplate(QStringLiteral("DP-1"), 0, QString(), QStringLiteral("not-a-valid-uuid"));
+
+        QVERIFY(!f.staging.flushAssignments(f.layouts, {}));
+        const PhosphorZones::AssignmentEntry entry = f.layouts.exactContextEntry(QStringLiteral("DP-1"), 0, QString());
+        QVERIFY(entry.scrollingTemplateLayout != PhosphorZones::NoScrollingTemplate);
     }
 };
 

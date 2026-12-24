@@ -38,62 +38,6 @@ inline QDBusMessage callDaemon(const QString& interface, const QString& method, 
     return PhosphorProtocol::ClientHelpers::syncCall(interface, method, args);
 }
 
-/// Send a synchronous reloadSettings call to the daemon.
-/// The call is synchronous, so the daemon processes the reload (and emits its
-/// settingsChanged D-Bus signal) before SettingsSession clears its m_saving
-/// guard. An async call here races with that guard. The settingsChanged
-/// signal can arrive after m_saving is false and start a load() that reverts
-/// the assignments that were just saved.
-///
-/// The call itself lives in PhosphorProtocol::ClientHelpers, so that a
-/// program which does not link this library makes the same call without a
-/// second copy of the wire contract. Such a program has no guard to order
-/// against the reply, so it uses the async form, reloadDaemonSettings.
-/// @return true if the daemon acknowledged the reload. A caller that needs
-///         only the ordering can ignore it. A caller that is about to fetch
-///         from the daemon again cannot, for the reason that
-///         notifyRulesReload gives.
-inline bool notifyReload()
-{
-    return PhosphorProtocol::ClientHelpers::reloadDaemonSettingsBlocking();
-}
-
-/// Ask the daemon to re-read rules.json.
-///
-/// reloadSettings() does NOT cover this: the daemon's rule store is borrowed by
-/// the settings surface it serves, and a borrowed store is never reloaded by the
-/// settings reload path (the owner drives reloads). The daemon's RuleStoreWatcher
-/// does eventually fold an import into the store on its own, but only once a
-/// short debounce fires. This call is what makes the reload land FIRST, so the
-/// settings app's immediate revert or Apply cannot fetch the pre-import set back
-/// over the rules that were just imported.
-///
-/// Synchronous for the same reason notifyReload is: the caller reloads its own
-/// in-memory state (and re-fetches rules from the daemon) immediately after, so
-/// the daemon has to have adopted the new file before that fetch is dispatched.
-///
-/// Returns false when the call did not reach the daemon (not started, timed
-/// out, no such interface). That is the case the caller has to care about: the
-/// daemon's RuleStoreWatcher will still fold the import in once its debounce
-/// fires, but the re-fetch the caller is about to make can beat it and answer
-/// with the PRE-import rule set, quietly overwriting what was just imported.
-/// Only a successful call guarantees the reload happened first. Failure is
-/// warned about here, so a caller that has no recovery of its own can ignore
-/// the return and still leave a trace in the log.
-///
-/// @return true if the daemon acknowledged the reload.
-inline bool notifyRulesReload()
-{
-    const QDBusMessage reply =
-        callDaemon(QString(PhosphorProtocol::Service::Interface::Rules), QStringLiteral("reloadRules"));
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        qCWarning(lcCore) << "notifyRulesReload: the daemon did not reload rules.json —" << reply.errorMessage()
-                          << "; an immediate re-fetch can beat its file watcher and serve pre-import rules";
-        return false;
-    }
-    return true;
-}
-
 /// Decode a daemon reply whose single argument is a JSON array string.
 ///
 /// The settings app has several of these call sites and they used to disagree on
@@ -165,9 +109,9 @@ inline QJsonObject replyJsonObject(const QDBusMessage& reply, QLatin1String cont
 }
 
 // The three settings-WRITE helpers that used to live here (setDaemonSettings,
-// setPerScreenDaemonSetting, clearPerScreenDaemonSettings) are gone. They had no callers:
-// the settings app writes config.json in-process and calls reloadSettings(), which is what
-// notifyReload above is for. Nothing in the tree writes a setting over D-Bus.
+// setPerScreenDaemonSetting, clearPerScreenDaemonSettings) are gone. The
+// settings app writes config.json in-process, and the daemon reloads it via
+// its filesystem watcher. Nothing in the tree writes a setting over D-Bus.
 //
 // That matters beyond dead-code hygiene. SettingsService's SETTER registry is
 // hand-maintained exactly like its getter registry, and unlike the getter registry it has no

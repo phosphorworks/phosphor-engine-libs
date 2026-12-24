@@ -10,13 +10,13 @@
 #include "config/jsongrouppath.h"
 #include "placementi18n.h"
 #include "utils/animationfileutils.h"
-#include "utils/dbusutils.h"
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/Utils.h>
+#include <PhosphorFsLoader/FileLock.h>
 #include <PhosphorRules/RuleSet.h>
 
 #include <cmath>
@@ -166,6 +166,10 @@ Settings::ConfigKeyList machineScopedConfigKeys(const QJsonObject& defaultsBlob)
 /// this machine. Returns false when the file cannot be read or written.
 bool carryMachineScopedKeys(const QString& path, const QJsonObject& liveRoot, const Settings::ConfigKeyList& keys)
 {
+    const auto lock = PhosphorFsLoader::FileLock::acquire(path);
+    if (!lock.isLocked()) {
+        return false;
+    }
     QFile in(path);
     if (!in.open(QIODevice::ReadOnly)) {
         return false;
@@ -204,6 +208,41 @@ bool carryMachineScopedKeys(const QString& path, const QJsonObject& liveRoot, co
     QSaveFile out(path);
     const QByteArray bytes = QJsonDocument(root).toJson(QJsonDocument::Indented);
     return out.open(QIODevice::WriteOnly) && out.write(bytes) == bytes.size() && out.commit();
+}
+
+/// Validate an embedded `quickLayouts` value from an imported settings file.
+/// Must be a JSON object whose optional `snapping`, `autotile`, and `scrolling`
+/// entries are JSON objects mapping slot-number keys ("1".."9") to string
+/// layout IDs.
+bool isValidImportedQuickLayouts(const QJsonValue& value)
+{
+    if (!value.isObject()) {
+        return false;
+    }
+    const QJsonObject root = value.toObject();
+    static constexpr QLatin1String modeKeys[] = {
+        QLatin1String("snapping"),
+        QLatin1String("autotile"),
+        QLatin1String("scrolling"),
+    };
+    for (const QLatin1String modeKey : modeKeys) {
+        if (!root.contains(modeKey)) {
+            continue;
+        }
+        const QJsonValue modeVal = root.value(modeKey);
+        if (!modeVal.isObject()) {
+            return false;
+        }
+        const QJsonObject slotsObj = modeVal.toObject();
+        for (auto it = slotsObj.constBegin(); it != slotsObj.constEnd(); ++it) {
+            bool slotOk = false;
+            const int slot = it.key().toInt(&slotOk);
+            if (!slotOk || slot < 1 || slot > 9 || !it.value().isString()) {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 
 /// The words of the refusal of an import that is older than the rule store.
@@ -438,6 +477,7 @@ bool SettingsTransfer::importAll(const QString& filePath)
     // remove and rename a file that nothing changed. That round trip would
     // leave a moment where the config exists only as the backup.
     bool configWritten = false;
+    std::optional<QJsonObject> importedQuickLayouts;
     if (isLegacy) {
         // A file in an earlier format converts to version 1, so it is older
         // than every rule store, with the loss of data that the JSON branch
@@ -518,33 +558,59 @@ bool SettingsTransfer::importAll(const QString& filePath)
                 Q_EMIT failed(olderThanRulesReason());
                 ok = false;
             } else {
-                // Write the parsed bytes, not a copy of the source file, so
-                // that an import with a BOM becomes plain JSON that the config
-                // reader accepts.
-                configWritten = true;
-                QFile out(configPath);
-                ok = out.open(QIODevice::WriteOnly | QIODevice::Truncate)
-                    && out.write(importBytes) == static_cast<qint64>(importBytes.size()) && out.flush();
-                out.close();
-                if (!ok) {
-                    qCWarning(lcCore) << "Failed to import settings from:" << safeFilePath;
-                    // Says what failed, not what the restore below does. The
-                    // restore runs after this and can fail too.
-                    Q_EMIT failed(PlacementI18n::tr("Could not replace your settings with that file."));
-                } else if (!migrateImportedHostConfig(configPath)) {
-                    // An imported document can be of any older version, and
-                    // the migration at the start of the host has already run,
-                    // so nothing else migrates it. A document that is not
-                    // migrated reads as every moved key absent, and the first
-                    // Save stamps the current version over the defaults.
-                    //
-                    // The document is parsed, an object and of a known version
-                    // by now, so this branch is a write failure of the host's
-                    // migration (a full disk, a read-only config folder),
-                    // which the words name.
-                    qCWarning(lcCore) << "Imported settings could not be migrated:" << safeFilePath;
-                    Q_EMIT failed(PlacementI18n::tr("Your settings file was read but the upgrade could not be saved."));
-                    ok = false;
+                // Validate and extract any embedded quickLayouts object before
+                // writing anything to disk.
+                QJsonObject configObj = importDoc.object();
+                bool quickValid = true;
+                if (configObj.contains(QLatin1String("quickLayouts"))) {
+                    const QJsonValue quickVal = configObj.value(QLatin1String("quickLayouts"));
+                    if (!isValidImportedQuickLayouts(quickVal)) {
+                        qCWarning(lcCore) << "importAll: malformed quickLayouts section in" << safeFilePath;
+                        Q_EMIT failed(PlacementI18n::tr("That is not a settings file this app can read."));
+                        quickValid = false;
+                        ok = false;
+                    } else {
+                        importedQuickLayouts = quickVal.toObject();
+                        configObj.remove(QLatin1String("quickLayouts"));
+                    }
+                }
+                if (quickValid) {
+                    const QByteArray configPayload =
+                        importedQuickLayouts ? QJsonDocument(configObj).toJson(QJsonDocument::Indented) : importBytes;
+
+                    configWritten = true;
+                    {
+                        const auto lock = PhosphorFsLoader::FileLock::acquire(configPath);
+                        if (!lock.isLocked()) {
+                            ok = false;
+                        } else {
+                            QSaveFile out(configPath);
+                            ok = out.open(QIODevice::WriteOnly)
+                                && out.write(configPayload) == static_cast<qint64>(configPayload.size())
+                                && out.commit();
+                        }
+                    }
+                    if (!ok) {
+                        qCWarning(lcCore) << "Failed to import settings from:" << safeFilePath;
+                        // Says what failed, not what the restore below does. The
+                        // restore runs after this and can fail too.
+                        Q_EMIT failed(PlacementI18n::tr("Could not replace your settings with that file."));
+                    } else if (!migrateImportedHostConfig(configPath)) {
+                        // An imported document can be of any older version, and
+                        // the migration at the start of the host has already run,
+                        // so nothing else migrates it. A document that is not
+                        // migrated reads as every moved key absent, and the first
+                        // Save stamps the current version over the defaults.
+                        //
+                        // The document is parsed, an object and of a known version
+                        // by now, so this branch is a write failure of the host's
+                        // migration (a full disk, a read-only config folder),
+                        // which the words name.
+                        qCWarning(lcCore) << "Imported settings could not be migrated:" << safeFilePath;
+                        Q_EMIT failed(
+                            PlacementI18n::tr("Your settings file was read but the upgrade could not be saved."));
+                        ok = false;
+                    }
                 }
             }
         }
@@ -553,8 +619,9 @@ bool SettingsTransfer::importAll(const QString& filePath)
     // Whichever branch wrote the file, the document on disk is the sender's,
     // migrated to this schema. Its machine-scoped keys belong to the sender's
     // machine (Settings::isMachineScopedKey). Replace them with the values of
-    // this machine before anything reads the file. A failure here is a write
-    // failure like the ones above, and restores the backup below.
+    // this machine before writing quicklayouts.json or letting anything read
+    // the file. A failure here leaves quicklayouts.json untouched and restores
+    // the config backup below.
     if (ok && configWritten
         && !carryMachineScopedKeys(configPath, preImportRoot,
                                    machineScopedConfigKeys(m_settings.defaultConfigJson()))) {
@@ -562,6 +629,27 @@ bool SettingsTransfer::importAll(const QString& filePath)
                           << configPath;
         Q_EMIT failed(PlacementI18n::tr("Could not replace your settings with that file."));
         ok = false;
+    }
+
+    // Write embedded quickLayouts last, only after config.json, migration, and
+    // carryMachineScopedKeys all succeeded. QSaveFile keeps any existing
+    // quicklayouts.json intact if this write fails, and config.json rolls back
+    // from backupPath below.
+    if (ok && importedQuickLayouts) {
+        const QString quickLayoutsPath = QFileInfo(configPath).absolutePath() + QStringLiteral("/quicklayouts.json");
+        const auto quickLock = PhosphorFsLoader::FileLock::acquire(quickLayoutsPath);
+        const QByteArray quickPayload = QJsonDocument(*importedQuickLayouts).toJson(QJsonDocument::Indented);
+        bool quickOk = false;
+        if (quickLock.isLocked()) {
+            QSaveFile quickOut(quickLayoutsPath);
+            quickOk = quickOut.open(QIODevice::WriteOnly)
+                && quickOut.write(quickPayload) == static_cast<qint64>(quickPayload.size()) && quickOut.commit();
+        }
+        if (!quickOk) {
+            qCWarning(lcCore) << "importAll: failed to write imported quick layouts to" << quickLayoutsPath;
+            Q_EMIT failed(PlacementI18n::tr("Could not replace your settings with that file."));
+            ok = false;
+        }
     }
 
     if (!ok && !configWritten) {
@@ -599,53 +687,10 @@ bool SettingsTransfer::importAll(const QString& filePath)
             }
         }
     } else {
-        // Remove the backup after a success.
+        // Remove the backup after a success. The daemon watches config.json,
+        // rules.json, and quicklayouts.json directly on disk, so it adopts the
+        // imported files automatically without blocking D-Bus reload calls.
         QFile::remove(backupPath);
-        // The imported files are on disk, so tell the daemon before this
-        // process reads anything again. Both calls block, and both are
-        // needed: the reload of the settings does not reload the rule store
-        // that the daemon borrows. Without the second call, the revert of the
-        // rules below fetches the rule set from before the import back over
-        // the imported rule store.
-        //
-        // There is no call for the quick layout slots. The daemon keeps them
-        // in memory and writes them back, so its slots from before the import
-        // replace the imported ones at the next write of a slot. That needs a
-        // reload of the slots in the daemon. Until then an import does not
-        // carry the quick layout slots, which the words of the refusal above
-        // tell the user.
-        if (!DaemonDBus::notifyReload()) {
-            // The daemon still holds its config from before the import, and a
-            // sync of a backend writes the whole document from that root, so
-            // a later write from any source puts the old values back.
-            qCWarning(lcCore) << "importAll: the daemon did not reload the config after the import. It still "
-                                 "serves the settings from before the import";
-            Q_EMIT failed(
-                PlacementI18n::tr("Your settings were imported, but the daemon still uses the old ones. Restart the "
-                                  "daemon, or the imported settings can be overwritten."));
-            ok = false;
-        }
-        if (!DaemonDBus::notifyRulesReload()) {
-            // The config is in place, but the daemon still serves its rules
-            // from before the import. The revert of the session, which
-            // imported() starts, fetches exactly those and writes them over
-            // the imported rule store at the next Apply. Say so: without a
-            // word, this looks like an import that dropped the rules.
-            qCWarning(lcCore) << "importAll: the daemon did not reload the rule store after the import. It still "
-                                 "serves the rules from before the import";
-            Q_EMIT failed(
-                PlacementI18n::tr("Your settings were imported, but the window rules could not be reloaded. Restart "
-                                  "the daemon before you change any rules, or the imported ones will be lost."));
-            // Report that the import did not land in full. The return value
-            // only decides the success message of the General page, which
-            // would replace the warning above.
-            ok = false;
-        }
-        // The session adopts the imported state as a Discard adopts a
-        // reverted one, and drops a deferred external reload, which the
-        // adoption of the state on disk replaces. The revert of the rules is
-        // asynchronous, so the success message can come before it ends. A
-        // failed fetch then marks the Rules page again.
         Q_EMIT imported();
     }
     return ok;

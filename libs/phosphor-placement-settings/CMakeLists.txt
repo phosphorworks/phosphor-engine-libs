@@ -236,6 +236,9 @@ find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core DBus Gui Qml Quick)
 if(NOT TARGET PhosphorConfig::PhosphorConfig)
     find_package(PhosphorConfig CONFIG REQUIRED)
 endif()
+if(NOT TARGET PhosphorFsLoader::PhosphorFsLoader)
+    find_package(PhosphorFsLoader CONFIG REQUIRED)
+endif()
 if(NOT TARGET PhosphorControl::PhosphorControl)
     find_package(PhosphorControl CONFIG REQUIRED)
 endif()
@@ -312,6 +315,7 @@ target_link_libraries(PhosphorPlacementSettings
         PhosphorEngine::PhosphorEngine
         PhosphorEngineRules::PhosphorEngineRules
         PhosphorEngineRuntime::PhosphorEngineRuntime
+        PhosphorFsLoader::PhosphorFsLoader
         PhosphorIdentity::PhosphorIdentity
         PhosphorLayoutApi::PhosphorLayoutApi
         PhosphorPointer::PhosphorPointer

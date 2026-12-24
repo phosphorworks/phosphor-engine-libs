@@ -27,6 +27,11 @@
 #include <memory>
 #include <optional>
 
+namespace PhosphorFsLoader {
+class WatchedDirectorySet;
+class WatchedFileSet;
+} // namespace PhosphorFsLoader
+
 namespace PhosphorZones {
 
 class ScrollingTemplateStore;
@@ -130,10 +135,10 @@ public:
      *       constructor, so assignment resolution is live immediately.
      *       @ref loadAssignments additionally re-reads the shared rule store
      *       from disk, so composition roots also call it to pick up
-     *       cross-process rule edits. The daemon composition root calls
-     *       @ref loadLayouts then @ref loadAssignments; the editor / settings
-     *       roots, which drive quick slots over D-Bus rather than locally,
-     *       deliberately skip it.
+     *       cross-process rule edits. Both the daemon and settings composition
+     *       roots call @ref loadLayouts then @ref loadAssignments so quick
+     *       slots and watcher hooks stay active. Editor roots that only edit
+     *       layout files may skip @ref loadAssignments.
      */
     LayoutRegistry(PhosphorRules::RuleStore* ruleStore, QString layoutSubdirectory, QObject* parent = nullptr);
     ~LayoutRegistry() override;
@@ -581,6 +586,22 @@ public:
     /// explicitly set.
     void setAssignmentEntryDirect(const QString& screenId, int virtualDesktop, const QString& activity,
                                   const AssignmentEntry& entry);
+
+    /// One assignment context entry for @ref saveAssignmentEntries.
+    struct AssignmentUpdate
+    {
+        QString screenId;
+        int virtualDesktop = 0;
+        QString activity;
+        AssignmentEntry entry;
+    };
+
+    /// Upsert a batch of per-context assignment entries directly into the
+    /// backing RuleStore in one locked, 3-way-merged save. Preserves each
+    /// existing rule's id, name, enabled state, priority, managed flag, and
+    /// non-assignment actions. Returns false if the store refused to persist
+    /// (for example, unreadable rules.json or lock failure).
+    [[nodiscard]] bool saveAssignmentEntries(const QList<AssignmentUpdate>& updates);
 
     /// Assign @p templateId as the context's scrolling TEMPLATE (the native
     /// ScrollingTemplate whose vocabularies and blueprint the engine
@@ -1213,6 +1234,56 @@ public:
     Q_INVOKABLE void applyQuickLayout(AssignmentEntry::Mode mode, int number, const QString& screenId);
     void setQuickLayoutSlot(AssignmentEntry::Mode mode, int number, const QString& layoutId);
     void setAllQuickLayoutSlots(AssignmentEntry::Mode mode, const QHash<int, QString>& slots);
+
+    /// One quick-slot change for @ref applyQuickLayoutSlotEdits. An empty
+    /// @c layoutId clears the slot.
+    struct QuickSlotEdit
+    {
+        AssignmentEntry::Mode mode = AssignmentEntry::Snapping;
+        int slot = 0;
+        QString layoutId;
+    };
+
+    /// Apply a batch of quick-slot edits and persist quicklayouts.json once
+    /// under an advisory file lock with 3-way merge. Rolls back in-memory
+    /// changes and returns false if the write fails or is refused.
+    [[nodiscard]] bool applyQuickLayoutSlotEdits(const QList<QuickSlotEdit>& edits);
+
+    bool quickLayoutsLoadFailed() const
+    {
+        return m_quickLayoutsLoadFailed;
+    }
+    bool quickLayoutsBlankFile() const
+    {
+        return m_quickLayoutsBlankFile;
+    }
+    bool layoutSettingsLoadFailed() const
+    {
+        return m_layoutSettings.loadFailed();
+    }
+
+    /// Update @c hiddenFromSelector for manual layout @p id in
+    /// layout-settings.json (locked + 3-way merged) without copying a system
+    /// layout file. Returns false if @p id is unknown or the sidecar write fails.
+    [[nodiscard]] bool setLayoutHidden(const QUuid& id, bool hidden);
+    /// Update @c autoAssign for manual layout @p id in layout-settings.json
+    /// (locked + 3-way merged) without copying a system layout file.
+    [[nodiscard]] bool setLayoutAutoAssign(const QUuid& id, bool enabled);
+    /// Update @c aspectRatioClass for manual layout @p id and persist the
+    /// layout file under its file lock.
+    [[nodiscard]] bool setLayoutAspectRatioClass(const QUuid& id, int aspectRatioClass);
+
+    /// Begin watching layouts/, quicklayouts.json, and layout-settings.json
+    /// for external edits. Idempotent. Also started automatically by
+    /// @ref loadLayouts and @ref loadAssignments while live reload is enabled.
+    void startWatching();
+    /// Stop all filesystem watchers cleanly (used during runtime teardown).
+    void stopWatching();
+    /// Enable or disable automatic watcher installation on load (default true).
+    void setLiveReload(bool enabled);
+    /// Test-only: override the watcher debounce interval in milliseconds.
+    void setWatchDebounceForTest(int ms);
+
     QHash<int, QString> quickLayoutSlots(AssignmentEntry::Mode mode) const
     {
         return m_quickLayoutSlots[slotIndexFor(mode)];
@@ -1293,7 +1364,7 @@ public:
 
     // ─── Autotile layout overrides (per-algorithm user overrides) ─────────
 
-    void saveAutotileOverrides(const QString& algorithmId, const QJsonObject& overrides);
+    bool saveAutotileOverrides(const QString& algorithmId, const QJsonObject& overrides);
     QJsonObject loadAutotileOverrides(const QString& algorithmId) const override;
 
     /// Seed curated default picker visibility into the sidecar, but ONLY on a
@@ -1325,20 +1396,38 @@ Q_SIGNALS:
     void layoutDirectoryChanged();
     void layoutsLoaded();
     void layoutsSaved();
+    /// Emitted when quick-layout slots change from a local edit or an external
+    /// quicklayouts.json reload. Never emitted on a no-op reload.
+    void quickLayoutSlotsChanged();
+    /// Emitted when layout-settings.json changes from a local edit or an
+    /// external reload. Never emitted on a no-op reload.
+    void layoutSettingsChanged();
 
 private:
+    class LayoutScanStrategy;
+
     /// Post-construction setup: path validation, evaluator binding, signal
     /// wiring.
     void initCommon();
 
     void ensureLayoutDirectory();
-    void loadLayoutsFromDirectory(const QString& directory);
+    QStringList layoutSearchDirectories() const;
+    QStringList scanLayoutsFromDirectories(const QStringList& directories, QVector<Layout*>& outLayouts,
+                                           QSet<QString>& outFailedPaths,
+                                           QVector<QPair<Layout*, QString>>* outReissued = nullptr) const;
+    QStringList reloadLayoutsFromWatcher(bool reloadSettings = true, bool settingsAlreadyChanged = false);
+    void ensureSidecarWatcher();
+    void ensureLayoutDirWatcher();
+    void onSidecarFilesChanged(const QStringList& paths);
+    void reloadLayoutSettingsFromWatcher();
+    void scheduleDeferredSettingsReload();
     Layout* restoreSystemLayout(const QUuid& id, const QString& systemPath);
     QString layoutFilePath(const QUuid& id) const;
     QString quickLayoutsFilePath() const;
     QString layoutSettingsFilePath() const;
-    void readQuickLayouts();
-    void writeQuickLayouts();
+    bool readQuickLayouts();
+    bool writeQuickLayouts();
+    bool updateLayoutSettingsFlag(const QUuid& id, QLatin1String key, bool value);
     /// Map a tiling mode to its @ref m_quickLayoutSlots array index — the
     /// ONE authority every quick-slot entry point (read, apply, shortcut
     /// lookup, both writers) consults. Scrolling owns its OWN array since
@@ -1846,10 +1935,22 @@ private:
     /// the one authority for this mapping. Each maps slot number (1..9) →
     /// layout / algorithm / template ID.
     QHash<int, QString> m_quickLayoutSlots[3];
+    /// Snapshot of quick-layout slots at the last load or save, for 3-way merge.
+    QHash<int, QString> m_baseQuickLayouts[3];
+    bool m_quickLayoutsLoadFailed = false;
+    bool m_quickLayoutsBlankFile = false;
     /// Per-layout settings sidecar (layout-settings.json), keyed by layout UUID.
     /// Settings are split out of the structural layout file on save and merged
     /// back in on load — see layoutregistry_persistence.cpp.
     LayoutSettingsStore m_layoutSettings;
+    bool m_liveReload = true;
+    bool m_suppressWatcherScan = false;
+    bool m_deferredSettingsReloadScheduled = false;
+    int m_watchDebounceOverrideMs = -1;
+    QStringList m_lastScannedLayoutFiles;
+    std::unique_ptr<LayoutScanStrategy> m_layoutScanStrategy;
+    std::unique_ptr<PhosphorFsLoader::WatchedDirectorySet> m_layoutDirWatcher;
+    std::unique_ptr<PhosphorFsLoader::WatchedFileSet> m_sidecarWatcher;
     int m_currentVirtualDesktop = 1;
     /// Per-screen current-desktop resolver under Plasma 6.7 per-output
     /// virtual desktops (#648). The daemon wires it to the

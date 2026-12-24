@@ -172,6 +172,16 @@ void LayoutService::connectLayoutManagerSignals()
             &LayoutService::onActiveLayoutChanged);
     connect(m_layoutManager, &PhosphorZones::LayoutRegistry::layoutsChanged, this, &LayoutService::onLayoutsChanged);
     connect(m_layoutManager, &PhosphorZones::LayoutRegistry::layoutAssigned, this, &LayoutService::onLayoutAssigned);
+    connect(m_layoutManager, &PhosphorZones::LayoutRegistry::quickLayoutSlotsChanged, this,
+            &LayoutService::quickLayoutSlotsChanged);
+    // Coalesce sidecar-only settings changes: when a manual layout flag edit
+    // emits layoutSettingsChanged() followed by layoutsChanged(), onLayoutsChanged()
+    // stops this timer so layoutListChanged() broadcasts once. Autotile-only
+    // sidecar updates fire no layoutsChanged() and broadcast via the timer.
+    connect(m_layoutManager, &PhosphorZones::LayoutRegistry::layoutSettingsChanged, this, [this]() {
+        invalidateCache();
+        m_layoutSourceCoalesce.start();
+    });
 }
 
 void LayoutService::onActiveLayoutChanged(PhosphorZones::Layout* layout)
@@ -197,6 +207,7 @@ void LayoutService::onActiveLayoutChanged(PhosphorZones::Layout* layout)
 
 void LayoutService::onLayoutsChanged()
 {
+    m_layoutSourceCoalesce.stop();
     invalidateCache();
     Q_EMIT layoutListChanged();
 }
@@ -711,12 +722,8 @@ void LayoutService::deleteLayout(const QString& id)
         m_cachedActiveLayoutJson.clear();
     }
     qCInfo(lcDbusLayout) << "Deleted layout" << id;
-    // removeLayoutById's purge also sweeps quick slots bound to the deleted
-    // layout; subscribers holding slot state (the settings quick-shortcut
-    // cards) refresh only on this signal, so bump their revision. It fires for
-    // any successful removal, whether or not a slot actually held this id — a
-    // spare refresh is harmless.
-    Q_EMIT quickLayoutSlotsChanged();
+    // removeLayoutById's purge already emits LayoutRegistry::quickLayoutSlotsChanged
+    // (forwarded by connectLayoutManagerSignals) whenever a slot actually changed.
     // Deletion-specific companion to layoutListChanged — lets subscribers
     // evict per-layout state keyed by UUID before the list refresh lands.
     Q_EMIT layoutDeleted(deletedId);
@@ -808,7 +815,6 @@ void LayoutService::setQuickLayoutSlot(int mode, int slotNumber, const QString& 
     // layout/template id it cannot resolve, warning on its own way out. A
     // "Set ... to" line here would claim a write that never happened.
     qCInfo(lcDbusLayout) << "Requested quick layout slot" << slotNumber << "mode" << mode << "set to" << layoutId;
-    Q_EMIT quickLayoutSlotsChanged();
 }
 
 void LayoutService::setAllQuickLayoutSlots(int mode, const QVariantMap& slots)
@@ -842,7 +848,6 @@ void LayoutService::setAllQuickLayoutSlots(int mode, const QVariantMap& slots)
     }
     m_layoutManager->setAllQuickLayoutSlots(*slotMode, parsedSlots);
     qCInfo(lcDbusLayout) << "Batch set" << parsedSlots.size() << "quick layout slots mode" << mode;
-    Q_EMIT quickLayoutSlotsChanged();
 }
 
 QVariantMap LayoutService::getAllQuickLayoutSlots(int mode)

@@ -8,6 +8,7 @@
 #include "zoneslogging.h"
 
 #include <PhosphorScreens/ScreenIdentity.h>
+#include <PhosphorFsLoader/FileLock.h>
 
 #include <QDir>
 #include <QFile>
@@ -18,27 +19,6 @@
 #include <algorithm>
 
 namespace PhosphorZones {
-
-LayoutRegistry::LayoutRegistry(PhosphorRules::RuleStore* ruleStore, QString layoutSubdirectory, QObject* parent)
-    : IZoneLayoutRegistry(parent)
-    , m_ruleStore(ruleStore)
-    , m_layoutSubdirectory(std::move(layoutSubdirectory))
-{
-    // qFatal, not Q_ASSERT: initCommon() unconditionally dereferences
-    // m_ruleStore (->ruleSet()), so a null store is a developer composition-root
-    // error that would otherwise segfault in release where Q_ASSERT compiles
-    // out. Matches the layoutSubdirectory invariants below.
-    if (m_ruleStore == nullptr) {
-        qFatal("LayoutRegistry: ruleStore is required — assignment resolution dereferences it");
-    }
-    // qFatal, not Q_ASSERT_X: an empty subdirectory concatenates to the bare XDG
-    // data root (a trailing slash), so — like the absolute / ".." checks in
-    // initCommon — it must fail in release too, not compile out.
-    if (m_layoutSubdirectory.isEmpty()) {
-        qFatal("LayoutRegistry: layoutSubdirectory is required");
-    }
-    initCommon();
-}
 
 void LayoutRegistry::initCommon()
 {
@@ -95,13 +75,9 @@ void LayoutRegistry::initCommon()
     connect(m_ruleStore, &PhosphorRules::RuleStore::rulesChanged, this, &LayoutRegistry::onRulesChangedForSession);
 }
 
-LayoutRegistry::~LayoutRegistry()
-{
-    // No qDeleteAll: addLayout() parents every Layout to this registry, so
-    // ~QObject destroys them. The manual sweep was redundant and read against
-    // the parent-ownership rule the rest of this file follows (deleteLater
-    // everywhere else).
-}
+// ~LayoutRegistry() lives in layoutregistry_persistence.cpp so the private
+// LayoutScanStrategy, WatchedDirectorySet and WatchedFileSet unique_ptr
+// deleters see complete types under non-unity builds.
 
 void LayoutRegistry::setDefaultLayoutIdProvider(std::function<QString()> provider)
 {
@@ -232,6 +208,9 @@ void LayoutRegistry::setLayoutDirectory(const QString& directory)
     if (m_layoutDirectory != directory) {
         m_layoutDirectory = directory;
         ensureLayoutDirectory();
+        if (m_layoutDirWatcher) {
+            ensureLayoutDirWatcher();
+        }
         Q_EMIT layoutDirectoryChanged();
     }
 }
@@ -614,14 +593,17 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
     // an unwritable sidecar from blocking the deletion of layouts that never
     // had settings in the first place.
     const QJsonObject removedSettings = m_layoutSettings.settingsFor(layoutIdStr);
+    bool absorbedExternalSettings = false;
     if (!removedSettings.isEmpty()) {
         m_layoutSettings.removeLayout(layoutIdStr);
+        const LayoutSettingsStore intendedSettings = m_layoutSettings;
         if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
             m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
             qCWarning(lcZonesLib) << "Failed to persist the layout settings sidecar — keeping layout" << layoutIdStr
                                   << "rather than leaving its settings orphaned on disk";
             return false;
         }
+        absorbedExternalSettings = (m_layoutSettings != intendedSettings);
     }
 
     // Delete the layout file (using the stored path) BEFORE the layout leaves
@@ -633,16 +615,27 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
     // back wearing default settings. QFile::remove() also reports false for a
     // file that was never written (a layout added but never saved), so the
     // existence test comes first and that case removes cleanly.
-    if (QFile::exists(filePath) && !QFile::remove(filePath)) {
-        qCWarning(lcZonesLib) << "Failed to delete the layout file" << filePath << "— keeping layout" << layoutIdStr;
-        if (!removedSettings.isEmpty()) {
-            m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
-            if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
-                qCWarning(lcZonesLib) << "Failed to restore the layout settings sidecar for" << layoutIdStr
-                                      << "after its layout file could not be deleted";
-            }
+    if (QFile::exists(filePath)) {
+        bool removedOk = false;
+        {
+            // Release fileLock before rolling back layout-settings.json so lock
+            // acquisition order stays consistent with saveLayout() (sidecar
+            // before layout file).
+            const auto fileLock = PhosphorFsLoader::FileLock::acquire(filePath);
+            removedOk = fileLock.isLocked() && (!QFile::exists(filePath) || QFile::remove(filePath));
         }
-        return false;
+        if (!removedOk) {
+            qCWarning(lcZonesLib) << "Failed to delete the layout file" << filePath << "— keeping layout"
+                                  << layoutIdStr;
+            if (!removedSettings.isEmpty()) {
+                m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
+                if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
+                    qCWarning(lcZonesLib) << "Failed to restore the layout settings sidecar for" << layoutIdStr
+                                          << "after its layout file could not be deleted";
+                }
+            }
+            return false;
+        }
     }
 
     // Remove from layouts list
@@ -701,6 +694,9 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
     }
 
     Q_EMIT layoutsChanged();
+    if (absorbedExternalSettings) {
+        scheduleDeferredSettingsReload();
+    }
     return true;
 }
 
@@ -826,11 +822,10 @@ void LayoutRegistry::setQuickLayoutSlot(AssignmentEntry::Mode mode, int number, 
     }
 
     auto& slots = m_quickLayoutSlots[slotIndexFor(mode)];
+    QString normalized;
 
     if (layoutId.isEmpty()) {
-        // Clear the slot
-        slots.remove(number);
-        qCInfo(lcZonesLib) << "Cleared quick layout slot" << number << "mode=" << mode;
+        normalized.clear();
     } else if (mode == AssignmentEntry::Scrolling) {
         // Scrolling slots hold native TEMPLATE ids, validated against the
         // template store (parity with the layoutById check below). Without a
@@ -847,8 +842,7 @@ void LayoutRegistry::setQuickLayoutSlot(AssignmentEntry::Mode mode, int number, 
             qCWarning(lcZonesLib) << "Cannot assign non-existent template to quick slot:" << layoutId;
             return;
         }
-        slots[number] = parsed.toString();
-        qCInfo(lcZonesLib) << "Assigned template" << layoutId << "to quick slot" << number;
+        normalized = parsed.toString();
     } else if (PhosphorLayout::LayoutId::isAutotile(layoutId)) {
         // The explicit opt-out is not a bindable slot value: a quick slot is
         // an "apply this layout" binding, the opt-out has its own picker
@@ -862,8 +856,7 @@ void LayoutRegistry::setQuickLayoutSlot(AssignmentEntry::Mode mode, int number, 
             return;
         }
         // Autotile IDs have no corresponding Layout* — accept as-is.
-        slots[number] = layoutId;
-        qCInfo(lcZonesLib) << "Assigned autotile layout" << layoutId << "to quick slot" << number;
+        normalized = layoutId;
     } else {
         // Reject non-UUID garbage up front so a bogus string doesn't
         // silently slip past layoutById (which would just return null
@@ -882,20 +875,47 @@ void LayoutRegistry::setQuickLayoutSlot(AssignmentEntry::Mode mode, int number, 
         // id-keyed slot sweep in purgeLayoutIdFromAssignments compares exact
         // strings, so a caller's unbraced or upper-case spelling would
         // survive the delete of the layout it names.
-        slots[number] = parsed.toString();
-        qCInfo(lcZonesLib) << "Assigned layout" << layoutId << "to quick slot" << number;
+        normalized = parsed.toString();
     }
 
-    // Save changes
-    writeQuickLayouts();
+    const bool hadPrevious = slots.contains(number);
+    const QString previousValue = hadPrevious ? slots.value(number) : QString();
+    if (normalized.isEmpty() ? !hadPrevious : (hadPrevious && previousValue == normalized)) {
+        return;
+    }
+
+    if (normalized.isEmpty()) {
+        slots.remove(number);
+    } else {
+        slots[number] = normalized;
+    }
+
+    if (!writeQuickLayouts()) {
+        if (hadPrevious) {
+            slots[number] = previousValue;
+        } else {
+            slots.remove(number);
+        }
+        return;
+    }
+
+    if (normalized.isEmpty()) {
+        qCInfo(lcZonesLib) << "Cleared quick layout slot" << number << "mode=" << mode;
+    } else if (mode == AssignmentEntry::Scrolling) {
+        qCInfo(lcZonesLib) << "Assigned template" << normalized << "to quick slot" << number;
+    } else if (PhosphorLayout::LayoutId::isAutotile(normalized)) {
+        qCInfo(lcZonesLib) << "Assigned autotile layout" << normalized << "to quick slot" << number;
+    } else {
+        qCInfo(lcZonesLib) << "Assigned layout" << normalized << "to quick slot" << number;
+    }
+    Q_EMIT quickLayoutSlotsChanged();
 }
 
 void LayoutRegistry::setAllQuickLayoutSlots(AssignmentEntry::Mode mode, const QHash<int, QString>& slots)
 {
     auto& target = m_quickLayoutSlots[slotIndexFor(mode)];
-
-    // Clear all existing slots for this mode first
-    target.clear();
+    const QHash<int, QString> previous = target;
+    QHash<int, QString> next;
 
     // Set new slots (validate each one)
     for (auto it = slots.begin(); it != slots.end(); ++it) {
@@ -908,7 +928,7 @@ void LayoutRegistry::setAllQuickLayoutSlots(AssignmentEntry::Mode mode, const QH
         }
 
         if (layoutId.isEmpty()) {
-            // Empty means clear this slot (already cleared above)
+            // Empty means clear this slot
             continue;
         }
 
@@ -962,13 +982,85 @@ void LayoutRegistry::setAllQuickLayoutSlots(AssignmentEntry::Mode mode, const QH
             stored = parsed.toString();
         }
 
-        target[number] = stored;
+        next[number] = stored;
         qCDebug(lcZonesLib) << "Batch: assigned layout" << layoutId << "to quick slot" << number << "mode=" << mode;
     }
 
-    // Save once at the end
-    writeQuickLayouts();
+    if (next == previous) {
+        return;
+    }
+
+    target = std::move(next);
+    if (!writeQuickLayouts()) {
+        target = previous;
+        return;
+    }
+    Q_EMIT quickLayoutSlotsChanged();
     qCInfo(lcZonesLib) << "Batch set" << target.size() << "quick layout slots for mode=" << mode;
+}
+
+bool LayoutRegistry::applyQuickLayoutSlotEdits(const QList<QuickSlotEdit>& edits)
+{
+    if (edits.isEmpty()) {
+        return true;
+    }
+
+    QHash<int, QString> previous[3] = {m_quickLayoutSlots[0], m_quickLayoutSlots[1], m_quickLayoutSlots[2]};
+
+    for (const QuickSlotEdit& edit : edits) {
+        if (edit.slot < 1 || edit.slot > QuickSlotCount) {
+            qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: invalid slot" << edit.slot;
+            continue;
+        }
+        auto& slots = m_quickLayoutSlots[slotIndexFor(edit.mode)];
+        if (edit.layoutId.isEmpty()) {
+            slots.remove(edit.slot);
+            continue;
+        }
+        if (edit.mode == AssignmentEntry::Scrolling) {
+            const QUuid parsed = QUuid::fromString(edit.layoutId);
+            if (parsed.isNull()) {
+                qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: malformed template id:" << edit.layoutId;
+                continue;
+            }
+            if (m_scrollingTemplateStore && !m_scrollingTemplateStore->contains(parsed)) {
+                qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: unknown template:" << edit.layoutId;
+                continue;
+            }
+            slots[edit.slot] = parsed.toString();
+        } else if (PhosphorLayout::LayoutId::isAutotile(edit.layoutId)) {
+            if (PhosphorLayout::LayoutId::extractAlgorithmId(edit.layoutId) == NoTilingAlgorithm) {
+                qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: rejecting opt-out id:" << edit.layoutId;
+                continue;
+            }
+            slots[edit.slot] = edit.layoutId;
+        } else {
+            const QUuid parsed = QUuid::fromString(edit.layoutId);
+            if (parsed.isNull()) {
+                qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: malformed layout id:" << edit.layoutId;
+                continue;
+            }
+            if (!m_layouts.isEmpty() && !layoutById(parsed)) {
+                qCWarning(lcZonesLib) << "applyQuickLayoutSlotEdits: unknown layout:" << edit.layoutId;
+                continue;
+            }
+            slots[edit.slot] = parsed.toString();
+        }
+    }
+
+    if (!writeQuickLayouts()) {
+        m_quickLayoutSlots[0] = std::move(previous[0]);
+        m_quickLayoutSlots[1] = std::move(previous[1]);
+        m_quickLayoutSlots[2] = std::move(previous[2]);
+        return false;
+    }
+
+    const bool changed = m_quickLayoutSlots[0] != previous[0] || m_quickLayoutSlots[1] != previous[1]
+        || m_quickLayoutSlots[2] != previous[2];
+    if (changed) {
+        Q_EMIT quickLayoutSlotsChanged();
+    }
+    return true;
 }
 
 void LayoutRegistry::cycleToPreviousLayout(const QString& screenId)

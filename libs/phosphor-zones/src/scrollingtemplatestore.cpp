@@ -5,6 +5,10 @@
 
 #include <PhosphorZones/LayoutRegistry.h>
 
+#include <PhosphorFsLoader/FileLock.h>
+#include <PhosphorFsLoader/IScanStrategy.h>
+#include <PhosphorFsLoader/WatchedDirectorySet.h>
+
 #include "zoneslogging.h"
 
 #include <QDir>
@@ -13,6 +17,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QScopedValueRollback>
+#include <QSet>
 #include <QStandardPaths>
 
 #include <algorithm>
@@ -65,13 +71,68 @@ QStringList duplicateIdFiles(const QString& dirPath, const QUuid& id, const QStr
 
 } // namespace
 
+class ScrollingTemplateStore::TemplateScanStrategy final : public PhosphorFsLoader::IScanStrategy
+{
+public:
+    explicit TemplateScanStrategy(ScrollingTemplateStore* owner)
+        : m_owner(owner)
+    {
+    }
+
+    QStringList performScan(const QStringList& /*directoriesInScanOrder*/) override
+    {
+        if (m_owner->m_suppressWatcherScan) {
+            return m_owner->m_lastScannedFiles;
+        }
+        return m_owner->reloadTemplatesFromWatcher();
+    }
+
+private:
+    ScrollingTemplateStore* m_owner;
+};
+
 ScrollingTemplateStore::ScrollingTemplateStore(QString templateSubdirectory, QObject* parent)
     : QObject(parent)
     , m_templateSubdirectory(std::move(templateSubdirectory))
 {
 }
 
-void ScrollingTemplateStore::loadTemplates()
+ScrollingTemplateStore::~ScrollingTemplateStore()
+{
+    stopWatching();
+}
+
+void ScrollingTemplateStore::startWatching()
+{
+    m_liveReload = true;
+    ensureDirWatcher();
+}
+
+void ScrollingTemplateStore::stopWatching()
+{
+    m_liveReload = false;
+    m_dirWatcher.reset();
+    m_scanStrategy.reset();
+}
+
+void ScrollingTemplateStore::setLiveReload(bool enabled)
+{
+    m_liveReload = enabled;
+    if (!enabled) {
+        m_dirWatcher.reset();
+        m_scanStrategy.reset();
+    }
+}
+
+void ScrollingTemplateStore::setWatchDebounceForTest(int ms)
+{
+    m_watchDebounceOverrideMs = ms;
+    if (m_dirWatcher) {
+        m_dirWatcher->setDebounceIntervalForTest(ms);
+    }
+}
+
+QStringList ScrollingTemplateStore::templateSearchDirectories() const
 {
     // locateAll answers user first, system last; reverse so system loads
     // first and a user file sharing an id SHADOWS the bundled one — the
@@ -83,45 +144,132 @@ void ScrollingTemplateStore::loadTemplates()
                                     QStandardPaths::LocateDirectory);
     std::reverse(allDirs.begin(), allDirs.end());
 
-    // Canonicalize the user directory ONCE, outside the loop. An empty
-    // canonical path means the directory does not exist yet (no user template
-    // has ever been saved); comparing against it would make every system
-    // directory whose canonicalPath is also empty look like the user one.
+    const QString userDir = userTemplateDirectory();
+    if (!userDir.isEmpty()) {
+        const QString cleanUser = QDir::cleanPath(QFileInfo(userDir).absoluteFilePath());
+        const QString canonicalUser = QDir(userDir).canonicalPath();
+        bool present = false;
+        for (const QString& dir : std::as_const(allDirs)) {
+            if (QDir::cleanPath(QFileInfo(dir).absoluteFilePath()) == cleanUser
+                || (!canonicalUser.isEmpty() && QDir(dir).canonicalPath() == canonicalUser)) {
+                present = true;
+                break;
+            }
+        }
+        if (!present) {
+            allDirs.append(userDir);
+        }
+    }
+    return allDirs;
+}
+
+QStringList ScrollingTemplateStore::scanTemplates(QHash<QUuid, ScrollingTemplate>& outLoaded) const
+{
+    const QStringList allDirs = templateSearchDirectories();
     const QString userCanonical = QDir(userTemplateDirectory()).canonicalPath();
-    QHash<QUuid, ScrollingTemplate> loaded;
+    QStringList watchedFiles;
+    QSet<QString> failedPaths;
+
     for (const QString& dirPath : allDirs) {
         const QDir dir(dirPath);
+        if (!dir.exists() || !dir.isReadable()) {
+            continue;
+        }
         const bool isUserDir = !userCanonical.isEmpty() && dir.canonicalPath() == userCanonical;
         const QStringList files = dir.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
         for (const QString& fileName : files) {
-            QFile file(dir.absoluteFilePath(fileName));
+            const QString filePath = dir.absoluteFilePath(fileName);
+            watchedFiles.append(filePath);
+            QFile file(filePath);
             if (!file.open(QIODevice::ReadOnly)) {
                 qCWarning(lcZonesLib) << "ScrollingTemplateStore: cannot read" << file.fileName();
+                failedPaths.insert(filePath);
+                continue;
+            }
+            const QByteArray data = file.readAll();
+            if (data.trimmed().isEmpty()) {
+                qCWarning(lcZonesLib) << "ScrollingTemplateStore: empty template" << file.fileName();
+                failedPaths.insert(filePath);
                 continue;
             }
             QJsonParseError parseError;
-            const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseError);
+            const QJsonDocument doc = QJsonDocument::fromJson(data, &parseError);
             if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
                 qCWarning(lcZonesLib) << "ScrollingTemplateStore: malformed template" << file.fileName() << ":"
                                       << parseError.errorString();
+                failedPaths.insert(filePath);
                 continue;
             }
             ScrollingTemplate templ = ScrollingTemplate::fromJson(doc.object());
             if (!templ.isValid()) {
                 qCWarning(lcZonesLib) << "ScrollingTemplateStore: refusing invalid template" << file.fileName();
+                failedPaths.insert(filePath);
                 continue;
             }
             templ.isSystem = !isUserDir;
-            templ.sourcePath = dir.absoluteFilePath(fileName);
-            // System directories load first, so at a user file's insertion
-            // the map already holds any bundled entry it shadows — that is
-            // the whole hasSystemOrigin signal.
-            templ.hasSystemOrigin = isUserDir && loaded.contains(templ.id) && loaded.value(templ.id).isSystem;
-            // Later directories override earlier ones by id (user shadows
-            // system). Within one directory the name-sorted file order makes
-            // any same-id collision deterministic.
-            loaded.insert(templ.id, templ);
+            templ.sourcePath = filePath;
+            templ.hasSystemOrigin = isUserDir && outLoaded.contains(templ.id) && outLoaded.value(templ.id).isSystem;
+            outLoaded.insert(templ.id, templ);
         }
+    }
+
+    // Preserve any already-loaded template whose backing file hit a transient
+    // read or parse error unless another valid user file loaded for the same id
+    // (or, for a system template, another valid file loaded for that id).
+    if (!failedPaths.isEmpty() && !m_templates.isEmpty()) {
+        for (auto it = m_templates.constBegin(); it != m_templates.constEnd(); ++it) {
+            if (!it->sourcePath.isEmpty() && failedPaths.contains(it->sourcePath)
+                && (!outLoaded.contains(it.key()) || (!it->isSystem && outLoaded.value(it.key()).isSystem))) {
+                qCWarning(lcZonesLib) << "ScrollingTemplateStore: keeping previously loaded template" << it->name
+                                      << "after transient read failure of" << it->sourcePath;
+                outLoaded.insert(it.key(), it.value());
+            }
+        }
+    }
+
+    return watchedFiles;
+}
+
+void ScrollingTemplateStore::ensureDirWatcher()
+{
+    if (m_templateSubdirectory.isEmpty()) {
+        return;
+    }
+    if (!m_scanStrategy) {
+        m_scanStrategy = std::make_unique<TemplateScanStrategy>(this);
+    }
+    if (!m_dirWatcher) {
+        m_dirWatcher = std::make_unique<PhosphorFsLoader::WatchedDirectorySet>(*m_scanStrategy, this);
+        if (m_watchDebounceOverrideMs >= 0) {
+            m_dirWatcher->setDebounceIntervalForTest(m_watchDebounceOverrideMs);
+        }
+    }
+    const QStringList dirs = templateSearchDirectories();
+    const QScopedValueRollback<bool> suppress(m_suppressWatcherScan, true);
+    m_dirWatcher->setDirectories(dirs, PhosphorFsLoader::LiveReload::On,
+                                 PhosphorFsLoader::RegistrationOrder::LowestPriorityFirst);
+}
+
+QStringList ScrollingTemplateStore::reloadTemplatesFromWatcher()
+{
+    QHash<QUuid, ScrollingTemplate> loaded;
+    const QStringList watchedFiles = scanTemplates(loaded);
+    m_lastScannedFiles = watchedFiles;
+    if (loaded == m_templates) {
+        return watchedFiles;
+    }
+    m_templates = std::move(loaded);
+    qCInfo(lcZonesLib) << "ScrollingTemplateStore: reloaded" << m_templates.size() << "templates";
+    Q_EMIT templatesChanged();
+    return watchedFiles;
+}
+
+void ScrollingTemplateStore::loadTemplates()
+{
+    QHash<QUuid, ScrollingTemplate> loaded;
+    m_lastScannedFiles = scanTemplates(loaded);
+    if (m_liveReload) {
+        ensureDirWatcher();
     }
 
     if (loaded == m_templates) {
@@ -192,7 +340,8 @@ QUuid ScrollingTemplateStore::saveTemplate(ScrollingTemplate templ)
     // and a shadowed bundled template still resurfaces on delete.
     const QString writtenCanonical = QFileInfo(templ.sourcePath).canonicalFilePath();
     for (const QString& stalePath : duplicateIdFiles(userTemplateDirectory(), templ.id, writtenCanonical)) {
-        if (!QFile::remove(stalePath)) {
+        const auto lock = PhosphorFsLoader::FileLock::acquire(stalePath);
+        if (!lock.isLocked() || !QFile::remove(stalePath)) {
             qCWarning(lcZonesLib) << "ScrollingTemplateStore: failed to retire stale file" << stalePath;
         }
     }
@@ -269,6 +418,11 @@ bool ScrollingTemplateStore::removeTemplate(const QUuid& id)
         return false;
     }
     for (const QString& path : std::as_const(candidates)) {
+        const auto lock = PhosphorFsLoader::FileLock::acquire(path);
+        if (!lock.isLocked()) {
+            qCWarning(lcZonesLib) << "ScrollingTemplateStore: failed to acquire lock to delete" << path;
+            continue;
+        }
         if (QFile::exists(path) && !QFile::remove(path)) {
             qCWarning(lcZonesLib) << "ScrollingTemplateStore: failed to delete" << path;
         }
@@ -329,12 +483,23 @@ bool ScrollingTemplateStore::writeTemplateFile(const ScrollingTemplate& templ)
         qCWarning(lcZonesLib) << "ScrollingTemplateStore: cannot create" << dirPath;
         return false;
     }
-    QSaveFile file(userTemplateFilePath(templ.id));
+    const QString filePath = userTemplateFilePath(templ.id);
+    const auto lock = PhosphorFsLoader::FileLock::acquire(filePath);
+    if (!lock.isLocked()) {
+        qCWarning(lcZonesLib) << "ScrollingTemplateStore: failed to acquire lock for" << filePath;
+        return false;
+    }
+    QSaveFile file(filePath);
     if (!file.open(QIODevice::WriteOnly)) {
         qCWarning(lcZonesLib) << "ScrollingTemplateStore: cannot write" << file.fileName();
         return false;
     }
-    file.write(QJsonDocument(templ.toJson()).toJson(QJsonDocument::Indented));
+    const QByteArray payload = QJsonDocument(templ.toJson()).toJson(QJsonDocument::Indented);
+    if (file.write(payload) != payload.size()) {
+        qCWarning(lcZonesLib) << "ScrollingTemplateStore: short write for" << file.fileName();
+        file.cancelWriting();
+        return false;
+    }
     if (!file.commit()) {
         qCWarning(lcZonesLib) << "ScrollingTemplateStore: write failed for" << file.fileName();
         return false;

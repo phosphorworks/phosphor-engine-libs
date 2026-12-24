@@ -11,7 +11,13 @@
 
 #include "zoneslogging.h"
 
+#include <PhosphorFsLoader/FileLock.h>
+#include <PhosphorFsLoader/IScanStrategy.h>
 #include <PhosphorFsLoader/SchemaValidator.h>
+#include <PhosphorFsLoader/WatchedDirectorySet.h>
+#include <PhosphorFsLoader/WatchedFileSet.h>
+
+#include <PhosphorLayoutApi/AspectRatioClass.h>
 
 #include <QDir>
 #include <QFile>
@@ -19,8 +25,15 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QScopedValueRollback>
+#include <QSet>
+#include <QSignalBlocker>
 #include <QStandardPaths>
+#include <QTimer>
+
 #include <algorithm>
+#include <array>
+#include <utility>
 
 namespace PhosphorZones {
 
@@ -58,7 +71,187 @@ bool stageJson(QSaveFile& file, const QJsonDocument& doc, const QString& path)
     return true;
 }
 
+constexpr qint64 kMaxQuickLayoutsFileBytes = 8 * 1024 * 1024;
+
+enum class QuickLayoutsRead {
+    Missing,
+    Ok,
+    Blank,
+    Unreadable,
+};
+
+using QuickSlotsArray = std::array<QHash<int, QString>, 3>;
+
+bool hasAnySlots(const QHash<int, QString> (&slots)[3])
+{
+    return !slots[0].isEmpty() || !slots[1].isEmpty() || !slots[2].isEmpty();
+}
+
+QuickLayoutsRead readQuickLayoutsDocument(const QString& path, QJsonObject& outRoot, QuickSlotsArray& outSlots)
+{
+    QFile file(path);
+    if (!file.exists()) {
+        return QuickLayoutsRead::Missing;
+    }
+    if (!file.open(QIODevice::ReadOnly)) {
+        qCWarning(lcZonesLib) << "LayoutRegistry: cannot open quick layouts" << path << file.errorString();
+        return QuickLayoutsRead::Unreadable;
+    }
+    if (file.size() > kMaxQuickLayoutsFileBytes) {
+        qCWarning(lcZonesLib) << "LayoutRegistry: quick layouts file exceeds byte cap:" << path
+                              << "size:" << file.size();
+        return QuickLayoutsRead::Unreadable;
+    }
+    const QByteArray bytes = file.readAll();
+    file.close();
+
+    if (bytes.trimmed().isEmpty()) {
+        return QuickLayoutsRead::Blank;
+    }
+
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        qCWarning(lcZonesLib) << "LayoutRegistry: failed to parse quick layouts" << path << err.errorString();
+        return QuickLayoutsRead::Unreadable;
+    }
+
+    const QJsonObject root = doc.object();
+    QuickSlotsArray parsed;
+
+    const auto readModeSlots = [](const QJsonObject& obj, QHash<int, QString>& out) {
+        for (int i = 1; i <= LayoutRegistry::QuickSlotCount; ++i) {
+            const QString key = QString::number(i);
+            if (!obj.contains(key)) {
+                continue;
+            }
+            const QString stored = obj.value(key).toString();
+            if (stored.isEmpty()) {
+                continue;
+            }
+            if (PhosphorLayout::LayoutId::isAutotile(stored)
+                && PhosphorLayout::LayoutId::extractAlgorithmId(stored) == NoTilingAlgorithm) {
+                qCWarning(lcZonesLib) << "Dropping the reserved opt-out id from stored quick slot" << i << ":"
+                                      << stored;
+                continue;
+            }
+            const QUuid parsedUuid = QUuid::fromString(stored);
+            out[i] = parsedUuid.isNull() ? stored : parsedUuid.toString();
+        }
+    };
+
+    readModeSlots(root.value(LayoutRegistry::QuickSlotsSnappingKey).toObject(), parsed[0]);
+    readModeSlots(root.value(LayoutRegistry::QuickSlotsAutotileKey).toObject(), parsed[1]);
+    readModeSlots(root.value(LayoutRegistry::QuickSlotsScrollingKey).toObject(), parsed[2]);
+
+    outRoot = root;
+    outSlots = std::move(parsed);
+    return QuickLayoutsRead::Ok;
+}
+
+QuickSlotsArray mergeQuickSlots3Way(const QHash<int, QString> (&base)[3], const QHash<int, QString> (&ours)[3],
+                                    const QuickSlotsArray& disk)
+{
+    QuickSlotsArray merged;
+    for (int m = 0; m < 3; ++m) {
+        for (int slot = 1; slot <= LayoutRegistry::QuickSlotCount; ++slot) {
+            const QString b = base[m].value(slot);
+            const QString o = ours[m].value(slot);
+            const QString d = disk[m].value(slot);
+            // Our change (add, edit, or deletion of a slot that existed in
+            // base) wins. Untouched slots keep disk to preserve concurrent
+            // additions, edits, and deletions by another writer.
+            const QString chosen = (o != b) ? o : d;
+            if (!chosen.isEmpty()) {
+                merged[m].insert(slot, chosen);
+            }
+        }
+    }
+    return merged;
+}
+
+QString normalizeWatchPath(const QString& path)
+{
+    if (path.isEmpty()) {
+        return QString();
+    }
+    return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+}
+
+bool layoutsEquivalent(const QVector<Layout*>& a, const QVector<Layout*>& b)
+{
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (int i = 0; i < a.size(); ++i) {
+        const Layout* la = a.at(i);
+        const Layout* lb = b.at(i);
+        if (la == lb) {
+            continue;
+        }
+        if (!la || !lb) {
+            return false;
+        }
+        if (la->id() != lb->id() || la->sourcePath() != lb->sourcePath()
+            || la->systemSourcePath() != lb->systemSourcePath() || la->defaultOrder() != lb->defaultOrder()
+            || la->toJson() != lb->toJson()) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
+
+class LayoutRegistry::LayoutScanStrategy final : public PhosphorFsLoader::IScanStrategy
+{
+public:
+    explicit LayoutScanStrategy(LayoutRegistry* owner)
+        : m_owner(owner)
+    {
+    }
+
+    QStringList performScan(const QStringList& /*directoriesInScanOrder*/) override
+    {
+        if (m_owner->m_suppressWatcherScan) {
+            return m_owner->m_lastScannedLayoutFiles;
+        }
+        return m_owner->reloadLayoutsFromWatcher();
+    }
+
+private:
+    LayoutRegistry* m_owner;
+};
+
+LayoutRegistry::LayoutRegistry(PhosphorRules::RuleStore* ruleStore, QString layoutSubdirectory, QObject* parent)
+    : IZoneLayoutRegistry(parent)
+    , m_ruleStore(ruleStore)
+    , m_layoutSubdirectory(std::move(layoutSubdirectory))
+{
+    // qFatal, not Q_ASSERT: initCommon() unconditionally dereferences
+    // m_ruleStore (->ruleSet()), so a null store is a developer composition-root
+    // error that would otherwise segfault in release where Q_ASSERT compiles
+    // out. Matches the layoutSubdirectory invariants below.
+    if (m_ruleStore == nullptr) {
+        qFatal("LayoutRegistry: ruleStore is required — assignment resolution dereferences it");
+    }
+    // qFatal, not Q_ASSERT_X: an empty subdirectory concatenates to the bare XDG
+    // data root (a trailing slash), so — like the absolute / ".." checks in
+    // initCommon — it must fail in release too, not compile out.
+    if (m_layoutSubdirectory.isEmpty()) {
+        qFatal("LayoutRegistry: layoutSubdirectory is required");
+    }
+    initCommon();
+}
+
+LayoutRegistry::~LayoutRegistry()
+{
+    stopWatching();
+    // No qDeleteAll: addLayout() parents every Layout to this registry, so
+    // ~QObject destroys them. The manual sweep was redundant and read against
+    // the parent-ownership rule the rest of this file follows (deleteLater
+    // everywhere else).
+}
 
 bool LayoutRegistry::isLayoutJsonValid(const QJsonObject& json, const QString& context)
 {
@@ -71,322 +264,595 @@ bool LayoutRegistry::isLayoutJsonValid(const QJsonObject& json, const QString& c
     return false;
 }
 
+QStringList LayoutRegistry::layoutSearchDirectories() const
+{
+    // Load from ALL data locations (system directories first, then user).
+    // locateAll() returns paths in priority order: user first, system last.
+    // Reverse to load system first, so user layouts can override.
+    QStringList allDirs = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, m_layoutSubdirectory,
+                                                    QStandardPaths::LocateDirectory);
+    std::reverse(allDirs.begin(), allDirs.end());
+
+    // Ensure the configured user layout directory is included at highest
+    // priority (covers setLayoutDirectory() overrides and fresh installs before
+    // the directory appears in locateAll).
+    if (!m_layoutDirectory.isEmpty()) {
+        const QString cleanUser = QDir::cleanPath(QFileInfo(m_layoutDirectory).absoluteFilePath());
+        const QString canonicalUser = QDir(m_layoutDirectory).canonicalPath();
+        bool alreadyPresent = false;
+        for (const QString& dir : std::as_const(allDirs)) {
+            if (QDir::cleanPath(QFileInfo(dir).absoluteFilePath()) == cleanUser
+                || (!canonicalUser.isEmpty() && QDir(dir).canonicalPath() == canonicalUser)) {
+                alreadyPresent = true;
+                break;
+            }
+        }
+        if (!alreadyPresent) {
+            allDirs.append(m_layoutDirectory);
+        }
+    }
+    return allDirs;
+}
+
+QStringList LayoutRegistry::scanLayoutsFromDirectories(const QStringList& directories, QVector<Layout*>& outLayouts,
+                                                       QSet<QString>& outFailedPaths,
+                                                       QVector<QPair<Layout*, QString>>* outReissued) const
+{
+    QStringList watchedFiles;
+    auto* nonConstThis = const_cast<LayoutRegistry*>(this);
+    const QString userClean = QDir::cleanPath(QFileInfo(m_layoutDirectory).absoluteFilePath());
+    const QString userCanonical = QDir(m_layoutDirectory).canonicalPath();
+
+    const auto findById = [&outLayouts](const QUuid& id) -> Layout* {
+        for (Layout* l : outLayouts) {
+            if (l && l->id() == id) {
+                return l;
+            }
+        }
+        return nullptr;
+    };
+
+    for (const QString& directory : directories) {
+        QDir dir(directory);
+        if (!dir.exists() || !dir.isReadable()) {
+            continue;
+        }
+        const bool isUserDir = (QDir::cleanPath(QFileInfo(directory).absoluteFilePath()) == userClean)
+            || (!userCanonical.isEmpty() && dir.canonicalPath() == userCanonical);
+        const auto entries = dir.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
+
+        for (const auto& entry : entries) {
+            if (entry == QStringLiteral("assignments.json") || entry == QStringLiteral("rules.json")
+                || entry == QStringLiteral("quicklayouts.json") || entry == QStringLiteral("layout-settings.json")) {
+                continue;
+            }
+
+            const QString filePath = dir.absoluteFilePath(entry);
+            watchedFiles.append(filePath);
+
+            QFile file(filePath);
+            if (!file.exists()) {
+                qCWarning(lcZonesLib) << "Layout file does not exist:" << filePath;
+                outFailedPaths.insert(filePath);
+                continue;
+            }
+            if (!file.open(QIODevice::ReadOnly)) {
+                qCWarning(lcZonesLib) << "Failed to open layout file:" << filePath << "Error:" << file.errorString();
+                outFailedPaths.insert(filePath);
+                continue;
+            }
+
+            const QByteArray data = file.readAll();
+            if (data.trimmed().isEmpty()) {
+                qCWarning(lcZonesLib) << "Layout file is empty:" << filePath;
+                outFailedPaths.insert(filePath);
+                continue;
+            }
+
+            QJsonParseError parseError;
+            const auto doc = QJsonDocument::fromJson(data, &parseError);
+            if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+                qCWarning(lcZonesLib) << "Failed to parse layout file:" << filePath
+                                      << "Error:" << parseError.errorString() << "at offset" << parseError.offset;
+                outFailedPaths.insert(filePath);
+                continue;
+            }
+
+            const QJsonObject structural = doc.object();
+            if (!isLayoutJsonValid(structural, filePath)) {
+                outFailedPaths.insert(filePath);
+                continue;
+            }
+
+            const QString layoutId = structural.value(::PhosphorZones::ZoneJsonKeys::Id).toString();
+            QJsonObject merged = LayoutSettingsStore::mergeSettings(structural, m_layoutSettings.settingsFor(layoutId));
+            if (!isLayoutJsonValid(merged, filePath + QStringLiteral(" (merged with layout-settings sidecar)"))) {
+                outFailedPaths.insert(filePath);
+                continue;
+            }
+
+            const int reissued = LayoutUtils::reissueTakenZoneIds(merged, outLayouts);
+            auto* layout = PhosphorZones::Layout::fromJson(merged, nonConstThis);
+            if (!layout) {
+                qCWarning(lcZonesLib) << "Failed to create layout from JSON:" << filePath;
+                outFailedPaths.insert(filePath);
+                continue;
+            }
+
+            layout->setSourcePath(filePath);
+
+            if (reissued > 0) {
+                if (layout->isSystemLayout()) {
+                    qCDebug(lcZonesLib) << "System layout file" << filePath << "reused or lacked" << reissued
+                                        << "zone id(s) - derived ids of its own";
+                } else {
+                    qCWarning(lcZonesLib) << "Layout file" << filePath << "reused or lacked" << reissued
+                                          << "zone id(s) - gave them ids of its own";
+                }
+            }
+
+            if (!layout->name().isEmpty() && layout->zoneCount() > 0) {
+                Layout* existing = findById(layout->id());
+                if (!existing) {
+                    outLayouts.append(layout);
+                } else if ((!layout->isSystemLayout() || isUserDir) && existing->isSystemLayout()) {
+                    if (layout->systemSourcePath().isEmpty()) {
+                        layout->setSystemSourcePath(existing->sourcePath());
+                    }
+                    if (layout->defaultOrder() == PhosphorZones::Layout::DefaultOrderUnset
+                        && existing->defaultOrder() != PhosphorZones::Layout::DefaultOrderUnset) {
+                        layout->setDefaultOrder(existing->defaultOrder());
+                    }
+                    const int index = outLayouts.indexOf(existing);
+                    outLayouts.replace(index, layout);
+                    existing->deleteLater();
+                } else {
+                    qCInfo(lcZonesLib) << "Skipping duplicate layout name=" << layout->name() << "id=" << layout->id();
+                    layout->deleteLater();
+                }
+                if (reissued > 0 && outReissued && outLayouts.contains(layout) && !layout->isSystemLayout()) {
+                    outReissued->append({layout, filePath});
+                }
+            } else {
+                qCWarning(lcZonesLib) << "Skipping invalid layout entry=" << entry << "reason=empty name or no zones";
+                outFailedPaths.insert(filePath);
+                layout->deleteLater();
+            }
+        }
+    }
+
+    // Preserve any already-loaded layout whose backing file hit a transient
+    // read/parse/schema failure (for example an editor mid-write truncation)
+    // unless a valid replacement with the same id loaded from another file.
+    if (!outFailedPaths.isEmpty() && !m_layouts.isEmpty()) {
+        for (Layout* prior : m_layouts) {
+            if (!prior || !outFailedPaths.contains(prior->sourcePath())) {
+                continue;
+            }
+            Layout* existing = findById(prior->id());
+            if (!existing) {
+                qCWarning(lcZonesLib) << "Keeping previously loaded layout" << prior->name()
+                                      << "after transient read failure of" << prior->sourcePath();
+                outLayouts.append(prior);
+            } else if (!prior->isSystemLayout() && existing->isSystemLayout()) {
+                qCWarning(lcZonesLib) << "Keeping previously loaded user layout" << prior->name()
+                                      << "over system copy after transient read failure of" << prior->sourcePath();
+                const int index = outLayouts.indexOf(existing);
+                outLayouts.replace(index, prior);
+                existing->deleteLater();
+            }
+        }
+    }
+
+    std::stable_sort(outLayouts.begin(), outLayouts.end(), [](PhosphorZones::Layout* a, PhosphorZones::Layout* b) {
+        return (a ? a->defaultOrder() : PhosphorZones::Layout::DefaultOrderUnset)
+            < (b ? b->defaultOrder() : PhosphorZones::Layout::DefaultOrderUnset);
+    });
+    return watchedFiles;
+}
+
 void LayoutRegistry::loadLayouts()
 {
     ensureLayoutDirectory();
 
-    // Retire the previous in-memory set before the scan. This is a RELOAD, not
-    // an append: callers invoke it precisely to pick up on-disk changes (the
-    // editor and the settings app both re-call it on every daemon layout
-    // signal), and without the clear every entry would hit the duplicate-id
-    // branch below and be skipped — the reload would silently keep serving the
-    // stale objects.
-    //
-    // The retired objects are parented to this registry, so: drop the
-    // active/previous pointers (they are re-seated by id after the scan, since
-    // a layout with the same UUID comes back as a NEW object), disconnect the
-    // save hook so a retired layout can't write back, and deleteLater rather
-    // than delete (project rule; the pointers are also inert from here — out
-    // of m_layouts and disconnected).
-    //
-    // Consumers DO cache a Layout* across this boundary, so deleteLater alone
-    // is not what keeps them safe. The invariant every holder must satisfy is:
-    // hold the layout as a QPointer, or connect to its destroyed signal and
-    // null the cached pointer there. destroyed fires when the deferred delete
-    // runs, i.e. before the memory goes away, so both forms self-null. A
-    // raw-pointer holder in the daemon or the settings app must connect the
-    // layout's destroyed signal and null its cache the same way the QPointer
-    // holders in this library do. Same-library holders show both forms:
-    // LayoutComputeService::m_trackedLayouts is a QPointer set, while
-    // ZoneDetector::m_layout is a raw pointer with a destroyed guard (see
-    // ZoneDetector::setLayout). A new raw-pointer holder without one of those
-    // two is a use-after-free — this function does not protect it.
-    //
-    // Grep for the type alone and you will miss holders: a set typed
-    // QSet<QObject*> rather than QSet<Layout*> matches neither "Layout*" nor
-    // "QPointer<Layout>". Anything that keeps a Layout as a base-class pointer
-    // belongs on this list too.
-    //
-    // Self-nulling only gets a holder to null, not to the replacement object,
-    // which is why the activeLayoutChanged emit at the end of this function is
-    // load-bearing: it is what re-seats them onto the freshly-built instance
-    // (the daemon re-seats ZoneDetector from it).
     const QUuid activeIdBefore = m_activeLayout ? m_activeLayout->id() : QUuid();
     const QUuid previousIdBefore = m_previousLayout ? m_previousLayout->id() : QUuid();
+
+    // Load the per-layout settings sidecar once up front so each layout's
+    // settings can be merged back onto its structural JSON as it loads.
+    // Preserves prior sidecar state on missing/blank/corrupt reload.
+    m_layoutSettings.loadFromFile(layoutSettingsFilePath());
+
+    const QStringList allDirs = layoutSearchDirectories();
+    QVector<Layout*> loaded;
+    QSet<QString> failedPaths;
+    QVector<QPair<Layout*, QString>> reissuedLayouts;
+    m_lastScannedLayoutFiles = scanLayoutsFromDirectories(allDirs, loaded, failedPaths, &reissuedLayouts);
+
+    // Track which old layouts were retained verbatim across transient read
+    // failures so we neither deleteLater() them nor double-connect layoutModified.
+    QSet<Layout*> retained;
+    for (Layout* l : std::as_const(loaded)) {
+        if (m_layouts.contains(l)) {
+            retained.insert(l);
+        }
+    }
+
     const QVector<PhosphorZones::Layout*> retired = m_layouts;
-    m_layouts.clear();
+    m_layouts = std::move(loaded);
     m_activeLayout = nullptr;
     m_previousLayout = nullptr;
+
     for (PhosphorZones::Layout* layout : retired) {
-        if (!layout) {
+        if (!layout || retained.contains(layout)) {
             continue;
         }
         disconnect(layout, &PhosphorZones::Layout::layoutModified, this, nullptr);
         layout->deleteLater();
     }
 
-    // Load the per-layout settings sidecar once up front so each layout's
-    // settings can be merged back onto its structural JSON as it loads.
-    m_layoutSettings.loadFromFile(layoutSettingsFilePath());
+    for (PhosphorZones::Layout* layout : std::as_const(m_layouts)) {
+        if (!layout || retained.contains(layout)) {
+            continue;
+        }
+        connect(layout, &PhosphorZones::Layout::layoutModified, this, [this, layout]() {
+            saveLayout(layout);
+        });
+    }
 
-    // Load from ALL data locations (system directories first, then user)
-    // locateAll() returns paths in priority order: user first, system last
-    // We reverse to load system first, so user layouts can override
-    QStringList allDirs = QStandardPaths::locateAll(QStandardPaths::GenericDataLocation, m_layoutSubdirectory,
-                                                    QStandardPaths::LocateDirectory);
-
-    // Reverse order: load system layouts first, user layouts last (override)
-    std::reverse(allDirs.begin(), allDirs.end());
-
-    for (const QString& dir : allDirs) {
-        int beforeCount = m_layouts.size();
-        loadLayoutsFromDirectory(dir);
-        qCInfo(lcZonesLib) << "Loaded layouts=" << (m_layouts.size() - beforeCount) << "from=" << dir;
+    // Write back reissued zone IDs for user layouts and retire copied source
+    // files saved under a non-canonical name.
+    for (const auto& [layout, originalPath] : std::as_const(reissuedLayouts)) {
+        if (!m_layouts.contains(layout) || layout->isSystemLayout()) {
+            continue;
+        }
+        layout->markDirty();
+        saveLayout(layout);
+        if (!layout->isDirty() && layout->sourcePath() != originalPath) {
+            const auto removeLock = PhosphorFsLoader::FileLock::acquire(originalPath);
+            if (removeLock.isLocked() && QFile::remove(originalPath)) {
+                qCInfo(lcZonesLib) << "Removed the copied layout file" << originalPath << "- the layout now lives in"
+                                   << layout->sourcePath();
+            }
+        }
     }
 
     qCInfo(lcZonesLib) << "Total layouts=" << m_layouts.size();
 
-    // Sort by defaultOrder (from layout JSON) so the preferred default is first when defaultLayoutId is empty
-    std::stable_sort(m_layouts.begin(), m_layouts.end(), [](PhosphorZones::Layout* a, PhosphorZones::Layout* b) {
-        return (a ? a->defaultOrder() : PhosphorZones::Layout::DefaultOrderUnset)
-            < (b ? b->defaultOrder() : PhosphorZones::Layout::DefaultOrderUnset);
-    });
-
     // Re-seat the active / previous pointers onto the freshly-built objects.
-    // Same UUID means the same layout to every consumer, but it is a different
-    // instance now and the old one is queued for deletion. A layout that is
-    // gone from disk re-seats to null.
     const bool hadActive = !activeIdBefore.isNull();
     m_activeLayout = hadActive ? layoutById(activeIdBefore) : nullptr;
     m_previousLayout = previousIdBefore.isNull() ? nullptr : layoutById(previousIdBefore);
 
-    // Set initial active layout if none set: use defaultLayout() (settings-based fallback).
-    // Also covers a reload whose active layout no longer exists on disk.
     if (!m_activeLayout && !m_layouts.isEmpty()) {
         PhosphorZones::Layout* initial = defaultLayout();
         if (initial) {
             qCInfo(lcZonesLib) << "Active layout name=" << initial->name() << "id=" << initial->id().toString()
                                << "zones=" << initial->zoneCount();
+            setActiveLayout(initial); // emits activeLayoutChanged itself
+        } else if (hadActive) {
+            Q_EMIT activeLayoutChanged(nullptr);
         }
-        setActiveLayout(initial); // emits activeLayoutChanged itself
     } else if (m_activeLayout || hadActive) {
-        // Either re-seated to a NEW object behind the same UUID, or the active
-        // layout is gone from disk and there is nothing to fall back to. Both
-        // are real pointer changes, not spurious emits: subscribers cache the
-        // pointer and the instance they hold is deleteLater'd a tick from now,
-        // so they have to be told to re-read it.
         Q_EMIT activeLayoutChanged(m_activeLayout);
+    }
+
+    if (m_liveReload) {
+        ensureSidecarWatcher();
+        ensureLayoutDirWatcher();
     }
 
     Q_EMIT layoutsLoaded();
     Q_EMIT layoutsChanged();
 }
 
-void LayoutRegistry::loadLayoutsFromDirectory(const QString& directory)
+QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool settingsAlreadyChanged)
 {
-    QDir dir(directory);
-    if (!dir.exists()) {
-        qCWarning(lcZonesLib) << "Layout directory does not exist:" << directory;
-        return;
+    bool settingsChanged = settingsAlreadyChanged;
+    if (reloadSettings) {
+        m_layoutSettings.loadFromFile(layoutSettingsFilePath(), &settingsChanged);
     }
 
-    if (!dir.isReadable()) {
-        qCWarning(lcZonesLib) << "Layout directory is not readable:" << directory;
-        return;
+    const QStringList allDirs = layoutSearchDirectories();
+    QVector<Layout*> candidate;
+    QSet<QString> failedPaths;
+    QVector<QPair<Layout*, QString>> reissuedLayouts;
+    const QStringList watchedFiles = scanLayoutsFromDirectories(allDirs, candidate, failedPaths, &reissuedLayouts);
+    m_lastScannedLayoutFiles = watchedFiles;
+
+    if (layoutsEquivalent(m_layouts, candidate)) {
+        // Self-write echo or no-op rescan: discard candidate objects without
+        // disturbing existing pointers or emitting spurious signals.
+        for (Layout* l : std::as_const(candidate)) {
+            if (l && !m_layouts.contains(l)) {
+                l->deleteLater();
+            }
+        }
+        if (settingsChanged) {
+            Q_EMIT layoutSettingsChanged();
+        }
+        return watchedFiles;
     }
 
-    const auto entries = dir.entryList({QStringLiteral("*.json")}, QDir::Files);
+    const QUuid activeIdBefore = m_activeLayout ? m_activeLayout->id() : QUuid();
+    const QUuid previousIdBefore = m_previousLayout ? m_previousLayout->id() : QUuid();
 
-    for (const auto& entry : entries) {
-        // Skip sibling sidecar files that share this directory but aren't
-        // layouts.
-        if (entry == QStringLiteral("assignments.json") || entry == QStringLiteral("rules.json")
-            || entry == QStringLiteral("quicklayouts.json") || entry == QStringLiteral("layout-settings.json")) {
+    QSet<Layout*> retained;
+    for (Layout* l : std::as_const(candidate)) {
+        if (m_layouts.contains(l)) {
+            retained.insert(l);
+        }
+    }
+
+    const QVector<Layout*> retired = m_layouts;
+    m_layouts = std::move(candidate);
+    m_activeLayout = nullptr;
+    m_previousLayout = nullptr;
+
+    for (Layout* layout : retired) {
+        if (!layout || retained.contains(layout)) {
             continue;
         }
+        disconnect(layout, &Layout::layoutModified, this, nullptr);
+        layout->deleteLater();
+    }
 
-        const QString filePath = dir.absoluteFilePath(entry);
-        QFile file(filePath);
-
-        if (!file.exists()) {
-            qCWarning(lcZonesLib) << "Layout file does not exist:" << filePath;
+    for (Layout* layout : std::as_const(m_layouts)) {
+        if (!layout || retained.contains(layout)) {
             continue;
         }
+        connect(layout, &Layout::layoutModified, this, [this, layout]() {
+            saveLayout(layout);
+        });
+    }
 
-        if (!file.open(QIODevice::ReadOnly)) {
-            qCWarning(lcZonesLib) << "Failed to open layout file:" << filePath << "Error:" << file.errorString();
+    for (const auto& [layout, originalPath] : std::as_const(reissuedLayouts)) {
+        if (!m_layouts.contains(layout) || layout->isSystemLayout()) {
             continue;
         }
-
-        const QByteArray data = file.readAll();
-        if (data.isEmpty()) {
-            qCWarning(lcZonesLib) << "Layout file is empty:" << filePath;
-            continue;
-        }
-
-        QJsonParseError parseError;
-        const auto doc = QJsonDocument::fromJson(data, &parseError);
-        if (parseError.error != QJsonParseError::NoError) {
-            qCWarning(lcZonesLib) << "Failed to parse layout file:" << filePath << "Error:" << parseError.errorString()
-                                  << "at offset" << parseError.offset;
-            continue;
-        }
-
-        const QJsonObject structural = doc.object();
-
-        // Validate the on-disk structural document against the layout schema
-        // before merging sidecar settings. Catches malformed user-authored or
-        // third-party layout files (missing zones, out-of-range relative
-        // geometry, wrong types) up front with a precise diagnostic, rather
-        // than letting them fall through to fromJson and produce broken zones.
-        if (!isLayoutJsonValid(structural, filePath)) {
-            continue;
-        }
-
-        // Merge the layout's settings (from the sidecar, keyed by layout UUID)
-        // back onto the structural JSON before constructing the Layout. A
-        // not-yet-split (full-format) file with no sidecar entry round-trips
-        // unchanged — mergeSettings preserves keys the file already carries.
-        const QString layoutId = structural.value(::PhosphorZones::ZoneJsonKeys::Id).toString();
-        QJsonObject merged = LayoutSettingsStore::mergeSettings(structural, m_layoutSettings.settingsFor(layoutId));
-
-        // Re-validate after the merge. The sidecar is a separate document that
-        // reaches fromJson through this path, and while mergeSettings restricts
-        // itself to the settings key set (so it can no longer overwrite the id
-        // or any other structural key), the VALUES it inserts under those keys
-        // are still whatever a corrupt or hand-edited sidecar entry holds.
-        //
-        // Be precise about what this catches, because it is narrow. The schema
-        // declares only the structural keys plus showZoneNumbers, and leaves
-        // additionalProperties open — so of everything mergeSettings injects,
-        // only showZoneNumbers is type-checked here. The rest (the gap/padding
-        // values, overlayDisplayMode, autoAssign, hiddenFromSelector,
-        // useFullScreenGeometry, the zoneAppearance
-        // block) passes unexamined and is left to fromJson's own per-key
-        // coercion. What this gate is really for is the structural surface the
-        // sidecar can no longer reach: mergeSettings re-emits the zones array
-        // when it applies zoneAppearance, so a merge that damaged a zone object
-        // is caught here rather than becoming broken geometry. Tightening the
-        // schema over the settings keys would widen it, but every producer of
-        // each key has to be enumerated first — a declared type narrower than
-        // what some writer emits rejects the user's whole layout.
-        //
-        // The structural check stays: it runs first so a fault in the layout
-        // file is reported against the layout file.
-        if (!isLayoutJsonValid(merged, filePath + QStringLiteral(" (merged with layout-settings sidecar)"))) {
-            continue;
-        }
-
-        // A zone id names one layout for good: the resnap's position map and
-        // every remembered zone rely on it. A file that copied another
-        // layout's zones gets ids of its own (F552, l18_duplicate_zone_ids),
-        // and its windows snapped under the old ids lose those snaps once. A
-        // zone the file holds no id for gets one derived from its position.
-        const int reissued = LayoutUtils::reissueTakenZoneIds(merged, m_layouts);
-
-        auto layout = PhosphorZones::Layout::fromJson(merged, this);
-        if (!layout) {
-            qCWarning(lcZonesLib) << "Failed to create layout from JSON:" << filePath;
-            continue;
-        }
-
-        // Set source path - this determines if layout is system or user layout
-        // isSystemLayout() checks if sourcePath is outside user's writable directory
-        layout->setSourcePath(filePath);
-
-        // A user file is written back with its new ids below, so it warns
-        // once. A system file is read-only and gets the same ids on every
-        // load, so warning there would repeat on every start and reload over
-        // a file the user cannot fix.
-        if (reissued > 0) {
-            if (layout->isSystemLayout()) {
-                qCDebug(lcZonesLib) << "System layout file" << filePath << "reused or lacked" << reissued
-                                    << "zone id(s) - derived ids of its own";
-            } else {
-                qCWarning(lcZonesLib) << "Layout file" << filePath << "reused or lacked" << reissued
-                                      << "zone id(s) - gave them ids of its own";
+        layout->markDirty();
+        saveLayout(layout);
+        if (!layout->isDirty() && layout->sourcePath() != originalPath) {
+            const auto removeLock = PhosphorFsLoader::FileLock::acquire(originalPath);
+            if (removeLock.isLocked() && QFile::remove(originalPath)) {
+                qCInfo(lcZonesLib) << "Removed the copied layout file" << originalPath << "- the layout now lives in"
+                                   << layout->sourcePath();
             }
         }
+    }
 
-        if (!layout->name().isEmpty() && layout->zoneCount() > 0) {
-            // Check for duplicate IDs
-            PhosphorZones::Layout* existing = layoutById(layout->id());
-            if (!existing) {
-                // No duplicate - add the layout
-                m_layouts.append(layout);
-                connect(layout, &PhosphorZones::Layout::layoutModified, this, [this, layout]() {
-                    saveLayout(layout);
-                });
-                qCInfo(lcZonesLib) << "Loaded layout name=" << layout->name() << "zones=" << layout->zoneCount()
-                                   << "source=" << (layout->isSystemLayout() ? "system" : "user")
-                                   << "from=" << filePath;
-            } else {
-                // Duplicate ID found - user layouts (from .local) should override system layouts
-                if (!layout->isSystemLayout() && existing->isSystemLayout()) {
-                    // User layout overrides system layout - replace the existing one
-                    if (layout->systemSourcePath().isEmpty()) {
-                        layout->setSystemSourcePath(existing->sourcePath());
-                    }
-                    // Preserve defaultOrder from system layout when user copy doesn't have one
-                    if (layout->defaultOrder() == PhosphorZones::Layout::DefaultOrderUnset
-                        && existing->defaultOrder() != PhosphorZones::Layout::DefaultOrderUnset) {
-                        layout->setDefaultOrder(existing->defaultOrder());
-                    }
-                    int index = m_layouts.indexOf(existing);
-                    disconnect(existing, &PhosphorZones::Layout::layoutModified, this, nullptr);
-                    m_layouts.replace(index, layout);
-                    connect(layout, &PhosphorZones::Layout::layoutModified, this, [this, layout]() {
-                        saveLayout(layout);
-                    });
-                    // deleteLater, not delete (project rule: no manual delete).
-                    // The replaced object is inert from here — removed from
-                    // m_layouts and disconnected above — and the daemon spins
-                    // its event loop after loadLayouts(), so the deferred
-                    // deletion runs. No layoutRemoved is emitted: bulk load is
-                    // deliberately signal-silent per layout, loadLayouts()
-                    // emits a single layoutsChanged at the end.
-                    //
-                    // No active/previous re-seat here: `existing` was appended
-                    // by this same scan, and loadLayouts() nulls both pointers
-                    // before the scan and re-seats them by id afterwards, so
-                    // neither can be pointing at it.
-                    existing->deleteLater();
-                    qCInfo(lcZonesLib) << "User layout overrides system layout name=" << layout->name()
-                                       << "from=" << filePath;
-                } else {
-                    // Same source type or system trying to override user - skip
-                    qCInfo(lcZonesLib) << "Skipping duplicate layout name=" << layout->name() << "id=" << layout->id();
-                    // deleteLater, not delete — see the override branch above.
-                    layout->deleteLater();
-                }
-            }
-            // The new zone ids are written back to a user file, so it loads
-            // with the ids it holds on disk. A system layout is not copied into
-            // the user directory for it: reissueTakenZoneIds derives the same
-            // ids on every load. saveLayout writes <layout id>.json, so a copy
-            // saved under another name is removed once the save lands: left
-            // there it carries the same layout id, and on a later start the one
-            // that loads first wins it and the other is skipped as a duplicate,
-            // so a stale copy could stand in for the saved layout and its edits.
-            if (reissued > 0 && m_layouts.contains(layout) && !layout->isSystemLayout()) {
-                layout->markDirty();
-                saveLayout(layout);
-                if (!layout->isDirty() && layout->sourcePath() != filePath && QFile::remove(filePath)) {
-                    qCInfo(lcZonesLib) << "Removed the copied layout file" << filePath << "- the layout now lives in"
-                                       << layout->sourcePath();
-                }
-            }
+    const bool hadActive = !activeIdBefore.isNull();
+    m_activeLayout = hadActive ? layoutById(activeIdBefore) : nullptr;
+    m_previousLayout = previousIdBefore.isNull() ? nullptr : layoutById(previousIdBefore);
+
+    if (!m_activeLayout && !m_layouts.isEmpty()) {
+        PhosphorZones::Layout* initial = defaultLayout();
+        if (initial) {
+            setActiveLayout(initial);
+        } else if (hadActive) {
+            Q_EMIT activeLayoutChanged(nullptr);
+        }
+    } else if (m_activeLayout || hadActive) {
+        Q_EMIT activeLayoutChanged(m_activeLayout);
+    }
+
+    if (settingsChanged) {
+        Q_EMIT layoutSettingsChanged();
+    }
+    Q_EMIT layoutsChanged();
+    return watchedFiles;
+}
+
+void LayoutRegistry::startWatching()
+{
+    m_liveReload = true;
+    ensureSidecarWatcher();
+    ensureLayoutDirWatcher();
+}
+
+void LayoutRegistry::stopWatching()
+{
+    m_liveReload = false;
+    m_sidecarWatcher.reset();
+    m_layoutDirWatcher.reset();
+    m_layoutScanStrategy.reset();
+}
+
+void LayoutRegistry::setLiveReload(bool enabled)
+{
+    m_liveReload = enabled;
+    if (!enabled) {
+        m_sidecarWatcher.reset();
+        m_layoutDirWatcher.reset();
+        m_layoutScanStrategy.reset();
+    }
+}
+
+void LayoutRegistry::setWatchDebounceForTest(int ms)
+{
+    m_watchDebounceOverrideMs = ms;
+    if (m_sidecarWatcher) {
+        m_sidecarWatcher->setDebounceInterval(ms);
+    }
+    if (m_layoutDirWatcher) {
+        m_layoutDirWatcher->setDebounceIntervalForTest(ms);
+    }
+}
+
+void LayoutRegistry::ensureSidecarWatcher()
+{
+    if (!m_sidecarWatcher) {
+        m_sidecarWatcher = std::make_unique<PhosphorFsLoader::WatchedFileSet>(this);
+        if (m_watchDebounceOverrideMs >= 0) {
+            m_sidecarWatcher->setDebounceInterval(m_watchDebounceOverrideMs);
+        }
+        connect(m_sidecarWatcher.get(), &PhosphorFsLoader::WatchedFileSet::filesChanged, this,
+                &LayoutRegistry::onSidecarFilesChanged);
+    }
+    const QStringList desired = {quickLayoutsFilePath(), layoutSettingsFilePath()};
+    const QStringList normalizedDesired = {normalizeWatchPath(desired.at(0)), normalizeWatchPath(desired.at(1))};
+    if (m_sidecarWatcher->paths() != normalizedDesired) {
+        m_sidecarWatcher->setPaths(desired);
+    }
+}
+
+void LayoutRegistry::ensureLayoutDirWatcher()
+{
+    if (!m_layoutScanStrategy) {
+        m_layoutScanStrategy = std::make_unique<LayoutScanStrategy>(this);
+    }
+    if (!m_layoutDirWatcher) {
+        m_layoutDirWatcher = std::make_unique<PhosphorFsLoader::WatchedDirectorySet>(*m_layoutScanStrategy, this);
+        if (m_watchDebounceOverrideMs >= 0) {
+            m_layoutDirWatcher->setDebounceIntervalForTest(m_watchDebounceOverrideMs);
+        }
+    }
+    const QStringList dirs = layoutSearchDirectories();
+    const QScopedValueRollback<bool> suppress(m_suppressWatcherScan, true);
+    m_layoutDirWatcher->setDirectories(dirs, PhosphorFsLoader::LiveReload::On,
+                                       PhosphorFsLoader::RegistrationOrder::LowestPriorityFirst);
+}
+
+void LayoutRegistry::onSidecarFilesChanged(const QStringList& paths)
+{
+    const QString quickPath = normalizeWatchPath(quickLayoutsFilePath());
+    const QString settingsPath = normalizeWatchPath(layoutSettingsFilePath());
+    if (paths.contains(quickPath)) {
+        if (readQuickLayouts()) {
+            Q_EMIT quickLayoutSlotsChanged();
+        }
+    }
+    if (paths.contains(settingsPath)) {
+        reloadLayoutSettingsFromWatcher();
+    }
+}
+
+void LayoutRegistry::reloadLayoutSettingsFromWatcher()
+{
+    bool settingsChanged = false;
+    m_layoutSettings.loadFromFile(layoutSettingsFilePath(), &settingsChanged);
+    if (!settingsChanged) {
+        // Self-write echo or unreadable/blank file: emit nothing.
+        return;
+    }
+    // Re-apply sidecar settings onto loaded layouts (diffing against current
+    // in-memory state so layoutsChanged fires only if any layout's merged view
+    // actually moved). Pass reloadSettings=false since loadFromFile() already
+    // ran above, and settingsAlreadyChanged=true so layoutSettingsChanged()
+    // emits once m_layouts is updated and strictly before layoutsChanged().
+    if (!m_layouts.isEmpty()) {
+        reloadLayoutsFromWatcher(/*reloadSettings=*/false, /*settingsAlreadyChanged=*/true);
+    } else {
+        Q_EMIT layoutSettingsChanged();
+    }
+}
+
+void LayoutRegistry::scheduleDeferredSettingsReload()
+{
+    if (m_deferredSettingsReloadScheduled || m_layouts.isEmpty()) {
+        return;
+    }
+    m_deferredSettingsReloadScheduled = true;
+    QTimer::singleShot(0, this, [this]() {
+        m_deferredSettingsReloadScheduled = false;
+        if (!m_layouts.isEmpty()) {
+            reloadLayoutsFromWatcher(/*reloadSettings=*/false, /*settingsAlreadyChanged=*/true);
+        }
+    });
+}
+
+bool LayoutRegistry::updateLayoutSettingsFlag(const QUuid& id, QLatin1String key, bool value)
+{
+    Layout* layout = layoutById(id);
+    if (!layout) {
+        return false;
+    }
+
+    const bool current =
+        (key == ZoneJsonKeys::HiddenFromSelector) ? layout->hiddenFromSelector() : layout->autoAssign();
+    if (current == value) {
+        return true;
+    }
+
+    const QString idStr = id.toString();
+    LayoutSettingsStore candidate = m_layoutSettings;
+    QJsonObject settings = candidate.settingsFor(idStr);
+    if (value) {
+        settings.insert(key, true);
+    } else {
+        settings.remove(key);
+    }
+    candidate.setSettingsFor(idStr, settings);
+    const LayoutSettingsStore intended = candidate;
+
+    if (!candidate.saveToFile(layoutSettingsFilePath())) {
+        qCWarning(lcZonesLib) << "Failed to persist layout setting" << key << "for" << idStr;
+        return false;
+    }
+
+    const bool absorbedExternal = (candidate != intended);
+    m_layoutSettings = std::move(candidate);
+    if (absorbedExternal && !m_layouts.isEmpty()) {
+        // Reload in-memory layouts so concurrent settings absorbed from disk
+        // during the 3-way merge apply to every affected Layout instance.
+        reloadLayoutsFromWatcher(/*reloadSettings=*/false, /*settingsAlreadyChanged=*/true);
+        return true;
+    }
+
+    {
+        // Update the in-memory Layout without triggering layoutModified ->
+        // saveLayout(), which would unnecessarily copy a system layout file.
+        const QSignalBlocker blocker(layout);
+        if (key == ZoneJsonKeys::HiddenFromSelector) {
+            layout->setHiddenFromSelector(value);
         } else {
-            qCWarning(lcZonesLib) << "Skipping invalid layout entry=" << entry << "reason=empty name or no zones";
-            // Clean up orphaned file from user directory (don't delete system layouts)
-            if (!layout->isSystemLayout()) {
-                QFile::remove(filePath);
-                qCInfo(lcZonesLib) << "Removed orphaned layout file:" << filePath;
-            }
-            // deleteLater, not delete — see the override branch above.
-            layout->deleteLater();
+            layout->setAutoAssign(value);
         }
+        layout->clearDirty();
     }
+    Q_EMIT layoutSettingsChanged();
+    Q_EMIT layoutsChanged();
+    return true;
+}
+
+bool LayoutRegistry::setLayoutHidden(const QUuid& id, bool hidden)
+{
+    return updateLayoutSettingsFlag(id, ZoneJsonKeys::HiddenFromSelector, hidden);
+}
+
+bool LayoutRegistry::setLayoutAutoAssign(const QUuid& id, bool enabled)
+{
+    return updateLayoutSettingsFlag(id, ZoneJsonKeys::AutoAssign, enabled);
+}
+
+bool LayoutRegistry::setLayoutAspectRatioClass(const QUuid& id, int aspectRatioClass)
+{
+    Layout* layout = layoutById(id);
+    if (!layout) {
+        return false;
+    }
+    const int previous = static_cast<int>(layout->aspectRatioClass());
+    const int normalized =
+        static_cast<int>(PhosphorLayout::ScreenClassification::fromJsonValue(QJsonValue(aspectRatioClass)));
+    if (previous == normalized) {
+        return true;
+    }
+    layout->setAspectRatioClassInt(normalized);
+    // setAspectRatioClassInt emits layoutModified -> saveLayout(layout), which
+    // clears dirty only once the locked atomic write succeeds.
+    if (layout->isDirty()) {
+        saveLayout(layout);
+    }
+    if (!layout->isDirty()) {
+        Q_EMIT layoutsChanged();
+        return true;
+    }
+    {
+        const QSignalBlocker blocker(layout);
+        layout->setAspectRatioClassInt(previous);
+        layout->clearDirty();
+    }
+    return false;
 }
 
 void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
@@ -426,6 +892,7 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     // both files are down.
     LayoutSettingsStore candidateSettings = m_layoutSettings;
     candidateSettings.setSettingsFor(layout->id().toString(), LayoutSettingsStore::extractSettings(full));
+    const LayoutSettingsStore intendedSettings = candidateSettings;
 
     // The sidecar and the layout file are ONE unit, so both are STAGED through
     // QSaveFile (temp-write, no rename) before either is committed. Everything
@@ -449,37 +916,80 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     // sit on disk unreachable.
     const QString filePath = layoutFilePath(layout->id());
     const QString settingsPath = layoutSettingsFilePath();
-    QSaveFile layoutFile(filePath);
-    QSaveFile sidecarFile(settingsPath);
+    const QString idStr = layout->id().toString();
+    const QJsonObject extracted = LayoutSettingsStore::extractSettings(full);
+    const bool writeSidecar = (extracted != m_layoutSettings.settingsFor(idStr)) || !QFile::exists(settingsPath);
 
+    // Acquire locks in a fixed total order (sidecar before layout file) so
+    // concurrent writers across layouts cannot deadlock.
+    std::optional<PhosphorFsLoader::FileLock> sidecarLock;
+    std::optional<QJsonObject> mergedSidecarRoot;
+    if (writeSidecar) {
+        sidecarLock.emplace(PhosphorFsLoader::FileLock::acquire(settingsPath));
+        if (!sidecarLock->isLocked()) {
+            qCWarning(lcZonesLib) << "Failed to acquire lock for layout settings sidecar:" << settingsPath
+                                  << "- layout stays dirty for retry";
+            return;
+        }
+        mergedSidecarRoot = candidateSettings.prepareMergedJson(settingsPath);
+        if (!mergedSidecarRoot) {
+            qCWarning(lcZonesLib) << "Refusing to overwrite layout settings sidecar:" << settingsPath
+                                  << "- layout stays dirty for retry";
+            return;
+        }
+    }
+
+    const auto layoutLock = PhosphorFsLoader::FileLock::acquire(filePath);
+    if (!layoutLock.isLocked()) {
+        qCWarning(lcZonesLib) << "Failed to acquire lock for layout file:" << filePath
+                              << "- layout stays dirty for retry";
+        return;
+    }
+
+    QSaveFile layoutFile(filePath);
     if (!stageJson(layoutFile, QJsonDocument(LayoutSettingsStore::stripSettings(full)), filePath)) {
         return;
     }
-    if (!stageJson(sidecarFile, QJsonDocument(candidateSettings.toJson()), settingsPath)) {
-        qCWarning(lcZonesLib) << "Abandoning save of layout" << layout->id().toString()
-                              << "- layout stays dirty for retry";
-        layoutFile.cancelWriting();
-        return;
+
+    QSaveFile sidecarFile(settingsPath);
+    if (writeSidecar) {
+        QDir().mkpath(QFileInfo(settingsPath).absolutePath());
+        if (!stageJson(sidecarFile, QJsonDocument(*mergedSidecarRoot), settingsPath)) {
+            qCWarning(lcZonesLib) << "Abandoning save of layout" << idStr << "- layout stays dirty for retry";
+            layoutFile.cancelWriting();
+            return;
+        }
     }
 
     if (!layoutFile.commit()) {
         qCWarning(lcZonesLib) << "Failed to commit layout file:" << filePath << "Error:" << layoutFile.errorString();
-        sidecarFile.cancelWriting();
+        if (writeSidecar) {
+            sidecarFile.cancelWriting();
+        }
         return;
     }
-    if (!sidecarFile.commit()) {
-        qCWarning(lcZonesLib) << "Failed to commit layout settings sidecar:" << settingsPath
-                              << "Error:" << sidecarFile.errorString()
-                              << "- the layout file already landed; layout stays dirty so the pair is rewritten";
-        return;
+    bool absorbedExternalSettings = false;
+    if (writeSidecar) {
+        if (!sidecarFile.commit()) {
+            qCWarning(lcZonesLib) << "Failed to commit layout settings sidecar:" << settingsPath
+                                  << "Error:" << sidecarFile.errorString()
+                                  << "- the layout file already landed; layout stays dirty so the pair is rewritten";
+            return;
+        }
+        candidateSettings.commitBaseline();
+        absorbedExternalSettings = (candidateSettings != intendedSettings);
+        m_layoutSettings = std::move(candidateSettings);
     }
-
-    // Both files are down — the candidate is now what disk holds.
-    m_layoutSettings = std::move(candidateSettings);
 
     // Update sourcePath so isSystemLayout() returns correctly after saving
     layout->setSourcePath(filePath);
     layout->clearDirty();
+
+    // Defer reloading m_layouts until the outer caller (such as saveLayouts())
+    // finishes iterating existing Layout pointers.
+    if (absorbedExternalSettings) {
+        scheduleDeferredSettingsReload();
+    }
 }
 
 void LayoutRegistry::saveLayouts()
@@ -508,73 +1018,125 @@ QString LayoutRegistry::layoutSettingsFilePath() const
     return QFileInfo(m_ruleStore->filePath()).absolutePath() + QStringLiteral("/layout-settings.json");
 }
 
-void LayoutRegistry::readQuickLayouts()
+bool LayoutRegistry::readQuickLayouts()
 {
-    // Through slotIndexFor (the declared one authority) rather than raw
-    // indices, so a slot-array change cannot leave persistence behind.
-    auto& snappingSlots = m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Snapping)];
-    auto& autotileSlots = m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Autotile)];
-    auto& scrollingSlots = m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Scrolling)];
-    snappingSlots.clear();
-    autotileSlots.clear();
-    scrollingSlots.clear();
-    QFile file(quickLayoutsFilePath());
-    if (!file.open(QIODevice::ReadOnly)) {
-        return; // a missing file is not an error
-    }
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    if (!doc.isObject()) {
-        return;
-    }
-    const QJsonObject root = doc.object();
+    const QString path = quickLayoutsFilePath();
+    QJsonObject diskRoot;
+    QuickSlotsArray parsed;
+    const QuickLayoutsRead read = readQuickLayoutsDocument(path, diskRoot, parsed);
+    m_quickLayoutsBlankFile = (read == QuickLayoutsRead::Blank);
 
-    // Reader for one mode's nested slot object ({ "1": id, ... }).
-    const auto readModeSlots = [](const QJsonObject& obj, QHash<int, QString>& out) {
-        for (int i = 1; i <= QuickSlotCount; ++i) {
-            const QString key = QString::number(i);
-            if (!obj.contains(key)) {
-                continue;
-            }
-            const QString stored = obj.value(key).toString();
-            if (stored.isEmpty()) {
-                continue;
-            }
-            // Refuse the reserved opt-out id, exactly as both write paths do
-            // (setQuickLayoutSlot and setAllQuickLayoutSlots). A hand-edited
-            // sidecar would otherwise resurrect the silent dead press those
-            // refusals exist to prevent, since nothing re-validates a loaded
-            // slot before it is pressed.
-            if (PhosphorLayout::LayoutId::isAutotile(stored)
-                && PhosphorLayout::LayoutId::extractAlgorithmId(stored) == NoTilingAlgorithm) {
-                qCWarning(lcZonesLib) << "Dropping the reserved opt-out id from stored quick slot" << i << ":"
-                                      << stored;
-                continue;
-            }
-            // Canonicalize a UUID-shaped value to the braced spelling this
-            // library compares and writes everywhere. A hand-edited sidecar can
-            // hold the unbraced form, and the id-keyed sweeps (purge on delete,
-            // the picker's current-slot match) compare strings, so an unbraced
-            // entry would silently never match. A value that is not a UUID is a
-            // tiling-algorithm token and is stored verbatim.
-            const QUuid parsed = QUuid::fromString(stored);
-            out[i] = parsed.isNull() ? stored : parsed.toString();
+    const bool hasPrior = hasAnySlots(m_quickLayoutSlots) || hasAnySlots(m_baseQuickLayouts);
+
+    switch (read) {
+    case QuickLayoutsRead::Missing:
+        if (hasPrior) {
+            // A temporarily missing quicklayouts.json on reload must not wipe
+            // loaded quick-layout slots. Clear loadFailed so deleting a corrupt
+            // file un-wedges subsequent saves.
+            m_quickLayoutsLoadFailed = false;
+            m_quickLayoutsBlankFile = false;
+            qCWarning(lcZonesLib) << "LayoutRegistry:" << path << "is missing, keeping prior quick layout slots";
+            return false;
         }
-    };
+        m_quickLayoutsLoadFailed = false;
+        for (auto& base : m_baseQuickLayouts) {
+            base.clear();
+        }
+        return false;
+    case QuickLayoutsRead::Unreadable:
+        m_quickLayoutsLoadFailed = true;
+        qCWarning(lcZonesLib) << "LayoutRegistry: unreadable" << path
+                              << "— keeping prior quick layout slots and refusing writes until repaired";
+        return false;
+    case QuickLayoutsRead::Blank:
+        if (hasPrior || m_quickLayoutsLoadFailed) {
+            m_quickLayoutsLoadFailed = true;
+            qCWarning(lcZonesLib) << "LayoutRegistry:" << path
+                                  << "is blank, keeping prior quick layout slots and refusing writes until repaired";
+            return false;
+        }
+        m_quickLayoutsLoadFailed = false;
+        for (auto& base : m_baseQuickLayouts) {
+            base.clear();
+        }
+        return false;
+    case QuickLayoutsRead::Ok:
+        m_quickLayoutsLoadFailed = false;
+        break;
+    }
 
-    // Slots are nested by mode ({ "snapping": {...}, "autotile": {...},
-    // "scrolling": {...} }). This is the single on-disk format: the writer
-    // below and the v3→v4 migration both emit it. A pre-mode (flat) file has
-    // none of the three keys, so all three modes stay empty — no ad-hoc legacy
-    // read, matching the config policy that a restructured store drops old
-    // values rather than carrying a second format.
-    readModeSlots(root.value(QuickSlotsSnappingKey).toObject(), snappingSlots);
-    readModeSlots(root.value(QuickSlotsAutotileKey).toObject(), autotileSlots);
-    readModeSlots(root.value(QuickSlotsScrollingKey).toObject(), scrollingSlots);
+    const int snapIdx = slotIndexFor(AssignmentEntry::Snapping);
+    const int tileIdx = slotIndexFor(AssignmentEntry::Autotile);
+    const int scrollIdx = slotIndexFor(AssignmentEntry::Scrolling);
+
+    const bool changed = m_quickLayoutSlots[snapIdx] != parsed[0] || m_quickLayoutSlots[tileIdx] != parsed[1]
+        || m_quickLayoutSlots[scrollIdx] != parsed[2];
+
+    m_baseQuickLayouts[snapIdx] = parsed[0];
+    m_baseQuickLayouts[tileIdx] = parsed[1];
+    m_baseQuickLayouts[scrollIdx] = parsed[2];
+
+    if (!changed) {
+        return false;
+    }
+
+    m_quickLayoutSlots[snapIdx] = std::move(parsed[0]);
+    m_quickLayoutSlots[tileIdx] = std::move(parsed[1]);
+    m_quickLayoutSlots[scrollIdx] = std::move(parsed[2]);
+    return true;
 }
 
-void LayoutRegistry::writeQuickLayouts()
+bool LayoutRegistry::writeQuickLayouts()
 {
-    QDir().mkpath(QFileInfo(quickLayoutsFilePath()).absolutePath());
+    const QString path = quickLayoutsFilePath();
+    if (m_quickLayoutsLoadFailed) {
+        qCWarning(lcZonesLib) << "LayoutRegistry: refusing to overwrite" << path
+                              << "because the last load found an unreadable or truncated file";
+        return false;
+    }
+
+    const auto lock = PhosphorFsLoader::FileLock::acquire(path);
+    if (!lock.isLocked()) {
+        qCWarning(lcZonesLib) << "LayoutRegistry: failed to acquire lock for" << path;
+        return false;
+    }
+
+    QJsonObject diskRoot;
+    QuickSlotsArray diskSlots;
+    const QuickLayoutsRead read = readQuickLayoutsDocument(path, diskRoot, diskSlots);
+    if (read == QuickLayoutsRead::Unreadable) {
+        m_quickLayoutsLoadFailed = true;
+        m_quickLayoutsBlankFile = false;
+        qCWarning(lcZonesLib) << "LayoutRegistry: refusing to overwrite unreadable" << path;
+        return false;
+    }
+    if (read == QuickLayoutsRead::Blank && hasAnySlots(m_baseQuickLayouts)) {
+        m_quickLayoutsLoadFailed = true;
+        m_quickLayoutsBlankFile = true;
+        qCWarning(lcZonesLib) << "LayoutRegistry: refusing to overwrite truncated" << path;
+        return false;
+    }
+
+    const int snapIdx = slotIndexFor(AssignmentEntry::Snapping);
+    const int tileIdx = slotIndexFor(AssignmentEntry::Autotile);
+    const int scrollIdx = slotIndexFor(AssignmentEntry::Scrolling);
+
+    QuickSlotsArray merged;
+    if (read == QuickLayoutsRead::Ok) {
+        // Align indices with slotIndexFor (0=Snapping, 1=Autotile, 2=Scrolling).
+        const QHash<int, QString> orderedBase[3] = {m_baseQuickLayouts[snapIdx], m_baseQuickLayouts[tileIdx],
+                                                    m_baseQuickLayouts[scrollIdx]};
+        const QHash<int, QString> orderedOurs[3] = {m_quickLayoutSlots[snapIdx], m_quickLayoutSlots[tileIdx],
+                                                    m_quickLayoutSlots[scrollIdx]};
+        merged = mergeQuickSlots3Way(orderedBase, orderedOurs, diskSlots);
+    } else {
+        merged[0] = m_quickLayoutSlots[snapIdx];
+        merged[1] = m_quickLayoutSlots[tileIdx];
+        merged[2] = m_quickLayoutSlots[scrollIdx];
+    }
+
+    QDir().mkpath(QFileInfo(path).absolutePath());
     const auto modeSlotsToJson = [](const QHash<int, QString>& slots) {
         QJsonObject obj;
         for (auto it = slots.constBegin(); it != slots.constEnd(); ++it) {
@@ -582,31 +1144,40 @@ void LayoutRegistry::writeQuickLayouts()
         }
         return obj;
     };
-    QJsonObject obj;
-    obj.insert(QuickSlotsSnappingKey, modeSlotsToJson(m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Snapping)]));
-    obj.insert(QuickSlotsAutotileKey, modeSlotsToJson(m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Autotile)]));
-    obj.insert(QuickSlotsScrollingKey, modeSlotsToJson(m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Scrolling)]));
+
+    QJsonObject obj = (read == QuickLayoutsRead::Ok) ? diskRoot : QJsonObject{};
+    obj.insert(QuickSlotsSnappingKey, modeSlotsToJson(merged[0]));
+    obj.insert(QuickSlotsAutotileKey, modeSlotsToJson(merged[1]));
+    obj.insert(QuickSlotsScrollingKey, modeSlotsToJson(merged[2]));
+
     // QSaveFile gives atomic temp-write + rename — a crash mid-write never
     // leaves a truncated quicklayouts.json behind.
-    QSaveFile file(quickLayoutsFilePath());
+    QSaveFile file(path);
     if (!file.open(QIODevice::WriteOnly)) {
         qCWarning(lcZonesLib) << "Failed to save quick layouts:" << file.errorString();
-        return;
+        return false;
     }
     const QByteArray payload = QJsonDocument(obj).toJson();
     if (file.write(payload) != payload.size()) {
         qCWarning(lcZonesLib) << "Failed to write quick layouts:" << file.errorString();
         file.cancelWriting();
-        return;
+        return false;
     }
     if (!file.commit()) {
         qCWarning(lcZonesLib) << "Failed to commit quick layouts:" << file.errorString();
-        return;
+        return false;
     }
-    qCInfo(lcZonesLib) << "Saved quickShortcuts: snapping="
-                       << m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Snapping)].size()
-                       << "autotile=" << m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Autotile)].size()
-                       << "scrolling=" << m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Scrolling)].size();
+
+    // Advance the merge baseline to this registry's own in-memory snapshot so
+    // subsequent saves before a reload still preserve concurrent disk entries.
+    m_baseQuickLayouts[snapIdx] = m_quickLayoutSlots[snapIdx];
+    m_baseQuickLayouts[tileIdx] = m_quickLayoutSlots[tileIdx];
+    m_baseQuickLayouts[scrollIdx] = m_quickLayoutSlots[scrollIdx];
+    m_quickLayoutsBlankFile = false;
+
+    qCInfo(lcZonesLib) << "Saved quickShortcuts: snapping=" << merged[0].size() << "autotile=" << merged[1].size()
+                       << "scrolling=" << merged[2].size();
+    return true;
 }
 
 void LayoutRegistry::loadAssignments()
@@ -614,7 +1185,13 @@ void LayoutRegistry::loadAssignments()
     // Assignments live in the unified RuleStore — (re)load it from disk
     // so cross-process deltas surface, then read the quick-layout sidecar.
     m_ruleStore->load();
-    readQuickLayouts();
+    const bool slotsChanged = readQuickLayouts();
+    if (m_liveReload) {
+        ensureSidecarWatcher();
+    }
+    if (slotsChanged) {
+        Q_EMIT quickLayoutSlotsChanged();
+    }
 
     qCInfo(lcZonesLib) << "Loaded rules=" << m_ruleStore->count() << "quickShortcuts: snapping="
                        << m_quickLayoutSlots[slotIndexFor(AssignmentEntry::Snapping)].size()

@@ -6,31 +6,12 @@
 #include "pages/pagekeys.h"
 #include "services/layoutstore.h"
 #include "services/stagingservice.h"
-#include "utils/dbusutils.h"
 
-#include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/Settings.h>
-#include <PhosphorProtocol/ServiceConstants.h>
-
-#include <QDBusMessage>
+#include <PhosphorZones/AssignmentEntry.h>
+#include <PhosphorZones/LayoutRegistry.h>
 
 namespace PhosphorPlacementSettings {
-
-// Warned rather than silent because an unreachable daemon and an unassigned
-// slot are indistinguishable in the return value: both are an empty string.
-// Left silent, a daemon-down launch rendered every slot as unassigned, and a
-// later Save could write those clears over real assignments.
-QString quickSlotFromReply(const QDBusMessage& reply, int wireMode, int slotNumber)
-{
-    if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
-        return reply.arguments().first().toString();
-    }
-    qCWarning(lcCore) << "quickLayoutSlot: mode" << wireMode << "slot" << slotNumber
-                      << (reply.type() == QDBusMessage::ErrorMessage
-                              ? QStringLiteral("D-Bus call failed: %1").arg(reply.errorMessage())
-                              : QStringLiteral("reply carried no arguments"));
-    return {};
-}
 
 QuickLayoutSlots::QuickLayoutSlots(LayoutStore& layouts, const Settings& settings, StagingService& staging, int mode,
                                    QObject* parent)
@@ -66,12 +47,10 @@ QString QuickLayoutSlots::layoutId(int slotNumber) const
     QString staged;
     if (m_staging.stagedQuickSlot(m_mode, slotNumber, staged))
         return staged;
-    // The quick slots of every mode are daemon-backed (mode-keyed
-    // LayoutRegistry): snapping slots hold zone layouts, tiling slots hold
-    // autotile algorithms, scrolling slots hold native template ids.
-    return quickSlotFromReply(DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                     QStringLiteral("getQuickLayoutSlot"), {m_mode, slotNumber}),
-                              m_mode, slotNumber);
+    // Quick slots live in quicklayouts.json, loaded and watched locally by
+    // LayoutRegistry so reads never block on D-Bus and work with the daemon down.
+    const auto mode = static_cast<PhosphorZones::AssignmentEntry::Mode>(m_mode);
+    return m_layouts.registry().quickLayoutSlots(mode).value(slotNumber);
 }
 
 void QuickLayoutSlots::setLayoutId(int slotNumber, const QString& layoutId)

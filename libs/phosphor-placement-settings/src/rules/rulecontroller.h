@@ -21,6 +21,10 @@
 
 #include "rulemodel.h"
 
+namespace PhosphorRules {
+class RuleStore;
+} // namespace PhosphorRules
+
 namespace PhosphorPlacementSettings {
 
 /**
@@ -30,16 +34,16 @@ namespace PhosphorPlacementSettings {
  * `TilingBridge` with a single controller. It owns one `RuleModel`
  * (`QAbstractListModel`) and a staging copy of the rule set:
  *
- *   1. On construction (and on a daemon `rulesChanged` D-Bus signal while the
- *      page is clean) it fetches the rule set from
- *      `org.phosphor_works.Placement.Rules` and loads it into the model.
+ *   1. On construction (and on an external `rules.json` reload while the page
+ *      is clean) it loads the rule set from the injected `RuleStore` (or, in
+ *      legacy test harnesses without a store, over D-Bus) into the model.
  *   2. Every QML CRUD call mutates the in-memory model and flips the dirty bit.
- *   3. On `apply()` the staged rule set is pushed back to the daemon
- *      asynchronously (`asyncCommit` → `setAllRules`). The daemon stays the
- *      sole writer of `rules.json`.
- *   4. On `revert()` the staged set is re-fetched from the daemon and the
- *      staged edits discarded, but only if the daemon is reachable. A failed
- *      re-fetch leaves the page dirty rather than silently dropping the edits.
+ *   3. On `apply()` the staged rule set writes directly to `rules.json`
+ *      through the locked, 3-way-merged `RuleStore` (falling back to D-Bus
+ *      `setAllRules` only when no `RuleStore` is injected). The daemon watches
+ *      `rules.json` and reloads automatically.
+ *   4. On `revert()` the staged set reloads from `RuleStore` (or re-fetches
+ *      from the daemon when no store is injected) and drops staged edits.
  *
  * Dirty-tracking + revert/commit mirror `AnimationsPageController`'s
  * pending-changes contract: `SettingsSession` reconciles its dirty state
@@ -47,8 +51,8 @@ namespace PhosphorPlacementSettings {
  * StagingDomain drives `apply()` (which dispatches `asyncCommit`) and
  * `discard()`, and the load path of `SettingsSession` drives `revert()`.
  *
- * The controller is the only thing on the settings side that knows the D-Bus
- * shape; the model and QML never touch the wire.
+ * The controller encapsulates both the direct `RuleStore` persistence path and
+ * the legacy D-Bus fallback. The model and QML never touch storage or the wire.
  */
 class RuleController : public PhosphorControl::PageController
 {
@@ -95,6 +99,9 @@ public:
     /// host knows: the scoped id of the local page "rules" (pageids.h) for a
     /// module page.
     explicit RuleController(const QString& id, QObject* parent = nullptr);
+    /// Direct RuleStore-backed constructor. Reads and writes rules.json through
+    /// @p store (locked + 3-way merged) with no D-Bus push or fetch calls.
+    RuleController(const QString& id, PhosphorRules::RuleStore* store, QObject* parent = nullptr);
     /// The two asynchronous daemon calls of the controller. The default
     /// calls org.phosphor_works.Placement.Rules on the session bus. A test
     /// gives completed calls (QDBusPendingCall::fromCompletedCall) to the
@@ -774,6 +781,11 @@ private:
     /// only its own.
     void refreshZoneNames();
     void refreshZoneMatchOptions();
+    void loadFromStore(bool fromRevert);
+    void onStoreRulesChanged(bool persisted);
+
+    PhosphorRules::RuleStore* m_ruleStore = nullptr;
+    bool m_committingToStore = false;
 };
 
 } // namespace PhosphorPlacementSettings

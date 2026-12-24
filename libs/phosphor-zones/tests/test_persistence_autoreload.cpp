@@ -1,0 +1,854 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include <PhosphorEngineRules/MatchFields.h>
+#include <PhosphorEngineRules/Registration.h>
+#include <PhosphorLayoutApi/AspectRatioClass.h>
+#include <PhosphorRules/FieldRegistry.h>
+#include <PhosphorRules/RuleAction.h>
+#include <PhosphorRules/RuleStore.h>
+#include <PhosphorZones/AssignmentEntry.h>
+#include <PhosphorZones/Layout.h>
+#include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/LayoutSettingsStore.h>
+#include <PhosphorZones/ScrollingTemplate.h>
+#include <PhosphorZones/ScrollingTemplateStore.h>
+#include <PhosphorZones/Zone.h>
+#include <PhosphorZones/ZoneJsonKeys.h>
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QScopeGuard>
+#include <QSignalSpy>
+#include <QStandardPaths>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+#include <unistd.h>
+
+namespace {
+
+using PhosphorZones::AssignmentEntry;
+using PhosphorZones::Layout;
+using PhosphorZones::LayoutRegistry;
+using PhosphorZones::LayoutSettingsStore;
+using PhosphorZones::ScrollingTemplate;
+using PhosphorZones::ScrollingTemplateStore;
+using PhosphorZones::Zone;
+
+bool writeAtomicBytes(const QString& path, const QByteArray& bytes)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly)) {
+        return false;
+    }
+    if (file.write(bytes) != bytes.size()) {
+        file.cancelWriting();
+        return false;
+    }
+    return file.commit();
+}
+
+bool writeAtomicJson(const QString& path, const QJsonObject& obj)
+{
+    return writeAtomicBytes(path, QJsonDocument(obj).toJson(QJsonDocument::Indented));
+}
+
+QJsonObject makeLayoutJson(const QUuid& id, const QString& name)
+{
+    QJsonObject relGeo;
+    relGeo.insert(PhosphorZones::ZoneJsonKeys::X, 0.0);
+    relGeo.insert(PhosphorZones::ZoneJsonKeys::Y, 0.0);
+    relGeo.insert(PhosphorZones::ZoneJsonKeys::Width, 1.0);
+    relGeo.insert(PhosphorZones::ZoneJsonKeys::Height, 1.0);
+
+    QJsonObject zone;
+    zone.insert(PhosphorZones::ZoneJsonKeys::Id, QUuid::createUuid().toString());
+    zone.insert(PhosphorZones::ZoneJsonKeys::ZoneNumber, 1);
+    zone.insert(PhosphorZones::ZoneJsonKeys::RelativeGeometry, relGeo);
+
+    QJsonObject layout;
+    layout.insert(PhosphorZones::ZoneJsonKeys::Id, id.toString());
+    layout.insert(PhosphorZones::ZoneJsonKeys::Name, name);
+    layout.insert(PhosphorZones::ZoneJsonKeys::Zones, QJsonArray{zone});
+    return layout;
+}
+
+ScrollingTemplate makeTemplate(const QUuid& id, const QString& name)
+{
+    ScrollingTemplate templ;
+    templ.id = id;
+    templ.name = name;
+    templ.presetColumnWidths = {0.5, 1.0};
+    templ.presetWindowHeights = {0.5, 1.0};
+    return templ;
+}
+
+} // namespace
+
+class TestPersistenceAutoReload : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        PhosphorEngineRules::registerAllActions(PhosphorRules::ActionRegistry::instance());
+        PhosphorEngineRules::registerPlacementFields(PhosphorRules::FieldRegistry::instance());
+    }
+
+    void quickLayouts_missingBlankCorruptPreservesPrior()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString rulesPath = tempDir.filePath(QStringLiteral("rules.json"));
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const QString quickPath = tempDir.filePath(QStringLiteral("quicklayouts.json"));
+
+        const QUuid layoutId = QUuid::createUuid();
+        QVERIFY(writeAtomicJson(layoutDir + QLatin1Char('/') + layoutId.toString(QUuid::WithoutBraces)
+                                    + QLatin1String(".json"),
+                                makeLayoutJson(layoutId, QStringLiteral("Main"))));
+
+        PhosphorRules::RuleStore ruleStore(rulesPath);
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLiveReload(false);
+        registry.setLayoutDirectory(layoutDir);
+        registry.loadLayouts();
+        registry.loadAssignments();
+
+        registry.setQuickLayoutSlot(AssignmentEntry::Snapping, 1, layoutId.toString());
+        QCOMPARE(registry.quickLayoutSlots(AssignmentEntry::Snapping).value(1), layoutId.toString());
+        QVERIFY(!registry.quickLayoutsLoadFailed());
+
+        // Missing file on reload keeps prior slots intact.
+        QVERIFY(QFile::remove(quickPath));
+        registry.loadAssignments();
+        QCOMPARE(registry.quickLayoutSlots(AssignmentEntry::Snapping).value(1), layoutId.toString());
+
+        // 0-byte truncated file keeps prior slots and refuses writes until repaired.
+        QVERIFY(writeAtomicBytes(quickPath, QByteArray{}));
+        registry.loadAssignments();
+        QVERIFY(registry.quickLayoutsLoadFailed());
+        QVERIFY(registry.quickLayoutsBlankFile());
+        QCOMPARE(registry.quickLayoutSlots(AssignmentEntry::Snapping).value(1), layoutId.toString());
+        QVERIFY(!registry.applyQuickLayoutSlotEdits({{AssignmentEntry::Snapping, 2, layoutId.toString()}}));
+
+        // Corrupt JSON keeps prior slots and refuses writes.
+        QVERIFY(writeAtomicBytes(quickPath, QByteArrayLiteral("{corrupt")));
+        registry.loadAssignments();
+        QVERIFY(registry.quickLayoutsLoadFailed());
+        QCOMPARE(registry.quickLayoutSlots(AssignmentEntry::Snapping).value(1), layoutId.toString());
+        QVERIFY(!registry.applyQuickLayoutSlotEdits({{AssignmentEntry::Snapping, 2, layoutId.toString()}}));
+
+        // Repair restores normal reads and writes.
+        const QJsonObject repaired{
+            {QStringLiteral("snapping"), QJsonObject{{QStringLiteral("1"), layoutId.toString()}}},
+            {QStringLiteral("autotile"), QJsonObject{}},
+            {QStringLiteral("scrolling"), QJsonObject{}},
+        };
+        QVERIFY(writeAtomicJson(quickPath, repaired));
+        registry.loadAssignments();
+        QVERIFY(!registry.quickLayoutsLoadFailed());
+        QVERIFY(registry.applyQuickLayoutSlotEdits({{AssignmentEntry::Autotile, 3, QStringLiteral("autotile:bsp")}}));
+        QCOMPARE(registry.quickLayoutSlots(AssignmentEntry::Autotile).value(3), QStringLiteral("autotile:bsp"));
+    }
+
+    void quickLayouts_threeWayMergePreservesConcurrentWriter()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString rulesPath = tempDir.filePath(QStringLiteral("rules.json"));
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+
+        const QUuid layoutA = QUuid::createUuid();
+        const QUuid layoutB = QUuid::createUuid();
+        const QUuid layoutC = QUuid::createUuid();
+        QVERIFY(writeAtomicJson(layoutDir + QLatin1Char('/') + layoutA.toString(QUuid::WithoutBraces)
+                                    + QLatin1String(".json"),
+                                makeLayoutJson(layoutA, QStringLiteral("A"))));
+        QVERIFY(writeAtomicJson(layoutDir + QLatin1Char('/') + layoutB.toString(QUuid::WithoutBraces)
+                                    + QLatin1String(".json"),
+                                makeLayoutJson(layoutB, QStringLiteral("B"))));
+        QVERIFY(writeAtomicJson(layoutDir + QLatin1Char('/') + layoutC.toString(QUuid::WithoutBraces)
+                                    + QLatin1String(".json"),
+                                makeLayoutJson(layoutC, QStringLiteral("C"))));
+
+        // Seed base state: snapping slot 1 = A, snapping slot 4 = B.
+        PhosphorRules::RuleStore seedRules(rulesPath);
+        LayoutRegistry seed(&seedRules, QStringLiteral("phosphor-test/layouts"));
+        seed.setLiveReload(false);
+        seed.setLayoutDirectory(layoutDir);
+        seed.loadLayouts();
+        seed.loadAssignments();
+        QVERIFY(seed.applyQuickLayoutSlotEdits({
+            {AssignmentEntry::Snapping, 1, layoutA.toString()},
+            {AssignmentEntry::Snapping, 4, layoutB.toString()},
+        }));
+
+        // Two independent registries load the same base.
+        PhosphorRules::RuleStore rules1(rulesPath);
+        LayoutRegistry reg1(&rules1, QStringLiteral("phosphor-test/layouts"));
+        reg1.setLiveReload(false);
+        reg1.setLayoutDirectory(layoutDir);
+        reg1.loadLayouts();
+        reg1.loadAssignments();
+
+        PhosphorRules::RuleStore rules2(rulesPath);
+        LayoutRegistry reg2(&rules2, QStringLiteral("phosphor-test/layouts"));
+        reg2.setLiveReload(false);
+        reg2.setLayoutDirectory(layoutDir);
+        reg2.loadLayouts();
+        reg2.loadAssignments();
+
+        // Writer 2 adds snapping slot 2 = C and tiling slot 1 = "autotile:bsp".
+        QVERIFY(reg2.applyQuickLayoutSlotEdits({
+            {AssignmentEntry::Snapping, 2, layoutC.toString()},
+            {AssignmentEntry::Autotile, 1, QStringLiteral("autotile:bsp")},
+        }));
+
+        // Writer 1 (still on the old base) deletes snapping slot 4 and adds snapping slot 3 = B.
+        QVERIFY(reg1.applyQuickLayoutSlotEdits({
+            {AssignmentEntry::Snapping, 4, QString()},
+            {AssignmentEntry::Snapping, 3, layoutB.toString()},
+        }));
+
+        // Reload in a third reader: writer 1's delete & add AND writer 2's additions all survive.
+        PhosphorRules::RuleStore rules3(rulesPath);
+        LayoutRegistry reg3(&rules3, QStringLiteral("phosphor-test/layouts"));
+        reg3.setLiveReload(false);
+        reg3.setLayoutDirectory(layoutDir);
+        reg3.loadLayouts();
+        reg3.loadAssignments();
+
+        const auto snap = reg3.quickLayoutSlots(AssignmentEntry::Snapping);
+        const auto tile = reg3.quickLayoutSlots(AssignmentEntry::Autotile);
+        QCOMPARE(snap.value(1), layoutA.toString());
+        QCOMPARE(snap.value(2), layoutC.toString());
+        QCOMPARE(snap.value(3), layoutB.toString());
+        QVERIFY(!snap.contains(4));
+        QCOMPARE(tile.value(1), QStringLiteral("autotile:bsp"));
+    }
+
+    void quickLayouts_watcherReloadsExternallyAndSuppressesSelfWrite()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString rulesPath = tempDir.filePath(QStringLiteral("rules.json"));
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const QString quickPath = tempDir.filePath(QStringLiteral("quicklayouts.json"));
+
+        const QUuid layoutA = QUuid::createUuid();
+        QVERIFY(writeAtomicJson(layoutDir + QLatin1Char('/') + layoutA.toString(QUuid::WithoutBraces)
+                                    + QLatin1String(".json"),
+                                makeLayoutJson(layoutA, QStringLiteral("A"))));
+
+        PhosphorRules::RuleStore ruleStore(rulesPath);
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.setWatchDebounceForTest(20);
+        registry.loadLayouts();
+        registry.loadAssignments();
+        registry.startWatching();
+
+        // Self-write emits once directly, and watcher echo must emit 0 additional signals.
+        QSignalSpy spy(&registry, &LayoutRegistry::quickLayoutSlotsChanged);
+        QVERIFY(registry.applyQuickLayoutSlotEdits({{AssignmentEntry::Snapping, 1, layoutA.toString()}}));
+        QCOMPARE(spy.count(), 1);
+        QTest::qWait(80);
+        QCOMPARE(spy.count(), 1);
+
+        // External write reloads live and emits once.
+        const QJsonObject external{
+            {QStringLiteral("snapping"), QJsonObject{{QStringLiteral("1"), layoutA.toString()}}},
+            {QStringLiteral("autotile"), QJsonObject{{QStringLiteral("2"), QStringLiteral("autotile:master-stack")}}},
+            {QStringLiteral("scrolling"), QJsonObject{}},
+        };
+        QVERIFY(writeAtomicJson(quickPath, external));
+        QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 2, 2000);
+        QCOMPARE(registry.quickLayoutSlots(AssignmentEntry::Autotile).value(2),
+                 QStringLiteral("autotile:master-stack"));
+    }
+
+    void layoutSettings_missingBlankCorruptAndThreeWayMerge()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        const QString idA = QUuid::createUuid().toString();
+        const QString idB = QUuid::createUuid().toString();
+
+        // Seed initial state.
+        LayoutSettingsStore seed;
+        seed.setSettingsFor(idA,
+                            QJsonObject{{PhosphorZones::ZoneJsonKeys::HiddenFromSelector, false},
+                                        {PhosphorZones::ZoneJsonKeys::AutoAssign, false}});
+        QVERIFY(seed.saveToFile(settingsPath));
+
+        // Missing/blank/corrupt preserves prior state and refuses writes.
+        LayoutSettingsStore store1;
+        store1.loadFromFile(settingsPath);
+        QVERIFY(!store1.loadFailed());
+
+        QVERIFY(QFile::remove(settingsPath));
+        store1.loadFromFile(settingsPath);
+        QVERIFY(!store1.settingsFor(idA).isEmpty());
+
+        QVERIFY(writeAtomicBytes(settingsPath, QByteArray{}));
+        store1.loadFromFile(settingsPath);
+        QVERIFY(store1.loadFailed());
+        QVERIFY(store1.blankFile());
+        QVERIFY(!store1.settingsFor(idA).isEmpty());
+        QVERIFY(!store1.saveToFile(settingsPath));
+
+        QVERIFY(writeAtomicBytes(settingsPath, QByteArrayLiteral("{bad")));
+        store1.loadFromFile(settingsPath);
+        QVERIFY(store1.loadFailed());
+        QVERIFY(!store1.saveToFile(settingsPath));
+
+        // Repair file and test 3-way merge across two stores on individual fields and layout IDs.
+        QVERIFY(QFile::remove(settingsPath));
+        QVERIFY(seed.saveToFile(settingsPath));
+        LayoutSettingsStore writerA;
+        LayoutSettingsStore writerB;
+        writerA.loadFromFile(settingsPath);
+        writerB.loadFromFile(settingsPath);
+
+        // Writer B flips autoAssign on idA and hides idB.
+        QJsonObject bObjA = writerB.settingsFor(idA);
+        bObjA.insert(PhosphorZones::ZoneJsonKeys::AutoAssign, true);
+        writerB.setSettingsFor(idA, bObjA);
+        writerB.setSettingsFor(idB, QJsonObject{{PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true}});
+        QVERIFY(writerB.saveToFile(settingsPath));
+
+        // Writer A (on old base) flips hiddenFromSelector on idA only.
+        QJsonObject aObjA = writerA.settingsFor(idA);
+        aObjA.insert(PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true);
+        writerA.setSettingsFor(idA, aObjA);
+        QVERIFY(writerA.saveToFile(settingsPath));
+
+        // Verify merged disk holds BOTH fields on idA AND idB's entry.
+        LayoutSettingsStore reader;
+        reader.loadFromFile(settingsPath);
+        QVERIFY(!reader.loadFailed());
+        QCOMPARE(reader.settingsFor(idA).value(PhosphorZones::ZoneJsonKeys::HiddenFromSelector).toBool(), true);
+        QCOMPARE(reader.settingsFor(idA).value(PhosphorZones::ZoneJsonKeys::AutoAssign).toBool(), true);
+        QCOMPARE(reader.settingsFor(idB).value(PhosphorZones::ZoneJsonKeys::HiddenFromSelector).toBool(), true);
+    }
+
+    void layouts_watcherAddEditDeleteAndTransientBadRead()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString rulesPath = tempDir.filePath(QStringLiteral("rules.json"));
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        QVERIFY(QDir().mkpath(layoutDir));
+
+        const QUuid layoutId = QUuid::createUuid();
+        const QString filePath =
+            layoutDir + QLatin1Char('/') + layoutId.toString(QUuid::WithoutBraces) + QLatin1String(".json");
+
+        PhosphorRules::RuleStore ruleStore(rulesPath);
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.setWatchDebounceForTest(20);
+        registry.loadLayouts();
+        registry.startWatching();
+
+        QSignalSpy layoutsChangedSpy(&registry, &LayoutRegistry::layoutsChanged);
+
+        // 1. External addition reloads live.
+        QVERIFY(writeAtomicJson(filePath, makeLayoutJson(layoutId, QStringLiteral("First Name"))));
+        QTRY_VERIFY_WITH_TIMEOUT(registry.layoutById(layoutId) != nullptr, 2000);
+        QCOMPARE(registry.layoutById(layoutId)->name(), QStringLiteral("First Name"));
+        QVERIFY(layoutsChangedSpy.count() >= 1);
+
+        // 2. External edit reloads live.
+        const int beforeEdit = layoutsChangedSpy.count();
+        QVERIFY(writeAtomicJson(filePath, makeLayoutJson(layoutId, QStringLiteral("Edited Name"))));
+        QTRY_VERIFY_WITH_TIMEOUT(registry.layoutById(layoutId) != nullptr
+                                     && registry.layoutById(layoutId)->name() == QStringLiteral("Edited Name"),
+                                 2000);
+        QVERIFY(layoutsChangedSpy.count() > beforeEdit);
+
+        // 3. Transient corrupt/blank write keeps the previously loaded layout intact!
+        QVERIFY(writeAtomicBytes(filePath, QByteArrayLiteral("{truncated")));
+        QTest::qWait(80);
+        QVERIFY(registry.layoutById(layoutId) != nullptr);
+        QCOMPARE(registry.layoutById(layoutId)->name(), QStringLiteral("Edited Name"));
+
+        // 4. External valid rewrite recovers cleanly.
+        QVERIFY(writeAtomicJson(filePath, makeLayoutJson(layoutId, QStringLiteral("Recovered"))));
+        QTRY_VERIFY_WITH_TIMEOUT(registry.layoutById(layoutId) != nullptr
+                                     && registry.layoutById(layoutId)->name() == QStringLiteral("Recovered"),
+                                 2000);
+
+        // 5. External layout-settings.json edit updates layout hidden flag live.
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        QSignalSpy settingsSpy(&registry, &LayoutRegistry::layoutSettingsChanged);
+        QVERIFY(writeAtomicJson(
+            settingsPath,
+            QJsonObject{{layoutId.toString(), QJsonObject{{PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true}}}}));
+        QTRY_VERIFY_WITH_TIMEOUT(settingsSpy.count() >= 1, 2000);
+        QVERIFY(registry.layoutById(layoutId) != nullptr);
+        QVERIFY(registry.layoutById(layoutId)->hiddenFromSelector());
+
+        // 6. Self-write echo suppression.
+        const int beforeSelfSave = layoutsChangedSpy.count();
+        QVERIFY(registry.setLayoutAutoAssign(layoutId, true));
+        QCOMPARE(layoutsChangedSpy.count(), beforeSelfSave + 1);
+        QTest::qWait(80);
+        QCOMPARE(layoutsChangedSpy.count(), beforeSelfSave + 1);
+
+        // 7. External deletion removes the layout live.
+        QVERIFY(QFile::remove(filePath));
+        QTRY_VERIFY_WITH_TIMEOUT(registry.layoutById(layoutId) == nullptr, 2000);
+    }
+
+    void scrollingTemplates_watcherAddEditDeleteAndTransientBadRead()
+    {
+        QTemporaryDir dataHome;
+        QVERIFY(dataHome.isValid());
+        const QByteArray prevDataHome = qgetenv("XDG_DATA_HOME");
+        qputenv("XDG_DATA_HOME", dataHome.path().toUtf8());
+        const auto restoreEnv = qScopeGuard([&prevDataHome]() {
+            if (prevDataHome.isNull()) {
+                qunsetenv("XDG_DATA_HOME");
+            } else {
+                qputenv("XDG_DATA_HOME", prevDataHome);
+            }
+        });
+
+        ScrollingTemplateStore store(QStringLiteral("phosphor-test/scrolling-templates"));
+        store.setWatchDebounceForTest(20);
+        const QString userDir = store.userTemplateDirectory();
+        QVERIFY(QDir().mkpath(userDir));
+        store.loadTemplates();
+        store.startWatching();
+
+        QSignalSpy changedSpy(&store, &ScrollingTemplateStore::templatesChanged);
+
+        const QUuid templateId = QUuid::createUuid();
+        const QString filePath =
+            userDir + QLatin1Char('/') + templateId.toString(QUuid::WithoutBraces) + QLatin1String(".json");
+
+        // 1. External add reloads live.
+        QVERIFY(writeAtomicJson(filePath, makeTemplate(templateId, QStringLiteral("Column Pair")).toJson()));
+        QTRY_VERIFY_WITH_TIMEOUT(store.contains(templateId), 2000);
+        QCOMPARE(store.templateById(templateId).name, QStringLiteral("Column Pair"));
+        QVERIFY(changedSpy.count() >= 1);
+
+        // 2. External edit reloads live.
+        QVERIFY(writeAtomicJson(filePath, makeTemplate(templateId, QStringLiteral("Wide Columns")).toJson()));
+        QTRY_COMPARE_WITH_TIMEOUT(store.templateById(templateId).name, QStringLiteral("Wide Columns"), 2000);
+
+        // 3. Transient corrupt read keeps previously loaded template intact.
+        QVERIFY(writeAtomicBytes(filePath, QByteArrayLiteral("{broken")));
+        QTest::qWait(80);
+        QVERIFY(store.contains(templateId));
+        QCOMPARE(store.templateById(templateId).name, QStringLiteral("Wide Columns"));
+
+        // 4. External deletion removes template live.
+        QVERIFY(QFile::remove(filePath));
+        QTRY_VERIFY_WITH_TIMEOUT(!store.contains(templateId), 2000);
+    }
+
+    void layoutSettings_clearingLastKeyAndNestedZoneAppearancePreservesConcurrentSibling()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        const QString idA = QUuid::createUuid().toString();
+        const QString idB = QUuid::createUuid().toString();
+        const QString zone1 = QUuid::createUuid().toString();
+        const QString zone2 = QUuid::createUuid().toString();
+
+        // Seed idA with hidden + zoneAppearance.zone1, and idB with hidden only.
+        LayoutSettingsStore seed;
+        seed.setSettingsFor(idA,
+                            QJsonObject{{PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true},
+                                        {QStringLiteral("zoneAppearance"),
+                                         QJsonObject{{zone1, QJsonObject{{QStringLiteral("opacity"), 0.5}}}}}});
+        seed.setSettingsFor(idB, QJsonObject{{PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true}});
+        QVERIFY(seed.saveToFile(settingsPath));
+
+        LayoutSettingsStore writerA;
+        LayoutSettingsStore writerB;
+        QVERIFY(writerA.loadFromFile(settingsPath));
+        QVERIFY(writerB.loadFromFile(settingsPath));
+
+        // 1. Writer B concurrently adds autoAssign on idB and zone2 under idA.zoneAppearance.
+        QJsonObject bObjB = writerB.settingsFor(idB);
+        bObjB.insert(PhosphorZones::ZoneJsonKeys::AutoAssign, true);
+        writerB.setSettingsFor(idB, bObjB);
+
+        QJsonObject bObjA = writerB.settingsFor(idA);
+        QJsonObject bZoneApp = bObjA.value(QStringLiteral("zoneAppearance")).toObject();
+        bZoneApp.insert(zone2, QJsonObject{{QStringLiteral("opacity"), 0.9}});
+        bObjA.insert(QStringLiteral("zoneAppearance"), bZoneApp);
+        writerB.setSettingsFor(idA, bObjA);
+        QVERIFY(writerB.saveToFile(settingsPath));
+
+        // 2. Writer A (on old base) clears the ONLY setting on idB (erasing idB
+        // from m_byLayout) and clears zoneAppearance on idA.
+        writerA.setSettingsFor(idB, QJsonObject{});
+        QJsonObject aObjA = writerA.settingsFor(idA);
+        aObjA.remove(QStringLiteral("zoneAppearance"));
+        writerA.setSettingsFor(idA, aObjA);
+        QVERIFY(writerA.saveToFile(settingsPath));
+
+        // Verify disk kept writer B's concurrent sibling keys on BOTH idB and idA!
+        LayoutSettingsStore verify;
+        QVERIFY(verify.loadFromFile(settingsPath));
+        const QJsonObject mergedB = verify.settingsFor(idB);
+        QVERIFY(!mergedB.contains(PhosphorZones::ZoneJsonKeys::HiddenFromSelector));
+        QCOMPARE(mergedB.value(PhosphorZones::ZoneJsonKeys::AutoAssign).toBool(), true);
+
+        const QJsonObject mergedA = verify.settingsFor(idA);
+        QCOMPARE(mergedA.value(PhosphorZones::ZoneJsonKeys::HiddenFromSelector).toBool(), true);
+        const QJsonObject mergedZoneApp = mergedA.value(QStringLiteral("zoneAppearance")).toObject();
+        QVERIFY(!mergedZoneApp.contains(zone1));
+        QCOMPARE(mergedZoneApp.value(zone2).toObject().value(QStringLiteral("opacity")).toDouble(), 0.9);
+
+        // 3. Explicit removeLayout() still purges the whole layout entry even
+        // when another writer concurrently added a key for that layout.
+        QVERIFY(writerA.loadFromFile(settingsPath));
+        QVERIFY(writerB.loadFromFile(settingsPath));
+        QJsonObject bExtra = writerB.settingsFor(idA);
+        bExtra.insert(PhosphorZones::ZoneJsonKeys::AutoAssign, true);
+        writerB.setSettingsFor(idA, bExtra);
+        QVERIFY(writerB.saveToFile(settingsPath));
+
+        writerA.removeLayout(idA);
+        QVERIFY(writerA.saveToFile(settingsPath));
+
+        LayoutSettingsStore verifyPurge;
+        QVERIFY(verifyPurge.loadFromFile(settingsPath));
+        QVERIFY(verifyPurge.settingsFor(idA).isEmpty());
+        QCOMPARE(verifyPurge.settingsFor(idB).value(PhosphorZones::ZoneJsonKeys::AutoAssign).toBool(), true);
+    }
+
+    void layouts_transientBadReadOnUserOverrideKeepsUserLayoutOverSystem()
+    {
+        QTemporaryDir systemData;
+        QTemporaryDir userData;
+        QTemporaryDir configDir;
+        QVERIFY(systemData.isValid());
+        QVERIFY(userData.isValid());
+        QVERIFY(configDir.isValid());
+
+        const QByteArray prevDataDirs = qgetenv("XDG_DATA_DIRS");
+        const QByteArray prevDataHome = qgetenv("XDG_DATA_HOME");
+        qputenv("XDG_DATA_DIRS", systemData.path().toUtf8());
+        qputenv("XDG_DATA_HOME", userData.path().toUtf8());
+        const auto restoreEnv = qScopeGuard([&prevDataDirs, &prevDataHome]() {
+            if (prevDataDirs.isNull()) {
+                qunsetenv("XDG_DATA_DIRS");
+            } else {
+                qputenv("XDG_DATA_DIRS", prevDataDirs);
+            }
+            if (prevDataHome.isNull()) {
+                qunsetenv("XDG_DATA_HOME");
+            } else {
+                qputenv("XDG_DATA_HOME", prevDataHome);
+            }
+        });
+
+        const QString subDir = QStringLiteral("phosphor-shadow-test/layouts");
+        const QString sysDir = systemData.filePath(subDir);
+        const QString usrDir = userData.filePath(subDir);
+        QVERIFY(QDir().mkpath(sysDir));
+        QVERIFY(QDir().mkpath(usrDir));
+
+        const QUuid sharedId = QUuid::createUuid();
+        const QString fileName = sharedId.toString(QUuid::WithoutBraces) + QLatin1String(".json");
+        QVERIFY(writeAtomicJson(sysDir + QLatin1Char('/') + fileName,
+                                makeLayoutJson(sharedId, QStringLiteral("System Default"))));
+        const QString userFile = usrDir + QLatin1Char('/') + fileName;
+        QVERIFY(writeAtomicJson(userFile, makeLayoutJson(sharedId, QStringLiteral("User Override"))));
+
+        PhosphorRules::RuleStore ruleStore(configDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, subDir);
+        registry.setLiveReload(false);
+        registry.loadLayouts();
+
+        Layout* initial = registry.layoutById(sharedId);
+        QVERIFY(initial != nullptr);
+        QCOMPARE(initial->name(), QStringLiteral("User Override"));
+        QVERIFY(initial->hasSystemOrigin());
+        QVERIFY(!initial->isSystemLayout());
+
+        // Transient corruption on the user override file must keep the prior
+        // user override instead of reverting to the system layout.
+        QVERIFY(writeAtomicBytes(userFile, QByteArrayLiteral("{truncated")));
+        registry.loadLayouts();
+
+        Layout* afterBadRead = registry.layoutById(sharedId);
+        QVERIFY(afterBadRead != nullptr);
+        QCOMPARE(afterBadRead->name(), QStringLiteral("User Override"));
+        QVERIFY(!afterBadRead->isSystemLayout());
+    }
+
+    void scrollingTemplates_transientBadReadOnUserOverrideKeepsUserTemplateOverSystem()
+    {
+        QTemporaryDir systemData;
+        QTemporaryDir userData;
+        QVERIFY(systemData.isValid());
+        QVERIFY(userData.isValid());
+
+        const QByteArray prevDataDirs = qgetenv("XDG_DATA_DIRS");
+        const QByteArray prevDataHome = qgetenv("XDG_DATA_HOME");
+        qputenv("XDG_DATA_DIRS", systemData.path().toUtf8());
+        qputenv("XDG_DATA_HOME", userData.path().toUtf8());
+        const auto restoreEnv = qScopeGuard([&prevDataDirs, &prevDataHome]() {
+            if (prevDataDirs.isNull()) {
+                qunsetenv("XDG_DATA_DIRS");
+            } else {
+                qputenv("XDG_DATA_DIRS", prevDataDirs);
+            }
+            if (prevDataHome.isNull()) {
+                qunsetenv("XDG_DATA_HOME");
+            } else {
+                qputenv("XDG_DATA_HOME", prevDataHome);
+            }
+        });
+
+        const QString subDir = QStringLiteral("phosphor-shadow-test/scrolling-templates");
+        const QString sysDir = systemData.filePath(subDir);
+        const QString usrDir = userData.filePath(subDir);
+        QVERIFY(QDir().mkpath(sysDir));
+        QVERIFY(QDir().mkpath(usrDir));
+
+        const QUuid sharedId = QUuid::createUuid();
+        const QString fileName = sharedId.toString(QUuid::WithoutBraces) + QLatin1String(".json");
+        QVERIFY(writeAtomicJson(sysDir + QLatin1Char('/') + fileName,
+                                makeTemplate(sharedId, QStringLiteral("System Template")).toJson()));
+        const QString userFile = usrDir + QLatin1Char('/') + fileName;
+        QVERIFY(writeAtomicJson(userFile, makeTemplate(sharedId, QStringLiteral("User Template")).toJson()));
+
+        ScrollingTemplateStore store(subDir);
+        store.setLiveReload(false);
+        store.loadTemplates();
+
+        const ScrollingTemplate initial = store.templateById(sharedId);
+        QVERIFY(initial.isValid());
+        QCOMPARE(initial.name, QStringLiteral("User Template"));
+        QVERIFY(initial.hasSystemOrigin);
+        QVERIFY(!initial.isSystem);
+
+        // Transient corruption on the user template must keep the user override.
+        QVERIFY(writeAtomicBytes(userFile, QByteArrayLiteral("{broken")));
+        store.loadTemplates();
+
+        const ScrollingTemplate afterBadRead = store.templateById(sharedId);
+        QVERIFY(afterBadRead.isValid());
+        QCOMPARE(afterBadRead.name, QStringLiteral("User Template"));
+        QVERIFY(!afterBadRead.isSystem);
+    }
+
+    void quickLayouts_noOpGuardAndRollbackOnFailedWrite()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString rulesPath = tempDir.filePath(QStringLiteral("rules.json"));
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const QString quickPath = tempDir.filePath(QStringLiteral("quicklayouts.json"));
+
+        const QUuid layoutA = QUuid::createUuid();
+        const QUuid layoutB = QUuid::createUuid();
+        QVERIFY(writeAtomicJson(layoutDir + QLatin1Char('/') + layoutA.toString(QUuid::WithoutBraces)
+                                    + QLatin1String(".json"),
+                                makeLayoutJson(layoutA, QStringLiteral("A"))));
+        QVERIFY(writeAtomicJson(layoutDir + QLatin1Char('/') + layoutB.toString(QUuid::WithoutBraces)
+                                    + QLatin1String(".json"),
+                                makeLayoutJson(layoutB, QStringLiteral("B"))));
+
+        PhosphorRules::RuleStore ruleStore(rulesPath);
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.setLiveReload(false);
+        registry.loadLayouts();
+        registry.loadAssignments();
+
+        QSignalSpy spy(&registry, &LayoutRegistry::quickLayoutSlotsChanged);
+
+        // Clearing an already-empty slot is a no-op.
+        registry.setQuickLayoutSlot(AssignmentEntry::Snapping, 1, QString());
+        QCOMPARE(spy.count(), 0);
+
+        // Setting slot 1 emits once. Repeating the same value is a no-op.
+        registry.setQuickLayoutSlot(AssignmentEntry::Snapping, 1, layoutA.toString());
+        QCOMPARE(spy.count(), 1);
+        registry.setQuickLayoutSlot(AssignmentEntry::Snapping, 1, layoutA.toString());
+        QCOMPARE(spy.count(), 1);
+
+        // setAllQuickLayoutSlots with the identical map is a no-op.
+        registry.setAllQuickLayoutSlots(AssignmentEntry::Snapping, {{1, layoutA.toString()}});
+        QCOMPARE(spy.count(), 1);
+
+        // Corrupt quicklayouts.json so writes fail. All three mutators must
+        // roll back in-memory state and emit zero signals.
+        QVERIFY(writeAtomicBytes(quickPath, QByteArrayLiteral("{corrupt")));
+
+        registry.setQuickLayoutSlot(AssignmentEntry::Snapping, 1, layoutB.toString());
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(registry.quickLayoutSlots(AssignmentEntry::Snapping).value(1), layoutA.toString());
+
+        registry.setAllQuickLayoutSlots(AssignmentEntry::Snapping, {{2, layoutB.toString()}});
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(registry.quickLayoutSlots(AssignmentEntry::Snapping).value(1), layoutA.toString());
+        QVERIFY(!registry.quickLayoutSlots(AssignmentEntry::Snapping).contains(2));
+
+        QVERIFY(!registry.purgeLayoutIdFromAssignments(layoutA.toString()));
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(registry.quickLayoutSlots(AssignmentEntry::Snapping).value(1), layoutA.toString());
+    }
+
+    void aspectRatioRollbackAndActiveLayoutClearedOnEmptyReload()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString rulesPath = tempDir.filePath(QStringLiteral("rules.json"));
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        QVERIFY(QDir().mkpath(layoutDir));
+
+        const QUuid layoutId = QUuid::createUuid();
+        const QString filePath =
+            layoutDir + QLatin1Char('/') + layoutId.toString(QUuid::WithoutBraces) + QLatin1String(".json");
+        QVERIFY(writeAtomicJson(filePath, makeLayoutJson(layoutId, QStringLiteral("Solo"))));
+
+        PhosphorRules::RuleStore ruleStore(rulesPath);
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.setLiveReload(false);
+        registry.loadLayouts();
+
+        Layout* solo = registry.layoutById(layoutId);
+        QVERIFY(solo != nullptr);
+        QCOMPARE(registry.activeLayout(), solo);
+        const int origClass = static_cast<int>(solo->aspectRatioClass());
+        const int targetClass = (origClass == 2) ? 1 : 2;
+
+        // Make layoutDir read-only so saveLayout() fails.
+        // setLayoutAspectRatioClass() must return false, roll back
+        // aspectRatioClass, and clear dirty.
+        QFile dirFile(layoutDir);
+        const QFileDevice::Permissions origPerms = dirFile.permissions();
+        const auto restorePerms = qScopeGuard([&layoutDir, origPerms]() {
+            QFile::setPermissions(layoutDir, origPerms);
+        });
+        QVERIFY(QFile::setPermissions(layoutDir, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+
+        if (::geteuid() != 0) {
+            QVERIFY(!registry.setLayoutAspectRatioClass(layoutId, targetClass));
+            QCOMPARE(static_cast<int>(solo->aspectRatioClass()), origClass);
+            QVERIFY(!solo->isDirty());
+        }
+
+        // Restore permissions, delete the sole layout file, and reload:
+        // activeLayoutChanged(nullptr) must fire.
+        QVERIFY(QFile::setPermissions(layoutDir, origPerms));
+        QVERIFY(QFile::remove(filePath));
+        QSignalSpy activeSpy(&registry, &LayoutRegistry::activeLayoutChanged);
+        registry.loadLayouts();
+        QVERIFY(registry.activeLayout() == nullptr);
+        QCOMPARE(activeSpy.count(), 1);
+        QCOMPARE(activeSpy.first().first().value<Layout*>(), nullptr);
+    }
+
+    void layoutSettings_absorbedConcurrentEditsRefreshInMemoryLayouts()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString rulesPath = tempDir.filePath(QStringLiteral("rules.json"));
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        const QString settingsPath = tempDir.filePath(QStringLiteral("layout-settings.json"));
+        QVERIFY(QDir().mkpath(layoutDir));
+
+        const QUuid layoutA = QUuid::createUuid();
+        const QUuid layoutB = QUuid::createUuid();
+        QVERIFY(writeAtomicJson(layoutDir + QLatin1Char('/') + layoutA.toString(QUuid::WithoutBraces)
+                                    + QLatin1String(".json"),
+                                makeLayoutJson(layoutA, QStringLiteral("Alpha"))));
+        QVERIFY(writeAtomicJson(layoutDir + QLatin1Char('/') + layoutB.toString(QUuid::WithoutBraces)
+                                    + QLatin1String(".json"),
+                                makeLayoutJson(layoutB, QStringLiteral("Beta"))));
+
+        PhosphorRules::RuleStore ruleStore(rulesPath);
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.setLiveReload(false);
+        registry.loadLayouts();
+
+        QVERIFY(registry.layoutById(layoutA) != nullptr);
+        QVERIFY(registry.layoutById(layoutB) != nullptr);
+        QVERIFY(!registry.layoutById(layoutA)->hiddenFromSelector());
+        QVERIFY(!registry.layoutById(layoutB)->hiddenFromSelector());
+        QVERIFY(!registry.layoutById(layoutB)->autoAssign());
+
+        // 1. Concurrent writer hides layoutB on disk before this process hides layoutA.
+        {
+            LayoutSettingsStore ext;
+            ext.loadFromFile(settingsPath);
+            ext.setSettingsFor(layoutB.toString(),
+                               QJsonObject{{PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true}});
+            QVERIFY(ext.saveToFile(settingsPath));
+        }
+
+        QSignalSpy settingsSpy(&registry, &LayoutRegistry::layoutSettingsChanged);
+        QSignalSpy layoutsSpy(&registry, &LayoutRegistry::layoutsChanged);
+        QVERIFY(registry.setLayoutHidden(layoutA, true));
+        QCOMPARE(settingsSpy.count(), 1);
+        QCOMPARE(layoutsSpy.count(), 1);
+
+        QVERIFY(registry.layoutById(layoutA) != nullptr);
+        QVERIFY(registry.layoutById(layoutB) != nullptr);
+        QVERIFY(registry.layoutById(layoutA)->hiddenFromSelector());
+        QVERIFY(registry.layoutById(layoutB)->hiddenFromSelector());
+
+        // 2. Concurrent writer enables autoAssign on layoutB before this process
+        // saves an autotile override.
+        {
+            LayoutSettingsStore ext;
+            ext.loadFromFile(settingsPath);
+            QJsonObject bObj = ext.settingsFor(layoutB.toString());
+            bObj.insert(PhosphorZones::ZoneJsonKeys::AutoAssign, true);
+            ext.setSettingsFor(layoutB.toString(), bObj);
+            QVERIFY(ext.saveToFile(settingsPath));
+        }
+
+        QVERIFY(registry.saveAutotileOverrides(QStringLiteral("bsp"),
+                                               QJsonObject{{PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true}}));
+        QVERIFY(registry.layoutById(layoutB) != nullptr);
+        QVERIFY(registry.layoutById(layoutB)->autoAssign());
+
+        // 3. Concurrent writer sets autoAssign on layoutA before this process
+        // saves layoutB via saveLayout(). The deferred reload refreshes layoutA.
+        {
+            LayoutSettingsStore ext;
+            ext.loadFromFile(settingsPath);
+            QJsonObject aObj = ext.settingsFor(layoutA.toString());
+            aObj.insert(PhosphorZones::ZoneJsonKeys::AutoAssign, true);
+            ext.setSettingsFor(layoutA.toString(), aObj);
+            QVERIFY(ext.saveToFile(settingsPath));
+        }
+
+        Layout* beta = registry.layoutById(layoutB);
+        QVERIFY(beta != nullptr);
+        beta->setZonePadding(12);
+        if (beta->isDirty()) {
+            registry.saveLayout(beta);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(registry.layoutById(layoutA) != nullptr && registry.layoutById(layoutA)->autoAssign(),
+                                 2000);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestPersistenceAutoReload)
+#include "test_persistence_autoreload.moc"

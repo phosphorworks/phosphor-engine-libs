@@ -16,12 +16,14 @@
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorRules/MatchTypes.h>
 #include <PhosphorRules/RuleSet.h>
+#include <PhosphorRules/RuleStore.h>
 
 #include <QDBusConnection>
 #include <QDBusPendingCallWatcher>
 #include <QDBusMessage>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <QUuid>
 
@@ -61,6 +63,25 @@ RuleController::RuleController(const QString& id, QObject* parent)
 {
 }
 
+RuleController::RuleController(const QString& id, PhosphorRules::RuleStore* store, QObject* parent)
+    : PhosphorControl::PageController(id, parent)
+    , m_ruleStore(store)
+{
+    if (!m_ruleStore) {
+        m_daemonCalls = withDefaults({});
+        if (!subscribeRulesChanged()) {
+            qCWarning(lcConfig)
+                << "RuleController: failed to subscribe to org.phosphor_works.Placement.Rules.rulesChanged "
+                   "— will retry when the daemon becomes reachable";
+        }
+        reload();
+        return;
+    }
+    m_daemonReachable = true;
+    connect(m_ruleStore, &PhosphorRules::RuleStore::rulesChanged, this, &RuleController::onStoreRulesChanged);
+    loadFromStore(/*fromRevert=*/false);
+}
+
 RuleController::RuleController(const QString& id, DaemonCalls calls, QObject* parent)
     : PhosphorControl::PageController(id, parent)
     , m_daemonCalls(withDefaults(std::move(calls)))
@@ -95,9 +116,11 @@ RuleController::RuleController(const QString& id, DaemonCalls calls, QObject* pa
 
 RuleController::~RuleController()
 {
-    // Mirror the `connect()` from the constructor. See subscribe
-    // helper docstring above.
-    unsubscribeRulesChanged();
+    if (!m_ruleStore) {
+        // Mirror the `connect()` from the constructor. See subscribe
+        // helper docstring above.
+        unsubscribeRulesChanged();
+    }
 }
 
 RuleController::RulesChangedSubscription RuleController::rulesChangedSubscriptionArgs()
@@ -498,8 +521,58 @@ void RuleController::onDaemonRules(const QString& json, bool fromRevert)
     }
 }
 
+void RuleController::onStoreRulesChanged(bool /*persisted*/)
+{
+    if (m_committingToStore || !m_ruleStore) {
+        return;
+    }
+    loadFromStore(/*fromRevert=*/false);
+}
+
+void RuleController::loadFromStore(bool fromRevert)
+{
+    if (!m_ruleStore) {
+        return;
+    }
+    if (m_ruleStore->loadFailed()) {
+        if (fromRevert) {
+            Q_EMIT revertFinished(false);
+        } else if (m_dirty) {
+            m_daemonRulesWhileDirty.reset();
+            setDaemonChangedWhileDirty(true);
+        }
+        return;
+    }
+    const QList<Rule> storeRules = m_ruleStore->ruleSet().rules();
+    if (!fromRevert && m_dirty) {
+        m_daemonRulesWhileDirty = storeRules;
+        setDaemonChangedWhileDirty(*m_daemonRulesWhileDirty != m_savedRules);
+        return;
+    }
+    m_daemonRulesWhileDirty.reset();
+    m_model.setRules(storeRules);
+    captureSavedSnapshot();
+    setDirty(false);
+    setDaemonChangedWhileDirty(false);
+    Q_EMIT rulesLoaded();
+    if (fromRevert) {
+        Q_EMIT revertFinished(true);
+    }
+}
+
 void RuleController::reload()
 {
+    if (m_ruleStore) {
+        if (m_committingToStore) {
+            return;
+        }
+        {
+            const QScopedValueRollback<bool> guard(m_committingToStore, true);
+            m_ruleStore->load();
+        }
+        loadFromStore(/*fromRevert=*/false);
+        return;
+    }
     // A daemon `rulesChanged` broadcast routes here. If the user has unsaved
     // staged edits, re-fetching would stomp them. Skip the refresh and keep
     // the staged set. The explicit revert() path calls fetchAndLoad()
@@ -556,6 +629,37 @@ void RuleController::asyncCommit(bool force)
         Q_EMIT applyResult(false,
                            PlacementI18n::tr("The daemon's rules changed while you were editing. Review or use "
                                              "Save anyway to overwrite."));
+        return;
+    }
+    if (m_ruleStore) {
+        const QList<Rule> rules = m_model.rules();
+        if (!pushPayload(rules)) {
+            Q_EMIT applyResult(false,
+                               PlacementI18n::tr("One or more rules failed validation and could not be saved. See the "
+                                                 "log for details."));
+            return;
+        }
+        const QScopedValueRollback<bool> commitGuard(m_committingToStore, true);
+        if (!m_ruleStore->setAllRules(rules)) {
+            m_ruleStore->load();
+            Q_EMIT applyResult(false,
+                               PlacementI18n::tr("Could not save window rules to disk. Check that rules.json is "
+                                                 "readable and writable."));
+            return;
+        }
+        // Reload under the guard so the model and baseline adopt any concurrent
+        // external rules that RuleStore::save()'s 3-way merge preserved on disk.
+        m_ruleStore->load();
+        if (!m_ruleStore->loadFailed()) {
+            m_model.setRules(m_ruleStore->ruleSet().rules());
+        } else {
+            m_model.setRules(rules);
+        }
+        captureSavedSnapshot();
+        m_daemonRulesWhileDirty.reset();
+        setDaemonChangedWhileDirty(false);
+        setDirty(false);
+        Q_EMIT applyResult(true, QString());
         return;
     }
     if (!pushToDaemonAsync(m_model.rules())) {
@@ -640,6 +744,14 @@ void RuleController::setWindowRulesHeldProvider(std::function<bool()> provider)
 
 void RuleController::revert()
 {
+    if (m_ruleStore) {
+        {
+            const QScopedValueRollback<bool> guard(m_committingToStore, true);
+            m_ruleStore->load();
+        }
+        loadFromStore(/*fromRevert=*/true);
+        return;
+    }
     // Discard staged edits by re-fetching the daemon's authoritative set,
     // and bypass reload()'s dirty guard. fetchAndLoad() is async; the reply
     // handler clears the dirty bit only on success. A failed re-fetch keeps

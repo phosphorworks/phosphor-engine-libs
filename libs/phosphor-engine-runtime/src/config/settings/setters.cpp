@@ -240,6 +240,7 @@ void Settings::endScreenRename()
     }
     const HeldRenameSignals held = std::exchange(m_heldRenameSignals, HeldRenameSignals{});
     emitRenameSignals(held);
+    Q_EMIT screenRenameFinished();
 }
 
 void Settings::emitRenameSignals(const HeldRenameSignals& held)

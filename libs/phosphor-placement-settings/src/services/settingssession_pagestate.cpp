@@ -111,36 +111,34 @@ void SettingsSession::scheduleDirtyReconcile()
 
 void SettingsSession::onExternalSettingsChanged()
 {
-    // An external change that arrives while this process is saving is dropped,
-    // not deferred: it cannot be told apart from the daemon's echo of the save
-    // itself, and adopting that echo would revert just-saved assignments (see
-    // the deferred m_saving release in save()). The Save writes only the
-    // changes of this process over the file, so a write that another process
-    // makes in that window stays on disk. This process reads it at its next
-    // load. The window is the gap between the other process's write and its
-    // reload reaching the daemon, which is milliseconds.
     if (m_saving) {
         return;
     }
     // This path adopts everything the Editor.* one would, so an editor-only
     // adoption queued by the same daemon reload has nothing left to do.
     m_editorAdoptionQueued = false;
-    // With unsaved edits on any page, a full reload would reparse disk over
-    // the in-memory Settings and end in setNeedsSave(false), silently dropping
-    // the user's pending changes and clearing the footer. So adopt the
-    // external values now for every schema key and per-screen override that
-    // the user has not touched, keeping the edits, so the pages show them. A
-    // Save then keeps them in the file, because the reload merges the members
-    // and the config backend writes only the changes of this process. Still
-    // defer the full reload for the state that has no baseline to merge
-    // against (rules, layout assignments, staging): the next clean transition
-    // drains it through maybeDrainPendingExternalReload.
+    // Compare disk against our committed baseline first. With async file
+    // watching in the daemon, the daemon's settingsChanged broadcast for our
+    // own Save arrives ~100 ms later after m_saving is already false. When
+    // disk matches our committed baseline, adoptExternalConfigKeepingEdits()
+    // keeps any newly staged local edits intact and returns false so the echo
+    // is a complete no-op.
+    if (!adoptExternalConfigKeepingEdits()) {
+        return;
+    }
+    // With unsaved edits on any page, defer the non-config full reload (rules,
+    // layouts, staging) until the next clean transition so local staged edits
+    // are not discarded.
     if (needsSave()) {
         qCInfo(lcCore) << "External settings change: adopting untouched keys, unsaved local edits kept";
-        adoptExternalConfigKeepingEdits();
         m_pendingExternalReload = true;
         return;
     }
+    reloadCleanExternalState();
+}
+
+void SettingsSession::reloadCleanExternalState()
+{
     // No page of the module owns a key of the host, so an unsaved edit of
     // one marks no page. The host's extension stages it. Keep it across the
     // full reload: write it again over the value from disk, where it reads
@@ -218,16 +216,20 @@ QHash<QString, QDateTime> SettingsSession::quarantineCopyStamps(const QString& c
     return stamps;
 }
 
-void SettingsSession::adoptExternalConfigKeepingEdits()
+bool SettingsSession::adoptExternalConfigKeepingEdits()
 {
+    bool moved = false;
     {
         // Held across the reload: its NOTIFYs are adoption, not user edits.
         const ScopedFlag loadingScope(m_loading);
-        m_s.settings->reloadPreservingLocalEdits();
+        moved = m_s.settings->adoptExternalChanges();
     }
     // An adopted value can make a local edit equal its new baseline, so let
     // value truth re-decide which pages are still dirty.
-    scheduleDirtyReconcile();
+    if (moved) {
+        scheduleDirtyReconcile();
+    }
+    return moved;
 }
 
 void SettingsSession::refreshConfigUnreadable()
@@ -258,20 +260,17 @@ void SettingsSession::setNeedsSave(bool needs)
 
 void SettingsSession::maybeDrainPendingExternalReload()
 {
-    // Drain a reload that onExternalSettingsChanged() deferred while edits
-    // were pending. Wired to dirtyPagesChanged (the one signal every
-    // clean-transition path emits: footer save/discard via setNeedsSave,
-    // per-page kebab Discard via reconcilePageDirty, the virtual-screens
-    // branch's direct removal), so an externally-changed sibling page is
-    // adopted as soon as the app is fully clean instead of staying stale.
-    // Queued (not inline): this fires inside save()/discard flows, and the
-    // re-entry goes back through onExternalSettingsChanged() so the
-    // m_saving guard and the dirty check re-evaluate at fire time.
     if (!m_pendingExternalReload || needsSave() || m_saving || loading()) {
         return;
     }
     m_pendingExternalReload = false;
-    QTimer::singleShot(0, this, &SettingsSession::onExternalSettingsChanged);
+    QTimer::singleShot(0, this, [this]() {
+        if (m_saving || loading() || needsSave()) {
+            m_pendingExternalReload = true;
+            return;
+        }
+        reloadCleanExternalState();
+    });
 }
 
 bool SettingsSession::isPageDirty(const QString& page) const

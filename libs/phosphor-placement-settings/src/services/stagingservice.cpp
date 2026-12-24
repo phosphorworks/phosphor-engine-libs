@@ -6,17 +6,17 @@
 #include "placementsettingsnamespace.h"
 
 #include "pages/pagekeys.h"
-#include "utils/dbusutils.h"
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/Logging.h>
 
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorZones/AssignmentEntry.h>
+#include <PhosphorZones/LayoutRegistry.h>
 
-#include <QDBusMessage>
 #include <QLoggingCategory>
 #include <QStringLiteral>
+#include <QUuid>
 
 #include <cstddef>
 #include <utility>
@@ -156,119 +156,90 @@ const StagingService::StagedAssignment* StagingService::stagedAssignmentFor(cons
     return assignmentEntryConst(screen, desktop, activity);
 }
 
-bool StagingService::flushAssignmentsToDaemon(const std::function<bool(const QString&)>& templateExists,
-                                              QStringList* refusedTemplateIds)
+bool StagingService::flushAssignments(PhosphorZones::LayoutRegistry& registry,
+                                      const std::function<bool(const QString&)>& templateExists,
+                                      QStringList* refusedTemplateIds)
 {
-    qCDebug(lcCore) << "flushStagedAssignments: count=" << m_assignments.size();
+    qCDebug(lcCore) << "flushAssignments: count=" << m_assignments.size();
     bool ok = true;
-    // Every branch below routes its reply through here so a failure on ANY
-    // entry is both logged and carried out to the caller's commit gate.
-    const auto check = [&ok](const QDBusMessage& reply, const char* what, const QString& screenId) {
-        if (reply.type() == QDBusMessage::ErrorMessage) {
-            qCWarning(lcCore) << "  " << what << "FAILED for screen" << screenId << ":" << reply.errorMessage();
-            ok = false;
-        }
+    QList<PhosphorZones::LayoutRegistry::AssignmentUpdate> updates;
+    updates.reserve(static_cast<qsizetype>(m_assignments.size()));
+
+    const auto normTile = [](const QString& val) {
+        return PhosphorLayout::LayoutId::isAutotile(val) ? PhosphorLayout::LayoutId::extractAlgorithmId(val) : val;
     };
-    // A mutating walk: a refused template id is erased from its entry below so
-    // the retained list cannot re-refuse it forever.
+
     for (StagedAssignment& s : m_assignments) {
-        qCDebug(lcCore) << "  flush: screen=" << s.screenId << "mode="
-                        << (s.stagedMode.has_value() ? QString::number(*s.stagedMode) : QStringLiteral("(none)"))
-                        << "snapping="
-                        << (s.snappingLayoutId.has_value() ? *s.snappingLayoutId : QStringLiteral("(none)"))
-                        << "tiling="
-                        << (s.tilingAlgorithmId.has_value() ? *s.tilingAlgorithmId : QStringLiteral("(none)"))
-                        // The template is the one slot whose write is
-                        // conditional (staged mode must be Scrolling) and the
-                        // one that can be refused, so it is the slot most
-                        // worth having in the trace.
-                        << "template="
-                        << (s.scrollingTemplateId.has_value() ? *s.scrollingTemplateId : QStringLiteral("(none)"));
-
-        // Normalize the tiling id. Callers may store either the raw algo id
-        // or the `autotile:` prefixed form, and the D-Bus surface wants the raw id.
-        const auto normTile = [](const QString& val) {
-            return PhosphorLayout::LayoutId::isAutotile(val) ? PhosphorLayout::LayoutId::extractAlgorithmId(val) : val;
-        };
-
-        // Explicit mode staging (Overview page). setAssignmentEntry targets
-        // a full context triple, matching the KCM batch-save path.
-        if (s.stagedMode.has_value()) {
-            const int mode = *s.stagedMode;
-            const QString snapping = s.snappingLayoutId.value_or(QString());
-            const QString tiling = s.tilingAlgorithmId.has_value() ? normTile(*s.tilingAlgorithmId) : QString();
-
-            // The template existence pre-check runs BEFORE the entry write, so
-            // a refusal leaves the daemon untouched for the slot it refuses
-            // rather than half-applying. It is needed at all because the
-            // daemon's refusal is invisible on the wire: setScrollingTemplateLayout
-            // is a void slot that warns and returns for an id naming no live
-            // template, which replies successfully. Only a UUID form is
-            // checked, because the empty string and the reserved "explicitly none"
-            // word are both legal values the daemon always accepts.
-            //
-            // Gated on the staged mode being Scrolling for the same reason the
-            // write below is: setScrollingTemplateLayout stamps Scrolling on
-            // the entry it upserts (its own contract), so a template staged
-            // against a context the user then switched AWAY from scrolling is
-            // never sent, and must not be refused either.
-            if (s.scrollingTemplateId.has_value()
-                && mode == static_cast<int>(PhosphorZones::AssignmentEntry::Scrolling)) {
-                const QString& templateId = *s.scrollingTemplateId;
-                const bool needsExistenceCheck =
-                    templateExists && !templateId.isEmpty() && templateId != PhosphorZones::NoScrollingTemplate;
-                if (needsExistenceCheck && !templateExists(templateId)) {
-                    qCWarning(lcCore) << "flushAssignmentsToDaemon: staged scrolling template" << templateId
-                                      << "for screen" << s.screenId << "no longer exists, dropping the template pick";
-                    if (refusedTemplateIds) {
-                        refusedTemplateIds->append(templateId);
-                    }
-                    // Erased, not retained. The verdict below still goes false
-                    // so the badge stays lit and the caller can tell the user,
-                    // but a deleted template never comes back: keeping the id
-                    // would make every future Save refuse the same entry
-                    // forever with no way out but Discard. The mode and layout
-                    // slots survive and re-flush normally.
-                    s.scrollingTemplateId.reset();
-                    ok = false;
-                }
-            }
-
-            check(DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                         QStringLiteral("setAssignmentEntry"),
-                                         {s.screenId, s.virtualDesktop, s.activityId, mode, snapping, tiling}),
-                  "setAssignmentEntry", s.screenId);
-            // The template rides its own setter AFTER the entry write, because
-            // setAssignmentEntry carries no template argument. Order matters:
-            // the entry write stamps the mode and both preserved siblings, and
-            // this second call touches only the template slot. A slot the
-            // pre-check just erased reads as unstaged here and is skipped.
-            if (s.scrollingTemplateId.has_value()
-                && mode == static_cast<int>(PhosphorZones::AssignmentEntry::Scrolling)) {
-                check(DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                             QStringLiteral("setScrollingTemplateLayout"),
-                                             {s.screenId, s.virtualDesktop, s.activityId, *s.scrollingTemplateId}),
-                      "setScrollingTemplateLayout", s.screenId);
-            }
+        if (!s.stagedMode.has_value()) {
+            continue;
+        }
+        const int mode = *s.stagedMode;
+        if (mode < 0 || mode > static_cast<int>(PhosphorZones::AssignmentEntry::Scrolling)) {
+            qCWarning(lcCore) << "flushAssignments: out-of-range mode" << mode << "for screen" << s.screenId;
+            ok = false;
+            continue;
+        }
+        const QString resolvedId = PhosphorScreens::ScreenIdentity::idForName(s.screenId);
+        if (resolvedId.isEmpty() || s.virtualDesktop < 0) {
+            qCWarning(lcCore) << "flushAssignments: invalid screen or desktop for" << s.screenId << s.virtualDesktop;
+            ok = false;
             continue;
         }
 
-        // Nothing to do for an entry with no staged mode. Only two writers
-        // reach this map: stageAssignmentEntry always sets the mode and so
-        // takes the branch above, and stageScrollingTemplate sets only the
-        // template slot, which the daemon writes through setAssignmentEntry's
-        // companion setter and never on its own. So a template staged against
-        // a context whose mode was never staged is deliberately not sent.
-        //
-        // Per-field snapping / tiling branches used to stand here for the
-        // retired stageSnapping / stageTiling / stageTilingClear mutators.
-        // They were deleted with those mutators rather than kept as
-        // scaffolding for a caller that does not exist.
+        const auto entryMode = static_cast<PhosphorZones::AssignmentEntry::Mode>(mode);
+        const QString snapping = s.snappingLayoutId.value_or(QString());
+        if (!snapping.isEmpty() && snapping != PhosphorZones::NoSnappingLayout
+            && QUuid::fromString(snapping).isNull()) {
+            qCWarning(lcCore) << "flushAssignments: invalid snapping layout UUID:" << snapping;
+            ok = false;
+            continue;
+        }
+        const QString tiling = s.tilingAlgorithmId.has_value() ? normTile(*s.tilingAlgorithmId) : QString();
+
+        // Seed from the existing exact context rule so an untouched scrolling
+        // template slot survives a mode/snapping/tiling edit.
+        PhosphorZones::AssignmentEntry entry = registry.exactContextEntry(resolvedId, s.virtualDesktop, s.activityId);
+        entry.mode = entryMode;
+        entry.snappingLayout = snapping.isEmpty() || snapping == PhosphorZones::NoSnappingLayout
+            ? snapping
+            : QUuid::fromString(snapping).toString();
+        entry.tilingAlgorithm = tiling;
+
+        if (s.scrollingTemplateId.has_value() && entryMode == PhosphorZones::AssignmentEntry::Scrolling) {
+            const QString& templateId = *s.scrollingTemplateId;
+            const bool needsExistenceCheck =
+                templateExists && !templateId.isEmpty() && templateId != PhosphorZones::NoScrollingTemplate;
+            if (needsExistenceCheck && !templateExists(templateId)) {
+                qCWarning(lcCore) << "flushAssignments: staged scrolling template" << templateId << "for screen"
+                                  << s.screenId << "no longer exists, dropping the template pick";
+                if (refusedTemplateIds) {
+                    refusedTemplateIds->append(templateId);
+                }
+                s.scrollingTemplateId.reset();
+                ok = false;
+            } else if (templateId.isEmpty() || templateId == PhosphorZones::NoScrollingTemplate) {
+                entry.scrollingTemplateLayout = templateId;
+            } else {
+                const QUuid parsed = QUuid::fromString(templateId);
+                if (parsed.isNull()) {
+                    qCWarning(lcCore) << "flushAssignments: malformed scrolling template id" << templateId
+                                      << "for screen" << s.screenId << "- dropping invalid template pick";
+                    s.scrollingTemplateId.reset();
+                    ok = false;
+                } else {
+                    entry.scrollingTemplateLayout = parsed.toString();
+                }
+            }
+        }
+
+        updates.append({resolvedId, s.virtualDesktop, s.activityId, entry});
     }
-    // Retain the whole map on failure. Partial retention would need per-entry
-    // bookkeeping for no gain: the daemon setters are idempotent, so re-sending
-    // the entries that already landed costs one round trip each and leaves the
-    // same state behind.
+
+    if (!updates.isEmpty() && !registry.saveAssignmentEntries(updates)) {
+        qCWarning(lcCore) << "flushAssignments: failed to persist assignment entries to rules.json";
+        ok = false;
+    }
+
     if (ok) {
         m_assignments.clear();
     }
@@ -347,38 +318,35 @@ void StagingService::clearQuickSlots(int mode)
     }
 }
 
-bool StagingService::flushQuickSlotsToDaemon()
+bool StagingService::hasAnyStagedQuickSlots() const
 {
-    // Quick slots are mode-keyed in the daemon's LayoutRegistry: snapping
-    // slots hold zone-layout UUIDs, tiling slots hold autotile algorithm
-    // IDs, and scrolling slots hold native template ids. The wire mode comes
-    // from the shared QuickSlotMode* aliases of AssignmentEntry::Mode.
-    const auto flush = [](int mode, std::vector<QuickSlotEntry>& slotList) {
-        bool ok = true;
+    return !m_quickSlots[0].empty() || !m_quickSlots[1].empty() || !m_quickSlots[2].empty();
+}
+
+bool StagingService::flushQuickSlots(PhosphorZones::LayoutRegistry& registry)
+{
+    QList<PhosphorZones::LayoutRegistry::QuickSlotEdit> edits;
+    const auto collect = [&edits](PhosphorZones::AssignmentEntry::Mode mode,
+                                  const std::vector<QuickSlotEntry>& slotList) {
         for (const QuickSlotEntry& entry : slotList) {
-            const QDBusMessage reply =
-                DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                       QStringLiteral("setQuickLayoutSlot"), {mode, entry.slot, entry.layoutId});
-            if (reply.type() == QDBusMessage::ErrorMessage) {
-                qCWarning(lcCore) << "flushQuickSlotsToDaemon: setQuickLayoutSlot failed for mode" << mode << "slot"
-                                  << entry.slot << ":" << reply.errorMessage();
-                ok = false;
-            }
+            edits.append({mode, entry.slot, entry.layoutId});
         }
-        // Per-mode retention: a snapping-side failure must not throw away the
-        // tiling slots that did land, and vice versa.
-        if (ok) {
-            slotList.clear();
-        }
-        return ok;
     };
-    // All three modes are attempted before the verdict, because `&&` would
-    // short-circuit the later flushes on a snapping failure and silently skip
-    // them.
-    const bool snappingOk = flush(QuickSlotModeSnapping, m_quickSlots[0]);
-    const bool tilingOk = flush(QuickSlotModeTiling, m_quickSlots[1]);
-    const bool scrollingOk = flush(QuickSlotModeScrolling, m_quickSlots[2]);
-    return snappingOk && tilingOk && scrollingOk;
+    collect(PhosphorZones::AssignmentEntry::Snapping, m_quickSlots[0]);
+    collect(PhosphorZones::AssignmentEntry::Autotile, m_quickSlots[1]);
+    collect(PhosphorZones::AssignmentEntry::Scrolling, m_quickSlots[2]);
+
+    if (edits.isEmpty()) {
+        return true;
+    }
+    if (!registry.applyQuickLayoutSlotEdits(edits)) {
+        qCWarning(lcCore) << "flushQuickSlots: failed to persist quick layout slots to quicklayouts.json";
+        return false;
+    }
+    for (auto& slotList : m_quickSlots) {
+        slotList.clear();
+    }
+    return true;
 }
 
 } // namespace PhosphorPlacementSettings

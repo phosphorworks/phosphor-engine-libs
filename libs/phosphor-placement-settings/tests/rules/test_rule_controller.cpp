@@ -23,6 +23,7 @@
 #include <QJsonObject>
 #include <QSet>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
 
@@ -39,6 +40,7 @@
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleSet.h>
+#include <PhosphorRules/RuleStore.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/ContextRuleBridge.h>
@@ -88,6 +90,8 @@ private Q_SLOTS:
     void failedSaveAfterTheDaemonsMoveComparesTheSets();
     void renumberAsksTheDaemonOnlyWhenARuleNamesADesktop();
     void failedFetchOnADirtyPageRaisesTheConflict();
+    void storeBacked_commitsDirectlyWithThreeWayMergeAndZeroDBus();
+    void storeBacked_reloadAndRevertDoNotDoubleLoad();
 };
 
 /// A controller made with the default daemon calls fetches the rules when it
@@ -1716,6 +1720,130 @@ void TestRuleController::failedFetchOnADirtyPageRaisesTheConflict()
     QVERIFY(!controller.daemonReachable());
     QVERIFY(controller.isDirty());
     QVERIFY(!ruleWithId(controller.model()->rules(), draft.id).id.isNull());
+}
+
+void TestRuleController::storeBacked_commitsDirectlyWithThreeWayMergeAndZeroDBus()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString rulesPath = dir.filePath(QStringLiteral("rules.json"));
+
+    const Rule baseRule = floatApp(QStringLiteral("base-app"));
+    {
+        RuleStore seed(rulesPath);
+        QVERIFY(seed.setAllRules({baseRule}));
+    }
+
+    RuleStore store(rulesPath);
+    store.load();
+    RuleController controller{scopedPageId(QStringLiteral("rules")), &store};
+    QVERIFY(controller.daemonReachable());
+    QVERIFY(!controller.isDirty());
+    QCOMPARE(controller.model()->rowCount(), 1);
+
+    // Stage a new rule in the controller.
+    const Rule localRule = floatApp(QStringLiteral("local-app"));
+    controller.stageUserRules({baseRule, localRule});
+    QVERIFY(controller.isDirty());
+
+    // Concurrently, another process adds a rule directly to rules.json.
+    const Rule externalRule = floatApp(QStringLiteral("external-app"));
+    {
+        RuleStore externalStore(rulesPath);
+        externalStore.load();
+        QVERIFY(externalStore.addRule(externalRule));
+    }
+
+    // Committing writes directly through RuleStore::setAllRules() (locked +
+    // 3-way merged) with zero D-Bus calls, preserving BOTH local and external rules.
+    QSignalSpy applied(&controller, &RuleController::applyResult);
+    controller.apply();
+    QCOMPARE(applied.count(), 1);
+    QVERIFY(applied.first().at(0).toBool());
+    QVERIFY(!controller.isDirty());
+
+    QVERIFY(!ruleWithId(controller.model()->rules(), baseRule.id).id.isNull());
+    QVERIFY(!ruleWithId(controller.model()->rules(), localRule.id).id.isNull());
+    QVERIFY(!ruleWithId(controller.model()->rules(), externalRule.id).id.isNull());
+
+    RuleStore verify(rulesPath);
+    verify.load();
+    QCOMPARE(verify.count(), 3);
+}
+
+void TestRuleController::storeBacked_reloadAndRevertDoNotDoubleLoad()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString rulesPath = dir.filePath(QStringLiteral("rules.json"));
+
+    const Rule r1 = floatApp(QStringLiteral("app-one"));
+    {
+        RuleStore seed(rulesPath);
+        QVERIFY(seed.setAllRules({r1}));
+    }
+
+    RuleStore store(rulesPath);
+    store.load();
+    RuleController controller{scopedPageId(QStringLiteral("rules")), &store};
+    QCOMPARE(controller.model()->rowCount(), 1);
+    QVERIFY(!controller.isDirty());
+
+    // 1. Clean reload after an external rule addition must emit rulesLoaded
+    // exactly once and never flip daemonChangedWhileDirty.
+    const Rule r2 = floatApp(QStringLiteral("app-two"));
+    {
+        RuleStore external(rulesPath);
+        external.load();
+        QVERIFY(external.addRule(r2));
+    }
+    {
+        QSignalSpy loadedSpy(&controller, &RuleController::rulesLoaded);
+        QSignalSpy conflictSpy(&controller, &RuleController::daemonChangedWhileDirtyChanged);
+        controller.reload();
+        QCOMPARE(loadedSpy.count(), 1);
+        QCOMPARE(conflictSpy.count(), 0);
+        QCOMPARE(controller.model()->rowCount(), 2);
+        QVERIFY(!controller.daemonChangedWhileDirty());
+    }
+
+    // 2. Dirty reload after another external addition raises the conflict flag
+    // once without reloading or dropping staged edits.
+    const Rule staged = floatApp(QStringLiteral("staged-app"));
+    controller.stageUserRules({r1, r2, staged});
+    QVERIFY(controller.isDirty());
+
+    const Rule r3 = floatApp(QStringLiteral("app-three"));
+    {
+        RuleStore external(rulesPath);
+        external.load();
+        QVERIFY(external.addRule(r3));
+    }
+    {
+        QSignalSpy loadedSpy(&controller, &RuleController::rulesLoaded);
+        QSignalSpy conflictSpy(&controller, &RuleController::daemonChangedWhileDirtyChanged);
+        controller.reload();
+        QCOMPARE(loadedSpy.count(), 0);
+        QCOMPARE(conflictSpy.count(), 1);
+        QVERIFY(controller.daemonChangedWhileDirty());
+        QVERIFY(controller.isDirty());
+    }
+
+    // 3. Explicit revert reloads once, emits revertFinished(true) once, and
+    // clears daemonChangedWhileDirty cleanly without double-invoking loadFromStore().
+    {
+        QSignalSpy loadedSpy(&controller, &RuleController::rulesLoaded);
+        QSignalSpy revertedSpy(&controller, &RuleController::revertFinished);
+        QSignalSpy conflictSpy(&controller, &RuleController::daemonChangedWhileDirtyChanged);
+        controller.revert();
+        QCOMPARE(loadedSpy.count(), 1);
+        QCOMPARE(revertedSpy.count(), 1);
+        QCOMPARE(revertedSpy.first().first().toBool(), true);
+        QCOMPARE(conflictSpy.count(), 1);
+        QVERIFY(!controller.daemonChangedWhileDirty());
+        QVERIFY(!controller.isDirty());
+        QCOMPARE(controller.model()->rowCount(), 3);
+    }
 }
 
 QTEST_MAIN(TestRuleController)

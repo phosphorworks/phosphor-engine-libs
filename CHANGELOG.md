@@ -59,6 +59,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   a focus move to another desktop and a drag to another screen.
 - `phosphor-placement`: an overload of `WindowTrackingService::recordFloatingClose` that marks the float of the
   owning engine's slot `EngineSlot::engineDecided`.
+- `phosphor-zones`: `LayoutRegistry` and `ScrollingTemplateStore` watch `quicklayouts.json`, `layout-settings.json`,
+  `layouts/*.json`, and `scrolling-templates/*.json` for external edits. They lock writes with
+  `PhosphorFsLoader::FileLock`, merge concurrent sidecar edits across writers, and preserve loaded entries across
+  transient unreadable files.
+- `phosphor-engine-runtime`: `EngineRuntime` watches `config.json` with `PhosphorFsLoader::WatchedFileSet` and reloads
+  external edits through `Settings::reloadPreservingLocalEdits()`. A reload that arrives during a screen rename waits
+  until `Settings::endScreenRename()` finishes. `Settings` adds `isScreenRenaming()`, `adoptExternalChanges()`, and
+  `screenRenameFinished()`.
+- `phosphor-placement-settings`: `RuleController` accepts a `PhosphorRules::RuleStore*` to read and persist `rules.json`
+  directly through locked, three-way-merged writes.
 
 ### Changed
 
@@ -148,6 +158,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `PhosphorAudio::PipeWireSpectrumProvider` instead of the removed `CavaSpectrumProvider`. `CavaOptions.h` and
   `cavaOptionsFromSettings()` are now `AudioSpectrumOptions.h` and `audioSpectrumOptionsFromSettings()`. This breaks the
   API and the ABI. Rebuild consumers against the new header.
+- **Breaking:** `phosphor-zones`, `phosphor-engine-runtime`: `LayoutRegistry`, `LayoutSettingsStore`,
+  `ScrollingTemplateStore`, and `EngineRuntime` add watcher and baseline members, which breaks the ABI.
+  `LayoutSettingsStore::saveToFile()` is no longer `const` (API and ABI break), `LayoutSettingsStore::loadFromFile()`
+  adds an optional `bool* changed = nullptr` parameter (ABI break), and `LayoutRegistry::saveAutotileOverrides()` now
+  returns `bool`. Rebuild consumers against the new headers.
+- `phosphor-placement-settings`: `SettingsSession::save()`, `SettingsSession::defaults()`,
+  `SettingsTransfer::importAll()`, `RuleController::apply()`, and `LayoutStore` flag updates write directly through
+  locked, merged stores instead of post-save D-Bus calls. `VirtualScreenStaging::flushToDaemon()`,
+  `DaemonDBus::notifyReload()`, and `DaemonDBus::notifyRulesReload()` are gone.
 
 ### Fixed
 
@@ -204,6 +223,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-placement-settings`: the font dialog of the zone and tab labels has a row for the default font. The user can
   select the font of the application by name, and a saved font with that name stays. Before, the dialog replaced it with
   an empty value.
+- `phosphor-zones`: `LayoutRegistry::readQuickLayouts()` now parses the file before replacing in-memory quick-layout
+  slots, so missing, blank, or corrupt files no longer clear loaded slots.
+- `phosphor-engine-runtime`: virtual-screen assignments survive and activate in both reload orders when `rules.json`
+  reloads before `config.json` creates the virtual screens.
+- `phosphor-placement-settings`: `SettingsSession::onExternalSettingsChanged()` ignores delayed daemon echoes whose
+  on-disk state matches the committed baseline, so newly staged edits survive asynchronous reloads.
 - `phosphor-scroll-engine`: the answer to `toggleColumnTabbed` gives the new state, "on" or "off". Before, the reason
   was empty, so the display did not say which one it was.
 - `phosphor-engine-runtime`: the Snap bus verbs that take a window id now resolve a bare instance id or a stale id to

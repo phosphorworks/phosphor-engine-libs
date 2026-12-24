@@ -315,10 +315,14 @@ private:
     void adoptOnDiskState();
 
     /// Reload the config store from disk keeping every unsaved edit
-    /// (Settings::reloadPreservingLocalEdits) with dirty tracking suppressed,
-    /// then let value truth re-decide the dirty pages. Shared by both
-    /// external-change slots.
-    void adoptExternalConfigKeepingEdits();
+    /// (Settings::adoptExternalChanges) with dirty tracking suppressed, then
+    /// let value truth re-decide the dirty pages. Returns true iff the on-disk
+    /// baseline or readability moved (false on a late daemon echo of our own
+    /// save).
+    bool adoptExternalConfigKeepingEdits();
+    /// Reload the clean session while preserving any host-owned edits that no
+    /// page of this module tracks.
+    void reloadCleanExternalState();
     // Batched variant for shared-domain groups (animation / decoration leaves):
     // reconciles every listed page but emits dirtyPagesChanged at most once,
     // matching the discard paths' single-emit discipline.

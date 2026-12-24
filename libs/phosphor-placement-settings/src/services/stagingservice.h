@@ -18,6 +18,10 @@ namespace PhosphorEngineRuntime {
 class Settings;
 } // namespace PhosphorEngineRuntime
 
+namespace PhosphorZones {
+class LayoutRegistry;
+} // namespace PhosphorZones
+
 namespace PhosphorPlacementSettings {
 
 /// Owns the "staged-but-not-yet-saved" state that the Settings app
@@ -28,14 +32,12 @@ namespace PhosphorPlacementSettings {
 ///      its snapping / tiling layouts, staged atomically by the Overview page,
 ///      plus the scrolling template slot which stages on its own.
 ///   2. **Quick-layout slots**: the snapping, tiling and scrolling slot
-///      writes all go to the daemon's mode-keyed LayoutRegistry via D-Bus
-///      (after `notifyReload`), flushed together by
-///      `flushQuickSlotsToDaemon()`.
+///      writes flush directly to `quicklayouts.json` through the locked,
+///      3-way-merged `LayoutRegistry` writer (`flushQuickSlots()`).
 ///
-/// Orchestrated by the save lifecycle of SettingsSession. Callers are
-/// expected to invoke the flush methods in the right order (persistence
-/// phase → Settings::save() → D-Bus delivery phase → notifyReload →
-/// remaining D-Bus phase). The staged virtual screen splits are owned by
+/// Orchestrated by the save lifecycle of SettingsSession. Callers invoke the
+/// flush methods in order (Settings::save() → flushQuickSlots() →
+/// flushAssignments()). The staged virtual screen splits are owned by
 /// VirtualScreenStaging (pages/virtualscreenstaging.h). Ordering-staged state
 /// (snapping / tiling layout order) is PlacementOrder's (pages/placementorder.h).
 class StagingService
@@ -53,11 +55,10 @@ public:
         QString activityId;
         std::optional<QString> snappingLayoutId;
         std::optional<QString> tilingAlgorithmId;
-        /// The scrolling template slot. Unlike its two siblings this one is
-        /// NOT carried by setAssignmentEntry (the daemon writes it through
-        /// its own per-slot setter), so the flush issues a second call for it
-        /// after the entry write. Three values, matching the field it lands
-        /// in: a template UUID, an empty string (inherit the default), and
+        /// The scrolling template slot. It stages separately from mode/snapping/
+        /// tiling and writes alongside them into the context rule during
+        /// `flushAssignments()`. Three values match the field it lands in: a
+        /// template UUID, an empty string (inherit the default), and
         /// PhosphorZones::NoScrollingTemplate (explicitly none). Engaged only
         /// when the user actually touched the control, so a mode toggle on a
         /// scrolling screen never rewrites the template slot.
@@ -111,46 +112,16 @@ public:
     /// Returns true when an entry moved or went.
     bool renumberDesktops(const std::function<int(int)>& position);
 
-    /// Flush all staged assignments to the daemon via D-Bus. SettingsSession
-    /// wraps this with `setSaveBatchMode(true)` + `applyAssignmentChanges` +
-    /// `setSaveBatchMode(false)` to amortize the broadcast cost.
+    /// Flush all staged assignments directly into @p registry in one locked,
+    /// 3-way-merged write to rules.json.
     ///
-    /// Returns false when ANY per-entry call came back as a D-Bus error, and in
-    /// that case the staging map is RETAINED. Clearing it on a failed flush was
-    /// the bug this contract exists to prevent: the retry Save found nothing
-    /// staged, did nothing, and cleared the unsaved badge while the daemon had
-    /// never applied the edits. Every call this method makes is an idempotent
-    /// setter, so re-flushing the whole retained map on the next Save is safe.
-    /// @param templateExists Optional predicate answering whether a scrolling
-    /// template UUID still names a live template. Supplied because the
-    /// daemon's `setScrollingTemplateLayout` is a VOID slot: it refuses an
-    /// unknown id with a warning and a bare return, which on the wire is an
-    /// ordinary successful reply, so the flush's transport check cannot see
-    /// the refusal. Without this the staged pick was discarded, the map
-    /// cleared and the unsaved badge dropped as though it had saved. And the
-    /// refusal is reachable in one session, by deleting a template on the
-    /// Layouts page while a Monitors-page pick is still staged. Left unset
-    /// (fixtures, embedders) the pre-check is skipped and the old behavior
-    /// stands.
-    ///
-    /// What a refusal does, precisely, because two earlier readings of this
-    /// doc got it wrong. The pre-check runs BEFORE the entry write, and only
-    /// the template call is skipped: the `setAssignmentEntry` carrying the
-    /// user's mode and layout switch still goes out, because dropping that too
-    /// would silently discard an edit the daemon can perfectly well accept.
-    /// The verdict goes false so the badge stays lit, and the refused id is
-    /// ERASED from the retained entry so the next Save is not doomed to refuse
-    /// forever. A deleted template never comes back, so retrying it is not a
-    /// retry but a deadlock. The staged mode and layouts survive that erase
-    /// and re-flush normally.
-    ///
-    /// @param refusedTemplateIds Optional sink for the ids the pre-check
-    /// refused. StagingService is not a QObject and cannot raise a signal, so
-    /// the caller owns telling the user; SettingsSession::save() turns a
-    /// non-empty list into `layoutOperationFailed`. Untouched when nothing was
-    /// refused.
-    [[nodiscard]] bool flushAssignmentsToDaemon(const std::function<bool(const QString&)>& templateExists = {},
-                                                QStringList* refusedTemplateIds = nullptr);
+    /// Returns false when any staged scrolling template failed @p templateExists
+    /// or when the underlying RuleStore save refused to persist (for example,
+    /// corrupt rules.json or lock failure). On failure, the staging map is
+    /// retained (with refused template IDs cleared so a retry can succeed).
+    [[nodiscard]] bool flushAssignments(PhosphorZones::LayoutRegistry& registry,
+                                        const std::function<bool(const QString&)>& templateExists = {},
+                                        QStringList* refusedTemplateIds = nullptr);
 
     // ── Quick layout slots ────────────────────────────────────────────
 
@@ -173,15 +144,12 @@ public:
     /// slot is not staged).
     void clearQuickSlots(int mode);
 
-    /// Push staged quick-layout slots (snapping, tiling and scrolling modes)
-    /// to the daemon's mode-keyed LayoutRegistry via D-Bus. Runs AFTER
-    /// `notifyReload` so the daemon has the fresh config.
-    ///
-    /// Same failure contract as `flushAssignmentsToDaemon`: false when any
-    /// per-slot call errored, and the staging map for the failing mode is
-    /// retained. All three modes are attempted regardless of the others'
-    /// outcome.
-    [[nodiscard]] bool flushQuickSlotsToDaemon();
+    /// Persist staged quick-layout slots (snapping, tiling, and scrolling modes)
+    /// directly through @p registry into quicklayouts.json in one locked,
+    /// 3-way-merged write. Retains staged slots on save failure so the next
+    /// Save can retry.
+    [[nodiscard]] bool flushQuickSlots(PhosphorZones::LayoutRegistry& registry);
+    bool hasAnyStagedQuickSlots() const;
 
 private:
     struct QuickSlotEntry

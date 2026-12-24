@@ -20,6 +20,7 @@
 #include "pages/placementorder.h"
 #include "pages/virtualscreenstaging.h"
 #include "services/externaleditscope.h"
+#include "services/layoutstore.h"
 #include "services/pageregistry.h"
 #include "services/stagingservice.h"
 #include "pages/pagekeys.h"
@@ -30,6 +31,8 @@
 #include <PhosphorAnimation/ShaderProfileTree.h>
 #include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorSurface/DecorationProfileTree.h>
+#include <PhosphorZones/AssignmentEntry.h>
+#include <PhosphorZones/LayoutRegistry.h>
 
 #include <QDBusArgument>
 #include <QDebug>
@@ -154,34 +157,24 @@ bool SettingsSession::pageSupportsDiscard(const QString& page) const
 bool SettingsSession::stageQuickSlotClears(int wireMode, bool& stagedAny)
 {
     stagedAny = false;
-    // Fetch the whole map in ONE D-Bus call. The per-slot accessors fall through
-    // to the daemon for any slot with no staged value, so a per-slot loop would
-    // block the GUI thread on up to nine sequential round-trips. And an
-    // all-default page would pay all nine to stage nothing.
-    const QDBusMessage slotsReply =
-        DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                               QStringLiteral("getAllQuickLayoutSlots"), {wireMode});
-    if (slotsReply.type() != QDBusMessage::ReplyMessage) {
-        // An error map is indistinguishable from "all slots already unassigned",
-        // so falling through would stage nothing, reconcile the page CLEAN, and
-        // look exactly like a successful reset of a page that had no
-        // assignments. Report the refusal instead, and let the caller word it.
-        qCWarning(PhosphorPlacementSettings::lcCore)
-            << "stageQuickSlotClears: could not read quick layout slots from the daemon:" << slotsReply.errorMessage();
+    if (!m_s.layoutStore) {
+        qCWarning(PhosphorPlacementSettings::lcCore) << "stageQuickSlotClears: no layout store available";
         return false;
     }
-    // a{sv} arrives as a QDBusArgument, and QVariant::toMap() on one yields an
-    // EMPTY map, indistinguishable from "every slot already unassigned", which
-    // would stage nothing and reconcile the page clean. qdbus_cast demarshals it
-    // and degrades to qvariant_cast when the argument is already a QVariantMap
-    // (an in-process caller that never crossed the bus).
-    const QVariantMap allSlots = qdbus_cast<QVariantMap>(slotsReply.arguments().value(0));
+    PhosphorZones::LayoutRegistry& registry = m_s.layoutStore->registry();
+    if (registry.quickLayoutsLoadFailed()) {
+        qCWarning(PhosphorPlacementSettings::lcCore)
+            << "stageQuickSlotClears: quicklayouts.json is unreadable, refusing to stage clears";
+        return false;
+    }
+    const auto mode = static_cast<PhosphorZones::AssignmentEntry::Mode>(wireMode);
+    const QHash<int, QString> allSlots = registry.quickLayoutSlots(mode);
     for (int slot = 1; slot <= QUICK_LAYOUT_SLOT_COUNT; ++slot) {
-        // Staged value wins over the daemon's, matching the per-slot accessors'
+        // Staged value wins over disk, matching the per-slot accessors'
         // precedence.
         QString current;
         if (!m_s.staging->stagedQuickSlot(wireMode, slot, current))
-            current = allSlots.value(QString::number(slot)).toString();
+            current = allSlots.value(slot);
         // An already-empty slot needs no change, so resetting an all-default
         // page stages nothing (the page stays clean) and Save flushes no no-op
         // clears.
@@ -277,7 +270,7 @@ void SettingsSession::resetPage(const QString& page)
             // Reconcile before leaving so a pre-existing stale dirty entry for
             // this page is cleaned on this exit too, matching every other path.
             reconcilePageDirty(page);
-            Q_EMIT pageResetFailed(page, QString(ReasonDaemonUnreachable));
+            Q_EMIT pageResetFailed(page, QString(ReasonConfigUnreadable));
             return;
         }
         // Only when something actually changed: an all-default page stages
@@ -291,9 +284,10 @@ void SettingsSession::resetPage(const QString& page)
 
     // Virtual Screens: "reset to defaults" unsplits every monitor. Drop any
     // in-progress split edits, then stage a removal for each physical screen
-    // that currently HAS virtual screens (a >1-entry config). save() flushes
-    // the removals to the daemon + Settings. dirtyPagesChanged (emitted below)
-    // drives the page's _refreshConfig so the editor re-reads the reverted state.
+    // that currently HAS virtual screens (a >1-entry config). save() writes
+    // the removals into config.json through Settings, and the daemon's watcher
+    // reloads them. dirtyPagesChanged (emitted below) drives the page's
+    // _refreshConfig so the editor re-reads the reverted state.
     if (page == QLatin1String("virtualscreens")) {
         // Which screens are split comes from the persisted config, NOT from a
         // getVirtualScreenConfig() per screen. That loop was one blocking D-Bus

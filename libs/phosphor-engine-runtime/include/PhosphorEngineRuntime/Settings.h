@@ -2224,6 +2224,12 @@ public:
     /// mode, so disabledMonitorsChanged, disabledDesktopsChanged and
     /// disabledActivitiesChanged go for each mode whose list changed.
     void endScreenRename();
+    /// True while a screen rename scope is active (between @ref beginScreenRename
+    /// and @ref endScreenRename).
+    [[nodiscard]] bool isScreenRenaming() const
+    {
+        return m_screenRenameDepth > 0;
+    }
 
     // Shader Effects — backed by PhosphorConfig::Store (see settingsschema.cpp).
     // Getters read through the store (validator clamps FrameRate and BarCount
@@ -2466,6 +2472,11 @@ public:
     /// The change signals load() fires for the store keys fire here too; the
     /// per-mode disable-list ones cannot, since that state is not reloaded.
     void reloadPreservingLocalEdits() override;
+    /// Like @ref reloadPreservingLocalEdits, and returns true iff the committed
+    /// disk state (schema baseline, per-screen/virtual-screen baseline, or
+    /// readability flag) differed from what this instance last committed or
+    /// adopted. Returns false on a late echo of this instance's own save.
+    [[nodiscard]] bool adoptExternalChanges();
 
     /// Whether config.json could not be read the last time this process
     /// loaded or tried to write it. save() and reset() look at the file again
@@ -2662,6 +2673,9 @@ Q_SIGNALS:
     /// refresh also runs, and save() / reset()), so a listener needs no other
     /// hook to keep a "cannot be read" indication current.
     void configUnreadableChanged();
+    /// Emitted when the outermost @ref endScreenRename finishes and all held
+    /// rename signals have been dispatched.
+    void screenRenameFinished();
     /// NOTIFYs for the four raw theme-fallback color strings. Distinct from
     /// the resolved QColor twins' ISettings signals so a palette change
     /// (which moves only the resolved view) does not announce a raw change;

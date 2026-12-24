@@ -29,6 +29,7 @@
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorLayoutApi/LayoutSourceBundle.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
+#include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -350,6 +351,112 @@ private Q_SLOTS:
         QCOMPARE(finished.count(), 3);
         QCOMPARE(finished.at(2).at(0).toInt(), 0);
         QVERIFY(!finished.at(2).at(1).toString().isEmpty());
+    }
+
+    /// Layout flag edits (hidden, autoAssign, aspectRatioClass) persist
+    /// directly through LayoutRegistry without needing a running daemon, keep
+    /// all enriched fields intact across rows, and emit layoutsChanged once per
+    /// mutation.
+    void flags_persistDirectlyWithoutDaemon()
+    {
+        IsolatedConfigGuard guard;
+        Registries reg;
+        reg.layouts.setLiveReload(false);
+
+        auto makeLayout = [](const QString& name) {
+            auto* layout = new PhosphorZones::Layout(name);
+            auto* zone = new PhosphorZones::Zone(layout);
+            zone->setZoneNumber(1);
+            zone->setRelativeGeometry(QRectF(0.0, 0.0, 1.0, 1.0));
+            layout->addZone(zone);
+            return layout;
+        };
+
+        class StubAlgorithm final : public PhosphorTiles::TilingAlgorithm
+        {
+        public:
+            explicit StubAlgorithm(QObject* parent = nullptr)
+                : PhosphorTiles::TilingAlgorithm(parent)
+            {
+            }
+            QString name() const override
+            {
+                return QStringLiteral("BSP");
+            }
+            QString description() const override
+            {
+                return QStringLiteral("Stub");
+            }
+            QVector<QRect> calculateZones(const PhosphorTiles::TilingParams& /*params*/) const override
+            {
+                return {};
+            }
+        };
+        QVERIFY(reg.algorithms.registerAlgorithm(QStringLiteral("bsp"), new StubAlgorithm(&reg.algorithms)));
+
+        auto* layout = makeLayout(QStringLiteral("FlagTest"));
+        auto* sibling = makeLayout(QStringLiteral("SiblingLayout"));
+        const QString id = layout->id().toString();
+        const QString siblingId = sibling->id().toString();
+        reg.layouts.addLayout(layout);
+        reg.layouts.addLayout(sibling);
+        QVERIFY(reg.layouts.setLayoutHidden(sibling->id(), true));
+
+        LayoutStore store(reg.layouts, reg.sources, reg.templates);
+        store.loadLocal();
+
+        const auto rowForId = [&store](const QString& targetId) -> QVariantMap {
+            for (const QVariant& item : store.layouts()) {
+                const QVariantMap m = item.toMap();
+                if (m.value(QStringLiteral("id")).toString() == targetId) {
+                    return m;
+                }
+            }
+            return {};
+        };
+
+        QSignalSpy failed(&store, &LayoutStore::operationFailed);
+        QSignalSpy changed(&store, &LayoutStore::layoutsChanged);
+
+        store.setLayoutHidden(id, true);
+        QCOMPARE(changed.count(), 1);
+        store.setLayoutAutoAssign(id, true);
+        QCOMPARE(changed.count(), 2);
+        store.setLayoutAspectRatio(id, 2); // Ultrawide
+        QCOMPARE(changed.count(), 3);
+        store.setLayoutHidden(QStringLiteral("autotile:bsp"), true);
+        QCOMPARE(changed.count(), 4);
+        // Repeating an identical mutation emits no redundant signal.
+        store.setLayoutHidden(id, true);
+        QCOMPARE(changed.count(), 4);
+        QCOMPARE(failed.count(), 0);
+
+        // Verify store.layouts() preserves BOTH hiddenFromSelector and
+        // autoAssign together on the mutated row, plus sibling & autotile rows.
+        const QVariantMap mainRow = rowForId(id);
+        QCOMPARE(mainRow.value(QStringLiteral("hiddenFromSelector")).toBool(), true);
+        QCOMPARE(mainRow.value(QStringLiteral("autoAssign")).toBool(), true);
+        QCOMPARE(mainRow.value(QStringLiteral("aspectRatioClass")).toString(), QStringLiteral("ultrawide"));
+
+        const QVariantMap siblingRow = rowForId(siblingId);
+        QCOMPARE(siblingRow.value(QStringLiteral("hiddenFromSelector")).toBool(), true);
+
+        const QVariantMap bspRow = rowForId(QStringLiteral("autotile:bsp"));
+        QCOMPARE(bspRow.value(QStringLiteral("hiddenFromSelector")).toBool(), true);
+
+        // Reload in a fresh registry to verify disk persistence.
+        PhosphorRules::RuleStore verifyRules(ConfigDefaults::rulesFilePath());
+        PhosphorZones::LayoutRegistry verifyReg(&verifyRules, ConfigDefaults::layoutsSubdir());
+        verifyReg.setLiveReload(false);
+        verifyReg.loadLayouts();
+        PhosphorZones::Layout* reloaded = verifyReg.layoutById(QUuid::fromString(id));
+        QVERIFY(reloaded != nullptr);
+        QVERIFY(reloaded->hiddenFromSelector());
+        QVERIFY(reloaded->autoAssign());
+        QCOMPARE(static_cast<int>(reloaded->aspectRatioClass()), 2);
+        QVERIFY(verifyReg.loadAutotileOverrides(QStringLiteral("bsp"))
+                    .value(QStringLiteral("hiddenFromSelector"))
+                    .toBool());
     }
 };
 

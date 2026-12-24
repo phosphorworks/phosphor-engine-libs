@@ -8,10 +8,15 @@
 
 #include "zoneslogging.h"
 
+#include <PhosphorFsLoader/FileLock.h>
+
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QSet>
 
 #include <array>
 
@@ -26,6 +31,186 @@ constexpr QLatin1String kVersionKey{"_version"};
 // (zone UUID → appearance object). Distinct from the structural "zones" array
 // so the two never collide in the merged document.
 constexpr QLatin1String kZoneAppearanceMapKey{"zoneAppearance"};
+
+// Upper bound matching RuleStore::kMaxFileBytes so corrupt or hostile files
+// are refused before reading into memory.
+constexpr qint64 kMaxSettingsFileBytes = 8 * 1024 * 1024;
+
+enum class DiskRead {
+    Missing,
+    Ok,
+    Blank,
+    Unreadable,
+};
+
+DiskRead readSettingsDocument(const QString& path, QJsonObject& outRoot, QHash<QString, QJsonObject>& outByLayout)
+{
+    QFile file(path);
+    if (!file.exists()) {
+        return DiskRead::Missing;
+    }
+    if (!file.open(QIODevice::ReadOnly)) {
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: cannot open" << path << file.errorString();
+        return DiskRead::Unreadable;
+    }
+    if (file.size() > kMaxSettingsFileBytes) {
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: file exceeds byte cap, refusing to load:" << path
+                              << "size:" << file.size();
+        return DiskRead::Unreadable;
+    }
+    const QByteArray bytes = file.readAll();
+    file.close();
+
+    if (bytes.trimmed().isEmpty()) {
+        return DiskRead::Blank;
+    }
+
+    QJsonParseError err;
+    const QJsonDocument doc = QJsonDocument::fromJson(bytes, &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: failed to parse" << path << err.errorString();
+        return DiskRead::Unreadable;
+    }
+
+    const QJsonObject root = doc.object();
+    QHash<QString, QJsonObject> parsed;
+    for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
+        // Skip the version stamp, non-object values, and an empty key (which a
+        // hand-edited/corrupt file could carry) — settingsFor("") must never
+        // resolve to a stored object.
+        if (it.key().isEmpty() || it.key() == kVersionKey || !it.value().isObject()) {
+            continue;
+        }
+        parsed.insert(it.key(), it.value().toObject());
+    }
+
+    outRoot = root;
+    outByLayout = std::move(parsed);
+    return DiskRead::Ok;
+}
+
+/// Recursive key-by-key 3-way merge of JSON objects across @p base (last
+/// loaded/saved snapshot), @p ours (in-memory value), and @p disk (current
+/// on-disk value). Untouched keys take @p disk (preserving concurrent additions,
+/// edits, and deletions). Keys modified or explicitly deleted by @p ours take
+/// @p ours. Nested objects (such as `zoneAppearance`) merge recursively.
+QJsonObject mergeJsonObject3Way(const QJsonObject& base, const QJsonObject& ours, const QJsonObject& disk)
+{
+    QSet<QString> allKeys;
+    allKeys.reserve(base.size() + ours.size() + disk.size());
+    for (auto it = base.constBegin(); it != base.constEnd(); ++it) {
+        allKeys.insert(it.key());
+    }
+    for (auto it = ours.constBegin(); it != ours.constEnd(); ++it) {
+        allKeys.insert(it.key());
+    }
+    for (auto it = disk.constBegin(); it != disk.constEnd(); ++it) {
+        allKeys.insert(it.key());
+    }
+
+    QJsonObject merged;
+    for (const QString& key : std::as_const(allKeys)) {
+        const bool inBase = base.contains(key);
+        const bool inOurs = ours.contains(key);
+        const bool inDisk = disk.contains(key);
+        const QJsonValue b = base.value(key);
+        const QJsonValue o = ours.value(key);
+        const QJsonValue d = disk.value(key);
+
+        const bool oursChanged = (inOurs != inBase) || (inOurs && o != b);
+        if (!oursChanged) {
+            if (inDisk) {
+                merged.insert(key, d);
+            }
+            continue;
+        }
+        if (!inOurs) {
+            // If ours cleared a nested object (such as zoneAppearance) that
+            // still exists on disk, recurse against an empty object so sibling
+            // keys added concurrently by another writer survive while keys
+            // present in base are removed.
+            if (inBase && b.isObject() && inDisk && d.isObject()) {
+                const QJsonObject rest = mergeJsonObject3Way(b.toObject(), QJsonObject{}, d.toObject());
+                if (!rest.isEmpty()) {
+                    merged.insert(key, rest);
+                }
+            }
+            continue;
+        }
+        if (inDisk && o.isObject() && d.isObject() && (!inBase || b.isObject())) {
+            const QJsonObject child =
+                mergeJsonObject3Way(inBase ? b.toObject() : QJsonObject{}, o.toObject(), d.toObject());
+            if (!child.isEmpty()) {
+                merged.insert(key, child);
+            }
+            continue;
+        }
+        merged.insert(key, o);
+    }
+    return merged;
+}
+
+QHash<QString, QJsonObject> mergeLayoutSettings3Way(const QHash<QString, QJsonObject>& base,
+                                                    const QHash<QString, QJsonObject>& ours,
+                                                    const QHash<QString, QJsonObject>& disk,
+                                                    const QSet<QString>& explicitlyRemoved)
+{
+    if (disk == base) {
+        return ours;
+    }
+
+    QSet<QString> allIds;
+    allIds.reserve(base.size() + ours.size() + disk.size());
+    for (auto it = base.constBegin(); it != base.constEnd(); ++it) {
+        allIds.insert(it.key());
+    }
+    for (auto it = ours.constBegin(); it != ours.constEnd(); ++it) {
+        allIds.insert(it.key());
+    }
+    for (auto it = disk.constBegin(); it != disk.constEnd(); ++it) {
+        allIds.insert(it.key());
+    }
+
+    QHash<QString, QJsonObject> merged;
+    merged.reserve(allIds.size());
+    for (const QString& layoutId : std::as_const(allIds)) {
+        const bool inBase = base.contains(layoutId);
+        const bool inOurs = ours.contains(layoutId);
+        const bool inDisk = disk.contains(layoutId);
+        const QJsonObject b = base.value(layoutId);
+        const QJsonObject o = ours.value(layoutId);
+        const QJsonObject d = disk.value(layoutId);
+
+        const bool oursChanged = (inOurs != inBase) || (inOurs && o != b);
+        if (!oursChanged) {
+            if (inDisk && !d.isEmpty()) {
+                merged.insert(layoutId, d);
+            }
+            continue;
+        }
+        if (!inOurs) {
+            if (explicitlyRemoved.contains(layoutId)) {
+                // Explicit layout deletion purges the whole entry.
+                continue;
+            }
+            if (inDisk) {
+                // Clearing the last setting erases layoutId from ours. Merge
+                // against an empty object so sibling keys added concurrently on
+                // disk survive while keys that existed in base are removed.
+                const QJsonObject rest = mergeJsonObject3Way(b, QJsonObject{}, d);
+                if (!rest.isEmpty()) {
+                    merged.insert(layoutId, rest);
+                }
+            }
+            continue;
+        }
+        const QJsonObject combined = inDisk ? mergeJsonObject3Way(b, o, d) : o;
+        if (!combined.isEmpty()) {
+            merged.insert(layoutId, combined);
+        }
+    }
+    return merged;
+}
 
 // The per-LAYOUT setting keys that move out of the layout file. The per-ZONE
 // appearance block is handled separately (see extract/strip/merge below).
@@ -128,31 +313,67 @@ QJsonObject LayoutSettingsStore::mergeSettings(QJsonObject structural, const QJs
     return structural;
 }
 
-bool LayoutSettingsStore::loadFromFile(const QString& path)
+bool LayoutSettingsStore::loadFromFile(const QString& path, bool* changed)
 {
-    m_byLayout.clear();
-
-    QFile file(path);
-    if (!file.open(QIODevice::ReadOnly)) {
-        return true; // a missing sidecar is an empty store, not an error
+    if (changed) {
+        *changed = false;
     }
 
-    QJsonParseError err;
-    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &err);
-    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
-        qCWarning(lcZonesLib) << "LayoutSettingsStore: failed to parse" << path << err.errorString();
-        return false;
-    }
+    QJsonObject diskRoot;
+    QHash<QString, QJsonObject> parsed;
+    const DiskRead read = readSettingsDocument(path, diskRoot, parsed);
+    m_blankFile = (read == DiskRead::Blank);
 
-    const QJsonObject root = doc.object();
-    for (auto it = root.constBegin(); it != root.constEnd(); ++it) {
-        // Skip the version stamp, non-object values, and an empty key (which a
-        // hand-edited/corrupt file could carry) — settingsFor("") must never
-        // resolve to a stored object.
-        if (it.key().isEmpty() || it.key() == kVersionKey || !it.value().isObject()) {
-            continue;
+    const bool hasPrior = !m_byLayout.isEmpty() || !m_baseSettings.isEmpty();
+
+    switch (read) {
+    case DiskRead::Missing:
+        if (hasPrior) {
+            // A temporarily missing sidecar on reload must not wipe loaded
+            // per-layout settings. Clear loadFailed so deleting a corrupt file
+            // un-wedges subsequent saves.
+            m_loadFailed = false;
+            m_blankFile = false;
+            qCWarning(lcZonesLib) << "LayoutSettingsStore:" << path
+                                  << "is missing, keeping prior settings (count:" << m_byLayout.size() << ")";
+            return false;
         }
-        m_byLayout.insert(it.key(), it.value().toObject());
+        m_loadFailed = false;
+        m_baseSettings.clear();
+        m_explicitlyRemovedLayouts.clear();
+        m_pendingMerged.reset();
+        return true;
+    case DiskRead::Unreadable:
+        m_loadFailed = true;
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: unreadable" << path
+                              << "— keeping prior settings (count:" << m_byLayout.size()
+                              << ") and refusing writes until repaired";
+        return false;
+    case DiskRead::Blank:
+        if (hasPrior || m_loadFailed) {
+            m_loadFailed = true;
+            qCWarning(lcZonesLib) << "LayoutSettingsStore:" << path
+                                  << "is blank, keeping prior settings (count:" << m_byLayout.size()
+                                  << ") and refusing writes until valid JSON returns";
+            return false;
+        }
+        m_loadFailed = false;
+        m_baseSettings.clear();
+        m_explicitlyRemovedLayouts.clear();
+        m_pendingMerged.reset();
+        return true;
+    case DiskRead::Ok:
+        m_loadFailed = false;
+        break;
+    }
+
+    const bool diff = (parsed != m_byLayout);
+    m_baseSettings = parsed;
+    m_byLayout = std::move(parsed);
+    m_explicitlyRemovedLayouts.clear();
+    m_pendingMerged.reset();
+    if (changed) {
+        *changed = diff;
     }
     return true;
 }
@@ -169,9 +390,93 @@ QJsonObject LayoutSettingsStore::toJson() const
     return root;
 }
 
-bool LayoutSettingsStore::saveToFile(const QString& path) const
+std::optional<QJsonObject> LayoutSettingsStore::prepareMergedJson(const QString& path)
 {
-    const QJsonObject root = toJson();
+    if (m_loadFailed) {
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: refusing to overwrite" << path
+                              << "because the last load found an unreadable or truncated file";
+        return std::nullopt;
+    }
+
+    QJsonObject diskRoot;
+    QHash<QString, QJsonObject> diskByLayout;
+    const DiskRead read = readSettingsDocument(path, diskRoot, diskByLayout);
+    if (read == DiskRead::Unreadable) {
+        m_loadFailed = true;
+        m_blankFile = false;
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: refusing to overwrite unreadable" << path;
+        return std::nullopt;
+    }
+    if (read == DiskRead::Blank && !m_baseSettings.isEmpty()) {
+        m_loadFailed = true;
+        m_blankFile = true;
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: refusing to overwrite truncated" << path;
+        return std::nullopt;
+    }
+
+    QHash<QString, QJsonObject> merged = (read == DiskRead::Ok)
+        ? mergeLayoutSettings3Way(m_baseSettings, m_byLayout, diskByLayout, m_explicitlyRemovedLayouts)
+        : m_byLayout;
+
+    // Preserve unknown non-object top-level keys from disk (for example future
+    // metadata keys), while rewriting `_version` and every layout entry from
+    // the merged map.
+    QJsonObject root;
+    if (read == DiskRead::Ok) {
+        for (auto it = diskRoot.constBegin(); it != diskRoot.constEnd(); ++it) {
+            if (it.key() != kVersionKey && !it.value().isObject()) {
+                root.insert(it.key(), it.value());
+            }
+        }
+    }
+    root.insert(QString(kVersionKey), SchemaVersion);
+    for (auto it = merged.constBegin(); it != merged.constEnd(); ++it) {
+        if (!it.value().isEmpty()) {
+            root.insert(it.key(), it.value());
+        }
+    }
+    m_pendingMerged = std::move(merged);
+    return root;
+}
+
+void LayoutSettingsStore::commitBaseline()
+{
+    if (m_pendingMerged) {
+        m_byLayout = std::move(*m_pendingMerged);
+        m_pendingMerged.reset();
+    }
+    m_baseSettings = m_byLayout;
+    m_explicitlyRemovedLayouts.clear();
+    m_blankFile = false;
+}
+
+bool LayoutSettingsStore::saveToFile(const QString& path)
+{
+    if (path.isEmpty()) {
+        return false;
+    }
+    if (m_loadFailed) {
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: refusing to overwrite" << path
+                              << "because the last load found an unreadable or truncated file";
+        return false;
+    }
+
+    const auto lock = PhosphorFsLoader::FileLock::acquire(path);
+    if (!lock.isLocked()) {
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: failed to acquire lock for" << path;
+        return false;
+    }
+
+    const std::optional<QJsonObject> root = prepareMergedJson(path);
+    if (!root) {
+        return false;
+    }
+
+    const QDir dir = QFileInfo(path).absoluteDir();
+    if (!dir.exists() && !dir.mkpath(QStringLiteral("."))) {
+        qCWarning(lcZonesLib) << "LayoutSettingsStore: failed to create directory" << dir.absolutePath();
+        return false;
+    }
 
     // QSaveFile gives atomic temp-write + rename — a crash mid-write never
     // leaves a truncated sidecar behind.
@@ -180,7 +485,7 @@ bool LayoutSettingsStore::saveToFile(const QString& path) const
         qCWarning(lcZonesLib) << "LayoutSettingsStore: failed to open for writing" << path << file.errorString();
         return false;
     }
-    const QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Indented);
+    const QByteArray payload = QJsonDocument(*root).toJson(QJsonDocument::Indented);
     if (file.write(payload) != payload.size()) {
         qCWarning(lcZonesLib) << "LayoutSettingsStore: failed to write" << path << file.errorString();
         file.cancelWriting();
@@ -190,6 +495,8 @@ bool LayoutSettingsStore::saveToFile(const QString& path) const
         qCWarning(lcZonesLib) << "LayoutSettingsStore: failed to commit" << path << file.errorString();
         return false;
     }
+
+    commitBaseline();
     return true;
 }
 
@@ -200,6 +507,8 @@ QJsonObject LayoutSettingsStore::settingsFor(const QString& layoutId) const
 
 void LayoutSettingsStore::setSettingsFor(const QString& layoutId, const QJsonObject& settings)
 {
+    m_pendingMerged.reset();
+    m_explicitlyRemovedLayouts.remove(layoutId);
     if (settings.isEmpty()) {
         m_byLayout.remove(layoutId);
     } else {
@@ -209,7 +518,9 @@ void LayoutSettingsStore::setSettingsFor(const QString& layoutId, const QJsonObj
 
 void LayoutSettingsStore::removeLayout(const QString& layoutId)
 {
+    m_pendingMerged.reset();
     m_byLayout.remove(layoutId);
+    m_explicitlyRemovedLayouts.insert(layoutId);
 }
 
 } // namespace PhosphorZones

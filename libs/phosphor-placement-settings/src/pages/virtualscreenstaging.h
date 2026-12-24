@@ -25,10 +25,10 @@ namespace PhosphorPlacementSettings {
 /// staged edits, one list of screen maps for each physical screen id, where an
 /// empty list is a staged removal. It is the `virtualScreens` part of the page.
 ///
-/// Save writes the staged edits into Settings (flushToSettings) before the
-/// config file is written, and sends them to the daemon (flushToDaemon) after.
-/// The page registry reads hasStaged() for the dirty mark, and Reset and
-/// Discard call stageUnsplitAll() and clear().
+/// Save writes the staged edits into Settings (flushToSettings) before
+/// Settings writes config.json. The daemon picks up the updated config.json
+/// via its file watcher. The page registry reads hasStaged() for the dirty
+/// mark, and Reset and Discard call stageUnsplitAll() and clear().
 class VirtualScreenStaging : public QObject
 {
     Q_OBJECT
@@ -62,10 +62,6 @@ public:
     /// written, because an empty list on disk means "no split". The staged
     /// edits stay either way.
     [[nodiscard]] bool flushToSettings(Settings& settings) const;
-    /// Sends the staged edits to the daemon. False when a call fails or a
-    /// staged split has no valid def. The staged edits are dropped only when
-    /// every call succeeds, so the next Save sends them again.
-    [[nodiscard]] bool flushToDaemon();
 
 Q_SIGNALS:
     /// The page reads its configuration again: an edit, an Apply, a Discard

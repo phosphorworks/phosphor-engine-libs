@@ -16,6 +16,7 @@
 #include <PhosphorEngineRuntime/LayoutPreviewSerialize.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/Utils.h>
+#include <PhosphorLayoutApi/AspectRatioClass.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorLayoutApi/LayoutSourceBundle.h>
 #include <PhosphorProtocol/ClientHelpers.h>
@@ -23,8 +24,10 @@
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutComputeService.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorZones/ScrollingTemplate.h>
 #include <PhosphorZones/ScrollingTemplateStore.h>
+#include <PhosphorZones/ZoneJsonKeys.h>
 
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -207,6 +210,8 @@ LayoutStore::LayoutStore(PhosphorZones::LayoutRegistry& registry, const Phosphor
     // daemon-enriched view when the daemon is up. The two paths converge at
     // the list.
     connect(&m_registry, &PhosphorZones::LayoutRegistry::layoutsChanged, this, &LayoutStore::onRegistryReloaded);
+    connect(&m_registry, &PhosphorZones::LayoutRegistry::layoutSettingsChanged, this,
+            &LayoutStore::onLayoutSettingsChanged);
     // Seed the primary scale that recalcLocalLayouts reads. The first local
     // load runs before any answer can arrive, so a device-pixel layout's first
     // preview keeps its last scale until this reply reloads it. A new primary
@@ -233,14 +238,8 @@ PhosphorZones::LayoutRegistry& LayoutStore::registry() const
 
 void LayoutStore::loadLocal()
 {
-    // PhosphorZones::LayoutRegistry scans the layouts directory only when
-    // loadLayouts() is called: it watches nothing, so an explicit call is the
-    // sole reload trigger. This one covers startup. loadAsync() re-calls it
-    // off the daemon's D-Bus layout signals. That is enough because every
-    // layout write of the host goes through the daemon, so a change it makes
-    // is always followed by one of those signals. A file copied or edited by
-    // hand in the layouts directory is the one change that arrives without
-    // one, and it is picked up at the next reload. loadLayouts() emits
+    // Populate the in-process registry at startup and arm its directory and
+    // sidecar watchers so later edits on disk reload live. loadLayouts() emits
     // layoutsChanged synchronously, which onRegistryReloaded routes through
     // recalcLocalLayouts(), so fixed-geometry layouts have their geometry on
     // the first read.
@@ -292,10 +291,9 @@ void LayoutStore::loadAsync()
     // it, and the last reply in flight adopts it only if the daemon turns
     // out to be unreachable.
     beginDaemonRead(m_list);
-    // Force-reload the in-process registry from disk before reading. The
-    // registry watches nothing, so this call is what carries a daemon-side
-    // layout write into the local preview path. Every D-Bus layout signal
-    // that triggers a load relies on it.
+    // Refresh the in-process registry from disk before issuing the D-Bus read
+    // so the local fallback preview stays current even if a filesystem watcher
+    // event has not fired yet.
     m_registry.loadLayouts();
 
     auto* watcher = new QDBusPendingCallWatcher(
@@ -351,15 +349,21 @@ void LayoutStore::onRegistryReloaded()
     }
 }
 
+void LayoutStore::onLayoutSettingsChanged()
+{
+    QVariantList local = localLayoutPreviews();
+    sortMergedLayoutList(local);
+    if (adoptLocalLayouts(m_list, std::move(local))) {
+        Q_EMIT layoutsChanged();
+    }
+}
+
 // Loads the on-disk layouts through the in-process LayoutRegistry and its
 // source bundle, so the previews render even when the daemon is down (early
-// launch, crash). The projection is PhosphorPlacementSettings::toVariantMap, the same key
-// for key as the D-Bus toJson. What differs is the daemon's
-// LayoutService::getLayoutList, which adds the enrichment (hasSystemOrigin,
-// hiddenFromSelector, defaultOrder, the allow-lists) from Layout state that
-// LayoutPreview does not carry, so this list is a strict SUBSET of the D-Bus
-// list: a consumer reading an enrichment-only key gets `undefined`, not
-// `false`.
+// launch, crash). Enriches each entry with the same per-layout metadata that
+// LayoutService::getLayoutList adds (hasSystemOrigin, hiddenFromSelector,
+// autoAssign, defaultOrder, allow-lists, and autotile hiddenFromSelector) so
+// direct flag mutations and watcher reloads never strip card metadata.
 //
 // @note The local AlgorithmRegistry is independent of the daemon's, so
 // daemon-side tuning (master count, split ratio, per-algorithm settings) does
@@ -373,7 +377,34 @@ QVariantList LayoutStore::localLayoutPreviews() const
     const auto previews = m_sources.composite()->availableLayouts();
     list.reserve(previews.size());
     for (const auto& preview : previews) {
-        list.append(toVariantMap(preview));
+        QVariantMap map = toVariantMap(preview);
+        const QUuid uuid = QUuid::fromString(preview.id);
+        if (!uuid.isNull() && preview.isScrollingTemplate) {
+            map[PhosphorZones::ZoneJsonKeys::HasSystemOrigin] = m_templates.templateById(uuid).hasSystemOrigin;
+        } else if (!uuid.isNull()) {
+            if (PhosphorZones::Layout* layout = m_registry.layoutById(uuid)) {
+                map[PhosphorZones::ZoneJsonKeys::HasSystemOrigin] = layout->hasSystemOrigin();
+                map[PhosphorZones::ZoneJsonKeys::HiddenFromSelector] = layout->hiddenFromSelector();
+                map[PhosphorZones::ZoneJsonKeys::AutoAssign] = layout->autoAssign();
+                if (layout->defaultOrder() != PhosphorZones::Layout::DefaultOrderUnset) {
+                    map[PhosphorZones::ZoneJsonKeys::DefaultOrder] = layout->defaultOrder();
+                }
+                QJsonObject allowLists;
+                PhosphorZones::LayoutUtils::serializeAllowLists(allowLists, layout->allowedScreens(),
+                                                                layout->allowedDesktops(), layout->allowedActivities());
+                for (auto it = allowLists.constBegin(); it != allowLists.constEnd(); ++it) {
+                    map[it.key()] = it.value().toVariant();
+                }
+            }
+        } else if (PhosphorLayout::LayoutId::isAutotile(preview.id)) {
+            const QString algoId = PhosphorLayout::LayoutId::extractAlgorithmId(preview.id);
+            if (!algoId.isEmpty()) {
+                const QJsonObject overrides = m_registry.loadAutotileOverrides(algoId);
+                map[PhosphorZones::ZoneJsonKeys::HiddenFromSelector] =
+                    overrides.value(PhosphorZones::ZoneJsonKeys::HiddenFromSelector).toBool(false);
+            }
+        }
+        list.append(std::move(map));
     }
     return list;
 }
@@ -854,40 +885,115 @@ void LayoutStore::setLayoutHidden(const QString& layoutId, bool hidden)
 {
     if (layoutId.isEmpty())
         return;
-    QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("setLayoutHidden"), {layoutId, hidden});
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        qCWarning(lcCore) << "setLayoutHidden failed for" << layoutId << ":" << reply.errorMessage();
-        Q_EMIT operationFailed(PlacementI18n::tr("Failed to update layout visibility: %1").arg(reply.errorMessage()));
+
+    bool ok = false;
+    if (PhosphorLayout::LayoutId::isAutotile(layoutId)) {
+        const QString algoId = PhosphorLayout::LayoutId::extractAlgorithmId(layoutId);
+        if (algoId.isEmpty()) {
+            return;
+        }
+        QJsonObject overrides = m_registry.loadAutotileOverrides(algoId);
+        if (hidden) {
+            overrides.insert(PhosphorZones::ZoneJsonKeys::HiddenFromSelector, true);
+        } else {
+            overrides.remove(PhosphorZones::ZoneJsonKeys::HiddenFromSelector);
+        }
+        ok = m_registry.saveAutotileOverrides(algoId, overrides);
+    } else {
+        const QUuid uuid = QUuid::fromString(layoutId);
+        if (!uuid.isNull()) {
+            ok = m_registry.setLayoutHidden(uuid, hidden);
+        }
     }
-    scheduleLoad();
+
+    if (!ok) {
+        qCWarning(lcCore) << "setLayoutHidden failed for" << layoutId;
+        Q_EMIT operationFailed(PlacementI18n::tr("Failed to update layout visibility."));
+        return;
+    }
+
+    // When no daemon read is in flight, onLayoutSettingsChanged() already
+    // refreshed m_list.layouts and emitted layoutsChanged(). Patch in place
+    // only if the visible row still holds the previous value (for example while
+    // a daemon getLayoutList call is withholding local refreshes).
+    bool updatedRow = false;
+    for (QVariant& item : m_list.layouts) {
+        QVariantMap map = item.toMap();
+        if (map.value(QStringLiteral("id")).toString() == layoutId) {
+            if (!map.contains(PhosphorZones::ZoneJsonKeys::HiddenFromSelector)
+                || map.value(PhosphorZones::ZoneJsonKeys::HiddenFromSelector).toBool() != hidden) {
+                map.insert(PhosphorZones::ZoneJsonKeys::HiddenFromSelector, hidden);
+                item = map;
+                updatedRow = true;
+            }
+            break;
+        }
+    }
+    if (updatedRow) {
+        Q_EMIT layoutsChanged();
+    }
 }
 
 void LayoutStore::setLayoutAutoAssign(const QString& layoutId, bool enabled)
 {
     if (layoutId.isEmpty())
         return;
-    QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("setLayoutAutoAssign"), {layoutId, enabled});
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        qCWarning(lcCore) << "setLayoutAutoAssign failed for" << layoutId << ":" << reply.errorMessage();
-        Q_EMIT operationFailed(PlacementI18n::tr("Failed to update auto-assign: %1").arg(reply.errorMessage()));
+
+    const QUuid uuid = QUuid::fromString(layoutId);
+    if (uuid.isNull() || !m_registry.setLayoutAutoAssign(uuid, enabled)) {
+        qCWarning(lcCore) << "setLayoutAutoAssign failed for" << layoutId;
+        Q_EMIT operationFailed(PlacementI18n::tr("Failed to update auto-assign."));
+        return;
     }
-    scheduleLoad();
+
+    bool updatedRow = false;
+    for (QVariant& item : m_list.layouts) {
+        QVariantMap map = item.toMap();
+        if (map.value(QStringLiteral("id")).toString() == layoutId) {
+            if (!map.contains(PhosphorZones::ZoneJsonKeys::AutoAssign)
+                || map.value(PhosphorZones::ZoneJsonKeys::AutoAssign).toBool() != enabled) {
+                map.insert(PhosphorZones::ZoneJsonKeys::AutoAssign, enabled);
+                item = map;
+                updatedRow = true;
+            }
+            break;
+        }
+    }
+    if (updatedRow) {
+        Q_EMIT layoutsChanged();
+    }
 }
 
 void LayoutStore::setLayoutAspectRatio(const QString& layoutId, int aspectRatioClass)
 {
     if (layoutId.isEmpty())
         return;
-    QDBusMessage reply =
-        DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                               QStringLiteral("setLayoutAspectRatioClass"), {layoutId, aspectRatioClass});
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        qCWarning(lcCore) << "setLayoutAspectRatio failed for" << layoutId << ":" << reply.errorMessage();
-        Q_EMIT operationFailed(PlacementI18n::tr("Failed to update aspect ratio: %1").arg(reply.errorMessage()));
+
+    const QUuid uuid = QUuid::fromString(layoutId);
+    if (uuid.isNull() || !m_registry.setLayoutAspectRatioClass(uuid, aspectRatioClass)) {
+        qCWarning(lcCore) << "setLayoutAspectRatio failed for" << layoutId;
+        Q_EMIT operationFailed(PlacementI18n::tr("Failed to update aspect ratio."));
+        return;
     }
-    scheduleLoad();
+
+    const PhosphorLayout::AspectRatioClass cls =
+        PhosphorLayout::ScreenClassification::fromJsonValue(QJsonValue(aspectRatioClass));
+    const QString tag = PhosphorLayout::ScreenClassification::toString(cls);
+    bool updatedRow = false;
+    for (QVariant& item : m_list.layouts) {
+        QVariantMap map = item.toMap();
+        if (map.value(QStringLiteral("id")).toString() == layoutId) {
+            if (map.value(PhosphorZones::ZoneJsonKeys::AspectRatioClassKey).toString() != tag) {
+                map.insert(PhosphorZones::ZoneJsonKeys::AspectRatioClassKey, tag);
+                item = map;
+                updatedRow = true;
+            }
+            break;
+        }
+    }
+    if (updatedRow) {
+        Q_EMIT layoutsChanged();
+    }
 }
 
 QString LayoutStore::layoutFilePath(const QString& layoutId) const

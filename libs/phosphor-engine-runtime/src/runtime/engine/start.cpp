@@ -1229,7 +1229,15 @@ void EngineRuntime::onVirtualScreensReconfigured(const QString& physicalScreenId
     if (!m_reshapeTracker.noteReshaped(affectedScreenIds).isEmpty()) {
         scheduleContextOverlayRefresh();
     }
-    applyChangedAssignments(diffSurvivingAssignments(knownBefore));
+    const QSet<QString> survivingChanged = diffSurvivingAssignments(knownBefore);
+    applyChangedAssignments(survivingChanged);
+    if (survivingChanged.isEmpty()) {
+        // Brand-new virtual screens are excluded from diffSurvivingAssignments
+        // (they were not in knownBefore), so sync the unified controller,
+        // active layout, and layout filter directly against the newly created
+        // virtual-screen assignments.
+        syncModeFromAssignments();
+    }
 
     // Resnap windows on this physical screen and any of its virtual children
     // to their stored zones. Uses calculateResnapFromCurrentAssignments which

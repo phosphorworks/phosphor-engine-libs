@@ -7,7 +7,10 @@
 
 #include <QHash>
 #include <QJsonObject>
+#include <QSet>
 #include <QString>
+
+#include <optional>
 
 namespace PhosphorZones {
 
@@ -61,22 +64,37 @@ public:
 
     // ── Sidecar persistence ────────────────────────────────────────────────
 
-    /// Replace the in-memory map with the contents of @p path. A missing file
-    /// is treated as an empty store (returns true). Returns false only on a
-    /// parse error.
-    bool loadFromFile(const QString& path);
+    /// Parse @p path into a temporary map and replace the in-memory map on a
+    /// clean read. A missing or blank file on an empty store starts empty and
+    /// returns true. An unreadable file, or a missing or blank file over a
+    /// previously populated store, preserves the prior in-memory map and
+    /// returns false. Unreadable files and blank files over prior state also
+    /// set @ref loadFailed() so saves cannot overwrite them. When @p changed is
+    /// non-null, writes whether the in-memory map actually changed.
+    bool loadFromFile(const QString& path, bool* changed = nullptr);
 
     /// The on-disk document for the current in-memory map: stamped with
-    /// SchemaVersion, layouts with empty settings omitted. @ref saveToFile
-    /// writes exactly this. Exposed so a caller that must stage the sidecar
-    /// alongside another file — committing both only once neither can fail —
-    /// can produce the same bytes without going through saveToFile's
-    /// open/write/commit in one step.
+    /// SchemaVersion, layouts with empty settings omitted.
     QJsonObject toJson() const;
 
-    /// Atomically write the in-memory map to @p path (stamped with
-    /// SchemaVersion). Layouts with empty settings are omitted.
-    bool saveToFile(const QString& path) const;
+    /// Prepare the 3-way merged JSON document for @p path against the last
+    /// loaded or saved snapshot (merging by layout ID and by individual setting
+    /// field, preserving unknown top-level keys). Caller must hold a
+    /// @c PhosphorFsLoader::FileLock on @p path. Returns std::nullopt when
+    /// @ref loadFailed() is set or when @p path became unreadable or truncated
+    /// over prior state.
+    [[nodiscard]] std::optional<QJsonObject> prepareMergedJson(const QString& path);
+
+    /// Advance the 3-way merge baseline to the current in-memory map after an
+    /// external caller commits the document produced by @ref prepareMergedJson.
+    void commitBaseline();
+
+    /// Lock @p path, re-read disk, perform a 3-way merge against the last
+    /// loaded or saved snapshot by layout ID and setting field, write
+    /// atomically via @c QSaveFile, and advance the merge baseline. Refuses
+    /// when @ref loadFailed() is set or disk became unreadable or blank over
+    /// prior state.
+    bool saveToFile(const QString& path);
 
     /// Settings for a layout (empty object if none stored).
     QJsonObject settingsFor(const QString& layoutId) const;
@@ -92,8 +110,32 @@ public:
         return m_byLayout.isEmpty();
     }
 
+    bool loadFailed() const
+    {
+        return m_loadFailed;
+    }
+
+    bool blankFile() const
+    {
+        return m_blankFile;
+    }
+
+    bool operator==(const LayoutSettingsStore& other) const
+    {
+        return m_byLayout == other.m_byLayout;
+    }
+    bool operator!=(const LayoutSettingsStore& other) const
+    {
+        return m_byLayout != other.m_byLayout;
+    }
+
 private:
     QHash<QString, QJsonObject> m_byLayout;
+    QHash<QString, QJsonObject> m_baseSettings;
+    QSet<QString> m_explicitlyRemovedLayouts;
+    std::optional<QHash<QString, QJsonObject>> m_pendingMerged;
+    bool m_loadFailed = false;
+    bool m_blankFile = false;
 };
 
 } // namespace PhosphorZones

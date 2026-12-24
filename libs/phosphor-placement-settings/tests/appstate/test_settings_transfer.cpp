@@ -21,6 +21,7 @@
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -258,8 +259,8 @@ private Q_SLOTS:
     }
 
     /// An exported file imports back: the live config takes its values, the
-    /// host migrates it, and imported() tells the session. With no daemon to
-    /// reload it, the import reports that it did not fully land.
+    /// host migrates it, and imported() tells the session. Succeeds cleanly
+    /// with no daemon because the daemon watches the files on disk.
     void import_roundTripsAnExport()
     {
         IsolatedConfigGuard guard;
@@ -278,10 +279,9 @@ private Q_SLOTS:
         SettingsTransfer transfer(settings);
         QSignalSpy failed(&transfer, &SettingsTransfer::failed);
         QSignalSpy imported(&transfer, &SettingsTransfer::imported);
-        QVERIFY(!transfer.importAll(file));
+        QVERIFY(transfer.importAll(file));
         QCOMPARE(imported.count(), 1);
-        QVERIFY(!failed.isEmpty());
-        QVERIFY(lastReason(failed).startsWith(QStringLiteral("Your settings were imported")));
+        QCOMPARE(failed.count(), 0);
         QVERIFY(readBytes(ConfigDefaults::configFilePath()).contains("from-export"));
         QCOMPARE(s_hostCalls, QStringList{QStringLiteral("migrate")});
         QCOMPARE(readJson(ConfigDefaults::configFilePath()).value(QStringLiteral("_migratedFrom")).toString(),
@@ -491,6 +491,134 @@ private Q_SLOTS:
         QVERIFY(!QFile::exists(configPath + QStringLiteral(".bak")));
         QVERIFY(!QFile::exists(ConfigDefaults::configFilePath()));
         installHost(true);
+    }
+
+    /// An imported settings document carrying a quickLayouts block writes it
+    /// directly to quicklayouts.json beside config.json and strips it from
+    /// config.json without any D-Bus reload calls.
+    void import_writesEmbeddedQuickLayoutsToSidecar()
+    {
+        IsolatedConfigGuard guard;
+        installHost(true);
+        Settings settings;
+        QVERIFY(settings.save());
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString importFile = dir.filePath(QStringLiteral("with-quick.json"));
+        QJsonObject doc = QJsonDocument::fromJson(configDocument(kSchemaVersion)).object();
+        doc.insert(QStringLiteral("quickLayouts"),
+                   QJsonObject{
+                       {QStringLiteral("snapping"), QJsonObject{}},
+                       {QStringLiteral("autotile"), QJsonObject{{QStringLiteral("1"), QStringLiteral("bsp")}}},
+                       {QStringLiteral("scrolling"), QJsonObject{}},
+                   });
+        QVERIFY(writeFile(importFile, QJsonDocument(doc).toJson(QJsonDocument::Indented)));
+
+        SettingsTransfer transfer(settings);
+        QSignalSpy failed(&transfer, &SettingsTransfer::failed);
+        QSignalSpy imported(&transfer, &SettingsTransfer::imported);
+        QVERIFY(transfer.importAll(importFile));
+        QCOMPARE(imported.count(), 1);
+        QCOMPARE(failed.count(), 0);
+
+        const QJsonObject liveConfig = readJson(ConfigDefaults::configFilePath());
+        QVERIFY(!liveConfig.contains(QStringLiteral("quickLayouts")));
+        const QString quickPath =
+            QFileInfo(ConfigDefaults::configFilePath()).absolutePath() + QStringLiteral("/quicklayouts.json");
+        const QJsonObject quickObj = readJson(quickPath);
+        QCOMPARE(quickObj.value(QStringLiteral("autotile")).toObject().value(QStringLiteral("1")).toString(),
+                 QStringLiteral("bsp"));
+    }
+
+    /// Malformed quickLayouts sections are rejected before touching config.json
+    /// or quicklayouts.json on disk.
+    void import_rejectsMalformedQuickLayoutsWithoutTouchingDisk()
+    {
+        IsolatedConfigGuard guard;
+        installHost(true);
+        Settings settings;
+        QVERIFY(settings.save());
+
+        const QString configPath = ConfigDefaults::configFilePath();
+        const QString quickPath = QFileInfo(configPath).absolutePath() + QStringLiteral("/quicklayouts.json");
+        const QByteArray initialQuick = QByteArrayLiteral("{\"autotile\":{\"1\":\"master-stack\"}}");
+        QVERIFY(writeFile(quickPath, initialQuick));
+        const QByteArray liveConfigBefore = readBytes(configPath);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QList<QJsonValue> badValues{
+            QJsonValue(QJsonObject{{QStringLiteral("snapping"), 123}}),
+            QJsonValue(QStringLiteral("not-an-object")),
+            QJsonValue(
+                QJsonObject{{QStringLiteral("snapping"), QJsonObject{{QStringLiteral("99"), QStringLiteral("x")}}}}),
+            QJsonValue(QJsonObject{{QStringLiteral("autotile"), QJsonObject{{QStringLiteral("1"), 42}}}}),
+        };
+
+        SettingsTransfer transfer(settings);
+        QSignalSpy failed(&transfer, &SettingsTransfer::failed);
+        QSignalSpy imported(&transfer, &SettingsTransfer::imported);
+
+        for (int i = 0; i < badValues.size(); ++i) {
+            QJsonObject doc = QJsonDocument::fromJson(configDocument(kSchemaVersion)).object();
+            doc.insert(QStringLiteral("quickLayouts"), badValues.at(i));
+            const QString importFile = dir.filePath(QStringLiteral("bad-quick-%1.json").arg(i));
+            QVERIFY(writeFile(importFile, QJsonDocument(doc).toJson(QJsonDocument::Indented)));
+            QVERIFY(!transfer.importAll(importFile));
+        }
+
+        QCOMPARE(imported.count(), 0);
+        QCOMPARE(failed.count(), badValues.size());
+        QCOMPARE(readBytes(configPath), liveConfigBefore);
+        QCOMPARE(readBytes(quickPath), initialQuick);
+    }
+
+    /// When carryMachineScopedKeys() fails after writing config.json, importAll
+    /// rolls back config.json and leaves any existing quicklayouts.json untouched.
+    void import_rollbackOnCarryMachineScopedFailureLeavesQuickLayoutsUntouched()
+    {
+        IsolatedConfigGuard guard;
+        ConfigMigrationHost host;
+        host.schemaVersion = kSchemaVersion;
+        // Write non-JSON bytes during migration so carryMachineScopedKeys() fails
+        // when re-reading config.json.
+        host.migrateImportedConfig = [](const QString& path) {
+            return writeFile(path, QByteArrayLiteral("{corrupt-after-migrate"));
+        };
+        setConfigMigrationHost(host);
+        const auto restoreHost = qScopeGuard([]() {
+            installHost(true);
+        });
+
+        Settings settings;
+        QVERIFY(settings.save());
+        const QString configPath = ConfigDefaults::configFilePath();
+        const QString quickPath = QFileInfo(configPath).absolutePath() + QStringLiteral("/quicklayouts.json");
+        const QByteArray initialQuick = QByteArrayLiteral("{\"autotile\":{\"1\":\"master-stack\"}}");
+        QVERIFY(writeFile(quickPath, initialQuick));
+        const QByteArray liveConfigBefore = readBytes(configPath);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString importFile = dir.filePath(QStringLiteral("older-with-quick.json"));
+        QJsonObject doc = QJsonDocument::fromJson(configDocument(kSchemaVersion - 1)).object();
+        doc.insert(QStringLiteral("quickLayouts"),
+                   QJsonObject{
+                       {QStringLiteral("snapping"), QJsonObject{}},
+                       {QStringLiteral("autotile"), QJsonObject{{QStringLiteral("1"), QStringLiteral("bsp")}}},
+                       {QStringLiteral("scrolling"), QJsonObject{}},
+                   });
+        QVERIFY(writeFile(importFile, QJsonDocument(doc).toJson(QJsonDocument::Indented)));
+
+        SettingsTransfer transfer(settings);
+        QSignalSpy failed(&transfer, &SettingsTransfer::failed);
+        QSignalSpy imported(&transfer, &SettingsTransfer::imported);
+        QVERIFY(!transfer.importAll(importFile));
+        QCOMPARE(imported.count(), 0);
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(readBytes(configPath), liveConfigBefore);
+        QCOMPARE(readBytes(quickPath), initialQuick);
     }
 };
 

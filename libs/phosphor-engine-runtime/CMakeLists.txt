@@ -57,6 +57,9 @@ endif()
 if(NOT TARGET PhosphorConfig::PhosphorConfig)
     find_package(PhosphorConfig CONFIG REQUIRED)
 endif()
+if(NOT TARGET PhosphorFsLoader::PhosphorFsLoader)
+    find_package(PhosphorFsLoader CONFIG REQUIRED)
+endif()
 if(NOT TARGET PhosphorEngine::PhosphorEngine)
     find_package(PhosphorEngine CONFIG REQUIRED)
 endif()
@@ -571,6 +574,7 @@ target_link_libraries(PhosphorEngineRuntime
         PhosphorShellPatterns::PhosphorShellPatterns
         PhosphorShortcuts::PhosphorShortcuts
     PRIVATE
+        PhosphorFsLoader::PhosphorFsLoader
         # The overlays' surface manager, and the zone labels they build with
         # ZoneLabelTextureBuilder into a PhosphorRendering texture. The overlay
         # QML imports org.phosphor.zonerendering at run time from the host's
