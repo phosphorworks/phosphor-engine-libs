@@ -556,4 +556,15 @@ const PhosphorEngine::IPlacementState* AutotileEngine::stateForScreen(const QStr
     return m_states.stateForKey(key);
 }
 
+const PhosphorEngine::IPlacementState* AutotileEngine::stateForContext(const QString& screenId, int desktop,
+                                                                       const QString& activity) const
+{
+    if (screenId.isEmpty()) {
+        return nullptr;
+    }
+    // The pin comes first, as in currentKeyForScreen(): the desktop can still have an empty state of its own.
+    const int stateDesktop = m_context.hasStickyPin(screenId) ? m_context.stickyPinnedDesktop(screenId) : desktop;
+    return m_states.stateForKey(TilingStateKey{screenId, stateDesktop, activity});
+}
+
 } // namespace PhosphorTileEngine

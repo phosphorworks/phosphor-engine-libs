@@ -289,7 +289,7 @@ public:
 
     /**
      * @brief Inject a callback that returns the tiled-window count for a screen,
-     * or std::nullopt when the screen is not actively tiling (so a count
+     * or std::nullopt when the context is not tiling (so a count
      * predicate stays inert there).
      *
      * The count is fed into the windowless WindowQuery built during
@@ -311,12 +311,11 @@ public:
      * the connector's stable identifier, the form the tiling engines track.
      *
      * The (virtualDesktop, activity) parameters identify the resolution context,
-     * but a provider may return the screen's CURRENT-context count when its
-     * backing engine only tracks the visible desktop. That is sound because the
-     * tiling-algorithm slot is only ever resolved for the screen's current
-     * context; a count predicate on a non-current (desktop, activity) is not a
-     * supported configuration. Returning nullopt for an unknown context is also
-     * valid (the predicate then stays inert).
+     * and it can be a hidden one. The provider must answer with the count of
+     * that context, never with the count of the desktop in view. A
+     * virtualDesktop of 0 or an empty activity stands for the one in view.
+     * Returning nullopt for an unknown context is valid (the predicate then
+     * stays inert).
      *
      * Same threading contract as @ref setDefaultAutotileAlgorithmProvider.
      */

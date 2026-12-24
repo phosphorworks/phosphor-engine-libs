@@ -5,6 +5,7 @@
 #include "runtime/engine/helpers.h"
 
 #include <QGuiApplication>
+#include <QScopedValueRollback>
 #include <QPointer>
 #include <QScreen>
 #include <QSet>
@@ -217,14 +218,19 @@ void EngineRuntime::initLayoutAndSettingsWiring()
     });
     // Tiled-window-count provider — lets a SetTilingAlgorithm rule match on
     // PhosphorEngineRules::MatchField::TiledWindowCount (e.g. switch algorithm once a second window
-    // opens). Reads the engine's live per-screen state (non-creating); nullopt
-    // when the screen is not actively tiling so a count predicate stays inert
-    // there. The screen's current-context state aligns with the (desktop,
-    // activity) the algorithm is resolved for, so the desktop/activity args are
-    // not needed to disambiguate.
-    m_layoutManager->setTiledWindowCountProvider([this](const QString& screenId, int, const QString&) {
-        return tiledWindowCountForScreen(screenId);
-    });
+    // opens). Reads the engine's state of the context asked about
+    // (non-creating), because a host also resolves the assignment of a hidden
+    // desktop; nullopt when nothing tiles there so a count predicate stays inert.
+    m_layoutManager->setTiledWindowCountProvider(
+        [this, isResolving = false](const QString& screenId, int virtualDesktop,
+                                    const QString& activity) mutable -> std::optional<int> {
+            // The mode of the context resolves through the registry, which asks for the count again.
+            if (isResolving) {
+                return std::nullopt;
+            }
+            const QScopedValueRollback<bool> guard(isResolving, true);
+            return tiledWindowCountForContext(screenId, virtualDesktop, activity);
+        });
     // Orientation provider — derives "portrait" / "landscape" from the screen's
     // logical geometry. The registry consults it only while the size provider
     // below has no answer for the screen; a known pixel size decides the

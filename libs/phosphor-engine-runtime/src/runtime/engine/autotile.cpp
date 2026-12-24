@@ -25,6 +25,8 @@
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorEngine/WindowPlacement.h>
+#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorScreens/ScreenIdentity.h>
@@ -946,6 +948,50 @@ std::optional<int> EngineRuntime::tiledWindowCountForScreen(const QString& scree
         }
     }
     return std::nullopt;
+}
+
+std::optional<int> EngineRuntime::tiledWindowCountForContext(const QString& screenId, int desktop,
+                                                             const QString& activity) const
+{
+    const int shownDesktop = currentDesktopForScreen(screenId);
+    const QString shownActivity = currentActivity();
+    const int contextDesktop = desktop > 0 ? desktop : shownDesktop;
+    const QString contextActivity = activity.isEmpty() ? shownActivity : activity;
+    // The states come first, because most screens that do not tile have none and
+    // the registry asks on every pointer motion of a drag.
+    const auto stateOf = [&](const auto* engine) -> const PhosphorEngine::IPlacementState* {
+        return engine ? engine->stateForContext(screenId, contextDesktop, contextActivity) : nullptr;
+    };
+    const PhosphorEngine::IPlacementState* const autotile =
+        stateOf(qobject_cast<const PhosphorTileEngine::AutotileEngine*>(m_autotileEngine.get()));
+    const PhosphorEngine::IPlacementState* const scroll =
+        stateOf(qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get()));
+    if (!autotile && !scroll) {
+        return std::nullopt;
+    }
+    // The context in view: the engine that claims the screen knows best.
+    if (contextDesktop == shownDesktop && contextActivity == shownActivity) {
+        if (autotile && m_autotileEngine->isActiveOnScreen(screenId)) {
+            return autotile->tiledWindowCount();
+        }
+        if (scroll && m_scrollEngine->isActiveOnScreen(screenId)) {
+            return scroll->tiledWindowCount();
+        }
+    }
+    // A hidden context, or one that comes into view and that its engine does not
+    // claim yet. An engine can still hold a state from before the context changed
+    // its mode, so the mode decides. It resolves without the count, because the provider
+    // answers nullopt to the nested call.
+    using Mode = PhosphorZones::AssignmentEntry::Mode;
+    const Mode mode = runningModeForContext(screenId, contextDesktop, contextActivity);
+    if (mode == Mode::Snapping) {
+        return std::nullopt;
+    }
+    // The state of the other engine comes second: a rule on the count can choose
+    // the mode itself, and then the resolve above names the mode without that rule.
+    const PhosphorEngine::IPlacementState* const first = mode == Mode::Scrolling ? scroll : autotile;
+    const PhosphorEngine::IPlacementState* const second = mode == Mode::Scrolling ? autotile : scroll;
+    return (first ? first : second)->tiledWindowCount();
 }
 
 void EngineRuntime::scheduleReconcileActiveAssignments()

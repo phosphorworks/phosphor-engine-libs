@@ -610,6 +610,13 @@ public:
 
     PhosphorEngine::IPlacementState* stateForScreen(const QString& screenId) override;
     const PhosphorEngine::IPlacementState* stateForScreen(const QString& screenId) const override;
+    /// The state of the context (@p screenId, @p desktop, @p activity), in view
+    /// or hidden, or nullptr when the engine keeps none for it. Never creates a
+    /// state. The windows of a screen with a sticky pin are on every desktop, so
+    /// each desktop answers the pinned state. The engine can keep the state of a
+    /// hidden context after its assignment changed to another mode.
+    const PhosphorEngine::IPlacementState* stateForContext(const QString& screenId, int desktop,
+                                                           const QString& activity) const;
     /// Why focusedColumnWindows answered empty, so the caller can tell the
     /// user which of the distinct situations it hit.
     enum class FocusedColumnRefusal : quint8 {
