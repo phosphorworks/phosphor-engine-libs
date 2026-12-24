@@ -12,6 +12,7 @@
 #include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/EnginePlacementTransport.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
@@ -406,6 +407,11 @@ void pushWindow(EngineRuntime& runtime, const QString& instanceId, const QString
     const QString compositeId = QStringLiteral("%1|%2").arg(appId, instanceId);
     runtime.windowTracker()->setFrameGeometry(compositeId, frame.x(), frame.y(), frame.width(), frame.height());
 }
+
+/// A compositor tells whether a window is minimized. The save leaves out one of
+/// which it does not know.
+const QVariantMap kShown{{QString(MetaKey::IsMinimized), false}};
+const QVariantMap kMaximized{{QString(MetaKey::IsMaximized), true}, {QString(MetaKey::IsMinimized), false}};
 
 PhosphorRules::Rule makeExcludeRule(const QString& appId, QLatin1StringView actionType,
                                     const QString& screenId = QString(), bool enabled = true)
@@ -1005,6 +1011,598 @@ private Q_SLOTS:
         QCOMPARE(screenBBatch.size(), 1);
         QCOMPARE(screenBBatch.first().windowId, QStringLiteral("org.example.gamma|b1"));
         runtime->windowTracker()->setInteractiveDragWindow(QString());
+    }
+
+    /// A floated window that did not move yet stands on its zone, also after a
+    /// change of the gaps. That place never becomes its free position.
+    void zoneFrame_isNoFreePositionAfterAGapChange()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        const QString zone = installTwoZoneLayout(*runtime, kScreenA)->zones().at(0)->id().toString();
+        PhosphorPlacement::WindowTrackingService* const service = tracker->service();
+        const auto report = [tracker](const QString& id, const QRect& frame) {
+            tracker->setFrameGeometry(id, frame.x(), frame.y(), frame.width(), frame.height());
+        };
+        const auto freePosition = [service](const QString& id) {
+            const auto record = std::as_const(*service).placementStore().peekExact(id);
+            return record ? record->freeGeometryFor(kScreenA) : QRect();
+        };
+        int gap = 20;
+        for (const bool isReportedLate : {false, true}) {
+            const QString instance = isReportedLate ? QStringLiteral("late") : QStringLiteral("early");
+            const QString id = QStringLiteral("org.example.") + instance + QLatin1Char('|') + instance;
+            pushWindow(*runtime, instance, QStringLiteral("org.example.") + instance, instance,
+                       QRect(100, 100, 800, 600), 1, WindowType::Normal, kShown);
+            runtime->snapService()->windowSnapped(id, zone, kScreenA);
+            const QRect zoneFrame = service->zoneGeometry(zone, kScreenA);
+            if (!isReportedLate) {
+                report(id, zoneFrame);
+            }
+            runtime->snapService()->toggleFloatForWindow(id, kScreenA);
+            QVERIFY(tracker->snapEngine()->isFloating(id));
+            report(id, zoneFrame);
+            const QRect before = freePosition(id);
+
+            runtime->settings()->setInnerGap(gap);
+            runtime->settings()->setOuterGap(gap);
+            gap += 20;
+            QCoreApplication::processEvents();
+            QVERIFY(service->zoneGeometry(zone, kScreenA) != zoneFrame);
+            tracker->storePreTileGeometry(id, zoneFrame.x(), zoneFrame.y(), zoneFrame.width(), zoneFrame.height(),
+                                          kScreenA, true);
+            QCOMPARE(freePosition(id), before);
+            tracker->refreshOpenWindowPlacements();
+            QCOMPARE(freePosition(id), before);
+
+            // A real move is a free position.
+            const QRect moved(150, 150, 700, 500);
+            report(id, moved);
+            tracker->storePreTileGeometry(id, moved.x(), moved.y(), moved.width(), moved.height(), kScreenA, true);
+            QCOMPARE(freePosition(id), moved);
+        }
+    }
+
+    /// The report of the zone comes after the float, and the place of the zone
+    /// can change before it. A client with limits for its size stops short of the
+    /// zone. Neither place is a free position. A later move is one.
+    void lateZoneFrame_isNoFreePosition_data()
+    {
+        QTest::addColumn<bool>("isGapChanged");
+        QTest::addColumn<QMargins>("shortBy");
+        QTest::newRow("gap changes first") << true << QMargins();
+        QTest::newRow("size limits") << false << QMargins(0, 0, 7, 11);
+        QTest::newRow("size limits, centered") << false << QMargins(8, 6, 8, 6);
+        QTest::newRow("size limits, gap changes first") << true << QMargins(0, 0, 7, 11);
+    }
+    void lateZoneFrame_isNoFreePosition()
+    {
+        QFETCH(const bool, isGapChanged);
+        QFETCH(const QMargins, shortBy);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        const QString zone = installTwoZoneLayout(*runtime, kScreenA)->zones().at(0)->id().toString();
+        PhosphorPlacement::WindowTrackingService* const service = tracker->service();
+        const QString id = QStringLiteral("org.example.slow|slow");
+        const auto freePosition = [service, &id]() {
+            const auto record = std::as_const(*service).placementStore().peekExact(id);
+            return record ? record->freeGeometryFor(kScreenA) : QRect();
+        };
+        // As the compositor does: the frame, then the free position it would keep.
+        const auto reportAndStore = [tracker, &id](const QRect& frame) {
+            tracker->setFrameGeometry(id, frame.x(), frame.y(), frame.width(), frame.height());
+            tracker->refreshOpenWindowPlacements();
+            tracker->storePreTileGeometry(id, frame.x(), frame.y(), frame.width(), frame.height(), kScreenA, true);
+        };
+        pushWindow(*runtime, QStringLiteral("slow"), QStringLiteral("org.example.slow"), QStringLiteral("Slow"),
+                   QRect(100, 100, 800, 600), 1, WindowType::Normal, kShown);
+        runtime->snapService()->windowSnapped(id, zone, kScreenA);
+        const QRect zoneFrame = service->zoneGeometry(zone, kScreenA);
+        runtime->snapService()->toggleFloatForWindow(id, kScreenA);
+        QVERIFY(tracker->snapEngine()->isFloating(id));
+        const QRect before = freePosition();
+        if (isGapChanged) {
+            runtime->settings()->setInnerGap(runtime->settings()->innerGap() == 12 ? 24 : 12);
+            runtime->settings()->setOuterGap(runtime->settings()->outerGap() == 12 ? 24 : 12);
+            QCoreApplication::processEvents();
+            QVERIFY(service->zoneGeometry(zone, kScreenA) != zoneFrame);
+        }
+        const QRect late = zoneFrame.marginsRemoved(shortBy);
+        reportAndStore(late);
+        QCOMPARE(freePosition(), before);
+
+        // The user makes the window smaller, with the same corner.
+        const QRect resized(late.topLeft(), late.size() / 2);
+        reportAndStore(resized);
+        QCOMPARE(freePosition(), resized);
+        const QRect moved(150, 150, 700, 500);
+        reportAndStore(moved);
+        QCOMPARE(freePosition(), moved);
+    }
+
+    /// The other orders of rects and reports. Each step is what the engine or the
+    /// compositor does, and the last frame is a free position or not.
+    void lateZoneFrame_withSeveralRects_data()
+    {
+        QTest::addColumn<QString>("order");
+        QTest::addColumn<bool>("isFree");
+        // Only the second of two rects at one corner is reported.
+        QTest::newRow("a replaced rect takes no later resize") << QStringLiteral("coalesced") << true;
+        // Both come after the float, each short of its zone.
+        QTest::newRow("two late reports") << QStringLiteral("both") << false;
+        QTest::newRow("a rect that the compositor asked for") << QStringLiteral("pulled") << false;
+        QTest::newRow("a batch") << QStringLiteral("batch") << false;
+        QTest::newRow("the user has the window") << QStringLiteral("drag") << true;
+        QTest::newRow("in the zone before the commit") << QStringLiteral("early") << false;
+        QTest::newRow("after the time limit") << QStringLiteral("timeout") << true;
+        // The user puts the window where an earlier zone was.
+        QTest::newRow("the zone before the last one") << QStringLiteral("earlier") << true;
+        // A new rect gives an old one no new time.
+        QTest::newRow("an old rect after the time limit") << QStringLiteral("stale") << true;
+        // The user maximizes the window before the report, and restores it after the float.
+        QTest::newRow("a maximize in between") << QStringLiteral("maximize") << false;
+        QTest::newRow("a maximize after the float") << QStringLiteral("float, maximize") << false;
+    }
+    void lateZoneFrame_withSeveralRects()
+    {
+        QFETCH(const QString, order);
+        QFETCH(const bool, isFree);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        const PhosphorZones::Layout* const layout = installTwoZoneLayout(*runtime, kScreenA);
+        const QString left = layout->zones().at(0)->id().toString();
+        const QString right = layout->zones().at(1)->id().toString();
+        PhosphorPlacement::WindowTrackingService* const service = tracker->service();
+        const QString id = QStringLiteral("org.example.order|order");
+        const auto report = [tracker, &id](const QRect& frame) {
+            tracker->setFrameGeometry(id, frame.x(), frame.y(), frame.width(), frame.height());
+        };
+        const auto shortOf = [](const QRect& rect) {
+            return rect.marginsRemoved(QMargins(0, 0, 7, 11));
+        };
+        const auto snap = [&runtime, &id](const QStringList& zones) {
+            runtime->snapService()->windowSnappedMultiZone(id, zones, kScreenA);
+        };
+        const auto toggleFloat = [&runtime, &id]() {
+            runtime->snapService()->toggleFloatForWindow(id, kScreenA);
+        };
+        const auto changeGaps = [&runtime]() {
+            runtime->settings()->setInnerGap(runtime->settings()->innerGap() == 12 ? 24 : 12);
+            runtime->settings()->setOuterGap(runtime->settings()->outerGap() == 12 ? 24 : 12);
+        };
+        const QRect leftFrame = service->zoneGeometry(left, kScreenA);
+        const QRect bothFrame = service->resolveZoneGeometry({left, right}, kScreenA);
+        QCOMPARE(leftFrame.topLeft(), bothFrame.topLeft());
+        pushWindow(*runtime, QStringLiteral("order"), QStringLiteral("org.example.order"), QStringLiteral("Order"),
+                   order == QLatin1String("early") ? shortOf(leftFrame) : QRect(100, 100, 800, 600), 1,
+                   WindowType::Normal, kShown);
+
+        QRect last = shortOf(leftFrame);
+        if (order == QLatin1String("coalesced")) {
+            snap({left, right});
+            snap({left});
+            report(leftFrame);
+            toggleFloat();
+            last = QRect(leftFrame.topLeft(), QSize(600, 400));
+            report(last);
+        } else if (order == QLatin1String("both")) {
+            snap({left});
+            snap({left, right});
+            toggleFloat();
+            report(shortOf(leftFrame));
+            last = shortOf(bothFrame);
+            report(last);
+        } else if (order == QLatin1String("pulled") || order == QLatin1String("batch")) {
+            snap({left});
+            report(leftFrame);
+            changeGaps();
+            const QRect next = service->zoneGeometry(left, kScreenA);
+            QVERIFY(next != leftFrame);
+            if (order == QLatin1String("pulled")) {
+                const PhosphorProtocol::WindowGeometryList pulled = tracker->getUpdatedWindowGeometries();
+                QCOMPARE(pulled.size(), 1);
+                QCOMPARE(pulled.constFirst().toRect(), next);
+            } else {
+                Q_EMIT tracker->applyGeometriesBatch(
+                    {PhosphorProtocol::WindowGeometryEntry::fromRect(id, next, kScreenA)}, QStringLiteral("resnap"));
+            }
+            toggleFloat();
+            last = shortOf(next);
+            report(last);
+        } else if (order == QLatin1String("early")) {
+            snap({left});
+            toggleFloat();
+        } else if (order == QLatin1String("earlier")) {
+            snap({left});
+            report(leftFrame);
+            snap({right});
+            report(service->zoneGeometry(right, kScreenA));
+            toggleFloat();
+            last = leftFrame;
+            report(last);
+        } else if (order.endsWith(QLatin1String("maximize"))) {
+            const bool isFloatFirst = order != QLatin1String("maximize");
+            const QRect output(0, 0, 2560, 1440);
+            snap({left});
+            if (isFloatFirst) {
+                toggleFloat();
+            }
+            pushWindow(*runtime, QStringLiteral("order"), QStringLiteral("org.example.order"), QStringLiteral("Order"),
+                       output, 1, WindowType::Normal, kMaximized);
+            QCOMPARE(tracker->isSettledManagedFrame(id, output), !isFloatFirst);
+            if (!isFloatFirst) {
+                toggleFloat();
+            }
+            // The state comes before the frame.
+            pushWindow(*runtime, QStringLiteral("order"), QStringLiteral("org.example.order"), QStringLiteral("Order"),
+                       output, 1, WindowType::Normal, kShown);
+            QCOMPARE(tracker->isSettledManagedFrame(id, output), !isFloatFirst);
+            QVERIFY(service->isManagedFrame(id, output));
+            tracker->refreshOpenWindowPlacements();
+            report(last);
+        } else if (order == QLatin1String("stale")) {
+            snap({left});
+            QTest::qWait(3100);
+            snap({right});
+            toggleFloat();
+            report(last);
+        } else {
+            snap({left});
+            toggleFloat();
+            if (order == QLatin1String("drag")) {
+                tracker->setInteractiveDragWindow(id);
+                tracker->setInteractiveDragWindow(QString());
+            } else {
+                QTest::qWait(3100);
+            }
+            report(last);
+        }
+        QVERIFY(tracker->snapEngine()->isFloating(id));
+        tracker->refreshOpenWindowPlacements();
+        const auto record = std::as_const(*service).placementStore().peekExact(id);
+        QCOMPARE(record ? record->freeGeometryFor(kScreenA) : QRect(), isFree ? last : QRect());
+    }
+
+    /// The same for a tile: the client stops short of it, and reports after the float.
+    void lateTileFrame_isNoFreePosition_data()
+    {
+        QTest::addColumn<bool>("isHidden");
+        QTest::newRow("tile") << false;
+        QTest::newRow("tile of a hidden desktop") << true;
+    }
+    void lateTileFrame_isNoFreePosition()
+    {
+        QFETCH(const bool, isHidden);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+        QCoreApplication::processEvents();
+
+        const QString id = QStringLiteral("org.example.tile|tile");
+        QSignalSpy tiles(runtime->tilingService(), &PhosphorEngineRuntime::TilingService::windowsTileRequested);
+        pushWindow(*runtime, QStringLiteral("tile"), QStringLiteral("org.example.tile"), QStringLiteral("Tile"),
+                   QRect(100, 100, 800, 600), 1, WindowType::Normal, kShown);
+        runtime->tilingService()->windowOpened(id, kScreenA, 0, 0);
+        QTRY_VERIFY(!tiles.isEmpty());
+        const auto batch = tiles.constLast().constFirst().value<PhosphorProtocol::TileRequestList>();
+        QCOMPARE(batch.size(), 1);
+        PhosphorProtocol::TileRequestEntry tile = batch.constFirst();
+        QCOMPARE(tile.windowId, id);
+        if (isHidden) {
+            tile.x += 40;
+            tile.y += 40;
+            tile.width -= 200;
+            Q_EMIT runtime->tilingService()->hiddenWindowsTileRequested({tile});
+        }
+
+        tracker->setWindowFloatingForScreen(id, kScreenA, true);
+        QVERIFY(!tracker->service()->isWindowEngineTiled(id));
+        const auto freePosition = [tracker, &id]() {
+            const auto record = std::as_const(*tracker->service()).placementStore().peekExact(id);
+            return record ? record->freeGeometryFor(kScreenA) : QRect();
+        };
+        const QRect before = freePosition();
+        const QRect late(tile.x, tile.y, tile.width - 7, tile.height - 11);
+        QVERIFY(late != before);
+        tracker->setFrameGeometry(id, late.x(), late.y(), late.width(), late.height());
+        tracker->refreshOpenWindowPlacements();
+        QCOMPARE(freePosition(), before);
+        const QRect moved(150, 150, 700, 500);
+        tracker->setFrameGeometry(id, moved.x(), moved.y(), moved.width(), moved.height());
+        tracker->refreshOpenWindowPlacements();
+        QCOMPARE(freePosition(), moved);
+    }
+
+    /// An engine can maximize a tile, or make it full screen in its place. The
+    /// frame is the one of the tile then, also after a restart.
+    void filledTile_isNoFreePositionAfterARestart_data()
+    {
+        QTest::addColumn<QString>("order");
+        QTest::addColumn<bool>("isFree");
+        QTest::newRow("monocle") << QStringLiteral("monocle") << false;
+        QTest::newRow("maximized to the edges") << QStringLiteral("edges") << false;
+        QTest::newRow("windowed full screen") << QStringLiteral("windowed") << false;
+        QTest::newRow("the report comes after the float") << QStringLiteral("late") << false;
+        // At the same corner, so only the state tells it from the tile.
+        QTest::newRow("a full screen by the user") << QStringLiteral("user") << false;
+        // A window that was maximized stands on its tile already.
+        QTest::newRow("no new frame") << QStringLiteral("same") << false;
+        QTest::newRow("a frame in the file that is none") << QStringLiteral("damaged") << true;
+    }
+    void filledTile_isNoFreePositionAfterARestart()
+    {
+        QFETCH(const QString, order);
+        QFETCH(const bool, isFree);
+        const QString instance = QStringLiteral("filled");
+        const QString app = QStringLiteral("org.example.filled");
+        const QString id = app + QLatin1Char('|') + instance;
+        QRect frame;
+        {
+            auto runtime = createHeadlessRuntime();
+            QVERIFY(runtime->init());
+            runtime->start();
+            const auto stopGuard = qScopeGuard([&runtime]() {
+                runtime->stop();
+            });
+            QVERIFY(resetRules(*runtime));
+            runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+            entry.tilingAlgorithm = QStringLiteral("bsp");
+            runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+            QCoreApplication::processEvents();
+            QSignalSpy tiles(runtime->tilingService(), &PhosphorEngineRuntime::TilingService::windowsTileRequested);
+            pushWindow(*runtime, instance, app, instance, QRect(100, 100, 800, 600), 1, WindowType::Normal, kShown);
+            runtime->tilingService()->windowOpened(id, kScreenA, 0, 0);
+            QTRY_VERIFY(!tiles.isEmpty());
+            const auto batch = tiles.constLast().constFirst().value<PhosphorProtocol::TileRequestList>();
+            QCOMPARE(batch.size(), 1);
+            PhosphorProtocol::TileRequestEntry tile = batch.constFirst();
+            const QRect tileRect(0, 0, tile.width, tile.height);
+            tile.x = 0;
+            tile.y = 0;
+            if (order == QLatin1String("same")) {
+                pushWindow(*runtime, instance, app, instance, tileRect, 1, WindowType::Normal, kMaximized);
+                pushWindow(*runtime, instance, app, instance, tileRect, 1, WindowType::Normal, kShown);
+            } else {
+                tile.maximizedToEdges = order == QLatin1String("edges");
+                tile.windowedFullscreen = order == QLatin1String("windowed");
+                tile.monocle = !tile.maximizedToEdges && !tile.windowedFullscreen;
+            }
+            Q_EMIT runtime->tilingService()->windowsTileRequested({tile});
+            QVERIFY(runtime->windowTracker()->service()->isWindowEngineTiled(id));
+            const QVariantMap fullScreen{{QString(MetaKey::IsFullscreen), true},
+                                         {QString(MetaKey::IsMinimized), false}};
+            if (order == QLatin1String("late")) {
+                runtime->windowTracker()->setWindowFloatingForScreen(id, kScreenA, true);
+                QVERIFY(!runtime->windowTracker()->service()->isWindowEngineTiled(id));
+            }
+            frame = tileRect;
+            if (order != QLatin1String("same")) {
+                frame = tileRect.marginsRemoved(QMargins(0, 0, 7, 11));
+                pushWindow(*runtime, instance, app, instance, frame, 1, WindowType::Normal,
+                           tile.windowedFullscreen ? fullScreen : kMaximized);
+            }
+            if (order == QLatin1String("user")) {
+                pushWindow(*runtime, instance, app, instance, QRect(0, 0, 2560, 1440), 1, WindowType::Normal,
+                           fullScreen);
+            }
+        }
+        if (order == QLatin1String("damaged")) {
+            QFile file(PhosphorEngineRuntime::ConfigDefaults::sessionFilePath());
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QByteArray content = file.readAll();
+            const qsizetype entry = content.indexOf("0,", content.indexOf("ManagedFrames"));
+            QVERIFY(entry > 0);
+            content.replace(entry, 2, "null,");
+            QVERIFY(file.seek(0));
+            QCOMPARE(file.write(content), content.size());
+        }
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        const auto freePosition = [tracker, &id]() {
+            const auto record = std::as_const(*tracker->service()).placementStore().peekExact(id);
+            return record ? record->freeGeometryFor(kScreenA) : QRect();
+        };
+        const QRect before = freePosition();
+        QVERIFY(before != frame);
+        pushWindow(*runtime, instance, app, instance, frame, 1, WindowType::Normal, kShown);
+        tracker->storePreTileGeometry(id, frame.x(), frame.y(), frame.width(), frame.height(), kScreenA, true);
+        QCOMPARE(freePosition(), isFree ? frame : before);
+        const QRect moved(150, 150, 700, 500);
+        tracker->setFrameGeometry(id, moved.x(), moved.y(), moved.width(), moved.height());
+        tracker->storePreTileGeometry(id, moved.x(), moved.y(), moved.width(), moved.height(), kScreenA, true);
+        QCOMPARE(freePosition(), moved);
+    }
+
+    /// A free window that closes maximized or in full screen closes free, on its
+    /// screen. Its frame is no free position.
+    void closeOfAFreeWindowThatFillsItsOutput_data()
+    {
+        QTest::addColumn<QVariantMap>("state");
+        QTest::newRow("maximized") << kMaximized;
+        QTest::newRow("full screen") << QVariantMap{{QString(MetaKey::IsFullscreen), true},
+                                                    {QString(MetaKey::IsMinimized), false}};
+    }
+    void closeOfAFreeWindowThatFillsItsOutput()
+    {
+        QFETCH(const QVariantMap, state);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        QVERIFY(installTwoZoneLayout(*runtime, kScreenA));
+        const QString id = QStringLiteral("org.example.output|output");
+        pushWindow(*runtime, QStringLiteral("output"), QStringLiteral("org.example.output"), QStringLiteral("Output"),
+                   QRect(0, 0, 2560, 1440), 1, WindowType::Normal, state);
+        tracker->captureWindowPlacement(id, kScreenA);
+        const auto record = std::as_const(*tracker->service()).placementStore().peekExact(id);
+        QVERIFY(record.has_value());
+        QCOMPARE(record->screenId, kScreenA);
+        QVERIFY(!record->freeGeometryFor(kScreenA).isValid());
+    }
+
+    /// A free position at the corner of the zone stays one when the window goes
+    /// back to it.
+    void freePositionAtTheCornerOfAZone_staysFree()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        const QString zone = installTwoZoneLayout(*runtime, kScreenA)->zones().at(0)->id().toString();
+        const QString id = QStringLiteral("org.example.corner|corner");
+        const QRect zoneFrame = tracker->service()->zoneGeometry(zone, kScreenA);
+        const QRect freeFrame(zoneFrame.topLeft(), QSize(500, 400));
+        pushWindow(*runtime, QStringLiteral("corner"), QStringLiteral("org.example.corner"), QStringLiteral("Corner"),
+                   freeFrame, 1, WindowType::Normal, kShown);
+        tracker->storePreTileGeometry(id, freeFrame.x(), freeFrame.y(), freeFrame.width(), freeFrame.height(), kScreenA,
+                                      true);
+        runtime->snapService()->windowSnapped(id, zone, kScreenA);
+        // Another place, so that the return is a new frame.
+        tracker->setFrameGeometry(id, 300, 300, 600, 500);
+        runtime->snapService()->toggleFloatForWindow(id, kScreenA);
+        tracker->setFrameGeometry(id, freeFrame.x(), freeFrame.y(), freeFrame.width(), freeFrame.height());
+        QVERIFY(!tracker->isSettledManagedFrame(id, freeFrame));
+        QVERIFY(!tracker->service()->isManagedFrame(id, freeFrame));
+    }
+
+    /// A window floats on its zone, and has no free position. The engine stops
+    /// and starts again with other gaps, as after a preview of them. The zone is
+    /// elsewhere then, but the window did not move, so it still has none.
+    /// The same for one that fills its output in between, before or after the float.
+    void zoneFrame_isNoFreePositionAfterARestart_data()
+    {
+        QTest::addColumn<bool>("isMaximized");
+        QTest::addColumn<bool>("isMaximizedFirst");
+        QTest::newRow("on the zone") << false << false;
+        QTest::newRow("maximized") << true << false;
+        QTest::newRow("maximized before the float") << true << true;
+    }
+    void zoneFrame_isNoFreePositionAfterARestart()
+    {
+        QFETCH(const bool, isMaximized);
+        QFETCH(const bool, isMaximizedFirst);
+        const QString instance = isMaximized ? QStringLiteral("maximized") : QStringLiteral("restarted");
+        const QRect output(0, 0, 2560, 1440);
+        const QString app = QStringLiteral("org.example.restarted");
+        const QString id = app + QLatin1Char('|') + instance;
+        QRect frame;
+        const auto freePosition = [&id](EngineRuntime& runtime) {
+            const auto record = std::as_const(*runtime.windowTracker()->service()).placementStore().peekExact(id);
+            return record ? record->freeGeometryFor(kScreenA) : QRect();
+        };
+        {
+            auto runtime = createHeadlessRuntime();
+            QVERIFY(runtime->init());
+            runtime->start();
+            runtime->settings()->setSnappingEnabled(true);
+            QVERIFY(resetRules(*runtime));
+            PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+            tracker->seedScreenDesktop(kScreenA, 1);
+            const QString zone = installTwoZoneLayout(*runtime, kScreenA)->zones().at(0)->id().toString();
+            frame = tracker->service()->zoneGeometry(zone, kScreenA);
+            pushWindow(*runtime, instance, app, instance, frame, 1, WindowType::Normal, kShown);
+            runtime->snapService()->windowSnapped(id, zone, kScreenA);
+            tracker->setFrameGeometry(id, frame.x(), frame.y(), frame.width(), frame.height());
+            if (isMaximizedFirst) {
+                pushWindow(*runtime, instance, app, instance, output, 1, WindowType::Normal, kMaximized);
+            }
+            runtime->snapService()->toggleFloatForWindow(id, kScreenA);
+            QVERIFY(tracker->snapEngine()->isFloating(id));
+            runtime->settings()->setInnerGap(runtime->settings()->innerGap() == 12 ? 24 : 12);
+            runtime->settings()->setOuterGap(runtime->settings()->outerGap() == 12 ? 24 : 12);
+            QCoreApplication::processEvents();
+            QVERIFY(tracker->service()->zoneGeometry(zone, kScreenA) != frame);
+            if (isMaximized && !isMaximizedFirst) {
+                pushWindow(*runtime, instance, app, instance, output, 1, WindowType::Normal, kMaximized);
+            }
+            if (isMaximizedFirst) {
+                // The engine stops after the normal state, and before its frame.
+                pushWindow(*runtime, instance, app, instance, output, 1, WindowType::Normal, kShown);
+            }
+            runtime->stop();
+            QCOMPARE(freePosition(*runtime), QRect());
+        }
+        // The second start finds it in the file that the first one left as it was.
+        for (int start = 0; start < 2; ++start) {
+            auto runtime = createHeadlessRuntime();
+            QVERIFY(runtime->init());
+            runtime->start();
+            const auto stopGuard = qScopeGuard([&runtime]() {
+                runtime->stop();
+            });
+            PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+            if (start == 0) {
+                // A stop before the compositor reports loses nothing.
+                continue;
+            }
+            tracker->seedScreenDesktop(kScreenA, 1);
+            if (isMaximized) {
+                pushWindow(*runtime, instance, app, instance, output, 1, WindowType::Normal, kMaximized);
+                pushWindow(*runtime, instance, app, instance, output, 1, WindowType::Normal, kShown);
+            }
+            pushWindow(*runtime, instance, app, instance, frame, 1, WindowType::Normal, kShown);
+            tracker->storePreTileGeometry(id, frame.x(), frame.y(), frame.width(), frame.height(), kScreenA, true);
+            tracker->refreshOpenWindowPlacements();
+            QCOMPARE(freePosition(*runtime), QRect());
+            const QRect moved(150, 150, 700, 500);
+            tracker->setFrameGeometry(id, moved.x(), moved.y(), moved.width(), moved.height());
+            tracker->storePreTileGeometry(id, moved.x(), moved.y(), moved.width(), moved.height(), kScreenA, true);
+            QCOMPARE(freePosition(*runtime), moved);
+        }
     }
 
     /// Every Snap verb that takes a window id resolves a bare instance id to

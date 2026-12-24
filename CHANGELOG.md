@@ -248,6 +248,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-placement-settings`: the Layouts page tells the user when the engine refuses to delete or to copy a layout.
   Before, nothing happened and nothing told why.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-engine-runtime`: the frame of a zone or a tile does not become the free position of a window that floats
+  before the compositor reports that frame. Before, this happened when the gaps changed before or after the report, and
+  to a client with limits for its size. The engine also knows such a frame after a restart. `session.json` has it in the
+  new key `ManagedFrames`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-zones`, `phosphor-engine-runtime`: a layout that cannot be saved is refused. Before, a new, copied, imported
   or edited layout stayed in memory without its file, and the caller got a success. `saveLayout()` returns false when a
   file is not written, and it puts the layout file back when the settings file fails after it. `deleteLayout()` returns

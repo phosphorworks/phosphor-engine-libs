@@ -252,6 +252,10 @@ public:
     // seeds the screen-shape rule fields with it until the compositor reports again.
     P_CONFIG_KEY(screenPixelSizesKey, "ScreenPixelSizes")
 
+    // The frame of each window that stands where a zone or a tile put it, keyed by its instance id, so that the next
+    // start does not take it for a free position.
+    P_CONFIG_KEY(managedFramesKey, "ManagedFrames")
+
     // ═══════════════════════════════════════════════════════════════════════════
     // Trigger JSON Field Names
     // ═══════════════════════════════════════════════════════════════════════════
