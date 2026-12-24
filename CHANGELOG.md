@@ -71,6 +71,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the count of the desktop and the activity that the registry is asked about, also for a hidden desktop. Before, a
   hidden desktop got the count of the desktop in view, so its mode and its algorithm could be wrong. `AutotileEngine`
   and `ScrollEngine` have the new function `stateForContext()` for this. It is not virtual, so the ABI stays the same.
+- A configure tries the download of CPM.cmake again after a network fault, and the fetch script
+  (`-DPHOSPHOR_DEPS_FETCH=<dir>`) does the same for each archive. Each makes three tries at most. A 404 or a wrong
+  hash still stops it at once.
 
 ## [0.3.0] - 2026-12-19
 
