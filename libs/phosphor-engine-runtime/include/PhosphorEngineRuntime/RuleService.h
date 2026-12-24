@@ -5,6 +5,9 @@
 
 #include "phosphorengineruntime_export.h"
 
+#include <PhosphorRules/Rule.h>
+
+#include <QList>
 #include <QObject>
 #include <QString>
 
@@ -56,6 +59,14 @@ public:
 public Q_SLOTS:
     /// The whole rule set as a JSON object string (@c { _version, rules }).
     QString getAllRules();
+
+    /// The rules to edit for @ref commitRules. Reads rules.json again first when
+    /// the last read failed, because the store refuses each write until then.
+    QList<PhosphorRules::Rule> rulesForEdit();
+
+    /// Replace the rules. Unlike the setters below, a refused write changes
+    /// nothing, also in memory, and returns false.
+    [[nodiscard]] bool commitRules(const QList<PhosphorRules::Rule>& rules);
 
     /// Replace the entire rule set. @p rulesJson is a JSON object string in
     /// the @c { _version, rules } shape (or a bare object whose @c rules array

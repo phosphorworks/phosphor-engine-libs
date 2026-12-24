@@ -96,6 +96,22 @@ QString RuleService::getAllRules()
     return QString::fromUtf8(doc.toJson(QJsonDocument::Compact));
 }
 
+QList<PhosphorRules::Rule> RuleService::rulesForEdit()
+{
+    if (!m_store) {
+        return {};
+    }
+    if (m_store->loadFailed()) {
+        m_store->load();
+    }
+    return m_store->ruleSet().rules();
+}
+
+bool RuleService::commitRules(const QList<PhosphorRules::Rule>& rules)
+{
+    return m_store && m_store->commitAllRules(rules);
+}
+
 bool RuleService::setAllRules(const QString& rulesJson)
 {
     if (!m_store) {

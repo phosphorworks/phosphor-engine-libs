@@ -3,6 +3,7 @@
 
 #include "assignmentstarget.h"
 
+#include "assignmentchanges.h"
 #include "placementreads.h"
 
 #include <PhosphorPlacementIpc/Names.h>
@@ -291,10 +292,56 @@ QJsonObject AssignmentsTarget::resolve(const QString& screen, int desktop, const
         .toJson();
 }
 
+QJsonObject AssignmentsTarget::apply(const QJsonArray& changes, bool sessionOnly)
+{
+    const auto updates = readAssignmentChanges(*engine(), changes, sessionOnly);
+    if (!updates) {
+        return failArgument(QStringLiteral("changes"), updates.error().message, updates.error().index,
+                            updates.error().path);
+    }
+    if (!engine()->layoutService()->applyAssignmentUpdates(*updates, sessionOnly)) {
+        return fail(PhosphorIpc::ErrorCode::WriteFailed, QStringLiteral("the rules were not written"));
+    }
+    refreshAssignments();
+    return {{QStringLiteral("revision"), m_revision}};
+}
+
 QJsonObject AssignmentsTarget::slots()
 {
     refreshSlots();
     return slotLists();
+}
+
+QJsonObject AssignmentsTarget::setSlots(const QJsonArray& changes)
+{
+    const auto edits = readSlotChanges(*engine(), changes);
+    if (!edits) {
+        return failArgument(QStringLiteral("changes"), edits.error().message, edits.error().index, edits.error().path);
+    }
+    if (!engine()->layoutManager()->applyQuickLayoutSlotEdits(*edits)) {
+        return fail(PhosphorIpc::ErrorCode::WriteFailed, QStringLiteral("the number keys were not written"));
+    }
+    return slots();
+}
+
+QJsonObject AssignmentsTarget::applySlot(const QString& mode, int slot, const QString& screen)
+{
+    const std::optional<AssignmentEntry::Mode> known = modeFromName(mode);
+    if (!known) {
+        return failArgument(QStringLiteral("mode"), QStringLiteral("no mode '%1'").arg(mode));
+    }
+    if (slot < 1 || slot > LayoutRegistry::QuickSlotCount) {
+        return failArgument(QStringLiteral("slot"),
+                            QStringLiteral("a slot is a number from 1 to %1").arg(LayoutRegistry::QuickSlotCount));
+    }
+    const std::optional<QString> id = screenArgument(screen);
+    if (!id) {
+        return {};
+    }
+    if (const Outcome<void> done = PhosphorPlacementIpc::applySlot(*engine(), *known, slot, *id); !done) {
+        return fail(done.error());
+    }
+    return resolve(*id);
 }
 
 void AssignmentsTarget::refreshAwaited()
@@ -370,6 +417,21 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
     const auto field = [](const char* name, const char* description) {
         return IpcResultField{.name = QString::fromLatin1(name), .description = QString::fromLatin1(description)};
     };
+    const QList<IpcResultField> slotFields{field("snapping", "Layouts with zones."), field("tiling", "Algorithms."),
+                                           field("scrolling", "Templates.")};
+    const QList<IpcResultField> effectFields{
+        field("screen", "The ID of the screen."),
+        field("desktop", "The number of the desktop."),
+        field("activity", "The ID of the activity. It is missing without activities."),
+        field("mode", "`snapping`, `tiling` or `scrolling`."),
+        field("layout", "The ID in `layouts`, or `none` when nothing places them."),
+        field("template", "The same for a screen that scrolls."),
+        field("source", "`saved`, `session`, or `default` without an assignment.")};
+    const IpcErrorInfo badChange{QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
+                                 QStringLiteral("A change is wrong. The detail has its position in `index` and its "
+                                                "member in `path`. No change was made.")};
+    const IpcErrorInfo writeFailed{QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+                                   QStringLiteral("The file was not written. No change was made.")};
     return {
         {.name = QStringLiteral("list"),
          .lockClass = IpcLockClass::Allowed,
@@ -379,7 +441,9 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
                                field("desktop", "The number of the desktop. Without it, each desktop."),
                                field("activity", "The ID of the activity. Without it, each activity."),
                                field("mode", "`snapping`, `tiling` or `scrolling`."),
-                               field("layout", "The ID in `layouts`, or `none`. Without it, the default one."),
+                               field("layout",
+                                     "The ID in `layouts`, or `none`. Without it, the one of a wider assignment, or "
+                                     "the default one."),
                                field("template", "The same for a screen that scrolls."),
                                field("source", "`saved`, or `session` until the host stops.")}}},
         {.name = QStringLiteral("resolve"),
@@ -391,22 +455,54 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
                         .description = QStringLiteral("The number. 0 is the one that the screen shows.")},
                        {.name = QStringLiteral("activity"),
                         .description = QStringLiteral("The ID. Empty is the current one.")}},
-         .result = {.description = QStringLiteral("The entry in effect."),
-                    .fields = {field("screen", "The ID of the screen."), field("desktop", "The number of the desktop."),
-                               field("activity", "The ID of the activity. It is missing without activities."),
-                               field("mode", "`snapping`, `tiling` or `scrolling`."),
-                               field("layout", "The ID in `layouts`, or `none` when nothing places them."),
-                               field("template", "The same for a screen that scrolls."),
-                               field("source", "`saved`, `session`, or `default` without an assignment.")}},
+         .result = {.description = QStringLiteral("The entry in effect."), .fields = effectFields},
          .errors = {noScreenInfo(),
                     {QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
                      QStringLiteral("The desktop is less than 0.")}}},
+        {.name = QStringLiteral("apply"),
+         .lockClass = IpcLockClass::Refused,
+         .description = QStringLiteral("Changes assignments, all of them or none, and then moves the windows."),
+         .arguments = {{.name = QStringLiteral("changes"),
+                        .description = QStringLiteral(
+                            "Objects with `screen`, `desktop` and `activity`, as `list` has them, and `mode` with "
+                            "`layout` or `template`, or `clear` as true. Without `desktop` or `activity`, it is for "
+                            "each one. `none` is no layout. Without a layout, it is the one of a wider assignment for "
+                            "the mode, or the default one. For the session, a saved assignment is wider.")},
+                       {.name = QStringLiteral("sessionOnly"),
+                        .description = QStringLiteral("Until the host stops. The saved assignments stay.")}},
+         .result = {.description = QStringLiteral("The state after it."),
+                    .fields = {field("revision", "The one of the last event `changed`.")}},
+         .errors = {badChange, writeFailed}},
         {.name = QStringLiteral("slots"),
          .lockClass = IpcLockClass::Allowed,
          .description = QStringLiteral("The layouts of the number keys."),
          .result = {.description = QStringLiteral("For each mode, an object from the number to the ID of the layout."),
-                    .fields = {field("snapping", "Layouts with zones."), field("tiling", "Algorithms."),
-                               field("scrolling", "Templates.")}}},
+                    .fields = slotFields}},
+        {.name = QStringLiteral("setSlots"),
+         .lockClass = IpcLockClass::Refused,
+         .description = QStringLiteral("Changes the layouts of the number keys, all of them or none."),
+         .arguments = {{.name = QStringLiteral("changes"),
+                        .description = QStringLiteral("Objects with `mode`, `slot` from 1 to 9, and `layout`, or "
+                                                      "`clear` as true. A template is a `layout` too.")}},
+         .result = {.description = QStringLiteral("The same as from `slots`."), .fields = slotFields},
+         .errors = {badChange, writeFailed}},
+        {.name = QStringLiteral("applySlot"),
+         .lockClass = IpcLockClass::Refused,
+         .description = QStringLiteral("Gives the layout of a number key, and its mode, to the desktop that the screen "
+                                       "shows. A user setting decides whether it is saved."),
+         .arguments = {{.name = QStringLiteral("mode"),
+                        .description = QStringLiteral("`snapping`, `tiling` or `scrolling`.")},
+                       {.name = QStringLiteral("slot"), .description = QStringLiteral("The number, from 1 to 9.")},
+                       {.name = QStringLiteral("screen"),
+                        .description = QStringLiteral("The ID. Empty is the screen with the focus.")}},
+         .result = {.description = QStringLiteral("The entry in effect."), .fields = effectFields},
+         .errors = {noScreenInfo(),
+                    {QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
+                     QStringLiteral("There is no such mode or number.")},
+                    {QString(Error::EmptySlot), QStringLiteral("The number has no layout for the mode.")},
+                    {QString(Error::Refused),
+                     QStringLiteral("The mode is off, the layout is locked or gone. The detail has the `reason`.")},
+                    writeFailed}},
     };
 }
 

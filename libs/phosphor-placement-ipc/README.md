@@ -115,9 +115,14 @@ m_placement->setSessionLocked(false);
 | `assignments.list()` | One `AssignmentInfo` for each saved assignment and each one of this session. |
 | `assignments.resolve(screen, desktop, activity)` | The `AssignmentInfo` in effect, with the defaults filled in. |
 | `assignments.changed(change)` | `revision`, and the IDs of the `screens`. A saved or session assignment changed, or another one is in effect on a desktop in the current activity. |
+| `assignments.apply(changes, sessionOnly)` | Changes assignments, all of them or none, and then moves the windows. A change is `{screen, desktop, activity, mode, layout}`, with `template` in place of `layout` for `scrolling`, or `{screen, desktop, activity, clear: true}`. `sessionOnly` saves nothing. The result is the `revision` after it. |
+| `assignments.setSlots(changes)` | Changes the layouts of the number keys, all of them or none. A change is `{mode, slot, layout}` or `{mode, slot, clear: true}`. The result is the one of `slots()`. |
+| `assignments.applySlot(mode, slot, screen)` | Gives the layout of a number key, and its mode, to the desktop that the screen shows. The user setting for layout switches decides whether it is saved. The result is the `AssignmentInfo` in effect. |
 | `assignments.slots()`, `assignments.slotsChanged(change)` | The layouts of the number keys, for each mode. `slotsChanged` has a `revision` of its own. |
 | `rules.status()` | `revision`, `count`, `persisted` and `windowRulesHeldOnRenumber`. |
 | `rules.list()`, `rules.get(id)` | The rules. While the session is locked, they fail with `SESSION_LOCKED`, because a rule can hold the title of a window. |
+| `rules.save(rule)` | Replaces the rule with the same `id`, or makes a new one without an `id`. The result is the rule. |
+| `rules.setEnabled(id, enabled)`, `rules.remove(id)` | Turn a rule on or off, and delete it. |
 | `rules.changed(change)` | `revision`, the IDs in `changed` and `removed`, and `persisted`. |
 
 These errors are in `Names.h`, beside the ones of `phosphor-ipc`:
@@ -127,10 +132,15 @@ These errors are in `Names.h`, beside the ones of `phosphor-ipc`:
 | `REFUSED` | The engine declines the action. The member `reason` of the detail is one word, where the engine gives one. |
 | `WRONG_MODE` | The mode of the screen does not have the action, or the user turned the mode off. |
 | `NO_ZONE`, `NO_DESKTOP`, `NO_COLUMN`, `NO_RULE` | There is no such thing. |
+| `EMPTY_SLOT` | The number key has no layout for the mode. |
 | `NO_TARGET` | Nothing more is in that direction, for the focus or for the view of a strip. The detail can have a `reason` too. |
 
 `active` is the window with the focus, for each window of an action. While the session is locked, each
 action fails with `SESSION_LOCKED`, except `overlay.hide()` and `daemon.quit()`.
+
+A write checks all its values first. With one wrong value it changes nothing. The detail of `INVALID_ARG` then has the
+place. `index` is the position in a list, and `path` is the member, for example `actions[1]`. A change in a list can
+have both. When the file cannot be written, the error is `WRITE_FAILED`, and the engine keeps what it had.
 
 `revision` counts the events `changed` or `windowsChanged` of a target. To have a list and each later event of it,
 subscribe with the query of the event (`IpcClient::subscribeWithQuery()`).
@@ -149,4 +159,4 @@ The function table of the router has the arguments, the results and the errors, 
 - `PhosphorPlacementIpc`: `Qt6::Core`, `PhosphorIpc::PhosphorIpcCore`
 - `PhosphorPlacementIpcHost`: `PhosphorPlacementIpc`, `phosphor-engine-runtime`, `phosphor-screens`,
   `phosphor-workspaces`, `phosphor-zones`, `phosphor-context-resolver`, `phosphor-scroll-engine`,
-  `phosphor-engine`, `phosphor-identity`, `phosphor-layout-api`, `Qt6::Gui`
+  `phosphor-engine`, `phosphor-identity`, `phosphor-layout-api`, `phosphor-rules`, `Qt6::Gui`

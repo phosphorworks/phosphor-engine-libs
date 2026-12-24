@@ -63,6 +63,9 @@ Outcome<QString> findWindow(const PhosphorEngineRuntime::EngineRuntime& engine, 
 /// action that places a window is also refused where the user turned placement off.
 Outcome<void> checkScreen(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& screen,
                           std::initializer_list<ScreenMode> modes, bool placesWindows = true);
+/// Whether the user left the mode on, for all screens and for the desktop that the
+/// screen shows.
+bool isModeOn(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& screen, ScreenMode mode);
 /// checkScreen() for the screen of the window, which the user must not drag. The
 /// result is the screen.
 Outcome<QString> checkWindow(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& windowId,

@@ -11,6 +11,7 @@
 
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorEngineRules/ContextRuleBridge.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/RuleSet.h>
@@ -365,6 +366,78 @@ private Q_SLOTS:
         QVERIFY(m_store->loadFailed());
         QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
         QCOMPARE(m_registry->layoutForScreen(kScreen, 2, QString()), m_first);
+    }
+
+    /// One save can set and clear. A rule with more than the assignment keeps the
+    /// rest, and each change tells its layout.
+    void savedEntriesWithAClear()
+    {
+        m_registry->assignLayout(kScreen, 1, QString(), m_first);
+        m_registry->assignLayout(kScreen, 2, QString(), m_first);
+        PhosphorRules::Rule mixed;
+        for (const PhosphorRules::Rule& rule : m_store->ruleSet().rules()) {
+            if (rule.id == PhosphorEngineRules::ContextRuleBridge::assignmentRuleIdFor(kScreen, 2, QString())) {
+                mixed = rule;
+            }
+        }
+        PhosphorRules::RuleAction lock;
+        lock.type = QString(PhosphorEngineRules::ActionType::LockContext);
+        lock.params.insert(QString(PhosphorEngineRules::ActionParam::Value), true);
+        mixed.actions.append(lock);
+        QVERIFY(m_store->updateRule(mixed));
+
+        LayoutRegistry::AssignmentUpdate clearFirst;
+        clearFirst.screenId = kScreen;
+        clearFirst.virtualDesktop = 1;
+        clearFirst.isCleared = true;
+        LayoutRegistry::AssignmentUpdate clearMixed = clearFirst;
+        clearMixed.virtualDesktop = 2;
+        LayoutRegistry::AssignmentUpdate clearNothing = clearFirst;
+        clearNothing.virtualDesktop = 4;
+        LayoutRegistry::AssignmentUpdate set;
+        set.screenId = kScreen;
+        set.virtualDesktop = 3;
+        set.entry.snappingLayout = m_second->id().toString();
+        QHash<int, Layout*> announced;
+        connect(m_registry.get(), &LayoutRegistry::layoutAssigned, this,
+                [&](const QString&, int desktop, Layout* layout) {
+                    announced.insert(desktop, layout);
+                });
+        QVERIFY(m_registry->saveAssignmentEntries({clearFirst, clearMixed, set, clearNothing}));
+        const auto left = m_registry->desktopAssignments();
+        QCOMPARE(left.size(), 1);
+        QCOMPARE(left.value({kScreen, 3}).snappingLayout, m_second->id().toString());
+        QCOMPARE(m_store->ruleSet().rules().size(), 2);
+        QCOMPARE(m_store->ruleSet().ruleById(mixed.id)->actions, QList<PhosphorRules::RuleAction>{lock});
+        QCOMPARE(announced.size(), 3);
+        QCOMPARE(announced.value(3), m_second);
+        PhosphorRules::RuleStore store(m_store->filePath());
+        QCOMPARE(store.ruleSet().rules().size(), 2);
+    }
+
+    /// The batch for the session changes no rule, and its clear brings the saved
+    /// assignment back.
+    void sessionEntries()
+    {
+        m_registry->assignLayout(kScreen, 1, QString(), m_first);
+        const QList<PhosphorRules::Rule> rules = m_store->ruleSet().rules();
+        LayoutRegistry::AssignmentUpdate update;
+        update.screenId = kScreen;
+        update.virtualDesktop = 1;
+        update.entry.snappingLayout = m_second->id().toString();
+        QSignalSpy assigned(m_registry.get(), &LayoutRegistry::layoutAssigned);
+        m_registry->setSessionAssignmentEntries({update});
+        QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+        QCOMPARE(assigned.count(), 1);
+        QCOMPARE(assigned.at(0).at(2).value<Layout*>(), m_second);
+        m_registry->setSessionAssignmentEntries({update});
+        QCOMPARE(assigned.count(), 1);
+        update.isCleared = true;
+        m_registry->setSessionAssignmentEntries({update});
+        QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_first);
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+        QCOMPARE(assigned.count(), 2);
+        QCOMPARE(m_store->ruleSet().rules(), rules);
     }
 };
 

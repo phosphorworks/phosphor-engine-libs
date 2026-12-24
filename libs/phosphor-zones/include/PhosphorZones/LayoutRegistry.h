@@ -601,6 +601,10 @@ public:
     /// repaired file.
     void rereadRulesAfterFailure();
 
+    /// The same for quicklayouts.json, for a caller of @ref applyQuickLayoutSlotEdits.
+    /// Emits quickLayoutSlotsChanged() when the repaired file has other slots.
+    void rereadQuickLayoutsAfterFailure();
+
     /// One assignment context entry for @ref saveAssignmentEntries.
     struct AssignmentUpdate
     {
@@ -608,15 +612,24 @@ public:
         int virtualDesktop = 0;
         QString activity;
         AssignmentEntry entry;
+        /// Take the assignment of the context away. @c entry is not read.
+        bool isCleared = false;
     };
 
-    /// Upsert a batch of per-context assignment entries directly into the
-    /// backing RuleStore in one locked, 3-way-merged save. Preserves each
+    /// Upsert or clear a batch of per-context assignment entries directly in
+    /// the backing RuleStore in one locked, 3-way-merged save. Preserves each
     /// existing rule's id, name, enabled state, priority, managed flag, and
-    /// non-assignment actions. Returns false if the store refused to persist
-    /// (for example, unreadable rules.json or lock failure). Nothing changed
-    /// then, so the caller can try the same entries again.
+    /// non-assignment actions. A clear removes a rule that holds nothing else.
+    /// Returns false if the store refused to persist (for example, unreadable
+    /// rules.json or lock failure). Nothing changed then, so the caller can try
+    /// the same entries again.
     [[nodiscard]] bool saveAssignmentEntries(const QList<AssignmentUpdate>& updates);
+
+    /// The same batch for the current session only, as a layout switch with the
+    /// session-only provider on makes it. No rule changes. A clear removes the
+    /// session entry of exactly that context, and the saved assignment is in
+    /// effect again.
+    void setSessionAssignmentEntries(const QList<AssignmentUpdate>& updates);
 
     /// Assign @p templateId as the context's scrolling TEMPLATE (the native
     /// ScrollingTemplate whose vocabularies and blueprint the engine
@@ -1107,7 +1120,10 @@ public:
         Saved, ///< A rule of the store
         Session ///< The session layer
     };
-    AssignmentSource assignmentSource(const QString& screenId, int virtualDesktop, const QString& activity) const;
+    /// @p matched gets the screen that has the assignment. It is the monitor for a part
+    /// without one of its own, and empty for the default.
+    AssignmentSource assignmentSource(const QString& screenId, int virtualDesktop, const QString& activity,
+                                      QString* matched = nullptr) const;
 
     AssignmentEntry::Mode modeForScreen(const QString& screenId, int virtualDesktop = 0,
                                         const QString& activity = QString()) const;

@@ -5,6 +5,8 @@
 
 #include <PhosphorEngineRuntime/IHostApps.h>
 #include "phosphorengineruntime_export.h"
+#include <PhosphorZones/LayoutRegistry.h>
+#include <QList>
 #include <QObject>
 #include <QPointer>
 #include <QVariant>
@@ -599,6 +601,13 @@ public:
      * "nothing".
      */
     void applyAssignmentChangesFor(const QSet<QString>& screenIds);
+
+    /// Save or clear @p updates at once, or for this session only. Then move the
+    /// windows, one time for all the screens. After a change for the whole
+    /// primary screen, its zone layout is the global active one. The caller has
+    /// checked the values. False when rules.json was not written, and nothing changed then.
+    [[nodiscard]] bool applyAssignmentUpdates(const QList<PhosphorZones::LayoutRegistry::AssignmentUpdate>& updates,
+                                              bool sessionOnly);
 
     /// The assignment family a batch setter replaces. Each batch drops and
     /// rebuilds exactly one of these and leaves the other three alone, so the

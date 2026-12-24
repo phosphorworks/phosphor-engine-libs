@@ -62,6 +62,8 @@ inline constexpr QLatin1StringView NoZone("NO_ZONE");
 inline constexpr QLatin1StringView NoDesktop("NO_DESKTOP");
 inline constexpr QLatin1StringView NoColumn("NO_COLUMN");
 inline constexpr QLatin1StringView NoRule("NO_RULE");
+/// The number key has no layout for the mode.
+inline constexpr QLatin1StringView EmptySlot("EMPTY_SLOT");
 /// Nothing is in that direction.
 inline constexpr QLatin1StringView NoTarget("NO_TARGET");
 /// The member of the detail of Refused and NoTarget

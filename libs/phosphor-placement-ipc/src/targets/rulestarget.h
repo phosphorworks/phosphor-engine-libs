@@ -25,6 +25,9 @@ public:
     Q_INVOKABLE QJsonObject status();
     Q_INVOKABLE QJsonArray list();
     Q_INVOKABLE QJsonObject get(const QString& id);
+    Q_INVOKABLE QJsonObject save(const QJsonObject& rule);
+    Q_INVOKABLE QJsonObject setEnabled(const QString& id, bool enabled);
+    Q_INVOKABLE QJsonObject remove(const QString& id);
 
     static QList<PhosphorIpc::IpcFunctionInfo> functionInfo();
     static QList<PhosphorIpc::IpcEventInfo> eventInfo();
@@ -35,6 +38,8 @@ Q_SIGNALS:
 private:
     void refresh() override;
     QJsonArray rules() const;
+    QJsonObject failNoRule(const QString& id);
+    QJsonObject failWrite();
 
     QJsonArray m_known;
     // Whether the file has the rules, now and in the last event.
