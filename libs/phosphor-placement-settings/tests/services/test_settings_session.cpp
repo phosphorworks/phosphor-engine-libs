@@ -19,6 +19,7 @@
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QTest>
+#include <QUuid>
 
 #include "placementsettingsnamespace.h"
 #include "helpers/TestHost.h"
@@ -841,6 +842,52 @@ private Q_SLOTS:
             QCOMPARE(slotsSpy.count(), 1);
             QVERIFY(!f.staging.hasAnyStagedQuickSlots());
         }
+    }
+
+    /// The save of a staged mode was refused, and the repaired file has another
+    /// template for that monitor. The next save keeps the template of the file.
+    void flushAssignments_startsFromTheRepairedFile()
+    {
+        using PhosphorZones::AssignmentEntry;
+        Fixture f;
+        f.layouts.setLiveReload(false);
+        f.layouts.loadAssignments();
+        const QString screen = QStringLiteral("HDMI-1");
+        const QString oldTemplate = QUuid::createUuid().toString();
+        const QString newTemplate = QUuid::createUuid().toString();
+        const auto withTemplate = [](const QString& id) {
+            return AssignmentEntry{AssignmentEntry::Scrolling, QString(), QString(), id};
+        };
+        QVERIFY(f.layouts.saveAssignmentEntries({{screen, 0, QString(), withTemplate(oldTemplate)}}));
+        f.staging.stageAssignmentEntry(screen, 0, QString(), static_cast<int>(AssignmentEntry::Autotile), QString(),
+                                       QStringLiteral("bsp"));
+        const QString path = ConfigDefaults::rulesFilePath();
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray good = file.readAll();
+        file.close();
+        const auto write = [&file](const QByteArray& content) {
+            const bool written =
+                file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(content) == content.size();
+            file.close();
+            return written;
+        };
+        QVERIFY(write(QByteArrayLiteral("{ broken user edit")));
+        QVERIFY(!f.staging.flushAssignments(f.layouts, {}));
+        QVERIFY(f.staging.hasPendingAssignments());
+
+        QVERIFY(write(good));
+        {
+            PhosphorRules::RuleStore otherRules(path);
+            PhosphorZones::LayoutRegistry other(&otherRules, ConfigDefaults::layoutsSubdir());
+            other.setLiveReload(false);
+            QVERIFY(other.saveAssignmentEntries({{screen, 0, QString(), withTemplate(newTemplate)}}));
+        }
+        QVERIFY(f.staging.flushAssignments(f.layouts, {}));
+        const AssignmentEntry saved = f.layouts.exactContextEntry(screen, 0, QString());
+        QCOMPARE(saved.mode, AssignmentEntry::Autotile);
+        QCOMPARE(saved.tilingAlgorithm, QStringLiteral("bsp"));
+        QCOMPARE(saved.scrollingTemplateLayout, newTemplate);
     }
 
     /// StagingService::flushAssignments() rejects a malformed scrollingTemplateId

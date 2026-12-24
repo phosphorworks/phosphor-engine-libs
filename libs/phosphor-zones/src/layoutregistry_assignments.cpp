@@ -837,15 +837,24 @@ void LayoutRegistry::setAssignmentEntryDirect(const QString& screenId, int virtu
     Q_EMIT layoutAssigned(screenId, virtualDesktop, layout);
 }
 
+void LayoutRegistry::rereadRulesAfterFailure()
+{
+    if (m_ruleStore->loadFailed()) {
+        m_ruleStore->load();
+    }
+}
+
 bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& updates)
 {
     if (updates.isEmpty()) {
         return true;
     }
 
+    rereadRulesAfterFailure();
+
     const OwnRuleWrite ownWrite(this);
+    const auto sessionBefore = m_sessionAssignments;
     QList<PWR::Rule> rules = m_ruleStore->ruleSet().rules();
-    bool anyChanged = false;
     QSet<QPair<QString, int>> affected;
 
     const auto findExactIndex = [&rules](const QString& screenId, int virtualDesktop,
@@ -874,7 +883,13 @@ bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& update
     };
 
     for (const AssignmentUpdate& update : updates) {
-        dropSessionAssignmentsCovering(update.screenId, update.virtualDesktop, update.activity);
+        // The screen shows another layout without them, also when no rule
+        // changes.
+        const auto dropped = dropSessionAssignmentsCovering(update.screenId, update.virtualDesktop, update.activity);
+        if (!dropped.isEmpty()) {
+            affected.unite(dropped);
+            affected.insert(qMakePair(update.screenId, update.virtualDesktop));
+        }
         const QString modeToken = modeToWireString(update.entry.mode);
         const qsizetype existingIdx = findExactIndex(update.screenId, update.virtualDesktop, update.activity);
         const int priority = existingIdx >= 0 ? rules.at(existingIdx).priority : nextAssignmentPriority(rules);
@@ -892,7 +907,6 @@ bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& update
             carryOverNonAssignmentActions(rule, existing);
             if (rule != existing) {
                 rules[existingIdx] = std::move(rule);
-                anyChanged = true;
                 affected.insert(qMakePair(update.screenId, update.virtualDesktop));
             }
             continue;
@@ -915,7 +929,6 @@ bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& update
             carryOverNonAssignmentActions(merged, byId);
             if (merged != byId) {
                 rules[collidingIdx] = std::move(merged);
-                anyChanged = true;
                 affected.insert(qMakePair(update.screenId, update.virtualDesktop));
             }
             continue;
@@ -923,14 +936,14 @@ bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& update
 
         rules.append(rule);
         liftNarrowerAssignmentsAbove(rules, rule);
-        anyChanged = true;
         affected.insert(qMakePair(update.screenId, update.virtualDesktop));
     }
 
-    if (!anyChanged) {
-        return true;
-    }
-    if (!m_ruleStore->setAllRules(rules)) {
+    // commitAllRules() keeps the old rules when the write is refused, so the
+    // same save again sees the change again. It is also called for rules that
+    // did not change, because an earlier write can still be missing.
+    if (!m_ruleStore->commitAllRules(rules)) {
+        m_sessionAssignments = sessionBefore;
         return false;
     }
 

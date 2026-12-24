@@ -702,7 +702,8 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // before deleting anything, for the same reason one step earlier.
     //
     // The preserving mode does not reload the rule store the disable lists
-    // live in (see below), so they cannot move there and are not captured.
+    // live in (see below), so they cannot move there and are not captured. A
+    // reset that failed hands them in, because they can stay reset.
     std::optional<AnnouncedState> ownCapture;
     if (!before) {
         ownCapture = captureAnnouncedState(!preserveLocalEdits);
@@ -847,8 +848,7 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // to do with these lists. A raw compare would read that as a change and
     // fire disabled*Changed + settingsChanged, which on the daemon side means
     // a retile nobody asked for.
-    const bool anyDisableChanged =
-        !preserveLocalEdits && before->hasDisableLists && announceDisableListsIfMoved(*before);
+    const bool anyDisableChanged = before->hasDisableLists && announceDisableListsIfMoved(*before);
 
     // Per-screen override maps are not Q_PROPERTYs, so the NOTIFY loop above
     // doesn't cover them. Emit their change signals here, gated on the
@@ -1860,22 +1860,9 @@ bool Settings::reset()
             return false;
         }
     }
-    // Kept so a refused commit (an I/O error, or a file broken since it was
-    // last read) can put them back instead of losing them with the deletions,
-    // with the baseline the named-workspace edit was made against, which the
-    // put-back merges with disk like a preserving reload does.
-    const QList<LocalEdit> editsBeforeReset = collectLocalEdits();
-    const QVariantList namedBaselineBeforeReset = namedEntriesBaseline();
-
-    // Everything the closing reload announces, captured BEFORE the groups and
-    // the disable rules go. A reload's own capture would be taken after the
-    // clear, by which point the store already answers with defaults, so its
-    // diff would see no change and fire nothing. Without this a factory reset
-    // restored every value silently and QML bindings kept painting the old
-    // ones until the app was restarted: the user-visible shape of that bug is
-    // "Reset to Defaults did nothing". Handing this one capture to that reload
-    // also keeps every signal, settingsChanged() included, to one emission.
-    const AnnouncedState beforeReset = captureAnnouncedState(true);
+    // The disable lists as they are now. The rest of the state is captured
+    // after the rules are written.
+    const AnnouncedState listsBeforeReset = captureAnnouncedState(true);
 
     // Per-mode disable lists live in rules.json as DisableEngine context
     // rules, so drop every such rule (assignment, animation and exclude rules
@@ -1896,6 +1883,35 @@ bool Settings::reset()
         return false;
     }
 
+    // Kept so a refused commit (an I/O error, or a file broken since it was
+    // last read) can put them back instead of losing them with the deletions,
+    // with the baseline the named-workspace edit was made against, which the
+    // put-back merges with disk like a preserving reload does.
+    const QList<LocalEdit> editsBeforeReset = collectLocalEdits();
+    const QVariantList namedBaselineBeforeReset = namedEntriesBaseline();
+
+    // Everything the closing reload announces, captured BEFORE the groups go.
+    // A reload's own capture would be taken after the clear, by which point the
+    // store already answers with defaults, so its diff would see no change and
+    // fire nothing. Without this a factory reset restored every value silently
+    // and QML bindings kept painting the old ones until the app was restarted:
+    // the user-visible shape of that bug is "Reset to Defaults did nothing".
+    // Handing this one capture to that reload also keeps every signal,
+    // settingsChanged() included, to one emission. A listener of the rules can
+    // reload config.json while they are written, so all of this is captured
+    // after that. The lists are the ones from before.
+    AnnouncedState beforeReset = captureAnnouncedState(false);
+    beforeReset.hasDisableLists = true;
+    beforeReset.disabledMonitors = listsBeforeReset.disabledMonitors;
+    beforeReset.disabledDesktops = listsBeforeReset.disabledDesktops;
+    beforeReset.disabledActivities = listsBeforeReset.disabledActivities;
+
+    // Read config.json again, because a delete removes only the keys that this
+    // process read. A key that another process just wrote would survive the
+    // reset. The unsaved edits go here too, and editsBeforeReset has them for
+    // a failed write.
+    m_configBackend->reparseConfiguration();
+
     // Delete all managed groups (reset nukes everything).
     for (const QString& groupName : managedGroupNames()) {
         m_configBackend->deleteGroup(groupName);
@@ -1910,8 +1926,8 @@ bool Settings::reset()
     deletePerScreenGroups(m_configBackend);
     // commit(), not sync(), for the same reason save() uses it: sync() is
     // allowed to return true for a write it merely scheduled (JsonBackend's
-    // Deferred policy debounces it), and the result gates whether the other two
-    // stores are touched at all.
+    // Deferred policy debounces it). The result decides whether the session file
+    // goes too, or the disable rules come back.
     //
     // The session file goes last, because nothing can put it back. Returning
     // on a failure is safe because deleteGroup only mutated the backend's
@@ -1920,18 +1936,20 @@ bool Settings::reset()
     if (!m_configBackend->commit()) {
         qCWarning(lcConfig) << "reset: failed to write the cleared configuration to disk — the deletions were "
                                "dropped and the previous values remain";
-        // Back out of the deletions: reparse (the deletions were in memory
-        // only), adopt the store from disk, merge the per-screen and
-        // virtual-screen members (reloadMembersKeepingEdits), and put the
-        // unsaved edits back. The reparse comes first so the reload's own
-        // capture already reads the restored values and announces nothing for
-        // values that never observably changed.
+        // Back out of the deletions, which were in memory only, and put the
+        // unsaved edits back over what the file holds. Nothing is announced
+        // until all of it is back, because a listener reads every setting.
+        // The steps are the ones of reloadFromDisk's preserving branch: the
+        // width pair is repaired before the baseline, and again after a kept
+        // edit to one half of it.
         m_configBackend->reparseConfiguration();
-        reloadFromDisk(true);
-        reapplyLocalEdits(editsBeforeReset, namedBaselineBeforeReset);
-        // A kept edit to one half of the width pair can disagree with the
-        // other half on disk, as in reloadFromDisk's preserving branch.
         normalizeScrollingColumnWidthValue();
+        captureBaseline();
+        reapplyLocalEdits(editsBeforeReset, namedBaselineBeforeReset);
+        normalizeScrollingColumnWidthValue();
+        if (!m_configBackend->loadFailed()) {
+            reloadMembersKeepingEdits();
+        }
         // The disable rules come back after that, because a listener of the
         // rule store can read or reload these settings.
         const bool rulesRestored = !hadDisableRules || m_ruleStore->commitAllRules(rulesBeforeReset);
@@ -1939,16 +1957,11 @@ bool Settings::reset()
             qCWarning(lcConfig) << "reset: failed to put the disable rules back, so they stay reset";
         }
         m_resetProblem = rulesRestored ? ResetProblem::ConfigNotWritten : ResetProblem::OnlyDisableLists;
-        // Diff against the true pre-reset observable state: silent when the
-        // restore is complete, which with the edits put back is the usual
-        // case, and one NOTIFY round for anything that still moved (a file
-        // changed on disk meanwhile).
-        emitAnimationProfileChangeIfMoved(beforeReset.animationProfile);
-        emitChangedEditorSettings(beforeReset.editor);
-        const bool propertiesMoved = emitChangedNotifyProperties(beforeReset.properties);
-        if (announceDisableListsIfMoved(beforeReset) || propertiesMoved) {
-            Q_EMIT settingsChanged();
-        }
+        // Compares everything with the state before the reset. It is silent
+        // when the restore is complete, and one round of signals for anything
+        // that moved, such as a value that another process wrote, or the
+        // disable lists when they stay reset.
+        reloadFromDisk(true, &beforeReset);
         return false;
     }
     if (!QFile::remove(ConfigDefaults::sessionFilePath()) && QFile::exists(ConfigDefaults::sessionFilePath())) {

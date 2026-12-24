@@ -264,6 +264,8 @@ public:
     /// `applyResult(false, …)`, leaves the page dirty) when
     /// `daemonChangedWhileDirty` is set and @p force is false, so an
     /// unconditional push can't silently clobber the daemon's newer rules.
+    /// After a file that could not be read, @p force does not count when the
+    /// file now has other rules, because the page has not warned about them.
     Q_INVOKABLE void asyncCommit(bool force = false);
 
     /// Discard staged edits and re-fetch from the daemon. The fetch is async,

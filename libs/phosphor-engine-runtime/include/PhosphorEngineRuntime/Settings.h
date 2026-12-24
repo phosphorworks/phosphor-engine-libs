@@ -671,7 +671,7 @@ public:
     // JSON string facade so the shader tree participates in the standard
     // Q_PROPERTY → SettingsController meta-object loop → setNeedsSave
     // wiring used by every other settings page (avoids per-feature
-    // dirty-tracking / notifyReload plumbing).
+    // dirty tracking).
     Q_PROPERTY(QString shaderProfileTreeJson READ shaderProfileTreeJson WRITE setShaderProfileTreeJson NOTIFY
                    shaderProfileTreeChanged)
     // Per-event animation timing tree — same meta-object dirty-tracking
