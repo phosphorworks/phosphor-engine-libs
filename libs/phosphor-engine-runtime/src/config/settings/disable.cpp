@@ -157,12 +157,37 @@ bool Settings::writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, in
     const auto axis = static_cast<DisableAxis>(axisInt);
     const QString modeToken = PhosphorZones::modeToWireString(mode);
 
+    // The store refuses each write until the next good load. A host can hold the
+    // reload of changed files, so look at the file again, as reset() does. Not
+    // during a screen rename: it moves the rules in memory, and a load would
+    // bring the old screen back. The write is refused then.
+    QStringList wanted = canonicalDisableEntries(axis, entries);
+    if (m_ruleStore->loadFailed() && m_screenRenameDepth == 0) {
+        const QStringList known = canonicalDisableEntries(axis, disableEntriesFor(mode, axisInt));
+        const AnnouncedState beforeRules = captureAnnouncedState(true);
+        m_ruleStore->load();
+        if (announceDisableListsIfMoved(beforeRules)) {
+            Q_EMIT settingsChanged();
+        }
+        // The caller made its list from the old one, so only the entries that
+        // it added or removed itself are its change. The rest is the file's.
+        const QStringList stored = canonicalDisableEntries(axis, disableEntriesFor(mode, axisInt));
+        wanted.removeIf([&](const QString& entry) {
+            return known.contains(entry) && !stored.contains(entry);
+        });
+        for (const QString& entry : stored) {
+            if (!known.contains(entry) && !wanted.contains(entry)) {
+                wanted.append(entry);
+            }
+        }
+    }
+
     // Snapshot the current entries for this (axis, mode) so a no-op write does
     // not fire a spurious changed signal. Both sides go through
     // canonicalDisableEntries — see it for what the canonical form is and why
     // a raw compare is not enough.
     const QStringList before = canonicalDisableEntries(axis, disableEntriesFor(mode, axisInt));
-    const QStringList after = canonicalDisableEntries(axis, entries);
+    const QStringList after = canonicalDisableEntries(axis, wanted);
 
     // No-op guard: when the canonical disable sets are equal there is nothing
     // to persist. Skip the kept-rebuild + commitAllRules walk entirely — the
