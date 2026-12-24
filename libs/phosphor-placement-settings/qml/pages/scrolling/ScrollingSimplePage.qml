@@ -67,6 +67,14 @@ SettingsFlickable {
         PlacementContext.settings.scrollingDefaultColumnWidthValue = v;
     }
 
+    // The setter of the style is hand-written on Settings: it also moves the
+    // thickness and the corner radius when they still have the values of the
+    // other style. So the style writes through it, not through the values of
+    // the page.
+    function setTabIndicatorStyle(v) {
+        PlacementContext.settings.scrollingTabIndicatorStyle = v;
+    }
+
     // Largest 1-based preset number the spin may offer: the shorter of the
     // live list and the schema's stored-index ceiling. Same rule as the
     // Columns page's presetSpinCeiling, over the same global key.
@@ -296,6 +304,7 @@ SettingsFlickable {
                         Accessible.name: PlacementI18n.i18n("Tab indicator style")
                         controller: root.controller
                         anchor: "tabIndicatorStyle"
+                        setter: root.setTabIndicatorStyle
                     }
                 }
 

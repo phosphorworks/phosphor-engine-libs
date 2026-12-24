@@ -69,6 +69,10 @@ QVariantMap scrollingConstants()
         {QStringLiteral("tabGapsBetweenMax"), ConfigDefaults::scrollingTabIndicatorGapsBetweenTabsMax()},
         {QStringLiteral("tabCornerRadiusPill"), ConfigDefaults::scrollingTabIndicatorCornerRadiusPill()},
         {QStringLiteral("tabCornerRadiusMax"), ConfigDefaults::scrollingTabIndicatorCornerRadiusMax()},
+        // The default radius of each style, at the index of its stored value.
+        {QStringLiteral("tabCornerRadiusByStyle"),
+         QVariantList{ConfigDefaults::scrollingTabIndicatorCornerRadiusForStyle(0),
+                      ConfigDefaults::scrollingTabIndicatorCornerRadiusForStyle(1)}},
     };
 }
 

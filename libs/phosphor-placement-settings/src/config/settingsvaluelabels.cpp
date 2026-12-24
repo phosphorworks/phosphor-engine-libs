@@ -348,7 +348,7 @@ const QHash<QString, ValueDescriptor>& descriptorTable()
         t.insert(pairKey(CD::scrollingTabIndicatorGroup(), CD::gapsBetweenTabsKey()), number(px));
         // The corner radius reads as plain pixels even though -1 is the PILL
         // sentinel ("fully rounded", and configdefaults_scrolling.h pins the
-        // floor to it. 0 is an honest square, the shipped default). The
+        // floor to it. 0 is an honest square). The
         // profile diff therefore shows "-1 px" for a pill, which reads as
         // nonsense. Left as is: a unit table maps a key to a unit, and a
         // sentinel needs a value RENDERER, which is a different mechanism

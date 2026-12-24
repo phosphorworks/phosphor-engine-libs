@@ -203,6 +203,47 @@ private Q_SLOTS:
         QCOMPARE(settings.scrollingTabIndicatorWidth(), 9);
     }
 
+    /// A page writes the style through the setter of Settings, because that
+    /// one moves the thickness and the radius with it. A write through
+    /// `values` does not.
+    void style_goesThroughTheSetter_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("tabs page") << QStringLiteral("ScrollingTabsPage.qml");
+        QTest::newRow("simple page") << QStringLiteral("ScrollingSimplePage.qml");
+    }
+    void style_goesThroughTheSetter()
+    {
+        QFETCH(QString, file);
+        QFile qml(QStringLiteral(P_MODULE_QML_DIR "/pages/scrolling/") + file);
+        QVERIFY(qml.open(QIODevice::ReadOnly));
+        const QString text = QString::fromUtf8(qml.readAll());
+        static const QRegularExpression bound(
+            QStringLiteral("anchor: \"tabIndicatorStyle\"\\s+setter: root\\.setTabIndicatorStyle\\b"));
+        QVERIFY(bound.match(text).hasMatch());
+        static const QRegularExpression setter(
+            QStringLiteral("function setTabIndicatorStyle\\(v\\) \\{\\s+"
+                           "PlacementContext\\.settings\\.scrollingTabIndicatorStyle = v;"));
+        QVERIFY(setter.match(text).hasMatch());
+    }
+
+    /// The "Fully rounded tabs" switch, turned off, writes the radius of the
+    /// style. It is the default, so the radius goes on to follow the style.
+    void radiusByStyle_isTheDefaultOfEachStyle()
+    {
+        IsolatedConfigGuard guard;
+        Settings settings;
+        ScrollingTabsPage tabs(settings);
+        const QVariantMap constants = tabs.page.parts().value(QStringLiteral("scrollingConstants")).toMap();
+        const QVariantList byStyle = constants.value(QStringLiteral("tabCornerRadiusByStyle")).toList();
+        QCOMPARE(byStyle.size(), 2);
+        for (const int style :
+             {ConfigDefaults::scrollingTabIndicatorStyleChips(), ConfigDefaults::scrollingTabIndicatorStyleBar()}) {
+            settings.setScrollingTabIndicatorStyle(style);
+            QCOMPARE(byStyle.at(style).toInt(), settings.scrollingTabIndicatorCornerRadius());
+        }
+    }
+
     /// Every anchor of the data is bound in ScrollingTabsPage.qml, and every
     /// section of the data is a card there.
     void data_anchorsAreThePageAnchors()

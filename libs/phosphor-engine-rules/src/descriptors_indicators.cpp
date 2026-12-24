@@ -215,7 +215,7 @@ void appendIndicatorsDescriptors(QList<ActionDescriptor>& out)
                      .kind = QStringLiteral("number"),
                      .min = 0.0,
                      .max = kMaxTabIndicatorGap,
-                     .defaultDisplay = 0.0}},
+                     .defaultDisplay = 4.0}},
         .category = QStringLiteral("tabIndicator"),
         .displayOrder = 9,
         .tags = {QString(Tag::LayoutEngine)},
@@ -237,9 +237,10 @@ void appendIndicatorsDescriptors(QList<ActionDescriptor>& out)
                      .kind = QStringLiteral("number"),
                      .min = kTabIndicatorCornerRadiusPill,
                      .max = kMaxTabIndicatorCornerRadius,
-                     // Square, the shipped default. The pill sentinel is a
-                     // value the user opts into, not one a fresh rule seeds.
-                     .defaultDisplay = 0.0}},
+                     // The shipped default, the radius of a bar. The pill
+                     // sentinel is a value the user opts into, not one a
+                     // fresh rule seeds.
+                     .defaultDisplay = 2.0}},
         .category = QStringLiteral("tabIndicator"),
         .displayOrder = 10,
         .tags = {QString(Tag::LayoutEngine)},

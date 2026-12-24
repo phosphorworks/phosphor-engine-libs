@@ -405,8 +405,9 @@ void Settings::setScrollingTabIndicatorStyle(int style)
         return;
     }
 
-    // Every value is in the store before the first signal, so no handler reads
-    // the new style with the thickness or the radius of the old one.
+    // Every value is in the store before the first property signal, so no
+    // handler of one reads the new style with the thickness or the radius of
+    // the old one.
     const auto reseed = [&](const QString& key, int ofBefore, int ofAfter) {
         if (ofBefore == ofAfter || m_store->read<int>(group, key) != ofBefore) {
             return false;

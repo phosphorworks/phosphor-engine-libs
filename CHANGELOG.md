@@ -152,6 +152,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   list until they got a zone, so a map of the desktop was empty. `windowStateChanged` tells when such a window opens
   (`opened`), goes to a different desktop or screen (`desktop_changed`, `screen_changed`) and closes (`closed`). A
   floating window that skips the taskbar is not in the list.
+- `phosphor-placement-settings`: a change of the tab style on the settings pages also changes the thickness of the tabs,
+  as a change over the settings service does. It left chips with the thickness of a bar.
 - `phosphor-tile-engine`: two desktops of one screen can run different algorithms, and each keeps its split ratio, its
   master count and the layout that a script saved. Before, a switch between them set these back on both. A desktop also
   keeps its values when only another desktop has a ratio or a master count from a rule. A screen with an algorithm of
