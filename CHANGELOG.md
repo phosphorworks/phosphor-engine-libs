@@ -67,6 +67,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   look and an "In use" label. Earlier, the page highlighted the default layout or the first card, also when another
   layout was assigned. The selection is now the border of the card, and a separate inset frame shows focus from the
   keyboard. The corner buttons of a card take no focus, so Space on a card never toggles a flag of the layout.
+- `phosphor-engine-runtime`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a rule on the number of tiled windows uses
+  the count of the desktop and the activity that the registry is asked about, also for a hidden desktop. Before, a
+  hidden desktop got the count of the desktop in view, so its mode and its algorithm could be wrong. `AutotileEngine`
+  and `ScrollEngine` have the new function `stateForContext()` for this. It is not virtual, so the ABI stays the same.
 
 ## [0.3.0] - 2026-12-19
 

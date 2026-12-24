@@ -1194,10 +1194,16 @@ private:
     void applyChangedAssignments(const QSet<QString>& changed);
 
     /// The tiled-window count of @p screenId's live tiling state, or nullopt
-    /// when neither tiling engine runs on it. Backs the registry's
-    /// TiledWindowCount provider and the screen states the layout adaptor
-    /// publishes.
+    /// when neither tiling engine runs on it. Backs the screen states the
+    /// layout adaptor publishes.
     std::optional<int> tiledWindowCountForScreen(const QString& screenId) const;
+
+    /// The tiled-window count of the context (@p screenId, @p desktop,
+    /// @p activity), in view or hidden, or nullopt when nothing tiles there. A
+    /// @p desktop of 0 or an empty @p activity stands for the one in view.
+    /// Backs the registry's TiledWindowCount provider. It asks the registry for
+    /// the mode of the context, so the provider must not call it again meanwhile.
+    std::optional<int> tiledWindowCountForContext(const QString& screenId, int desktop, const QString& activity) const;
 
     /**
      * @brief Recompute each effective screen's active assignment id, publish the
