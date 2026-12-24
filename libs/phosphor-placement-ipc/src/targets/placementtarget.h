@@ -14,6 +14,10 @@
 #include <QJsonObject>
 #include <QList>
 #include <QObject>
+#include <QSet>
+#include <QString>
+#include <QStringList>
+#include <QVariant>
 
 namespace PhosphorPlacementIpc {
 
@@ -30,6 +34,26 @@ public:
     Q_INVOKABLE QJsonArray zones(const QString& screen = {});
     Q_INVOKABLE QJsonArray tiles(const QString& screen = {});
     Q_INVOKABLE QJsonArray shortcuts();
+
+    Q_INVOKABLE QJsonObject activate(const QString& windowId);
+    Q_INVOKABLE QJsonObject setFloating(const QString& windowId, bool floating);
+    Q_INVOKABLE QJsonObject toggleFloating(const QString& windowId);
+    Q_INVOKABLE QJsonObject moveToZone(const QString& windowId, const QVariant& zone, const QString& screen = {});
+    Q_INVOKABLE QJsonObject moveToDesktop(const QString& windowId, int desktop);
+    Q_INVOKABLE QJsonObject swap(const QString& windowId, const QString& otherWindowId);
+    Q_INVOKABLE QJsonObject restoreSize();
+    Q_INVOKABLE QJsonObject promote(const QString& windowId);
+    Q_INVOKABLE QJsonObject focusDirection(const QString& direction, const QString& screen = {});
+    Q_INVOKABLE QJsonObject resizeStep(const QString& windowId, const QStringList& edges, int dx, int dy);
+    Q_INVOKABLE QJsonObject snapAll(const QString& screen = {});
+    Q_INVOKABLE QJsonObject resnap(const QString& screen = {});
+    Q_INVOKABLE QJsonObject retile(const QString& screen = {});
+    Q_INVOKABLE QJsonObject toggleTiling(const QString& screen = {});
+    Q_INVOKABLE QJsonObject setDropProxy(const QString& screen, const QJsonObject& proxy);
+    Q_INVOKABLE QJsonObject clearDropProxy(const QString& screen = {});
+
+    void connectionClosed(quint64 connection) override;
+    void releaseAll() override;
 
     void setLocked(bool locked);
     [[nodiscard]] bool isLocked() const
@@ -63,6 +87,11 @@ private:
     }
 
     PlacementStatus currentStatus() const;
+    /// Does @p action with the ID that the engine has for the window.
+    template<typename Action>
+    QJsonObject withWindow(const QString& windowId, Action action);
+    template<typename Action>
+    QJsonObject withScreen(const QString& screen, Action action);
     /// Reads the stale parts again.
     void refresh() override;
     /// Reads the stale parts that a client waits for.
@@ -84,6 +113,8 @@ private:
     QString m_focusedWindow;
     QHash<QString, QList<TileInfo>> m_tiles;
     PlacementStatus m_known;
+    // The connections that gave a drop proxy.
+    QSet<quint64> m_proxyOwners;
 };
 
 } // namespace PhosphorPlacementIpc

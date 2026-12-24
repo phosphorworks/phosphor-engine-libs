@@ -48,19 +48,6 @@ using PhosphorZones::LayoutRegistry;
 
 namespace {
 
-QString modeName(AssignmentEntry::Mode mode)
-{
-    switch (mode) {
-    case AssignmentEntry::Autotile:
-        return QString(Mode::Tiling);
-    case AssignmentEntry::Scrolling:
-        return QString(Mode::Scrolling);
-    case AssignmentEntry::Snapping:
-        break;
-    }
-    return QString(Mode::Snapping);
-}
-
 /// The ID of the algorithm in the target `layouts`.
 QString algorithmLayout(const QString& algorithm)
 {

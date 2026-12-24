@@ -304,6 +304,11 @@ public Q_SLOTS:
      *  other than the one that registered it is refused (returns false); an
      *  empty one, and an unowned proxy, are not checked. */
     bool unregisterDropProxy(const QString& screenId, const QString& owner = QString());
+    /// Whether any peer registered a proxy for the monitor.
+    [[nodiscard]] bool hasDropProxy(const QString& screenId) const
+    {
+        return m_dropProxies.hasProxy(screenId);
+    }
 
     /** Forward mouse wheel delta to zone selector for scrolling during drag.
      *  Compositor-only (#1155): any other bus caller is answered AccessDenied. */

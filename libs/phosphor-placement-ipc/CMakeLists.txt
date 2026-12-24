@@ -39,6 +39,12 @@ endif()
 if(NOT TARGET PhosphorLayoutApi::PhosphorLayoutApi)
     find_package(PhosphorLayoutApi CONFIG REQUIRED)
 endif()
+if(NOT TARGET PhosphorContextResolver::PhosphorContextResolver)
+    find_package(PhosphorContextResolver CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorScrollEngine::PhosphorScrollEngine)
+    find_package(PhosphorScrollEngine CONFIG REQUIRED)
+endif()
 if(NOT TARGET PhosphorScreens::PhosphorScreens)
     find_package(PhosphorScreens CONFIG REQUIRED)
 endif()
@@ -103,16 +109,22 @@ add_library(PhosphorPlacementIpcHost SHARED
     src/placementipchost.cpp
     src/targets/assignmentstarget.cpp
     src/targets/assignmentstarget.h
+    src/targets/daemontarget.cpp
+    src/targets/daemontarget.h
     src/targets/desktopstarget.cpp
     src/targets/desktopstarget.h
     src/targets/enginetarget.cpp
     src/targets/enginetarget.h
     src/targets/layoutstarget.cpp
     src/targets/layoutstarget.h
+    src/targets/overlaytarget.cpp
+    src/targets/overlaytarget.h
     src/targets/placementreads.cpp
     src/targets/placementreads.h
     src/targets/placementtarget.cpp
     src/targets/placementtarget.h
+    src/targets/placementwrites.cpp
+    src/targets/placementwrites.h
     src/targets/rulestarget.cpp
     src/targets/rulestarget.h
     src/targets/screenstarget.cpp
@@ -135,10 +147,12 @@ target_link_libraries(PhosphorPlacementIpcHost
         PhosphorEngineRuntime::PhosphorEngineRuntime
     PRIVATE
         Qt6::Gui
+        PhosphorContextResolver::PhosphorContextResolver
         PhosphorEngine::PhosphorEngine
         PhosphorIdentity::PhosphorIdentity
         PhosphorLayoutApi::PhosphorLayoutApi
         PhosphorScreens::PhosphorScreens
+        PhosphorScrollEngine::PhosphorScrollEngine
         PhosphorWorkspaces::PhosphorWorkspaces
         PhosphorZones::PhosphorZones
 )

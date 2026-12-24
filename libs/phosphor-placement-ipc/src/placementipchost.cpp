@@ -4,8 +4,10 @@
 #include <PhosphorPlacementIpc/PlacementIpcHost.h>
 
 #include "targets/assignmentstarget.h"
+#include "targets/daemontarget.h"
 #include "targets/desktopstarget.h"
 #include "targets/layoutstarget.h"
+#include "targets/overlaytarget.h"
 #include "targets/placementtarget.h"
 #include "targets/rulestarget.h"
 #include "targets/screenstarget.h"
@@ -104,6 +106,7 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     , d(std::make_unique<Private>())
 {
     // No parent: close() deletes them.
+    auto* const daemon = options.quit || options.supportReport ? new DaemonTarget(runtime, options) : nullptr;
     d->placement = new PlacementTarget(runtime, std::move(options));
     auto* const screens = new ScreensTarget(runtime);
     auto* const desktops = new DesktopsTarget(runtime);
@@ -118,6 +121,10 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     d->add(Target::Layouts, layouts);
     d->add(Target::Assignments, assignments);
     d->add(Target::Rules, rules);
+    d->add(Target::Overlay, new OverlayTarget(runtime));
+    if (daemon) {
+        d->add(Target::Daemon, daemon);
+    }
     d->forward(Target::Placement, d->placement, &PlacementTarget::statusChanged, Event::StatusChanged);
     d->forward(Target::Placement, d->placement, &PlacementTarget::windowsChanged, Event::WindowsChanged);
     d->forward(Target::Placement, d->placement, &PlacementTarget::focusChanged, Event::FocusChanged);
@@ -170,12 +177,25 @@ bool PlacementIpcHost::registerOn(PhosphorIpc::IpcRouter& router)
                         }
                     }
                 });
+        connect(&router, &PhosphorIpc::IpcRouter::connectionClosed, this, [this](quint64 connection) {
+            for (const Private::Entry& entry : d->entries) {
+                if (entry.target) {
+                    entry.target->connectionClosed(connection);
+                }
+            }
+        });
     }
     return true;
 }
 
 void PlacementIpcHost::unregister()
 {
+    // No connectionClosed() comes after this.
+    for (const Private::Entry& entry : d->entries) {
+        if (entry.target) {
+            entry.target->releaseAll();
+        }
+    }
     const QList<QPointer<PhosphorIpc::IpcRouter>> routers = std::exchange(d->routers, {});
     for (const QPointer<PhosphorIpc::IpcRouter>& router : routers) {
         if (router) {

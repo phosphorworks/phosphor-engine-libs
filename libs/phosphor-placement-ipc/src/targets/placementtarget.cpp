@@ -4,12 +4,14 @@
 #include "placementtarget.h"
 
 #include "placementreads.h"
+#include "placementwrites.h"
 
 #include <PhosphorPlacementIpc/Names.h>
 
 #include <PhosphorEngine/WindowMetadata.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorEngineRuntime/ControlService.h>
+#include <PhosphorEngineRuntime/DragResolver.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/RuleService.h>
@@ -23,6 +25,9 @@
 #include <PhosphorWorkspaces/ActivityManager.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/LayoutRegistry.h>
+
+#include <QHash>
+#include <QJsonDocument>
 
 #include <algorithm>
 #include <optional>
@@ -42,6 +47,12 @@ WindowInfo knownForm(WindowInfo window, bool isLocked)
         window.title.clear();
     }
     return window;
+}
+
+/// The name of a client for the owner of a drop proxy. No bus name has this form.
+QString ownerName(quint64 connection)
+{
+    return connection == 0 ? QString() : QStringLiteral("ipc:%1").arg(connection);
 }
 
 } // namespace
@@ -149,6 +160,12 @@ PlacementStatus PlacementTarget::currentStatus() const
         status.capabilities.append(QString(Capability::Activities));
     }
     status.capabilities.append(QString(Capability::VirtualScreens));
+    if (m_options.supportReport) {
+        status.capabilities.append(QString(Capability::SupportReport));
+    }
+    if (m_options.quit) {
+        status.capabilities.append(QString(Capability::Quit));
+    }
     status.revision = m_revision;
     status.tilingEnabled = engine()->tilingService()->enabled();
     status.managedScreens = engine()->tilingService()->managedScreens();
@@ -253,6 +270,238 @@ QJsonArray PlacementTarget::tiles(const QString& screen)
 QJsonArray PlacementTarget::shortcuts()
 {
     return listToJson(readShortcuts(*engine()));
+}
+
+template<typename Action>
+QJsonObject PlacementTarget::withWindow(const QString& windowId, Action action)
+{
+    const Outcome<QString> id = findWindow(*engine(), windowId);
+    if (!id) {
+        return fail(id.error());
+    }
+    if (const Outcome<void> outcome = action(*id); !outcome) {
+        return fail(outcome.error());
+    }
+    return {{QStringLiteral("windowId"), *id}};
+}
+
+template<typename Action>
+QJsonObject PlacementTarget::withScreen(const QString& screen, Action action)
+{
+    const std::optional<QString> id = screenArgument(screen);
+    if (!id) {
+        return {};
+    }
+    if (const Outcome<void> outcome = action(*engine(), *id); !outcome) {
+        return fail(outcome.error());
+    }
+    return {{QStringLiteral("screen"), *id}};
+}
+
+QJsonObject PlacementTarget::activate(const QString& windowId)
+{
+    return withWindow(windowId, [this](const QString& id) {
+        engine()->windowTracker()->activateWindow(id);
+        return Outcome<void>();
+    });
+}
+
+QJsonObject PlacementTarget::setFloating(const QString& windowId, bool floating)
+{
+    QJsonObject result = withWindow(windowId, [&](const QString& id) {
+        return PhosphorPlacementIpc::setFloating(*engine(), id, floating);
+    });
+    if (!result.isEmpty()) {
+        result.insert(QStringLiteral("floating"), floating);
+    }
+    return result;
+}
+
+QJsonObject PlacementTarget::toggleFloating(const QString& windowId)
+{
+    const Outcome<QString> id = findWindow(*engine(), windowId);
+    return id ? setFloating(*id, !engine()->windowTracker()->isWindowFloating(*id)) : fail(id.error());
+}
+
+QJsonObject PlacementTarget::moveToZone(const QString& windowId, const QVariant& zone, const QString& screen)
+{
+    const QString name = zone.toString();
+    if (name.isEmpty() || zone.typeId() == QMetaType::Bool) {
+        return failArgument(QStringLiteral("zone"), QStringLiteral("not a number or an ID"));
+    }
+    if (!screen.isEmpty() && !screenArgument(screen)) {
+        return {};
+    }
+    QJsonObject result = withWindow(windowId, [&](const QString& id) {
+        return PhosphorPlacementIpc::moveToZone(*engine(), id, name, screen);
+    });
+    if (!result.isEmpty()) {
+        const QString id = result.value(QLatin1StringView("windowId")).toString();
+        result.insert(QStringLiteral("zones"),
+                      QJsonArray::fromStringList(engine()->windowTracker()->getMultiZoneForWindow(id)));
+    }
+    return result;
+}
+
+QJsonObject PlacementTarget::moveToDesktop(const QString& windowId, int desktop)
+{
+    const PhosphorWorkspaces::VirtualDesktopManager* const desktops = engine()->virtualDesktopManager();
+    if (desktop < 1 || desktop > (desktops ? std::max(1, desktops->desktopCount()) : 1)) {
+        return fail({.code = QString(Error::NoDesktop), .message = QStringLiteral("no desktop %1").arg(desktop)});
+    }
+    return withWindow(windowId, [&](const QString& id) {
+        engine()->windowTracker()->moveWindowToDesktop(id, desktop);
+        return Outcome<void>();
+    });
+}
+
+QJsonObject PlacementTarget::swap(const QString& windowId, const QString& otherWindowId)
+{
+    const Outcome<QString> other = findWindow(*engine(), otherWindowId);
+    if (!other) {
+        return fail(other.error());
+    }
+    if (findWindow(*engine(), windowId).value_or(QString()) == *other) {
+        return failArgument(QStringLiteral("otherWindowId"), QStringLiteral("the same window"));
+    }
+    return withWindow(windowId, [&](const QString& id) {
+        return swapWindows(*engine(), id, *other);
+    });
+}
+
+QJsonObject PlacementTarget::restoreSize()
+{
+    return withWindow(QStringLiteral("active"), [this](const QString&) {
+        return restoreFocusedSize(*engine());
+    });
+}
+
+QJsonObject PlacementTarget::promote(const QString& windowId)
+{
+    return withWindow(windowId, [this](const QString& id) {
+        return promoteWindow(*engine(), id);
+    });
+}
+
+QJsonObject PlacementTarget::focusDirection(const QString& direction, const QString& screen)
+{
+    static const QStringList directions{QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("up"),
+                                        QStringLiteral("down"), QStringLiteral("next"),  QStringLiteral("previous")};
+    if (!directions.contains(direction)) {
+        return failArgument(QStringLiteral("direction"),
+                            QStringLiteral("not one of %1").arg(directions.join(QStringLiteral(", "))));
+    }
+    const std::optional<QString> id = screenArgument(screen);
+    if (!id) {
+        return {};
+    }
+    const Outcome<QString> window = focusInDirection(*engine(), direction, *id);
+    return window ? QJsonObject{{QStringLiteral("windowId"), *window}} : fail(window.error());
+}
+
+QJsonObject PlacementTarget::resizeStep(const QString& windowId, const QStringList& edges, int dx, int dy)
+{
+    using PhosphorEngine::ResizeEdge;
+    using PhosphorEngine::ResizeEdges;
+    static const QHash<QString, ResizeEdge> names{{QStringLiteral("left"), ResizeEdge::Left},
+                                                  {QStringLiteral("right"), ResizeEdge::Right},
+                                                  {QStringLiteral("top"), ResizeEdge::Top},
+                                                  {QStringLiteral("bottom"), ResizeEdge::Bottom}};
+    ResizeEdges moved;
+    for (int i = 0; i < edges.size(); ++i) {
+        const ResizeEdge edge = names.value(edges.at(i), ResizeEdge::None);
+        if (edge == ResizeEdge::None) {
+            return failArgument(QStringLiteral("edges"), QStringLiteral("not left, right, top or bottom"), i);
+        }
+        moved |= edge;
+    }
+    const auto has = [moved](ResizeEdge a, ResizeEdge b) {
+        return moved.testFlag(a) && moved.testFlag(b);
+    };
+    if (!moved || has(ResizeEdge::Left, ResizeEdge::Right) || has(ResizeEdge::Top, ResizeEdge::Bottom)) {
+        return failArgument(QStringLiteral("edges"), QStringLiteral("one edge, or two that meet in a corner"));
+    }
+    return withWindow(windowId, [&](const QString& id) {
+        return PhosphorPlacementIpc::resizeStep(*engine(), id, moved, {dx, dy});
+    });
+}
+
+QJsonObject PlacementTarget::snapAll(const QString& screen)
+{
+    return withScreen(screen, &snapAllWindows);
+}
+
+QJsonObject PlacementTarget::resnap(const QString& screen)
+{
+    return withScreen(screen, &resnapWindows);
+}
+
+QJsonObject PlacementTarget::retile(const QString& screen)
+{
+    return withScreen(screen, &retileWindows);
+}
+
+QJsonObject PlacementTarget::toggleTiling(const QString& screen)
+{
+    const std::optional<QString> id = screenArgument(screen);
+    if (!id) {
+        return {};
+    }
+    const Outcome<ScreenMode> mode = PhosphorPlacementIpc::toggleTiling(*engine(), *id);
+    return mode ? QJsonObject{{QStringLiteral("screen"), *id}, {QStringLiteral("mode"), modeName(*mode)}}
+                : fail(mode.error());
+}
+
+QJsonObject PlacementTarget::setDropProxy(const QString& screen, const QJsonObject& proxy)
+{
+    using PhosphorEngineRuntime::DropProxyRegistration;
+    const std::optional<QString> id = monitorArgument(screen);
+    if (!id) {
+        return {};
+    }
+    const QString json = QString::fromUtf8(QJsonDocument(proxy).toJson(QJsonDocument::Compact));
+    switch (engine()->dragResolver()->registerDropProxy(*id, json, ownerName(connectionId()))) {
+    case DropProxyRegistration::Registered:
+        break;
+    case DropProxyRegistration::RefusedOwner:
+        return fail(PhosphorIpc::ErrorCode::AccessDenied,
+                    QStringLiteral("another client has the drop proxy of '%1'").arg(*id));
+    case DropProxyRegistration::Rejected:
+        return failArgument(QStringLiteral("proxy"), QStringLiteral("not a drop proxy"));
+    }
+    m_proxyOwners.insert(connectionId());
+    return {{QStringLiteral("screen"), *id}};
+}
+
+QJsonObject PlacementTarget::clearDropProxy(const QString& screen)
+{
+    PhosphorEngineRuntime::DragResolver* const drags = engine()->dragResolver();
+    // The monitor of a proxy can go away first.
+    const std::optional<QString> id =
+        !screen.isEmpty() && drags->hasDropProxy(screen) ? std::optional(screen) : monitorArgument(screen);
+    if (!id) {
+        return {};
+    }
+    if (!drags->unregisterDropProxy(*id, ownerName(connectionId()))) {
+        return fail(PhosphorIpc::ErrorCode::AccessDenied,
+                    QStringLiteral("another client has the drop proxy of '%1'").arg(*id));
+    }
+    return {{QStringLiteral("screen"), *id}};
+}
+
+void PlacementTarget::connectionClosed(quint64 connection)
+{
+    if (m_proxyOwners.remove(connection) && connection != 0 && engine()) {
+        engine()->dragResolver()->dropProxyOwnerGone(ownerName(connection));
+    }
+}
+
+void PlacementTarget::releaseAll()
+{
+    const QSet<quint64> owners = m_proxyOwners;
+    for (const quint64 connection : owners) {
+        connectionClosed(connection);
+    }
 }
 
 void PlacementTarget::setLocked(bool locked)
@@ -414,6 +663,40 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
     const QList<IpcArgumentInfo> screenArguments{
         {.name = QStringLiteral("screen"),
          .description = QStringLiteral("The ID. Empty is the screen with the focus.")}};
+    const auto argument = [](const char* name, const char* description) {
+        return IpcArgumentInfo{.name = QString::fromLatin1(name), .description = QString::fromLatin1(description)};
+    };
+    const IpcArgumentInfo window = argument("windowId", "The ID, or `active` for the window with the focus.");
+    const IpcArgumentInfo monitor = argument("screen", "The ID of the monitor. Empty is the one with the focus.");
+    const IpcResultInfo windowResult{.description = QStringLiteral("The window."),
+                                     .fields = {field("windowId", "Its ID.")}};
+    const IpcResultInfo floatingResult{.description = QStringLiteral("The window."),
+                                       .fields = {field("windowId", "Its ID."), field("floating", "Its new state.")}};
+    const IpcResultInfo screenResult{.description = QStringLiteral("The screen."),
+                                     .fields = {field("screen", "Its ID.")}};
+    const IpcErrorInfo noWindow{QString::fromLatin1(ErrorCode::NoWindow), QStringLiteral("There is no such window.")};
+    const IpcErrorInfo noMonitor{QString::fromLatin1(ErrorCode::NoScreen), QStringLiteral("There is no such monitor.")};
+    const IpcErrorInfo notOwner{QString::fromLatin1(ErrorCode::AccessDenied),
+                                QStringLiteral("Another client gave the one of this monitor.")};
+    const IpcErrorInfo invalid{QString::fromLatin1(ErrorCode::InvalidArg),
+                               QStringLiteral("An argument is wrong. The detail names it.")};
+    const IpcErrorInfo off{QString(Error::WrongMode), QStringLiteral("The user turned the mode of the screen off.")};
+    const IpcErrorInfo noZones{QString(Error::WrongMode),
+                               QStringLiteral("The screen has no zones, or the user turned snapping off.")};
+    const IpcErrorInfo noTiles{QString(Error::WrongMode),
+                               QStringLiteral("The screen does not tile, or the user turned tiling off.")};
+    const IpcErrorInfo refused{
+        QString(Error::Refused),
+        QStringLiteral("The engine did not do it. The detail has a `reason` where the engine gives one.")};
+    const auto action = [](const char* name, const char* description, const QList<IpcArgumentInfo>& arguments,
+                           const IpcResultInfo& result, const QList<IpcErrorInfo>& errors) {
+        return IpcFunctionInfo{.name = QString::fromLatin1(name),
+                               .lockClass = IpcLockClass::Refused,
+                               .description = QString::fromLatin1(description),
+                               .arguments = arguments,
+                               .result = result,
+                               .errors = errors};
+    };
     return {
         {.name = QStringLiteral("status"),
          .lockClass = IpcLockClass::Allowed,
@@ -483,6 +766,74 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
                                    "mode",
                                    "Where it works: `all`, `snapping`, `tiling`, `scrolling`, `layouts` or `managed`."),
                                field("sequences", "Each key sequence that starts it. Empty without one.")}}},
+        action("activate", "Asks the compositor to give a window the focus.", {window}, windowResult, {noWindow}),
+        action("setFloating", "Takes a window out of the layout, or puts it back.",
+               {window, argument("floating", "True takes it out.")}, floatingResult, {noWindow, off, refused}),
+        action("toggleFloating", "Takes a window out of the layout, or puts it back.", {window}, floatingResult,
+               {noWindow, off, refused}),
+        action("moveToZone", "Puts a window into a zone, in the layout for its desktop.",
+               {window, argument("zone", "The number of the zone from 1, or its ID."),
+                argument("screen", "The ID of the screen. Empty is the one of the window, or the one with the ID.")},
+               {.description = QStringLiteral("The window."),
+                .fields = {field("windowId", "Its ID."), field("zones", "The IDs of its zones.")}},
+               {noWindow,
+                noScreenInfo(),
+                noZones,
+                {QString(Error::NoZone), QStringLiteral("There is no such zone.")},
+                invalid,
+                refused}),
+        action("moveToDesktop",
+               "Asks the compositor to move a window. The event windowsChanged tells when it is there.",
+               {window, argument("desktop", "The number of the desktop, from 1.")}, windowResult,
+               {noWindow, {QString(Error::NoDesktop), QStringLiteral("There is no such desktop.")}}),
+        action("swap", "Lets two windows change their places. Both snap, or both tile on one screen.",
+               {window, argument("otherWindowId", "The ID of the other window, or `active`.")}, windowResult,
+               {noWindow,
+                {QString(Error::WrongMode), QStringLiteral("They have other modes, or the screen scrolls.")},
+                invalid,
+                refused}),
+        action("restoreSize",
+               "Takes the window with the focus out of its place, with its own size. A floating window that was tiled "
+               "goes back.",
+               {}, windowResult, {noWindow, off, refused}),
+        action("promote", "Makes a window the first tile of its screen.", {window}, windowResult,
+               {noWindow, noTiles, refused}),
+        action(
+            "focusDirection",
+            "Gives the next window in a direction the focus. When the focus is on another screen, it goes to a "
+            "window of this one.",
+            {argument("direction", "`left`, `right`, `up`, `down`, `next` or `previous`."), screenArguments.first()},
+            {.description = QStringLiteral("The window that gets the focus."),
+             .fields = {field("windowId", "Its ID.")}},
+            {noScreenInfo(), off, invalid, {QString(Error::NoTarget), QStringLiteral("No window is there.")}, refused}),
+        action("resizeStep", "Moves the edges of a window, and what is next to them.",
+               {window, argument("edges", "One of `left`, `right`, `top` and `bottom`, or two that meet in a corner."),
+                argument("dx", "The pixels to the right."), argument("dy", "The pixels to the bottom.")},
+               windowResult, {noWindow, off, invalid, refused}),
+        action("snapAll", "Puts each window that is in no zone into an empty one.", screenArguments, screenResult,
+               {noScreenInfo(), noZones, refused}),
+        action("resnap", "Puts the windows in zones back to the size of their zones.", screenArguments, screenResult,
+               {noScreenInfo(), noZones, refused}),
+        action("retile", "Places the windows of a screen again.", screenArguments, screenResult,
+               {noScreenInfo(),
+                {QString(Error::WrongMode), QStringLiteral("The screen has zones, or the user turned its mode off.")},
+                refused}),
+        action(
+            "toggleTiling",
+            "Changes the mode of a screen between `snapping` and `tiling`. A screen that scrolls changes to `tiling`.",
+            screenArguments,
+            {.description = QStringLiteral("The new mode."),
+             .fields = {field("screen", "The ID of the screen."), field("mode", "The mode.")}},
+            {noScreenInfo(), refused}),
+        action("setDropProxy",
+               "Registers a picture of the windows on a monitor, which takes the windows that the user drops on it. It "
+               "ends when the connection closes.",
+               {monitor,
+                argument("proxy",
+                         "The place of the picture and of its cells. The keys are the ones of "
+                         "PhosphorProtocol::Service::DropProxyKey.")},
+               screenResult, {noMonitor, notOwner, invalid}),
+        action("clearDropProxy", "Ends setDropProxy().", {monitor}, screenResult, {noMonitor, notOwner, invalid}),
     };
 }
 

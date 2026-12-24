@@ -7,10 +7,12 @@
 
 #include <PhosphorIpc/IpcAccess.h>
 
+#include <QFuture>
 #include <QObject>
 #include <QString>
 #include <QtCore/qtclasshelpermacros.h>
 
+#include <functional>
 #include <memory>
 
 namespace PhosphorEngineRuntime {
@@ -33,6 +35,16 @@ struct HostOptions
     Mode mode = Mode::InProcessCompositor;
     QString hostName = {};
     QString hostVersion = {};
+
+    using Quit = std::function<void()>;
+    using SupportReport = std::function<QFuture<QString>(int sinceMinutes)>;
+    /// daemon.quit(). It runs from the event loop, after the answer. Stop the
+    /// routers with IpcRouter::StopMode::Flush, so that the client gets it.
+    Quit quit = {};
+    /// daemon.report(). It must not wait for the report, and it runs for one report
+    /// at a time. 0 is the default age of the log lines, which the program chooses.
+    SupportReport supportReport = {};
+    // The target `daemon` exists when one of them is set.
 };
 
 /// The targets of a placement engine, for the routers of its host. The host

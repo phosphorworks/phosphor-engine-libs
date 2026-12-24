@@ -24,6 +24,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-placement-ipc`: the new targets `layouts`, `assignments` and `rules` give the layouts, the mode and the
   layout of each screen, and the rules. Each one has an event for its changes.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-placement-ipc`: the targets `placement` and `strip` have the actions for windows, zones, tiles and columns.
+  The new target `overlay` shows and highlights zones. The new target `daemon` ends the program and gives its support
+  report, when the host sets `HostOptions::quit` or `HostOptions::supportReport`. `Names.h` has the errors of
+  the targets (`Error`) and the capabilities `supportReport` and `quit`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-engine-runtime`: add `DragResolver::hasDropProxy()`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-zones`: add `LayoutRegistry::screenAssignments()`, `sessionAssignments()` and `assignmentSource()`, which
   tells whether an assignment is saved, for this session or a default.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
@@ -212,6 +219,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   change keeps the entries that the file got or lost in the repair.
 - `phosphor-zones`: a new layout does not replace the other layouts in memory. When its file came before theirs, the
   registry built each layout again after its own save, and the highlighted zones were lost.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-zones`: `ZoneHighlighter` no longer writes to a highlighted zone that was deleted with its layout.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-engine-runtime`: `OverlayControlService::highlightZone()` and `highlightZones()` find a zone in every
+  layout. Before, they ignored a zone of a screen with another layout than the active one.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-tile-engine`, `phosphor-engine-runtime`: a screen that changes to tiling keeps its focused window. Before,
   `managedFocusedWindow` was empty until the user changed the focus, so a window map marked the wrong window.
@@ -432,6 +444,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Removed
 
+- `phosphor-engine-runtime`: `Lookups::getZoneFromActiveLayout()`, for which `findZoneInAnyLayout()` is the replacement,
+  and `Lookups::getActiveLayoutOrWarn()`. Call `activeLayout()` of the registry for it.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-engine-runtime`, `phosphor-placement-settings`: the `Shaders.Audio/InputMethod` (`audioInputMethod`) setting,
   its `ISettings` and `Settings` accessors, its `ConfigDefaults` helpers, and its settings UI picker are gone.
   `GeneralPageController::cavaAvailable` and the missing-CAVA warning banner on the General page are also gone. Existing

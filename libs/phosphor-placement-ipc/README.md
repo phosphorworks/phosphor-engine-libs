@@ -19,7 +19,7 @@ runs the engine. The program makes the routers, opens their sockets, and knows w
 
 | Type | Role |
 | --- | --- |
-| `Names.h` | The role socket (`roleSocketPath()`), the version of the interface, and the names of the targets, the events, the capabilities, the window states, the modes, the kinds of layout and the sources of an assignment. |
+| `Names.h` | The role socket (`roleSocketPath()`), the version of the interface, and the names of the targets, the events, the errors, the capabilities, the window states, the modes, the kinds of layout and the sources of an assignment. |
 | `PlacementStatus` | The answer of `placement.status()`: the host, its capabilities, the lock state, and the screens of each engine. |
 | `ScreenInfo`, `ScreenPart` | A monitor, and the parts that the user split it into. |
 | `DesktopInfo`, `ActivityList` | The virtual desktops and the activities. |
@@ -56,6 +56,11 @@ m_placement->setSessionLocked(false);
 ```
 
 - The session is locked until the first `setSessionLocked()`. `setVirtual()` then fails with `SESSION_LOCKED`.
+- `HostOptions::quit` and `HostOptions::supportReport` give the target `daemon` its functions. When the host sets
+  neither, it has no such target. The function without its callback fails with `NOT_SUPPORTED`.
+  `placement.status()` has the capability `quit` or `supportReport` for each one that is set.
+- `quit` runs from the event loop, after the answer. Stop the routers with `IpcRouter::StopMode::Flush`, so that the
+  client gets the answer.
 - The targets go away when the engine stops (`EngineRuntime::servicesClosing`).
 - Ask for a capability, never for the name of the host.
 - `fromJson()` ignores a member that it does not know, so an older client works with a newer host. It gives nothing for
@@ -75,6 +80,15 @@ m_placement->setSessionLocked(false);
 | `placement.tiles(screen)` | One `TileInfo` for each window of a screen that tiles or scrolls. |
 | `placement.tilesChanged(change)` | The `screen` with another answer of `tiles()`. |
 | `placement.shortcuts()`, `placement.shortcutsChanged()` | One `ShortcutInfo` for each action. |
+| `placement.activate(windowId)`, `placement.moveToDesktop(windowId, desktop)` | They ask the compositor. The events tell when it did it. |
+| `placement.setFloating(windowId, floating)`, `placement.toggleFloating(windowId)` | Take a window out of the layout, or put it back. |
+| `placement.moveToZone(windowId, zone, screen)` | Puts a window into the zone with the number or the ID. |
+| `placement.swap(windowId, otherWindowId)`, `placement.promote(windowId)`, `placement.restoreSize()` | Swap two windows, make a window the first tile, and take the window with the focus out of its place. |
+| `placement.focusDirection(direction, screen)` | The `windowId` that gets the focus. `NO_TARGET` when no window is there. |
+| `placement.resizeStep(windowId, edges, dx, dy)` | Moves one edge or one corner of a window, and what is next to it. |
+| `placement.snapAll(screen)`, `placement.resnap(screen)`, `placement.retile(screen)` | Place the windows of a screen. |
+| `placement.toggleTiling(screen)` | Changes between `snapping` and `tiling`, and gives the new `mode`. A screen that scrolls changes to `tiling`. |
+| `placement.setDropProxy(screen, proxy)`, `placement.clearDropProxy(screen)` | Registers a picture of the windows on a monitor, which takes the windows that the user drops on it. `screen` is the ID of a monitor. The proxy ends when its connection closes. |
 | `screens.list()` | One `ScreenInfo` for each monitor, with its parts. |
 | `screens.get(screen)` | One `ScreenInfo`, also for a part, which has a `monitor`. An empty `screen` is the screen with the focus. |
 | `screens.setVirtual(screen, parts)` | Splits the monitor and saves it, or removes the split with an empty list. The position of a part in the list is the number in its ID. A part without a `name` gets a default one. The result is the monitor. |
@@ -85,6 +99,16 @@ m_placement->setSessionLocked(false);
 | `desktops.activitiesChanged(change)` | `current`, the ID of the current activity. |
 | `strip.get(screen)` | The strip of a screen that scrolls: `model`, `visible`, `blueprint`, `presets` and `groups`. `WRONG_MODE` for another screen. |
 | `strip.changed(change)` | The `screen` with a strip that can have changed. |
+| `strip.focus(column, screen)`, `strip.focusStep(delta, screen)` | The `screen` and the `column` with the focus. A step at the end can go to the next monitor. |
+| `strip.moveColumn(from, to, screen)`, `strip.moveToTab(windowId, column)` | Move a column, or a window into a column. |
+| `strip.scroll(delta, screen)`, `strip.scrollPixels(pixels, screen)` | Move the view, and not the focus. `delta` is one step of the setting. |
+| `strip.toggleMaximizeColumn(windowId)` | The action "Maximize column": the whole width of the strip, with the gaps. |
+| `strip.toggleMaximizeToEdges(windowId)` | The action "Maximize to screen edges": no gaps, as the maximize button of a window. The model has it as `maximized`. |
+| `strip.link(windowId, delta)`, `strip.unlink(windowId)` | Link a column with the next one (`delta` 1) or the one before (-1), or take it out of its group. |
+| `overlay.show(screen)`, `overlay.hide()` | Show the zones of a screen, and hide them. With the setting for it, each monitor shows its zones. |
+| `overlay.highlight(zones)` | Highlights only these zones, until the connection closes or another client highlights zones. An empty list ends the highlight of this client. |
+| `daemon.quit()` | Ends the program, after the answer. |
+| `daemon.report(sinceMinutes)` | The support report as a text. `sinceMinutes` is the age of the oldest log line, and 0 is the default of the program. `BUSY` while another one runs. |
 | `layouts.list(kind)` | The summary of each layout, with its preview. `kind` is `zones`, `template` or `algorithm`. |
 | `layouts.get(id)` | One layout with everything that its file has. For an algorithm, it is the preview with the saved settings. |
 | `layouts.changed(change)` | `revision`, and the IDs of the layouts in `changed` and `removed`. |
@@ -95,6 +119,18 @@ m_placement->setSessionLocked(false);
 | `rules.status()` | `revision`, `count`, `persisted` and `windowRulesHeldOnRenumber`. |
 | `rules.list()`, `rules.get(id)` | The rules. While the session is locked, they fail with `SESSION_LOCKED`, because a rule can hold the title of a window. |
 | `rules.changed(change)` | `revision`, the IDs in `changed` and `removed`, and `persisted`. |
+
+These errors are in `Names.h`, beside the ones of `phosphor-ipc`:
+
+| Error | When |
+| --- | --- |
+| `REFUSED` | The engine declines the action. The member `reason` of the detail is one word, where the engine gives one. |
+| `WRONG_MODE` | The mode of the screen does not have the action, or the user turned the mode off. |
+| `NO_ZONE`, `NO_DESKTOP`, `NO_COLUMN`, `NO_RULE` | There is no such thing. |
+| `NO_TARGET` | Nothing more is in that direction, for the focus or for the view of a strip. The detail can have a `reason` too. |
+
+`active` is the window with the focus, for each window of an action. While the session is locked, each
+action fails with `SESSION_LOCKED`, except `overlay.hide()` and `daemon.quit()`.
 
 `revision` counts the events `changed` or `windowsChanged` of a target. To have a list and each later event of it,
 subscribe with the query of the event (`IpcClient::subscribeWithQuery()`).
@@ -112,4 +148,5 @@ The function table of the router has the arguments, the results and the errors, 
 
 - `PhosphorPlacementIpc`: `Qt6::Core`, `PhosphorIpc::PhosphorIpcCore`
 - `PhosphorPlacementIpcHost`: `PhosphorPlacementIpc`, `phosphor-engine-runtime`, `phosphor-screens`,
-  `phosphor-workspaces`, `phosphor-zones`, `phosphor-engine`, `phosphor-identity`, `phosphor-layout-api`, `Qt6::Gui`
+  `phosphor-workspaces`, `phosphor-zones`, `phosphor-context-resolver`, `phosphor-scroll-engine`,
+  `phosphor-engine`, `phosphor-identity`, `phosphor-layout-api`, `Qt6::Gui`

@@ -35,6 +35,9 @@ inline constexpr QLatin1StringView Strip("strip");
 inline constexpr QLatin1StringView Layouts("layouts");
 inline constexpr QLatin1StringView Assignments("assignments");
 inline constexpr QLatin1StringView Rules("rules");
+inline constexpr QLatin1StringView Overlay("overlay");
+/// Only when the host gives one of its functions
+inline constexpr QLatin1StringView Daemon("daemon");
 } // namespace Target
 
 namespace Event {
@@ -47,6 +50,23 @@ inline constexpr QLatin1StringView TilesChanged("tilesChanged");
 inline constexpr QLatin1StringView ShortcutsChanged("shortcutsChanged");
 inline constexpr QLatin1StringView SlotsChanged("slotsChanged");
 } // namespace Event
+
+/// The errors of the targets, beside the ones of PhosphorIpc::ErrorCode.
+namespace Error {
+/// The engine did not do it. The detail has a word for it in `reason`, where the
+/// engine gives one.
+inline constexpr QLatin1StringView Refused("REFUSED");
+/// The mode of the screen does not have the action, or the user turned the mode off.
+inline constexpr QLatin1StringView WrongMode("WRONG_MODE");
+inline constexpr QLatin1StringView NoZone("NO_ZONE");
+inline constexpr QLatin1StringView NoDesktop("NO_DESKTOP");
+inline constexpr QLatin1StringView NoColumn("NO_COLUMN");
+inline constexpr QLatin1StringView NoRule("NO_RULE");
+/// Nothing is in that direction.
+inline constexpr QLatin1StringView NoTarget("NO_TARGET");
+/// The member of the detail of Refused and NoTarget
+inline constexpr QLatin1StringView Reason("reason");
+} // namespace Error
 
 /// The member `state` of a window.
 namespace WindowState {
@@ -90,6 +110,10 @@ inline constexpr QLatin1StringView Default("default");
 namespace Capability {
 inline constexpr QLatin1StringView Activities("activities");
 inline constexpr QLatin1StringView VirtualScreens("virtualScreens");
+/// daemon.report()
+inline constexpr QLatin1StringView SupportReport("supportReport");
+/// daemon.quit()
+inline constexpr QLatin1StringView Quit("quit");
 } // namespace Capability
 
 } // namespace PhosphorPlacementIpc

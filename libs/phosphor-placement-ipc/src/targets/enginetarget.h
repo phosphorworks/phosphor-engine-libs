@@ -12,6 +12,7 @@
 #include <QString>
 #include <QTimer>
 
+#include <expected>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -22,6 +23,19 @@ class EngineRuntime;
 }
 
 namespace PhosphorPlacementIpc {
+
+/// Why an action did not happen.
+struct Refusal
+{
+    /// The code of the error
+    QString code;
+    QString message;
+    /// The word of the engine for it, or empty
+    QString reason = {};
+};
+
+template<typename T>
+using Outcome = std::expected<T, Refusal>;
 
 /// A target whose state comes from the engine. It lives a little longer than its
 /// use of the engine, because a call of it can run when the engine stops.
@@ -49,6 +63,16 @@ public:
     void subscriberCame()
     {
         startTimer();
+    }
+
+    /// The connection of a client closed. What it holds goes away.
+    virtual void connectionClosed(quint64 connection)
+    {
+        Q_UNUSED(connection)
+    }
+    /// The target leaves its routers. What any connection holds goes away.
+    virtual void releaseAll()
+    {
     }
 
     /// Ends each connection from the engine. No refresh() comes after it.
@@ -112,8 +136,12 @@ protected:
     /// the call with NO_SCREEN and gives nothing when windows cannot go on it.
     std::optional<QString> screenArgument(const QString& screen);
     static PhosphorIpc::IpcErrorInfo noScreenInfo();
+    /// The monitor with the ID, or the one with the focus for an empty one. Fails
+    /// the call for a part of a monitor, or when there is no such monitor.
+    std::optional<QString> monitorArgument(const QString& screen);
     /// Fails the running call. The result is an empty object, for the method.
     QJsonObject fail(const char* code, const QString& message, const QJsonObject& detail = {});
+    QJsonObject fail(const Refusal& refusal);
     /// INVALID_ARG, with the place of the wrong value.
     QJsonObject failArgument(const QString& argument, const QString& message, int index = -1, const QString& path = {});
 
