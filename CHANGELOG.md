@@ -373,6 +373,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   could be wrong. `IPlacementEngine` has the new virtual `stateForContext()`, which both tiling engines override, and
   `EngineRuntime` has a new private member. Both break the ABI. Rebuild consumers against the new headers. The provider
   that `LayoutRegistry::setTiledWindowCountProvider()` takes must answer for the context in its arguments.
+- A configure tries the download of CPM.cmake again after a network fault, and the fetch script
+  (`-DPHOSPHOR_DEPS_FETCH=<dir>`) does the same for each archive. Each makes three tries at most. A 404 or a wrong
+  hash still stops it at once.
 
 ### Removed
 
