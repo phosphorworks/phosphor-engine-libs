@@ -95,9 +95,10 @@ void Settings::setVirtualScreenConfigs(const QHash<QString, PhosphorScreens::Vir
     }
 }
 
-bool Settings::setVirtualScreenConfig(const QString& physicalScreenId,
-                                      const PhosphorScreens::VirtualScreenConfig& config)
+bool Settings::storeVirtualScreenConfig(const QString& physicalScreenId,
+                                        const PhosphorScreens::VirtualScreenConfig& config, bool* changed)
 {
+    *changed = false;
     if (physicalScreenId.isEmpty()) {
         qCWarning(lcConfig) << "setVirtualScreenConfig: empty physicalScreenId";
         return false;
@@ -125,8 +126,47 @@ bool Settings::setVirtualScreenConfig(const QString& physicalScreenId,
             return true; // unchanged is a successful no-op
         m_virtualScreenConfigs.insert(physicalScreenId, config);
     }
-    Q_EMIT virtualScreenConfigsChanged();
-    Q_EMIT settingsChanged();
+    *changed = true;
+    return true;
+}
+
+bool Settings::setVirtualScreenConfig(const QString& physicalScreenId,
+                                      const PhosphorScreens::VirtualScreenConfig& config)
+{
+    bool changed = false;
+    if (!storeVirtualScreenConfig(physicalScreenId, config, &changed)) {
+        return false;
+    }
+    if (changed) {
+        Q_EMIT virtualScreenConfigsChanged();
+        Q_EMIT settingsChanged();
+    }
+    return true;
+}
+
+bool Settings::saveVirtualScreenConfig(const QString& physicalScreenId,
+                                       const PhosphorScreens::VirtualScreenConfig& config)
+{
+    // save() does this too. A repaired file can bring in the configs of other
+    // screens, and the revert below must keep them.
+    if (configUnreadable()) {
+        reloadPreservingLocalEdits();
+    }
+    const QHash<QString, PhosphorScreens::VirtualScreenConfig> before = m_virtualScreenConfigs;
+    bool changed = false;
+    if (!storeVirtualScreenConfig(physicalScreenId, config, &changed)) {
+        return false;
+    }
+    if (!save()) {
+        // Also in the document that waits in the backend (revertVirtualScreenConfigs).
+        m_virtualScreenConfigs = before;
+        saveVirtualScreenConfigs(m_configBackend);
+        return false;
+    }
+    if (changed) {
+        Q_EMIT virtualScreenConfigsChanged();
+        Q_EMIT settingsChanged();
+    }
     return true;
 }
 

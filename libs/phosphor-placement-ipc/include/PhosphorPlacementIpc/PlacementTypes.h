@@ -1,0 +1,150 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#pragma once
+
+#include "phosphorplacementipc_export.h"
+
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QList>
+#include <QRect>
+#include <QRectF>
+#include <QString>
+#include <QStringList>
+
+#include <optional>
+
+// The objects of the placement targets as plain data, with one codec for the
+// host and its clients. fromJson() ignores a member that it does not know,
+// and gives nothing for an object without its key member.
+
+namespace PhosphorPlacementIpc {
+
+/// A part of a monitor that the user split.
+struct ScreenPart
+{
+    QString screen; ///< The ID that every `screen` argument takes
+    int index = 0; ///< The number in the ID, and the position in the list
+    QString name;
+    QRectF region; ///< The share of the monitor, from 0 to 1
+    QRect geometry;
+    QRect availableGeometry;
+    bool primary = false;
+
+    bool operator==(const ScreenPart&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<ScreenPart> fromJson(const QJsonObject& object);
+};
+
+/// A monitor, or one of its parts. Windows go on the parts of a monitor when it
+/// has any, else on the monitor.
+struct ScreenInfo
+{
+    QString screen; ///< The ID that every `screen` argument takes
+    QString output; ///< The name of the connector, such as DP-1
+    QString name;
+    QRect geometry;
+    QRect availableGeometry; ///< Without the panels
+    bool primary = false;
+    QList<ScreenPart> parts;
+    // Only for a part
+    QString monitor; ///< The ID of its monitor, and empty for a monitor
+    int index = 0;
+    QRectF region;
+
+    bool operator==(const ScreenInfo&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<ScreenInfo> fromJson(const QJsonObject& object);
+};
+
+struct DesktopInfo
+{
+    int number = 0; ///< From 1
+    QString id; ///< Empty when the desktops have no ID
+    QString name;
+    QStringList current; ///< The screens that show it
+
+    bool operator==(const DesktopInfo&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<DesktopInfo> fromJson(const QJsonObject& object);
+};
+
+struct ActivityInfo
+{
+    QString id;
+    QString name;
+    QString icon;
+
+    bool operator==(const ActivityInfo&) const = default;
+};
+
+struct ActivityList
+{
+    bool available = false;
+    QString current;
+    QList<ActivityInfo> activities;
+
+    bool operator==(const ActivityList&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<ActivityList> fromJson(const QJsonObject& object);
+};
+
+struct PlacementStatus
+{
+    bool running = false;
+    bool locked = true;
+    int apiMajor = 0;
+    int apiMinor = 0;
+    QString hostName;
+    QString hostVersion;
+    bool inProcess = false; ///< The host is the compositor
+    QStringList capabilities;
+    bool tilingEnabled = false; ///< A screen tiles or scrolls now
+    QStringList managedScreens; ///< The screens that tile or scroll
+    bool scrollingEnabled = false; ///< The setting of the user
+    QStringList scrollingScreens;
+    QStringList screens; ///< The parts of a split monitor, else the monitor
+    QString focusedWindow;
+
+    bool operator==(const PlacementStatus&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<PlacementStatus> fromJson(const QJsonObject& object);
+};
+
+/// `{x, y, width, height}`.
+[[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject rectToJson(const QRect& rect);
+[[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject rectToJson(const QRectF& rect);
+/// Nothing when a member is missing or is no number.
+[[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT std::optional<QRectF> rectFromJson(const QJsonValue& value);
+
+template<typename T>
+[[nodiscard]] QJsonArray listToJson(const QList<T>& list)
+{
+    QJsonArray array;
+    for (const T& entry : list) {
+        array.append(entry.toJson());
+    }
+    return array;
+}
+
+/// Leaves out an entry that is not valid.
+template<typename T>
+[[nodiscard]] QList<T> listFromJson(const QJsonArray& array)
+{
+    QList<T> list;
+    list.reserve(array.size());
+    for (const QJsonValue& value : array) {
+        if (const std::optional<T> entry = T::fromJson(value.toObject())) {
+            list.append(*entry);
+        }
+    }
+    return list;
+}
+
+} // namespace PhosphorPlacementIpc

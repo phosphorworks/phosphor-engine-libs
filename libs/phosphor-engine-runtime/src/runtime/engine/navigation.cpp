@@ -506,6 +506,28 @@ void EngineRuntime::handleIncreaseMasterRatio()
     m_autotileEngine->increaseMasterRatio(step);
 }
 
+QString EngineRuntime::focusedScreenId() const
+{
+    // The reports of the tracker stay when their screen goes away.
+    const QStringList screens = m_screenManager->effectiveScreenIds();
+    const QString candidates[] = {resolveShortcutScreenId(m_screenManager.get(), m_windowTracker),
+                                  m_windowTracker ? m_windowTracker->lastCursorScreenName() : QString(),
+                                  Utils::primaryScreenId(m_screenManager.get())};
+    for (const QString& candidate : candidates) {
+        if (screens.contains(candidate)) {
+            return candidate;
+        }
+        const QString monitor = Utils::resolvePhysicalScreenId(
+            m_screenManager.get(), PhosphorIdentity::VirtualScreenId::extractPhysicalId(candidate));
+        for (const QString& screen : screens) {
+            if (!monitor.isEmpty() && PhosphorIdentity::VirtualScreenId::extractPhysicalId(screen) == monitor) {
+                return screen;
+            }
+        }
+    }
+    return {};
+}
+
 void EngineRuntime::handleDecreaseMasterRatio()
 {
     if (!m_autotileEngine || !m_autotileEngine->isEnabled())

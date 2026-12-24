@@ -2177,6 +2177,11 @@ public:
     /// PhosphorScreens::VirtualScreenConfig::isValid (or empty physicalScreenId). An
     /// already-current value is treated as a successful no-op.
     bool setVirtualScreenConfig(const QString& physicalScreenId, const PhosphorScreens::VirtualScreenConfig& config);
+    /// setVirtualScreenConfig() and save() in one step. The change goes to the
+    /// listeners only after the file is written, so a failed write moves no
+    /// window. False for a config that is not valid, and for a file that was not
+    /// written. The old configs then stay.
+    bool saveVirtualScreenConfig(const QString& physicalScreenId, const PhosphorScreens::VirtualScreenConfig& config);
     PhosphorScreens::VirtualScreenConfig virtualScreenConfig(const QString& physicalScreenId) const;
 
     /// Atomically re-key a persisted VS config from @p oldPhysicalScreenId to
@@ -2846,6 +2851,10 @@ private:
     void loadVirtualScreenConfigs(PhosphorConfig::IBackend* backend);
     void saveAllPerScreenOverrides(PhosphorConfig::IBackend* backend);
     void saveVirtualScreenConfigs(PhosphorConfig::IBackend* backend);
+    /// setVirtualScreenConfig() without the signals. `*changed` tells whether
+    /// they are due.
+    bool storeVirtualScreenConfig(const QString& physicalScreenId, const PhosphorScreens::VirtualScreenConfig& config,
+                                  bool* changed);
 
     // ── NOTIFY re-emit machinery ─────────────────────────────────────────────
     // Shared by load / reloadPreservingLocalEdits / discardKeys / resetKeys /

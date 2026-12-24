@@ -12,6 +12,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-placement-ipc`: new library for the placement engine on a `phosphor-ipc` socket. `PhosphorPlacementIpc` has
+  the names of the socket, the targets, the events and the capabilities, and the data types with their JSON form.
+  `PhosphorPlacementIpcHost` has `PlacementIpcHost`, which gives the routers of a host the targets `placement`,
+  `screens` and `desktops`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-engine-runtime`: add `EngineRuntime::focusedScreenId()`, the screen with the focus, and
+  `Settings::saveVirtualScreenConfig()`, which applies a split only after the file is written.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-engine-runtime`: on a host that draws a blur behind the overlays, the shortcut sheet, the layout picker, the
   zone selector, the on-screen displays and the picture of the layout in a zone are glass, as in the design system.
   Such a host sets `backdropBlurred` of each card to true. On every other host they stay solid. This needs a

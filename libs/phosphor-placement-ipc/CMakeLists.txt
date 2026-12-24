@@ -1,0 +1,168 @@
+# SPDX-FileCopyrightText: 2026 Phosphor Works Team
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# PhosphorPlacementIpc: the functions of the placement engine on a phosphor-ipc
+# socket. The target PhosphorPlacementIpc has the names and the data types, for
+# a client and for the host. It links no engine. The target
+# PhosphorPlacementIpcHost has the functions, for a program that runs the engine.
+# It has a CMake package of its own, so a client does not need the engine.
+
+cmake_minimum_required(VERSION 3.16)
+
+set(PHOSPHORPLACEMENTIPC_VERSION "0.1.0")
+
+if(DEFINED QT_MIN_VERSION)
+    set(PHOSPHORPLACEMENTIPC_QT_MIN ${QT_MIN_VERSION})
+else()
+    set(PHOSPHORPLACEMENTIPC_QT_MIN "6.11.0")
+endif()
+
+if(NOT PROJECT_VERSION)
+    project(PhosphorPlacementIpc VERSION ${PHOSPHORPLACEMENTIPC_VERSION} LANGUAGES CXX)
+    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+endif()
+
+include(GenerateExportHeader)
+
+find_package(Qt6 ${PHOSPHORPLACEMENTIPC_QT_MIN} REQUIRED COMPONENTS Core Gui)
+
+if(NOT TARGET PhosphorIpc::PhosphorIpcCore)
+    find_package(PhosphorIpc CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorEngineRuntime::PhosphorEngineRuntime)
+    find_package(PhosphorEngineRuntime CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorIdentity::PhosphorIdentity)
+    find_package(PhosphorIdentity CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorScreens::PhosphorScreens)
+    find_package(PhosphorScreens CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorWorkspaces::PhosphorWorkspaces)
+    find_package(PhosphorWorkspaces CONFIG REQUIRED)
+endif()
+if(NOT COMMAND phosphor_install_targets)
+    find_package(PhosphorPaths REQUIRED)
+endif()
+
+if(NOT DEFINED KDE_INSTALL_INCLUDEDIR)
+    include(GNUInstallDirs)
+    set(KDE_INSTALL_INCLUDEDIR ${CMAKE_INSTALL_INCLUDEDIR})
+endif()
+if(NOT DEFINED KDE_INSTALL_LIBDIR)
+    include(GNUInstallDirs)
+    set(KDE_INSTALL_LIBDIR ${CMAKE_INSTALL_LIBDIR})
+endif()
+
+add_library(PhosphorPlacementIpc SHARED
+    include/PhosphorPlacementIpc/Names.h
+    include/PhosphorPlacementIpc/PlacementTypes.h
+    src/placementtypes.cpp
+)
+add_library(PhosphorPlacementIpc::PhosphorPlacementIpc ALIAS PhosphorPlacementIpc)
+
+generate_export_header(PhosphorPlacementIpc
+    EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/phosphorplacementipc_export.h
+    EXPORT_MACRO_NAME PHOSPHORPLACEMENTIPC_EXPORT
+)
+
+target_include_directories(PhosphorPlacementIpc
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}>
+        $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
+)
+
+target_compile_features(PhosphorPlacementIpc PUBLIC cxx_std_20)
+
+target_link_libraries(PhosphorPlacementIpc
+    PUBLIC
+        Qt6::Core
+        PhosphorIpc::PhosphorIpcCore
+)
+
+set_target_properties(PhosphorPlacementIpc PROPERTIES
+    VERSION ${PHOSPHORPLACEMENTIPC_VERSION}
+    SOVERSION 0
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+
+add_library(PhosphorPlacementIpcHost SHARED
+    include/PhosphorPlacementIpc/PlacementIpcHost.h
+    src/placementipchost.cpp
+    src/targets/desktopstarget.cpp
+    src/targets/desktopstarget.h
+    src/targets/enginetarget.h
+    src/targets/placementtarget.cpp
+    src/targets/placementtarget.h
+    src/targets/screenstarget.cpp
+    src/targets/screenstarget.h
+)
+add_library(PhosphorPlacementIpcHost::PhosphorPlacementIpcHost ALIAS PhosphorPlacementIpcHost)
+
+generate_export_header(PhosphorPlacementIpcHost
+    EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/phosphorplacementipchost_export.h
+    EXPORT_MACRO_NAME PHOSPHORPLACEMENTIPCHOST_EXPORT
+)
+
+target_link_libraries(PhosphorPlacementIpcHost
+    PUBLIC
+        PhosphorPlacementIpc::PhosphorPlacementIpc
+        PhosphorEngineRuntime::PhosphorEngineRuntime
+    PRIVATE
+        Qt6::Gui
+        PhosphorIdentity::PhosphorIdentity
+        PhosphorScreens::PhosphorScreens
+        PhosphorWorkspaces::PhosphorWorkspaces
+)
+
+set_target_properties(PhosphorPlacementIpcHost PROPERTIES
+    VERSION ${PHOSPHORPLACEMENTIPC_VERSION}
+    SOVERSION 0
+    AUTOMOC ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+
+if(CMAKE_PROJECT_NAME STREQUAL "PhosphorPlacementIpc" OR PHOSPHOR_ENGINE_LIBS_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
+
+include(CMakePackageConfigHelpers)
+foreach(package IN ITEMS PhosphorPlacementIpc PhosphorPlacementIpcHost)
+    phosphor_install_targets(TARGETS ${package} EXPORT ${package}Targets)
+    phosphor_install_devel(EXPORT ${package}Targets
+        FILE ${package}Targets.cmake
+        NAMESPACE ${package}::
+        DESTINATION ${KDE_INSTALL_LIBDIR}/cmake/${package}
+    )
+    configure_package_config_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/${package}Config.cmake.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/${package}Config.cmake"
+        INSTALL_DESTINATION ${KDE_INSTALL_LIBDIR}/cmake/${package}
+    )
+    write_basic_package_version_file(
+        "${CMAKE_CURRENT_BINARY_DIR}/${package}ConfigVersion.cmake"
+        VERSION ${PHOSPHORPLACEMENTIPC_VERSION}
+        COMPATIBILITY SameMajorVersion
+    )
+    phosphor_install_devel(FILES
+        "${CMAKE_CURRENT_BINARY_DIR}/${package}Config.cmake"
+        "${CMAKE_CURRENT_BINARY_DIR}/${package}ConfigVersion.cmake"
+        DESTINATION ${KDE_INSTALL_LIBDIR}/cmake/${package}
+    )
+endforeach()
+
+phosphor_install_devel(DIRECTORY include/PhosphorPlacementIpc/
+    DESTINATION ${KDE_INSTALL_INCLUDEDIR}/PhosphorPlacementIpc
+    FILES_MATCHING PATTERN "*.h"
+)
+
+phosphor_install_devel(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/phosphorplacementipc_export.h
+    ${CMAKE_CURRENT_BINARY_DIR}/phosphorplacementipchost_export.h
+    DESTINATION ${KDE_INSTALL_INCLUDEDIR}/PhosphorPlacementIpc
+)

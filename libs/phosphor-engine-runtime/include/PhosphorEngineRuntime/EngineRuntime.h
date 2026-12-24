@@ -272,6 +272,12 @@ public:
     {
         return m_windowTracker;
     }
+    /// The screen of the focused window, else the one with the cursor, else the
+    /// primary one. It is always one that exists, and a part of a split monitor.
+    /// Empty without a screen.
+    /// When a report names a part that is gone, it is the monitor or its first
+    /// part.
+    QString focusedScreenId() const;
     DragResolver* dragResolver() const
     {
         return m_dragResolver;

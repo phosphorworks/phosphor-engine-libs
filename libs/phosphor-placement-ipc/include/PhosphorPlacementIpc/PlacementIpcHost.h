@@ -1,0 +1,79 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#pragma once
+
+#include "phosphorplacementipchost_export.h"
+
+#include <PhosphorIpc/IpcAccess.h>
+
+#include <QObject>
+#include <QString>
+#include <QtCore/qtclasshelpermacros.h>
+
+#include <memory>
+
+namespace PhosphorEngineRuntime {
+class EngineRuntime;
+}
+namespace PhosphorIpc {
+class IpcRouter;
+}
+
+namespace PhosphorPlacementIpc {
+
+struct HostOptions
+{
+    enum class Mode {
+        /// The host is the compositor.
+        InProcessCompositor,
+        /// A compositor in another process reports the windows to the host.
+        ExternalBridge,
+    };
+    Mode mode = Mode::InProcessCompositor;
+    QString hostName = {};
+    QString hostVersion = {};
+};
+
+/// The targets of a placement engine, for the routers of its host. The host
+/// makes and starts the routers itself, after the engine is ready. A
+/// connection then means that the engine answers.
+///
+/// Only one thread uses the host, the engine and the routers.
+class PHOSPHORPLACEMENTIPCHOST_EXPORT PlacementIpcHost : public QObject
+{
+    Q_OBJECT
+public:
+    /// `runtime` ran init() and start(). The targets go away when it stops
+    /// (EngineRuntime::servicesClosing), and the host then does nothing.
+    PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime, HostOptions options, QObject* parent = nullptr);
+    ~PlacementIpcHost() override;
+    Q_DISABLE_COPY_MOVE(PlacementIpcHost)
+
+    /// Puts all targets on the router, with their function and event tables.
+    /// It can run for more than one router. An event goes to each of them.
+    /// False when another object has one of the names, or after the engine
+    /// stopped. The router then has none of the targets.
+    [[nodiscard]] bool registerOn(PhosphorIpc::IpcRouter& router);
+    /// Takes the targets off each router.
+    void unregister();
+
+    /// The session is locked until the first call, so a host that does not
+    /// know the state yet runs only what a locked session allows.
+    void setSessionLocked(bool locked);
+    [[nodiscard]] bool isSessionLocked() const;
+
+    /// Whether the host has a target with this name, also after the engine
+    /// stopped. The access check of the router asks checkAccess() for the calls
+    /// of these targets.
+    [[nodiscard]] bool hasTarget(const QString& name) const;
+    /// While the session is locked, a function runs only when its class allows
+    /// it. A function without a class does not run then.
+    [[nodiscard]] PhosphorIpc::IpcAccess checkAccess(const PhosphorIpc::IpcCallInfo& call) const;
+
+private:
+    struct Private;
+    std::unique_ptr<Private> d;
+};
+
+} // namespace PhosphorPlacementIpc
