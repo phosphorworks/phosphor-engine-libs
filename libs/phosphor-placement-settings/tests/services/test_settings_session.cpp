@@ -302,6 +302,25 @@ private Q_SLOTS:
         QCOMPARE(again.hostValue(TestHost::renderingGroup(), TestHost::gpuKey()).toString(), gpu);
     }
 
+    /// The user types the number that the style of the tabs has. The number on
+    /// the page stays, and Save writes it.
+    void save_writesTheNumberOfTheStyle()
+    {
+        Fixture f(false);
+        const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+        const QString key = ConfigDefaults::widthKey();
+        QVERIFY(!f.settings.isKeyModified(group, key));
+        QVERIFY(f.settings.setValue(group, key, f.settings.scrollingTabIndicatorWidth()));
+        QVERIFY(f.settings.isKeyModified(group, key));
+        QVERIFY(f.session->needsSave());
+        settle();
+        QVERIFY(f.session->needsSave());
+        f.session->save();
+        settle();
+        QVERIFY(!f.settings.isKeyModified(group, key));
+        QVERIFY(!f.session->needsSave());
+    }
+
     /// A value edited back to the saved one drops the mark on the next turn.
     void editBackToSaved_dropsTheMark()
     {

@@ -17,6 +17,7 @@
 
 #include <QFile>
 #include <QJSEngine>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
 #include <QTest>
@@ -204,8 +205,8 @@ private Q_SLOTS:
     }
 
     /// A page writes the style through the setter of Settings, because that
-    /// one moves the thickness and the radius with it. A write through
-    /// `values` does not.
+    /// one also drops a stored thickness or radius of the other style. A write
+    /// through `values` does not.
     void style_goesThroughTheSetter_data()
     {
         QTest::addColumn<QString>("file");
@@ -227,21 +228,63 @@ private Q_SLOTS:
         QVERIFY(setter.match(text).hasMatch());
     }
 
-    /// The "Fully rounded tabs" switch, turned off, writes the radius of the
-    /// style. It is the default, so the radius goes on to follow the style.
-    void radiusByStyle_isTheDefaultOfEachStyle()
+    /// The page shows the thickness and the radius of the style after each way
+    /// in which the style can change.
+    void values_followTheStyle()
+    {
+        IsolatedConfigGuard guard;
+        Settings settings;
+        ScrollingTabsPage tabs(settings);
+        const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+        const QString style = ConfigDefaults::styleKey();
+        const int chips = ConfigDefaults::scrollingTabIndicatorStyleChips();
+        const auto shown = [&tabs] {
+            return QList<int>{tabs.value("tabIndicatorWidth").toInt(), tabs.value("tabIndicatorCornerRadius").toInt()};
+        };
+        const QList<int> ofBar{4, 2};
+        const QList<int> ofChips{28, 6};
+        const QJsonObject barProfile = settings.exportConfigToJson();
+        QCOMPARE(shown(), ofBar);
+
+        settings.setScrollingTabIndicatorStyle(chips);
+        QCOMPARE(shown(), ofChips);
+        settings.discardKeys({{group, style}});
+        QCOMPARE(shown(), ofBar);
+        QVERIFY(settings.setValue(group, style, chips));
+        QCOMPARE(shown(), ofChips);
+        settings.resetKeys({{group, style}});
+        QCOMPARE(shown(), ofBar);
+
+        QVERIFY(settings.setValue(group, style, chips));
+        const QJsonObject chipsProfile = settings.exportConfigToJson();
+        QVERIFY(settings.applyConfigOverlayStaged(barProfile));
+        QCOMPARE(shown(), ofBar);
+        QVERIFY(settings.applyConfigOverlayStaged(chipsProfile));
+        QCOMPARE(shown(), ofChips);
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 28);
+        QVERIFY(settings.reset());
+        QCOMPARE(shown(), ofBar);
+    }
+
+    /// The "Fully rounded tabs" switch, turned on and off, leaves the radius of
+    /// the style. It is the default, so nothing is left to save, and the radius
+    /// goes on to follow the style.
+    void fullyRounded_offIsTheRadiusOfTheStyle()
     {
         IsolatedConfigGuard guard;
         Settings settings;
         ScrollingTabsPage tabs(settings);
         const QVariantMap constants = tabs.page.parts().value(QStringLiteral("scrollingConstants")).toMap();
-        const QVariantList byStyle = constants.value(QStringLiteral("tabCornerRadiusByStyle")).toList();
-        QCOMPARE(byStyle.size(), 2);
-        for (const int style :
-             {ConfigDefaults::scrollingTabIndicatorStyleChips(), ConfigDefaults::scrollingTabIndicatorStyleBar()}) {
-            settings.setScrollingTabIndicatorStyle(style);
-            QCOMPARE(byStyle.at(style).toInt(), settings.scrollingTabIndicatorCornerRadius());
-        }
+        const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+        const QString radius = ConfigDefaults::cornerRadiusKey();
+        QVERIFY(settings.setValue(group, radius, constants.value(QStringLiteral("tabCornerRadiusPill"))));
+        QCOMPARE(tabs.value("tabIndicatorCornerRadius").toInt(), -1);
+        QVERIFY(constants.contains(QStringLiteral("tabCornerRadiusOfStyle")));
+        QVERIFY(settings.setValue(group, radius, constants.value(QStringLiteral("tabCornerRadiusOfStyle"))));
+        QCOMPARE(tabs.value("tabIndicatorCornerRadius").toInt(), 2);
+        QVERIFY(!settings.isKeyModified(group, radius));
+        QVERIFY(settings.setValue(group, ConfigDefaults::styleKey(), 0));
+        QCOMPARE(tabs.value("tabIndicatorCornerRadius").toInt(), 6);
     }
 
     /// Every anchor of the data is bound in ScrollingTabsPage.qml, and every

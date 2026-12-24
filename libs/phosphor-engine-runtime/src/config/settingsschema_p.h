@@ -35,6 +35,17 @@ using PhosphorConfig::clampDouble;
 using PhosphorConfig::clampInt;
 using PhosphorConfig::clampIntOrDefault;
 
+/// An int in a range, or @p ofStyle, which is outside the range and means that
+/// the value follows another key. The range is the one that a page offers.
+inline PhosphorConfig::RangeValidator clampIntOrOfStyle(int minimum, int maximum, int ofStyle)
+{
+    return PhosphorConfig::RangeValidator({minimum, maximum},
+                                          [minimum, maximum, ofStyle](const QVariant& v) -> QVariant {
+                                              const int raw = v.toInt();
+                                              return raw == ofStyle ? ofStyle : qBound(minimum, raw, maximum);
+                                          });
+}
+
 /// Snap-to-default enum validator: accept a value only if it appears in the
 /// explicit valid set, otherwise return @p fallback. Used for enums where
 /// qBound would silently reinterpret out-of-range values as the nearest

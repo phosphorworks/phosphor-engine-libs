@@ -39,6 +39,7 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace PhosphorEngineRuntime {
 
@@ -2550,9 +2551,10 @@ public:
 
     /// Per-page Discard: revert each key to the committed baseline. Bracketed
     /// by the same re-emit as load() so QML bindings update: the Q_PROPERTY
-    /// NOTIFYs plus settingsChanged() once if any moved, the Editor.* signals
-    /// plus editorSettingsChanged() once if any moved, and
-    /// animationProfileChanged() when the Profile blob moved.
+    /// NOTIFYs plus settingsChanged() once if any of them or a stored number of
+    /// the tabs (storedTabNumbers) moved, the Editor.* signals plus
+    /// editorSettingsChanged() once if any moved, and animationProfileChanged()
+    /// when the Profile blob moved.
     ///
     /// SCOPE: re-emits the Q_PROPERTY NOTIFY signals (+ settingsChanged), the
     /// Editor.* signals (+ editorSettingsChanged) and animationProfileChanged.
@@ -2585,9 +2587,10 @@ public:
     QVariant value(const QString& group, const QString& key) const;
     /// Write any declared key, as its own setter does: the schema coerces the
     /// value, and each property, Editor.* or host signal of a value that moved
-    /// fires, then settingsChanged() once. Answers whether a value moved. An
-    /// undeclared key is refused with a warning. A key whose setter writes
-    /// more than one key, or a composite blob, keeps its own setter.
+    /// fires, then settingsChanged() once. Answers whether a value or a stored
+    /// number of the tabs moved. An undeclared key is refused with a warning. A
+    /// key whose setter writes more than one key, or a composite blob, keeps
+    /// its own setter.
     bool setValue(const QString& group, const QString& key, const QVariant& value);
 
     // ── Settings-profiles support (settings app) ────────────────────────────
@@ -2872,6 +2875,13 @@ private:
 
     /// Every declared key at its current value, keyed group → {key → value}.
     QHash<QString, QVariantMap> schemaValues() const;
+    /// The value to show for a stored one. The thickness and the radius of the
+    /// tabs can follow the @p style, and each other key gives @p stored.
+    static QVariant tabIndicatorValueForStyle(const QString& group, const QString& key, const QVariant& stored,
+                                              int style);
+    /// Emit valueChanged() for a key that the store wrote, and for the values
+    /// that follow it.
+    void announceValue(const QString& group, const QString& key);
     /// Emit valueChanged() for each declared key whose value differs from
     /// @p before (a schemaValues() capture).
     void emitChangedValues(const QHash<QString, QVariantMap>& before);
@@ -2971,11 +2981,15 @@ private:
         QVector<QVariant> properties;
         QVector<QVariant> editor;
         QVector<QVariant> hostValues;
+        std::pair<int, int> tabNumbers;
     };
+    /// The thickness and the radius of the tabs as the store has them, which
+    /// can be the values that mean "of the style".
+    std::pair<int, int> storedTabNumbers() const;
     KeyWriteState captureKeyWriteState() const;
     /// Announce what moved since @p before, after normalizing the scrolling
-    /// width pair. Fires settingsChanged() when a property or a host key
-    /// moved, or (with @p asSetter) when anything moved, as a setter does.
+    /// width pair. Fires settingsChanged() when a property, a host key
+    /// or a stored number of the tabs moved, or (with @p asSetter) when anything moved, as a setter does.
     /// Answers whether anything moved.
     bool announceKeyWrites(const KeyWriteState& before, bool asSetter);
 

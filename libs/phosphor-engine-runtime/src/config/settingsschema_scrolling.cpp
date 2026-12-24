@@ -29,6 +29,7 @@ using SchemaValidators::canonicalProportionList;
 using SchemaValidators::clampDouble;
 using SchemaValidators::clampInt;
 using SchemaValidators::clampIntOrDefault;
+using SchemaValidators::clampIntOrOfStyle;
 using SchemaValidators::validIntOr;
 
 // The config-space enum vocabulary in ConfigDefaults and the engine's own
@@ -363,11 +364,12 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
         {CD::gapKey(), CD::scrollingTabIndicatorGap(), QMetaType::Int,
          QStringLiteral("Space between the indicator and the window. A negative gap draws it over the window instead."),
          clampInt(CD::scrollingTabIndicatorGapMin(), CD::scrollingTabIndicatorGapMax())},
-        {CD::widthKey(), CD::scrollingTabIndicatorWidth(), QMetaType::Int,
+        {CD::widthKey(), CD::scrollingTabIndicatorWidthOfStyle(), QMetaType::Int,
          QStringLiteral("How thick the indicator is. When it makes room inside the column, this is exactly how much "
                         "room it takes. A segment bar reads well at a few pixels. Titled chips need enough for their "
-                        "labels, which on a left or right edge means a lot."),
-         clampInt(CD::scrollingTabIndicatorWidthMin(), CD::scrollingTabIndicatorWidthMax())},
+                        "labels, which on a left or right edge means a lot. 0 is the thickness of the style."),
+         clampIntOrOfStyle(CD::scrollingTabIndicatorWidthMin(), CD::scrollingTabIndicatorWidthMax(),
+                           CD::scrollingTabIndicatorWidthOfStyle())},
         {CD::lengthProportionKey(), CD::scrollingTabIndicatorLengthProportion(), QMetaType::Double,
          QStringLiteral("How much of the column edge the indicator spans, centered on it."),
          clampDouble(CD::scrollingTabIndicatorLengthProportionMin(), CD::scrollingTabIndicatorLengthProportionMax())},
@@ -375,11 +377,13 @@ void appendScrollingSchema(PhosphorConfig::Schema& schema)
          QStringLiteral("Space separating one tab from the next."),
          clampInt(CD::scrollingTabIndicatorGapsBetweenTabsMin(), CD::scrollingTabIndicatorGapsBetweenTabsMax())},
         // The floor IS the pill sentinel, so the clamp admits -1 and every
-        // literal radius but nothing in between.
-        {CD::cornerRadiusKey(), CD::scrollingTabIndicatorCornerRadius(), QMetaType::Int,
+        // literal radius but nothing in between. Below it is the value that
+        // follows the style.
+        {CD::cornerRadiusKey(), CD::scrollingTabIndicatorCornerRadiusOfStyle(), QMetaType::Int,
          QStringLiteral("How rounded each tab's corners are. On a segment bar with no gap between tabs, only the two "
-                        "ends of the run are rounded."),
-         clampInt(CD::scrollingTabIndicatorCornerRadiusMin(), CD::scrollingTabIndicatorCornerRadiusMax())},
+                        "ends of the run are rounded. -1 is fully rounded, and -2 is the radius of the style."),
+         clampIntOrOfStyle(CD::scrollingTabIndicatorCornerRadiusMin(), CD::scrollingTabIndicatorCornerRadiusMax(),
+                           CD::scrollingTabIndicatorCornerRadiusOfStyle())},
         {CD::activeColorKey(), CD::scrollingTabIndicatorActiveColor(), QMetaType::QString,
          QStringLiteral("Color of the tab for the window currently shown. Empty follows the color scheme."),
          canonicalThemeFallbackColor},

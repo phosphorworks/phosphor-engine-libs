@@ -425,6 +425,25 @@ private Q_SLOTS:
                  QStringLiteral("120 px"));
     }
 
+    /// The profile diff shows the stored value, and these are no pixels.
+    void marksOfTheTabIndicatorReadAsWords()
+    {
+        const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+        const QString width = ConfigDefaults::widthKey();
+        const QString radius = ConfigDefaults::cornerRadiusKey();
+        const auto text = [&](const QString& key, int value) {
+            return SettingsValueLabels::displayText(group, key, value);
+        };
+        QCOMPARE(text(width, ConfigDefaults::scrollingTabIndicatorWidthOfStyle()),
+                 QStringLiteral("Default of the style"));
+        QCOMPARE(text(radius, ConfigDefaults::scrollingTabIndicatorCornerRadiusOfStyle()),
+                 QStringLiteral("Default of the style"));
+        QCOMPARE(text(radius, ConfigDefaults::scrollingTabIndicatorCornerRadiusPill()),
+                 QStringLiteral("Fully rounded"));
+        QCOMPARE(text(radius, 0), QStringLiteral("0 px"));
+        QCOMPARE(text(width, 28), QStringLiteral("28 px"));
+    }
+
     /// Live-resolved kinds return nothing from this side on purpose. Only the
     /// view knows which monitors are connected or which packs are installed.
     void liveKindsDeferToTheView()

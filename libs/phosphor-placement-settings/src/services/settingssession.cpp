@@ -100,6 +100,16 @@ void SettingsSession::connectSettingsEdits()
             &SettingsSession::onSettingsPropertyChanged);
     PhosphorPlacementSettings::connectSettingsEdits(*m_s.settings, this, settingsChangedSink);
 
+    // A number can replace the same number that the style of the tabs gives.
+    // The property does not move then, so it has no NOTIFY, but the stored
+    // value is an edit that Save must write.
+    connect(m_s.settings, &Settings::valueChanged, this, [this](const QString& group, const QString& key) {
+        if (group == ConfigDefaults::scrollingTabIndicatorGroup()
+            && (key == ConfigDefaults::widthKey() || key == ConfigDefaults::cornerRadiusKey())) {
+            onSettingsPropertyChanged();
+        }
+    });
+
     // Per-screen override maps have no Q_PROPERTY, so the meta-object loop
     // above never wires their change signals. Connect them explicitly. The
     // Settings layer emits these ONLY when an override actually changes. A
