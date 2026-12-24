@@ -2175,7 +2175,8 @@ public:
     /// the concrete list of snap-mode screens the resnap should touch.
     /// Keeps only the screens snapping runs on (the shared ScreenModeRouter) whose
     /// context is not disabled, and none when snapping is switched off. SnapService's
-    /// resnapCurrentAssignments, reapplySnapZones and resnapForVirtualScreenReconfigure call it.
+    /// resnapCurrentAssignments, reapplySnapZones, layOutAfterTiling and
+    /// resnapForVirtualScreenReconfigure call it.
     QStringList resolveSnapModeScreensForResnap(const QString& screenFilter) const;
 
     /// The screen id for a snap: the caller's (the effect, or SnapService's gate),

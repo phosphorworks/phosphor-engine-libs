@@ -7,7 +7,8 @@
 // SnapService (src/runtime/services/snapservice/navigation.cpp).
 //
 // resolveSnapModeScreensForResnap stays: SnapService's resnapCurrentAssignments,
-// reapplySnapZones and resnapForVirtualScreenReconfigure delegate to it through m_adaptor.
+// reapplySnapZones, layOutAfterTiling and resnapForVirtualScreenReconfigure
+// delegate to it through m_adaptor.
 //
 // requestMoveSpecificWindowToZone and reportNavigationFeedback stay — they are
 // pure signal emitters used cross-mode.

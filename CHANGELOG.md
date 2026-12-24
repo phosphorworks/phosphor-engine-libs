@@ -191,6 +191,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   screens of the diff before it, and `Lookups` and `SnapshotEntry` have a new member each. The new signal
   `DragResolver::layoutPicked()` tells of a layout that a drop on the zone selector picked, and `pickLayout()` does
   what such a drop does.
+- `phosphor-engine-runtime`: a settings change that takes the shown desktop of a monitor off tiling puts the snapped
+  windows of the monitor on the zones of the layout that each desktop has then. Before, they kept the tile positions
+  when snapping was turned on, and went to the zones of the old default layout when the same change had a new one.
+  The windows of the shown desktop that were never snapped go back to their free positions when snapping is turned on,
+  as they do when tiling is turned off. `SnapService::layOutAfterTiling()` does this for the snapped windows.
+  `SnapService::reapplySnapZones()` has no `restatement` parameter any more, because no caller needs it.
 - `phosphor-zones`: a saved assignment that ends a session switch of a whole monitor also sends `layoutAssigned` for
   that switch. Before, the layout shortcuts continued from the old layout on the other desktops of the monitor.
   A batch that leaves a saved assignment out ends the session switch that covers it, as a single clear does.

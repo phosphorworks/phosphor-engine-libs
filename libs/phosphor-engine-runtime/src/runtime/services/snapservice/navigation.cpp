@@ -14,7 +14,9 @@
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorScreens/ScreenIdentity.h>
+#include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/LayoutUtils.h>
 
 #include <QSet>
 
@@ -145,12 +147,12 @@ void SnapService::cycleWindowsInZone(bool forward)
 // ═══════════════════════════════════════════════════════════════════════════════
 // Batch helper for every method here that commits pre-built
 // ZoneAssignmentEntry vectors: the engine's own batches (applyEngineResnap),
-// reapplySnapZones, resnapCurrentAssignments, resnapFromAutotileOrder,
-// resnapForVirtualScreenReconfigure and handleBatchedResnap. Thin wrapper
-// over SnapEngine::applyBatchAssignments. The engine commits at once, and
-// every one of these emissions goes through the announce sequencer
-// (emitPlacementBatch), so they reach the effect in commit order and behind
-// any screens announce queued before them (#1151).
+// reapplySnapZones, layOutAfterTiling, resnapCurrentAssignments,
+// resnapFromAutotileOrder, resnapForVirtualScreenReconfigure and
+// handleBatchedResnap. Thin wrapper over SnapEngine::applyBatchAssignments. The
+// engine commits at once, and every one of these emissions goes through the
+// announce sequencer (emitPlacementBatch), so they reach the effect in commit
+// order and behind any screens announce queued before them (#1151).
 // ═══════════════════════════════════════════════════════════════════════════════
 bool SnapService::commitBatch(const QVector<ZoneAssignmentEntry>& entries, const QString& action)
 {
@@ -231,7 +233,7 @@ void SnapService::resnapCurrentAssignments(const QString& screenFilter)
     commitBatch(entries, QStringLiteral("resnap"));
 }
 
-void SnapService::reapplySnapZones(const QStringList& screens, bool restatement)
+void SnapService::reapplySnapZones(const QStringList& screens)
 {
     if (!m_engine) {
         return;
@@ -243,9 +245,56 @@ void SnapService::reapplySnapZones(const QStringList& screens, bool restatement)
         }
     }
     for (ZoneAssignmentEntry& entry : entries) {
-        entry.restatement = restatement;
+        entry.restatement = true;
     }
-    commitBatch(entries, restatement ? QStringLiteral("restate") : QStringLiteral("resnap"));
+    commitBatch(entries, QStringLiteral("restate"));
+}
+
+QSet<QString> SnapService::layOutAfterTiling(const QSet<QString>& screens, const QHash<QString, int>& zonePositions,
+                                             const LayoutLookup& layoutFor)
+{
+    if (!m_engine || !m_adaptor || !m_adaptor->service()) {
+        return {};
+    }
+    const PhosphorPlacement::WindowTrackingService* const windows = m_adaptor->service();
+    QVector<ZoneAssignmentEntry> entries;
+    for (const QString& screenId : resolveSnapModeScreensForResnap(QString())) {
+        if (!screens.contains(screenId)) {
+            continue;
+        }
+        for (ZoneAssignmentEntry entry : m_engine->calculateResnapFromCurrentAssignments(screenId)) {
+            const PhosphorZones::Layout* const layout = layoutFor(screenId, entry.virtualDesktop);
+            if (!layout || layout->zoneCount() == 0) {
+                continue;
+            }
+            const QStringList held =
+                entry.targetZoneIds.isEmpty() ? QStringList{entry.targetZoneId} : entry.targetZoneIds;
+            const bool holdsOne = std::any_of(held.cbegin(), held.cend(), [layout](const QString& zoneId) {
+                return PhosphorZones::LayoutUtils::layoutHoldsZones(layout, {zoneId});
+            });
+            if (!holdsOne) {
+                const QStringList zones = PhosphorZones::LayoutUtils::sameNumberedZones(held, layout, zonePositions);
+                const QRect geometry = zones.isEmpty()
+                    ? windows->validatedUnmanagedGeometry(entry.windowId, screenId).value_or(QRect())
+                    : windows->resolveZoneGeometry(zones, screenId);
+                if (!geometry.isValid()) {
+                    continue;
+                }
+                entry.targetZoneId = zones.isEmpty() ? QString(PhosphorEngine::RestoreSentinel) : zones.constFirst();
+                entry.targetZoneIds.clear();
+                entry.targetGeometry = geometry;
+            }
+            // The user did not snap the window: its zone is not the last used one.
+            entry.restatement = true;
+            entries.append(entry);
+        }
+    }
+    QSet<QString> laidOut;
+    for (const ZoneAssignmentEntry& entry : std::as_const(entries)) {
+        laidOut.insert(entry.windowId);
+    }
+    commitBatch(entries, QStringLiteral("resnap"));
+    return laidOut;
 }
 
 void SnapService::resnapFromAutotileOrder(const QStringList& autotileWindowOrder, const QString& screenId)
