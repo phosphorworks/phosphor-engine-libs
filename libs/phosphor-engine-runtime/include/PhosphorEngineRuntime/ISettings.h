@@ -463,8 +463,8 @@ public:
     // breaks the build until the other follows.
     static constexpr bool ScrollingTabIndicatorEnabledDefault = true;
     static constexpr int ScrollingTabIndicatorStyleDefault = 1;
-    static constexpr int ScrollingTabIndicatorGapsBetweenTabsDefault = 0;
-    static constexpr int ScrollingTabIndicatorCornerRadiusDefault = 0;
+    static constexpr int ScrollingTabIndicatorGapsBetweenTabsDefault = 4;
+    static constexpr int ScrollingTabIndicatorCornerRadiusDefault = 2;
     static constexpr int ScrollingTabIndicatorFontWeightDefault = 600;
     static constexpr bool ScrollingTabIndicatorFontItalicDefault = false;
     static constexpr bool ScrollingTabIndicatorFontUnderlineDefault = false;

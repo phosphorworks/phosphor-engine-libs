@@ -217,6 +217,79 @@ private Q_SLOTS:
         setConfigMigrationHost({TestSchemaVersion, &countEnsureConfig, 0, nullptr});
     }
 
+    /// The shipped tabs are those of the design system: 4 px between them, and
+    /// round ends on a bar that is 4 px thick.
+    void tabIndicatorDefaultsAreThoseOfTheDesignSystem()
+    {
+        Settings settings;
+        QCOMPARE(settings.scrollingTabIndicatorStyle(), ConfigDefaults::scrollingTabIndicatorStyleBar());
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
+        QCOMPARE(settings.scrollingTabIndicatorGapsBetweenTabs(), 4);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 2);
+    }
+
+    /// The radius follows the style as the thickness does, and a listener gets
+    /// one settingsChanged with every value in place.
+    void tabIndicatorStyleMovesTheRadiusOfTheOtherStyle()
+    {
+        Settings settings;
+        QSignalSpy all(&settings, &Settings::settingsChanged);
+        QSignalSpy radius(&settings, &Settings::scrollingTabIndicatorCornerRadiusChanged);
+        QSignalSpy width(&settings, &Settings::scrollingTabIndicatorWidthChanged);
+        int radiusAtStyle = -2;
+        int widthAtStyle = -2;
+        connect(&settings, &Settings::scrollingTabIndicatorStyleChanged, this, [&] {
+            radiusAtStyle = settings.scrollingTabIndicatorCornerRadius();
+            widthAtStyle = settings.scrollingTabIndicatorWidth();
+        });
+
+        settings.setScrollingTabIndicatorStyle(ConfigDefaults::scrollingTabIndicatorStyleChips());
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 6);
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 28);
+        QCOMPARE(settings.scrollingTabIndicatorGapsBetweenTabs(), 4);
+        QCOMPARE(radiusAtStyle, 6);
+        QCOMPARE(widthAtStyle, 28);
+        QCOMPARE(radius.count(), 1);
+        QCOMPARE(width.count(), 1);
+        QCOMPARE(all.count(), 1);
+
+        settings.setScrollingTabIndicatorStyle(ConfigDefaults::scrollingTabIndicatorStyleBar());
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 2);
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
+        QCOMPARE(all.count(), 2);
+    }
+
+    /// A value that the user saved stays, through a new start and through a
+    /// change of the style. 0 is the old default, which a user can choose now.
+    void savedTabIndicatorValuesStay_data()
+    {
+        QTest::addColumn<int>("gap");
+        QTest::addColumn<int>("radius");
+        QTest::newRow("square and joined") << 0 << 0;
+        QTest::newRow("fully rounded") << 9 << ConfigDefaults::scrollingTabIndicatorCornerRadiusPill();
+        QTest::newRow("own radius") << 1 << 11;
+    }
+    void savedTabIndicatorValuesStay()
+    {
+        QFETCH(int, gap);
+        QFETCH(int, radius);
+        {
+            Settings settings;
+            settings.setScrollingTabIndicatorGapsBetweenTabs(gap);
+            settings.setScrollingTabIndicatorCornerRadius(radius);
+            settings.save();
+        }
+        Settings settings;
+        QCOMPARE(settings.scrollingTabIndicatorGapsBetweenTabs(), gap);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), radius);
+        for (const int style :
+             {ConfigDefaults::scrollingTabIndicatorStyleChips(), ConfigDefaults::scrollingTabIndicatorStyleBar()}) {
+            settings.setScrollingTabIndicatorStyle(style);
+            QCOMPARE(settings.scrollingTabIndicatorGapsBetweenTabs(), gap);
+            QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), radius);
+        }
+    }
+
     void savedValueReadsBackInANewSettings()
     {
         {
