@@ -84,10 +84,10 @@ set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-shader-packs_SHA256 "3d9ca4defce1d55b1bf50
 # and of the placement settings build, so that every file compiles. It pins the
 # same phosphor-libs commit as this file. A commit, not a release, so VERSION is
 # the commit hash.
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_VERSION "3552b8bb0d10c4baac1d0afbe54d63b00dd29d61")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/3552b8bb0d10c4baac1d0afbe54d63b00dd29d61.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_FILE "phosphor-components-3552b8bb0d10c4baac1d0afbe54d63b00dd29d61.tar.gz")
-set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_SHA256 "2f067068849787823429ab68ecede43fab10ea27c0cc16fafb4c5961f7b3aef4")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_VERSION "bbc43c54c9e55440b0e0cfa8813d39be7c60de6f")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_URL "${PHOSPHOR_FORGE}/phosphor-components/archive/bbc43c54c9e55440b0e0cfa8813d39be7c60de6f.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_FILE "phosphor-components-bbc43c54c9e55440b0e0cfa8813d39be7c60de6f.tar.gz")
+set(PHOSPHOR_ENGINE_LIBS_DEP_phosphor-components_SHA256 "92cfb938060b1052602c29125c137e55d624fac48db1a1a1e6231eef195e02ae")
 
 # glslang's prebuilt tools, a test-time program and not a source dependency:
 # phosphor-pack-validate runs glslangValidator to compile the compositor's
