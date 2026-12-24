@@ -13,6 +13,8 @@
 // a removed desktop whose number another desktop holds now loses its context
 // settings (renumberDesktopRules).
 
+#include "outsiderules.h"
+
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/DesktopLayoutRemap.h>
 #include <PhosphorEngineRuntime/DesktopRuleRemap.h>
@@ -56,6 +58,7 @@ void applyDesktopRenumber(PhosphorRules::RuleStore* store, PhosphorZones::Layout
                           const PhosphorEngine::DesktopRemap& remap,
                           std::function<bool(const PhosphorRules::Rule&)> applies, bool moveSessionLayer)
 {
+    const OutsideRules outside(store);
     const QList<PhosphorRules::Rule> rules = store ? store->ruleSet().rules() : QList<PhosphorRules::Rule>();
     // A removed desktop whose number another desktop holds now loses its
     // context settings. The log says so, so that the loss is never silent.
@@ -63,12 +66,16 @@ void applyDesktopRenumber(PhosphorRules::RuleStore* store, PhosphorZones::Layout
         const int desktop = contextSettingDesktop(rule);
         return desktop >= 1 && remap.settingTarget(desktop) == 0 && (!applies || applies(rule));
     });
-    const auto remapped = renumberDesktopRules(rules, remap, std::move(applies));
+    const auto renumber = [&remap, &applies](const QList<PhosphorRules::Rule>& from) {
+        return renumberDesktopRules(from, remap, applies);
+    };
+    const auto remapped = renumber(rules);
     if (remapped && dropped > 0) {
         qCWarning(lcDaemon) << "Virtual desktop removed:" << dropped
                             << "context setting(s) of the removed desktop deleted";
     }
     renumberRulesAndSessionLayer(store, registry, remap, remapped, moveSessionLayer);
+    outside.move(renumber);
 }
 
 /// Whether a rule is one of @p startupRules as start-up found it, not added or

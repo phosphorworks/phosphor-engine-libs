@@ -9,6 +9,8 @@
 // service (snap state, placement records) and the workspace controller
 // (own-workspace records) follow the flip through their own handlers.
 
+#include "outsiderules.h"
+
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/Logging.h>
@@ -80,11 +82,16 @@ void EngineRuntime::renameScreenEverywhere(const QString& oldId, const QString& 
     // them as its own write, so that the session layout switches of the
     // output move with them, and moves the layouts' allowed screens.
     if (m_layoutManager) {
+        const auto rename = [&oldId, &newId](const QList<PhosphorRules::Rule>& rules) {
+            return renameScreenRules(rules, oldId, newId);
+        };
+        const OutsideRules outside(m_ruleStore.get());
         std::optional<QList<PhosphorRules::Rule>> rules;
         if (m_ruleStore) {
-            rules = renameScreenRules(m_ruleStore->ruleSet().rules(), oldId, newId);
+            rules = rename(m_ruleStore->ruleSet().rules());
         }
         m_layoutManager->renameScreen(oldId, newId, rules);
+        outside.move(rename);
     }
     // The per-screen overrides.
     if (m_settings) {

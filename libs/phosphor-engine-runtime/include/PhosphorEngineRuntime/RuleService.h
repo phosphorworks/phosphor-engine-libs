@@ -26,8 +26,8 @@ namespace PhosphorEngineRuntime {
  * live view of the rules. That store is NOT the only writer of
  * @c rules.json — the settings app writes the file in its own process on a
  * reset, on a per-mode engine disable, and on a config import. Every such
- * out-of-process write reaches the daemon through its RuleStoreWatcher on
- * @c rules.json, debounced by ~50 ms; @ref reloadRules remains for a caller
+ * out-of-process write reaches the daemon through its watch of
+ * @c rules.json, after a short debounce; @ref reloadRules remains for a caller
  * that needs the reload to have happened synchronously before its next call.
  *
  * Rules cross the wire as JSON strings — a single `Rule` serializes to
@@ -108,7 +108,7 @@ public Q_SLOTS:
 
     /// Re-read rules.json from disk.
     ///
-    /// The daemon's RuleStoreWatcher already folds an out-of-process rewrite of
+    /// The daemon's watch of the file already folds an out-of-process rewrite of
     /// rules.json into the store, but only once its debounce fires on a later
     /// event-loop turn. A caller that rewrites the file and then immediately
     /// reads or mutates rules over D-Bus (the settings app's config import) calls

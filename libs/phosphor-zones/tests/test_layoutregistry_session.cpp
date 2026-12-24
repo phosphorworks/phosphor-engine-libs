@@ -10,12 +10,19 @@
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorZones/Zone.h>
+#include <PhosphorZones/ZoneJsonKeys.h>
 
 #include <PhosphorRules/RuleStore.h>
 
 #include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRectF>
 #include <QScopeGuard>
+#include <QSet>
 #include <QSignalSpy>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -25,6 +32,7 @@
 #include <algorithm>
 #include <functional>
 #include <memory>
+#include <utility>
 
 using PhosphorZones::AssignmentEntry;
 using PhosphorZones::Layout;
@@ -36,6 +44,34 @@ const QString Screen = QStringLiteral("screen-a");
 const QString Activity = QStringLiteral("activity-a");
 constexpr int Desktop = 1;
 
+/// Another program writes the layout of the file @p from with an edit to the file @p to.
+bool editJson(const QString& from, const QString& to, const std::function<void(QJsonObject&)>& edit)
+{
+    QFile in(from);
+    if (!in.open(QIODevice::ReadOnly)) {
+        return false;
+    }
+    QJsonObject json = QJsonDocument::fromJson(in.readAll()).object();
+    in.close();
+    edit(json);
+    QFile out(to);
+    return out.open(QIODevice::WriteOnly) && out.write(QJsonDocument(json).toJson()) > 0;
+}
+
+/// What another program does at the time when the registry reports that it could not delete a layout file.
+std::function<void()> s_atFailedDeletion;
+QtMessageHandler s_handlerBefore = nullptr;
+
+void actAtFailedDeletion(QtMsgType type, const QMessageLogContext& context, const QString& message)
+{
+    if (s_atFailedDeletion && message.contains(QLatin1String("Failed to delete the layout file"))) {
+        std::exchange(s_atFailedDeletion, nullptr)();
+    }
+    if (s_handlerBefore) {
+        s_handlerBefore(type, context, message);
+    }
+}
+
 } // namespace
 
 class TestLayoutRegistrySession : public QObject
@@ -43,6 +79,18 @@ class TestLayoutRegistrySession : public QObject
     Q_OBJECT
 
 private:
+    /// Another program changes the files of the registry.
+    bool writeOutside(const std::function<bool(LayoutRegistry&)>& edit) const
+    {
+        PhosphorRules::RuleStore rules(rulesPath());
+        LayoutRegistry writer(&rules, QStringLiteral("phosphor-zones-test/layouts"));
+        writer.setLiveReload(false);
+        writer.setLayoutDirectory(m_dir->path() + QStringLiteral("/layouts"));
+        writer.loadLayouts();
+        writer.loadAssignments();
+        return edit(writer);
+    }
+
     std::unique_ptr<QTemporaryDir> m_dir;
     std::unique_ptr<PhosphorRules::RuleStore> m_store;
     std::unique_ptr<LayoutRegistry> m_registry;
@@ -336,6 +384,373 @@ private Q_SLOTS:
         QVERIFY(seen > 0);
         QVERIFY(sawSession);
         QVERIFY(sawAllowed);
+    }
+
+    /// A change of the layouts is announced when the new id has its layout. A listener would otherwise find the
+    /// default layout on the screen, and the windows of the screen would lose their zones.
+    void renameScreen_announcesTheLayoutsLast_data()
+    {
+        QTest::addColumn<bool>("held");
+        QTest::newRow("a layout that the registry changes") << false;
+        QTest::newRow("a file that changed while the reload is held") << true;
+    }
+    void renameScreen_announcesTheLayoutsLast()
+    {
+        QFETCH(bool, held);
+        const QString renamed = QStringLiteral("screen-a/DP-2");
+        const QUuid assigned = m_second->id();
+        m_sessionOnly = false;
+        m_registry->assignLayout(Screen, Desktop, QString(), m_second);
+        QCOMPARE(m_registry->layoutForScreen(Screen, Desktop, QString())->id(), assigned);
+        QCOMPARE(m_registry->defaultLayout()->id(), m_first->id());
+        QList<PhosphorRules::Rule> rules = m_store->ruleSet().rules();
+        for (PhosphorRules::Rule& rule : rules) {
+            rule.match = renamedLeaves(rule.match, Screen, renamed);
+            rule.id = QUuid::createUuid();
+        }
+        int seen = 0;
+        int wrong = 0;
+        const auto look = [&]() {
+            ++seen;
+            const Layout* const shown = m_registry->layoutForScreen(renamed, Desktop, QString());
+            wrong += !shown || shown->id() != assigned;
+        };
+        QObject listener;
+        const QUuid edited = m_first->id();
+        if (held) {
+            m_registry->loadLayouts();
+            m_first = m_registry->layoutById(edited);
+            // No layout in memory names the screen. Only the file does.
+            m_registry->setReloadHeld(true);
+            QFile file(m_first->sourcePath());
+            QVERIFY(file.open(QIODevice::ReadWrite));
+            QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+            json.insert(PhosphorZones::ZoneJsonKeys::AllowedScreens, QJsonArray{Screen});
+            file.resize(0);
+            file.seek(0);
+            file.write(QJsonDocument(json).toJson());
+            file.close();
+            connect(m_registry.get(), &LayoutRegistry::layoutsChanged, &listener, look);
+            connect(m_registry.get(), &LayoutRegistry::activeLayoutChanged, &listener, look);
+        } else {
+            m_first->setAllowedScreens({Screen});
+            connect(m_first, &Layout::layoutModified, &listener, look);
+        }
+        const auto screensInFile = [this, edited] {
+            QFile file(m_registry->layoutById(edited)->sourcePath());
+            return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll())
+                                                        .object()
+                                                        .value(PhosphorZones::ZoneJsonKeys::AllowedScreens)
+                                                        .toVariant()
+                                                        .toStringList()
+                                                  : QStringList();
+        };
+
+        m_registry->renameScreen(Screen, renamed, rules);
+
+        // While the reload is held, the file moves and the registry says nothing.
+        QCOMPARE(seen > 0, !held);
+        QCOMPARE(wrong, 0);
+        QCOMPARE(screensInFile(), QStringList{renamed});
+        QCOMPARE(m_registry->layoutById(edited)->allowedScreens(), held ? QStringList() : QStringList{renamed});
+        QVERIFY(!m_registry->layoutById(edited)->isDirty());
+    }
+
+    /// A layout of the system gets new desktop numbers while the reload is held. They move once, in the file of the
+    /// user that the move makes or in the one that another program made. The registry does not replace that one.
+    void renumberAllowedDesktops_heldLayoutOfTheSystem_data()
+    {
+        QTest::addColumn<bool>("copied");
+        QTest::newRow("no file of the user") << false;
+        QTest::newRow("copied by another program") << true;
+    }
+    void renumberAllowedDesktops_heldLayoutOfTheSystem()
+    {
+        QFETCH(bool, copied);
+        const QByteArray dirsBefore = qgetenv("XDG_DATA_DIRS");
+        const auto restore = qScopeGuard([&dirsBefore] {
+            dirsBefore.isNull() ? qunsetenv("XDG_DATA_DIRS") : qputenv("XDG_DATA_DIRS", dirsBefore);
+        });
+        qputenv("XDG_DATA_DIRS", m_dir->path().toUtf8());
+        m_first->setAllowedDesktops({1});
+        const QUuid id = m_first->id();
+        const QString systemDir = m_dir->path() + QStringLiteral("/phosphor-zones-test/layouts/");
+        QVERIFY(QDir().mkpath(systemDir));
+        const QString userFile = m_first->sourcePath();
+        const QString name = QFileInfo(userFile).fileName();
+        QVERIFY(QFile::rename(userFile, systemDir + name));
+        m_registry->loadLayouts();
+        QVERIFY(m_registry->layoutById(id)->isSystemLayout());
+        m_registry->setReloadHeld(true);
+        if (copied) {
+            QVERIFY(editJson(systemDir + name, userFile, [](QJsonObject& json) {
+                json.insert(PhosphorZones::ZoneJsonKeys::Name, QStringLiteral("Edited"));
+            }));
+        }
+
+        m_registry->renumberAllowedDesktops([](int desktop) {
+            return desktop + 1;
+        });
+
+        QCOMPARE(m_registry->layoutById(id)->allowedDesktops(), QList<int>{2});
+        QCOMPARE(m_registry->layoutById(id)->name(), QStringLiteral("First"));
+        m_registry->setReloadHeld(false);
+        m_registry->reloadChangedFiles();
+        QCOMPARE(m_registry->layoutById(id)->allowedDesktops(), QList<int>{2});
+        QCOMPARE(m_registry->layoutById(id)->name(), copied ? QStringLiteral("Edited") : QStringLiteral("First"));
+    }
+
+    /// A file that cannot be written gets each move that it misses before the registry reads it again.
+    void renumberAllowedDesktops_heldFileThatFailsMovesLater()
+    {
+        m_first->setAllowedDesktops({1});
+        const QUuid id = m_first->id();
+        const QString path = m_first->sourcePath();
+        m_registry->loadLayouts();
+        m_registry->setReloadHeld(true);
+        QVERIFY(editJson(path, path, [](QJsonObject& json) {
+            json.insert(PhosphorZones::ZoneJsonKeys::AllowedDesktops, QJsonArray{1, 5});
+        }));
+        // Nobody can lock the file for a write then, also not root.
+        const QString lockFile = path + QStringLiteral(".lock");
+        QVERIFY(QDir().mkdir(lockFile));
+        m_registry->renumberAllowedDesktops([](int desktop) {
+            return desktop + 1;
+        });
+        m_registry->renumberAllowedDesktops([](int desktop) {
+            return desktop * 10;
+        });
+        QCOMPARE(m_registry->layoutById(id)->allowedDesktops(), QList<int>{20});
+        QVERIFY(QDir().rmdir(lockFile));
+        m_registry->setReloadHeld(false);
+        m_registry->reloadChangedFiles();
+        QCOMPARE(m_registry->layoutById(id)->allowedDesktops(), (QList<int>{20, 60}));
+        // Each move applies once.
+        m_registry->reloadChangedFiles();
+        QCOMPARE(m_registry->layoutById(id)->allowedDesktops(), (QList<int>{20, 60}));
+    }
+
+    /// An edit that no file has yet stays unsaved when the desktops move while the reload is held.
+    void renumberAllowedDesktops_heldKeepsAnUnsavedEdit()
+    {
+        const QUuid id = m_first->id();
+        m_registry->loadLayouts();
+        m_registry->setReloadHeld(true);
+        Layout* const layout = m_registry->layoutById(id);
+        layout->setAllowedDesktops({1});
+        layout->markDirty();
+        m_registry->renumberAllowedDesktops([](int desktop) {
+            return desktop + 1;
+        });
+        QVERIFY(layout->isDirty());
+        QCOMPARE(layout->allowedDesktops(), QList<int>{2});
+    }
+
+    /// The runtime hides a layout while the reload is held. The file of the settings is shared, so it takes what
+    /// another program hid. The files of the layouts still wait, and a setting that only a file of a layout has stays.
+    void setLayoutHidden_heldTakesOnlyTheSettingsOfOthers()
+    {
+        const Layout* const third = addLayout(QStringLiteral("Third"));
+        const QUuid own = m_first->id();
+        const QUuid hidden = m_second->id();
+        const QUuid gone = third->id();
+        const QString hiddenPath = m_second->sourcePath();
+        const QString gonePath = third->sourcePath();
+        QVERIFY(editJson(hiddenPath, hiddenPath, [](QJsonObject& json) {
+            json.insert(PhosphorZones::ZoneJsonKeys::AutoAssign, true);
+        }));
+        m_registry->loadLayouts();
+        QVERIFY(m_registry->layoutById(hidden)->autoAssign());
+        m_registry->setReloadHeld(true);
+
+        QVERIFY(writeOutside([&](LayoutRegistry& writer) {
+            return writer.setLayoutHidden(hidden, true);
+        }));
+        QVERIFY(editJson(hiddenPath, hiddenPath, [](QJsonObject& json) {
+            json.insert(PhosphorZones::ZoneJsonKeys::Name, QStringLiteral("Edited"));
+        }));
+        QVERIFY(QFile::remove(gonePath));
+        QSignalSpy removed(m_registry.get(), &LayoutRegistry::layoutRemoved);
+
+        QVERIFY(m_registry->setLayoutHidden(own, true));
+        QCoreApplication::processEvents();
+        QVERIFY(m_registry->layoutById(own)->hiddenFromSelector());
+        QVERIFY(m_registry->layoutById(hidden)->hiddenFromSelector());
+        QVERIFY(m_registry->layoutById(hidden)->autoAssign());
+        QCOMPARE(m_registry->layoutById(hidden)->name(), QStringLiteral("Second"));
+        QVERIFY(m_registry->layoutById(gone));
+        QCOMPARE(removed.count(), 0);
+
+        // A later write keeps the setting of the other program.
+        QVERIFY(m_registry->setLayoutHidden(own, false));
+        m_registry->setReloadHeld(false);
+        m_registry->reloadChangedFiles();
+        QVERIFY(!m_registry->layoutById(own)->hiddenFromSelector());
+        QVERIFY(m_registry->layoutById(hidden)->hiddenFromSelector());
+        QCOMPARE(m_registry->layoutById(hidden)->name(), QStringLiteral("Edited"));
+        QVERIFY(!m_registry->layoutById(gone));
+    }
+
+    void write_takesTheSettingsOfOthers_data()
+    {
+        QTest::addColumn<QString>("write");
+        QTest::addColumn<bool>("held");
+        for (const bool held : {false, true}) {
+            for (const char* const write :
+                 {"save", "remove", "remove that fails", "restore after a remove that fails", "overrides"}) {
+                QTest::addRow("%s, held %d", write, held) << QString::fromLatin1(write) << held;
+            }
+        }
+    }
+
+    /// Each write of the shared settings takes the settings of another program, and the layouts show them.
+    void write_takesTheSettingsOfOthers()
+    {
+        QFETCH(QString, write);
+        QFETCH(bool, held);
+        // The registry removes only layouts that are in the data directory of the user.
+        const QByteArray homeBefore = qgetenv("XDG_DATA_HOME");
+        const auto restore = qScopeGuard([&homeBefore] {
+            homeBefore.isNull() ? qunsetenv("XDG_DATA_HOME") : qputenv("XDG_DATA_HOME", homeBefore);
+        });
+        qputenv("XDG_DATA_HOME", m_dir->path().toUtf8());
+        m_registry->setLiveReload(false);
+        const QUuid own = m_first->id();
+        const QUuid hidden = m_second->id();
+        // A directory with this name makes each removal of the layout file fail, also for root.
+        const QString lockFile = m_first->sourcePath() + QStringLiteral(".lock");
+        QVERIFY(m_registry->setLayoutHidden(own, true));
+        m_registry->loadLayouts();
+        m_registry->setReloadHeld(held);
+        const auto hideOutside = [&] {
+            return writeOutside([&](LayoutRegistry& writer) {
+                return writer.setLayoutHidden(hidden, true);
+            });
+        };
+        // The removal writes the settings, and writes them again when it cannot delete the layout file. In this case,
+        // the other program writes between the two.
+        const bool betweenTheWrites = write == QLatin1String("restore after a remove that fails");
+        QVERIFY(betweenTheWrites || hideOutside());
+        QVERIFY(!m_registry->layoutById(hidden)->hiddenFromSelector());
+
+        Layout* const layout = m_registry->layoutById(own);
+        QVERIFY(!layout->isSystemLayout());
+        if (write == QLatin1String("save")) {
+            layout->setAutoAssign(true);
+            m_registry->saveLayout(layout);
+        } else if (write == QLatin1String("remove")) {
+            QVERIFY(m_registry->removeLayout(layout));
+        } else if (write == QLatin1String("remove that fails")) {
+            QVERIFY(QDir().mkdir(lockFile));
+            QVERIFY(!m_registry->removeLayout(layout));
+            QVERIFY(m_registry->layoutById(own)->hiddenFromSelector());
+        } else if (betweenTheWrites) {
+            QVERIFY(QDir().mkdir(lockFile));
+            bool isWritten = false;
+            s_atFailedDeletion = [&] {
+                isWritten = hideOutside();
+            };
+            s_handlerBefore = qInstallMessageHandler(actAtFailedDeletion);
+            const auto restoreHandler = qScopeGuard([&] {
+                qInstallMessageHandler(std::exchange(s_handlerBefore, nullptr));
+                s_atFailedDeletion = nullptr;
+            });
+            QVERIFY(!m_registry->removeLayout(layout));
+            QVERIFY(isWritten);
+            QVERIFY(m_registry->layoutById(own)->hiddenFromSelector());
+        } else {
+            QVERIFY(m_registry->saveAutotileOverrides(QStringLiteral("bsp"), {{QStringLiteral("gap"), 4}}));
+        }
+        QTRY_VERIFY(m_registry->layoutById(hidden)->hiddenFromSelector());
+    }
+
+    /// The registry takes a setting of another program before it has layouts. The layouts that it loads have it, so
+    /// the next change of that setting reaches them too.
+    void loadLayouts_startsWithTheSettingsOfTheFile()
+    {
+        const QUuid own = m_first->id();
+        const QUuid other = m_second->id();
+        const auto hideOutside = [&](bool isHidden) {
+            return writeOutside([&](LayoutRegistry& writer) {
+                return writer.setLayoutHidden(other, isHidden);
+            });
+        };
+        LayoutRegistry registry(m_store.get(), QStringLiteral("phosphor-zones-test/layouts"));
+        registry.setLiveReload(false);
+        registry.setLayoutDirectory(m_dir->path() + QStringLiteral("/layouts"));
+        QVERIFY(hideOutside(true));
+        QVERIFY(registry.saveAutotileOverrides(QStringLiteral("bsp"), {{QStringLiteral("gap"), 4}}));
+        registry.loadLayouts();
+        QVERIFY(registry.layoutById(other)->hiddenFromSelector());
+        registry.setReloadHeld(true);
+        QVERIFY(hideOutside(false));
+        QVERIFY(registry.setLayoutHidden(own, true));
+        QVERIFY(!registry.layoutById(other)->hiddenFromSelector());
+    }
+
+    /// A slot of the layouts holds the reload. An explicit read goes on, and a read for a release stops.
+    void reloadChangedFiles_slotHoldsTheReload()
+    {
+        const QUuid own = m_first->id();
+        const QUuid other = m_second->id();
+        m_registry->loadLayouts();
+        m_registry->setLiveReload(false);
+        connect(m_registry.get(), &LayoutRegistry::layoutsChanged, this, [this] {
+            m_registry->setReloadHeld(true);
+        });
+        for (const bool onlyWhileReleased : {true, false}) {
+            m_registry->setReloadHeld(false);
+            QVERIFY(writeOutside([&](LayoutRegistry& writer) {
+                return writer.setLayoutHidden(other, onlyWhileReleased)
+                    && writer.applyQuickLayoutSlotEdits({{AssignmentEntry::Snapping, 3, own.toString()}});
+            }));
+            m_registry->reloadChangedFiles(onlyWhileReleased);
+            QCOMPARE(m_registry->layoutById(other)->hiddenFromSelector(), onlyWhileReleased);
+            QCOMPARE(m_registry->quickLayoutSlots(AssignmentEntry::Snapping).isEmpty(), onlyWhileReleased);
+        }
+    }
+
+    /// Both shared files change at once, and a slot of the quick slots holds the reload. The settings then wait.
+    void watcher_slotOfTheQuickSlotsHoldsTheSettings()
+    {
+        const QUuid own = m_first->id();
+        const QUuid other = m_second->id();
+        m_registry->loadLayouts();
+        m_registry->loadAssignments();
+        m_registry->setWatchDebounceForTest(200);
+        connect(m_registry.get(), &LayoutRegistry::quickLayoutSlotsChanged, this, [this] {
+            m_registry->setReloadHeld(true);
+        });
+        QSignalSpy slotsChanged(m_registry.get(), &LayoutRegistry::quickLayoutSlotsChanged);
+        QVERIFY(writeOutside([&](LayoutRegistry& writer) {
+            return writer.setLayoutHidden(other, true)
+                && writer.applyQuickLayoutSlotEdits({{AssignmentEntry::Snapping, 3, own.toString()}});
+        }));
+        QVERIFY(slotsChanged.wait());
+        QVERIFY(!m_registry->layoutById(other)->hiddenFromSelector());
+        m_registry->setReloadHeld(false);
+        m_registry->reloadChangedFiles();
+        QVERIFY(m_registry->layoutById(other)->hiddenFromSelector());
+    }
+
+    /// Another program deletes layouts. A reload announces each one while its object still exists.
+    void reload_announcesTheLayoutsThatAreGone()
+    {
+        const QSet<QUuid> gone{m_first->id(), m_second->id()};
+        const QStringList paths{m_first->sourcePath(), m_second->sourcePath()};
+        const QUuid kept = addLayout(QStringLiteral("Third"))->id();
+        m_registry->loadLayouts();
+        QSet<QUuid> removed;
+        connect(m_registry.get(), &LayoutRegistry::layoutRemoved, this, [&](const Layout* layout) {
+            QVERIFY(!m_registry->layoutById(layout->id()));
+            removed.insert(layout->id());
+        });
+        for (const QString& path : paths) {
+            QVERIFY(QFile::remove(path));
+        }
+        m_registry->reloadChangedFiles();
+        QCOMPARE(removed, gone);
+        QVERIFY(m_registry->layoutById(kept));
     }
 
     /// Desktop 2 of 4 is removed, so desktops 3 and 4 are 2 and 3 now. A

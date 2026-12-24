@@ -33,6 +33,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: add `EngineRuntime::focusedScreenId()`, the screen with the focus, and
   `Settings::saveVirtualScreenConfig()`, which applies a split only after the file is written.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-engine-runtime`, `phosphor-zones`, `phosphor-tiles`: `EngineRuntime::setFileReloadEnabled` turns the reload
+  of a file that another program changed off and on. It is for the settings, the rules, the layouts, the quick slots,
+  the layout settings, the scrolling templates and the scripts of tiling algorithms. When it goes on again, the runtime
+  reads what changed meanwhile. It is on by default. A write of the runtime can still take the changes of others in
+  the settings and the layout settings. When the identifier of a screen or the number of a desktop changes, it also
+  changes in the rules and layouts of others that wait. `EngineRuntime::reloadChangedFiles` reads the files at once,
+  also while the reload is off. For this, `LayoutRegistry`, `ScrollingTemplateStore` and `ScriptedAlgorithmLoader`
+  have `setReloadHeld`, and the first two have `reloadChangedFiles`.
 - `phosphor-engine-runtime`: on a host that draws a blur behind the overlays, the shortcut sheet, the layout picker, the
   zone selector, the on-screen displays and the picture of the layout in a zone are glass, as in the design system.
   Such a host sets `backdropBlurred` of each card to true. On every other host they stay solid. This needs a
@@ -214,6 +222,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-tile-engine`: a desktop whose layout waits for the geometry of its screen is laid out when it comes back
   into view. Before, it kept its old layout when the desktop changed before the geometry came back.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-zones`, `phosphor-engine-runtime`: when another program deletes a layout, its windows go to the layout that
+  the screen shows then, as they do when the runtime deletes it. A reload now emits `layoutRemoved`. Before, the windows
+  lost their zones.
+- `phosphor-engine-runtime`: a new screen identifier or desktop number no longer drops an edit of the rules that another
+  program saved a moment before.
+- `phosphor-zones`: when the identifier of a screen changes, the registry announces a change of the layouts after the
+  rules have moved. Before, a listener found the default layout on the screen, and the windows there could lose their
+  zones.
 - `phosphor-engine-runtime`: when another process saves a layout for a monitor with a layout switch of this session
   only, the snapped windows move to the zones of the saved layout. Before, the layout changed and the windows stayed.
   The same goes for a layout that it saves together with a gap rule or with a setting.

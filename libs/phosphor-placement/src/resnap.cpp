@@ -18,6 +18,7 @@
 #include <QSet>
 #include <QVarLengthArray>
 #include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace PhosphorPlacement {
@@ -270,11 +271,19 @@ void WindowTrackingService::reslotSuspendedPreFloats(const QHash<QString, int>& 
 
 void WindowTrackingService::bufferWindowsOfRemovedLayout(PhosphorZones::Layout* layout)
 {
+    // A reload can remove several layouts at once.
     QVector<ResnapEntry> buffer;
+    std::copy_if(m_resnapBuffer.cbegin(), m_resnapBuffer.cend(), std::back_inserter(buffer),
+                 [](const ResnapEntry& entry) {
+                     return entry.fromRemovedLayout;
+                 });
     if (layout && hasSnapState() && m_layoutManager) {
         const QHash<QString, int> positions = PhosphorZones::LayoutUtils::buildZonePositionMap(layout);
         const QString currentActivity = m_layoutManager->currentActivity();
         QSet<QString> added;
+        for (const ResnapEntry& entry : std::as_const(buffer)) {
+            added.insert(canonicalizeForLookup(entry.windowId));
+        }
         // In view only: a hidden desktop's or activity's window keeps nothing
         // of a deleted layout and is unsnapped by the prune that follows
         // (F403, F429). A window floating in its store is not snapped there.

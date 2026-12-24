@@ -114,6 +114,11 @@ public:
      */
     void scanAndRegister(PhosphorFsLoader::LiveReload liveReload = PhosphorFsLoader::LiveReload::On);
 
+    /// While @p held is true, a script that changes is not read. The watcher stays,
+    /// and it still follows the files. scanAndRegister() reads them also while held.
+    /// A release reads nothing: call scanAndRegister().
+    void setReloadHeld(bool held);
+
     /**
      * @brief Create the user algorithm directory if it does not exist
      */
@@ -210,6 +215,10 @@ private:
     /// watched dir, lstat-only events, etc.), so downstream D-Bus fan-out
     /// stays quiet when nothing actually changed.
     QByteArray m_lastScriptSignature;
+    /// The files that the last scan asked the watcher to follow.
+    QStringList m_lastWatchedFiles;
+    bool m_reloadHeld = false;
+    bool m_scanRequested = false;
 };
 
 } // namespace PhosphorTiles

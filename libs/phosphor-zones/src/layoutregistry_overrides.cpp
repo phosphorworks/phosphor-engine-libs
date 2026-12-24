@@ -43,7 +43,11 @@ bool LayoutRegistry::saveAutotileOverrides(const QString& algorithmId, const QJs
         return false;
     }
     const bool absorbedExternal = (candidate != intended);
-    m_layoutSettings = std::move(candidate);
+    if (absorbedExternal) {
+        absorbLayoutSettings(std::move(candidate));
+    } else {
+        m_layoutSettings = std::move(candidate);
+    }
     if (absorbedExternal && !m_layouts.isEmpty()) {
         // Reload in-memory layouts so concurrent manual-layout settings
         // absorbed from disk during the 3-way merge apply immediately.

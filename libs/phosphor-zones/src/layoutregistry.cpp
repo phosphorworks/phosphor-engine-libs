@@ -604,6 +604,9 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
             return false;
         }
         absorbedExternalSettings = (m_layoutSettings != intendedSettings);
+        if (absorbedExternalSettings && !m_settingsBeforeAbsorb) {
+            m_settingsBeforeAbsorb = intendedSettings;
+        }
     }
 
     // Delete the layout file (using the stored path) BEFORE the layout leaves
@@ -629,10 +632,21 @@ bool LayoutRegistry::removeLayout(PhosphorZones::Layout* layout)
                                   << layoutIdStr;
             if (!removedSettings.isEmpty()) {
                 m_layoutSettings.setSettingsFor(layoutIdStr, removedSettings);
+                const LayoutSettingsStore restoredSettings = m_layoutSettings;
                 if (!m_layoutSettings.saveToFile(layoutSettingsFilePath())) {
                     qCWarning(lcZonesLib) << "Failed to restore the layout settings sidecar for" << layoutIdStr
                                           << "after its layout file could not be deleted";
                 }
+                if (m_layoutSettings != restoredSettings) {
+                    absorbedExternalSettings = true;
+                    if (!m_settingsBeforeAbsorb) {
+                        m_settingsBeforeAbsorb = restoredSettings;
+                    }
+                }
+            }
+            // Each of the two writes can have taken the settings of another program for the layouts that stay.
+            if (absorbedExternalSettings) {
+                scheduleDeferredSettingsReload();
             }
             return false;
         }

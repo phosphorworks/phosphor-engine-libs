@@ -237,6 +237,7 @@ void EngineRuntime::initCoreAdaptors()
     // the engine resolves the configured algorithm ID.
     m_scriptedAlgorithmLoader =
         std::make_unique<PhosphorTiles::ScriptedAlgorithmLoader>(scriptedAlgorithmSubdir(), m_algorithmRegistry.get());
+    m_scriptedAlgorithmLoader->setReloadHeld(!m_fileReloadEnabled);
     // When scripted algorithms change (hot-reload), notify layout list consumers
     connect(m_scriptedAlgorithmLoader.get(), &PhosphorTiles::ScriptedAlgorithmLoader::algorithmsChanged, this,
             [this]() {
