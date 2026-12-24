@@ -1057,6 +1057,9 @@ void EngineRuntime::initEnginesAndWiring()
             &TilingService::relayTileRequestsJson);
     connect(scrollEngine, &PhosphorScrollEngine::ScrollEngine::hiddenWindowsTiled, m_tilingService,
             &TilingService::relayHiddenTileRequestsJson);
+    connect(m_tilingService, &TilingService::windowsTileRequested, m_windowTracker, &WindowTracker::noteTileRequests);
+    connect(m_tilingService, &TilingService::hiddenWindowsTileRequested, m_windowTracker,
+            &WindowTracker::noteTileRequests);
     connect(scrollEngine, &PhosphorEngine::PlacementEngineBase::activateWindowRequested, m_tilingService,
             &TilingService::focusWindowRequested);
     // Gated, not a direct signal->signal forward: the edge auto-scroll emits

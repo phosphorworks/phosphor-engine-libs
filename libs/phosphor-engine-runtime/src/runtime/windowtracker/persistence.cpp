@@ -353,6 +353,7 @@ PhosphorProtocol::WindowGeometryList WindowTracker::getUpdatedWindowGeometries()
         // that is on that output (F616): a window KWin moved off it is the
         // settle's to classify, not this pass's to pull back.
         result.append(PhosphorProtocol::WindowGeometryEntry::fromRect(it.key(), it.value(), screenId));
+        noteZoneRect(it.key(), it.value());
     }
     qCDebug(lcDbusWindow) << "Returning updated geometries for" << result.size() << "windows";
     return result;

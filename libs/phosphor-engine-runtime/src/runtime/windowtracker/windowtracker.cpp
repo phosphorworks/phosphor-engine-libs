@@ -107,6 +107,31 @@ WindowTracker::WindowTracker(PhosphorZones::LayoutRegistry* layoutManager, Phosp
     connect(m_service, &PhosphorPlacement::WindowTrackingService::windowZoneChanged, this,
             &WindowTracker::windowZoneChanged);
 
+    // The ways snapping gives a window a rect, besides getUpdatedWindowGeometries(): a commit, whose rect the
+    // compositor can know already, a single request, and a batch. A request
+    // without a zone and a batch entry of a window without one are free places.
+    connect(this, &WindowTracker::windowZoneChanged, this, [this](const QString& windowId, const QString& zoneId) {
+        if (!zoneId.isEmpty()) {
+            noteZoneRect(windowId,
+                         m_service->resolveZoneGeometry(m_service->zonesForWindow(windowId),
+                                                        m_service->screenForWindow(windowId)));
+        }
+    });
+    connect(this, &WindowTracker::applyGeometryRequested, this,
+            [this](const QString& windowId, int x, int y, int width, int height, const QString& zoneId) {
+                if (!zoneId.isEmpty()) {
+                    noteZoneRect(windowId, QRect(x, y, width, height));
+                }
+            });
+    const auto noteZoneRects = [this](const PhosphorProtocol::WindowGeometryList& geometries) {
+        for (const PhosphorProtocol::WindowGeometryEntry& entry : geometries) {
+            if (entry.validationError().isEmpty() && !m_service->zonesForWindow(entry.windowId).isEmpty()) {
+                noteZoneRect(entry.windowId, entry.toRect());
+            }
+        }
+    };
+    connect(this, &WindowTracker::applyGeometriesBatch, this, noteZoneRects);
+
     // Snap-commit signal wiring is deferred to setEngines() where m_snapEngine
     // is available — commitSnap/commitMultiZoneSnap/uncommitSnap live on
     // SnapEngine, not WTS.

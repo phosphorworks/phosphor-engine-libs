@@ -165,14 +165,17 @@ void WindowTracker::setEngines(PhosphorEngine::PlacementEngineBase* snapEngine,
 
     // The float-back refusal's (M) arm for frames the tiling engines manage:
     // the rect each last emitted for the window, which they keep past a float,
-    // a handoff and their own close, and the frame the window settled at under
-    // management. The service is this adaptor's child, so the capture cannot
-    // outlive it.
+    // a handoff and their own close, a rect that no report followed yet, the
+    // frame the window settled at under management, and the frame of a
+    // maximize or full screen that it did not leave yet. The service is this
+    // adaptor's child, so the capture cannot outlive it.
     if (m_service) {
         m_service->setManagedFramePredicate([this](const QString& windowId, const QRect& frame) {
+            const QString shadowId = shadowWindowId(windowId);
             return (m_autotileEngine && m_autotileEngine->lastManagedRect(windowId) == frame)
                 || (m_scrollEngine && m_scrollEngine->lastManagedRect(windowId) == frame)
-                || m_lastManagedFrame.value(shadowWindowId(windowId)) == frame;
+                || m_lastManagedFrame.value(shadowId) == frame || m_outputFrames.value(shadowId).frame == frame
+                || m_awaitedRects.value(shadowId).unanswered.contains(frame);
         });
     }
 

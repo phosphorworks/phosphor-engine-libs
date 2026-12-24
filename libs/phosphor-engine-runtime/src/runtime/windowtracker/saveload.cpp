@@ -25,12 +25,16 @@
 #include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngine/EngineTypes.h>
 
+#include <algorithm>
+#include <limits>
+
 namespace PhosphorEngineRuntime {
 
 namespace {
 /// The largest width or height a loaded ScreenPixelSizes entry may carry: the
 /// same bound DBusScreenAdaptor::setPixelSizeFromKWin holds a compositor report
-/// to, so no seed can claim a size no report could have.
+/// to, so no seed can claim a size no report could have. Also the limit of each
+/// number of a loaded ManagedFrames entry.
 constexpr int MaxScreenPixelExtent = 65535;
 } // namespace
 
@@ -74,7 +78,11 @@ void WindowTracker::saveState()
     // pushed onto m_pendingWriteMasks only at the actual hand-off point,
     // so a no-op wake (dirty == DirtyNone) never clobbers an in-flight
     // write's committed snapshot.
-    const D::DirtyMask dirty = m_service->takeDirty();
+    //
+    // No signal follows a frame, so each save compares the managed ones.
+    const QJsonObject managedFrames = managedFramesToSave();
+    const D::DirtyMask dirty =
+        m_service->takeDirty() | (managedFrames != m_savedManagedFrames ? D::DirtyManagedFrames : D::DirtyNone);
 
     // Fast path: no bits dirty means no disk work to do. Returning here
     // skips both the (unnecessary) group walk and the per-field writes.
@@ -192,6 +200,15 @@ void WindowTracker::saveState()
         }
     }
 
+    if (dirty & D::DirtyManagedFrames) {
+        if (managedFrames.isEmpty()) {
+            tracking->deleteKey(ConfigKeys::managedFramesKey());
+        } else {
+            tracking->writeJson(ConfigKeys::managedFramesKey(), managedFrames);
+        }
+        m_savedManagedFrames = managedFrames;
+    }
+
     tracking.reset(); // release group before write
 
     // Async I/O: snapshot the in-memory JSON root (COW copy) and hand off
@@ -241,6 +258,26 @@ void WindowTracker::saveState()
     qCInfo(lcDbusWindow) << "Saved state: dirty=" << Qt::hex << dirty << Qt::dec
                          << "placements=" << m_service->placementStore().size()
                          << "userSnapped=" << m_service->userSnappedClasses().size();
+}
+
+QJsonObject WindowTracker::managedFramesToSave() const
+{
+    QJsonObject frames;
+    const auto insert = [&frames](const QString& instanceId, const QRect& frame) {
+        frames.insert(instanceId, QJsonArray{frame.x(), frame.y(), frame.width(), frame.height()});
+    };
+    // A window that did not report in this session yet keeps its entry.
+    for (auto it = m_restoredManagedFrames.cbegin(); it != m_restoredManagedFrames.cend(); ++it) {
+        insert(it.key(), it.value());
+    }
+    for (auto it = m_lastManagedFrame.cbegin(); it != m_lastManagedFrame.cend(); ++it) {
+        const bool isBelowOutput = m_outputFrames.contains(it.key())
+            || (m_windowRegistry && m_windowRegistry->fillsOutputState(it.key()).value_or(false));
+        if (isBelowOutput || m_frameGeometry.value(it.key()) == it.value()) {
+            insert(PhosphorIdentity::WindowId::extractInstanceId(it.key()), it.value());
+        }
+    }
+    return frames;
 }
 
 void WindowTracker::requestReapplyWindowGeometries()
@@ -428,6 +465,23 @@ void WindowTracker::loadState()
             } else {
                 qCWarning(lcDbusWindow) << "Failed to parse saved screen pixel sizes:" << parseError.errorString();
             }
+        }
+    }
+
+    // Session state is a file a user can edit, so an entry that is no frame is dropped.
+    m_restoredManagedFrames.clear();
+    m_savedManagedFrames =
+        QJsonDocument::fromJson(readVal(ConfigKeys::managedFramesKey(), QString()).toUtf8()).object();
+    for (auto it = m_savedManagedFrames.constBegin(); it != m_savedManagedFrames.constEnd(); ++it) {
+        const QJsonArray frame = it.value().toArray();
+        const auto isInRange = [](const QJsonValue& value) {
+            const int number = value.toInt(std::numeric_limits<int>::min());
+            return number >= -MaxScreenPixelExtent && number <= MaxScreenPixelExtent;
+        };
+        if (frame.size() == 4 && !it.key().isEmpty() && std::all_of(frame.cbegin(), frame.cend(), isInRange)
+            && frame.at(2).toInt() > 0 && frame.at(3).toInt() > 0) {
+            m_restoredManagedFrames.insert(
+                it.key(), QRect(frame.at(0).toInt(), frame.at(1).toInt(), frame.at(2).toInt(), frame.at(3).toInt()));
         }
     }
 

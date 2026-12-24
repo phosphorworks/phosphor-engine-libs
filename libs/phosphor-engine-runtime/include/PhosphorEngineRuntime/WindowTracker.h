@@ -24,6 +24,7 @@
 #include <PhosphorSnapEngine/IZoneAdjacencyResolver.h>
 #include <PhosphorConfig/IBackend.h>
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -857,8 +858,10 @@ public:
 
     /**
      * INavigationStateProvider override: whether @p frame is the frame
-     * @p windowId last settled at while a zone or a tile held it in view
-     * (m_lastManagedFrame), never a drag frame. The snap membership pass
+     * @p windowId last settled at while a zone or a tile held it in view, or
+     * the late report of one that it just left (m_lastManagedFrame), or the
+     * maximized or full-screen frame that it took from there. Never a drag
+     * frame. The snap membership pass
      * reads it to tell where management left a window (a size-increment
      * client short of its zone, a strip or tile rect from another mode) from
      * a spot the user moved it to. The settled frame only, not
@@ -1016,6 +1019,12 @@ public:
     void setOutputRetirer(std::function<void(const QString&)> retirer);
     /// The window an interactive drag moves (empty clears): its frames are not settled managed frames.
     void setInteractiveDragWindow(const QString& windowId);
+
+    /**
+     * Remember the rects of a tile batch, so that a report that comes after the
+     * window floats is not taken for a free position.
+     */
+    void noteTileRequests(const PhosphorProtocol::TileRequestList& requests);
     /// The drag subject: no placement verb acts on it until the drop (F773).
     bool isInteractiveDragWindow(const QString& windowId) const;
     /// Told (windowId, keepScreenId) at the end of every releaseLeftScreens, for the daemon's own per-screen memory.
@@ -2391,9 +2400,61 @@ private:
     QHash<QString, bool> m_broadcastFloating;
 
     // The last frame each window reported while managed (tiled in view, or in a
-    // zone in view), not the drag subject: the frame it SETTLED at, which the
+    // zone in view), or as the late answer to such a rect, not the drag
+    // subject and not one of m_outputFrames: the frame it SETTLED at, which the
     // float-back refusal reads (F421). Canonical keys; dropped on close and prune.
     QHash<QString, QRect> m_lastManagedFrame;
+
+    /// The state in which a window fills its output.
+    enum class Fill {
+        None,
+        Maximized,
+        FullScreen,
+    };
+    Fill fillOf(const QString& windowId) const;
+
+    /// The rects of zones and tiles that a window got and that no report followed
+    /// yet. A gap change moves the zone, and a window can float before the
+    /// compositor reports, so neither the zone of now nor the state of the window
+    /// tells what a late report is.
+    struct AwaitedRects
+    {
+        QList<QRect> unanswered; ///< oldest first
+        QElapsedTimer sinceNoted; ///< since the last one of @c unanswered
+        QRect last; ///< the last one, also after its answer
+        Fill fill = Fill::None; ///< the state that the engine gave the window with @c last
+    };
+    QHash<QString, AwaitedRects> m_awaitedRects; ///< canonical keys; dropped on close and prune
+    /// Remember that the compositor is to put the window at @p rect.
+    void noteAwaitedRect(const QString& windowId, const QRect& rect, Fill fill = Fill::None);
+    /// noteAwaitedRect() for a zone. The compositor can have the window there already.
+    void noteZoneRect(const QString& windowId, const QRect& rect);
+    /// Whether @p frame, reported by a window that no zone or tile holds now, is
+    /// the late answer to an awaited rect: at the place of that rect, and not a
+    /// position that the window had as a free one. The client can have limits
+    /// for its size, so the size does not count. A compositor can leave out the
+    /// report of a rect that a newer one replaced, so an answer has a time limit.
+    bool isLateAnswer(const QString& shadowId, const QRect& frame) const;
+    /// Whether @p frame is a free position in the record of the window.
+    bool isRecordedFree(const QString& shadowId, const QRect& frame) const;
+
+    /// The last report of a window that fills its output and does not stand on
+    /// its zone or tile. The frame comes after the state, so a window that just
+    /// left the maximize still has it, and it is no free position.
+    struct OutputFrame
+    {
+        QRect frame;
+        bool isFromManaged = false; ///< a zone or a tile held the window
+    };
+    QHash<QString, OutputFrame> m_outputFrames; ///< canonical keys; dropped on close and prune
+
+    /// Each window that stands on its managed frame, or goes back to it from a
+    /// maximize or a full screen, as instance id ->
+    /// [x, y, width, height]. The next start of the engine knows by it that
+    /// the frame is no free position.
+    QJsonObject managedFramesToSave() const;
+    QHash<QString, QRect> m_restoredManagedFrames; ///< of the last session, by instance id, until the first report
+    QJsonObject m_savedManagedFrames; ///< as managedFramesToSave() last gave them to the file
     QString m_interactiveDragWindow; ///< canonical id of the window being dragged
 
     // ═══════════════════════════════════════════════════════════════════════════════

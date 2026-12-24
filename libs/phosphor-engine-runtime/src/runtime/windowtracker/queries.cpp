@@ -53,15 +53,20 @@ QRect WindowTracker::frameGeometry(const QString& windowId) const
 
 bool WindowTracker::isSettledManagedFrame(const QString& windowId, const QRect& frame) const
 {
-    // The frame the window settled at while a zone or a tile held it in view
-    // (setFrameGeometry's m_lastManagedFrame), never a drag frame. The settled
+    // The frame the window settled at while a zone or a tile held it in view, or
+    // the late report of one that it just left (setFrameGeometry's
+    // m_lastManagedFrame), or the maximized or full-screen frame that it took
+    // from there. Never a drag frame. The settled
     // frame only, not WindowTrackingService::isManagedFrame: that one also
     // answers for every member store's zone rect, which the membership pass
     // already compares for itself.
     if (windowId.isEmpty() || !frame.isValid()) {
         return false;
     }
-    return m_lastManagedFrame.value(shadowWindowId(windowId)) == frame;
+    const QString shadowId = shadowWindowId(windowId);
+    const auto output = m_outputFrames.constFind(shadowId);
+    return m_lastManagedFrame.value(shadowId) == frame
+        || (output != m_outputFrames.cend() && output->isFromManaged && output->frame == frame);
 }
 
 QStringList WindowTracker::knownWindowIds() const

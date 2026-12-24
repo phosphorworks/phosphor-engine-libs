@@ -26,6 +26,7 @@
 #include <PhosphorRules/RuleEvaluator.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 
+#include <cstdlib>
 #include <optional>
 #include <utility>
 
@@ -60,6 +61,35 @@ void markEngineFloat(PhosphorEngine::WindowPlacement& record, const QString& own
         slot->engineDecided = true;
     }
 }
+
+/// Whether @p frame is where a client goes that got @p rect but has limits for
+/// its size: at the same corner, or on the same center.
+bool isAtPlaceOf(const QRect& frame, const QRect& rect)
+{
+    return frame.topLeft() == rect.topLeft() || (frame.center() - rect.center()).manhattanLength() <= 2;
+}
+
+int sizeDifference(const QRect& frame, const QRect& rect)
+{
+    return std::abs(frame.width() - rect.width()) + std::abs(frame.height() - rect.height());
+}
+
+/// The index of the rect in @p rects that @p frame answers, or -1. Zones can
+/// share a corner, so the one with the nearest size counts.
+qsizetype answeredRect(const QList<QRect>& rects, const QRect& frame)
+{
+    qsizetype best = -1;
+    for (qsizetype i = 0; i < rects.size(); ++i) {
+        if (isAtPlaceOf(frame, rects.at(i))
+            && (best < 0 || sizeDifference(frame, rects.at(i)) <= sizeDifference(frame, rects.at(best)))) {
+            best = i;
+        }
+    }
+    return best;
+}
+
+/// How long a compositor can need for the report after a rect.
+constexpr qint64 AnswerTimeLimitMs = 3000;
 
 } // namespace
 
@@ -434,7 +464,11 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
         // collapse) states the window closed FREE, and one still on its zone
         // or tile rect did not. The record keeps its prior screen and slots,
         // and a genuine free frame at the next close records normally.
-        if (frame.isValid() && !m_service->isManagedFrame(windowId, frame)) {
+        // A free window that fills its output did close free. Only its frame is
+        // refused, inside the call.
+        const auto output = m_outputFrames.constFind(shadowWindowId(windowId));
+        const bool isFreeOutput = output != m_outputFrames.cend() && !output->isFromManaged && output->frame == frame;
+        if (frame.isValid() && (isFreeOutput || !m_service->isManagedFrame(windowId, frame))) {
             m_service->recordFloatingClose(windowId, authoritativeScreen, frame, engineDecided);
         }
     }
@@ -589,6 +623,9 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
     const QString shadowId = shadowWindowId(windowId);
     m_frameGeometry.remove(shadowId);
     m_lastManagedFrame.remove(shadowId);
+    m_awaitedRects.remove(shadowId);
+    m_outputFrames.remove(shadowId);
+    m_restoredManagedFrames.remove(PhosphorIdentity::WindowId::extractInstanceId(shadowId));
     m_pendingOpenGeometry.remove(shadowId);
     m_pendingOpenSize.remove(shadowId);
     m_broadcastFloating.remove(shadowId);
@@ -894,18 +931,149 @@ void WindowTracker::setFrameGeometry(const QString& windowId, int x, int y, int 
     // float-back. Reads match.
     const QString shadowId = shadowWindowId(windowId);
     const QRect frame(x, y, width, height);
+    const bool isNewFrame = m_frameGeometry.value(shadowId) != frame;
     storeFrameGeometry(shadowId, frame);
+    const bool isHeld =
+        m_service && (m_service->isWindowEngineTiled(windowId) || m_service->occupiesZoneInView(windowId));
+    const Fill fill = fillOf(windowId);
+    const bool fillsOutput = fill != Fill::None;
+    // An engine can maximize a tile itself, or make it full screen. That frame
+    // is the one of the tile. So is a normal one that is exactly the rect.
+    const auto awaited = m_awaitedRects.find(shadowId);
+    const bool isTileFrame = awaited != m_awaitedRects.end()
+        && (fillsOutput ? fill == awaited->fill && isAtPlaceOf(frame, awaited->last)
+                    && (isHeld || isLateAnswer(shadowId, frame))
+                        : isHeld && frame == awaited->last);
+    // The state is normal again before the new frame comes.
+    const bool isOutputFrame = !isTileFrame && (fillsOutput || m_outputFrames.value(shadowId).frame == frame);
+    if (!isOutputFrame) {
+        m_outputFrames.remove(shadowId);
+    } else if (fillsOutput) {
+        OutputFrame& output = m_outputFrames[shadowId];
+        output.isFromManaged = isHeld || (output.isFromManaged && output.frame == frame);
+        output.frame = frame;
+    }
+    // The window did not move since the last session.
+    const auto restored = m_restoredManagedFrames.constFind(PhosphorIdentity::WindowId::extractInstanceId(shadowId));
+    if (restored != m_restoredManagedFrames.cend()) {
+        if (*restored == frame) {
+            m_lastManagedFrame[shadowId] = frame;
+        }
+        // A window that fills its output goes back to it later.
+        if (!isOutputFrame) {
+            m_restoredManagedFrames.erase(restored);
+        }
+    }
     // The frame a managed window settled at, which can differ from the rect
     // the engine emitted (a size-constrained client centered in its tile, a
     // size-increment client short of its zone). Never from a drag: the drag
-    // subject's frames are drop positions, a genuine float-back (F452).
-    if (shadowId != m_interactiveDragWindow && m_service
-        && (m_service->isWindowEngineTiled(windowId) || m_service->occupiesZoneInView(windowId))) {
-        m_lastManagedFrame[shadowId] = frame;
+    // subject's frames are drop positions, a genuine float-back (F452). Never
+    // the frame of a maximize or full screen by the user, because the window
+    // goes back from it to the settled one, and can still answer a rect then.
+    // A report can come after the window left its zone or tile. It counts too
+    // when it answers that rect, because a later change of the gaps moves the zone.
+    if (shadowId != m_interactiveDragWindow && m_service && !isOutputFrame) {
+        if (isHeld || m_service->isManagedFrame(windowId, frame) || (isNewFrame && isLateAnswer(shadowId, frame))) {
+            m_lastManagedFrame[shadowId] = frame;
+        }
+        if (isNewFrame && awaited != m_awaitedRects.end()) {
+            if (const qsizetype answered = answeredRect(awaited->unanswered, frame); answered >= 0) {
+                awaited->unanswered.remove(0, answered + 1);
+            } else if (!isHeld) {
+                // The window moved on its own, so the next frames are free ones.
+                awaited->unanswered.clear();
+            }
+        }
     }
     // A fresh report supersedes what the open path asked for, landed or not.
     m_pendingOpenGeometry.remove(shadowId);
     m_pendingOpenSize.remove(shadowId);
+}
+
+WindowTracker::Fill WindowTracker::fillOf(const QString& windowId) const
+{
+    if (!m_windowRegistry || !m_windowRegistry->fillsOutputState(windowId).value_or(false)) {
+        return Fill::None;
+    }
+    const auto metadata = m_windowRegistry->metadata(PhosphorIdentity::WindowId::extractInstanceId(windowId));
+    return metadata && metadata->isFullscreen.value_or(false) ? Fill::FullScreen : Fill::Maximized;
+}
+
+void WindowTracker::noteAwaitedRect(const QString& windowId, const QRect& rect, Fill fill)
+{
+    if (windowId.isEmpty() || !rect.isValid()) {
+        return;
+    }
+    const QString shadowId = shadowWindowId(windowId);
+    const QRect frame = m_frameGeometry.value(shadowId);
+    AwaitedRects& awaited = m_awaitedRects[shadowId];
+    // What no report followed in time gets no new time with this rect.
+    if (!awaited.unanswered.isEmpty() && awaited.sinceNoted.hasExpired(AnswerTimeLimitMs)) {
+        awaited.unanswered.clear();
+    }
+    // No report follows when the window stands there already, or as near as its
+    // client can get.
+    const bool isSettled = frame == rect
+        || (awaited.last == rect && awaited.unanswered.isEmpty() && m_lastManagedFrame.value(shadowId) == frame);
+    awaited.last = rect;
+    awaited.fill = fill;
+    if (frame == rect && !isRecordedFree(shadowId, frame)) {
+        m_lastManagedFrame[shadowId] = frame;
+        m_outputFrames.remove(shadowId);
+    }
+    if (isSettled) {
+        return;
+    }
+    // More than a compositor that lags behind can still answer.
+    constexpr qsizetype MaxRects = 4;
+    awaited.unanswered.removeAll(rect);
+    awaited.unanswered.append(rect);
+    if (awaited.unanswered.size() > MaxRects) {
+        awaited.unanswered.removeFirst();
+    }
+    awaited.sinceNoted.start();
+}
+
+void WindowTracker::noteZoneRect(const QString& windowId, const QRect& rect)
+{
+    noteAwaitedRect(windowId, rect);
+    // The compositor can put a window in its zone before the commit, as it does
+    // for one that it restores. No report follows then, so a frame that is the
+    // zone but for the steps of a client's size is the settled one.
+    constexpr int MaxSizeSteps = 64;
+    const QString shadowId = shadowWindowId(windowId);
+    const QRect frame = m_frameGeometry.value(shadowId);
+    if (frame.isValid() && rect.isValid() && isAtPlaceOf(frame, rect) && sizeDifference(frame, rect) <= MaxSizeSteps
+        && !m_outputFrames.contains(shadowId) && !isRecordedFree(shadowId, frame)) {
+        m_lastManagedFrame[shadowId] = frame;
+    }
+}
+
+void WindowTracker::noteTileRequests(const PhosphorProtocol::TileRequestList& requests)
+{
+    for (const PhosphorProtocol::TileRequestEntry& entry : requests) {
+        // The rect of a floating entry is a free place, or none.
+        if (!entry.floating) {
+            noteAwaitedRect(entry.windowId, QRect(entry.x, entry.y, entry.width, entry.height),
+                            entry.windowedFullscreen                      ? Fill::FullScreen
+                                : entry.monocle || entry.maximizedToEdges ? Fill::Maximized
+                                                                          : Fill::None);
+        }
+    }
+}
+
+bool WindowTracker::isLateAnswer(const QString& shadowId, const QRect& frame) const
+{
+    const auto awaited = m_awaitedRects.constFind(shadowId);
+    return awaited != m_awaitedRects.cend() && !awaited->unanswered.isEmpty()
+        && !awaited->sinceNoted.hasExpired(AnswerTimeLimitMs) && answeredRect(awaited->unanswered, frame) >= 0
+        && !isRecordedFree(shadowId, frame);
+}
+
+bool WindowTracker::isRecordedFree(const QString& shadowId, const QRect& frame) const
+{
+    const auto record = std::as_const(*m_service).placementStore().peekExact(shadowId);
+    return record && record->freeGeometryByScreen.values().contains(frame);
 }
 
 void WindowTracker::storeFrameGeometry(const QString& shadowId, const QRect& frame)
@@ -933,6 +1101,10 @@ void WindowTracker::storeFrameGeometry(const QString& shadowId, const QRect& fra
 void WindowTracker::setInteractiveDragWindow(const QString& windowId)
 {
     m_interactiveDragWindow = windowId.isEmpty() ? QString() : shadowWindowId(windowId);
+    // The user has the window now, so where it goes is no answer to a zone or a tile.
+    if (const auto awaited = m_awaitedRects.find(m_interactiveDragWindow); awaited != m_awaitedRects.end()) {
+        awaited->unanswered.clear();
+    }
 }
 
 void WindowTracker::reportPerOutputDesktopsMode(bool enabled)
