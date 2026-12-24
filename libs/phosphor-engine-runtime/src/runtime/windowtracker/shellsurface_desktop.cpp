@@ -24,6 +24,7 @@
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
+#include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
 #include <QSet>
@@ -91,6 +92,17 @@ PhosphorProtocol::WindowStateList WindowTracker::getWindowStatesForDesktop(const
             return out;
         }
     }
+    const QList<OpenWindow> windows = openWindows(screenId, desktop);
+    out.reserve(windows.size());
+    for (const OpenWindow& window : windows) {
+        out.append(window.state);
+    }
+    return out;
+}
+
+QList<WindowTracker::OpenWindow> WindowTracker::openWindows(const QString& screenId, int desktop)
+{
+    QList<OpenWindow> out;
     const PhosphorProtocol::WindowStateList all = getAllWindowStates();
     QSet<QString> held;
     held.reserve(all.size());
@@ -111,14 +123,14 @@ PhosphorProtocol::WindowStateList WindowTracker::getWindowStatesForDesktop(const
         }
         // The service's sticky flag is the same fact from the other feed
         // (setWindowSticky), so either source lands the window everywhere.
-        if (!entry.isSticky && !factsOnDesktop(*facts, desktop)) {
+        if (desktop > 0 && !entry.isSticky && !factsOnDesktop(*facts, desktop)) {
             continue;
         }
         // A float has no place in the layout, so the taskbar decides, as it does for a free window.
         if (entry.isFloating && entry.zoneId.isEmpty() && facts->skipTaskbar) {
             continue;
         }
-        out.append(entry);
+        out.append({.state = entry, .free = false});
     }
     // The free windows, in the order in which they opened, so two reads of an
     // unchanged set are equal.
@@ -127,7 +139,7 @@ PhosphorProtocol::WindowStateList WindowTracker::getWindowStatesForDesktop(const
         if (!it->application || held.contains(it.key()) || !factsOnCurrentActivity(*it)) {
             continue;
         }
-        if (factsOnDesktop(*it, desktop) || (m_service && m_service->isWindowSticky(it.key()))) {
+        if (desktop <= 0 || factsOnDesktop(*it, desktop) || (m_service && m_service->isWindowSticky(it.key()))) {
             freeWindows.append({it->firstSeq, it.key()});
         }
     }
@@ -140,14 +152,38 @@ PhosphorProtocol::WindowStateList WindowTracker::getWindowStatesForDesktop(const
         // Only a snapping desktop has windows in no zone. In the other modes,
         // a window that the engine does not hold is not in the layout, and a
         // row with no zone is the row of a tile there.
-        if (m_layoutManager
-            && m_layoutManager->modeForScreen(entry.screenId, desktop, m_layoutManager->currentActivity())
-                != PhosphorZones::AssignmentEntry::Snapping) {
+        if (!isOnSnappingDesktop(entry, desktop)) {
             continue;
         }
-        out.append(entry);
+        out.append({.state = entry, .free = true});
     }
     return out;
+}
+
+bool WindowTracker::isOnSnappingDesktop(const PhosphorProtocol::WindowStateEntry& window, int desktop) const
+{
+    if (!m_layoutManager) {
+        return true;
+    }
+    const auto isSnapping = [this, &window](int number) {
+        return m_layoutManager->modeForScreen(window.screenId, number, m_layoutManager->currentActivity())
+            == PhosphorZones::AssignmentEntry::Snapping;
+    };
+    if (desktop > 0) {
+        return isSnapping(desktop);
+    }
+    const ShellWindowFacts facts = m_shellWindowFacts.value(window.windowId);
+    if (window.isSticky || facts.sticky) {
+        const int count = m_virtualDesktopManager ? m_virtualDesktopManager->desktopCount() : 0;
+        for (int number = 1; number <= count; ++number) {
+            if (isSnapping(number)) {
+                return true;
+            }
+        }
+        return count < 1 && isSnapping(0);
+    }
+    return isSnapping(facts.virtualDesktop)
+        || std::any_of(facts.virtualDesktops.cbegin(), facts.virtualDesktops.cend(), isSnapping);
 }
 
 bool WindowTracker::factsOnCurrentActivity(const ShellWindowFacts& facts) const

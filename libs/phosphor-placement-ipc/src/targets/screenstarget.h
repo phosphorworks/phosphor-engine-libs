@@ -6,7 +6,6 @@
 #include "enginetarget.h"
 
 #include <PhosphorIpc/IpcAccess.h>
-#include <PhosphorIpc/IpcCallContext.h>
 #include <PhosphorPlacementIpc/PlacementTypes.h>
 
 #include <QJsonArray>
@@ -18,7 +17,7 @@
 namespace PhosphorPlacementIpc {
 
 /// The monitors and their parts.
-class ScreensTarget : public EngineTarget, protected PhosphorIpc::IpcCallContext
+class ScreensTarget : public EngineTarget
 {
     Q_OBJECT
 public:
@@ -37,9 +36,6 @@ Q_SIGNALS:
 private:
     QList<ScreenInfo> screens() const;
     void refresh() override;
-    QJsonObject fail(const char* code, const QString& message, const QJsonObject& detail = {});
-    QJsonObject failArgument(const QString& argument, const QString& message, int index = -1,
-                             const char* path = nullptr);
 
     QList<ScreenInfo> m_known;
     qint64 m_revision = 0;

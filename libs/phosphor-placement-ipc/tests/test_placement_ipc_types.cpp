@@ -111,6 +111,7 @@ private Q_SLOTS:
         status.hostVersion = QStringLiteral("1.2");
         status.inProcess = true;
         status.capabilities = {QString(Capability::VirtualScreens)};
+        status.revision = 7;
         status.tilingEnabled = true;
         status.managedScreens = {QStringLiteral("a")};
         status.scrollingEnabled = true;
@@ -120,10 +121,76 @@ private Q_SLOTS:
         const QJsonObject object = status.toJson();
         QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 0},
                            "host": {"name": "host", "version": "1.2"}, "inProcess": true,
-                           "capabilities": ["virtualScreens"], "tilingEnabled": true, "managedScreens": ["a"],
+                           "capabilities": ["virtualScreens"], "revision": 7, "tilingEnabled": true,
+                           "managedScreens": ["a"],
                            "scrollingEnabled": true, "scrollingScreens": ["b"], "screens": ["a", "b"],
                            "focusedWindow": "app|1"})"));
         QVERIFY(PlacementStatus::fromJson(object) == status);
+    }
+
+    void windows()
+    {
+        const WindowInfo info{.windowId = QStringLiteral("app|1"),
+                              .appId = QStringLiteral("app"),
+                              .desktopFile = QStringLiteral("org.app"),
+                              .title = QStringLiteral("Text"),
+                              .screen = QStringLiteral("a"),
+                              .desktop = 2,
+                              .desktops = {2, 3},
+                              .state = QString(WindowState::Snapped),
+                              .zones = {QStringLiteral("z")},
+                              .geometry = QRect(1, 2, 3, 4),
+                              .floating = true,
+                              .urgent = true};
+        const QJsonObject object = info.toJson();
+        QCOMPARE(object, parse(R"({"windowId": "app|1", "appId": "app", "desktopFile": "org.app", "title": "Text",
+                           "screen": "a", "desktop": 2, "desktops": [2, 3], "state": "snapped", "zones": ["z"],
+                           "geometry": {"x": 1, "y": 2, "width": 3, "height": 4}, "floating": true, "urgent": true})"));
+        QCOMPARE(WindowInfo::fromJson(object), info);
+        WindowInfo one = info;
+        one.desktops = {};
+        QVERIFY(!one.toJson().contains(QLatin1StringView("desktops")));
+        QCOMPARE(WindowInfo::fromJson(one.toJson()), one);
+        QVERIFY(!WindowInfo::fromJson(parse(R"({"appId": "app"})")));
+    }
+
+    void zonesAndTiles()
+    {
+        const ZoneInfo zone{.id = QStringLiteral("z"),
+                            .number = 2,
+                            .geometry = QRect(1, 2, 3, 4),
+                            .windows = {QStringLiteral("app|1")}};
+        QCOMPARE(zone.toJson(), parse(R"({"id": "z", "number": 2, "windows": ["app|1"],
+                                          "geometry": {"x": 1, "y": 2, "width": 3, "height": 4}})"));
+        QCOMPARE(ZoneInfo::fromJson(zone.toJson()), zone);
+        QVERIFY(!ZoneInfo::fromJson({}));
+        const TileInfo tile{.windowId = QStringLiteral("app|1"),
+                            .geometry = QRect(1, 2, 3, 4),
+                            .floating = true,
+                            .monocle = true,
+                            .maximized = true,
+                            .focused = true};
+        QCOMPARE(tile.toJson(), parse(R"({"windowId": "app|1", "floating": true, "monocle": true, "maximized": true,
+                                          "focused": true,
+                                          "geometry": {"x": 1, "y": 2, "width": 3, "height": 4}})"));
+        QCOMPARE(TileInfo::fromJson(tile.toJson()), tile);
+        QVERIFY(!TileInfo::fromJson({}));
+    }
+
+    void shortcuts()
+    {
+        const ShortcutInfo info{.id = QStringLiteral("close"),
+                                .group = QStringLiteral("Windows"),
+                                .label = QStringLiteral("Close"),
+                                .description = QStringLiteral("Closes it"),
+                                .templateDescription = QStringLiteral("Closes the column"),
+                                .mode = QStringLiteral("all"),
+                                .sequences = {QStringLiteral("Meta+Q")}};
+        QCOMPARE(info.toJson(), parse(R"({"id": "close", "group": "Windows", "label": "Close",
+                                          "description": "Closes it", "templateDescription": "Closes the column",
+                                          "mode": "all", "sequences": ["Meta+Q"]})"));
+        QCOMPARE(ShortcutInfo::fromJson(info.toJson()), info);
+        QVERIFY(!ShortcutInfo::fromJson({}));
     }
 
     void otherVersions()

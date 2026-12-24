@@ -36,6 +36,9 @@ private:
     QList<DesktopInfo> desktops() const;
     ActivityList activityList() const;
     void refresh() override;
+    void refreshAwaited() override;
+    void refreshDesktops();
+    void refreshActivities();
 
     QList<DesktopInfo> m_known;
     ActivityList m_knownActivities;

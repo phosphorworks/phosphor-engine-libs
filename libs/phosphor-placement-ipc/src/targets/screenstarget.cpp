@@ -161,16 +161,17 @@ QJsonObject ScreensTarget::setVirtual(const QString& screen, const QJsonArray& p
         // can send the parts of list() back.
         const QJsonValue index = part.value(QLatin1StringView("index"));
         if (!index.isUndefined() && index.toDouble(-1) != i) {
-            return failArgument(argument, QStringLiteral("'index' is not the position in the list"), i, "index");
+            return failArgument(argument, QStringLiteral("'index' is not the position in the list"), i,
+                                QStringLiteral("index"));
         }
         const QJsonValue name = part.value(QLatin1StringView("name"));
         if (!name.isUndefined() && !name.isString()) {
-            return failArgument(argument, QStringLiteral("'name' is a text"), i, "name");
+            return failArgument(argument, QStringLiteral("'name' is a text"), i, QStringLiteral("name"));
         }
         const std::optional<QRectF> region = rectFromJson(part.value(QLatin1StringView("region")));
         if (!region) {
             return failArgument(argument, QStringLiteral("'region' needs the numbers x, y, width and height"), i,
-                                "region");
+                                QStringLiteral("region"));
         }
         VirtualScreenDef def;
         def.id = PhosphorIdentity::VirtualScreenId::make(id, i);
@@ -183,7 +184,7 @@ QJsonObject ScreensTarget::setVirtual(const QString& screen, const QJsonArray& p
         def.index = i;
         if (!def.isValid()) {
             return failArgument(argument, QStringLiteral("'region' is not inside of the monitor, from 0 to 1"), i,
-                                "region");
+                                QStringLiteral("region"));
         }
         config.screens.append(def);
     }
@@ -207,6 +208,7 @@ void ScreensTarget::refresh()
     if (!engine()) {
         return;
     }
+    logRead("screens");
     const QList<ScreenInfo> now = screens();
     QJsonArray changedIds;
     QJsonArray removedIds;
@@ -229,24 +231,6 @@ void ScreensTarget::refresh()
     Q_EMIT changed({{QStringLiteral("revision"), ++m_revision},
                     {QStringLiteral("changed"), changedIds},
                     {QStringLiteral("removed"), removedIds}});
-}
-
-QJsonObject ScreensTarget::fail(const char* code, const QString& message, const QJsonObject& detail)
-{
-    sendErrorReply(QString::fromLatin1(code), message, detail);
-    return {};
-}
-
-QJsonObject ScreensTarget::failArgument(const QString& argument, const QString& message, int index, const char* path)
-{
-    QJsonObject detail{{QLatin1String(PhosphorIpc::ErrorDetail::Argument), argument}};
-    if (index >= 0) {
-        detail.insert(QLatin1String(PhosphorIpc::ErrorDetail::Index), index);
-    }
-    if (path) {
-        detail.insert(QLatin1String(PhosphorIpc::ErrorDetail::Path), QLatin1String(path));
-    }
-    return fail(PhosphorIpc::ErrorCode::InvalidArg, message, detail);
 }
 
 QList<PhosphorIpc::IpcFunctionInfo> ScreensTarget::functionInfo()

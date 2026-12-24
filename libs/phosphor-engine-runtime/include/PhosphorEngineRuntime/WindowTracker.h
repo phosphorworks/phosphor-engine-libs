@@ -1359,6 +1359,17 @@ public:
     /// wired.
     QString shadowWindowId(const QString& windowId) const;
 
+    /// A window of getWindowStatesForDesktop.
+    struct OpenWindow
+    {
+        PhosphorProtocol::WindowStateEntry state;
+        bool free = false; ///< No engine holds it
+    };
+    /// The rows of getWindowStatesForDesktop, with one row for each window when
+    /// @p desktop is 0, which is every desktop here. An empty @p screenId is
+    /// every screen.
+    QList<OpenWindow> openWindows(const QString& screenId, int desktop);
+
     /// Borrowed window registry populated by setWindowMetadata. It can be null in minimal tests.
     PhosphorEngine::WindowRegistry* windowRegistry() const
     {
@@ -2293,6 +2304,9 @@ private:
     bool isFreeApplicationWindow(const QString& windowId) const;
     /// True for a tile, for a window in a zone, and for one that floats in any engine.
     bool isHeldByEngine(const QString& windowId) const;
+    /// True when a free window is on a snapping desktop. @p desktop is from 1, and 0
+    /// asks for each desktop that the window is on.
+    bool isOnSnappingDesktop(const PhosphorProtocol::WindowStateEntry& window, int desktop) const;
     /// True when the current desktop of the screen is a snapping desktop.
     bool isSnappingScreen(const QString& screenId) const;
     /// The screen that shows a free window.

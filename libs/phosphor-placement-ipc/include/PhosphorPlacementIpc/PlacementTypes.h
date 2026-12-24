@@ -94,6 +94,74 @@ struct ActivityList
     [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<ActivityList> fromJson(const QJsonObject& object);
 };
 
+/// A window that the engine places, or that is on a desktop with zones.
+struct WindowInfo
+{
+    QString windowId; ///< The ID that every `windowId` argument takes
+    QString appId;
+    QString desktopFile;
+    QString title; ///< Empty while the session is locked
+    QString screen;
+    int desktop = 0; ///< From 1, and 0 for a window on every desktop
+    QList<int> desktops; ///< Only for a window on some of the desktops: all of their numbers
+    QString state; ///< One of WindowState
+    QStringList zones;
+    QRect geometry; ///< The last one that the compositor reported
+    bool floating = false;
+    bool urgent = false;
+
+    bool operator==(const WindowInfo&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<WindowInfo> fromJson(const QJsonObject& object);
+};
+
+struct ZoneInfo
+{
+    QString id;
+    int number = 0; ///< From 1
+    QRect geometry;
+    QStringList windows; ///< The windows of the zone on the desktop that the screen shows
+
+    bool operator==(const ZoneInfo&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<ZoneInfo> fromJson(const QJsonObject& object);
+};
+
+/// A window of a screen that tiles or scrolls.
+struct TileInfo
+{
+    QString windowId;
+    QRect geometry; ///< Empty for a floating window
+    bool floating = false;
+    bool monocle = false;
+    bool maximized = false; ///< To the edges of the screen
+    bool focused = false; ///< The one with the focus on its screen
+
+    bool operator==(const TileInfo&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<TileInfo> fromJson(const QJsonObject& object);
+};
+
+/// An action that a key can start. The list is in the order for the user.
+struct ShortcutInfo
+{
+    QString id;
+    QString group; ///< The name of its group, for the user
+    QString label;
+    QString description;
+    QString templateDescription; ///< The description on a screen that scrolls with a template
+    QString mode; ///< One of Mode, `all`, `layouts` or `managed`
+    QStringList sequences; ///< Each one that starts it, as QKeySequence::PortableText
+
+    bool operator==(const ShortcutInfo&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<ShortcutInfo> fromJson(const QJsonObject& object);
+};
+
 struct PlacementStatus
 {
     bool running = false;
@@ -104,6 +172,7 @@ struct PlacementStatus
     QString hostVersion;
     bool inProcess = false; ///< The host is the compositor
     QStringList capabilities;
+    qint64 revision = 0; ///< The one of the last placement.windowsChanged
     bool tilingEnabled = false; ///< A screen tiles or scrolls now
     QStringList managedScreens; ///< The screens that tile or scroll
     bool scrollingEnabled = false; ///< The setting of the user
