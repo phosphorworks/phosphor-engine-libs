@@ -27,7 +27,7 @@
 # normalization). Each edge is annotated at its target_link_libraries entry
 # below.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORZONES_VERSION "0.1.0")
 
@@ -45,7 +45,7 @@ endif()
 
 if(NOT PROJECT_VERSION)
     project(PhosphorZones VERSION ${PHOSPHORZONES_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     set(CMAKE_AUTOMOC ON)
 endif()
@@ -204,7 +204,7 @@ target_include_directories(PhosphorZones
         $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
 )
 
-target_compile_features(PhosphorZones PUBLIC cxx_std_20)
+target_compile_features(PhosphorZones PUBLIC cxx_std_23)
 
 # Suppress GCC 14's `-Wsfinae-incomplete` for moc-generated TUs in this
 # library. Qt6's MOC emits boilerplate that probes Q_OBJECT subclasses

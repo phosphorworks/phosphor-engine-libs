@@ -12,7 +12,7 @@
 #
 # Depends on Qt6::Core (QString, QStringList, QRect, QJsonObject, QObject).
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORENGINE_VERSION "0.3.0")
 
@@ -30,7 +30,7 @@ endif()
 
 if(NOT PROJECT_VERSION)
     project(PhosphorEngine VERSION ${PHOSPHORENGINE_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
 
@@ -136,7 +136,7 @@ target_include_directories(PhosphorEngine
         $<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}>
 )
 
-target_compile_features(PhosphorEngine PUBLIC cxx_std_20)
+target_compile_features(PhosphorEngine PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorEngine
     PUBLIC

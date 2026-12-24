@@ -14,7 +14,7 @@ These rules apply to `CMakeLists.txt` files and `cmake/` modules in phosphor-eng
 
 ## Subproject behavior
 
-- Only when `PHOSPHOR_ENGINE_LIBS_TOP_LEVEL` is on does the tree set C++20, unity builds, `ENABLE_PCH`, ccache, ECM,
+- Only when `PHOSPHOR_ENGINE_LIBS_TOP_LEVEL` is on does the tree set C++23, unity builds, `ENABLE_PCH`, ccache, ECM,
   the KDE settings, `BUILD_TESTING` (default `OFF`), `QT_NO_CAST_FROM_ASCII` and clang-format.
 - When `PHOSPHOR_ENGINE_LIBS_TOP_LEVEL` is off, `PHOSPHOR_ENGINE_LIBS_TESTS` is off so an app or the workspace
   superbuild never builds these tests.

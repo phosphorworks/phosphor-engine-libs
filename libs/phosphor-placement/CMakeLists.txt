@@ -7,7 +7,7 @@
 # and rotation. Compositor-agnostic: any consumer that provides an
 # IGeometryResolver gets full placement tracking without the daemon.
 
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.20)
 
 set(PHOSPHORPLACEMENT_VERSION "0.1.0")
 
@@ -25,7 +25,7 @@ endif()
 
 if(NOT PROJECT_VERSION)
     project(PhosphorPlacement VERSION ${PHOSPHORPLACEMENT_VERSION} LANGUAGES CXX)
-    set(CMAKE_CXX_STANDARD 20)
+    set(CMAKE_CXX_STANDARD 23)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
 
@@ -133,7 +133,7 @@ target_include_directories(PhosphorPlacement
         $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
 )
 
-target_compile_features(PhosphorPlacement PUBLIC cxx_std_20)
+target_compile_features(PhosphorPlacement PUBLIC cxx_std_23)
 
 target_link_libraries(PhosphorPlacement
     PUBLIC
