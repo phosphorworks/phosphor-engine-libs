@@ -856,6 +856,84 @@ private Q_SLOTS:
         QVERIFY(settings.disabledMonitors(kMode).isEmpty());
     }
 
+    /// Nothing reads the repaired file here, as in a host that holds the reload. The next list must still be written.
+    void disableListAfterARepairIsWritten()
+    {
+        const QString desktop = kMonitor + QStringLiteral("/2");
+        Settings settings;
+        QVERIFY(changeAndSave(settings));
+        QFile file(settings.rulesFilePath());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const QByteArray good = file.readAll();
+        file.close();
+        const auto repair = [&](const QByteArray& text) {
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text) == text.size()
+                && (file.close(), true);
+        };
+        QVERIFY(breakFile(settings.rulesFilePath()));
+        QVERIFY(!settings.setDisabledDesktops(kMode, {desktop}));
+        QVERIFY(repair(good));
+        QVERIFY(settings.setDisabledDesktops(kMode, {desktop}));
+        QCOMPARE(settings.disabledDesktops(kMode), QStringList{desktop});
+        QCOMPARE(settings.disabledMonitors(kMode), QStringList{kMonitor});
+        QCOMPARE(Settings().disabledDesktops(kMode), QStringList{desktop});
+
+        // The repaired file has no list of monitors any more. The listeners hear of that too.
+        QVERIFY(breakFile(settings.rulesFilePath()));
+        QVERIFY(!settings.setDisabledDesktops(kMode, {}));
+        QVERIFY(PhosphorRules::RuleSet().saveToFile(settings.rulesFilePath()));
+        const QSignalSpy monitors(&settings, &Settings::disabledMonitorsChanged);
+        const QSignalSpy desktops(&settings, &Settings::disabledDesktopsChanged);
+        QVERIFY(settings.setDisabledDesktops(kMode, {}));
+        QVERIFY(settings.disabledMonitors(kMode).isEmpty());
+        QVERIFY(settings.disabledDesktops(kMode).isEmpty());
+        QCOMPARE(monitors.count(), 1);
+        QCOMPARE(desktops.count(), 1);
+    }
+
+    /// The user changes the list while repairing the file. The next change of the runtime must keep that.
+    void disableListAfterARepairKeepsTheEditsOfTheFile()
+    {
+        const auto desktop = [](int number) {
+            return kMonitor + QLatin1Char('/') + QString::number(number);
+        };
+        Settings settings;
+        QVERIFY(settings.setDisabledDesktops(kMode, {desktop(1), desktop(2)}));
+        QVERIFY(breakFile(settings.rulesFilePath()));
+        QVERIFY(!settings.setDisabledDesktops(kMode, {}));
+        QVERIFY(QFile::remove(settings.rulesFilePath()));
+        {
+            // The file loses entry 1 and gets entry 3.
+            Settings other;
+            QVERIFY(other.setDisabledDesktops(kMode, {desktop(2), desktop(3)}));
+        }
+        QStringList list = settings.disabledDesktops(kMode);
+        QCOMPARE(list.size(), 2);
+        list.append(desktop(4));
+        QVERIFY(settings.setDisabledDesktops(kMode, list));
+        QStringList result = Settings().disabledDesktops(kMode);
+        result.sort();
+        QCOMPARE(result, (QStringList{desktop(2), desktop(3), desktop(4)}));
+    }
+
+    /// A screen rename moves the rules in memory. A write in that time must not load the file with the old screen.
+    void disableListDuringAScreenRenameDoesNotLoad()
+    {
+        Settings settings;
+        QVERIFY(changeAndSave(settings));
+        QVERIFY(breakFile(settings.rulesFilePath()));
+        QVERIFY(!settings.setDisabledMonitors(kMode, {}));
+        QVERIFY(PhosphorRules::RuleSet().saveToFile(settings.rulesFilePath()));
+        QSignalSpy changed(&settings, &Settings::settingsChanged);
+        settings.beginScreenRename();
+        QVERIFY(!settings.setDisabledDesktops(kMode, {kMonitor + QStringLiteral("/2")}));
+        QCOMPARE(settings.disabledMonitors(kMode), QStringList{kMonitor});
+        QCOMPARE(changed.count(), 0);
+        settings.endScreenRename();
+        QVERIFY(settings.setDisabledDesktops(kMode, {kMonitor + QStringLiteral("/2")}));
+        QVERIFY(settings.disabledMonitors(kMode).isEmpty());
+    }
+
     /// The broken file stops the reset also when no disable rule is in memory.
     void resetWithBrokenRulesAndNoListChangesNothing()
     {
