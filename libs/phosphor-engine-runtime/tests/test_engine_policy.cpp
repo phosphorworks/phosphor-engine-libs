@@ -1565,6 +1565,169 @@ private Q_SLOTS:
         QVERIFY(tracker->getWindowStatesForDesktop(kScreenB, 2).isEmpty());
     }
 
+    /// A dialog can float or be in a zone. The lists have it then, so its end is told.
+    void aHeldDialogTellsItsEnd_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::addColumn<bool>("floating");
+        QTest::addColumn<bool>("pruned");
+        QTest::addColumn<bool>("tilingFirst");
+        const int snapping = PhosphorZones::AssignmentEntry::Snapping;
+        const int tiling = PhosphorZones::AssignmentEntry::Autotile;
+        const int scrolling = PhosphorZones::AssignmentEntry::Scrolling;
+        QTest::newRow("floating") << snapping << true << false << false;
+        QTest::newRow("in a zone") << snapping << false << false << false;
+        QTest::newRow("in a zone, the tiling service first") << snapping << false << false << true;
+        QTest::newRow("in a zone, gone with no close") << snapping << false << true << false;
+        QTest::newRow("floating on a tiling desktop") << tiling << true << false << true;
+        QTest::newRow("a tile") << tiling << false << false << true;
+        QTest::newRow("a tile, the tracker only") << tiling << false << false << false;
+        QTest::newRow("floating on a strip") << scrolling << true << false << true;
+    }
+    void aHeldDialogTellsItsEnd()
+    {
+        QFETCH(const int, mode);
+        QFETCH(const bool, floating);
+        QFETCH(const bool, pruned);
+        QFETCH(const bool, tilingFirst);
+        auto runtime = createHeadlessRuntime(nullptr, 2);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        auto* tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::Layout* layout = installTwoZoneLayout(*runtime, kScreenA);
+        QVERIFY(layout);
+
+        const QString app = QStringLiteral("org.example.app");
+        const QString dialog = app + QStringLiteral("|dialog");
+        pushWindow(*runtime, QStringLiteral("dialog"), app, QStringLiteral("Dialog"), QRect(100, 100, 800, 600), 1,
+                   WindowType::Dialog);
+        QVERIFY(tracker->getWindowStatesForDesktop(kScreenA, 1).isEmpty());
+        if (mode == PhosphorZones::AssignmentEntry::Snapping) {
+            if (!floating) {
+                runtime->snapService()->windowSnapped(dialog, layout->zones().first()->id().toString(), kScreenA);
+            }
+        } else {
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode = static_cast<PhosphorZones::AssignmentEntry::Mode>(mode);
+            entry.tilingAlgorithm = QStringLiteral("bsp");
+            runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+            QCoreApplication::processEvents();
+            auto* engine = runtime->autotileEngine();
+            if (mode == PhosphorZones::AssignmentEntry::Scrolling) {
+                engine = runtime->scrollEngine();
+            }
+            engine->windowOpened(dialog, kScreenA, 0, 0);
+            QVERIFY(engine->isWindowTracked(dialog));
+        }
+        if (floating) {
+            tracker->setWindowFloatingForScreen(dialog, kScreenA, true);
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(tracker->getWindowStatesForDesktop(kScreenA, 1).size(), 1);
+
+        QSignalSpy states(tracker, &PhosphorEngineRuntime::WindowTracker::windowStateChanged);
+        if (pruned) {
+            pushWindow(*runtime, QStringLiteral("alive"), app, QStringLiteral("Alive"), QRect(100, 100, 800, 600));
+            tracker->pruneStaleWindows({app + QStringLiteral("|alive")});
+        } else {
+            // A compositor tells the tiling service first, or on a tiling screen only.
+            if (tilingFirst) {
+                runtime->tilingService()->windowClosed(dialog);
+            }
+            tracker->windowClosed(dialog, kScreenA);
+        }
+        QCoreApplication::processEvents();
+        int closed = 0;
+        for (const auto& arguments : std::as_const(states)) {
+            const auto entry = arguments.at(1).value<PhosphorProtocol::WindowStateEntry>();
+            closed += entry.windowId == dialog && entry.changeType == QLatin1String("closed") ? 1 : 0;
+        }
+        QCOMPARE(closed, 1);
+        QCOMPARE(tracker->getWindowStatesForDesktop(kScreenA, 1).size(), pruned ? 1 : 0);
+    }
+
+    /// A window can leave the taskbar and close at once, as one that goes to the tray does.
+    void aWindowThatLeavesTheTaskbarAndClosesTellsItsEnd_data()
+    {
+        QTest::addColumn<bool>("floating");
+        QTest::newRow("free") << false;
+        QTest::newRow("floating") << true;
+    }
+    void aWindowThatLeavesTheTaskbarAndClosesTellsItsEnd()
+    {
+        QFETCH(const bool, floating);
+        auto runtime = createHeadlessRuntime(nullptr, 2);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        auto* tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        QVERIFY(installTwoZoneLayout(*runtime, kScreenA));
+
+        const QString app = QStringLiteral("org.example.app");
+        const QString instance = QStringLiteral("tray");
+        const QString window = app + QLatin1Char('|') + instance;
+        const QRect frame(100, 100, 800, 600);
+        pushWindow(*runtime, instance, app, instance, frame);
+        if (floating) {
+            tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(tracker->getWindowStatesForDesktop(kScreenA, 1).size(), 1);
+
+        QSignalSpy states(tracker, &PhosphorEngineRuntime::WindowTracker::windowStateChanged);
+        pushWindow(*runtime, instance, app, instance, frame, 1, WindowType::Normal,
+                   {{QString(MetaKey::SkipTaskbar), true}});
+        tracker->windowClosed(window, kScreenA);
+        QCoreApplication::processEvents();
+        int closed = 0;
+        for (const auto& arguments : std::as_const(states)) {
+            const auto entry = arguments.at(1).value<PhosphorProtocol::WindowStateEntry>();
+            closed += entry.windowId == window && entry.changeType == QLatin1String("closed") ? 1 : 0;
+        }
+        QCOMPARE(closed, 1);
+    }
+
+    /// A window in a zone is on the map of its own activity only, as a free window is.
+    void aSnappedWindowIsOnTheMapOfItsActivity()
+    {
+        auto runtime = createHeadlessRuntime(nullptr, 2);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        auto* tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::Layout* layout = installTwoZoneLayout(*runtime, kScreenA);
+        QVERIFY(layout);
+
+        const QString app = QStringLiteral("org.example.app");
+        const QString work = QStringLiteral("11111111-2222-3333-4444-555555555555");
+        const QString home = QStringLiteral("66666666-7777-8888-9999-000000000000");
+        const QString window = app + QStringLiteral("|one");
+        pushWindow(*runtime, QStringLiteral("one"), app, QStringLiteral("One"), QRect(100, 100, 800, 600));
+        tracker->setWindowMetadata(QStringLiteral("one"), app, app, QStringLiteral("One"), QString(), 100, 1, work,
+                                   static_cast<int>(WindowType::Normal), QVariantMap{});
+        runtime->snapService()->windowSnapped(window, layout->zones().first()->id().toString(), kScreenA);
+        runtime->layoutManager()->setCurrentActivity(work);
+        QCOMPARE(tracker->getWindowStatesForDesktop(kScreenA, 1).size(), 1);
+        runtime->layoutManager()->setCurrentActivity(home);
+        QVERIFY(tracker->getWindowStatesForDesktop(kScreenA, 1).isEmpty());
+    }
+
     /// A tile that goes to a snapping desktop is free there, and a free window that goes to a
     /// tiling screen is gone from the screen that it left. Each map must hear of both.
     void aWindowBetweenTilingAndSnappingTellsBothMaps()

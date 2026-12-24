@@ -109,10 +109,13 @@ void WindowTracker::onShellRegistryMetadata(const QString& instanceId, const Pho
         || before.activity != after.activity || before.activities != after.activities;
     const bool taskbarChanged = known && before.skipTaskbar != after.skipTaskbar;
     if (before.application != after.application || taskbarChanged || (after.application && contextChanged)) {
+        const bool held = isHeldByEngine(windowId);
+        const bool floating = m_service && m_service->floatingWindows().contains(windowId);
         noteFreeWindowChange(windowId,
                              {.wasApplication = before.application,
-                              .wasFree = before.application && !isHeldByEngine(windowId),
+                              .wasFree = before.application && !held,
                               .taskbarChanged = taskbarChanged,
+                              .wasListed = known && (held ? !(floating && before.skipTaskbar) : before.application),
                               .toScreen = {}});
     }
 
@@ -147,10 +150,11 @@ void WindowTracker::onShellRegistryWindowGone(const QString& instanceId)
     // mapping is still available, so the id resolves to the same composite
     // the urgent set was keyed under.
     const QString windowId = shellWindowIdFor(instanceId);
-    const bool wasFree = isFreeApplicationWindow(windowId);
+    const bool wasListed = isFreeApplicationWindow(windowId) || m_shellWindowFacts.value(windowId).closesListed
+        || m_freeWindowNotices.value(windowId).wasListed;
     m_shellWindowFacts.remove(windowId);
     m_freeWindowNotices.remove(windowId);
-    if (wasFree) {
+    if (wasListed) {
         // No screen: the frame of the window is gone, and the registry record
         // can name a screen that the window left before.
         Q_EMIT windowStateChanged(windowId,

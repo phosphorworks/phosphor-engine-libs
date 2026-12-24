@@ -982,6 +982,7 @@ void TilingService::windowClosed(const QString& windowId)
     // tracking the window closes it (see enginesTrackingWindow).
     if (m_windowTracker) {
         m_windowTracker->captureWindowPlacement(windowId);
+        m_windowTracker->noteWindowCloses(windowId);
     }
     for (PhosphorEngine::IPlacementEngine* engine : enginesTrackingWindow(windowId)) {
         engine->windowClosed(windowId);

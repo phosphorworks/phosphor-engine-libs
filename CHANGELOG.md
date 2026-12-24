@@ -154,6 +154,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   floating window that skips the taskbar is not in the list.
 - `phosphor-placement-settings`: a change of the tab style on the settings pages also changes the thickness of the tabs,
   as a change over the settings service does. It left chips with the thickness of a bar.
+- `phosphor-engine-runtime`: `getWindowStatesForDesktop` has only the windows of the current activity, also those in a
+  zone or floating. `windowStateChanged` tells `closed` for a dialog too when an engine held it.
 - `phosphor-tile-engine`: two desktops of one screen can run different algorithms, and each keeps its split ratio, its
   master count and the layout that a script saved. Before, a switch between them set these back on both. A desktop also
   keeps its values when only another desktop has a ratio or a master count from a rule. A screen with an algorithm of

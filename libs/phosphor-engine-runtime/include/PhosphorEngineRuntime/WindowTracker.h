@@ -761,8 +761,9 @@ public Q_SLOTS:
      * window that is open when the desktop changes from tiling to snapping.
      * Only a snapping desktop has such rows.
      * A dialog, a transient or a window that skips the taskbar has a row only
-     * when an engine holds it, and a floating window that skips the taskbar has none. A free window on a different
-     * activity has none.
+     * when an engine holds it, and a floating window that skips the taskbar has
+     * none. A window on a different activity has none, also when an engine
+     * holds it.
      *
      * @p virtualDesktop is 1-based; 0 means the screen's current desktop.
      * A window is on a desktop when its last metadata push said so
@@ -773,6 +774,15 @@ public Q_SLOTS:
      * are left out: without a push there is no desktop to compare against.
      */
     PhosphorProtocol::WindowStateList getWindowStatesForDesktop(const QString& screenId, int virtualDesktop);
+
+    /**
+     * @brief The window closes, and an engine can release it before the registry drops it.
+     *
+     * Each close path calls this while the engines still hold the window. When
+     * one does and getWindowStatesForDesktop can have a row for the window,
+     * windowStateChanged tells "closed" at the end, also for a dialog.
+     */
+    void noteWindowCloses(const QString& windowId);
 
     /**
      * @brief The tracked window whose metadata pid is @p pid.
@@ -1599,8 +1609,10 @@ Q_SIGNALS:
      * @param state PhosphorProtocol::WindowStateEntry with windowId, zoneId, screenId,
      *        isFloating, changeType, zoneIds (multi-zone spans), isSticky;
      *        changeType: "snapped", "unsnapped", "floated", "unfloated", "screen_changed",
-     *        "opened", "desktop_changed", "closed". The last three are for a free window only: an
-     *        application window that no engine holds, which has no zone and does not float.
+     *        "opened", "desktop_changed", "closed". "opened" and "desktop_changed" are for a free
+     *        window only: an application window that no engine holds, which has no zone and does not
+     *        float. "closed" is for each window that getWindowStatesForDesktop can have, so also
+     *        for a dialog that an engine held.
      *        "desktop_changed" also tells of a change of its activity. A window that stops to be an
      *        application window, such as one that leaves the taskbar, tells "closed", and "opened"
      *        when it is one again. A floating window tells these two for the taskbar only, with
@@ -2224,7 +2236,8 @@ private:
     /// identity changes. @p previous is null on first registration.
     void onShellRegistryMetadata(const QString& instanceId, const PhosphorEngine::WindowMetadata* previous,
                                  const PhosphorEngine::WindowMetadata& current);
-    /// Registry subscriber for a closed window: retires its urgency.
+    /// Registry subscriber for a closed window: drops its ledger record,
+    /// tells "closed" when the lists had it, and retires its urgency.
     void onShellRegistryWindowGone(const QString& instanceId);
     /// Windows currently demanding attention, keyed by shell window id.
     QSet<QString> m_urgentWindowIds;
@@ -2245,6 +2258,8 @@ private:
         /// notification, and in the taskbar.
         bool application = false;
         bool skipTaskbar = false;
+        /// Set by noteWindowCloses().
+        bool closesListed = false;
         quint64 seq = 0;
         /// `seq` of the first record, so a new title does not change the order of the windows.
         quint64 firstSeq = 0;
@@ -2257,6 +2272,9 @@ private:
         bool wasFree = false;
         /// The window left the taskbar or came back to it.
         bool taskbarChanged = false;
+        /// The lists had the window before the first change. It can close
+        /// before the notice goes out.
+        bool wasListed = false;
         /// The screen that the window went to, or empty.
         QString toScreen;
     };

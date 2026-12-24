@@ -581,6 +581,7 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
     clearMinimizeFloatState(windowId);
     m_service->clearSuspensionFloat(windowId);
 
+    noteWindowCloses(windowId);
     m_service->windowClosed(windowId);
 
     // Drop the shadow maps AFTER the service teardown: windowClosed's cascade

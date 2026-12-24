@@ -105,6 +105,10 @@ PhosphorProtocol::WindowStateList WindowTracker::getWindowStatesForDesktop(const
             // the compositor never registered it, or it is already gone.
             continue;
         }
+        // Each activity has its own windows, as for the free windows below.
+        if (!factsOnCurrentActivity(*facts)) {
+            continue;
+        }
         // The service's sticky flag is the same fact from the other feed
         // (setWindowSticky), so either source lands the window everywhere.
         if (!entry.isSticky && !factsOnDesktop(*facts, desktop)) {
@@ -157,6 +161,19 @@ bool WindowTracker::isFreeApplicationWindow(const QString& windowId) const
 {
     const auto facts = m_shellWindowFacts.constFind(windowId);
     return facts != m_shellWindowFacts.cend() && facts->application && !isHeldByEngine(windowId);
+}
+
+void WindowTracker::noteWindowCloses(const QString& windowId)
+{
+    const QString canonical = shadowWindowId(windowId);
+    const auto facts = m_shellWindowFacts.find(canonical);
+    if (facts == m_shellWindowFacts.end() || !isHeldByEngine(canonical)) {
+        return;
+    }
+    // A float that skips the taskbar has no row.
+    if (!facts->skipTaskbar || !m_service || !m_service->floatingWindows().contains(canonical)) {
+        facts->closesListed = true;
+    }
 }
 
 bool WindowTracker::isHeldByEngine(const QString& windowId) const
