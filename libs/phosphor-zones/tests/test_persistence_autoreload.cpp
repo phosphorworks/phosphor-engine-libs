@@ -22,6 +22,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QSaveFile>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -409,6 +410,45 @@ private Q_SLOTS:
         // 7. External deletion removes the layout live.
         QVERIFY(QFile::remove(filePath));
         QTRY_VERIFY_WITH_TIMEOUT(registry.layoutById(layoutId) == nullptr, 2000);
+    }
+
+    // The files come in the order of the IDs. A new layout with a lower ID is the first one there, and the last one in
+    // memory. The read after the save must keep the objects, because others hold pointers to them.
+    void layouts_newLayoutBeforeAnOlderOneKeepsTheObjects()
+    {
+        QTemporaryDir tempDir;
+        QVERIFY(tempDir.isValid());
+        const QString layoutDir = tempDir.filePath(QStringLiteral("layouts"));
+        QVERIFY(QDir().mkpath(layoutDir));
+        PhosphorRules::RuleStore ruleStore(tempDir.filePath(QStringLiteral("rules.json")));
+        LayoutRegistry registry(&ruleStore, QStringLiteral("phosphor-test/layouts"));
+        registry.setLayoutDirectory(layoutDir);
+        registry.setWatchDebounceForTest(20);
+        registry.loadLayouts();
+        registry.startWatching();
+
+        QPointer<Layout> high = Layout::fromJson(
+            makeLayoutJson(QUuid(QStringLiteral("{ffffffff-0000-4000-8000-000000000000}")), QStringLiteral("High")),
+            &registry);
+        QPointer<Layout> low = Layout::fromJson(
+            makeLayoutJson(QUuid(QStringLiteral("{00000000-0000-4000-8000-000000000001}")), QStringLiteral("Low")),
+            &registry);
+        QVERIFY(high && low);
+        registry.addLayout(high);
+        registry.setActiveLayout(high);
+        registry.addLayout(low);
+        QCOMPARE(registry.layouts().last(), low.data());
+
+        QSignalSpy activeSpy(&registry, &LayoutRegistry::activeLayoutChanged);
+        QSignalSpy layoutsSpy(&registry, &LayoutRegistry::layoutsChanged);
+        QTRY_COMPARE_WITH_TIMEOUT(registry.layouts().first()->name(), QStringLiteral("Low"), 2000);
+        QCOMPARE(layoutsSpy.count(), 1);
+        QCOMPARE(activeSpy.count(), 0);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(high && low);
+        QCOMPARE(registry.layouts().first(), low.data());
+        QCOMPARE(registry.layouts().last(), high.data());
+        QCOMPARE(registry.activeLayout(), high.data());
     }
 
     void scrollingTemplates_watcherAddEditDeleteAndTransientBadRead()

@@ -22,6 +22,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
@@ -220,6 +221,24 @@ bool layoutsEquivalent(const QVector<Layout*>& a, const QVector<Layout*>& b)
         }
     }
     return true;
+}
+
+/// @p layouts in the order of @p files. A layout that is not in @p files stays at the end.
+QVector<Layout*> inOrderOf(QVector<Layout*> layouts, const QVector<Layout*>& files)
+{
+    QHash<QUuid, qsizetype> places;
+    for (qsizetype i = 0; i < files.size(); ++i) {
+        if (files.at(i)) {
+            places.insert(files.at(i)->id(), i);
+        }
+    }
+    const auto place = [&](const Layout* layout) {
+        return layout ? places.value(layout->id(), files.size()) : files.size();
+    };
+    std::stable_sort(layouts.begin(), layouts.end(), [&place](const Layout* a, const Layout* b) {
+        return place(a) < place(b);
+    });
+    return layouts;
 }
 
 } // namespace
@@ -642,7 +661,10 @@ QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool s
         m_lastScannedLayoutFiles = watchedFiles;
     }
 
-    if (layoutsEquivalent(m_layouts, candidate)) {
+    // A new layout is the last one until its file is read. Its place can be another one then, and
+    // that alone must not replace the layouts, because others hold pointers to them.
+    const QVector<Layout*> ordered = inOrderOf(m_layouts, candidate);
+    if (layoutsEquivalent(ordered, candidate)) {
         // Self-write echo or no-op rescan: discard candidate objects without
         // disturbing existing pointers or emitting spurious signals.
         for (Layout* l : std::as_const(candidate)) {
@@ -650,8 +672,13 @@ QStringList LayoutRegistry::reloadLayoutsFromWatcher(bool reloadSettings, bool s
                 l->deleteLater();
             }
         }
+        const bool isMoved = ordered != m_layouts;
+        m_layouts = ordered;
         if (settingsChanged) {
             Q_EMIT layoutSettingsChanged();
+        }
+        if (isMoved) {
+            Q_EMIT layoutsChanged();
         }
         return watchedFiles;
     }
