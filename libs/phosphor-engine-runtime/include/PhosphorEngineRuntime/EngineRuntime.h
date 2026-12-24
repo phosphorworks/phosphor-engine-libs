@@ -267,6 +267,12 @@ public:
     /// previous bridge is stale, and the session-idle state is pushed again,
     /// since a new bridge starts from its own defaults.
     void compositorConnected(const QString& compositorName);
+    /// A compositor bridge registered since the start. It can be gone again, because
+    /// no transport tells of that.
+    bool hasCompositor() const
+    {
+        return m_hasCompositor;
+    }
 
     bool isShaderWarmupComplete() const noexcept
     {
@@ -587,6 +593,7 @@ private:
     /// Whether compositorConnected() re-pushes the session-idle state: from a
     /// successful setupIdleService() until teardownIdleConnections().
     bool m_idleBridgePushArmed = false;
+    bool m_hasCompositor = false;
 
     /// Is the session idle, as far as decoration pausing is concerned?
     ///

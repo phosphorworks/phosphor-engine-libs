@@ -129,6 +129,14 @@ m_placement->setSessionLocked(false);
 | `rules.save(rule)` | Replaces the rule with the same `id`, or makes a new one without an `id`. The result is the rule. |
 | `rules.setEnabled(id, enabled)`, `rules.remove(id)` | Turn a rule on or off, and delete it. |
 | `rules.changed(change)` | `revision`, the IDs in `changed` and `removed`, and `persisted`. |
+| `settings.get(keys)` | The value in effect for each name, or for all settings with an empty list. While the session is locked, a setting that can have a path is not in it. |
+| `settings.schema(keys)` | The `type`, `default`, `min`, `max` and `values` of each setting, and `readOnly` and `preview`. |
+| `settings.set(values)` | Changes the settings and writes them, all of them or none. Of the two names of a color, such as `highlightColor` and `highlightColorRaw`, the second one counts. The result has the values in effect. |
+| `settings.preview(values)`, `settings.endPreview()` | Use values without a file, for one client at a time. `preview` in the schema tells which settings it takes. It ends when `set` or the file changes one of its settings, and when the connection closes. |
+| `settings.status()` | `revision`, and in `applied` the last `settings.applied` of each file. |
+| `settings.runningWindows()` | `appId`, `title` and `windowClass` of each window that the compositor has. |
+| `settings.changed(change)` | `revision`, and the names in `keys`. After an unlock, it also names what an answer left out. |
+| `settings.applied(file)` | The engine read `file` with another content. `revision` counts these events, and `hash` is the SHA-256 of the bytes. `errors` has the `key` and the `reason` of each value that is not in effect. Of an object, only the numbers and switches that the setting keeps are compared, and nothing of `motionProfileTree`. |
 
 These errors are in `Names.h`, beside the ones of `phosphor-ipc`:
 
@@ -136,7 +144,8 @@ These errors are in `Names.h`, beside the ones of `phosphor-ipc`:
 | --- | --- |
 | `REFUSED` | The engine declines the action. The member `reason` of the detail is one word, where the engine gives one. |
 | `WRONG_MODE` | The mode of the screen does not have the action, or the user turned the mode off. |
-| `NO_ZONE`, `NO_DESKTOP`, `NO_COLUMN`, `NO_RULE` | There is no such thing. |
+| `NO_ZONE`, `NO_DESKTOP`, `NO_COLUMN`, `NO_RULE`, `NO_KEY` | There is no such thing. |
+| `NO_COMPOSITOR` | No compositor is connected, or it does not answer. |
 | `READ_ONLY` | The program owns the layout, or a client cannot change this member of it. |
 | `FILE_ERROR` | The file that the client named cannot be read or written, or it is no layout. |
 | `NO_EDITOR` | The host has no layout editor, or the editor did not start. |

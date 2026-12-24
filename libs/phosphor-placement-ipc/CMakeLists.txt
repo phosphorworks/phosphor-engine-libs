@@ -138,6 +138,8 @@ add_library(PhosphorPlacementIpcHost SHARED
     src/targets/rulestarget.h
     src/targets/screenstarget.cpp
     src/targets/screenstarget.h
+    src/targets/settingstarget.cpp
+    src/targets/settingstarget.h
     src/targets/striptarget.cpp
     src/targets/striptarget.h
 )

@@ -8,6 +8,7 @@
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 #include <PhosphorEngineRuntime/PerScreenResolver.h>
 #include "config/settings/settings_detail.h"
+#include "config/settings/settingspreview.h"
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 
 #include <PhosphorAnimation/CurveRegistry.h>
@@ -481,6 +482,7 @@ Settings::Settings(PhosphorConfig::IBackend* backend, PhosphorAnimation::CurveRe
                                  : std::make_unique<PhosphorRules::RuleStore>(ConfigDefaults::rulesFilePath(), this))
     , m_ruleStore(ruleStore ? ruleStore : m_ownedRuleStore.get())
     , m_curveRegistry(curveRegistry)
+    , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
 {
     // Contract: @p backend MUST already be pointing at a migrated config
     // file. A host's entry points run the host's config migration exactly once at
@@ -512,6 +514,7 @@ Settings::Settings(QObject* parent)
     , m_store(std::make_unique<PhosphorConfig::Store>(m_configBackend, buildSettingsSchema(), this))
     , m_ownedRuleStore(std::make_unique<PhosphorRules::RuleStore>(ConfigDefaults::rulesFilePath(), this))
     , m_ruleStore(m_ownedRuleStore.get())
+    , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
 {
     // m_curveRegistry is left null; `animationProfile()` /
     // `setAnimationEasingCurve()` fall back to
@@ -544,6 +547,7 @@ Settings::Settings(PhosphorRules::RuleStore* ruleStore, QObject* parent)
     , m_ownedRuleStore(ruleStore ? nullptr
                                  : std::make_unique<PhosphorRules::RuleStore>(ConfigDefaults::rulesFilePath(), this))
     , m_ruleStore(ruleStore ? ruleStore : m_ownedRuleStore.get())
+    , m_preview(std::make_unique<SettingsPreview>(m_configBackend))
 {
     // Standalone backend + process-static curve fallback (m_curveRegistry left
     // null), exactly like Settings(QObject*); the only difference is the
@@ -557,6 +561,8 @@ Settings::Settings(PhosphorRules::RuleStore* ruleStore, QObject* parent)
     connectRuleStoreGapReactivity();
     trackSystemPaletteChanges();
 }
+
+Settings::~Settings() = default;
 
 // ── Helper Methods ───────────────────────────────────────────────────────────
 
@@ -711,6 +717,11 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
         before = &*ownCapture;
     }
 
+    // Until the signals. The parts below compare with the file.
+    std::optional<SettingsPreview::Pause> pause(std::in_place, *m_preview);
+    const QHash<QString, QVariantMap> previewedBefore =
+        m_preview->isActive() ? schemaValues() : QHash<QString, QVariantMap>();
+
     // The unsaved edits to keep, read BEFORE the reparse drops them. Only the
     // schema keys are read here. Per-screen and virtual-screen state lives in
     // members that the reparse does not touch, and reloadMembersKeepingEdits
@@ -726,6 +737,8 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     const QVariantList namedBaseline = namedEntriesBaseline();
 
     m_configBackend->reparseConfiguration();
+    const auto* const jsonBackend = dynamic_cast<const PhosphorConfig::JsonBackend*>(m_configBackend);
+    const QJsonObject content = jsonBackend ? jsonBackend->jsonRootSnapshot() : QJsonObject();
 
     // Whatever the reparse just brought in may have bypassed the kind-aware
     // width setter, and the schema clamp cannot catch it (its bounds span both
@@ -747,7 +760,23 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
         // other half just adopted from disk.
         normalizeScrollingColumnWidthValue();
     }
+    // The file has another value for one of its keys, so the preview ends.
+    const QList<SettingsPreview::Key> previewed = m_preview->keys();
+    const bool isPreviewMoved = std::any_of(previewed.cbegin(), previewed.cend(), [&](const auto& key) {
+        return m_store->readVariant(key.first, key.second) != previewedBefore.value(key.first).value(key.second);
+    });
+    if (isPreviewMoved) {
+        m_preview->setValues({});
+    }
+    // Before the signals: a listener can read the file again.
+    if (jsonBackend) {
+        m_readFile = {.hash = jsonBackend->loadedFileHash(),
+                      .content = content,
+                      .values = preserveLocalEdits ? m_baseline : schemaValues(),
+                      .isUnreadable = jsonBackend->loadFailed()};
+    }
     silent.unblock();
+    pause.reset();
 
     // Per-mode disable lists live in rules.json, a separate file the
     // config backend's reparseConfiguration() does not touch. Reload the
@@ -800,6 +829,22 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
         reloadMembersKeepingEdits();
     }
 
+    announceMoved(*before);
+
+    // The store now mirrors disk, so refresh the committed baseline that
+    // per-page Discard reverts to and isKeyModified() compares against. The
+    // preserving mode captured it before re-applying the kept edits. With no
+    // edit left, no stamped id is unsaved, so no stamp origin is needed.
+    if (!preserveLocalEdits) {
+        captureBaseline();
+        m_namedEntryStampOrigins.clear();
+    }
+    announceConfigUnreadableIfMoved();
+    Q_EMIT configFileRead();
+}
+
+void Settings::announceMoved(const AnnouncedState& before)
+{
     // Per-screen override maps are not Q_PROPERTYs, so the NOTIFY loop below
     // doesn't cover them. They are compared against the capture so
     // settingsChanged() can fire when a reload (e.g. the daemon's
@@ -807,7 +852,7 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // overrides. Without this the daemon reloads the maps but its
     // settingsChanged-driven retile never runs, so per-monitor gaps never take
     // effect on save (discussion #661).
-    const MemberState& membersBefore = before->members;
+    const MemberState& membersBefore = before.members;
     const bool perScreenZoneSelectorChanged = membersBefore.zoneSelector != m_perScreenZoneSelectorSettings;
     const bool perScreenScrollingZoneSelectorChanged =
         membersBefore.scrollingZoneSelector != m_perScreenScrollingZoneSelectorSettings;
@@ -842,8 +887,8 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // Emit NOTIFY signals for every Q_PROPERTY whose value changed. load()
     // sets members directly (not via setters), so without this loop QML
     // bindings would never see reloaded values after discard / reset.
-    const bool anyChanged = emitChangedNotifyProperties(before->properties);
-    emitAnimationProfileChangeIfMoved(before->animationProfile);
+    const bool anyChanged = emitChangedNotifyProperties(before.properties);
+    emitAnimationProfileChangeIfMoved(before.animationProfile);
 
     // Per-mode disable lists: emit one signal per Mode whose list changed.
     // Mirrors the Q_PROPERTY loop above but keyed by (signal, mode) instead
@@ -855,7 +900,7 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // to do with these lists. A raw compare would read that as a change and
     // fire disabled*Changed + settingsChanged, which on the daemon side means
     // a retile nobody asked for.
-    const bool anyDisableChanged = before->hasDisableLists && announceDisableListsIfMoved(*before);
+    const bool anyDisableChanged = before.hasDisableLists && announceDisableListsIfMoved(before);
 
     // Per-screen override maps are not Q_PROPERTYs, so the NOTIFY loop above
     // doesn't cover them. Emit their change signals here, gated on the
@@ -896,7 +941,7 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
 
     // The Editor.* settings announce themselves on their own aggregate, not
     // on settingsChanged: see ISettings::editorSettingsChanged.
-    emitChangedEditorSettings(before->editor);
+    emitChangedEditorSettings(before.editor);
 
     // Aggregate signal: fires when any Q_PROPERTY, any per-mode disable list,
     // any per-screen override map or the virtual-screen configs changed. Each
@@ -904,10 +949,10 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // cross-process write (daemon shortcut, D-Bus call) consistent with the
     // direct setter path, which always ends in settingsChanged
     // (`writeDisableEntries` included).
-    const bool anyHostChanged = emitChangedHostValues(before->hostValues);
-    emitChangedValues(before->values);
+    const bool anyHostChanged = emitChangedHostValues(before.hostValues);
+    emitChangedValues(before.values);
     // As announceKeyWrites() does for a write.
-    const QVariantMap tabsBefore = before->values.value(ConfigDefaults::scrollingTabIndicatorGroup());
+    const QVariantMap tabsBefore = before.values.value(ConfigDefaults::scrollingTabIndicatorGroup());
     const bool tabsMoved = storedTabNumbers()
         != std::pair{tabsBefore.value(ConfigDefaults::widthKey()).toInt(),
                      tabsBefore.value(ConfigDefaults::cornerRadiusKey()).toInt()};
@@ -919,16 +964,6 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
             Q_EMIT settingsChanged();
         }
     }
-
-    // The store now mirrors disk, so refresh the committed baseline that
-    // per-page Discard reverts to and isKeyModified() compares against. The
-    // preserving mode captured it before re-applying the kept edits. With no
-    // edit left, no stamped id is unsaved, so no stamp origin is needed.
-    if (!preserveLocalEdits) {
-        captureBaseline();
-        m_namedEntryStampOrigins.clear();
-    }
-    announceConfigUnreadableIfMoved();
 }
 
 // ── save() dispatcher ────────────────────────────────────────────────────────
@@ -1153,6 +1188,7 @@ void Settings::purgeStaleKeys()
 
 QList<Settings::LocalEdit> Settings::collectLocalEdits() const
 {
+    const SettingsPreview::Pause pause(*m_preview);
     QList<LocalEdit> edits;
     const auto& schema = m_store->schema();
     for (auto it = schema.groups.constBegin(); it != schema.groups.constEnd(); ++it) {
@@ -1167,6 +1203,7 @@ QList<Settings::LocalEdit> Settings::collectLocalEdits() const
 
 bool Settings::hasModifiedKeys() const
 {
+    const SettingsPreview::Pause pause(*m_preview);
     const auto& schema = m_store->schema();
     for (auto it = schema.groups.constBegin(); it != schema.groups.constEnd(); ++it) {
         for (const auto& def : it.value()) {
@@ -1275,7 +1312,13 @@ bool Settings::save()
     const auto& schema = m_store->schema();
     for (auto it = schema.groups.constBegin(); it != schema.groups.constEnd(); ++it) {
         for (const auto& def : it.value()) {
-            m_store->write(it.key(), def.key, m_store->readVariant(it.key(), def.key));
+            // The value of the file, not the one of a preview. The write can send a
+            // signal, so the pause ends before it.
+            const QVariant value = [&] {
+                const SettingsPreview::Pause pause(*m_preview);
+                return m_store->readVariant(it.key(), def.key);
+            }();
+            m_store->write(it.key(), def.key, value);
         }
     }
 
@@ -1428,6 +1471,7 @@ void Settings::stripMachineScopedKeys(QJsonObject& config)
 
 QJsonObject Settings::exportConfigToJson() const
 {
+    const SettingsPreview::Pause pause(*m_preview);
     return m_store->exportToJson();
 }
 
@@ -1442,6 +1486,7 @@ QJsonObject Settings::defaultConfigJson() const
 
 bool Settings::applyConfigOverlayStaged(const QJsonObject& fullConfigBlob)
 {
+    endPreview();
     // Same snapshot / re-emit contract as load(), minus the disk round-trip:
     // snapshot the NOTIFY-able properties BEFORE mutating the store, overwrite
     // the declared keys in memory (no commit/sync), then fire the NOTIFY for
@@ -1583,6 +1628,9 @@ QHash<QString, QVariantMap> Settings::schemaValues() const
 
 void Settings::announceValue(const QString& group, const QString& key)
 {
+    if (!m_preview->isPaused() && m_preview->keys().contains({group, key})) {
+        endPreview();
+    }
     Q_EMIT valueChanged(group, key);
     if (group != ConfigDefaults::scrollingTabIndicatorGroup() || key != ConfigDefaults::styleKey()) {
         return;
@@ -1619,11 +1667,13 @@ void Settings::emitChangedValues(const QHash<QString, QVariantMap>& before)
 
 void Settings::captureBaseline()
 {
+    const SettingsPreview::Pause pause(*m_preview);
     m_baseline = schemaValues();
 }
 
 bool Settings::isKeyModified(const QString& group, const QString& key) const
 {
+    const SettingsPreview::Pause pause(*m_preview);
     return m_store->readVariant(group, key) != m_baseline.value(group).value(key);
 }
 
@@ -1677,6 +1727,7 @@ bool Settings::announceKeyWrites(const KeyWriteState& before, bool asSetter)
 
 void Settings::discardKeys(const ConfigKeyList& keys)
 {
+    endPreview();
     const KeyWriteState before = captureKeyWriteState();
     for (const ConfigKey& gk : keys) {
         // Only keys captured in the committed baseline (i.e. schema-declared) can
@@ -1700,6 +1751,7 @@ void Settings::discardKeys(const ConfigKeyList& keys)
 
 void Settings::resetKeys(const ConfigKeyList& keys)
 {
+    endPreview();
     const KeyWriteState before = captureKeyWriteState();
     for (const ConfigKey& gk : keys) {
         m_store->reset(gk.first, gk.second);
@@ -1867,6 +1919,7 @@ QString Settings::rulesFilePath() const
 
 bool Settings::reset()
 {
+    endPreview();
     const auto announceUnreadable = qScopeGuard([this]() {
         announceConfigUnreadableIfMoved();
     });

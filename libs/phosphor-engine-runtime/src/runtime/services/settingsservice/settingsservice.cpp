@@ -269,6 +269,9 @@ bool SettingsService::setSetting(const QString& key, const QVariant& value)
         return false;
     }
 
+    // A preview would hide whether the file needs the value.
+    endSettingsPreview();
+
     // Plain Qt types: SettingsService unwraps a QDBusArgument from the wire.
     const QVariant& converted = value;
 

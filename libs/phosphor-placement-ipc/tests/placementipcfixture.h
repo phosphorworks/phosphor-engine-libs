@@ -676,6 +676,9 @@ protected:
             }
         } else if (target == Target::Strip) {
             call(target, QStringLiteral("get"));
+        } else if (target == Target::Settings) {
+            call(target, QStringLiteral("get"));
+            call(target, QStringLiteral("status"));
         } else {
             call(target, QStringLiteral("list"));
             if (target == Target::Desktops) {

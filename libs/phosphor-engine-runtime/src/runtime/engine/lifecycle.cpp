@@ -366,6 +366,12 @@ void EngineRuntime::stop()
         m_shortcutManager->unregisterShortcuts();
     }
 
+    // Nothing below may write a preview, and no listener needs its end any more.
+    {
+        const QSignalBlocker silent(m_settings.get());
+        m_settings->endPreview();
+    }
+
     // The host withdraws its outward surface here (for example the bus
     // object and name, and its bindings' borrows), after the shortcut grabs
     // and before any service is detached, so no late call lands in the

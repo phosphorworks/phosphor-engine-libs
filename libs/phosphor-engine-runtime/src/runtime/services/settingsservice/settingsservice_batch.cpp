@@ -63,6 +63,8 @@ bool SettingsService::setSettings(const QVariantMap& settings)
     // even when this batch itself changes nothing.
     const bool hadPendingSave = m_saveTimer->isActive();
     m_saveTimer->stop();
+    // A preview would hide whether the file needs a value.
+    endSettingsPreview();
 
     // Block all m_settings signals during the batch — each setter emits its own
     // NOTIFY plus the aggregate settingsChanged, which would trigger N daemon

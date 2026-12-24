@@ -10,8 +10,12 @@
 #include <QTimer>
 #include <functional>
 #include <QHash>
+#include <QJsonObject>
+#include <QList>
 
+#include <expected>
 #include <optional>
+#include <utility>
 
 namespace PhosphorAnimation {
 class PhosphorProfileRegistry;
@@ -21,6 +25,57 @@ namespace PhosphorEngineRuntime {
 
 class ISettings;
 class Settings; // Forward declaration for concrete type
+
+/// What a client can know of a setting before it changes it.
+struct SettingInfo
+{
+    /// The word of the registry, for example "int" or "themeColor"
+    QString type = {};
+    /// Invalid for a read-only setting
+    QVariant defaultValue = {};
+    /// Invalid without a range
+    QVariant minimum = {};
+    QVariant maximum = {};
+    /// Empty when each value of the type is good
+    QVariantList choices = {};
+    bool isReadOnly = false;
+    bool canPreview = false;
+    /// The value has paths of the user, or can have them.
+    bool canHavePaths = false;
+};
+
+/// A setting, and why its value is not in effect.
+struct SettingFault
+{
+    QString name;
+    QString reason;
+};
+
+struct SettingsChange
+{
+    enum class Status {
+        Done,
+        /// No setting has the name of the fault
+        UnknownName,
+        BadValue,
+        /// A file cannot be read or written
+        NotWritten,
+    };
+    Status status = Status::Done;
+    SettingFault fault = {};
+};
+
+/// What the last read of config.json found.
+struct SettingsFile
+{
+    QString name = {};
+    /// The SHA-256 of its bytes, in hexadecimal digits. Empty without a file.
+    QString hash = {};
+    /// The keys with a value that is not the one in effect. The name is the one of the
+    /// setting, or "Group.Key" without exactly one setting for the key. It is
+    /// empty for the whole file.
+    QList<SettingFault> faults = {};
+};
 
 /**
  * @brief Settings read/write operations: the service behind
@@ -137,6 +192,20 @@ public Q_SLOTS:
      * @return Map of key -> value for every key that was found
      */
     QVariantMap getSettings(const QStringList& keys);
+
+    /// Changes all the settings and saves them, or changes nothing. It is stricter
+    /// than setSettings(): each value needs the type of its setting and must be one
+    /// that the setting takes as it is. A value that the setting has already changes
+    /// nothing, so a color that follows the theme still does.
+    SettingsChange changeSettings(const QJsonObject& values);
+    /// The same without a file, until endSettingsPreview() (Settings::preview()).
+    SettingsChange previewSettings(const QJsonObject& values);
+    void endSettingsPreview();
+    bool hasSettingsPreview() const;
+    /// Each setting that getSettingKeys() names
+    QHash<QString, SettingInfo> settingInfos();
+    /// Compares each key, so call it only when a client wants to know.
+    SettingsFile settingsFile() const;
 
     /**
      * @brief Batch-set multiple settings in one D-Bus call.
@@ -305,6 +374,16 @@ Q_SIGNALS:
     void runningWindowsAvailable(const QString& json);
 
 private:
+    /// Null for another implementation of the settings
+    Settings* concreteSettings() const;
+    std::pair<QString, QString> keyOfSetting(const QString& name) const;
+    /// The values with the types of their settings, or why not
+    std::expected<QVariantMap, SettingsChange> readValues(const QJsonObject& values) const;
+    /// Whether the setting has the value now, in its own form. It had @p before.
+    bool isTaken(const QString& name, const QVariant& given, const QVariant& before) const;
+    /// Runs the setters, and tells of the first value that a setting did not take.
+    std::optional<SettingFault> applyValues(const QVariantMap& values);
+
     void initializeRegistry();
     /// The per-mode slices of the registry, split into
     /// settingsservice_registry_snapping.cpp,

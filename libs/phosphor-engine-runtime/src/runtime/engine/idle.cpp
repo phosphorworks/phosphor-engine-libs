@@ -236,6 +236,7 @@ void EngineRuntime::refreshIdleStages()
 
 void EngineRuntime::compositorConnected(const QString& compositorName)
 {
+    m_hasCompositor = true;
     // The session-idle state, while idle detection is set up. FORCED past the
     // change check, and this is the one caller that needs it. A newly
     // registered bridge starts from its OWN default (not idle) and has heard
