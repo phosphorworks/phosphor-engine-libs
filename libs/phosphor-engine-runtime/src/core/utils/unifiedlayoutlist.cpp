@@ -478,8 +478,9 @@ QVector<LayoutPreview> buildUnifiedLayoutList(
                 }
             }
 
-            const bool recommended = (screenAspectRatio > 0.0) && layout->matchesAspectRatio(screenAspectRatio);
-            if (filterByAspectRatio && screenAspectRatio > 0.0 && !recommended && !isActive) {
+            // With an unknown shape of the screen, no layout is for another shape.
+            const bool recommended = screenAspectRatio <= 0.0 || layout->matchesAspectRatio(screenAspectRatio);
+            if (filterByAspectRatio && !recommended && !isActive) {
                 continue;
             }
 

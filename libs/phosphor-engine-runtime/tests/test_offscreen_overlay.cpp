@@ -660,6 +660,69 @@ private Q_SLOTS:
         QCOMPARE(qFuzzyCompare(picture->height(), well->height() - margin), fills);
     }
 
+    /// The picker names the shape of a layout for another shape of screen in
+    /// a chip after the name, as the design does. The other cards have none.
+    void pickerNamesTheShapeOfAnotherScreen()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine,
+                                QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/LayoutPickerContent.qml")));
+        const auto layout = [](const QString& id, const QString& layoutClass, bool recommended) {
+            return QVariantMap{{QStringLiteral("id"), id},
+                               {QStringLiteral("displayName"), id},
+                               {QStringLiteral("zones"), QVariantList{}},
+                               {QStringLiteral("aspectRatioClass"), layoutClass},
+                               {QStringLiteral("recommended"), recommended}};
+        };
+        const QVariantList layouts{layout(QStringLiteral("Grid"), QStringLiteral("any"), true),
+                                   layout(QStringLiteral("Focus"), QStringLiteral("standard"), true),
+                                   layout(QStringLiteral("Wide"), QStringLiteral("ultrawide"), false),
+                                   layout(QStringLiteral("Panorama"), QStringLiteral("super-ultrawide"), false),
+                                   layout(QStringLiteral("Tall"), QStringLiteral("portrait"), false)};
+        QQuickItem parent;
+        const std::unique_ptr<QObject> object(component.createWithInitialProperties(
+            {{QStringLiteral("parent"), QVariant::fromValue(&parent)}, {QStringLiteral("layouts"), layouts}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        QStringList chips;
+        QStringList names;
+        QList<QQuickItem*> open{qobject_cast<QQuickItem*>(object.get())};
+        while (!open.isEmpty()) {
+            QQuickItem* const item = open.takeFirst();
+            open += item->childItems();
+            if (item->property("shapeName").isValid()) {
+                chips.append(item->property("text").toString() + u'|' + item->property("chip").toString());
+                names.append(QQmlProperty(item, QStringLiteral("Accessible.name"), qmlContext(item)).read().toString());
+            }
+        }
+        chips.sort();
+        names.sort();
+        QCOMPARE(chips,
+                 (QStringList{QStringLiteral("Focus|"), QStringLiteral("Grid|"), QStringLiteral("Panorama|32:9"),
+                              QStringLiteral("Tall|9:16"), QStringLiteral("Wide|21:9")}));
+        // A screen reader says the shape with the name.
+        QCOMPARE(names,
+                 (QStringList{QStringLiteral("Focus"), QStringLiteral("Grid"), QStringLiteral("Panorama, 32:9"),
+                              QStringLiteral("Tall, 9:16"), QStringLiteral("Wide, 21:9")}));
+    }
+
+    /// The shortcut list underlines the text that matches a search.
+    void shortcutListUnderlinesTheMatch()
+    {
+        QQmlEngine engine;
+        QQmlComponent component(&engine,
+                                QUrl(QStringLiteral("qrc:/phosphor-engine-runtime/overlay/CheatsheetRow.qml")));
+        const QVariantMap row{{QStringLiteral("label"), QStringLiteral("Move <window>")},
+                              {QStringLiteral("triggers"), QStringList{QStringLiteral("Meta+M")}}};
+        const std::unique_ptr<QObject> object(
+            component.createWithInitialProperties({{QStringLiteral("modelData"), row}, {QStringLiteral("index"), 0}}));
+        QVERIFY2(object, qPrintable(component.errorString()));
+        QVariant text;
+        QVERIFY(QMetaObject::invokeMethod(object.get(), "markUpLabel", Q_RETURN_ARG(QVariant, text),
+                                          Q_ARG(QVariant, QStringLiteral("Move <window>")),
+                                          Q_ARG(QVariant, QStringList{QStringLiteral("win")})));
+        QCOMPARE(text.toString(), QStringLiteral("Move &lt;<u>win</u>dow&gt;"));
+    }
+
     /// A translucent border of the zone itself is over the wallpaper, because
     /// the fill of a Rectangle stops at its border. A dark wallpaper hides a
     /// dark edge there, so the border is an item over the whole fill.

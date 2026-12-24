@@ -10,7 +10,8 @@ import Phosphor.Design
  * design system with the zones in the colors of the user.
  *
  * The card shows a picture, the full name and a check on the current layout.
- * It has no badge. The picture shows the kind of the layout and its shape.
+ * The picture shows the kind of the layout and its shape. `shapeName` is the
+ * chip of a layout for another shape of screen, for a list that shows it.
  *
  * The card draws the picture with ZonePreview and not with the preview of
  * LayoutCard, for two reasons. The zone colors and the font of the numbers are
@@ -42,6 +43,16 @@ LayoutCard {
     property bool fontUnderline: false
     property bool fontStrikeout: false
 
+    /// The shape of a layout that is for another shape of screen, such as "21:9". Else empty.
+    readonly property string shapeName: !_otherShape ? "" : ({
+            "standard": "16:9",
+            "ultrawide": "21:9",
+            "super-ultrawide": "32:9",
+            "portrait": "9:16"
+        })[layout.aspectRatioClass] ?? ""
+
+    // A class is a range of shapes, so the engine compares them (`recommended`).
+    readonly property bool _otherShape: layout.recommended === false && (layout.aspectRatioClass || "any") !== "any"
     readonly property bool _dim: !enabled || locked
     // A layout for a different shape of screen keeps its shape in the picture.
     readonly property real _layoutRatio: {
@@ -61,6 +72,7 @@ LayoutCard {
 
     text: layout.displayName || ""
     focusPolicy: Qt.NoFocus
+    Accessible.name: chip === "" ? text : qsTr("%1, %2", "layout card: name, shape of screen").arg(text).arg(chip)
 
     // The place of the picture in LayoutCard.
     Item {
@@ -76,8 +88,7 @@ LayoutCard {
             readonly property real roomWidth: well.width - 2 * Metrics.space2
             readonly property real roomHeight: well.height - 2 * Metrics.space2
             // Only a layout for another shape of screen keeps its shape here. The others fill the room.
-            // A class is a range of shapes, so the engine compares them (`recommended`).
-            readonly property bool ownShape: card.layout.recommended === false && (card.layout.aspectRatioClass || "any") !== "any"
+            readonly property bool ownShape: card._otherShape
 
             anchors.centerIn: parent
             width: ownShape ? Math.round(Math.min(roomWidth, roomHeight * card._layoutRatio)) : roomWidth

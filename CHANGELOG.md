@@ -88,7 +88,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   the zones.
 - `phosphor-engine-runtime`: the displays are at the bottom of the screen. The answer to a key is a zone with its
   picture, a level, a state, or one sentence. A key whose result the user sees has no display. The displays and the
-  layout cards have no "Manual", "Dynamic" or ratio badge, and a zone shows its number only.
+  layout cards have no "Manual" or "Dynamic" badge, and a zone shows its number only. In the layout picker, a layout
+  for another shape of screen has the shape in a chip after its name, such as "21:9". `buildUnifiedLayoutList` marks each
+  manual layout as recommended when the shape of the screen is unknown.
 - `phosphor-engine-runtime`: the layout picker and the shortcut list shade the screen behind them, as snap assist does.
 - `phosphor-engine-runtime`: a card has a thin border and no shadow by default, as in Phosphor.Design. The shadow
   pack stays available. A list of packs that the user saved does not change. If the user changed only parameters, the

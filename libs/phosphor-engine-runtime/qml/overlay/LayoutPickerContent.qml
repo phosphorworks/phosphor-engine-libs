@@ -211,6 +211,7 @@ Item {
                         readonly property bool isNone: modelData.id === root.noTemplateId
 
                         layout: modelData
+                        chip: shapeName
                         previewWidth: root.previewWidth
                         ratio: root.safeAspectRatio
                         current: modelData.id === root.activeLayoutId
