@@ -84,6 +84,13 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
             captureWindowPlacement(shadowId);
         }
     }
+    // The same for the "closed" notice, which the registry prune sends.
+    const QStringList registered = m_shellWindowFacts.keys();
+    for (const QString& windowId : registered) {
+        if (!aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(windowId))) {
+            noteWindowCloses(windowId);
+        }
+    }
     // The open claims of windows that died with no close signal go with them,
     // or each would hold the record it took at open away from every later
     // same-app open until eviction. Swept against the alive set rather than
