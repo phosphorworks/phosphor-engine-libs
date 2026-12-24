@@ -481,6 +481,10 @@ public:
 
     PhosphorEngine::IPlacementState* stateForScreen(const QString& screenId) override;
     const PhosphorEngine::IPlacementState* stateForScreen(const QString& screenId) const override;
+    /// The windows of a screen with a sticky pin are on every desktop, so each
+    /// desktop answers the pinned state.
+    const PhosphorEngine::IPlacementState* stateForContext(const QString& screenId, int desktop,
+                                                           const QString& activity) const override;
 
     /**
      * @brief Get the autotile configuration

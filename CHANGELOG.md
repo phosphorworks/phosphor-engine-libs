@@ -345,6 +345,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   template clears a quick slot, and zero times when no slot changes.
 - `phosphor-placement-settings`: `LayoutStore` calls `saveScrollingTemplate`, `deleteScrollingTemplate`, and
   `duplicateScrollingTemplate` over D-Bus to match `LayoutService`.
+- `phosphor-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`, `phosphor-zones`, `phosphor-engine-runtime`: a
+  rule on the number of tiled windows uses the count of the desktop and activity that the registry is asked about, also
+  for a hidden desktop. Before, a hidden desktop got the count of the desktop in view, so its mode and its algorithm
+  could be wrong. `IPlacementEngine` has the new virtual `stateForContext()`, which both tiling engines override, and
+  `EngineRuntime` has a new private member. Both break the ABI. Rebuild consumers against the new headers. The provider
+  that `LayoutRegistry::setTiledWindowCountProvider()` takes must answer for the context in its arguments.
 
 ### Removed
 
