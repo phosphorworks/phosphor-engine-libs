@@ -14,7 +14,7 @@ else()
 endif()
 
 foreach(package IN ITEMS PhosphorEngineRules PhosphorLayer PhosphorPaths PhosphorProtocol PhosphorRules
-                         PhosphorZones)
+                         PhosphorTileEngine PhosphorZones)
     if(NOT TARGET ${package}::${package})
         find_package(${package} CONFIG REQUIRED)
     endif()
@@ -31,25 +31,31 @@ add_test(NAME PhosphorPlacementIpc::Types COMMAND test_placement_ipc_types)
 phosphor_apply_test_isolation(test_placement_ipc_types PhosphorPlacementIpc::Types)
 set_property(TEST PhosphorPlacementIpc::Types APPEND PROPERTY LABELS "phosphorplacementipc")
 
-add_executable(test_placement_ipc_host test_placement_ipc_host.cpp)
-target_link_libraries(test_placement_ipc_host
-    PRIVATE
-        PhosphorPlacementIpcHost::PhosphorPlacementIpcHost
-        PhosphorEngineRules::PhosphorEngineRules
-        PhosphorLayer::PhosphorLayer
-        PhosphorPaths::PhosphorPaths
-        PhosphorProtocol::PhosphorProtocol
-        PhosphorRules::PhosphorRules
-        PhosphorScreens::PhosphorScreens
-        PhosphorWorkspaces::PhosphorWorkspaces
-        PhosphorZones::PhosphorZones
-        Qt6::Gui
-        Qt6::Test
-)
-target_compile_definitions(test_placement_ipc_host
-    PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
-set_target_properties(test_placement_ipc_host PROPERTIES AUTOMOC ON)
-add_test(NAME PhosphorPlacementIpc::Host COMMAND test_placement_ipc_host)
-phosphor_apply_test_isolation(test_placement_ipc_host PhosphorPlacementIpc::Host)
-phosphor_append_test_environment(PhosphorPlacementIpc::Host "QT_QPA_PLATFORM=offscreen")
-set_property(TEST PhosphorPlacementIpc::Host APPEND PROPERTY LABELS "phosphorplacementipc")
+# Each one has an engine without a display.
+foreach(name IN ITEMS Host Writes)
+    string(TOLOWER ${name} suffix)
+    set(test test_placement_ipc_${suffix})
+    add_executable(${test} ${test}.cpp placementipcfixture.h)
+    target_link_libraries(${test}
+        PRIVATE
+            PhosphorPlacementIpcHost::PhosphorPlacementIpcHost
+            PhosphorEngineRules::PhosphorEngineRules
+            PhosphorLayer::PhosphorLayer
+            PhosphorPaths::PhosphorPaths
+            PhosphorProtocol::PhosphorProtocol
+            PhosphorRules::PhosphorRules
+            PhosphorScreens::PhosphorScreens
+            PhosphorTileEngine::PhosphorTileEngine
+            PhosphorWorkspaces::PhosphorWorkspaces
+            PhosphorZones::PhosphorZones
+            Qt6::Gui
+            Qt6::Test
+    )
+    target_compile_definitions(${test}
+        PRIVATE "PHOSPHOR_ENGINE_DATA_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/../../../data\"")
+    set_target_properties(${test} PROPERTIES AUTOMOC ON)
+    add_test(NAME PhosphorPlacementIpc::${name} COMMAND ${test})
+    phosphor_apply_test_isolation(${test} PhosphorPlacementIpc::${name})
+    phosphor_append_test_environment(PhosphorPlacementIpc::${name} "QT_QPA_PLATFORM=offscreen")
+    set_property(TEST PhosphorPlacementIpc::${name} APPEND PROPERTY LABELS "phosphorplacementipc")
+endforeach()

@@ -135,19 +135,12 @@ QJsonObject ScreensTarget::get(const QString& screen)
 QJsonObject ScreensTarget::setVirtual(const QString& screen, const QJsonArray& parts)
 {
     const QString argument = QStringLiteral("parts");
-    if (PhosphorIdentity::VirtualScreenId::isVirtual(screen)) {
-        return failArgument(QStringLiteral("screen"),
-                            QStringLiteral("'%1' is a part. Give the ID of its monitor").arg(screen));
+    const std::optional<QString> monitor = monitorArgument(screen);
+    if (!monitor) {
+        return {};
     }
+    const QString& id = *monitor;
     ScreenManager* const manager = engine()->screenManager();
-    const QString id =
-        screen.isEmpty() ? PhosphorIdentity::VirtualScreenId::extractPhysicalId(engine()->focusedScreenId()) : screen;
-    const QVector<PhysicalScreen> monitors = manager->screens();
-    if (std::none_of(monitors.cbegin(), monitors.cend(), [&id](const PhysicalScreen& monitor) {
-            return screenId(monitor) == id;
-        })) {
-        return fail(PhosphorIpc::ErrorCode::NoScreen, QStringLiteral("no monitor '%1'").arg(id));
-    }
 
     VirtualScreenConfig config;
     config.physicalScreenId = id;

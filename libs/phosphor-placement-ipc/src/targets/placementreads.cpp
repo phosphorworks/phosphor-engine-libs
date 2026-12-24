@@ -9,6 +9,7 @@
 #include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/GeometryUtils.h>
+#include <PhosphorEngineRuntime/ScreenModeRouter.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/TilingService.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
@@ -32,6 +33,20 @@ namespace PhosphorPlacementIpc {
 
 using PhosphorEngineRuntime::EngineRuntime;
 using PhosphorEngineRuntime::WindowTracker;
+using PhosphorZones::AssignmentEntry;
+
+QString modeName(AssignmentEntry::Mode mode)
+{
+    switch (mode) {
+    case AssignmentEntry::Autotile:
+        return QString(Mode::Tiling);
+    case AssignmentEntry::Scrolling:
+        return QString(Mode::Scrolling);
+    case AssignmentEntry::Snapping:
+        break;
+    }
+    return QString(Mode::Snapping);
+}
 
 namespace {
 
@@ -111,21 +126,27 @@ int currentDesktop(const EngineRuntime& engine, const QString& screen)
     return manager ? std::max(1, manager->currentDesktopForScreen(screen)) : 1;
 }
 
-QList<ZoneInfo> readZones(const EngineRuntime& engine, const QString& screen)
+PhosphorZones::Layout* shownLayout(const EngineRuntime& engine, const QString& screen)
 {
-    QList<ZoneInfo> result;
     PhosphorZones::LayoutRegistry* const layouts = engine.layoutManager();
     const int desktop = currentDesktop(engine, screen);
     const QString activity = layouts->currentActivity();
-    if (layouts->modeForScreen(screen, desktop, activity) != PhosphorZones::AssignmentEntry::Snapping
+    if (engine.screenModeRouter()->modeFor(screen) != AssignmentEntry::Snapping
         || layouts->isContextActiveLayoutSuppressed(screen, desktop, activity)) {
-        return result;
+        return nullptr;
     }
-    PhosphorZones::Layout* const layout = layouts->resolveLayoutForScreen(screen);
+    return layouts->layoutForScreen(screen, desktop, activity);
+}
+
+QList<ZoneInfo> readZones(const EngineRuntime& engine, const QString& screen)
+{
+    QList<ZoneInfo> result;
+    PhosphorZones::Layout* const layout = shownLayout(engine, screen);
     if (!layout) {
         return result;
     }
-    const QList<WindowInfo> windows = readWindows(engine, screen, desktop);
+    PhosphorZones::LayoutRegistry* const layouts = engine.layoutManager();
+    const QList<WindowInfo> windows = readWindows(engine, screen, currentDesktop(engine, screen));
     const auto zones = layout->zones();
     result.reserve(zones.size());
     for (PhosphorZones::Zone* const zone : zones) {

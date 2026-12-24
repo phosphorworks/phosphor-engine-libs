@@ -3,6 +3,8 @@
 
 #include "striptarget.h"
 
+#include "placementwrites.h"
+
 #include <PhosphorPlacementIpc/Names.h>
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
@@ -10,6 +12,7 @@
 #include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/ScrollingService.h>
 #include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -100,9 +103,114 @@ QJsonObject StripTarget::get(const QString& screen)
     }
     refresh(*id);
     if (!engine()->scrollingService()->scrollingScreens().contains(*id)) {
-        return fail("WRONG_MODE", QStringLiteral("the screen '%1' does not scroll").arg(*id));
+        return fail(Error::WrongMode.data(), QStringLiteral("the screen '%1' does not scroll").arg(*id));
     }
     return m_known.value(*id);
+}
+
+bool StripTarget::checkDelta(int delta)
+{
+    if (delta == 1 || delta == -1) {
+        return true;
+    }
+    failArgument(QStringLiteral("delta"), QStringLiteral("not 1 or -1"));
+    return false;
+}
+
+QJsonObject StripTarget::place(const QString& screen, const Outcome<void>& outcome, int column)
+{
+    if (!outcome) {
+        return fail(outcome.error());
+    }
+    QJsonObject result{{QStringLiteral("screen"), screen}};
+    if (column >= 0) {
+        result.insert(QStringLiteral("column"), column);
+    }
+    return result;
+}
+
+template<typename Action>
+QJsonObject StripTarget::withWindow(const QString& windowId, Action action)
+{
+    const Outcome<QString> id = findWindow(*engine(), windowId);
+    if (!id) {
+        return fail(id.error());
+    }
+    if (const Outcome<void> outcome = action(*id); !outcome) {
+        return fail(outcome.error());
+    }
+    return {{QStringLiteral("windowId"), *id}};
+}
+
+QJsonObject StripTarget::focus(int column, const QString& screen)
+{
+    const std::optional<QString> id = screenArgument(screen);
+    return id ? place(*id, focusColumn(*engine(), column, *id), column) : QJsonObject();
+}
+
+QJsonObject StripTarget::focusStep(int delta, const QString& screen)
+{
+    const std::optional<QString> id = checkDelta(delta) ? screenArgument(screen) : std::nullopt;
+    if (!id) {
+        return {};
+    }
+    const Outcome<StripPlace> next = focusNextColumn(*engine(), delta, *id);
+    return next ? place(next->screen, {}, next->column) : fail(next.error());
+}
+
+QJsonObject StripTarget::moveColumn(int from, int to, const QString& screen)
+{
+    const std::optional<QString> id = screenArgument(screen);
+    return id ? place(*id, PhosphorPlacementIpc::moveColumn(*engine(), from, to, *id)) : QJsonObject();
+}
+
+QJsonObject StripTarget::moveToTab(const QString& windowId, int column)
+{
+    return withWindow(windowId, [&](const QString& id) {
+        return PhosphorPlacementIpc::moveToTab(*engine(), id, column);
+    });
+}
+
+QJsonObject StripTarget::scroll(int delta, const QString& screen)
+{
+    const std::optional<QString> id = checkDelta(delta) ? screenArgument(screen) : std::nullopt;
+    return id ? place(*id, scrollStrip(*engine(), delta, *id)) : QJsonObject();
+}
+
+QJsonObject StripTarget::scrollPixels(int pixels, const QString& screen)
+{
+    const std::optional<QString> id = screenArgument(screen);
+    return id ? place(*id, scrollStripBy(*engine(), pixels, *id)) : QJsonObject();
+}
+
+QJsonObject StripTarget::toggleMaximizeToEdges(const QString& windowId)
+{
+    return withWindow(windowId, [this](const QString& id) {
+        return PhosphorPlacementIpc::toggleMaximizeToEdges(*engine(), id);
+    });
+}
+
+QJsonObject StripTarget::toggleMaximizeColumn(const QString& windowId)
+{
+    return withWindow(windowId, [this](const QString& id) {
+        return PhosphorPlacementIpc::toggleMaximizeColumn(*engine(), id);
+    });
+}
+
+QJsonObject StripTarget::link(const QString& windowId, int delta)
+{
+    return checkDelta(delta) ? withWindow(windowId,
+                                          [&](const QString& id) {
+                                              return linkColumn(*engine(), id, delta);
+                                          })
+                             : QJsonObject();
+}
+
+QJsonObject StripTarget::unlink(const QString& windowId)
+{
+    return withWindow(windowId, [this](const QString& id) {
+        return unlinkColumn(*engine(), id);
+    });
 }
 
 void StripTarget::refresh()
@@ -145,6 +253,45 @@ void StripTarget::refresh(const QString& asked)
 QList<PhosphorIpc::IpcFunctionInfo> StripTarget::functionInfo()
 {
     using namespace PhosphorIpc;
+    const IpcArgumentInfo screen{.name = QStringLiteral("screen"),
+                                 .description = QStringLiteral("The ID. Empty is the screen with the focus.")};
+    const IpcArgumentInfo window{.name = QStringLiteral("windowId"),
+                                 .description = QStringLiteral("The ID, or `active` for the window with the focus.")};
+    const auto column = [](const char* name, const char* description) {
+        return IpcArgumentInfo{.name = QString::fromLatin1(name), .description = QString::fromLatin1(description)};
+    };
+    const QString columnDescription = QStringLiteral("The `index` of the column in the model, from 0.");
+    const IpcResultInfo screenResult{
+        .description = QStringLiteral("The screen."),
+        .fields = {{.name = QStringLiteral("screen"), .description = QStringLiteral("Its ID.")}}};
+    IpcResultInfo columnResult = screenResult;
+    columnResult.description = QStringLiteral("The column with the focus.");
+    columnResult.fields.append(
+        {.name = QStringLiteral("column"),
+         .description = QStringLiteral("Its index. Not there when the focus went to a screen that does not scroll.")});
+    const IpcResultInfo windowResult{
+        .description = QStringLiteral("The window."),
+        .fields = {{.name = QStringLiteral("windowId"), .description = QStringLiteral("Its ID.")}}};
+    const IpcErrorInfo wrongMode{QString(Error::WrongMode),
+                                 QStringLiteral("The screen does not scroll, or the user turned scrolling off.")};
+    const IpcErrorInfo noColumn{QString(Error::NoColumn), QStringLiteral("There is no such column.")};
+    const IpcErrorInfo noWindow{QString::fromLatin1(PhosphorIpc::ErrorCode::NoWindow),
+                                QStringLiteral("There is no such window.")};
+    const IpcErrorInfo noTarget{QString(Error::NoTarget), QStringLiteral("Nothing more is there.")};
+    const IpcErrorInfo wrongDelta{QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
+                                  QStringLiteral("The number is not 1 or -1.")};
+    const IpcErrorInfo refused{
+        QString(Error::Refused),
+        QStringLiteral("The engine did not do it. The detail has a `reason` where the engine gives one.")};
+    const auto action = [](const char* name, const char* description, const QList<IpcArgumentInfo>& arguments,
+                           const IpcResultInfo& result, const QList<IpcErrorInfo>& errors) {
+        return IpcFunctionInfo{.name = QString::fromLatin1(name),
+                               .lockClass = IpcLockClass::Refused,
+                               .description = QString::fromLatin1(description),
+                               .arguments = arguments,
+                               .result = result,
+                               .errors = errors};
+    };
     return {
         {.name = QStringLiteral("get"),
          .lockClass = IpcLockClass::Allowed,
@@ -167,7 +314,40 @@ QList<PhosphorIpc::IpcFunctionInfo> StripTarget::functionInfo()
                                     "`columnWidths` and `windowHeights` for the shortcuts, from 0 to 1.")},
                                {.name = QStringLiteral("groups"),
                                 .description = QStringLiteral("The groups of linked columns.")}}},
-         .errors = {noScreenInfo(), {QStringLiteral("WRONG_MODE"), QStringLiteral("The screen does not scroll.")}}},
+         .errors = {noScreenInfo(), wrongMode}},
+        action("focus", "Gives a column the focus.",
+               {{.name = QStringLiteral("column"), .description = columnDescription}, screen}, columnResult,
+               {noScreenInfo(), wrongMode, noColumn, refused}),
+        action("focusStep", "Gives the next column the focus. At the end of the strip, it can go to the next monitor.",
+               {column("delta", "1 for the next column, and -1 for the one before."), screen}, columnResult,
+               {noScreenInfo(), wrongMode, wrongDelta, noTarget, refused}),
+        action("moveColumn", "Moves a column to the place of another one.",
+               {{.name = QStringLiteral("from"), .description = columnDescription},
+                column("to", "Its new index."),
+                screen},
+               screenResult, {noScreenInfo(), wrongMode, noColumn, refused}),
+        action("moveToTab", "Moves a window into a column of its screen, as a tab.",
+               {window, {.name = QStringLiteral("column"), .description = columnDescription}}, windowResult,
+               {noWindow, wrongMode, noColumn, refused}),
+        action("scroll", "Moves the view by one step of the setting, and not the focus.",
+               {column("delta", "1 for a step to the end, and -1 for one to the start."), screen}, screenResult,
+               {noScreenInfo(), wrongMode, wrongDelta, noTarget, refused}),
+        action("scrollPixels", "Moves the view, and not the focus.",
+               {column("pixels", "The distance to the end. A negative one goes to the start."), screen}, screenResult,
+               {noScreenInfo(), wrongMode, noTarget, refused}),
+        action("toggleMaximizeToEdges",
+               "Maximizes the column of a window to the edges of the screen, or ends that, as the maximize button of a "
+               "window. `maximized` tells the state.",
+               {window}, windowResult, {noWindow, wrongMode, refused}),
+        action("toggleMaximizeColumn",
+               "Gives the column of a window the whole width of the strip with the gaps, or ends that. `maximized` "
+               "does not change.",
+               {window}, windowResult, {noWindow, wrongMode, refused}),
+        action("link", "Links the column of a window with the next one or the one before, so that they move together.",
+               {window, column("delta", "1 for the next column, and -1 for the one before.")}, windowResult,
+               {noWindow, wrongMode, wrongDelta, refused}),
+        action("unlink", "Takes the column of a window out of its group.", {window}, windowResult,
+               {noWindow, wrongMode, refused}),
     };
 }
 

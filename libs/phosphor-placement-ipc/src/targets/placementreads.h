@@ -5,24 +5,34 @@
 
 #include <PhosphorPlacementIpc/PlacementTypes.h>
 
+#include <PhosphorZones/AssignmentEntry.h>
+
 #include <QList>
 #include <QString>
 
 namespace PhosphorEngineRuntime {
 class EngineRuntime;
 }
+namespace PhosphorZones {
+class Layout;
+}
 
 // The answers of the placement target, read from the engine.
 
 namespace PhosphorPlacementIpc {
 
+/// The name of Mode for the mode of the engine.
+QString modeName(PhosphorZones::AssignmentEntry::Mode mode);
 /// In the order of their IDs, with their titles. An empty @p screen is every
 /// screen, and the desktop 0 is every desktop.
 QList<WindowInfo> readWindows(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& screen = {},
                               int desktop = 0);
 /// The desktop that the screen shows.
 int currentDesktop(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& screen);
-/// Empty for a screen that tiles or scrolls.
+/// The layout with the zones that the screen shows. Null for a screen that tiles or
+/// scrolls, and where the user turned the layout off.
+PhosphorZones::Layout* shownLayout(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& screen);
+/// Empty without a shownLayout().
 QList<ZoneInfo> readZones(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& screen);
 /// Empty for a screen with zones.
 QList<TileInfo> readTiles(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& screen);

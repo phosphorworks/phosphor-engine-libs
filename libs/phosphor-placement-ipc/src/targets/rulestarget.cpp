@@ -79,7 +79,7 @@ QJsonObject RulesTarget::get(const QString& id)
     const QHash<QString, QJsonObject> all = byId(m_known);
     const auto it = all.constFind(uuid.isNull() ? id : uuid.toString());
     if (it == all.cend()) {
-        return fail("NO_RULE", QStringLiteral("no rule '%1'").arg(id));
+        return fail(Error::NoRule.data(), QStringLiteral("no rule '%1'").arg(id));
     }
     return *it;
 }
@@ -155,7 +155,7 @@ QList<PhosphorIpc::IpcFunctionInfo> RulesTarget::functionInfo()
          .description = QStringLiteral("One rule."),
          .arguments = {{.name = QStringLiteral("id"), .description = QStringLiteral("The ID.")}},
          .result = {.description = QStringLiteral("The rule."), .fields = fields},
-         .errors = {{QStringLiteral("NO_RULE"), QStringLiteral("There is no such rule.")}}},
+         .errors = {{QString(Error::NoRule), QStringLiteral("There is no such rule.")}}},
     };
 }
 

@@ -3,11 +3,15 @@
 
 #include "enginetarget.h"
 
+#include <PhosphorPlacementIpc/Names.h>
+
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorScreens/Manager.h>
 
 #include <QLatin1String>
+#include <QList>
 #include <QLoggingCategory>
 
 namespace PhosphorPlacementIpc {
@@ -37,6 +41,37 @@ PhosphorIpc::IpcErrorInfo EngineTarget::noScreenInfo()
 {
     return {QString::fromLatin1(PhosphorIpc::ErrorCode::NoScreen),
             QStringLiteral("There is no such screen. A split monitor has only its parts.")};
+}
+
+std::optional<QString> EngineTarget::monitorArgument(const QString& screen)
+{
+    using PhosphorIdentity::VirtualScreenId::extractPhysicalId;
+    if (PhosphorIdentity::VirtualScreenId::isVirtual(screen)) {
+        failArgument(QStringLiteral("screen"),
+                     QStringLiteral("'%1' is a part. Give the ID of its monitor").arg(screen));
+        return std::nullopt;
+    }
+    if (engine()) {
+        const QString id = screen.isEmpty() ? extractPhysicalId(engine()->focusedScreenId()) : screen;
+        const QStringList screens = engine()->screenManager()->effectiveScreenIds();
+        for (const QString& known : screens) {
+            if (extractPhysicalId(known) == id) {
+                return id;
+            }
+        }
+    }
+    fail(PhosphorIpc::ErrorCode::NoScreen, QStringLiteral("no monitor '%1'").arg(screen));
+    return std::nullopt;
+}
+
+QJsonObject EngineTarget::fail(const Refusal& refusal)
+{
+    QJsonObject detail;
+    if (!refusal.reason.isEmpty()) {
+        detail.insert(Error::Reason, refusal.reason);
+    }
+    sendErrorReply(refusal.code, refusal.message, detail);
+    return {};
 }
 
 QJsonObject EngineTarget::fail(const char* code, const QString& message, const QJsonObject& detail)
