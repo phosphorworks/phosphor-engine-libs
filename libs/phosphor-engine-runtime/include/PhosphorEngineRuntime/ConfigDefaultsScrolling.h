@@ -498,10 +498,11 @@ public:
     {
         return 0.05;
     }
-    /// Gap between individual tabs, in logical pixels.
+    /// Gap between individual tabs, in logical pixels. The design system draws
+    /// this gap between the segments of a bar and between the chips.
     static constexpr int scrollingTabIndicatorGapsBetweenTabs()
     {
-        return 0;
+        return 4;
     }
     static constexpr int scrollingTabIndicatorGapsBetweenTabsMin()
     {
@@ -521,11 +522,30 @@ public:
     {
         return -1;
     }
-    /// Square, niri's own default. The sentinel above is what a chips user
-    /// reaches for; it is not the shipped value.
+    /// The radius each STYLE wants, from the design system. One stored key
+    /// serves both, so the style setter re-seeds between these as it does for
+    /// the thickness (see Settings::setScrollingTabIndicatorStyle).
+    ///
+    /// A bar segment has round ends: half of its default thickness.
+    static constexpr int scrollingTabIndicatorCornerRadiusForBar()
+    {
+        return scrollingTabIndicatorWidthForBar() / 2;
+    }
+    /// A chip has the inner radius of the design system.
+    static constexpr int scrollingTabIndicatorCornerRadiusForChips()
+    {
+        return 6;
+    }
+    /// The radius @p style wants. An unknown style gets the radius of the
+    /// shipped style, as in scrollingTabIndicatorWidthForStyle().
+    static constexpr int scrollingTabIndicatorCornerRadiusForStyle(int style)
+    {
+        return style == scrollingTabIndicatorStyleChips() ? scrollingTabIndicatorCornerRadiusForChips()
+                                                          : scrollingTabIndicatorCornerRadiusForBar();
+    }
     static constexpr int scrollingTabIndicatorCornerRadius()
     {
-        return 0;
+        return scrollingTabIndicatorCornerRadiusForStyle(scrollingTabIndicatorStyle());
     }
     static constexpr int scrollingTabIndicatorCornerRadiusMin()
     {
@@ -892,6 +912,11 @@ static_assert(ConfigDefaultsScrolling::scrollingTabIndicatorCornerRadius()
                   && ConfigDefaultsScrolling::scrollingTabIndicatorCornerRadius()
                       <= ConfigDefaultsScrolling::scrollingTabIndicatorCornerRadiusMax(),
               "ConfigDefaults::scrollingTabIndicatorCornerRadius() outside the declared [min, max] range");
+static_assert(ConfigDefaultsScrolling::scrollingTabIndicatorCornerRadiusForChips()
+                      >= ConfigDefaultsScrolling::scrollingTabIndicatorCornerRadiusMin()
+                  && ConfigDefaultsScrolling::scrollingTabIndicatorCornerRadiusForChips()
+                      <= ConfigDefaultsScrolling::scrollingTabIndicatorCornerRadiusMax(),
+              "ConfigDefaults::scrollingTabIndicatorCornerRadiusForChips() outside the declared [min, max] range");
 // The pill sentinel IS the floor, so nothing between it and 0 can be stored.
 static_assert(ConfigDefaultsScrolling::scrollingTabIndicatorCornerRadiusMin()
                   == ConfigDefaultsScrolling::scrollingTabIndicatorCornerRadiusPill(),
@@ -901,13 +926,14 @@ static_assert(ConfigDefaultsScrolling::scrollingTabIndicatorFontWeight()
                   && ConfigDefaultsScrolling::scrollingTabIndicatorFontWeight()
                       <= ConfigDefaultsScrolling::scrollingTabIndicatorFontWeightMax(),
               "ConfigDefaults::scrollingTabIndicatorFontWeight() outside the declared [min, max] range");
-// scrollingTabIndicatorWidthForStyle() answers an unknown style with the BAR
-// thickness, which is only the right fallback while Bar is the shipped style.
-// Its comment states that as a premise, so pin it: shipping Chips instead
+// scrollingTabIndicatorWidthForStyle() and
+// scrollingTabIndicatorCornerRadiusForStyle() answer an unknown style with the
+// BAR value, which is only the right fallback while Bar is the shipped style.
+// Their comments state that as a premise, so pin it: shipping Chips instead
 // would otherwise leave the fallback silently answering for the wrong style.
 static_assert(ConfigDefaultsScrolling::scrollingTabIndicatorStyle()
                   == ConfigDefaultsScrolling::scrollingTabIndicatorStyleBar(),
-              "scrollingTabIndicatorWidthForStyle()'s unknown-style fallback assumes Bar is the shipped style");
+              "the unknown-style fallback of the ForStyle() accessors assumes Bar is the shipped style");
 // The drop indicator's three ranged defaults, same guard as the tab
 // indicator's above. The color pair is unranged (empty means follow the
 // scheme) and Enabled is a bool, so neither has anything to check.

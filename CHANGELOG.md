@@ -68,6 +68,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   again.
 - `phosphor-engine-runtime`: the shortcut list underlines the text that matches a search, as the palette of the design
   does. Before, that text was bold.
+- `phosphor-engine-runtime`: the default tabs of a group are those of the design system. The gap between two tabs is
+  4 pixels, not 0. The corner radius is 2 pixels for bars and 6 pixels for chips, not 0, and it follows a change of the
+  style as the thickness does. A saved value stays. The old defaults were never saved, so a user who had them gets the
+  new values. A user who had already chosen chips gets a radius of 2 pixels, until that user changes the radius or goes
+  to bars and back to chips.
 - `phosphor-tiles`, `phosphor-tile-engine`: a `TilingState` has a `TuningSource`, the algorithm and the overrides that
   gave its values. `PerScreenConfigResolver::forgetScreen` and `forgetRememberedAlgorithmsForUnknownScreens` are gone,
   because the resolver remembers no algorithm. `applyGlobalAlgorithmChange` takes no argument.
