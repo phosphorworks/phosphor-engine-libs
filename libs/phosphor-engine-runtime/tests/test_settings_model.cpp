@@ -17,10 +17,12 @@
 #include <PhosphorConfig/Schema.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/RuleSet.h>
 #include <PhosphorRules/RuleStore.h>
+#include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorZones/AssignmentEntry.h>
 
 #include <QDir>
@@ -53,6 +55,21 @@ QString hostKey()
 void appendTestHostSchema(PhosphorConfig::Schema& schema)
 {
     schema.groups[hostGroup()] = {{hostKey(), false, QMetaType::Bool, QStringLiteral("A test host's own flag.")}};
+}
+PhosphorScreens::VirtualScreenConfig splitOf(const QString& monitor)
+{
+    PhosphorScreens::VirtualScreenConfig config;
+    config.physicalScreenId = monitor;
+    for (int i = 0; i < 2; ++i) {
+        PhosphorScreens::VirtualScreenDef def;
+        def.id = PhosphorIdentity::VirtualScreenId::make(monitor, i);
+        def.physicalScreenId = monitor;
+        def.displayName = QStringLiteral("Part %1").arg(i);
+        def.region = QRectF(i * 0.5, 0, 0.5, 1);
+        def.index = i;
+        config.screens.append(def);
+    }
+    return config;
 }
 bool testHostMachineScoped(const QString& group, const QString& key)
 {
@@ -153,6 +170,56 @@ private Q_SLOTS:
     void cleanup()
     {
         m_home.reset();
+    }
+
+    /// A split that is saved after a repair of the file keeps the splits of the
+    /// repaired file, also when the write fails.
+    void splitAfterARepairKeepsTheOthers_data()
+    {
+        QTest::addColumn<bool>("writable");
+        QTest::newRow("written") << true;
+        QTest::newRow("not written") << false;
+    }
+
+    void splitAfterARepairKeepsTheOthers()
+    {
+        QFETCH(bool, writable);
+        const QString one = QStringLiteral("Acme:DisplayA:1001");
+        const QString other = QStringLiteral("Acme:DisplayB:2002");
+        const QString path = ConfigDefaults::configFilePath();
+        {
+            Settings settings;
+            QVERIFY(settings.saveVirtualScreenConfig(other, splitOf(other)));
+        }
+        const auto write = [&path](const QByteArray& text) {
+            QFile file(path);
+            return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(text) == text.size();
+        };
+        const QByteArray good = QJsonDocument(readConfigFile()).toJson();
+        QVERIFY(write("{ broken"));
+        Settings settings;
+        QVERIFY(settings.configUnreadable());
+        QVERIFY(settings.virtualScreenConfigs().isEmpty());
+        QVERIFY(write(good));
+
+        const QString folder = QFileInfo(path).absolutePath();
+        const auto restore = qScopeGuard([&folder] {
+            QFile::setPermissions(folder, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        });
+        if (!writable) {
+            QVERIFY(QFile::setPermissions(folder, QFile::ReadOwner | QFile::ExeOwner));
+            if (QFileInfo(folder).isWritable()) {
+                QSKIP("this user can write to each folder");
+            }
+        }
+        bool toldAboutOne = false;
+        connect(&settings, &Settings::virtualScreenConfigsChanged, &settings, [&settings, &one, &toldAboutOne] {
+            toldAboutOne = toldAboutOne || settings.virtualScreenConfigs().contains(one);
+        });
+        QCOMPARE(settings.saveVirtualScreenConfig(one, splitOf(one)), writable);
+        QCOMPARE(toldAboutOne, writable);
+        QCOMPARE(settings.virtualScreenConfigs().contains(one), writable);
+        QVERIFY(settings.virtualScreenConfigs().contains(other));
     }
 
     /// A profile delta goes through the host's migrateProfile when the host

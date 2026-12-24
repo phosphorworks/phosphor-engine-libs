@@ -1,0 +1,197 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+// The objects survive the way to JSON and back, and the names of the members
+// stay: a client can be older or newer than the host.
+
+#include <PhosphorPlacementIpc/Names.h>
+#include <PhosphorPlacementIpc/PlacementTypes.h>
+
+#include <QByteArray>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QObject>
+#include <QRect>
+#include <QRectF>
+#include <QScopeGuard>
+#include <QString>
+#include <QStringList>
+#include <QTest>
+
+#include <optional>
+
+using namespace PhosphorPlacementIpc;
+
+namespace {
+
+QJsonObject parse(const char* json)
+{
+    return QJsonDocument::fromJson(json).object();
+}
+
+ScreenInfo splitMonitor()
+{
+    ScreenInfo info;
+    info.screen = QStringLiteral("LG:27:1");
+    info.output = QStringLiteral("DP-1");
+    info.name = QStringLiteral("LG 27");
+    info.geometry = QRect(0, 0, 2560, 1440);
+    info.availableGeometry = QRect(0, 40, 2560, 1400);
+    info.primary = true;
+    ScreenPart part;
+    part.screen = QStringLiteral("LG:27:1/vs:1");
+    part.index = 1;
+    part.name = QStringLiteral("Right");
+    part.region = QRectF(0.5, 0, 0.5, 1);
+    part.geometry = QRect(1280, 0, 1280, 1440);
+    part.availableGeometry = QRect(1280, 40, 1280, 1400);
+    part.primary = true;
+    info.parts = {part};
+    return info;
+}
+
+} // namespace
+
+class TestPlacementIpcTypes : public QObject
+{
+    Q_OBJECT
+
+private Q_SLOTS:
+    void screens()
+    {
+        const ScreenInfo info = splitMonitor();
+        const QJsonObject object = info.toJson();
+        QCOMPARE(object, parse(R"({"screen": "LG:27:1", "output": "DP-1", "name": "LG 27", "primary": true,
+                           "geometry": {"x": 0, "y": 0, "width": 2560, "height": 1440},
+                           "availableGeometry": {"x": 0, "y": 40, "width": 2560, "height": 1400},
+                           "parts": [{"screen": "LG:27:1/vs:1", "index": 1, "name": "Right", "primary": true,
+                                      "region": {"x": 0.5, "y": 0, "width": 0.5, "height": 1},
+                                      "geometry": {"x": 1280, "y": 0, "width": 1280, "height": 1440},
+                                      "availableGeometry": {"x": 1280, "y": 40, "width": 1280, "height": 1400}}]})"));
+        QVERIFY(ScreenInfo::fromJson(object) == info);
+        QVERIFY(listFromJson<ScreenInfo>(listToJson(QList<ScreenInfo>{info, info})) == QList<ScreenInfo>({info, info}));
+    }
+
+    void desktops()
+    {
+        DesktopInfo info;
+        info.number = 2;
+        info.id = QStringLiteral("b1");
+        info.name = QStringLiteral("Work");
+        info.current = {QStringLiteral("LG:27:1")};
+        const QJsonObject object = info.toJson();
+        QCOMPARE(object, parse(R"({"number": 2, "id": "b1", "name": "Work", "current": ["LG:27:1"]})"));
+        QVERIFY(DesktopInfo::fromJson(object) == info);
+    }
+
+    void activities()
+    {
+        ActivityList list;
+        list.available = true;
+        list.current = QStringLiteral("a1");
+        list.activities = {
+            {.id = QStringLiteral("a1"), .name = QStringLiteral("Main"), .icon = QStringLiteral("home")}};
+        const QJsonObject object = list.toJson();
+        QCOMPARE(object, parse(R"({"available": true, "current": "a1",
+                                   "activities": [{"id": "a1", "name": "Main", "icon": "home"}]})"));
+        QVERIFY(ActivityList::fromJson(object) == list);
+        QVERIFY(ActivityList::fromJson(ActivityList().toJson()) == ActivityList());
+    }
+
+    void status()
+    {
+        PlacementStatus status;
+        status.running = true;
+        status.locked = false;
+        status.apiMajor = ApiMajor;
+        status.apiMinor = ApiMinor;
+        status.hostName = QStringLiteral("host");
+        status.hostVersion = QStringLiteral("1.2");
+        status.inProcess = true;
+        status.capabilities = {QString(Capability::VirtualScreens)};
+        status.tilingEnabled = true;
+        status.managedScreens = {QStringLiteral("a")};
+        status.scrollingEnabled = true;
+        status.scrollingScreens = {QStringLiteral("b")};
+        status.screens = {QStringLiteral("a"), QStringLiteral("b")};
+        status.focusedWindow = QStringLiteral("app|1");
+        const QJsonObject object = status.toJson();
+        QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 0},
+                           "host": {"name": "host", "version": "1.2"}, "inProcess": true,
+                           "capabilities": ["virtualScreens"], "tilingEnabled": true, "managedScreens": ["a"],
+                           "scrollingEnabled": true, "scrollingScreens": ["b"], "screens": ["a", "b"],
+                           "focusedWindow": "app|1"})"));
+        QVERIFY(PlacementStatus::fromJson(object) == status);
+    }
+
+    void otherVersions()
+    {
+        // A newer host has more members, and an older one has fewer.
+        QJsonObject object = splitMonitor().toJson();
+        object.insert(QStringLiteral("later"), 1);
+        QVERIFY(ScreenInfo::fromJson(object) == splitMonitor());
+        const std::optional<ScreenInfo> few = ScreenInfo::fromJson(parse(R"({"screen": "a"})"));
+        QVERIFY(few);
+        QCOMPARE(few->screen, QStringLiteral("a"));
+        QVERIFY(few->parts.isEmpty());
+        // A client must not show private data because the member is missing.
+        const std::optional<PlacementStatus> status = PlacementStatus::fromJson(parse(R"({"api": {"major": 2}})"));
+        QVERIFY(status);
+        QVERIFY(status->locked);
+        QCOMPARE(status->apiMajor, 2);
+    }
+
+    void wrongObjects()
+    {
+        QVERIFY(!ScreenInfo::fromJson({}));
+        QVERIFY(!ScreenInfo::fromJson(parse(R"({"screen": 3})")));
+        QVERIFY(!ScreenPart::fromJson(parse(R"({"index": 1})")));
+        // Entries that are wrong go, and do not become empty IDs.
+        const auto list = ActivityList::fromJson(parse(R"({"available": true, "activities": [{"name": "a"}, 5]})"));
+        QVERIFY(list && list->activities.isEmpty());
+        const auto desktop = DesktopInfo::fromJson(parse(R"({"number": 1, "current": [5, "A"]})"));
+        QVERIFY(desktop);
+        QCOMPARE(desktop->current, QStringList{QStringLiteral("A")});
+        const auto screen = ScreenInfo::fromJson(
+            parse(R"({"screen": "A", "geometry": {"x": 0, "y": 0.4, "width": 1280.6, "height": 720}})"));
+        QVERIFY(screen);
+        QCOMPARE(screen->geometry, QRect(0, 0, 1281, 720));
+    }
+
+    void partOfAMonitor()
+    {
+        ScreenInfo part;
+        part.screen = QStringLiteral("LG:27:1/vs:1");
+        part.monitor = QStringLiteral("LG:27:1");
+        part.index = 1;
+        part.region = QRectF(0.5, 0, 0.5, 1);
+        const QJsonObject object = part.toJson();
+        QVERIFY(!object.contains(QLatin1StringView("parts")));
+        QCOMPARE(ScreenInfo::fromJson(object), part);
+        QVERIFY(!splitMonitor().toJson().contains(QLatin1StringView("monitor")));
+        QVERIFY(!DesktopInfo::fromJson(parse(R"({"number": 0})")));
+        QVERIFY(!ActivityList::fromJson({}));
+        QVERIFY(!PlacementStatus::fromJson({}));
+        // The others of the list stay.
+        const QJsonArray list{QJsonObject{{QStringLiteral("number"), 1}}, 5, QJsonObject{}};
+        QCOMPARE(listFromJson<DesktopInfo>(list).size(), 1);
+        QVERIFY(!rectFromJson(QJsonValue()));
+        QVERIFY(!rectFromJson(parse(R"({"x": 0, "y": 0, "width": 1})")));
+        QVERIFY(!rectFromJson(parse(R"({"x": 0, "y": 0, "width": 1, "height": "1"})")));
+        QVERIFY(rectFromJson(parse(R"({"x": 0, "y": 0, "width": 0.5, "height": 1})")) == QRectF(0, 0, 0.5, 1));
+    }
+
+    void socket()
+    {
+        const auto restore = qScopeGuard([old = qgetenv("PHOSPHOR_PLACEMENT_SOCKET")] {
+            old.isNull() ? qunsetenv("PHOSPHOR_PLACEMENT_SOCKET") : qputenv("PHOSPHOR_PLACEMENT_SOCKET", old);
+        });
+        qputenv("PHOSPHOR_PLACEMENT_SOCKET", "/run/test/placement.sock");
+        QCOMPARE(roleSocketPath(), QStringLiteral("/run/test/placement.sock"));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestPlacementIpcTypes)
+#include "test_placement_ipc_types.moc"

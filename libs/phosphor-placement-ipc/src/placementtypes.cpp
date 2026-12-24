@@ -1,0 +1,254 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include <PhosphorPlacementIpc/Names.h>
+#include <PhosphorPlacementIpc/PlacementTypes.h>
+
+#include <PhosphorIpc/IpcRouter.h>
+
+#include <QJsonValue>
+
+namespace PhosphorPlacementIpc {
+
+namespace {
+
+constexpr QLatin1StringView kScreen("screen");
+constexpr QLatin1StringView kOutput("output");
+constexpr QLatin1StringView kIndex("index");
+constexpr QLatin1StringView kName("name");
+constexpr QLatin1StringView kRegion("region");
+constexpr QLatin1StringView kGeometry("geometry");
+constexpr QLatin1StringView kAvailableGeometry("availableGeometry");
+constexpr QLatin1StringView kPrimary("primary");
+constexpr QLatin1StringView kParts("parts");
+constexpr QLatin1StringView kMonitor("monitor");
+constexpr QLatin1StringView kNumber("number");
+constexpr QLatin1StringView kId("id");
+constexpr QLatin1StringView kIcon("icon");
+constexpr QLatin1StringView kCurrent("current");
+constexpr QLatin1StringView kAvailable("available");
+constexpr QLatin1StringView kActivities("activities");
+constexpr QLatin1StringView kRunning("running");
+constexpr QLatin1StringView kLocked("locked");
+constexpr QLatin1StringView kApi("api");
+constexpr QLatin1StringView kMajor("major");
+constexpr QLatin1StringView kMinor("minor");
+constexpr QLatin1StringView kHost("host");
+constexpr QLatin1StringView kVersion("version");
+constexpr QLatin1StringView kInProcess("inProcess");
+constexpr QLatin1StringView kCapabilities("capabilities");
+constexpr QLatin1StringView kTilingEnabled("tilingEnabled");
+constexpr QLatin1StringView kManagedScreens("managedScreens");
+constexpr QLatin1StringView kScrollingEnabled("scrollingEnabled");
+constexpr QLatin1StringView kScrollingScreens("scrollingScreens");
+constexpr QLatin1StringView kScreens("screens");
+constexpr QLatin1StringView kFocusedWindow("focusedWindow");
+constexpr QLatin1StringView kX("x");
+constexpr QLatin1StringView kY("y");
+constexpr QLatin1StringView kWidth("width");
+constexpr QLatin1StringView kHeight("height");
+
+QRect pixelRect(const QJsonValue& value)
+{
+    // toInt() gives 0 for a number that is not whole.
+    const QRectF rect = rectFromJson(value).value_or(QRectF());
+    return {qRound(rect.x()), qRound(rect.y()), qRound(rect.width()), qRound(rect.height())};
+}
+
+QStringList stringList(const QJsonValue& value)
+{
+    QStringList list;
+    const QJsonArray array = value.toArray();
+    list.reserve(array.size());
+    for (const QJsonValue& entry : array) {
+        if (entry.isString()) {
+            list.append(entry.toString());
+        }
+    }
+    return list;
+}
+
+} // namespace
+
+QString roleSocketPath()
+{
+    return PhosphorIpc::IpcRouter::displaySocketPathForApp(QString(SocketRole));
+}
+
+QJsonObject rectToJson(const QRect& rect)
+{
+    return {{kX, rect.x()}, {kY, rect.y()}, {kWidth, rect.width()}, {kHeight, rect.height()}};
+}
+
+QJsonObject rectToJson(const QRectF& rect)
+{
+    return {{kX, rect.x()}, {kY, rect.y()}, {kWidth, rect.width()}, {kHeight, rect.height()}};
+}
+
+std::optional<QRectF> rectFromJson(const QJsonValue& value)
+{
+    const QJsonObject object = value.toObject();
+    const QJsonValue x = object.value(kX);
+    const QJsonValue y = object.value(kY);
+    const QJsonValue width = object.value(kWidth);
+    const QJsonValue height = object.value(kHeight);
+    if (!x.isDouble() || !y.isDouble() || !width.isDouble() || !height.isDouble()) {
+        return std::nullopt;
+    }
+    return QRectF(x.toDouble(), y.toDouble(), width.toDouble(), height.toDouble());
+}
+
+QJsonObject ScreenPart::toJson() const
+{
+    return {{kScreen, screen},
+            {kIndex, index},
+            {kName, name},
+            {kRegion, rectToJson(region)},
+            {kGeometry, rectToJson(geometry)},
+            {kAvailableGeometry, rectToJson(availableGeometry)},
+            {kPrimary, primary}};
+}
+
+std::optional<ScreenPart> ScreenPart::fromJson(const QJsonObject& object)
+{
+    ScreenPart part;
+    part.screen = object.value(kScreen).toString();
+    if (part.screen.isEmpty()) {
+        return std::nullopt;
+    }
+    part.index = object.value(kIndex).toInt();
+    part.name = object.value(kName).toString();
+    part.region = rectFromJson(object.value(kRegion)).value_or(QRectF());
+    part.geometry = pixelRect(object.value(kGeometry));
+    part.availableGeometry = pixelRect(object.value(kAvailableGeometry));
+    part.primary = object.value(kPrimary).toBool();
+    return part;
+}
+
+QJsonObject ScreenInfo::toJson() const
+{
+    QJsonObject object{{kScreen, screen},
+                       {kOutput, output},
+                       {kName, name},
+                       {kGeometry, rectToJson(geometry)},
+                       {kAvailableGeometry, rectToJson(availableGeometry)},
+                       {kPrimary, primary}};
+    if (monitor.isEmpty()) {
+        object.insert(kParts, listToJson(parts));
+    } else {
+        object.insert(kMonitor, monitor);
+        object.insert(kIndex, index);
+        object.insert(kRegion, rectToJson(region));
+    }
+    return object;
+}
+
+std::optional<ScreenInfo> ScreenInfo::fromJson(const QJsonObject& object)
+{
+    ScreenInfo info;
+    info.screen = object.value(kScreen).toString();
+    if (info.screen.isEmpty()) {
+        return std::nullopt;
+    }
+    info.output = object.value(kOutput).toString();
+    info.name = object.value(kName).toString();
+    info.geometry = pixelRect(object.value(kGeometry));
+    info.availableGeometry = pixelRect(object.value(kAvailableGeometry));
+    info.primary = object.value(kPrimary).toBool();
+    info.parts = listFromJson<ScreenPart>(object.value(kParts).toArray());
+    info.monitor = object.value(kMonitor).toString();
+    info.index = object.value(kIndex).toInt();
+    info.region = rectFromJson(object.value(kRegion)).value_or(QRectF());
+    return info;
+}
+
+QJsonObject DesktopInfo::toJson() const
+{
+    return {{kNumber, number}, {kId, id}, {kName, name}, {kCurrent, QJsonArray::fromStringList(current)}};
+}
+
+std::optional<DesktopInfo> DesktopInfo::fromJson(const QJsonObject& object)
+{
+    DesktopInfo info;
+    info.number = object.value(kNumber).toInt();
+    if (info.number < 1) {
+        return std::nullopt;
+    }
+    info.id = object.value(kId).toString();
+    info.name = object.value(kName).toString();
+    info.current = stringList(object.value(kCurrent));
+    return info;
+}
+
+QJsonObject ActivityList::toJson() const
+{
+    QJsonArray list;
+    for (const ActivityInfo& activity : activities) {
+        list.append(QJsonObject{{kId, activity.id}, {kName, activity.name}, {kIcon, activity.icon}});
+    }
+    return {{kAvailable, available}, {kCurrent, current}, {kActivities, list}};
+}
+
+std::optional<ActivityList> ActivityList::fromJson(const QJsonObject& object)
+{
+    if (!object.value(kAvailable).isBool()) {
+        return std::nullopt;
+    }
+    ActivityList list;
+    list.available = object.value(kAvailable).toBool();
+    list.current = object.value(kCurrent).toString();
+    const QJsonArray activities = object.value(kActivities).toArray();
+    for (const QJsonValue& value : activities) {
+        const QJsonObject activity = value.toObject();
+        const QString id = activity.value(kId).toString();
+        if (id.isEmpty()) {
+            continue;
+        }
+        list.activities.append(
+            ActivityInfo{.id = id, .name = activity.value(kName).toString(), .icon = activity.value(kIcon).toString()});
+    }
+    return list;
+}
+
+QJsonObject PlacementStatus::toJson() const
+{
+    return {{kRunning, running},
+            {kLocked, locked},
+            {kApi, QJsonObject{{kMajor, apiMajor}, {kMinor, apiMinor}}},
+            {kHost, QJsonObject{{kName, hostName}, {kVersion, hostVersion}}},
+            {kInProcess, inProcess},
+            {kCapabilities, QJsonArray::fromStringList(capabilities)},
+            {kTilingEnabled, tilingEnabled},
+            {kManagedScreens, QJsonArray::fromStringList(managedScreens)},
+            {kScrollingEnabled, scrollingEnabled},
+            {kScrollingScreens, QJsonArray::fromStringList(scrollingScreens)},
+            {kScreens, QJsonArray::fromStringList(screens)},
+            {kFocusedWindow, focusedWindow}};
+}
+
+std::optional<PlacementStatus> PlacementStatus::fromJson(const QJsonObject& object)
+{
+    const QJsonObject api = object.value(kApi).toObject();
+    if (!api.value(kMajor).isDouble()) {
+        return std::nullopt;
+    }
+    const QJsonObject host = object.value(kHost).toObject();
+    PlacementStatus status;
+    status.running = object.value(kRunning).toBool();
+    status.locked = object.value(kLocked).toBool(true);
+    status.apiMajor = api.value(kMajor).toInt();
+    status.apiMinor = api.value(kMinor).toInt();
+    status.hostName = host.value(kName).toString();
+    status.hostVersion = host.value(kVersion).toString();
+    status.inProcess = object.value(kInProcess).toBool();
+    status.capabilities = stringList(object.value(kCapabilities));
+    status.tilingEnabled = object.value(kTilingEnabled).toBool();
+    status.managedScreens = stringList(object.value(kManagedScreens));
+    status.scrollingEnabled = object.value(kScrollingEnabled).toBool();
+    status.scrollingScreens = stringList(object.value(kScrollingScreens));
+    status.screens = stringList(object.value(kScreens));
+    status.focusedWindow = object.value(kFocusedWindow).toString();
+    return status;
+}
+
+} // namespace PhosphorPlacementIpc

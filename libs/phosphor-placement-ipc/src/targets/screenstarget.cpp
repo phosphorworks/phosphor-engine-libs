@@ -1,0 +1,318 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "screenstarget.h"
+
+#include <PhosphorPlacementIpc/Names.h>
+
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorEngineRuntime/Utils.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
+#include <PhosphorIpc/IpcProtocol.h>
+#include <PhosphorScreens/Manager.h>
+#include <PhosphorScreens/PhysicalScreen.h>
+#include <PhosphorScreens/VirtualScreen.h>
+
+#include <QGuiApplication>
+#include <QScreen>
+
+#include <algorithm>
+#include <optional>
+#include <utility>
+
+namespace PhosphorPlacementIpc {
+
+namespace {
+
+using PhosphorScreens::PhysicalScreen;
+using PhosphorScreens::ScreenManager;
+using PhosphorScreens::VirtualScreenConfig;
+using PhosphorScreens::VirtualScreenDef;
+
+QString screenId(const PhysicalScreen& screen)
+{
+    return screen.identifier.isEmpty() ? screen.name : screen.identifier;
+}
+
+QString screenName(const PhysicalScreen& screen)
+{
+    if (!screen.qscreen) {
+        return screen.name;
+    }
+    const QString name =
+        QString(screen.qscreen->manufacturer() + QLatin1Char(' ') + screen.qscreen->model()).simplified();
+    return name.isEmpty() ? screen.name : name;
+}
+
+} // namespace
+
+ScreensTarget::ScreensTarget(PhosphorEngineRuntime::EngineRuntime* runtime)
+    : EngineTarget(runtime)
+    , m_known(screens())
+{
+    ScreenManager* const manager = engine()->screenManager();
+    watch(manager, &ScreenManager::screenAdded);
+    watch(manager, &ScreenManager::screenRemoved);
+    watch(manager, &ScreenManager::screenGeometryChanged);
+    watch(manager, &ScreenManager::availableGeometryChanged);
+    watch(manager, &ScreenManager::virtualScreensChanged);
+    watch(manager, &ScreenManager::virtualScreenRegionsChanged);
+    watch(manager, &ScreenManager::screenIdentifierChanged);
+    watch(qGuiApp, &QGuiApplication::primaryScreenChanged);
+}
+
+QList<ScreenInfo> ScreensTarget::screens() const
+{
+    QList<ScreenInfo> result;
+    if (!engine()) {
+        return result;
+    }
+    ScreenManager* const manager = engine()->screenManager();
+    const QString primary = PhosphorEngineRuntime::Utils::primaryScreenId(manager);
+    const QVector<PhysicalScreen> monitors = manager->screens();
+    result.reserve(monitors.size());
+    for (const PhysicalScreen& monitor : monitors) {
+        ScreenInfo info;
+        info.screen = screenId(monitor);
+        info.output = monitor.name;
+        info.name = screenName(monitor);
+        info.geometry = manager->screenGeometry(info.screen);
+        info.availableGeometry = manager->screenAvailableGeometry(info.screen);
+        info.primary = info.screen == primary;
+        if (manager->hasVirtualScreens(info.screen)) {
+            const VirtualScreenConfig config = manager->virtualScreenConfig(info.screen);
+            for (const VirtualScreenDef& def : config.screens) {
+                info.parts.append(ScreenPart{.screen = def.id,
+                                             .index = def.index,
+                                             .name = def.displayName,
+                                             .region = def.region,
+                                             .geometry = manager->screenGeometry(def.id),
+                                             .availableGeometry = manager->screenAvailableGeometry(def.id),
+                                             .primary = info.primary && info.parts.isEmpty()});
+            }
+        }
+        result.append(info);
+    }
+    return result;
+}
+
+QJsonArray ScreensTarget::list()
+{
+    refresh();
+    return listToJson(screens());
+}
+
+QJsonObject ScreensTarget::get(const QString& screen)
+{
+    refresh();
+    const QString id = screen.isEmpty() && engine() ? engine()->focusedScreenId() : screen;
+    const QList<ScreenInfo> monitors = screens();
+    for (const ScreenInfo& monitor : monitors) {
+        if (monitor.screen == id) {
+            return monitor.toJson();
+        }
+        for (const ScreenPart& part : monitor.parts) {
+            if (part.screen == id) {
+                return ScreenInfo{.screen = part.screen,
+                                  .output = monitor.output,
+                                  .name = part.name,
+                                  .geometry = part.geometry,
+                                  .availableGeometry = part.availableGeometry,
+                                  .primary = part.primary,
+                                  .parts = {},
+                                  .monitor = monitor.screen,
+                                  .index = part.index,
+                                  .region = part.region}
+                    .toJson();
+            }
+        }
+    }
+    return fail(PhosphorIpc::ErrorCode::NoScreen, QStringLiteral("no screen '%1'").arg(id));
+}
+
+QJsonObject ScreensTarget::setVirtual(const QString& screen, const QJsonArray& parts)
+{
+    const QString argument = QStringLiteral("parts");
+    if (PhosphorIdentity::VirtualScreenId::isVirtual(screen)) {
+        return failArgument(QStringLiteral("screen"),
+                            QStringLiteral("'%1' is a part. Give the ID of its monitor").arg(screen));
+    }
+    ScreenManager* const manager = engine()->screenManager();
+    const QString id =
+        screen.isEmpty() ? PhosphorIdentity::VirtualScreenId::extractPhysicalId(engine()->focusedScreenId()) : screen;
+    const QVector<PhysicalScreen> monitors = manager->screens();
+    if (std::none_of(monitors.cbegin(), monitors.cend(), [&id](const PhysicalScreen& monitor) {
+            return screenId(monitor) == id;
+        })) {
+        return fail(PhosphorIpc::ErrorCode::NoScreen, QStringLiteral("no monitor '%1'").arg(id));
+    }
+
+    VirtualScreenConfig config;
+    config.physicalScreenId = id;
+    config.screens.reserve(parts.size());
+    for (int i = 0; i < parts.size(); ++i) {
+        if (!parts.at(i).isObject()) {
+            return failArgument(argument, QStringLiteral("a part is an object"), i);
+        }
+        const QJsonObject part = parts.at(i).toObject();
+        // The file keeps the order of the parts and not their numbers. A client
+        // can send the parts of list() back.
+        const QJsonValue index = part.value(QLatin1StringView("index"));
+        if (!index.isUndefined() && index.toDouble(-1) != i) {
+            return failArgument(argument, QStringLiteral("'index' is not the position in the list"), i, "index");
+        }
+        const QJsonValue name = part.value(QLatin1StringView("name"));
+        if (!name.isUndefined() && !name.isString()) {
+            return failArgument(argument, QStringLiteral("'name' is a text"), i, "name");
+        }
+        const std::optional<QRectF> region = rectFromJson(part.value(QLatin1StringView("region")));
+        if (!region) {
+            return failArgument(argument, QStringLiteral("'region' needs the numbers x, y, width and height"), i,
+                                "region");
+        }
+        VirtualScreenDef def;
+        def.id = PhosphorIdentity::VirtualScreenId::make(id, i);
+        def.physicalScreenId = id;
+        def.displayName = name.toString();
+        if (def.displayName.isEmpty()) {
+            def.displayName = PhosphorEngineRuntime::ConfigDefaults::defaultVirtualScreenName(i);
+        }
+        def.region = *region;
+        def.index = i;
+        if (!def.isValid()) {
+            return failArgument(argument, QStringLiteral("'region' is not inside of the monitor, from 0 to 1"), i,
+                                "region");
+        }
+        config.screens.append(def);
+    }
+    QString problem;
+    if (!VirtualScreenConfig::isValid(config, id, manager->maxVirtualScreensPerPhysical(), &problem)) {
+        return failArgument(argument, problem);
+    }
+
+    if (!engine()->settings()->saveVirtualScreenConfig(id, config)) {
+        return fail(PhosphorIpc::ErrorCode::WriteFailed, QStringLiteral("cannot write the settings"));
+    }
+    // The event comes before the answer, so that a client that waits for the
+    // answer has the new state.
+    refresh();
+    return get(id);
+}
+
+void ScreensTarget::refresh()
+{
+    stopTimer();
+    if (!engine()) {
+        return;
+    }
+    const QList<ScreenInfo> now = screens();
+    QJsonArray changedIds;
+    QJsonArray removedIds;
+    for (const ScreenInfo& screen : now) {
+        if (!m_known.contains(screen)) {
+            changedIds.append(screen.screen);
+        }
+    }
+    for (const ScreenInfo& screen : std::as_const(m_known)) {
+        if (std::none_of(now.cbegin(), now.cend(), [&screen](const ScreenInfo& other) {
+                return other.screen == screen.screen;
+            })) {
+            removedIds.append(screen.screen);
+        }
+    }
+    m_known = now;
+    if (changedIds.isEmpty() && removedIds.isEmpty()) {
+        return;
+    }
+    Q_EMIT changed({{QStringLiteral("revision"), ++m_revision},
+                    {QStringLiteral("changed"), changedIds},
+                    {QStringLiteral("removed"), removedIds}});
+}
+
+QJsonObject ScreensTarget::fail(const char* code, const QString& message, const QJsonObject& detail)
+{
+    sendErrorReply(QString::fromLatin1(code), message, detail);
+    return {};
+}
+
+QJsonObject ScreensTarget::failArgument(const QString& argument, const QString& message, int index, const char* path)
+{
+    QJsonObject detail{{QLatin1String(PhosphorIpc::ErrorDetail::Argument), argument}};
+    if (index >= 0) {
+        detail.insert(QLatin1String(PhosphorIpc::ErrorDetail::Index), index);
+    }
+    if (path) {
+        detail.insert(QLatin1String(PhosphorIpc::ErrorDetail::Path), QLatin1String(path));
+    }
+    return fail(PhosphorIpc::ErrorCode::InvalidArg, message, detail);
+}
+
+QList<PhosphorIpc::IpcFunctionInfo> ScreensTarget::functionInfo()
+{
+    using namespace PhosphorIpc;
+    const IpcErrorInfo noScreen{QString::fromLatin1(ErrorCode::NoScreen), QStringLiteral("There is no such screen.")};
+    const QList<IpcResultField> fields{
+        {.name = QStringLiteral("screen"), .description = QStringLiteral("The ID for each argument `screen`.")},
+        {.name = QStringLiteral("output"), .description = QStringLiteral("The name of the connector.")},
+        {.name = QStringLiteral("name"), .description = QStringLiteral("The name for the user.")},
+        {.name = QStringLiteral("geometry"), .description = QStringLiteral("x, y, width and height.")},
+        {.name = QStringLiteral("availableGeometry"), .description = QStringLiteral("The area without the panels.")},
+        {.name = QStringLiteral("primary"), .description = QStringLiteral("Whether it is the primary screen.")},
+        {.name = QStringLiteral("parts"),
+         .description = QStringLiteral("The parts of a split monitor, each with its ID, index, name, region "
+                                       "from 0 to 1, geometry, availableGeometry and primary.")},
+    };
+    QList<IpcResultField> oneScreen = fields;
+    oneScreen += {
+        {.name = QStringLiteral("monitor"), .description = QStringLiteral("Only for a part: the ID of its monitor.")},
+        {.name = QStringLiteral("index"), .description = QStringLiteral("Only for a part: its number in the ID.")},
+        {.name = QStringLiteral("region"),
+         .description = QStringLiteral("Only for a part: its share of the monitor, from 0 to 1.")},
+    };
+    return {
+        {.name = QStringLiteral("list"),
+         .lockClass = IpcLockClass::Allowed,
+         .description = QStringLiteral("The monitors, with their parts."),
+         .result = {.description = QStringLiteral("One entry for each monitor."), .fields = fields}},
+        {.name = QStringLiteral("get"),
+         .lockClass = IpcLockClass::Allowed,
+         .description = QStringLiteral("One monitor, or one part of a monitor."),
+         .arguments = {{.name = QStringLiteral("screen"),
+                        .description = QStringLiteral("The ID. Empty is the screen with the focus.")}},
+         .result = {.description = QStringLiteral("The monitor, with `parts`, or the part, with `monitor`."),
+                    .fields = oneScreen},
+         .errors = {noScreen}},
+        {.name = QStringLiteral("setVirtual"),
+         .lockClass = IpcLockClass::Refused,
+         .description = QStringLiteral("Splits a monitor into parts, or removes the split."),
+         .arguments =
+             {{.name = QStringLiteral("screen"),
+               .description = QStringLiteral("The ID of the monitor. Empty is the one with the focus.")},
+              {.name = QStringLiteral("parts"),
+               .description = QStringLiteral(
+                   "Two or more objects with `region` ({x, y, width, height} from 0 to 1), and optionally "
+                   "`name`. The position in the list is the number in the ID. An empty list removes the split.")}},
+         .result = {.description = QStringLiteral("The monitor."), .fields = fields},
+         .errors = {noScreen,
+                    {QString::fromLatin1(ErrorCode::InvalidArg),
+                     QStringLiteral("The parts are wrong. The detail names the entry and its member.")},
+                    {QString::fromLatin1(ErrorCode::WriteFailed),
+                     QStringLiteral("The settings file was not written. The old parts stay.")}},
+         .effect = IpcEffect::Saved},
+    };
+}
+
+QList<PhosphorIpc::IpcEventInfo> ScreensTarget::eventInfo()
+{
+    return {{.name = QString(Event::Changed),
+             .description = QStringLiteral("Monitors came, went or changed, or a split changed."),
+             .arguments = {{.name = QStringLiteral("change"),
+                            .description = QStringLiteral(
+                                "`revision` grows by one with each event. `changed` and `removed` have the IDs of "
+                                "monitors.")}},
+             .query = QStringLiteral("list")}};
+}
+
+} // namespace PhosphorPlacementIpc
