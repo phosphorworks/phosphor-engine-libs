@@ -287,6 +287,25 @@ private Q_SLOTS:
         QCOMPARE(cloned->zoneAtPoint(QPointF(7050, 7050)), cloned->zone(0));
     }
 
+    // A highlight can be of a layout that the detector does not have. That layout can
+    // go away before the highlight ends.
+    void highlightOutlivesItsZone()
+    {
+        auto other = std::make_unique<Layout>(QStringLiteral("Other"));
+        auto* zone = new Zone(other.get());
+        other->addZone(zone);
+        ZoneDetector detector;
+        int cleared = 0;
+        connect(&detector, &ZoneDetector::highlightsCleared, this, [&cleared] {
+            ++cleared;
+        });
+        detector.highlightZones({zone});
+        QVERIFY(zone->isHighlighted());
+        other.reset();
+        detector.clearHighlights();
+        QCOMPARE(cleared, 1);
+    }
+
     void removeZoneClearsTableAndCopyPropertiesSyncs()
     {
         Layout layout(QStringLiteral("Lifecycle"));

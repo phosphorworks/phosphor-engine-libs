@@ -4,7 +4,9 @@
 #pragma once
 
 #include "phosphorzones_export.h"
+#include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QVector>
 
 namespace PhosphorZones {
@@ -54,7 +56,8 @@ Q_SIGNALS:
     void highlightsCleared();
 
 private:
-    QVector<Zone*> m_highlightedZones;
+    // A zone can go away with its layout before the highlight ends.
+    QList<QPointer<Zone>> m_highlightedZones;
 };
 
 } // namespace PhosphorZones
