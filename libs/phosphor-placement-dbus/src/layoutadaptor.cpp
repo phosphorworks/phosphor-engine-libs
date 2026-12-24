@@ -84,11 +84,9 @@ QString LayoutAdaptor::createLayout(const QString& name, const QString& type)
     return m_service ? m_service->createLayout(name, type) : QString{};
 }
 
-void LayoutAdaptor::deleteLayout(const QString& id)
+bool LayoutAdaptor::deleteLayout(const QString& id)
 {
-    if (m_service) {
-        m_service->deleteLayout(id);
-    }
+    return m_service && m_service->deleteLayout(id);
 }
 
 QString LayoutAdaptor::duplicateLayout(const QString& id)

@@ -50,7 +50,7 @@ public Q_SLOTS:
     void setActiveLayout(const QString& id);
     void applyQuickLayout(int mode, int number, const QString& screenId);
     QString createLayout(const QString& name, const QString& type);
-    void deleteLayout(const QString& id);
+    bool deleteLayout(const QString& id);
     QString duplicateLayout(const QString& id);
     QString importLayout(const QString& filePath);
     bool exportLayout(const QString& layoutId, const QString& filePath);
