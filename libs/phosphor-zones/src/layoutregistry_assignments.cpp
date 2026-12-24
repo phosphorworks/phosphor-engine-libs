@@ -245,9 +245,14 @@ bool LayoutRegistry::removeAssignmentRule(const QString& screenId, int virtualDe
     return true;
 }
 
-bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId)
+bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool* isWritten)
 {
     const OwnRuleWrite ownWrite(this);
+    if (isWritten) {
+        *isWritten = false;
+    }
+    rereadRulesAfterFailure();
+    rereadQuickLayoutsAfterFailure();
     // An id-keyed scrub serving BOTH deletion flows: a deleted manual
     // layout's id is scrubbed from SetSnappingLayout actions, and a deleted
     // native scrolling template's id from SetScrollingTemplate actions (the
@@ -288,7 +293,8 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId)
     // `rulesChanged` signal for their refresh instead of layoutAssigned.
     QSet<QPair<QString, int>> affected;
     bool changed = false;
-    for (const PWR::Rule& rule : m_ruleStore->ruleSet().rules()) {
+    const QList<PWR::Rule> previousRules = m_ruleStore->ruleSet().rules();
+    for (const PWR::Rule& rule : previousRules) {
         const bool referencesDeleted =
             std::any_of(rule.actions.cbegin(), rule.actions.cend(), [&layoutId](const PWR::RuleAction& action) {
                 return (action.type == QLatin1String(PhosphorEngineRules::ActionType::SetSnappingLayout)
@@ -500,18 +506,43 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId)
                                "context's layout slot are rewritten to the reserved none word rather than removed), "
                                "kept all other actions";
     }
-    if (changed) {
-        if (!m_ruleStore->setAllRules(kept)) {
-            // The in-memory rule set is mutated and rulesChanged(false) has
-            // fired even on a save failure, so the running session stays
-            // consistent — but rules.json still holds the deleted id and the
-            // scrub (including the sentinel rewrites) is undone on the next
-            // daemon start. Nothing here can retry a failed save; leave the
-            // trace the silent discard used to swallow.
-            qCWarning(lcZonesLib) << "purgeLayoutIdFromAssignments: rule-store save failed — the scrub of" << layoutId
-                                  << "is not persisted; the stale store reloads on next start and the dangling id"
-                                  << "degrades at resolve time until something rewrites the rules";
+    // Quick slots carry the same ids, so the scrub is not complete until they
+    // are swept too — a slot still holding a deleted id would resurrect it on
+    // the next shortcut press. Every mode's array is swept by id: the manual
+    // layout and native template id namespaces are disjoint UUID sets (the
+    // same property the rule walk above relies on), so an id-keyed sweep
+    // across all three arrays cannot touch a live binding of another kind.
+    QHash<int, QString> previousSlots[3];
+    bool slotRemoved = false;
+    for (int m = 0; m < 3; ++m) {
+        previousSlots[m] = m_quickLayoutSlots[m];
+        slotRemoved |= m_quickLayoutSlots[m].removeIf([&layoutId](const std::pair<const int&, QString&>& slot) {
+            return slot.second == layoutId;
+        }) > 0;
+    }
+    const auto putSlotsBack = [&] {
+        for (int m = 0; m < 3; ++m) {
+            m_quickLayoutSlots[m] = previousSlots[m];
         }
+    };
+    // Both files or none. The slots go first: nobody hears of them before the
+    // signal below, and a write of the rules announces itself.
+    if (slotRemoved && !writeQuickLayouts()) {
+        putSlotsBack();
+        return false;
+    }
+    if (changed && !m_ruleStore->commitAllRules(kept)) {
+        qCWarning(lcZonesLib) << "purgeLayoutIdFromAssignments: the rules were not saved, so they keep" << layoutId;
+        putSlotsBack();
+        if (slotRemoved && !writeQuickLayouts()) {
+            qCWarning(lcZonesLib) << "purgeLayoutIdFromAssignments: the file of the quick slots has lost" << layoutId;
+        }
+        return false;
+    }
+    if (isWritten) {
+        *isWritten = true;
+    }
+    if (changed) {
         // Notify per-screen observers (overlays, autotile state, settings
         // tile caption, etc.) so they refresh against the new cascade —
         // without it, a layout delete left those consumers showing stale
@@ -531,37 +562,8 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId)
     for (const auto& [sid, desk] : sessionAffected) {
         Q_EMIT layoutAssigned(sid, desk, nullptr);
     }
-
-    // Quick slots carry the same ids, so the scrub is not complete until they
-    // are swept too — a slot still holding a deleted id would resurrect it on
-    // the next shortcut press. Every mode's array is swept by id: the manual
-    // layout and native template id namespaces are disjoint UUID sets (the
-    // same property the rule walk above relies on), so an id-keyed sweep
-    // across all three arrays cannot touch a live binding of another kind.
-    QHash<int, QString> previousSlots[3];
-    for (int m = 0; m < 3; ++m) {
-        previousSlots[m] = m_quickLayoutSlots[m];
-    }
-    bool slotRemoved = false;
-    for (auto& slots : m_quickLayoutSlots) {
-        for (auto it = slots.begin(); it != slots.end();) {
-            if (it.value() == layoutId) {
-                it = slots.erase(it);
-                slotRemoved = true;
-            } else {
-                ++it;
-            }
-        }
-    }
     if (slotRemoved) {
-        if (writeQuickLayouts()) {
-            Q_EMIT quickLayoutSlotsChanged();
-        } else {
-            for (int m = 0; m < 3; ++m) {
-                m_quickLayoutSlots[m] = previousSlots[m];
-            }
-            slotRemoved = false;
-        }
+        Q_EMIT quickLayoutSlotsChanged();
     }
 
     return changed || slotRemoved || !sessionAffected.isEmpty();

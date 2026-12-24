@@ -40,6 +40,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-engine-runtime`: add `LayoutService::applyAssignmentUpdates()`, `RuleService::rulesForEdit()` and
   `RuleService::commitRules()`.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-placement-ipc`: the target `layouts` has `save`, `setFlags`, `duplicate`, `remove`, `importFile`,
+  `exportFile` and `edit`. All but `setFlags` also take scrolling templates, and `save` takes the settings of an
+  algorithm. `Names.h` has the errors `READ_ONLY`, `FILE_ERROR` and `NO_EDITOR`, and the capability `editor`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-zones`: `LayoutRegistry::addSavedLayout()` and `changeLayout()` write the files first, and change nothing
+  when a file is not written. `setLayoutFlags()` changes the switches of a layout with one save. `importLayoutJson()`
+  imports the content of a file. `readJsonFile()` and `writeJsonFile()` are for the files that a user names.
+  `purgeLayoutIdFromAssignments()` tells whether the files are written, and `assignmentSource()` tells which screen has
+  the assignment. `duplicateLayout()` takes the name of the copy, and `ScrollingTemplateStore::removeTemplate()` takes
+  a function that can still refuse the removal.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-engine-runtime`: add `LayoutService::importLayoutJson()`, `setLayoutFlags()` and `hasHostApps()`.
+  `exportLayout()` also exports a scrolling template. `updateLayout()` takes the description, the zone numbers, the
+  order, the limits of the aspect ratio and the two switches too, when the client gives them.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-engine-runtime`: add `DragResolver::hasDropProxy()`.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-zones`: add `LayoutRegistry::screenAssignments()`, `sessionAssignments()` and `assignmentSource()`, which
@@ -225,6 +240,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-zones`, `phosphor-engine-runtime`: a layout that cannot be saved is refused. Before, a new, copied, imported
+  or edited layout stayed in memory without its file, and the caller got a success. `saveLayout()` returns false when a
+  file is not written, and it puts the layout file back when the settings file fails after it. `deleteLayout()` returns
+  whether the file of the user is deleted.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-zones`, `phosphor-engine-runtime`: a layout or a template stays when the assignments or the quick slots that
+  name it cannot be saved. Before, it was deleted, and the files still had its ID. When one of its files cannot be
+  deleted, the others come back.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-zones`: a layout is saved in the file that it comes from, also when the file is not named after the ID. The
+  removal deletes each file of the user with the ID. Before, the removed layout came back with the next load.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-zones`: `LayoutRegistry::saveAssignmentEntries()` announces each change with its layout. Before, a program
   that runs the engine did not compute the zones of that layout for the screen.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))

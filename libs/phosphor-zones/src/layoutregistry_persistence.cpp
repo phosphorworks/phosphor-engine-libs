@@ -26,6 +26,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QSet>
 #include <QSignalBlocker>
@@ -34,11 +35,15 @@
 
 #include <algorithm>
 #include <array>
+#include <memory>
 #include <utility>
 
 namespace PhosphorZones {
 
 namespace {
+
+/// More than any layout has.
+constexpr qint64 MaxLayoutFileBytes = 16 * 1024 * 1024;
 
 // Process-wide layout schema validator, compiled once on first use from the
 // RCC-embedded schema (see qt6_add_resources in CMakeLists). Always available,
@@ -50,6 +55,16 @@ const PhosphorFsLoader::SchemaValidator& layoutSchemaValidator()
     static const PhosphorFsLoader::SchemaValidator validator = PhosphorFsLoader::SchemaValidator::fromResource(
         QStringLiteral(":/phosphorzones/schemas/layout.schema.json"), lcZonesLib());
     return validator;
+}
+
+/// Give the file the content @p before again, or remove it when it had none.
+bool restoreFile(const QString& path, const std::optional<QByteArray>& before)
+{
+    if (!before) {
+        return QFile::remove(path);
+    }
+    QSaveFile file(path);
+    return file.open(QIODevice::WriteOnly) && file.write(*before) == before->size() && file.commit();
 }
 
 /// Open @p file and write @p doc into its staging file WITHOUT committing, so
@@ -835,7 +850,7 @@ void LayoutRegistry::finishLayoutMoves(const QList<MovedLayout>& moved, const La
 bool LayoutRegistry::hasUserFile(const Layout& layout) const
 {
     // Another program can have made the user file of a layout of the system.
-    return !layout.isSystemLayout() || QFile::exists(layoutFilePath(layout.id()));
+    return !layout.isSystemLayout() || QFile::exists(userFilePath(layout));
 }
 
 bool LayoutRegistry::editLayoutFile(const QString& path, const QList<LayoutFileEdit>& edits)
@@ -996,18 +1011,35 @@ void LayoutRegistry::scheduleDeferredSettingsReload()
     });
 }
 
-bool LayoutRegistry::updateLayoutSettingsFlag(const QUuid& id, QLatin1String key, bool value)
+void LayoutRegistry::rereadLayoutSettingsAfterFailure()
 {
+    if (!m_layoutSettings.loadFailed()) {
+        return;
+    }
+    LayoutSettingsStore repaired = m_layoutSettings;
+    bool isChanged = false;
+    repaired.loadFromFile(layoutSettingsFilePath(), &isChanged);
+    if (!isChanged || m_layouts.isEmpty()) {
+        m_layoutSettings = std::move(repaired);
+        return;
+    }
+    absorbLayoutSettings(std::move(repaired));
+    reloadLayoutsFromWatcher(/*reloadSettings=*/false, /*settingsAlreadyChanged=*/true);
+}
+
+bool LayoutRegistry::updateLayoutSettings(const QUuid& id, const LayoutFlags& flags)
+{
+    rereadLayoutSettingsAfterFailure();
     Layout* layout = layoutById(id);
     if (!layout) {
         return false;
     }
 
-    const auto hasValue = [key, value](const Layout* candidate) {
-        return (key == ZoneJsonKeys::HiddenFromSelector ? candidate->hiddenFromSelector() : candidate->autoAssign())
-            == value;
+    const auto hasValues = [&flags](const Layout* candidate) {
+        return flags.hidden.value_or(candidate->hiddenFromSelector()) == candidate->hiddenFromSelector()
+            && flags.autoAssign.value_or(candidate->autoAssign()) == candidate->autoAssign();
     };
-    if (hasValue(layout)) {
+    if (hasValues(layout)) {
         return true;
     }
     // Earlier edits whose save failed get another try. The save below can
@@ -1019,16 +1051,20 @@ bool LayoutRegistry::updateLayoutSettingsFlag(const QUuid& id, QLatin1String key
     const QString idStr = id.toString();
     LayoutSettingsStore candidate = m_layoutSettings;
     QJsonObject settings = candidate.settingsFor(idStr);
-    if (value) {
-        settings.insert(key, true);
-    } else {
-        settings.remove(key);
-    }
+    const auto setFlag = [&settings](QLatin1String key, const std::optional<bool>& value) {
+        if (value && *value) {
+            settings.insert(key, true);
+        } else if (value) {
+            settings.remove(key);
+        }
+    };
+    setFlag(ZoneJsonKeys::HiddenFromSelector, flags.hidden);
+    setFlag(ZoneJsonKeys::AutoAssign, flags.autoAssign);
     candidate.setSettingsFor(idStr, settings);
     const LayoutSettingsStore intended = candidate;
 
     if (!candidate.saveToFile(layoutSettingsFilePath())) {
-        qCWarning(lcZonesLib) << "Failed to persist layout setting" << key << "for" << idStr;
+        qCWarning(lcZonesLib) << "Failed to persist the layout settings of" << idStr;
         return false;
     }
 
@@ -1040,9 +1076,9 @@ bool LayoutRegistry::updateLayoutSettingsFlag(const QUuid& id, QLatin1String key
         // Reload in-memory layouts so concurrent settings absorbed from disk
         // during the 3-way merge apply to every affected Layout instance.
         reloadLayoutsFromWatcher(/*reloadSettings=*/false, /*settingsAlreadyChanged=*/true);
-        // A layout whose file cannot be read stays as it was, without the new value.
+        // A layout whose file cannot be read stays as it was, without the new values.
         layout = layoutById(id);
-        if (!layout || hasValue(layout)) {
+        if (!layout || hasValues(layout)) {
             return true;
         }
     }
@@ -1053,11 +1089,8 @@ bool LayoutRegistry::updateLayoutSettingsFlag(const QUuid& id, QLatin1String key
         const QSignalBlocker blocker(layout);
         // An edit that could not be saved still waits for the next save.
         const bool waitsForSave = layout->isDirty();
-        if (key == ZoneJsonKeys::HiddenFromSelector) {
-            layout->setHiddenFromSelector(value);
-        } else {
-            layout->setAutoAssign(value);
-        }
+        layout->setHiddenFromSelector(flags.hidden.value_or(layout->hiddenFromSelector()));
+        layout->setAutoAssign(flags.autoAssign.value_or(layout->autoAssign()));
         if (!waitsForSave) {
             layout->clearDirty();
         }
@@ -1069,16 +1102,45 @@ bool LayoutRegistry::updateLayoutSettingsFlag(const QUuid& id, QLatin1String key
 
 bool LayoutRegistry::setLayoutHidden(const QUuid& id, bool hidden)
 {
-    return updateLayoutSettingsFlag(id, ZoneJsonKeys::HiddenFromSelector, hidden);
+    return updateLayoutSettings(id, {.hidden = hidden, .autoAssign = {}, .aspectRatioClass = {}});
 }
 
 bool LayoutRegistry::setLayoutAutoAssign(const QUuid& id, bool enabled)
 {
-    return updateLayoutSettingsFlag(id, ZoneJsonKeys::AutoAssign, enabled);
+    return updateLayoutSettings(id, {.hidden = {}, .autoAssign = enabled, .aspectRatioClass = {}});
+}
+
+bool LayoutRegistry::setLayoutFlags(const QUuid& id, const LayoutFlags& flags)
+{
+    rereadLayoutSettingsAfterFailure();
+    const Layout* const layout = layoutById(id);
+    if (!layout) {
+        return false;
+    }
+    const auto aspectRatio =
+        PhosphorLayout::ScreenClassification::fromJsonValue(QJsonValue(flags.aspectRatioClass.value_or(0)));
+    if (!flags.aspectRatioClass || aspectRatio == layout->aspectRatioClass()) {
+        return updateLayoutSettings(id, flags);
+    }
+    const bool changesSettings = flags.hidden.value_or(layout->hiddenFromSelector()) != layout->hiddenFromSelector()
+        || flags.autoAssign.value_or(layout->autoAssign()) != layout->autoAssign();
+    if (!changeLayout(id, [&flags, aspectRatio](Layout& changed) {
+            changed.setAspectRatioClass(aspectRatio);
+            changed.setHiddenFromSelector(flags.hidden.value_or(changed.hiddenFromSelector()));
+            changed.setAutoAssign(flags.autoAssign.value_or(changed.autoAssign()));
+        })) {
+        return false;
+    }
+    if (changesSettings) {
+        Q_EMIT layoutSettingsChanged();
+    }
+    Q_EMIT layoutsChanged();
+    return true;
 }
 
 bool LayoutRegistry::setLayoutAspectRatioClass(const QUuid& id, int aspectRatioClass)
 {
+    rereadLayoutSettingsAfterFailure();
     Layout* layout = layoutById(id);
     if (!layout) {
         return false;
@@ -1112,30 +1174,37 @@ bool LayoutRegistry::setLayoutAspectRatioClass(const QUuid& id, int aspectRatioC
     return false;
 }
 
-void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
+bool LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
 {
     if (!layout || !layout->isDirty()) {
-        return;
+        return true;
     }
     if (m_filesMoveApart && hasUserFile(*layout)) {
-        return;
+        return false;
     }
 
     // Don't persist invalid layouts (empty name or no zones) — they would be
     // skipped on reload anyway, creating orphaned files on disk.
     if (layout->name().isEmpty() || layout->zoneCount() == 0) {
         qCDebug(lcZonesLib) << "saveLayout: skipping invalid layout (name empty or no zones)" << layout->id();
-        return;
+        return true;
     }
 
     ensureLayoutDirectory();
 
     // If this is a system layout being saved to user dir for the first time,
     // capture the system origin path before toJson/sourcePath changes
-    if (layout->isSystemLayout() && !layout->hasSystemOrigin()) {
+    const bool isFirstSave = layout->isSystemLayout() && !layout->hasSystemOrigin();
+    if (isFirstSave) {
         layout->setSystemSourcePath(layout->sourcePath());
         qCInfo(lcZonesLib) << "Captured system origin for" << layout->name() << "from=" << layout->sourcePath();
     }
+    // Without its file the layout is still the one of the system.
+    auto undoOrigin = qScopeGuard([layout, isFirstSave] {
+        if (isFirstSave) {
+            layout->setSystemSourcePath(QString());
+        }
+    });
 
     // Split the full layout JSON: the per-layout SETTINGS go to the sidecar
     // (keyed by layout UUID), and only the structural definition is written to
@@ -1164,17 +1233,16 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     //
     // That leaves exactly one non-atomic window: the sidecar's rename failing
     // after the layout file's rename succeeded, which lands new structure
-    // against old settings. Closing it would need a journal; instead, that path
-    // leaves the layout dirty and the shared store un-advanced (so memory still
-    // matches the sidecar on disk), and saveLayouts / the layoutModified
-    // connection retry the whole pair.
+    // against old settings. That path puts the old layout file back, and leaves
+    // the layout dirty and the shared store un-advanced, so memory still matches
+    // the files. saveLayouts and the layoutModified connection retry the pair.
     //
     // Writing the settings inline to the layout file as a fallback does NOT
     // work: mergeSettings gives the SIDECAR precedence on key conflict at load
     // (QJsonObject::insert overwrites the file's inline value), so a stale
     // sidecar would shadow the fresh inline value and the newer setting would
     // sit on disk unreachable.
-    const QString filePath = layoutFilePath(layout->id());
+    const QString filePath = userFilePath(*layout);
     const QString settingsPath = layoutSettingsFilePath();
     const QString idStr = layout->id().toString();
     const QJsonObject extracted = LayoutSettingsStore::extractSettings(full);
@@ -1189,13 +1257,13 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
         if (!sidecarLock->isLocked()) {
             qCWarning(lcZonesLib) << "Failed to acquire lock for layout settings sidecar:" << settingsPath
                                   << "- layout stays dirty for retry";
-            return;
+            return false;
         }
         mergedSidecarRoot = candidateSettings.prepareMergedJson(settingsPath);
         if (!mergedSidecarRoot) {
             qCWarning(lcZonesLib) << "Refusing to overwrite layout settings sidecar:" << settingsPath
                                   << "- layout stays dirty for retry";
-            return;
+            return false;
         }
     }
 
@@ -1203,12 +1271,23 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     if (!layoutLock.isLocked()) {
         qCWarning(lcZonesLib) << "Failed to acquire lock for layout file:" << filePath
                               << "- layout stays dirty for retry";
-        return;
+        return false;
+    }
+
+    // For the undo after a failed commit of the sidecar
+    std::optional<QByteArray> before;
+    if (QFile old(filePath); writeSidecar && old.exists()) {
+        if (!old.open(QIODevice::ReadOnly)) {
+            qCWarning(lcZonesLib) << "Refusing to replace the layout file" << filePath
+                                  << "because it cannot be read:" << old.errorString();
+            return false;
+        }
+        before = old.readAll();
     }
 
     QSaveFile layoutFile(filePath);
     if (!stageJson(layoutFile, QJsonDocument(LayoutSettingsStore::stripSettings(full)), filePath)) {
-        return;
+        return false;
     }
 
     QSaveFile sidecarFile(settingsPath);
@@ -1217,7 +1296,7 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
         if (!stageJson(sidecarFile, QJsonDocument(*mergedSidecarRoot), settingsPath)) {
             qCWarning(lcZonesLib) << "Abandoning save of layout" << idStr << "- layout stays dirty for retry";
             layoutFile.cancelWriting();
-            return;
+            return false;
         }
     }
 
@@ -1226,15 +1305,17 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
         if (writeSidecar) {
             sidecarFile.cancelWriting();
         }
-        return;
+        return false;
     }
     bool absorbedExternalSettings = false;
     if (writeSidecar) {
         if (!sidecarFile.commit()) {
             qCWarning(lcZonesLib) << "Failed to commit layout settings sidecar:" << settingsPath
-                                  << "Error:" << sidecarFile.errorString()
-                                  << "- the layout file already landed; layout stays dirty so the pair is rewritten";
-            return;
+                                  << "Error:" << sidecarFile.errorString() << "- the layout stays dirty for retry";
+            if (!restoreFile(filePath, before)) {
+                qCWarning(lcZonesLib) << "Failed to put the old layout file back:" << filePath;
+            }
+            return false;
         }
         candidateSettings.commitBaseline();
         absorbedExternalSettings = (candidateSettings != intendedSettings);
@@ -1246,6 +1327,7 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     }
 
     // Update sourcePath so isSystemLayout() returns correctly after saving
+    undoOrigin.dismiss();
     layout->setSourcePath(filePath);
     m_unmovedLayoutFiles.remove(QFileInfo(filePath).absoluteFilePath());
     layout->clearDirty();
@@ -1255,6 +1337,7 @@ void LayoutRegistry::saveLayout(PhosphorZones::Layout* layout)
     if (absorbedExternalSettings) {
         scheduleDeferredSettingsReload();
     }
+    return true;
 }
 
 void LayoutRegistry::saveLayouts()
@@ -1471,68 +1554,88 @@ void LayoutRegistry::saveAssignments()
     writeQuickLayouts();
 }
 
+std::expected<QJsonObject, QString> LayoutRegistry::readJsonFile(const QString& filePath)
+{
+    // A FIFO or a device has no size, and a read of it can block or never end.
+    if (!QFileInfo(filePath).isFile()) {
+        return std::unexpected(QStringLiteral("'%1' is not a file").arg(filePath));
+    }
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        return std::unexpected(file.errorString());
+    }
+    if (file.size() > MaxLayoutFileBytes) {
+        return std::unexpected(QStringLiteral("'%1' is too large").arg(filePath));
+    }
+    QJsonParseError parseError;
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll(), &parseError);
+    if (parseError.error != QJsonParseError::NoError) {
+        return std::unexpected(QStringLiteral("%1 at offset %2").arg(parseError.errorString()).arg(parseError.offset));
+    }
+    if (!doc.isObject()) {
+        return std::unexpected(QStringLiteral("'%1' has no object").arg(filePath));
+    }
+    return doc.object();
+}
+
+bool LayoutRegistry::writeJsonFile(const QString& filePath, const QJsonObject& json)
+{
+    // The user picked the destination, which may already hold something they
+    // want. A temp-write plus rename replaces it only once the whole document
+    // is down.
+    QSaveFile file(filePath);
+    // stageJson() logs why it fails, and commit() is the point at which the
+    // file is known to have landed.
+    if (!stageJson(file, QJsonDocument(json), filePath)) {
+        return false;
+    }
+    if (!file.commit()) {
+        qCWarning(lcZonesLib) << "Failed to commit" << filePath << "Error:" << file.errorString();
+        return false;
+    }
+    return true;
+}
+
 PhosphorZones::Layout* LayoutRegistry::importLayout(const QString& filePath)
 {
-    if (filePath.isEmpty()) {
-        qCWarning(lcZonesLib) << "Cannot import layout: file path is empty";
+    const std::expected<QJsonObject, QString> json = readJsonFile(filePath);
+    if (!json) {
+        qCWarning(lcZonesLib) << "Cannot import layout" << filePath << ":" << json.error();
         return nullptr;
     }
+    return importLayoutJson(*json);
+}
 
-    QFile file(filePath);
-    if (!file.exists()) {
-        qCWarning(lcZonesLib) << "Cannot import layout: file does not exist:" << filePath;
-        return nullptr;
-    }
-
-    if (!file.open(QIODevice::ReadOnly)) {
-        qCWarning(lcZonesLib) << "Failed to open layout file for import:" << filePath << "Error:" << file.errorString();
-        return nullptr;
-    }
-
-    const QByteArray data = file.readAll();
-    if (data.isEmpty()) {
-        qCWarning(lcZonesLib) << "Cannot import layout: file is empty:" << filePath;
-        return nullptr;
-    }
-
-    QJsonParseError parseError;
-    const auto doc = QJsonDocument::fromJson(data, &parseError);
-    if (parseError.error != QJsonParseError::NoError) {
-        qCWarning(lcZonesLib) << "Failed to parse layout file for import:" << filePath
-                              << "Error:" << parseError.errorString() << "at offset" << parseError.offset;
-        return nullptr;
-    }
-
+PhosphorZones::Layout* LayoutRegistry::importLayoutJson(QJsonObject json,
+                                                        const std::function<void(PhosphorZones::Layout&)>& adjust)
+{
     // Import is an untrusted-input load path (a user-picked file), so gate it on
     // the same schema as the directory scan rather than letting a malformed file
     // reach fromJson and produce broken zones.
-    if (!isLayoutJsonValid(doc.object(), filePath)) {
+    if (!isLayoutJsonValid(json, QStringLiteral("import"))) {
         return nullptr;
     }
+
+    // It can load more layouts, and the checks of the IDs need all of them.
+    rereadLayoutSettingsAfterFailure();
+
+    // Where the exported layout came from means nothing here. A layout with an
+    // origin goes back to that file when it is removed.
+    json.remove(ZoneJsonKeys::SystemSourcePath);
 
     // Zone ids another layout holds are replaced, as the directory scan does
     // (F552). A layout-id collision below clones, which replaces them all.
-    QJsonObject imported = doc.object();
-    if (const int reissued = LayoutUtils::reissueTakenZoneIds(imported, m_layouts); reissued > 0) {
-        qCInfo(lcZonesLib) << "importLayout:" << reissued
+    if (const int reissued = LayoutUtils::reissueTakenZoneIds(json, m_layouts); reissued > 0) {
+        qCInfo(lcZonesLib) << "importLayoutJson:" << reissued
                            << "zone id(s) that another layout held or that were missing given ids of their own";
     }
 
-    auto* parsed = PhosphorZones::Layout::fromJson(imported, this);
-    if (!parsed) {
-        qCWarning(lcZonesLib) << "Failed to create layout from imported JSON:" << filePath;
-        return nullptr;
-    }
+    std::unique_ptr<PhosphorZones::Layout> layout(PhosphorZones::Layout::fromJson(json));
 
     // Regenerate IDs if UUID collides with an existing layout
-    PhosphorZones::Layout* layout = parsed;
-    if (layoutById(parsed->id())) {
-        qCInfo(lcZonesLib) << "importLayout: UUID collision, regenerating IDs";
-        // Unparented: addLayout() below takes ownership, the same handover the
-        // clone contract documents.
-        layout = parsed->clone();
-        // deleteLater, not delete — see the override branch in loadLayouts().
-        parsed->deleteLater();
+    if (layoutById(layout->id())) {
+        qCInfo(lcZonesLib) << "importLayoutJson: UUID collision, regenerating IDs";
+        layout.reset(layout->clone());
     }
 
     // Reset visibility restrictions since screen/desktop/activity names are machine-specific
@@ -1540,11 +1643,15 @@ PhosphorZones::Layout* LayoutRegistry::importLayout(const QString& filePath)
     layout->setAllowedScreens({});
     layout->setAllowedDesktops({});
     layout->setAllowedActivities({});
+    if (adjust) {
+        adjust(*layout);
+    }
+    if (layout->name().isEmpty() || layout->zoneCount() == 0) {
+        qCWarning(lcZonesLib) << "importLayoutJson: the layout has no name or no zones";
+        return nullptr;
+    }
 
-    addLayout(layout);
-
-    qCInfo(lcZonesLib) << "Imported layout:" << layout->name() << "from" << filePath;
-    return layout;
+    return addSavedLayout(std::move(layout));
 }
 
 /// An exported layout carries its zones and its own settings, and NOT the
@@ -1565,70 +1672,38 @@ PhosphorZones::Layout* LayoutRegistry::importLayout(const QString& filePath)
 /// rather than inventing them.
 bool LayoutRegistry::exportLayout(PhosphorZones::Layout* layout, const QString& filePath)
 {
-    if (!layout) {
-        qCWarning(lcZonesLib) << "Cannot export layout: layout is null";
+    if (!layout || filePath.isEmpty()) {
+        qCWarning(lcZonesLib) << "Cannot export layout: no layout or no file path";
         return false;
     }
+    return writeJsonFile(filePath, layout->toJson());
+}
 
-    if (filePath.isEmpty()) {
-        qCWarning(lcZonesLib) << "Cannot export layout: file path is empty";
-        return false;
+std::optional<QJsonObject> LayoutRegistry::readSystemLayout(const QUuid& id, const QString& systemPath)
+{
+    if (systemPath.isEmpty()) {
+        return std::nullopt;
     }
-
-    // QSaveFile for the same reason saveLayout uses it, and one more: the
-    // destination is a file the user picked, which may already hold something
-    // they want. A plain QFile opened WriteOnly truncates it the moment it
-    // opens, so a write that then failed left them with neither their old file
-    // nor an export. The temp-write plus rename only replaces the destination
-    // once the whole document is down.
-    QSaveFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        qCWarning(lcZonesLib) << "Failed to open file for layout export:" << filePath << "Error:" << file.errorString();
-        return false;
+    const std::expected<QJsonObject, QString> json = readJsonFile(systemPath);
+    if (!json) {
+        qCWarning(lcZonesLib) << "No system layout:" << json.error();
+        return std::nullopt;
     }
-
-    QJsonDocument doc(layout->toJson());
-    const QByteArray data = doc.toJson(QJsonDocument::Indented);
-
-    if (file.write(data) != data.size()) {
-        qCWarning(lcZonesLib) << "Failed to write layout to file:" << filePath << "Error:" << file.errorString();
-        return false;
+    // Gate on the same schema as the scan/import paths so a corrupt system file
+    // is refused rather than restored as broken zones.
+    if (!isLayoutJsonValid(*json, systemPath) || QUuid::fromString(json->value(ZoneJsonKeys::Id).toString()) != id) {
+        return std::nullopt;
     }
-
-    // commit() flushes, closes and renames. It is the only point at which the
-    // export is known to have landed: a buffered write can still fail here, and
-    // the previous form reported success after logging a failed flush.
-    if (!file.commit()) {
-        qCWarning(lcZonesLib) << "Failed to commit layout export file:" << filePath << "Error:" << file.errorString();
-        return false;
-    }
-
-    qCInfo(lcZonesLib) << "Exported layout:" << layout->name() << "to" << filePath;
-    return true;
+    return *json;
 }
 
 PhosphorZones::Layout* LayoutRegistry::restoreSystemLayout(const QUuid& id, const QString& systemPath)
 {
-    if (systemPath.isEmpty() || layoutById(id)) {
+    if (layoutById(id)) {
         return nullptr;
     }
-
-    QFile file(systemPath);
-    if (!file.exists() || !file.open(QIODevice::ReadOnly)) {
-        qCWarning(lcZonesLib) << "System layout file missing:" << systemPath;
-        return nullptr;
-    }
-
-    QJsonParseError parseError;
-    const auto doc = QJsonDocument::fromJson(file.readAll(), &parseError);
-    if (parseError.error != QJsonParseError::NoError) {
-        qCWarning(lcZonesLib) << "System layout parse error:" << systemPath << parseError.errorString();
-        return nullptr;
-    }
-
-    // Gate on the same schema as the scan/import paths so a corrupt system file
-    // is refused rather than restored as broken zones.
-    if (!isLayoutJsonValid(doc.object(), systemPath)) {
+    const std::optional<QJsonObject> json = readSystemLayout(id, systemPath);
+    if (!json) {
         return nullptr;
     }
 
@@ -1636,7 +1711,7 @@ PhosphorZones::Layout* LayoutRegistry::restoreSystemLayout(const QUuid& id, cons
     // layout's zones keep the ids rules and remembered snaps name: a zone the
     // file holds no id for is derived from its position as the scan derives
     // it, where a bare fromJson would mint it a random one.
-    QJsonObject restoredJson = doc.object();
+    QJsonObject restoredJson = *json;
     if (const int reissued = LayoutUtils::reissueTakenZoneIds(restoredJson, m_layouts); reissued > 0) {
         qCDebug(lcZonesLib) << "restoreSystemLayout:" << reissued
                             << "zone id(s) that another layout held or that were missing given ids of their own";
@@ -1669,10 +1744,112 @@ void LayoutRegistry::ensureLayoutDirectory()
     }
 }
 
-QString LayoutRegistry::layoutFilePath(const QUuid& id) const
+bool LayoutRegistry::isFileOfAnother(const QString& path, const QUuid& id) const
 {
+    // A user can change the ID in a file at any time, so both the layouts here and the
+    // file have a say.
+    const bool isSource = std::any_of(m_layouts.cbegin(), m_layouts.cend(), [&](const Layout* other) {
+        return other->id() != id && !other->sourcePath().isEmpty()
+            && QDir::cleanPath(QFileInfo(other->sourcePath()).absoluteFilePath()) == path;
+    });
+    if (isSource) {
+        return true;
+    }
+    const std::expected<QJsonObject, QString> json =
+        QFile::exists(path) ? readJsonFile(path) : std::expected<QJsonObject, QString>(QJsonObject());
+    const QUuid idInFile = json ? QUuid::fromString(json->value(ZoneJsonKeys::Id).toString()) : QUuid();
+    return !idInFile.isNull() && idInFile != id;
+}
+
+QStringList LayoutRegistry::userFilesWithId(const QUuid& id) const
+{
+    QStringList paths;
+    const QDir directory(QDir::cleanPath(QFileInfo(m_layoutDirectory).absoluteFilePath()));
+    const QStringList names = directory.entryList({QStringLiteral("*.json")}, QDir::Files, QDir::Name);
+    for (const QString& name : names) {
+        const QString path = directory.absoluteFilePath(name);
+        const std::expected<QJsonObject, QString> json = readJsonFile(path);
+        if (json && QUuid::fromString(json->value(ZoneJsonKeys::Id).toString()) == id && !isFileOfAnother(path, id)) {
+            paths.append(path);
+        }
+    }
+    return paths;
+}
+
+QString LayoutRegistry::userSourcePath(const Layout& layout) const
+{
+    if (layout.sourcePath().isEmpty()) {
+        return {};
+    }
+    const QString source = QDir::cleanPath(QFileInfo(layout.sourcePath()).absoluteFilePath());
+    const QString directory = QDir::cleanPath(QFileInfo(m_layoutDirectory).absoluteFilePath());
+    return QFileInfo(source).absolutePath() == directory && !isFileOfAnother(source, layout.id()) ? source : QString();
+}
+
+QString LayoutRegistry::userFilePath(const Layout& layout) const
+{
+    // The load takes the first file with the ID, and that one can be another than the
+    // source: the user can rename or copy a file at any time.
+    if (const QStringList files = userFilesWithId(layout.id()); !files.isEmpty()) {
+        return files.first();
+    }
+    // It can be broken now.
+    if (const QString source = userSourcePath(layout); !source.isEmpty()) {
+        return source;
+    }
+    const QDir directory(QDir::cleanPath(QFileInfo(m_layoutDirectory).absoluteFilePath()));
     // Strip braces only for filesystem path (avoid { } in filenames). Everywhere else we use default (with braces).
-    return m_layoutDirectory + QStringLiteral("/") + id.toString(QUuid::WithoutBraces) + QStringLiteral(".json");
+    const QString name = layout.id().toString(QUuid::WithoutBraces);
+    QString path = directory.absoluteFilePath(name + QStringLiteral(".json"));
+    for (int i = 2; isFileOfAnother(path, layout.id()); ++i) {
+        path = directory.absoluteFilePath(QStringLiteral("%1-%2.json").arg(name).arg(i));
+    }
+    return path;
+}
+
+std::optional<QList<LayoutRegistry::RemovedFile>> LayoutRegistry::removeUserFiles(const Layout& layout)
+{
+    QStringList paths;
+    // Its own file goes also when it is broken now.
+    if (const QString path = userFilePath(layout); QFile::exists(path)) {
+        paths.append(path);
+    }
+    if (const QString path = userSourcePath(layout); QFile::exists(path) && !paths.contains(path)) {
+        paths.append(path);
+    }
+    // A copy with another name would come back with the next load.
+    const QStringList copies = userFilesWithId(layout.id());
+    for (const QString& path : copies) {
+        if (!paths.contains(path)) {
+            paths.append(path);
+        }
+    }
+
+    QList<RemovedFile> removed;
+    for (const QString& path : std::as_const(paths)) {
+        const auto lock = PhosphorFsLoader::FileLock::acquire(path);
+        QFile file(path);
+        const bool isRead = lock.isLocked() && file.open(QIODevice::ReadOnly);
+        const QByteArray content = isRead ? file.readAll() : QByteArray();
+        file.close();
+        if (!isRead || !file.remove()) {
+            qCWarning(lcZonesLib) << "Failed to delete the layout file" << path << "- keeping layout" << layout.id();
+            restoreUserFiles(removed);
+            return std::nullopt;
+        }
+        removed.append({.path = path, .content = content});
+    }
+    return removed;
+}
+
+void LayoutRegistry::restoreUserFiles(const QList<RemovedFile>& files)
+{
+    for (const RemovedFile& file : files) {
+        const auto lock = PhosphorFsLoader::FileLock::acquire(file.path);
+        if (!restoreFile(file.path, file.content)) {
+            qCWarning(lcZonesLib) << "Failed to put the layout file back:" << file.path;
+        }
+    }
 }
 
 } // namespace PhosphorZones

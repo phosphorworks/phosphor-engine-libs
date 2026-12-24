@@ -160,6 +160,9 @@ PlacementStatus PlacementTarget::currentStatus() const
         status.capabilities.append(QString(Capability::Activities));
     }
     status.capabilities.append(QString(Capability::VirtualScreens));
+    if (engine()->layoutService()->hasHostApps()) {
+        status.capabilities.append(QString(Capability::Editor));
+    }
     if (m_options.supportReport) {
         status.capabilities.append(QString(Capability::SupportReport));
     }

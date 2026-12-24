@@ -19,11 +19,13 @@
 
 #include <QPointer>
 #include <QHash>
+#include <QJsonObject>
 #include <QPair>
 #include <QSet>
 #include <QSize>
 #include <QString>
 #include <QUuid>
+#include <expected>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -159,9 +161,21 @@ public:
     Layout* layoutByName(const QString& name) const override;
 
     Q_INVOKABLE void addLayout(Layout* layout) override;
+    /// Write a new layout to its files, and only then add it. Null when a file
+    /// was not written: the layout is gone then, and nothing changed. A layout
+    /// without a name or zones gets no file, as in @ref saveLayout.
+    [[nodiscard]] Layout* addSavedLayout(std::unique_ptr<Layout> layout);
+    /// Change a layout with @p change, and write it. The files come first, from a
+    /// copy, so @p change runs two times and must do the same each time. False
+    /// when a file was not written, there is no such layout, or the changed one has no
+    /// name or no zones. The layout is as it was then.
+    [[nodiscard]] bool changeLayout(const QUuid& id, const std::function<void(Layout&)>& change);
     Q_INVOKABLE bool removeLayout(Layout* layout) override;
     Q_INVOKABLE bool removeLayoutById(const QUuid& id) override;
+    /// Null when the files were not written.
     Q_INVOKABLE Layout* duplicateLayout(Layout* source) override;
+    /// The same with a name for the copy.
+    Layout* duplicateLayout(Layout* source, const QString& name);
 
     /// The literal suffix @ref duplicateLayout appends to the source layout's
     /// name. Public so callers that post-process a duplicate's name (e.g. a
@@ -189,18 +203,32 @@ public:
 
     Q_INVOKABLE void loadLayouts();
     Q_INVOKABLE void saveLayouts();
-    void saveLayout(Layout* layout);
+    /// Write a layout that has changes. False when a file was not written: the
+    /// files are as they were, and the layout keeps its changes for the next save.
+    /// A layout without a name or zones gets no file, because no reader takes it.
+    bool saveLayout(Layout* layout);
 
     /// Load a layout from @p filePath and add it to the registry.
     ///
     /// Returns the imported layout, so callers can name what was imported
     /// without guessing at registry order. Returns nullptr when the file is
     /// missing, unreadable, empty, not JSON, fails schema validation, or does
-    /// not parse into a layout. The reason is logged. Failures report through
+    /// not parse into a layout, or when the new files were not written. The
+    /// reason is logged. Failures report through
     /// the return value rather than a signal because the D-Bus caller answers
     /// a user who is waiting on the result of a file picker, and every one of
     /// these branches used to be a silent early return.
     Q_INVOKABLE Layout* importLayout(const QString& filePath);
+    /// The same for the content of the file. @p adjust changes the layout before
+    /// it is written.
+    Layout* importLayoutJson(QJsonObject json, const std::function<void(Layout&)>& adjust = {});
+
+    /// The object in a JSON file, or why there is none. It refuses what is not a
+    /// regular file and what is too large for a layout, because the user gives
+    /// the path.
+    static std::expected<QJsonObject, QString> readJsonFile(const QString& filePath);
+    /// Write the file as a whole, or leave it as it was.
+    [[nodiscard]] static bool writeJsonFile(const QString& filePath, const QJsonObject& json);
 
     /// Validate @p json against the bundled layout schema — the single gate
     /// every untrusted layout document passes before it reaches
@@ -1310,6 +1338,15 @@ public:
     /// Update @c autoAssign for manual layout @p id in layout-settings.json
     /// (locked + 3-way merged) without copying a system layout file.
     [[nodiscard]] bool setLayoutAutoAssign(const QUuid& id, bool enabled);
+    struct LayoutFlags
+    {
+        std::optional<bool> hidden;
+        std::optional<bool> autoAssign;
+        std::optional<int> aspectRatioClass;
+    };
+    /// Change the given flags with one save, all of them or none. A layout of the
+    /// system gets a file of the user only for a new aspect ratio.
+    [[nodiscard]] bool setLayoutFlags(const QUuid& id, const LayoutFlags& flags);
     /// Update @c aspectRatioClass for manual layout @p id and persist the
     /// layout file under its file lock.
     [[nodiscard]] bool setLayoutAspectRatioClass(const QUuid& id, int aspectRatioClass);
@@ -1363,8 +1400,10 @@ public:
     /// nothing but a default (Snapping) engine-mode and no payload is dropped
     /// entirely. The quick-slot sweep spans all three mode arrays (disjoint id
     /// namespaces again) and rewrites quicklayouts.json when it removes
-    /// anything. Returns true if the rule set or any quick slot changed.
-    bool purgeLayoutIdFromAssignments(const QString& layoutId);
+    /// anything. Returns true if an assignment or any quick slot changed. When a
+    /// file is not written, nothing changes, the result is false, and
+    /// @p isWritten is false.
+    bool purgeLayoutIdFromAssignments(const QString& layoutId, bool* isWritten = nullptr);
 
     // ─── Built-in layouts ─────────────────────────────────────────────────
 
@@ -1413,7 +1452,14 @@ public:
 
     // ─── Autotile layout overrides (per-algorithm user overrides) ─────────
 
+    /// Replaces each setting of the algorithm. A caller that changes only some of them
+    /// calls rereadLayoutSettingsAfterFailure() before loadAutotileOverrides().
     bool saveAutotileOverrides(const QString& algorithmId, const QJsonObject& overrides);
+    /// Read the settings file again after a failed read, because another program can
+    /// have repaired it. This can replace the objects of the layouts. The functions
+    /// here that take an ID and write call it. Another caller needs it before it reads
+    /// the layout or the settings that its write starts from.
+    void rereadLayoutSettingsAfterFailure();
     QJsonObject loadAutotileOverrides(const QString& algorithmId) const override;
 
     /// Seed curated default picker visibility into the sidecar, but ONLY on a
@@ -1464,6 +1510,8 @@ private:
     /// wiring.
     void initCommon();
 
+    /// Own @p layout and save its later changes.
+    void adoptLayout(Layout* layout);
     void ensureLayoutDirectory();
     QStringList layoutSearchDirectories() const;
     QStringList scanLayoutsFromDirectories(const QStringList& directories, QVector<Layout*>& outLayouts,
@@ -1503,13 +1551,35 @@ private:
     void onSidecarFilesChanged(const QStringList& paths);
     void reloadLayoutSettingsFromWatcher();
     void scheduleDeferredSettingsReload();
+    /// The content of the file of the system, when a layout with @p id can come from it.
+    static std::optional<QJsonObject> readSystemLayout(const QUuid& id, const QString& systemPath);
     Layout* restoreSystemLayout(const QUuid& id, const QString& systemPath);
-    QString layoutFilePath(const QUuid& id) const;
+    /// The file of the user for @p layout: the one that it comes from, which can have
+    /// each name, or the one with the name of its ID.
+    QString userFilePath(const Layout& layout) const;
+    /// Whether the file belongs to a layout with an ID that is not @p id.
+    [[nodiscard]] bool isFileOfAnother(const QString& path, const QUuid& id) const;
+    /// The files of the user that have the ID now, in the order of the load, without
+    /// the ones of another layout.
+    [[nodiscard]] QStringList userFilesWithId(const QUuid& id) const;
+    /// The file that the layout comes from, or empty for one of the system, or when
+    /// another layout has it now.
+    [[nodiscard]] QString userSourcePath(const Layout& layout) const;
+    struct RemovedFile
+    {
+        QString path;
+        QByteArray content;
+    };
+    /// Delete each file of the user with the layout. Null when one stays, and then all
+    /// of them are there again.
+    std::optional<QList<RemovedFile>> removeUserFiles(const Layout& layout);
+    void restoreUserFiles(const QList<RemovedFile>& files);
     QString quickLayoutsFilePath() const;
     QString layoutSettingsFilePath() const;
     bool readQuickLayouts();
     bool writeQuickLayouts();
-    bool updateLayoutSettingsFlag(const QUuid& id, QLatin1String key, bool value);
+    /// The flags of the settings file. The aspect ratio is not one of them.
+    bool updateLayoutSettings(const QUuid& id, const LayoutFlags& flags);
     /// Map a tiling mode to its @ref m_quickLayoutSlots array index — the
     /// ONE authority every quick-slot entry point (read, apply, shortcut
     /// lookup, both writers) consults. Scrolling owns its OWN array since

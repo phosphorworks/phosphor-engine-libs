@@ -84,6 +84,10 @@ public:
     {
         m_hostApps = apps;
     }
+    bool hasHostApps() const
+    {
+        return m_hostApps != nullptr;
+    }
     void setLayoutsAvailableResolver(std::function<bool(const QString&)> resolver)
     {
         m_layoutsAvailableResolver = std::move(resolver);
@@ -176,11 +180,16 @@ public Q_SLOTS:
     void setActiveLayout(const QString& id);
     void applyQuickLayout(int mode, int number, const QString& screenId);
     QString createLayout(const QString& name, const QString& type);
-    void deleteLayout(const QString& id);
+    // Each of these changes nothing when a file is not written. The result is false
+    // then, or an empty ID.
+    bool deleteLayout(const QString& id);
     QString duplicateLayout(const QString& id);
 
     // Import/Export
     QString importLayout(const QString& filePath);
+    /// The same for the content of the file.
+    QString importLayoutJson(const QJsonObject& json);
+    /// Also exports a scrolling template.
     bool exportLayout(const QString& layoutId, const QString& filePath);
 
     // Each of the three returns false when the layout is not known or the change
@@ -194,6 +203,10 @@ public Q_SLOTS:
 
     // Aspect ratio classification
     bool setLayoutAspectRatioClass(const QString& layoutId, int aspectRatioClass);
+
+    /// The three together: all of the given ones are saved, or none. Not for an
+    /// algorithm.
+    bool setLayoutFlags(const QString& layoutId, PhosphorZones::LayoutRegistry::LayoutFlags flags);
 
     // Editor support
     bool updateLayout(const QString& layoutJson);

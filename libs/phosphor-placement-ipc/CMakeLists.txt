@@ -120,6 +120,8 @@ add_library(PhosphorPlacementIpcHost SHARED
     src/targets/desktopstarget.h
     src/targets/enginetarget.cpp
     src/targets/enginetarget.h
+    src/targets/layoutchange.cpp
+    src/targets/layoutchange.h
     src/targets/layoutstarget.cpp
     src/targets/layoutstarget.h
     src/targets/overlaytarget.cpp

@@ -20,12 +20,122 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
-#include <QScopeGuard>
 
 #include <algorithm>
 #include <cmath>
+#include <expected>
+#include <memory>
+#include <utility>
 
 namespace PhosphorEngineRuntime {
+
+namespace {
+
+/// Give the layout what @p obj has. The zones and most settings are replaced as a
+/// whole.
+void applyLayoutJson(PhosphorZones::Layout& layout, const QJsonObject& obj)
+{
+    // Update basic properties (name clamped at the D-Bus boundary)
+    layout.setName(clampName(obj[::PhosphorZones::ZoneJsonKeys::Name].toString()));
+
+    // A client that does not know these members leaves them out, and they stay.
+    if (const QJsonValue description = obj.value(::PhosphorZones::ZoneJsonKeys::Description); description.isString()) {
+        layout.setDescription(description.toString());
+    }
+    if (const QJsonValue numbers = obj.value(::PhosphorZones::ZoneJsonKeys::ShowZoneNumbers); numbers.isBool()) {
+        layout.setShowZoneNumbers(numbers.toBool());
+    }
+    if (const QJsonValue order = obj.value(::PhosphorZones::ZoneJsonKeys::DefaultOrder); order.isDouble()) {
+        layout.setDefaultOrder(order.toInt());
+    }
+    if (const QJsonValue ratio = obj.value(::PhosphorZones::ZoneJsonKeys::MinAspectRatio); ratio.isDouble()) {
+        layout.setMinAspectRatio(ratio.toDouble());
+    }
+    if (const QJsonValue ratio = obj.value(::PhosphorZones::ZoneJsonKeys::MaxAspectRatio); ratio.isDouble()) {
+        layout.setMaxAspectRatio(ratio.toDouble());
+    }
+    if (const QJsonValue hidden = obj.value(::PhosphorZones::ZoneJsonKeys::HiddenFromSelector); hidden.isBool()) {
+        layout.setHiddenFromSelector(hidden.toBool());
+    }
+    if (const QJsonValue assign = obj.value(::PhosphorZones::ZoneJsonKeys::AutoAssign); assign.isBool()) {
+        layout.setAutoAssign(assign.toBool());
+    }
+
+    // Update per-layout gap overrides (-1 = use global setting)
+    if (obj.contains(::PhosphorZones::ZoneJsonKeys::ZonePadding)) {
+        layout.setZonePadding(obj[::PhosphorZones::ZoneJsonKeys::ZonePadding].toInt(-1));
+    } else {
+        layout.clearZonePaddingOverride();
+    }
+    // Set each gap field explicitly — avoid clearOuterGapOverride() which clobbers
+    // per-side state before per-side keys are processed
+    layout.setOuterGap(obj.contains(::PhosphorZones::ZoneJsonKeys::OuterGap)
+                           ? obj[::PhosphorZones::ZoneJsonKeys::OuterGap].toInt(-1)
+                           : -1);
+    layout.setUsePerSideOuterGap(obj[::PhosphorZones::ZoneJsonKeys::UsePerSideOuterGap].toBool(false));
+    layout.setOuterGapTop(obj.contains(::PhosphorZones::ZoneJsonKeys::OuterGapTop)
+                              ? obj[::PhosphorZones::ZoneJsonKeys::OuterGapTop].toInt(-1)
+                              : -1);
+    layout.setOuterGapBottom(obj.contains(::PhosphorZones::ZoneJsonKeys::OuterGapBottom)
+                                 ? obj[::PhosphorZones::ZoneJsonKeys::OuterGapBottom].toInt(-1)
+                                 : -1);
+    layout.setOuterGapLeft(obj.contains(::PhosphorZones::ZoneJsonKeys::OuterGapLeft)
+                               ? obj[::PhosphorZones::ZoneJsonKeys::OuterGapLeft].toInt(-1)
+                               : -1);
+    layout.setOuterGapRight(obj.contains(::PhosphorZones::ZoneJsonKeys::OuterGapRight)
+                                ? obj[::PhosphorZones::ZoneJsonKeys::OuterGapRight].toInt(-1)
+                                : -1);
+
+    // Update per-layout overlay display mode override
+    if (obj.contains(::PhosphorZones::ZoneJsonKeys::OverlayDisplayMode)) {
+        layout.setOverlayDisplayMode(obj[::PhosphorZones::ZoneJsonKeys::OverlayDisplayMode].toInt(-1));
+    } else {
+        layout.clearOverlayDisplayModeOverride();
+    }
+
+    // Update full screen geometry mode
+    layout.setUseFullScreenGeometry(obj[::PhosphorZones::ZoneJsonKeys::UseFullScreenGeometry].toBool(false));
+
+    // Update the unit of fixed-geometry zones
+    layout.setFixedGeometryInDevicePixels(
+        obj[::PhosphorZones::ZoneJsonKeys::FixedGeometryInDevicePixels].toBool(false));
+
+    // Update aspect ratio classification. fromJsonValue accepts both serialized
+    // forms and maps a missing key to Any, which is the reset this branch wants.
+    layout.setAspectRatioClassInt(static_cast<int>(
+        PhosphorLayout::ScreenClassification::fromJsonValue(obj[::PhosphorZones::ZoneJsonKeys::AspectRatioClassKey])));
+
+    // Update visibility allow-lists
+    {
+        QStringList screens;
+        QList<int> desktops;
+        QStringList activities;
+        PhosphorZones::LayoutUtils::deserializeAllowLists(obj, screens, desktops, activities);
+        layout.setAllowedScreens(screens);
+        layout.setAllowedDesktops(desktops);
+        layout.setAllowedActivities(activities);
+    }
+
+    // Clear existing zones and add new ones
+    layout.clearZones();
+
+    const auto zonesArray = obj[::PhosphorZones::ZoneJsonKeys::Zones].toArray();
+    for (const auto& zoneVal : zonesArray) {
+        const QJsonObject zoneObj = zoneVal.toObject();
+        // Route through Zone::fromJson, the same ingress the file path uses:
+        // it PRESERVES the zone's UUID (identity is by QUuid everywhere, so a
+        // re-minted id would orphan anything keyed on it — live snap
+        // assignments most of all), clamps relative geometry, sanitizes
+        // fixedGeometry with the Fixed-no-payload downgrade, and applies the
+        // appearance fallbacks. The D-Bus boundary adds only the name clamp
+        // on top, exactly as it does for the create path.
+        auto* zone = PhosphorZones::Zone::fromJson(zoneObj, &layout);
+        zone->setName(clampName(zone->name()));
+        layout.addZone(zone);
+    }
+}
+
+} // namespace
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // Editor Launch Helper
@@ -65,26 +175,33 @@ QString LayoutService::importLayout(const QString& filePath)
         return QString();
     }
 
-    // The registry hands back the imported layout itself, so the new ID comes
-    // straight from it. Deriving it from layouts().last() encoded an
-    // append-order assumption nothing in the registry enforces.
-    PhosphorZones::Layout* newLayout = m_layoutManager->importLayout(safePath);
-    if (!newLayout) {
-        qCWarning(lcDbusLayout) << "Failed to import layout from" << safePath;
+    const std::expected<QJsonObject, QString> json = PhosphorZones::LayoutRegistry::readJsonFile(safePath);
+    if (!json) {
+        qCWarning(lcDbusLayout) << "Failed to import layout from" << safePath << ":" << json.error();
+        return QString();
+    }
+    return importLayoutJson(*json);
+}
+
+QString LayoutService::importLayoutJson(const QJsonObject& json)
+{
+    // Imported files bypass the editor UI, so apply the same name clamp the
+    // other entry points enforce, before the layout is written.
+    const PhosphorZones::Layout* const layout =
+        m_layoutManager->importLayoutJson(json, [](PhosphorZones::Layout& imported) {
+            imported.setName(clampName(imported.name()));
+            const auto zones = imported.zones();
+            for (PhosphorZones::Zone* const zone : zones) {
+                zone->setName(clampName(zone->name()));
+            }
+        });
+    if (!layout) {
+        qCWarning(lcDbusLayout) << "Failed to import a layout";
         return QString();
     }
 
-    // Imported files bypass the editor UI, so apply the same D-Bus boundary
-    // name clamp the other entry points enforce. The setters only emit when
-    // the value actually changes, so re-setting an already-short name is free.
-    newLayout->setName(clampName(newLayout->name()));
-    const auto zones = newLayout->zones();
-    for (PhosphorZones::Zone* zone : zones) {
-        zone->setName(clampName(zone->name()));
-    }
-
-    qCInfo(lcDbusLayout) << "Imported layout from" << safePath << "with ID" << newLayout->id();
-    const QString newId = newLayout->id().toString();
+    const QString newId = layout->id().toString();
+    qCInfo(lcDbusLayout) << "Imported layout with ID" << newId;
     Q_EMIT layoutCreated(newId);
     return newId;
 }
@@ -101,6 +218,14 @@ bool LayoutService::exportLayout(const QString& layoutId, const QString& filePat
     if (safePath.isEmpty()) {
         qCWarning(lcDbusLayout) << "export layout: refusing unsafe path" << filePath;
         return false;
+    }
+
+    // A template and a layout share the form of the ID.
+    if (const auto* const templates = m_layoutManager->scrollingTemplateStore()) {
+        const PhosphorZones::ScrollingTemplate exported = templates->templateById(QUuid::fromString(layoutId));
+        if (exported.isValid()) {
+            return PhosphorZones::LayoutRegistry::writeJsonFile(safePath, exported.toJson());
+        }
     }
 
     auto* layout = getValidatedLayout(layoutId, QStringLiteral("export layout"));
@@ -163,6 +288,7 @@ bool LayoutService::updateLayout(const QString& layoutJson)
         // the overlay mode (-1 is "use the global setting"), a boolean for
         // the per-side toggle, and the allow-lists through the layout
         // (de)serializers, bounded in length.
+        m_layoutManager->rereadLayoutSettingsAfterFailure();
         QJsonObject overrides = m_layoutManager->loadAutotileOverrides(algoId);
         const auto setNumber = [&](QLatin1String key, int minimum, int maximum) {
             if (!obj.contains(key)) {
@@ -232,7 +358,9 @@ bool LayoutService::updateLayout(const QString& layoutJson)
             overrides.remove(::PhosphorZones::ZoneJsonKeys::AllowedActivities);
             PhosphorZones::LayoutUtils::serializeAllowLists(overrides, screens, desktops, activities);
         }
-        m_layoutManager->saveAutotileOverrides(algoId, overrides);
+        if (!m_layoutManager->saveAutotileOverrides(algoId, overrides)) {
+            return false;
+        }
         qCInfo(lcDbusLayout) << "Saved autotile overrides for algorithm:" << algoId;
         // Autotile override save mutates a single autotile preview entry, not
         // the layout list itself. Emit layoutChanged only; layoutListChanged
@@ -260,77 +388,12 @@ bool LayoutService::updateLayout(const QString& layoutJson)
         return false;
     }
 
-    auto* layout = getValidatedLayout(idStr, QStringLiteral("update layout"));
+    m_layoutManager->rereadLayoutSettingsAfterFailure();
+    const auto* layout = getValidatedLayout(idStr, QStringLiteral("update layout"));
     if (!layout) {
         return false;
     }
-    QUuid layoutId = layout->id();
-
-    layout->beginBatchModify();
-    auto batchGuard = qScopeGuard([layout]() {
-        layout->endBatchModify();
-    });
-
-    // Update basic properties (name clamped at the D-Bus boundary)
-    layout->setName(clampName(obj[::PhosphorZones::ZoneJsonKeys::Name].toString()));
-
-    // Update per-layout gap overrides (-1 = use global setting)
-    if (obj.contains(::PhosphorZones::ZoneJsonKeys::ZonePadding)) {
-        layout->setZonePadding(obj[::PhosphorZones::ZoneJsonKeys::ZonePadding].toInt(-1));
-    } else {
-        layout->clearZonePaddingOverride();
-    }
-    // Set each gap field explicitly — avoid clearOuterGapOverride() which clobbers
-    // per-side state before per-side keys are processed
-    layout->setOuterGap(obj.contains(::PhosphorZones::ZoneJsonKeys::OuterGap)
-                            ? obj[::PhosphorZones::ZoneJsonKeys::OuterGap].toInt(-1)
-                            : -1);
-    layout->setUsePerSideOuterGap(obj[::PhosphorZones::ZoneJsonKeys::UsePerSideOuterGap].toBool(false));
-    layout->setOuterGapTop(obj.contains(::PhosphorZones::ZoneJsonKeys::OuterGapTop)
-                               ? obj[::PhosphorZones::ZoneJsonKeys::OuterGapTop].toInt(-1)
-                               : -1);
-    layout->setOuterGapBottom(obj.contains(::PhosphorZones::ZoneJsonKeys::OuterGapBottom)
-                                  ? obj[::PhosphorZones::ZoneJsonKeys::OuterGapBottom].toInt(-1)
-                                  : -1);
-    layout->setOuterGapLeft(obj.contains(::PhosphorZones::ZoneJsonKeys::OuterGapLeft)
-                                ? obj[::PhosphorZones::ZoneJsonKeys::OuterGapLeft].toInt(-1)
-                                : -1);
-    layout->setOuterGapRight(obj.contains(::PhosphorZones::ZoneJsonKeys::OuterGapRight)
-                                 ? obj[::PhosphorZones::ZoneJsonKeys::OuterGapRight].toInt(-1)
-                                 : -1);
-
-    // Update per-layout overlay display mode override
-    if (obj.contains(::PhosphorZones::ZoneJsonKeys::OverlayDisplayMode)) {
-        layout->setOverlayDisplayMode(obj[::PhosphorZones::ZoneJsonKeys::OverlayDisplayMode].toInt(-1));
-    } else {
-        layout->clearOverlayDisplayModeOverride();
-    }
-
-    // Update full screen geometry mode
-    layout->setUseFullScreenGeometry(obj[::PhosphorZones::ZoneJsonKeys::UseFullScreenGeometry].toBool(false));
-
-    // Update the unit of fixed-geometry zones
-    layout->setFixedGeometryInDevicePixels(
-        obj[::PhosphorZones::ZoneJsonKeys::FixedGeometryInDevicePixels].toBool(false));
-
-    // Update aspect ratio classification. fromJsonValue accepts both serialized
-    // forms and maps a missing key to Any, which is the reset this branch wants.
-    layout->setAspectRatioClassInt(static_cast<int>(
-        PhosphorLayout::ScreenClassification::fromJsonValue(obj[::PhosphorZones::ZoneJsonKeys::AspectRatioClassKey])));
-
-    // Update visibility allow-lists
-    {
-        QStringList screens;
-        QList<int> desktops;
-        QStringList activities;
-        PhosphorZones::LayoutUtils::deserializeAllowLists(obj, screens, desktops, activities);
-        layout->setAllowedScreens(screens);
-        layout->setAllowedDesktops(desktops);
-        layout->setAllowedActivities(activities);
-    }
-
-    // Clear existing zones and add new ones
-    layout->clearZones();
+    const QUuid layoutId = layout->id();
 
     // A zone id another layout holds is replaced, and a missing one filled in,
     // as the registry's load and import do (F552): a remembered zone id has to
@@ -340,26 +403,19 @@ bool LayoutService::updateLayout(const QString& layoutJson)
         qCInfo(lcDbusLayout) << "updateLayout:" << reissued
                              << "zone id(s) that another layout held or that were missing given ids of their own";
     }
-    const auto zonesArray = obj[::PhosphorZones::ZoneJsonKeys::Zones].toArray();
-    for (const auto& zoneVal : zonesArray) {
-        const QJsonObject zoneObj = zoneVal.toObject();
-        // Route through Zone::fromJson, the same ingress the file path uses:
-        // it PRESERVES the zone's UUID (identity is by QUuid everywhere, so a
-        // re-minted id would orphan anything keyed on it — live snap
-        // assignments most of all), clamps relative geometry, sanitizes
-        // fixedGeometry with the Fixed-no-payload downgrade, and applies the
-        // appearance fallbacks. The D-Bus boundary adds only the name clamp
-        // on top, exactly as it does for the create path.
-        auto* zone = PhosphorZones::Zone::fromJson(zoneObj, layout);
-        zone->setName(clampName(zone->name()));
-        layout->addZone(zone);
+    if (!m_layoutManager->changeLayout(layoutId, [&obj](PhosphorZones::Layout& changed) {
+            applyLayoutJson(changed, obj);
+        })) {
+        qCWarning(lcDbusLayout) << "updateLayout: the layout was not saved:" << idStr;
+        return false;
     }
-
-    // endBatchModify() is called by batchGuard (RAII) when the function returns
 
     invalidateLayoutJsonCacheFor(layoutId);
 
-    Q_EMIT layoutChanged(QString::fromUtf8(QJsonDocument(layout->toJson()).toJson()));
+    // The save can have loaded the layouts anew.
+    if (const PhosphorZones::Layout* const saved = m_layoutManager->layoutById(layoutId)) {
+        Q_EMIT layoutChanged(QString::fromUtf8(QJsonDocument(saved->toJson()).toJson()));
+    }
     return true;
 }
 
@@ -409,6 +465,9 @@ QString LayoutService::createLayoutFromJson(const QString& layoutJson)
         return QString();
     }
 
+    // It can load more layouts, and the checks of the IDs need all of them.
+    m_layoutManager->rereadLayoutSettingsAfterFailure();
+
     // Zone ids another layout holds are replaced, and missing ones filled in,
     // as the registry's load and import do (F552). A layout id that is no UUID
     // (the schema asks only for a string) is handled there too (F1052). A
@@ -419,22 +478,19 @@ QString LayoutService::createLayoutFromJson(const QString& layoutJson)
                              << "zone id(s) that another layout held or that were missing given ids of their own";
     }
 
-    auto* parsed = PhosphorZones::Layout::fromJson(obj, m_layoutManager);
-    if (!parsed) {
-        qCWarning(lcDbusLayout) << "Failed to create layout from JSON";
-        return QString();
-    }
+    std::unique_ptr<PhosphorZones::Layout> parsed(PhosphorZones::Layout::fromJson(obj));
     // Same as importLayout: a layout id the registry already holds would leave
     // two layouts under one id, and the reissue skipped that layout's zone ids.
-    PhosphorZones::Layout* layout = parsed;
     if (m_layoutManager->layoutById(parsed->id())) {
         qCInfo(lcDbusLayout) << "createLayoutFromJson: layout id collision, regenerating ids";
-        // Unparented: addLayout() below takes ownership.
-        layout = parsed->clone();
-        parsed->deleteLater();
+        parsed.reset(parsed->clone());
     }
 
-    m_layoutManager->addLayout(layout);
+    const PhosphorZones::Layout* const layout = m_layoutManager->addSavedLayout(std::move(parsed));
+    if (!layout) {
+        qCWarning(lcDbusLayout) << "createLayoutFromJson: the layout was not saved";
+        return QString();
+    }
 
     qCInfo(lcDbusLayout) << "Created layout from JSON:" << layout->id();
     const QString newId = layout->id().toString();

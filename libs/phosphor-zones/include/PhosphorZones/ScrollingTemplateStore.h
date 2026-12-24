@@ -14,6 +14,7 @@
 #include <QStringList>
 #include <QUuid>
 
+#include <functional>
 #include <memory>
 
 namespace PhosphorFsLoader {
@@ -119,10 +120,13 @@ public:
     /// location is refused (returns false) — the UI disables delete for those.
     /// Returns true when no user file for @p id remains afterwards, which
     /// includes the case where the files were already gone: the requested
-    /// state holds either way. Returns false when a file survives (a remove
-    /// that failed, which is logged) and when there was no user file to target
-    /// at all, since nothing was deleted and the entry is still visible.
-    bool removeTemplate(const QUuid& id);
+    /// state holds either way. Returns false when there was no user file to
+    /// target at all, and when a file cannot be deleted. Each file then has its
+    /// old content again.
+    ///
+    /// @p finish runs when no template has @p id any more, for what the caller
+    /// must save with the removal. When it returns false, the files come back too.
+    bool removeTemplate(const QUuid& id, const std::function<bool()>& finish = {});
 
     /// Store a copy of @p id under a fresh UUID with @p newName (or a
     /// "name (Copy)" derivative when empty). Returns the new id, null on
@@ -141,7 +145,14 @@ private:
     QStringList reloadTemplatesFromWatcher();
     void ensureDirWatcher();
     QString userTemplateFilePath(const QUuid& id) const;
+    /// Whether the file has another template now, or had it at the last load.
+    bool isFileOfAnother(const QString& path, const QUuid& id) const;
+    /// The files of the user that have the ID now, in the order of the load, without
+    /// the ones of another template.
+    QStringList userFilesWithId(const QUuid& id) const;
     bool writeTemplateFile(const ScrollingTemplate& templ);
+    /// Deletes the files and loads the templates again, or leaves all as it was.
+    bool removeFiles(const QUuid& id, const QStringList& paths, const std::function<bool()>& finish);
 
     QString m_templateSubdirectory;
     QHash<QUuid, ScrollingTemplate> m_templates;

@@ -19,8 +19,12 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRectF>
+#include <QScopeGuard>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -72,6 +76,8 @@ private Q_SLOTS:
     {
         m_dir = std::make_unique<QTemporaryDir>();
         QVERIFY(m_dir->isValid());
+        // A layout outside of it is one of the system.
+        qputenv("XDG_DATA_HOME", QFile::encodeName(m_dir->path()));
         m_store = std::make_unique<PhosphorRules::RuleStore>(m_dir->filePath(QStringLiteral("rules.json")));
         m_registry = std::make_unique<LayoutRegistry>(m_store.get(), QStringLiteral("phosphor-zones-test/layouts"));
         const QString layouts = m_dir->filePath(QStringLiteral("layouts"));
@@ -87,6 +93,7 @@ private Q_SLOTS:
         m_registry.reset();
         m_store.reset();
         m_dir.reset();
+        qunsetenv("XDG_DATA_HOME");
     }
 
     /// An edit whose save was refused is still saved later, also after a flag
@@ -150,6 +157,284 @@ private Q_SLOTS:
         QCOMPARE(m_registry->layoutById(id)->name(), QStringLiteral("Edited"));
         QCOMPARE(m_registry->layoutById(other)->name(), QStringLiteral("Edited too"));
         QVERIFY(m_registry->layoutById(id)->hiddenFromSelector());
+    }
+
+    /// addSavedLayout() and changeLayout() write first, and a refused write leaves
+    /// the memory and the files.
+    void savedLayouts()
+    {
+        const QString settings = m_dir->filePath(QStringLiteral("layout-settings.json"));
+        const QString lock = settings + QStringLiteral(".lock");
+        const auto padded = [] {
+            auto layout = std::make_unique<Layout>(QStringLiteral("New"));
+            auto* zone = new PhosphorZones::Zone();
+            zone->setRelativeGeometry(QRectF(0, 0, 1, 1));
+            layout->addZone(zone);
+            layout->setZonePadding(4);
+            return layout;
+        };
+        const auto rename = [](Layout& layout) {
+            layout.setName(QStringLiteral("Changed"));
+            layout.setZonePadding(7);
+        };
+        const QUuid id = m_first->id();
+        QSignalSpy added(m_registry.get(), &LayoutRegistry::layoutAdded);
+        QSignalSpy modified(m_first, &Layout::layoutModified);
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        QVERIFY(!m_registry->addSavedLayout(padded()));
+        QVERIFY(!m_registry->changeLayout(id, rename));
+        QVERIFY(QDir().rmdir(lock));
+        QCOMPARE(m_registry->layoutCount(), 2);
+        QCOMPARE(m_first->name(), QStringLiteral("First"));
+        QVERIFY(!m_first->isDirty());
+        QCOMPARE(added.count(), 0);
+        QCOMPARE(modified.count(), 0);
+
+        // saveLayout() writes no file for these, and it has no error for them.
+        QVERIFY(!m_registry->changeLayout(id, [](Layout& layout) {
+            layout.setName(QString());
+        }));
+        QVERIFY(!m_registry->changeLayout(id, [](Layout& layout) {
+            layout.clearZones();
+        }));
+        QVERIFY(!m_registry->changeLayout(QUuid::createUuid(), rename));
+        QCOMPARE(m_first->name(), QStringLiteral("First"));
+        QCOMPARE(m_first->zoneCount(), 1);
+
+        const Layout* const layout = m_registry->addSavedLayout(padded());
+        QVERIFY(layout);
+        QVERIFY(m_registry->changeLayout(id, rename));
+        QCOMPARE(added.count(), 1);
+        QCOMPARE(modified.count(), 1);
+        LayoutRegistry program(m_store.get(), QStringLiteral("phosphor-zones-test/layouts"));
+        program.setLayoutDirectory(m_dir->filePath(QStringLiteral("layouts")));
+        program.loadLayouts();
+        QVERIFY(program.layoutById(layout->id()));
+        QCOMPARE(program.layoutById(id)->name(), QStringLiteral("Changed"));
+        QCOMPARE(program.layoutById(id)->zonePadding(), 7);
+    }
+
+    /// The undo of a failed save needs the old content, so a file that cannot be read
+    /// refuses the save.
+    void unreadableFile_isKept()
+    {
+        const QString path = m_first->sourcePath();
+        QVERIFY(QFile::setPermissions(path, QFile::WriteOwner));
+        const auto clean = qScopeGuard([&path] {
+            QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner);
+        });
+        if (QFileInfo(path).isReadable()) {
+            QSKIP("The user of this test can read each file.");
+        }
+        QVERIFY(!m_registry->changeLayout(m_first->id(), [](Layout& layout) {
+            layout.setZonePadding(9);
+        }));
+        QVERIFY(QFile::exists(path));
+        QVERIFY(m_first->zonePadding() != 9);
+    }
+
+    void flagsOfOneLayout_areOneSave()
+    {
+        const QUuid id = m_first->id();
+        QVERIFY(m_registry->setLayoutFlags(id, {.hidden = true, .autoAssign = true, .aspectRatioClass = 2}));
+        QVERIFY(m_first->hiddenFromSelector() && m_first->autoAssign());
+        QCOMPARE(static_cast<int>(m_first->aspectRatioClass()), 2);
+        const QString lock = m_first->sourcePath() + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        QVERIFY(!m_registry->setLayoutFlags(id, {.hidden = false, .autoAssign = false, .aspectRatioClass = 1}));
+        QVERIFY(m_first->hiddenFromSelector() && m_first->autoAssign());
+        QCOMPARE(static_cast<int>(m_first->aspectRatioClass()), 2);
+        // The two flags alone do not need the file of the layout.
+        QVERIFY(m_registry->setLayoutFlags(id, {.hidden = false, .autoAssign = {}, .aspectRatioClass = 2}));
+        QVERIFY(QDir().rmdir(lock));
+        QVERIFY(!m_first->hiddenFromSelector() && m_first->autoAssign());
+        QVERIFY(!m_registry->setLayoutFlags(QUuid::createUuid(), {}));
+    }
+
+    /// The files that went before the one that cannot be deleted come back.
+    void removalOfTwoFiles_isAllOrNothing()
+    {
+        const QUuid id = m_first->id();
+        const QString path = m_first->sourcePath();
+        const QString copy = m_dir->filePath(QStringLiteral("layouts/zz-copy.json"));
+        QVERIFY(QFile::copy(path, copy));
+        const auto contentOf = [](const QString& name) {
+            QFile file(name);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const QByteArray content = contentOf(path);
+        QVERIFY(!content.isEmpty());
+        const QString lock = copy + QStringLiteral(".lock");
+        QVERIFY(QDir().mkpath(lock));
+        QVERIFY(!m_registry->removeLayoutById(id));
+        QVERIFY(QDir().rmdir(lock));
+        QCOMPARE(m_registry->layoutById(id), m_first);
+        QCOMPARE(contentOf(path), content);
+        QCOMPARE(contentOf(copy), content);
+        QVERIFY(m_registry->removeLayoutById(id));
+        QVERIFY(!QFile::exists(path) && !QFile::exists(copy));
+    }
+
+    /// A user changed the ID in the file of the first layout. The layout with the
+    /// name of that file gets another file.
+    void fileOfAnotherLayout_isKept()
+    {
+        const QUuid id = QUuid::createUuid();
+        const QString layouts = m_dir->filePath(QStringLiteral("layouts"));
+        const QString path = layouts + QLatin1Char('/') + id.toString(QUuid::WithoutBraces) + QStringLiteral(".json");
+        QVERIFY(QFile::rename(m_first->sourcePath(), path));
+        const QUuid first = m_first->id();
+        m_registry->loadLayouts();
+        QVERIFY(m_registry->layoutById(first));
+        QCOMPARE(m_registry->layoutById(first)->sourcePath(), path);
+        QJsonObject json = m_registry->layoutById(first)->toJson();
+        json.insert(QStringLiteral("id"), id.toString());
+        json.insert(QStringLiteral("name"), QStringLiteral("Imported"));
+        const auto imported = m_registry->importLayoutJson(json);
+        QVERIFY(imported);
+        QVERIFY(m_registry->layoutById(id));
+        QVERIFY(m_registry->layoutById(id)->sourcePath() != path);
+        QVERIFY(m_registry->removeLayoutById(first));
+        QVERIFY(!QFile::exists(path));
+        QVERIFY(QFile::exists(m_registry->layoutById(id)->sourcePath()));
+    }
+
+    /// The load takes the first file with the ID, so a save must reach that one.
+    void copyOfAFileWithANewId_isSaved()
+    {
+        const QUuid first = m_first->id();
+        const QString path = m_first->sourcePath();
+        const QString copy = m_dir->filePath(QStringLiteral("layouts/!copy.json"));
+        QVERIFY(QFile::copy(path, copy));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QByteArray content = file.readAll();
+        file.close();
+        content.replace(first.toString().toUtf8(), QUuid::createUuid().toString().toUtf8());
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(content), content.size());
+        file.close();
+        const QString name = QStringLiteral("Changed");
+        QVERIFY(m_registry->changeLayout(first, [&name](Layout& layout) {
+            layout.setName(name);
+        }));
+        m_registry->loadLayouts();
+        QVERIFY(m_registry->layoutById(first));
+        QCOMPARE(m_registry->layoutById(first)->name(), name);
+    }
+
+    void saveReachesTheFileOfTheLoad_data()
+    {
+        QTest::addColumn<bool>("isRenamed");
+        QTest::newRow("a copy") << false;
+        QTest::newRow("a new name") << true;
+    }
+
+    /// The user copied or renamed the file, and the registry did not load it yet.
+    void saveReachesTheFileOfTheLoad()
+    {
+        QFETCH(bool, isRenamed);
+        const QUuid first = m_first->id();
+        const QString path = m_first->sourcePath();
+        const QString other = m_dir->filePath(QStringLiteral("layouts/!other.json"));
+        QVERIFY(isRenamed ? QFile::rename(path, other) : QFile::copy(path, other));
+        const QString name = QStringLiteral("Changed");
+        QVERIFY(m_registry->changeLayout(first, [&name](Layout& layout) {
+            layout.setName(name);
+        }));
+        QCOMPARE(QFile::exists(path), !isRenamed);
+        m_registry->loadLayouts();
+        QVERIFY(m_registry->layoutById(first));
+        QCOMPARE(m_registry->layoutById(first)->name(), name);
+        // Both files go, also the broken one.
+        if (!isRenamed) {
+            QFile broken(path);
+            QVERIFY(broken.open(QIODevice::WriteOnly) && broken.write("{ broken") > 0);
+            broken.close();
+            m_registry->layoutById(first)->setSourcePath(path);
+        }
+        QVERIFY(m_registry->removeLayoutById(first));
+        QVERIFY(!QFile::exists(path) && !QFile::exists(other));
+    }
+
+    /// The user gave the file of the second layout the ID of the first one. It stays
+    /// the file of the second one until the next load.
+    void removalKeepsTheFileOfAnother()
+    {
+        const QString path = m_second->sourcePath();
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QByteArray content = file.readAll();
+        file.close();
+        content.replace(m_second->id().toString().toUtf8(), m_first->id().toString().toUtf8());
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(content), content.size());
+        file.close();
+        QVERIFY(m_registry->removeLayoutById(m_first->id()));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), content);
+    }
+
+    void fileWithANewId_isKept_data()
+    {
+        QTest::addColumn<bool>("isSave");
+        QTest::newRow("remove") << false;
+        QTest::newRow("save") << true;
+    }
+
+    /// A user changed the ID in the file, and the registry did not load it again yet.
+    void fileWithANewId_isKept()
+    {
+        QFETCH(bool, isSave);
+        const QUuid first = m_first->id();
+        const QString path = m_first->sourcePath();
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QJsonObject json = QJsonDocument::fromJson(file.readAll()).object();
+        file.close();
+        json.insert(QStringLiteral("id"), QUuid::createUuid().toString());
+        const QByteArray content = QJsonDocument(json).toJson();
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(content), content.size());
+        file.close();
+        if (isSave) {
+            QVERIFY(m_registry->changeLayout(first, [](Layout& layout) {
+                layout.setName(QStringLiteral("Changed"));
+            }));
+            QVERIFY(m_registry->layoutById(first)->sourcePath() != path);
+        } else {
+            QVERIFY(m_registry->removeLayoutById(first));
+        }
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), content);
+    }
+
+    /// The layout of the program cannot come back from a broken file, so the
+    /// removal takes the ID out of the assignments, or it does not happen.
+    void removalWithABrokenSystemFile()
+    {
+        const QString systemFile = m_dir->filePath(QStringLiteral("system.json"));
+        QFile broken(systemFile);
+        QVERIFY(broken.open(QIODevice::WriteOnly));
+        QVERIFY(broken.write("{ broken") > 0);
+        broken.close();
+        const QUuid id = m_first->id();
+        m_first->setSystemSourcePath(systemFile);
+        m_registry->assignLayout(kScreen, 1, QString(), m_first);
+        const QString lock = m_store->filePath() + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        QVERIFY(!m_registry->removeLayoutById(id));
+        QVERIFY(QDir().rmdir(lock));
+        QCOMPARE(m_registry->layoutById(id), m_first);
+        QVERIFY(QFile::exists(m_first->sourcePath()));
+        QVERIFY(m_registry->removeLayoutById(id));
+        // The rule of the desktop stays. It says that there is no layout, so that the
+        // desktop does not get the default one.
+        const AssignmentEntry left = m_registry->desktopAssignments().value({kScreen, 1});
+        QCOMPARE(left.snappingLayout, QString(PhosphorZones::NoSnappingLayout));
     }
 
     void clearedAssignment_isAnnounced()
