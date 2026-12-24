@@ -96,7 +96,8 @@ buildUnifiedLayoutList(PhosphorZones::IZoneLayoutRegistry* layoutManager,
  *
  * @p screenAspectRatio alone only TAGS rows: it sets `recommended` on each
  * entry, which a caller can use to group the mismatched ones. Rows are dropped
- * only when @p filterByAspectRatio is also true.
+ * only when @p filterByAspectRatio is also true. With an unknown shape (0), each
+ * row is recommended.
  *
  * @p includeScrollingTemplates gates the native ScrollingTemplate rows, and
  * @p templateStore supplies them — both are needed for template entries to

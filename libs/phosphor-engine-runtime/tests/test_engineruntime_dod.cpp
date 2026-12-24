@@ -624,6 +624,35 @@ private Q_SLOTS:
         QCOMPARE(changedZones[3].toMap().value(QString(PhosphorZones::ZoneJsonKeys::IsHighlighted)).toBool(), true);
     }
 
+    /// With an unknown shape of the screen, no layout is for another shape.
+    void unknownScreenShapeRecommendsEachLayout()
+    {
+        const QString name = QStringLiteral("DoD Layout 2");
+        PhosphorZones::Layout* wide = nullptr;
+        const auto layouts = m_layoutRegistry->layouts();
+        for (PhosphorZones::Layout* layout : layouts) {
+            if (layout->name() == name) {
+                wide = layout;
+            }
+        }
+        QVERIFY(wide != nullptr);
+        const auto recommended = [&](qreal shape) {
+            const auto list = PhosphorZones::LayoutUtils::buildUnifiedLayoutList(
+                m_layoutRegistry.get(), nullptr, QStringLiteral("Dell:U2722D:115107"), 1, QString(), true, false, shape,
+                false, {}, nullptr, QSize(), false, nullptr, false, false);
+            return std::count_if(list.begin(), list.end(), [&](const auto& row) {
+                return row.displayName == name && row.recommended;
+            });
+        };
+        const auto before = wide->aspectRatioClass();
+        wide->setAspectRatioClass(PhosphorLayout::AspectRatioClass::Ultrawide);
+        const auto onStandard = recommended(16.0 / 9.0);
+        const auto onUnknown = recommended(0.0);
+        wide->setAspectRatioClass(before);
+        QCOMPARE(onStandard, 0);
+        QCOMPARE(onUnknown, 1);
+    }
+
     void unifiedLayoutCountParity()
     {
         const QString screen = QStringLiteral("Dell:U2722D:115107");
