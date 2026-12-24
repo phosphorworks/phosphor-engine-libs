@@ -251,47 +251,56 @@ void SnapService::reapplySnapZones(const QStringList& screens)
 }
 
 QSet<QString> SnapService::layOutAfterTiling(const QSet<QString>& screens, const QHash<QString, int>& zonePositions,
-                                             const LayoutLookup& layoutFor)
+                                             const LayoutLookup& layoutFor,
+                                             const QList<PhosphorEngine::PlacementStateKey>& hidden)
 {
     if (!m_engine || !m_adaptor || !m_adaptor->service()) {
         return {};
     }
     const PhosphorPlacement::WindowTrackingService* const windows = m_adaptor->service();
     QVector<ZoneAssignmentEntry> entries;
+    QSet<QString> laidOut;
+    const auto layOut = [&](const QString& screenId, ZoneAssignmentEntry entry) {
+        const PhosphorZones::Layout* const layout = layoutFor(screenId, entry.virtualDesktop);
+        if (!layout || layout->zoneCount() == 0) {
+            return;
+        }
+        const QStringList held = entry.targetZoneIds.isEmpty() ? QStringList{entry.targetZoneId} : entry.targetZoneIds;
+        const bool holdsOne = std::any_of(held.cbegin(), held.cend(), [layout](const QString& zoneId) {
+            return PhosphorZones::LayoutUtils::layoutHoldsZones(layout, {zoneId});
+        });
+        if (!holdsOne) {
+            const QStringList zones = PhosphorZones::LayoutUtils::sameNumberedZones(held, layout, zonePositions);
+            const QRect geometry = zones.isEmpty()
+                ? windows->validatedUnmanagedGeometry(entry.windowId, screenId).value_or(QRect())
+                : windows->resolveZoneGeometry(zones, screenId);
+            if (!geometry.isValid()) {
+                return;
+            }
+            entry.targetZoneId = zones.isEmpty() ? QString(PhosphorEngine::RestoreSentinel) : zones.constFirst();
+            entry.targetZoneIds.clear();
+            entry.targetGeometry = geometry;
+        }
+        // The user did not snap the window: its zone is not the last used one.
+        entry.restatement = true;
+        entries.append(entry);
+        laidOut.insert(entry.windowId);
+    };
     for (const QString& screenId : resolveSnapModeScreensForResnap(QString())) {
         if (!screens.contains(screenId)) {
             continue;
         }
-        for (ZoneAssignmentEntry entry : m_engine->calculateResnapFromCurrentAssignments(screenId)) {
-            const PhosphorZones::Layout* const layout = layoutFor(screenId, entry.virtualDesktop);
-            if (!layout || layout->zoneCount() == 0) {
-                continue;
-            }
-            const QStringList held =
-                entry.targetZoneIds.isEmpty() ? QStringList{entry.targetZoneId} : entry.targetZoneIds;
-            const bool holdsOne = std::any_of(held.cbegin(), held.cend(), [layout](const QString& zoneId) {
-                return PhosphorZones::LayoutUtils::layoutHoldsZones(layout, {zoneId});
-            });
-            if (!holdsOne) {
-                const QStringList zones = PhosphorZones::LayoutUtils::sameNumberedZones(held, layout, zonePositions);
-                const QRect geometry = zones.isEmpty()
-                    ? windows->validatedUnmanagedGeometry(entry.windowId, screenId).value_or(QRect())
-                    : windows->resolveZoneGeometry(zones, screenId);
-                if (!geometry.isValid()) {
-                    continue;
-                }
-                entry.targetZoneId = zones.isEmpty() ? QString(PhosphorEngine::RestoreSentinel) : zones.constFirst();
-                entry.targetZoneIds.clear();
-                entry.targetGeometry = geometry;
-            }
-            // The user did not snap the window: its zone is not the last used one.
-            entry.restatement = true;
-            entries.append(entry);
+        for (const ZoneAssignmentEntry& entry : m_engine->calculateResnapFromCurrentAssignments(screenId)) {
+            layOut(screenId, entry);
         }
     }
-    QSet<QString> laidOut;
-    for (const ZoneAssignmentEntry& entry : std::as_const(entries)) {
-        laidOut.insert(entry.windowId);
+    for (const PhosphorEngine::PlacementStateKey& context : hidden) {
+        for (const ZoneAssignmentEntry& entry : m_engine->calculateResnapForContext(context)) {
+            if (!laidOut.contains(entry.windowId)
+                && !windows->isOnDesktop(entry.windowId, m_adaptor->currentDesktopForScreen(context.screenId))) {
+                layOut(context.screenId, entry);
+            }
+        }
     }
     commitBatch(entries, QStringLiteral("resnap"));
     return laidOut;

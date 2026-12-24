@@ -228,6 +228,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   The windows of the shown desktop that were never snapped go back to their free positions when snapping is turned on,
   as they do when tiling is turned off. `SnapService::layOutAfterTiling()` does this for the snapped windows.
   `SnapService::reapplySnapZones()` has no `restatement` parameter any more, because no caller needs it.
+- `phosphor-engine-runtime`: when tiling or scrolling is turned off, the windows of a desktop that is not on screen go
+  to their zones or free positions, also when the desktop on screen keeps another mode. Before, they kept the tile
+  positions, and the tiling engine held them. A window that is also on the desktop on screen does not move.
+  Tiling that is turned on again finds the order of these windows.
+  The new functions `IPlacementEngine::releaseHiddenContext()`, `SnapEngine::calculateResnapForContext()` and
+  `WindowTrackingService::isOnDesktop()` do this, and `SnapService::layOutAfterTiling()` takes the hidden desktops.
+  `IPlacementEngine::managedWindowOrder()` also takes a context.
 - `phosphor-zones`: a saved assignment that ends a session switch of a whole monitor also sends `layoutAssigned` for
   that switch. Before, the layout shortcuts continued from the old layout on the other desktops of the monitor.
   A batch that leaves a saved assignment out ends the session switch that covers it, as a single clear does.

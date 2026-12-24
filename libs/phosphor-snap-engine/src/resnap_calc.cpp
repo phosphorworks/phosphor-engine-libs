@@ -344,6 +344,32 @@ QVector<ZoneAssignmentEntry> SnapEngine::calculateResnapFromCurrentAssignments(c
     return result;
 }
 
+QVector<ZoneAssignmentEntry>
+SnapEngine::calculateResnapForContext(const PhosphorEngine::PlacementStateKey& context) const
+{
+    QVector<ZoneAssignmentEntry> result;
+    forEachSnapAssignment([&](const QString& windowId, const QStringList& zoneIds, const QString& screenId, int,
+                              int storeDesktop, const QString& storeActivity) {
+        if (zoneIds.isEmpty() || PhosphorEngine::PlacementStateKey{screenId, storeDesktop, storeActivity} != context
+            || isWindowExcluded(windowId, screenId) || isFloating(windowId)) {
+            return;
+        }
+        ZoneAssignmentEntry entry;
+        entry.windowId = windowId;
+        entry.targetZoneId = zoneIds.constFirst();
+        if (zoneIds.size() > 1) {
+            entry.targetZoneIds = zoneIds;
+        }
+        entry.targetGeometry = m_windowTracker->resolveZoneGeometry(zoneIds, screenId);
+        entry.targetScreenId = screenId;
+        entry.virtualDesktop = context.desktop;
+        if (entry.targetGeometry.isValid()) {
+            result.append(entry);
+        }
+    });
+    return result;
+}
+
 QVector<ZoneAssignmentEntry> SnapEngine::calculateResnapFromAutotileOrder(const QStringList& autotileWindowOrder,
                                                                           const QString& screenId,
                                                                           const QStringList& preClaimedZoneIds) const

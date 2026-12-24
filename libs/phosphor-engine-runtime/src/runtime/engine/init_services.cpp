@@ -540,23 +540,35 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         // same recompute above. Snapping switched on also takes a screen
         // that tiled through the global defaults off tiling.
         const bool tilingSwitchedOff = (autotileToggled && !autotileNow) || (scrollingToggled && !scrollingNow);
-        if ((tilingSwitchedOff || !leftTiling.isEmpty()) && m_windowTracker && m_snapService && m_snapEngine) {
+        // A desktop out of view leaves tiling too, also behind one that still
+        // tiles. No engine lets go of its windows when its screen stays.
+        const QList<PhosphorEngine::PlacementStateKey> leftHidden =
+            tilingSwitchedOff || snappingToggled || !leftTiling.isEmpty() ? releaseHiddenTiles()
+                                                                          : QList<PhosphorEngine::PlacementStateKey>{};
+        if ((tilingSwitchedOff || !leftTiling.isEmpty() || !leftHidden.isEmpty()) && m_windowTracker && m_snapService
+            && m_snapEngine) {
             // Silent, and only the screens that went from tiling to snapping
             // (F1042). To the layout that each desktop has now, because the
             // same save can bring a new default layout. The windows of a
             // desktop out of view move too: no desktop switch lays them out.
             // One that still tiles keeps its windows.
             QSet<QString> laidOut;
-            if (!leftTiling.isEmpty()) {
+            if (!leftTiling.isEmpty() || !leftHidden.isEmpty()) {
                 laidOut = m_snapService->layOutAfterTiling(
                     leftTiling, PhosphorZones::LayoutUtils::buildGlobalZonePositionMap(m_layoutManager->layouts()),
                     [this](const QString& screenId, int desktop) -> const PhosphorZones::Layout* {
-                        const int shown = desktop > 0 ? desktop : currentDesktopForScreen(screenId);
-                        return routedModeForContext(screenId, shown, currentActivity())
-                                == PhosphorZones::AssignmentEntry::Snapping
-                            ? m_layoutManager->layoutForScreen(screenId, shown, currentActivity())
+                        using Mode = PhosphorZones::AssignmentEntry::Mode;
+                        const int laidOutDesktop = desktop > 0 ? desktop : currentDesktopForScreen(screenId);
+                        // Snapping can be off for one desktop out of view.
+                        const bool isDisabled = m_contextResolver
+                            && m_contextResolver->isDisabled(PhosphorContext::ContextHandle{
+                                screenId, laidOutDesktop, currentActivity(), Mode::Snapping});
+                        return !isDisabled
+                                && routedModeForContext(screenId, laidOutDesktop, currentActivity()) == Mode::Snapping
+                            ? m_layoutManager->layoutForScreen(screenId, laidOutDesktop, currentActivity())
                             : nullptr;
-                    });
+                    },
+                    snappingNow ? leftHidden : QList<PhosphorEngine::PlacementStateKey>{});
                 m_reshapeTracker.noteBackOnZones(leftTiling);
             }
             // Batched float-restore: one resnap signal per autotile-disabled
@@ -577,15 +589,15 @@ void EngineRuntime::initLayoutAndSettingsWiring()
                 // here (its own floating guard covers the float half).
                 // Nor for one that is laid out above: a second restore of a
                 // minimized window would forget its free geometry.
+                m_pendingSnapFloatRestores.removeIf([&laidOut](const ZoneAssignmentEntry& e) {
+                    return laidOut.contains(e.windowId);
+                });
                 QSet<QString> restoredWindows = laidOut;
                 for (const ZoneAssignmentEntry& e : m_pendingSnapFloatRestores) {
                     restoredWindows.insert(e.windowId);
                 }
-                // Scope to the CURRENT activity: m_lastEngineOrders can hold
-                // orders captured on other activities, and this caller is
-                // desktop-unscoped (per-screen desktops differ, so no single
-                // desktop filter applies) — the builder's per-window guards
-                // cover the rest. And to the screens that left tiling: the
+                // Scope to the desktop in view: releaseHiddenTiles() above took
+                // care of the others. And to the screens that left tiling: the
                 // orders also hold screens still tiled (autotile when only
                 // scrolling went off, and the reverse) and screens that left
                 // tiling long ago, and a restore entry for a window still
@@ -593,7 +605,13 @@ void EngineRuntime::initLayoutAndSettingsWiring()
                 // moved it to a stale spot.
                 QVector<ZoneAssignmentEntry> entries;
                 for (const QString& screenId : std::as_const(leftTiling)) {
-                    entries.append(buildAutotileRestoreEntries(restoredWindows, -1, currentActivity(), screenId));
+                    const int desktop = currentDesktopForScreen(screenId);
+                    // The tiling opt-out runs no engine, and gets no restore.
+                    if (routedModeForContext(screenId, desktop, currentActivity())
+                        == PhosphorZones::AssignmentEntry::Snapping) {
+                        entries.append(
+                            buildAutotileRestoreEntries(restoredWindows, desktop, currentActivity(), screenId));
+                    }
                 }
                 entries.append(m_pendingSnapFloatRestores);
                 m_pendingSnapFloatRestores.clear();

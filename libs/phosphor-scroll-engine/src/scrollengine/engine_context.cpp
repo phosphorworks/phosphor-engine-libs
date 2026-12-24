@@ -619,6 +619,62 @@ void ScrollEngine::pruneStatesForDesktop(int removedDesktop)
     });
 }
 
+void ScrollEngine::releaseHiddenContext(const PhosphorEngine::PlacementStateKey& key)
+{
+    ScrollState* const state = m_states.stateForKey(key);
+    if (!state || key == currentKeyForScreen(key.screenId)) {
+        return;
+    }
+    if (m_dragInsertPreview
+        && (m_dragInsertPreview->targetKey == key
+            || (m_dragInsertPreview->hadPriorState && m_dragInsertPreview->priorKey == key))) {
+        cancelDragInsertPreview();
+    }
+    // Recorded and remembered as when the desktop in view leaves scrolling,
+    // but the seeds and the tab strips of the screen belong to the desktop in
+    // view, so releaseScreenState is not for this.
+    const QStringList windows = state->managedWindows();
+    stashStripStructure(key, state, stripAxisForScreen(key.screenId).axis());
+    if (m_windowTracker) {
+        for (const QString& windowId : windows) {
+            // Only from its primary context, as releaseScreenState does.
+            if (m_states.windowKey(windowId).value_or(key) != key) {
+                continue;
+            }
+            if (auto record = capturePlacementIn(windowId, state, key)) {
+                m_windowTracker->placementStore().record(*record);
+            }
+        }
+    }
+    const auto isReleased = [&key](const PhosphorEngine::PlacementStateKey& other) {
+        return other == key;
+    };
+    m_contextRectMemory.remove(key);
+    m_contextParkedEdge.remove(key);
+    m_states.removeStatesIf(
+        [&isReleased](const PhosphorEngine::PlacementStateKey& other, ScrollState*) {
+            return isReleased(other);
+        },
+        [](const PhosphorEngine::PlacementStateKey&, ScrollState* dying) {
+            dying->deleteLater();
+        });
+    m_states.removeWindowsIf([&isReleased](const QString&, const PhosphorEngine::PlacementStateKey& other) {
+        return isReleased(other);
+    });
+    pruneContextKeyedScreenArms(isReleased);
+    QStringList released = windows;
+    released.removeIf([this](const QString& windowId) {
+        return m_states.hasWindow(windowId);
+    });
+    for (const QString& windowId : std::as_const(released)) {
+        forgetReleasedWindowMemories(windowId);
+    }
+    if (!released.isEmpty()) {
+        Q_EMIT windowsReleased(released, {key.screenId});
+    }
+    Q_EMIT placementChanged(key.screenId);
+}
+
 void ScrollEngine::pruneStatesForActivities(const QStringList& validActivities)
 {
     // Empty is the activity service going away, not every activity removed (F423).

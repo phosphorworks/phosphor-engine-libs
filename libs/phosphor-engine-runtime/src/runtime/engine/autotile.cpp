@@ -441,6 +441,14 @@ void EngineRuntime::updateEngineScreens()
         const QString focusedId = focusIsHere ? m_windowTracker->lastActiveWindowId() : QString();
         m_autotileEngine->setInitialFocusedWindow(screenId, focusedId.isEmpty() ? captured : focusedId);
     }
+    // The same for a desktop that was released out of view and comes into view
+    // on a screen that tiles already. The engine has no state for it.
+    for (const QString& screenId : autotileScreens& currentAutotileScreens) {
+        const TilingStateKey key{screenId, currentDesktopForScreen(screenId), activity};
+        if (!m_autotileEngine->stateForScreen(screenId) && !m_lastEngineOrders.value(key).isEmpty()) {
+            seedAutotileOrderForScreen(screenId);
+        }
+    }
 
     // Apply per-screen overrides BEFORE setActiveScreens so that newly added
     // screens are retiled with the correct per-screen algorithm (not the global
@@ -1413,11 +1421,7 @@ QVector<ZoneAssignmentEntry> EngineRuntime::buildAutotileRestoreEntries(const QS
     // rely on the same invariant.
     PhosphorPlacement::WindowTrackingService* wts = m_windowTracker->service();
     for (auto it = m_lastEngineOrders.constBegin(); it != m_lastEngineOrders.constEnd(); ++it) {
-        // Independent scopes: the activity compare must not hide behind the
-        // desktop sentinel, or a desktop-unscoped caller (the master-switch
-        // toggle) emits float restores for orders captured on OTHER
-        // activities.
-        if (desktop >= 0 && it.key().desktop != desktop) {
+        if (it.key().desktop != desktop) {
             continue;
         }
         if (!activity.isEmpty() && it.key().activity != activity) {
@@ -1433,14 +1437,6 @@ QVector<ZoneAssignmentEntry> EngineRuntime::buildAutotileRestoreEntries(const QS
             continue;
         }
         const QString& screenId = it.key().screenId;
-        // An order outlives its desktop's turn in view. A caller for every
-        // desktop also meets the ones that still tile, and those keep their
-        // windows.
-        if (desktop < 0
-            && routedModeForContext(screenId, it.key().desktop, it.key().activity)
-                != PhosphorZones::AssignmentEntry::Snapping) {
-            continue;
-        }
         for (const QString& windowId : it.value()) {
             if (excludeWindows.contains(windowId))
                 continue;

@@ -721,6 +721,7 @@ public:
     QString screenForTrackedWindow(const QString& windowId) const override;
     QRect lastManagedRect(const QString& rawWindowId) const override;
     QStringList managedWindowOrder(const QString& screenId) const override;
+    QStringList managedWindowOrder(const PhosphorEngine::PlacementStateKey& key) const override;
     /// The zone-number unit. Declared in ScrollEngineTypes.h and aliased
     /// here, so ScrollEngine::VisibleTile keeps
     /// naming it for every consumer — the daemon's strip zones alias it by
@@ -1091,6 +1092,7 @@ public:
     reconcileWindowMemberships(const QString& windowId, const PhosphorEngine::DesktopSpanQuery& spanOf) override;
     QSet<int> desktopsWithActiveState() const override;
     void pruneStatesForDesktop(int removedDesktop) override;
+    void releaseHiddenContext(const PhosphorEngine::PlacementStateKey& key) override;
     void renumberDesktopsAfterRemoval(int removedDesktop) override;
     void remapDesktops(const PhosphorEngine::DesktopRemap& remap) override; // engine_desktopremap.cpp
     void pruneStatesForActivities(const QStringList& validActivities) override;

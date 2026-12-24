@@ -376,8 +376,12 @@ QStringList AutotileEngine::capturedWindowOrder(const QString& screenId) const
     if (screenId.isEmpty()) {
         return {};
     }
-    const TilingStateKey key = currentKeyForScreen(screenId);
-    PhosphorTiles::TilingState* state = m_states.stateForKey(key);
+    return managedWindowOrder(currentKeyForScreen(screenId));
+}
+
+QStringList AutotileEngine::managedWindowOrder(const TilingStateKey& key) const
+{
+    const PhosphorTiles::TilingState* const state = m_states.stateForKey(key);
     if (!state) {
         return {};
     }
