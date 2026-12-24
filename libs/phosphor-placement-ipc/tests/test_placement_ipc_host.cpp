@@ -67,6 +67,8 @@ private Q_SLOTS:
         QTRY_COMPARE(m_events.size(), 1);
         QVERIFY(m_events.at(0).second.value(QLatin1StringView("managedScreens")).toArray().contains(kScreenA));
         QCOMPARE(taken(), QStringList{QStringLiteral("status")});
+        // The new mode tiles again after a delay, and that is a change of the status too.
+        QTRY_VERIFY(taken().isEmpty() && (QTest::qWait(200), reads.parts().isEmpty()));
         pushWindow(QStringLiteral("Third"), QRect(100, 100, 800, 600), 2);
         QTest::qWait(20);
         QCOMPARE(taken(), QStringList());

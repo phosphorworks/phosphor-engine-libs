@@ -55,6 +55,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `exportLayout()` also exports a scrolling template. `updateLayout()` takes the description, the zone numbers, the
   order, the limits of the aspect ratio and the two switches too, when the client gives them.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-zones`: add `LayoutRegistry::hasEnabledAssignment()`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-engine-runtime`: add `DragResolver::hasDropProxy()`.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-zones`: add `LayoutRegistry::screenAssignments()`, `sessionAssignments()` and `assignmentSource()`, which
@@ -251,6 +253,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-zones`: a layout is saved in the file that it comes from, also when the file is not named after the ID. The
   removal deletes each file of the user with the ID. Before, the removed layout came back with the next load.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-zones`: an assignment takes effect also when the user switched its rule off. It switches the rule on, and an
+  open Rules page shows that at once. Before, the caller got a success, and the screen kept its layout. The other
+  actions of the rule stay off, and the assignment gets a rule of its own. When several rules assign the same context,
+  the readers tell the assignment in effect, a write changes that one, and a clear takes the assignment from each
+  enabled rule. An assignment for a rule without a mode, or for a rule that lost its own assignment, goes above the
+  others. Before, the assignment of the whole screen could hide it.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-zones`: the `setAll…Assignments()` functions change only the rules whose layout changes. Before, they deleted
+  the other rules of a context. A context that is not in the list loses its assignment also when its rule has other
+  actions.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-engine-runtime`: when the user turns snapping off and tiling on, a rule of a desktop or an activity that the
+  user switched off stays off. The rule of an activity no longer hides the change of the rule of the desktop.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-zones`: `LayoutRegistry::saveAssignmentEntries()` announces each change with its layout. Before, a program
   that runs the engine did not compute the zones of that layout for the screen.

@@ -25,23 +25,6 @@ namespace PWR = PhosphorRules;
 using namespace RuleHelpers;
 
 namespace {
-/// Every rule in @p kept created by this batch (its priority is at or above
-/// the batch's first seed) lifts the narrower assignments it would shadow.
-void liftNarrowerAssignmentsForCreated(QList<PWR::Rule>& kept, int firstSeed)
-{
-    QList<PWR::Rule> created;
-    for (const PWR::Rule& rule : std::as_const(kept)) {
-        if (rule.priority >= firstSeed && RuleHelpers::isContextAssignmentRule(rule)) {
-            created.append(rule);
-        }
-    }
-    for (const PWR::Rule& rule : std::as_const(created)) {
-        RuleHelpers::liftNarrowerAssignmentsAbove(kept, rule);
-    }
-}
-} // namespace
-
-namespace {
 
 // One walk, both directions. @p shouldFlip selects the entries to convert and
 // @p target is the mode they are rewritten to; the layout fields (snapping,
@@ -249,236 +232,90 @@ int LayoutRegistry::restoreAutotileAssignments()
 
 // ── Batch setters ───────────────────────────────────────────────────────────
 
-namespace {
-
-// The decoded (screen, desktop, activity) cascade context a single
-// batch-assignment hash key pins — each batch setter supplies a key→context
-// decoder, the shared driver below works in terms of this tuple.
-struct BatchContext
-{
-    QString screenId;
-    int virtualDesktop = 0;
-    QString activity;
-};
-
-} // anonymous namespace
-
-// Shared driver for the three per-family batch setters — the numbered steps
-// below replace the ~150 near-identical lines the setters used to inline.
-// @p decode maps a hash key to its cascade context; @p valid rejects an
-// ill-formed context (a desktop entry must pin desktop > 0, an activity
-// entry a non-empty activity, else a wrong-family base rule is built);
-// @p familyMatches selects which existing rules to drop; @p emitDesktop is
-// the desktop the closing layoutAssigned is computed under (@p emitDesktop < 0
-// is the per-output-virtual-desktops sentinel, #648: each screen's own current
-// desktop is resolved at emit time; 0 = base/any). There is no matching
-// activity parameter: the emit payload always resolves under m_currentActivity,
-// because layoutAssigned carries no activity and its consumers read it as the
-// screen's live layout. @p label names the family in log output.
-template<typename KeyT, typename DecodeFn, typename ValidFn, typename FamilyFn>
+// Shared driver of the four list setters. @p decode gives the context of a hash
+// key. @p valid rejects an ill-formed one: a desktop entry must pin a desktop,
+// and an activity entry an activity, or the entry would name a rule of another
+// family. @p familyMatches selects the rules of the family. @p emitDesktop gives
+// the desktop that layoutAssigned names for a stored context. @p label names the
+// family in the log.
+template<typename KeyT, typename DecodeFn, typename ValidFn, typename FamilyFn, typename EmitFn>
 void LayoutRegistry::applyBatchAssignments(const QHash<KeyT, QString>& assignments, DecodeFn decode, ValidFn valid,
-                                           FamilyFn familyMatches, int emitDesktop, const char* label)
+                                           FamilyFn familyMatches, EmitFn emitDesktop, const char* label)
 {
     const OwnRuleWrite ownWrite(this);
-    // Step 1 — snapshot existing exact-context entries AND their `enabled`
-    // flag for every incoming key. The flag survives the batch rebuild
-    // below — mirrors `upsertAssignmentRule`'s `rule.enabled =
-    // existing->enabled` preservation. Without this capture, disabled
-    // assignment rules silently flip back to enabled on any KCM
-    // "apply all" call that runs a batch setter. Non-assignment actions a
-    // mixed rule carries are captured too — the rebuild emits only the three
-    // slot actions, and dropping the rest here was the last rebuild path
-    // that still clobbered them (flipAssignmentModes and upsertAssignmentRule
-    // both preserve survivors the same way).
-    struct OldEntrySnapshot
-    {
-        AssignmentEntry entry;
-        bool enabled = true;
-        int priority = 0;
-        QUuid id;
-        // Every action of the prior rule that is NOT an assignment slot.
-        // makeAssignmentRule emits only the assignment slot actions and the rebuilt
-        // rule carries the deterministic context id, so it lands on the stored
-        // rule whether or not the family drop spared it — a wholesale replace
-        // therefore destroys a mixed rule's extra actions even when the purity
-        // gate deliberately kept the rule. Carried back in at rebuild time.
-        QList<PWR::RuleAction> preservedActions;
-        // The user-facing identity, preserved for the same reason
-        // upsertAssignmentRule preserves it: makeAssignmentRule is handed an
-        // empty name and stamps managed=false, so a batch "apply all" would
-        // blank the name the user gave a context rule in the Rules editor and
-        // clear the managed flag on a built-in, making it user-deletable.
-        QString name;
-        bool managed = false;
-    };
     // The session switches that this save ends. Each one can cover more
     // desktops than the assignment that ends it, so it is announced too.
     QSet<QPair<QString, int>> endedSwitches;
-    QHash<KeyT, OldEntrySnapshot> oldEntries;
-    for (auto it = assignments.cbegin(); it != assignments.cend(); ++it) {
-        const BatchContext ctx = decode(it.key());
-        // Same validity gate the rebuild loop applies (and the Combined
-        // sibling applies up front): an ill-formed key would otherwise route
-        // through findExactContextRule with a degenerate triple and snapshot
-        // an unrelated rule's entry as this key's prior state.
-        if (!valid(ctx)) {
-            continue;
-        }
-        // A saved assignment replaces the session switches that would hide
-        // it, as writeAssignment does for a single write.
-        endedSwitches.unite(dropSessionAssignmentsCovering(ctx.screenId, ctx.virtualDesktop, ctx.activity));
-        if (const PWR::Rule* existing = findExactContextRule(ctx.screenId, ctx.virtualDesktop, ctx.activity)) {
-            PWR::Rule carrier;
-            carryOverNonAssignmentActions(carrier, *existing);
-            oldEntries.insert(it.key(),
-                              {entryFromRuleMatchActions(*existing), existing->enabled, existing->priority,
-                               existing->id, carrier.actions, existing->name, existing->managed});
-        }
-    }
-
-    // Priority seed for newly CREATED assignments — a winning top value so a
-    // fresh assignment outranks any prior one (the priority-wins model).
-    // Computed from the live rule set before the family drop; each new rule
-    // claims the next value so back-to-back creates don't collide. An UPDATE
-    // preserves its snapshot priority instead.
-    int seedPriority = nextAssignmentPriority(m_ruleStore->ruleSet().rules());
-    const int firstSeed = seedPriority;
-
-    // Step 2 — drop every rule belonging to this family; keep the rest.
-    //
-    // A snapshot rule that is NOT in the family SURVIVES this drop:
-    // findExactContextRule's shape fallback also claims a LAYOUT-ONLY rule
-    // (no SetEngineMode action), and the family predicate below spares
-    // exactly that shape. Step 3 rebuilds such a rule under its own id and
-    // replaces it in place via `keptIndexById`, mirroring
-    // upsertAssignmentRule's reassign-id + updateRule path. Appending the
-    // rebuild instead would leave the old rule in the set at the same
-    // priority, where RuleEvaluator's list-order tie-break hands it the win
-    // and a duplicate accumulates on every apply.
-    QList<PWR::Rule> kept;
-    QHash<QUuid, int> keptIndexById;
-    // Contexts whose rules the family drop removed. Any that step 3 does not
-    // rebuild still needs a layoutAssigned at step 4 — the erasure changed
-    // what the context resolves to just as much as a rewrite does.
-    QSet<ContextDims> droppedContexts;
-    for (const PWR::Rule& rule : m_ruleStore->ruleSet().rules()) {
-        // isPureAssignmentRule as well: a MIXED context rule (context-only
-        // match + SetEngineMode + a non-assignment action such as SetOpacity,
-        // LockContext or an animation override) satisfies the two family tests
-        // but is not this batch's to own. Dropping it deleted the rule
-        // outright when the incoming batch had no key for that context, and
-        // rebuilt it through makeAssignmentRule — which emits only the
-        // assignment slot actions — when it did, silently stripping the user's other
-        // actions. Both sibling paths (findExactContextRule's shape fallback
-        // and purgeLayoutIdFromAssignments) guard the same way.
-        if (hasEngineModeAction(rule) && familyMatches(rule.match) && isPureAssignmentRule(rule)) {
-            const ContextDims dims = decodeDims(rule.match);
-            droppedContexts.insert(dims);
-            // Without the assignment, a switch that covers it goes, as a single clear does.
-            endedSwitches.unite(dropSessionAssignmentsCovering(dims.screenId, dims.virtualDesktop, dims.activity));
-            continue;
-        }
-        keptIndexById.insert(rule.id, kept.size());
-        kept.append(rule);
-    }
-
-    // Step 3 — rebuild the family from the incoming assignments.
-    int count = 0;
+    QSet<ContextDims> emitContexts;
     QSet<ContextDims> storedContexts;
+    QList<PWR::Rule> rules = m_ruleStore->ruleSet().rules();
+
+    int count = 0;
     for (auto it = assignments.cbegin(); it != assignments.cend(); ++it) {
-        const BatchContext ctx = decode(it.key());
+        const ContextDims ctx = decode(it.key());
         const QString& layoutId = it.value();
         if (!valid(ctx)) {
             qCWarning(lcZonesLib) << "Skipping invalid" << label << "assignment:" << ctx.screenId << ctx.virtualDesktop
                                   << ctx.activity;
             continue;
         }
-        // logContext is the log-friendly identity string; the rule name itself
-        // stays empty so the settings UI can render a friendly title from
-        // resolved screen / activity labels rather than baking the raw ids in.
+        // A saved assignment replaces the session switches that would hide
+        // it, as writeAssignment does for a single write.
+        endedSwitches.unite(dropSessionAssignmentsCovering(ctx.screenId, ctx.virtualDesktop, ctx.activity));
+        const std::optional<AssignmentEntry> stored =
+            storedEntry(rules, ctx.screenId, ctx.virtualDesktop, ctx.activity);
         const QString logContext = contextRuleName(ctx.screenId, ctx.virtualDesktop, ctx.activity);
-        const bool hadOld = oldEntries.contains(it.key());
-        const OldEntrySnapshot oldSnapshot = oldEntries.value(it.key());
-        // An EMPTY incoming id is NOT "no assignment here". It is what a
-        // MODE-ONLY pin looks like on the wire: a Snapping assignment with no
-        // explicit layout has an empty activeLayoutId(), so both the projection
-        // readers (desktopAssignments / activityAssignments) and the KCM's own
-        // per-screen map hand the empty string straight back on an "apply all".
-        // Dropping the entry on that value would ERASE the pin, because step 2
-        // already removed the whole family from `kept`. Rebuild from the prior
-        // snapshot instead, carrying its mode and both layout fields through
-        // untouched. With no prior rule there is genuinely nothing to preserve,
-        // so an empty id is skipped exactly as before.
-        if (layoutId.isEmpty()) {
-            if (!hadOld) {
-                continue;
-            }
-        } else if (shouldSkipLayoutAssignment(layoutId, logContext)) {
+        // An EMPTY id is not "no assignment here". It is what a mode-only pin
+        // looks like in the list: a Snapping assignment without a layout has an
+        // empty activeLayoutId(), so a caller that gives back the list gives
+        // back the empty string. The entry stays then. So does the ID that the
+        // rule has already, also when its layout is not loaded now. A rule without
+        // a mode is in no list, so its ID is checked like a new one, and an empty
+        // one leaves it as it is.
+        const AssignmentEntry before = stored.value_or(AssignmentEntry());
+        const bool isSame = stored && (layoutId.isEmpty() || layoutId == before.activeLayoutId());
+        const bool hasMode =
+            exactContextIndex(rules, ctx.screenId, ctx.virtualDesktop, ctx.activity, /*needsMode=*/true) >= 0;
+        if (!(isSame && hasMode) && shouldSkipLayoutAssignment(layoutId, logContext)) {
             continue;
         }
-        const AssignmentEntry entry =
-            layoutId.isEmpty() ? oldSnapshot.entry : AssignmentEntry::fromLayoutId(layoutId, oldSnapshot.entry);
-        // UPDATE preserves the stored priority; CREATE claims the next winning
-        // seed value.
-        const int priority = hadOld ? oldSnapshot.priority : seedPriority++;
-        PWR::Rule rebuilt = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
-            QString(), ctx.screenId, ctx.virtualDesktop, ctx.activity, modeToWireString(entry.mode),
-            entry.snappingLayout, entry.tilingAlgorithm, priority, entry.scrollingTemplateLayout);
-        // Preserve the prior `enabled` flag — `makeAssignmentRule` always
-        // stamps `enabled = true`. Mirrors the upsertAssignmentRule
-        // precedent. If there's no prior snapshot (new assignment), the
-        // default `enabled = true` from the OldEntrySnapshot ctor wins.
-        rebuilt.enabled = oldSnapshot.enabled;
-        // Carry the prior rule's identity, then replace in place if that rule
-        // survived the family drop — see the step-2 note. On a rule the drop
-        // already removed the carry is inert: the id is either the
-        // deterministic one makeAssignmentRule stamps anyway, or the
-        // settings-UI uuid upsertAssignmentRule would have preserved too.
-        if (hadOld && !oldSnapshot.id.isNull()) {
-            rebuilt.id = oldSnapshot.id;
+        const AssignmentEntry entry = isSame ? before : AssignmentEntry::fromLayoutId(layoutId, before);
+        // The caller can give back the list that it read. An entry of that list
+        // stays as it is, also one that the user switched off. Only another
+        // layout takes effect, or a layout for a rule without a mode, which no
+        // list has.
+        if (entry != before || !hasMode) {
+            assignContext(rules, ctx.screenId, ctx.virtualDesktop, ctx.activity, entry);
         }
-        // Merge, never replace. The purity gate on the family drop SPARES a
-        // mixed rule, but sparing it is not enough on its own: the rebuild
-        // carries the same deterministic id, so the kept-index write below
-        // would overwrite the spared rule wholesale and strip exactly the
-        // actions the gate meant to protect. The user-facing identity rides
-        // across for the same reason upsertAssignmentRule preserves it.
-        rebuilt.actions += oldSnapshot.preservedActions;
-        rebuilt.name = oldSnapshot.name;
-        rebuilt.managed = oldSnapshot.managed;
-        if (const auto keptIt = keptIndexById.constFind(rebuilt.id); keptIt != keptIndexById.cend()) {
-            kept[*keptIt] = rebuilt;
-        } else {
-            keptIndexById.insert(rebuilt.id, kept.size());
-            kept.append(rebuilt);
-        }
-        storedContexts.insert(ContextDims{ctx.screenId, ctx.virtualDesktop, ctx.activity});
+        storedContexts.insert(ctx);
+        // The observers of the desktop itself, and the ones of the desktop that
+        // the screen shows.
+        emitContexts.insert(ctx);
+        emitContexts.insert(ContextDims{ctx.screenId, emitDesktop(ctx), ctx.activity});
         ++count;
         qCDebug(lcZonesLib) << "Batch: assigned layout" << layoutId << "to" << logContext;
     }
 
-    // Step 4 — one commit, then signal per affected (screen, desktop). The
-    // created rules (seeded at the top) first lift the narrower assignments
-    // they would otherwise shadow; see liftNarrowerAssignmentsAbove.
-    liftNarrowerAssignmentsForCreated(kept, firstSeed);
-    m_ruleStore->setAllRules(kept);
-    QSet<ContextDims> emitContexts;
-    for (const ContextDims& stored : std::as_const(storedContexts)) {
-        // Per-output virtual desktops (#648): a desktop-family batch passes
-        // emitDesktop < 0 so each screen refreshes against the desktop it is
-        // actually showing, not a single global one. A concrete emitDesktop
-        // (including 0 = base/any) is used verbatim.
-        const int ed = emitDesktop < 0 ? currentVirtualDesktopForScreen(stored.screenId) : emitDesktop;
-        emitContexts.insert(ContextDims{stored.screenId, ed, stored.activity});
+    // The list is the whole family, so a context that is not in it loses its
+    // assignment. A rule with other actions keeps them.
+    QSet<ContextDims> cleared;
+    for (const PWR::Rule& rule : std::as_const(rules)) {
+        if (hasEngineModeAction(rule) && familyMatches(rule.match)) {
+            if (const ContextDims dims = decodeDims(rule.match); !storedContexts.contains(dims)) {
+                cleared.insert(dims);
+            }
+        }
     }
-    // Union in the erased-only contexts; the set dedupes any that a rebuild
-    // already covers. These keep the DROPPED RULE'S OWN desktop rather than
-    // going through the #648 per-output resolution above, deliberately: the
-    // sentinel rewrite answers "which desktop is this screen showing" for a
-    // context that still exists, whereas an erased rule's observers are the
-    // ones pinned to the desktop it named. Rewriting them to the live desktop
-    // would leave the erased desktop's observers unnotified.
-    emitContexts.unite(droppedContexts);
+    for (const ContextDims& ctx : std::as_const(cleared)) {
+        clearAssignmentRules(rules, ctx.screenId, ctx.virtualDesktop, ctx.activity);
+        // Without the assignment, a switch that covers it goes, as a single clear does.
+        endedSwitches.unite(dropSessionAssignmentsCovering(ctx.screenId, ctx.virtualDesktop, ctx.activity));
+        // With its own desktop, and not that of emitDesktop: its observers are
+        // the ones of the desktop that the rule named.
+        emitContexts.insert(ctx);
+    }
+
+    m_ruleStore->setAllRules(rules);
     for (const auto& [sid, desk] : std::as_const(endedSwitches)) {
         emitContexts.insert(ContextDims{sid, desk, QString()});
     }
@@ -486,15 +323,9 @@ void LayoutRegistry::applyBatchAssignments(const QHash<KeyT, QString>& assignmen
     // no activity of its own and every consumer reads it as "this screen's
     // layout now", so resolving under a rule's non-current activity would hand
     // them a layout that is not on screen. Because the payload is therefore
-    // activity-INDEPENDENT, the emit also dedupes on (screen, desktop) only —
-    // otherwise N rules differing solely in activity fan out N byte-identical
-    // signals, each re-running the daemon's full engine-screen re-derive.
+    // activity-INDEPENDENT, the emit also dedupes on (screen, desktop) only.
     QSet<QPair<QString, int>> emitted;
     for (const ContextDims& ctx : std::as_const(emitContexts)) {
-        // ctx.virtualDesktop is the desktop to emit under: the #648 per-output
-        // sentinel was folded in when emitContexts was built for the REBUILT
-        // contexts, and an erased-only context carries the dropped rule's own
-        // desktop (see the unite above).
         const auto emitKey = qMakePair(ctx.screenId, ctx.virtualDesktop);
         if (emitted.contains(emitKey)) {
             continue;
@@ -511,13 +342,16 @@ void LayoutRegistry::setAllScreenAssignments(const QHash<QString, QString>& assi
     applyBatchAssignments(
         assignments,
         [](const QString& screenId) {
-            return BatchContext{screenId, 0, QString()};
+            return ContextDims{screenId, 0, QString()};
         },
-        [](const BatchContext& ctx) {
+        [](const ContextDims& ctx) {
             return !ctx.screenId.isEmpty();
         },
         matchIsExactContextBase,
-        /*emitDesktop=*/0, "screen");
+        [](const ContextDims&) {
+            return 0;
+        },
+        "screen");
 }
 
 void LayoutRegistry::setAllDesktopAssignments(const QHash<QPair<QString, int>, QString>& assignments)
@@ -525,12 +359,17 @@ void LayoutRegistry::setAllDesktopAssignments(const QHash<QPair<QString, int>, Q
     applyBatchAssignments(
         assignments,
         [](const QPair<QString, int>& key) {
-            return BatchContext{key.first, key.second, QString()};
+            return ContextDims{key.first, key.second, QString()};
         },
-        [](const BatchContext& ctx) {
+        [](const ContextDims& ctx) {
             return !ctx.screenId.isEmpty() && ctx.virtualDesktop >= 1;
         },
-        matchIsExactContextDesktop, /*emitDesktop=*/-1, "desktop");
+        matchIsExactContextDesktop,
+        // Each screen refreshes for the desktop that it shows now.
+        [this](const ContextDims& ctx) {
+            return currentVirtualDesktopForScreen(ctx.screenId);
+        },
+        "desktop");
 }
 
 void LayoutRegistry::setAllActivityAssignments(const QHash<QPair<QString, QString>, QString>& assignments)
@@ -543,181 +382,50 @@ void LayoutRegistry::setAllActivityAssignments(const QHash<QPair<QString, QStrin
     applyBatchAssignments(
         assignments,
         [](const QPair<QString, QString>& key) {
-            return BatchContext{key.first, 0, key.second};
+            return ContextDims{key.first, 0, key.second};
         },
-        [](const BatchContext& ctx) {
+        [](const ContextDims& ctx) {
             return !ctx.screenId.isEmpty() && !ctx.activity.isEmpty();
         },
-        PhosphorEngineRules::ContextRuleBridge::matchIsExactContextActivityStrict, /*emitDesktop=*/0, "activity");
+        PhosphorEngineRules::ContextRuleBridge::matchIsExactContextActivityStrict,
+        [](const ContextDims&) {
+            return 0;
+        },
+        "activity");
 }
 
 void LayoutRegistry::setAllCombinedAssignments(const QHash<CombinedAssignmentKey, QString>& assignments)
 {
-    const OwnRuleWrite ownWrite(this);
-    // Combined batch — sibling of the Activity / Desktop batches, kept
-    // separate because the (screen, desktop, activity) emit context
-    // differs per-rule (unlike Activity where every rebuilt rule lands
-    // at desktop=0). The shape mirrors applyBatchAssignments step-by-step:
-    // snapshot prior entries → drop the Combined family → rebuild → emit
-    // per-(screen, desktop) layoutAssigned.
-
-    struct OldEntrySnapshot
-    {
-        AssignmentEntry entry;
-        bool enabled = true;
-        int priority = 0;
-        QUuid id;
-        // Every action of the prior rule that is NOT an assignment slot.
-        // makeAssignmentRule emits only the assignment slot actions and the rebuilt
-        // rule carries the deterministic context id, so it lands on the stored
-        // rule whether or not the family drop spared it — a wholesale replace
-        // therefore destroys a mixed rule's extra actions even when the purity
-        // gate deliberately kept the rule. Carried back in at rebuild time.
-        QList<PWR::RuleAction> preservedActions;
-        // The user-facing identity, preserved for the same reason
-        // upsertAssignmentRule preserves it: makeAssignmentRule is handed an
-        // empty name and stamps managed=false, so a batch "apply all" would
-        // blank the name the user gave a context rule in the Rules editor and
-        // clear the managed flag on a built-in, making it user-deletable.
-        QString name;
-        bool managed = false;
-    };
-    // The session switches that this save ends. Each one can cover more
-    // desktops than the assignment that ends it, so it is announced too.
-    QSet<QPair<QString, int>> endedSwitches;
-    QHash<CombinedAssignmentKey, OldEntrySnapshot> oldEntries;
-    // Validity gate up front: a malformed key (zero desktop or empty
-    // activity) would otherwise route through findExactContextRule with
-    // a degenerate (screen, 0, "") triple — the Monitor-axis canonical
-    // shape — and could snapshot an unrelated Monitor rule's entry into
-    // oldEntries[malformedKey]. The rebuild loop below rejects the same
-    // malformed key, so the dead snapshot is harmless today, but the
-    // mislabeled work is a footgun for a future refactor.
-    const auto isValidCombinedKey = [](const CombinedAssignmentKey& key) {
-        return !key.screenId.isEmpty() && key.virtualDesktop > 0 && !key.activity.isEmpty();
-    };
-    for (auto it = assignments.cbegin(); it != assignments.cend(); ++it) {
-        const CombinedAssignmentKey& key = it.key();
-        if (!isValidCombinedKey(key)) {
-            continue;
-        }
-        endedSwitches.unite(dropSessionAssignmentsCovering(key.screenId, key.virtualDesktop, key.activity));
-        if (const PWR::Rule* existing = findExactContextRule(key.screenId, key.virtualDesktop, key.activity)) {
-            PWR::Rule carrier;
-            carryOverNonAssignmentActions(carrier, *existing);
-            oldEntries.insert(key,
-                              {entryFromRuleMatchActions(*existing), existing->enabled, existing->priority,
-                               existing->id, carrier.actions, existing->name, existing->managed});
-        }
-    }
-
-    // Priority seed for newly CREATED combined assignments (see
-    // applyBatchAssignments for the rationale).
-    int seedPriority = nextAssignmentPriority(m_ruleStore->ruleSet().rules());
-    const int firstSeed = seedPriority;
-
-    // Family drop, with the same three carve-outs applyBatchAssignments makes:
-    // an index so a surviving layout-only snapshot rule is replaced in place
-    // rather than shadowed by a same-priority duplicate, a record of the
-    // erased contexts so a drop without a rebuild still signals, and the
-    // isPureAssignmentRule gate so a MIXED rule (context match + SetEngineMode
-    // + SetOpacity or LockContext) is left alone. Without that third gate the
-    // rebuild below emits only the assignment slot actions and the user's extra
-    // action is destroyed with no diagnostic.
-    QList<PWR::Rule> kept;
-    QHash<QUuid, int> keptIndexById;
-    QSet<CombinedAssignmentKey> droppedKeys;
-    for (const PWR::Rule& rule : m_ruleStore->ruleSet().rules()) {
-        if (hasEngineModeAction(rule) && PhosphorEngineRules::ContextRuleBridge::matchIsExactContextCombined(rule.match)
-            && isPureAssignmentRule(rule)) {
-            const ContextDims dims = decodeDims(rule.match);
-            droppedKeys.insert(CombinedAssignmentKey{dims.screenId, dims.virtualDesktop, dims.activity});
-            endedSwitches.unite(dropSessionAssignmentsCovering(dims.screenId, dims.virtualDesktop, dims.activity));
-            continue;
-        }
-        keptIndexById.insert(rule.id, kept.size());
-        kept.append(rule);
-    }
-
-    int count = 0;
-    // The touched Combined keys, collected at full (screen, desktop, activity)
-    // resolution so the erased keys can be united in below. The emit loop that
-    // consumes this set dedupes down to (screen, desktop) — the payload is
-    // activity-independent — so several Combined keys on one screen+desktop
-    // produce a single signal.
-    QSet<CombinedAssignmentKey> emittedKeys;
-    for (auto it = assignments.cbegin(); it != assignments.cend(); ++it) {
-        const CombinedAssignmentKey& key = it.key();
-        const QString& layoutId = it.value();
-        if (!isValidCombinedKey(key)) {
-            qCWarning(lcZonesLib) << "Skipping invalid combined assignment:" << key.screenId << key.virtualDesktop
-                                  << key.activity;
-            continue;
-        }
-        const QString logContext = contextRuleName(key.screenId, key.virtualDesktop, key.activity);
-        const bool hadOld = oldEntries.contains(key);
-        const OldEntrySnapshot oldSnapshot = oldEntries.value(key);
-        // Empty id = mode-only pin round-tripping back in, not a deletion.
-        // Same hazard and same handling as applyBatchAssignments — see the
-        // full rationale there.
-        if (layoutId.isEmpty()) {
-            if (!hadOld) {
-                continue;
-            }
-        } else if (shouldSkipLayoutAssignment(layoutId, logContext)) {
-            continue;
-        }
-        const AssignmentEntry entry =
-            layoutId.isEmpty() ? oldSnapshot.entry : AssignmentEntry::fromLayoutId(layoutId, oldSnapshot.entry);
-        const int priority = hadOld ? oldSnapshot.priority : seedPriority++;
-        PWR::Rule rebuilt = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
-            QString(), key.screenId, key.virtualDesktop, key.activity, modeToWireString(entry.mode),
-            entry.snappingLayout, entry.tilingAlgorithm, priority, entry.scrollingTemplateLayout);
-        rebuilt.enabled = oldSnapshot.enabled;
-        if (hadOld && !oldSnapshot.id.isNull()) {
-            rebuilt.id = oldSnapshot.id;
-        }
-        // Merge, never replace — identical reasoning to applyBatchAssignments.
-        rebuilt.actions += oldSnapshot.preservedActions;
-        rebuilt.name = oldSnapshot.name;
-        rebuilt.managed = oldSnapshot.managed;
-        if (const auto keptIt = keptIndexById.constFind(rebuilt.id); keptIt != keptIndexById.cend()) {
-            kept[*keptIt] = rebuilt;
-        } else {
-            keptIndexById.insert(rebuilt.id, kept.size());
-            kept.append(rebuilt);
-        }
-        emittedKeys.insert(key);
-        ++count;
-        qCDebug(lcZonesLib) << "Batch: assigned layout" << layoutId << "to" << logContext;
-    }
-
-    liftNarrowerAssignmentsForCreated(kept, firstSeed);
-    m_ruleStore->setAllRules(kept);
-    // The PAYLOAD resolves under the CURRENT activity: layoutAssigned carries only (screenId, desktop,
-    // layoutPtr) and its consumers read that as the screen's live layout, so a
-    // Combined rule pinned to a non-current activity must not fan its layout
-    // out as though it were on screen.
-    emittedKeys.unite(droppedKeys);
-    for (const auto& [sid, desk] : std::as_const(endedSwitches)) {
-        emittedKeys.insert(CombinedAssignmentKey{sid, desk, QString()});
-    }
-    // Deduped on (screen, desktop): the payload is activity-independent, so
-    // several Combined keys on one screen+desktop would otherwise fan out
-    // byte-identical signals, each re-running the daemon's engine-screen
-    // re-derive. Same reasoning as applyBatchAssignments.
-    QSet<QPair<QString, int>> emitted;
-    for (const CombinedAssignmentKey& emitKey : std::as_const(emittedKeys)) {
-        const auto dedupKey = qMakePair(emitKey.screenId, emitKey.virtualDesktop);
-        if (emitted.contains(dedupKey)) {
-            continue;
-        }
-        emitted.insert(dedupKey);
-        emitLayoutAssigned(emitKey.screenId, emitKey.virtualDesktop,
-                           assignmentIdForScreen(emitKey.screenId, emitKey.virtualDesktop, m_currentActivity));
-    }
-    qCInfo(lcZonesLib) << "Batch set" << count << "combined assignments";
+    applyBatchAssignments(
+        assignments,
+        [](const CombinedAssignmentKey& key) {
+            return ContextDims{key.screenId, key.virtualDesktop, key.activity};
+        },
+        [](const ContextDims& ctx) {
+            return !ctx.screenId.isEmpty() && ctx.virtualDesktop > 0 && !ctx.activity.isEmpty();
+        },
+        PhosphorEngineRules::ContextRuleBridge::matchIsExactContextCombined,
+        [](const ContextDims& ctx) {
+            return ctx.virtualDesktop;
+        },
+        "combined");
 }
+
+namespace {
+// Adds the assignment of the context of @p rule to @p result, as the list
+// setters compare it (storedEntry()). So a caller can give back the list that it
+// read, and nothing changes.
+template<typename KeyT>
+void addAssignment(QHash<KeyT, AssignmentEntry>& result, const KeyT& key, const PWR::Rule& rule,
+                   const QList<PWR::Rule>& rules)
+{
+    if (!result.contains(key)) {
+        const ContextDims dims = decodeDims(rule.match);
+        result.insert(
+            key, storedEntry(rules, dims.screenId, dims.virtualDesktop, dims.activity).value_or(AssignmentEntry()));
+    }
+}
+} // namespace
 
 // NOTE (shared by the three projections below): the value is the decoded
 // AssignmentEntry — mode plus all three payload fields — so the D-Bus
@@ -728,7 +436,8 @@ void LayoutRegistry::setAllCombinedAssignments(const QHash<CombinedAssignmentKey
 QHash<CombinedAssignmentKey, AssignmentEntry> LayoutRegistry::combinedAssignments() const
 {
     QHash<CombinedAssignmentKey, AssignmentEntry> result;
-    for (const PWR::Rule& rule : m_ruleStore->ruleSet().rules()) {
+    const QList<PWR::Rule>& rules = m_ruleStore->ruleSet().rules();
+    for (const PWR::Rule& rule : rules) {
         // Strict Combined-only classifier — Activity-only and Desktop-only
         // rules stay in their own projections.
         //
@@ -745,8 +454,7 @@ QHash<CombinedAssignmentKey, AssignmentEntry> LayoutRegistry::combinedAssignment
             continue;
         }
         const ContextDims dims = decodeDims(rule.match);
-        result[CombinedAssignmentKey{dims.screenId, dims.virtualDesktop, dims.activity}] =
-            entryFromRuleMatchActions(rule);
+        addAssignment(result, CombinedAssignmentKey{dims.screenId, dims.virtualDesktop, dims.activity}, rule, rules);
     }
     return result;
 }
@@ -754,10 +462,11 @@ QHash<CombinedAssignmentKey, AssignmentEntry> LayoutRegistry::combinedAssignment
 QHash<QString, AssignmentEntry> LayoutRegistry::screenAssignments() const
 {
     QHash<QString, AssignmentEntry> result;
-    for (const PWR::Rule& rule : m_ruleStore->ruleSet().rules()) {
+    const QList<PWR::Rule>& rules = m_ruleStore->ruleSet().rules();
+    for (const PWR::Rule& rule : rules) {
         // No purity gate, for the same reason as combinedAssignments.
         if (hasEngineModeAction(rule) && matchIsExactContextBase(rule.match)) {
-            result[decodeDims(rule.match).screenId] = entryFromRuleMatchActions(rule);
+            addAssignment(result, decodeDims(rule.match).screenId, rule, rules);
         }
     }
     return result;
@@ -766,7 +475,8 @@ QHash<QString, AssignmentEntry> LayoutRegistry::screenAssignments() const
 QHash<QPair<QString, int>, AssignmentEntry> LayoutRegistry::desktopAssignments() const
 {
     QHash<QPair<QString, int>, AssignmentEntry> result;
-    for (const PWR::Rule& rule : m_ruleStore->ruleSet().rules()) {
+    const QList<PWR::Rule>& rules = m_ruleStore->ruleSet().rules();
+    for (const PWR::Rule& rule : rules) {
         // Use the same per-desktop family classifier the batch setter uses,
         // so a window-property rule carrying an engine-mode action plus an
         // incidental VirtualDesktop== predicate cannot leak in.
@@ -775,7 +485,7 @@ QHash<QPair<QString, int>, AssignmentEntry> LayoutRegistry::desktopAssignments()
             continue;
         }
         const ContextDims dims = decodeDims(rule.match);
-        result[qMakePair(dims.screenId, dims.virtualDesktop)] = entryFromRuleMatchActions(rule);
+        addAssignment(result, qMakePair(dims.screenId, dims.virtualDesktop), rule, rules);
     }
     return result;
 }
@@ -783,7 +493,8 @@ QHash<QPair<QString, int>, AssignmentEntry> LayoutRegistry::desktopAssignments()
 QHash<QPair<QString, QString>, AssignmentEntry> LayoutRegistry::activityAssignments() const
 {
     QHash<QPair<QString, QString>, AssignmentEntry> result;
-    for (const PWR::Rule& rule : m_ruleStore->ruleSet().rules()) {
+    const QList<PWR::Rule>& rules = m_ruleStore->ruleSet().rules();
+    for (const PWR::Rule& rule : rules) {
         // Use the STRICT per-activity classifier (Activity-only, no
         // Combined) so screen+desktop+activity rules are NOT projected
         // into (screen, activity) here — the resulting QHash would
@@ -797,7 +508,7 @@ QHash<QPair<QString, QString>, AssignmentEntry> LayoutRegistry::activityAssignme
             continue;
         }
         const ContextDims dims = decodeDims(rule.match);
-        result[qMakePair(dims.screenId, dims.activity)] = entryFromRuleMatchActions(rule);
+        addAssignment(result, qMakePair(dims.screenId, dims.activity), rule, rules);
     }
     return result;
 }

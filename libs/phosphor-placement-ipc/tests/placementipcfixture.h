@@ -442,8 +442,9 @@ private Q_SLOTS:
         QVERIFY(m_dataDir.isValid());
         const QString algorithms = m_dataDir.path() + QStringLiteral("/phosphor-works/algorithms");
         QVERIFY(QDir().mkpath(algorithms));
-        QVERIFY(QFile::copy(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR "/algorithms/bsp.luau"),
-                            algorithms + QStringLiteral("/bsp.luau")));
+        for (const QString& name : {QStringLiteral("/bsp.luau"), QStringLiteral("/columns.luau")}) {
+            QVERIFY(QFile::copy(QStringLiteral(PHOSPHOR_ENGINE_DATA_DIR "/algorithms") + name, algorithms + name));
+        }
         qputenv("XDG_DATA_DIRS", m_dataDir.path().toUtf8());
         PhosphorPaths::setAppDirectoryName(QStringLiteral("test-placement-ipc"));
         PhosphorEngineRules::registerAllActions(PhosphorRules::ActionRegistry::instance());

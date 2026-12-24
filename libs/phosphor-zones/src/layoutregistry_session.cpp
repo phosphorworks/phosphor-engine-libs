@@ -240,13 +240,11 @@ AssignmentEntry LayoutRegistry::seedEntryForWrite(const QString& screenId, int v
         }
     }
     // A wider cascade entry must not bleed its fields into a new narrower
-    // entry, so only the rule that pins exactly this tuple seeds it. A session
+    // entry, so only the rules that pin exactly this tuple seed it. A session
     // write starts from it too: the session entry then carries the fields
     // that a saved write would have kept.
-    if (const PhosphorRules::Rule* existing = findExactContextRule(screenId, virtualDesktop, activity)) {
-        return entryFromRuleMatchActions(*existing);
-    }
-    return {};
+    return RuleHelpers::storedEntry(m_ruleStore->ruleSet().rules(), screenId, virtualDesktop, activity)
+        .value_or(AssignmentEntry());
 }
 
 bool LayoutRegistry::writeAssignment(const QString& screenId, int virtualDesktop, const QString& activity,

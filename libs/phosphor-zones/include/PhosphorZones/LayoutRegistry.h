@@ -613,6 +613,10 @@ public:
         return m_previousLayout;
     }
 
+    /// Assign a layout to a context. A saved assignment takes effect also when
+    /// the user switched its rule off: it switches the rule on. The rule keeps
+    /// its other actions switched off, and the assignment gets a rule of its own.
+    /// The other functions that assign one context do the same.
     Q_INVOKABLE void assignLayout(const QString& screenId, int virtualDesktop, const QString& activity, Layout* layout);
     Q_INVOKABLE void assignLayoutById(const QString& screenId, int virtualDesktop, const QString& activity,
                                       const QString& layoutId);
@@ -646,8 +650,11 @@ public:
 
     /// Upsert or clear a batch of per-context assignment entries directly in
     /// the backing RuleStore in one locked, 3-way-merged save. Preserves each
-    /// existing rule's id, name, enabled state, priority, managed flag, and
-    /// non-assignment actions. A clear removes a rule that holds nothing else.
+    /// existing rule's id, name, priority, managed flag, and non-assignment
+    /// actions. An assignment takes effect, so its rule is switched on, and a rule
+    /// without an engine mode gets the priority of a new one. A clear takes the
+    /// assignment from each enabled rule of the context, and removes a rule that
+    /// holds nothing else.
     /// Returns false if the store refused to persist (for example, unreadable
     /// rules.json or lock failure). Nothing changed then, so the caller can try
     /// the same entries again.
@@ -1072,13 +1079,17 @@ public:
     Q_INVOKABLE bool hasExplicitAssignment(const QString& screenId, int virtualDesktop = 0,
                                            const QString& activity = QString()) const;
 
-    /// The EXPLICIT assignment entry pinned by this exact context tuple's
-    /// rule, or a default entry when none exists. Unlike the cascade
+    /// As @ref hasExplicitAssignment, but only a rule that is switched on counts.
+    bool hasEnabledAssignment(const QString& screenId, int virtualDesktop, const QString& activity) const;
+
+    /// The EXPLICIT assignment entry pinned by the rules of this exact context
+    /// tuple, or a default entry when none exists. Each slot comes from the
+    /// enabled rule with the highest priority that fills it. When all of these
+    /// rules are switched off, it is the entry of one of them. Unlike the cascade
     /// resolvers this never falls back to wider scopes or defaults — it is
     /// the UI's explicit-vs-resolved discriminator (the Monitors page must
     /// not re-pin a cascade default as explicit when carrying sibling-mode
-    /// fields through a mode toggle). Like @ref hasExplicitAssignment it is
-    /// blind to the rule's @c enabled flag; see its definition comment.
+    /// fields through a mode toggle).
     AssignmentEntry exactContextEntry(const QString& screenId, int virtualDesktop, const QString& activity) const;
 
     /// Whether the exact-context rule for this tuple DECLARES an engine mode,
@@ -1240,7 +1251,10 @@ public:
     ///         a reviving global enable apart from one that changed nothing.
     int restoreAutotileAssignments();
 
-    /// Batch setters - clear existing, set new, save once at end.
+    /// Batch setters: assign what changed, clear the contexts of the family that
+    /// are not in the list, and save once.
+    /// A rule that the user switched off comes on only when its layout changes,
+    /// so a caller can give back the list that it read.
     void setAllScreenAssignments(const QHash<QString, QString>& assignments);
     void setAllDesktopAssignments(const QHash<QPair<QString, int>, QString>& assignments);
     void setAllActivityAssignments(const QHash<QPair<QString, QString>, QString>& assignments);
@@ -1700,7 +1714,7 @@ private:
     /// True if a rule whose match is exactly the context shape
     /// (context-only All{ScreenId==,VirtualDesktop==,Activity==} for the
     /// pinned dims) exists in the rule set — carrying ANY assignment-family
-    /// action (a layout-only rule counts; see the shape-fallback note on
+    /// action (a layout-only rule counts; see the note on
     /// @ref findExactContextRule). A disabled rule still counts.
     bool hasExactContextRule(const QString& screenId, int virtualDesktop, const QString& activity) const;
 
@@ -1708,13 +1722,14 @@ private:
     /// tuple, or nullptr if none exists. The returned pointer aliases into the
     /// borrowed rule set and is valid only until the next rule-set mutation.
     /// This is the single exact-shape scan — @ref exactContextRuleId and
-    /// @ref hasExactContextRule are thin wrappers, and the assignment mutators
-    /// read the winning rule's actions through it directly (so a wider cascade
-    /// entry never bleeds its tilingAlgorithm into a new narrower rule).
-    /// The scan ignores the rule's @c enabled state (so an upsert updates a
-    /// disabled rule in place rather than appending a duplicate) but rejects
+    /// @ref hasExactContextRule are thin wrappers. The entry of a context can
+    /// have slots of several rules, so @ref exactContextEntry and the writers do
+    /// not read it from this rule alone.
+    /// Of several such rules, the one in effect counts: the enabled one with
+    /// the highest priority. A disabled rule counts when no enabled one matches
+    /// (so an upsert updates it rather than appending a duplicate). The scan rejects
     /// any match carrying a window-property leaf — only a pure context-only
-    /// match is an exact context rule. NOTE: the shape fallback also claims
+    /// match is an exact context rule. NOTE: the scan also claims
     /// a LAYOUT-ONLY rule (one with no SetEngineMode action); an explicit
     /// KCM assignment for that tuple then rebuilds it as a full
     /// assignment-slot rule — deliberate, since an explicit per-context assignment owns its
@@ -1755,14 +1770,9 @@ private:
     /// Upsert a context assignment rule: replace the exact-shape rule if one
     /// exists, else add a new one. Persists through the store.
     ///
-    /// @return true when a write was ISSUED to the store (the update arm does
-    /// not re-check RuleSet::updateRule's own result — the rule is known to
-    /// exist because the upsert just found it). An update whose
-    /// rebuilt rule equals the stored one returns FALSE without writing —
-    /// RuleSet::updateRule has no equality check, so an identical re-apply
-    /// would otherwise bump the revision (dropping every context cache and
-    /// rewriting rules.json) and make the caller emit layoutAssigned for a
-    /// layout that did not change.
+    /// @return true when a write was issued to the store. An assignment that is
+    /// stored and in effect already returns FALSE without a write, because each
+    /// write drops the context caches and rewrites rules.json.
     ///
     /// The return reports whether the STORE was written. Callers must NOT gate
     /// @c layoutAssigned on it: that signal is the sole trigger for
@@ -1822,26 +1832,19 @@ private:
     QSet<QPair<QString, int>> flipSessionAssignmentModes(AssignmentEntry::Mode target,
                                                          const std::function<bool(const AssignmentEntry&)>& shouldFlip);
 
-    /// Remove the exact-shape context assignment rule for a tuple, if any.
-    /// Returns true if a rule was removed.
+    /// Take the assignment from each enabled rule of exactly this tuple, or from
+    /// the disabled one when none is enabled. A rule with other actions keeps
+    /// them, and one without is removed. Returns true if a rule changed.
     bool removeAssignmentRule(const QString& screenId, int virtualDesktop, const QString& activity);
 
-    /// Shared driver behind the three @c setAll*Assignments batch setters:
-    /// snapshot existing exact-context entries, drop the addressed rule
-    /// family, rebuild it from @p assignments, commit once, and emit one
-    /// @c layoutAssigned per stored screen. @p decode maps a hash key to its
-    /// cascade context, @p valid rejects an ill-formed context for the
-    /// family, @p familyMatches selects which existing rules to drop,
-    /// @p emitDesktop is the desktop the closing @c layoutAssigned signal is
-    /// computed under, and @p label names the family in log output. There is
-    /// no activity counterpart: the emit payload always resolves under the
-    /// CURRENT activity, because @c layoutAssigned carries no activity of its
-    /// own and its consumers read it as the screen's live layout. Only ever
-    /// instantiated from layoutregistry_batch.cpp, where it is defined
-    /// alongside its callers.
-    template<typename KeyT, typename DecodeFn, typename ValidFn, typename FamilyFn>
+    /// Shared driver behind the @c setAll*Assignments setters: assign each
+    /// changed entry of the list, clear the contexts of the family that are not
+    /// in it, commit once and emit @c layoutAssigned per (screen, desktop).
+    /// Only ever instantiated from layoutregistry_batch.cpp, where it is
+    /// defined and its parameters are described.
+    template<typename KeyT, typename DecodeFn, typename ValidFn, typename FamilyFn, typename EmitFn>
     void applyBatchAssignments(const QHash<KeyT, QString>& assignments, DecodeFn decode, ValidFn valid,
-                               FamilyFn familyMatches, int emitDesktop, const char* label);
+                               FamilyFn familyMatches, EmitFn emitDesktop, const char* label);
 
     /// Synthesize the level-1 global default into an AssignmentEntry,
     /// IGNORING the global suppress setting. Three-tier precedence:
