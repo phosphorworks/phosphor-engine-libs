@@ -19,6 +19,8 @@
 #include <QDBusError>
 #include <QDBusMessage>
 #include <QDBusPendingCall>
+#include <QDir>
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
@@ -92,6 +94,11 @@ private Q_SLOTS:
     void failedFetchOnADirtyPageRaisesTheConflict();
     void storeBacked_commitsDirectlyWithThreeWayMergeAndZeroDBus();
     void storeBacked_reloadAndRevertDoNotDoubleLoad();
+    void storeBacked_brokenFileRefusesEachSave();
+    void storeBacked_refusedSaveKeepsTheRulesOfAnotherProcess_data();
+    void storeBacked_refusedSaveKeepsTheRulesOfAnotherProcess();
+    void storeBacked_repairedFileWithOtherRulesWarns();
+    void storeBacked_repairedFileWithKnownRulesIsOverwritten();
 };
 
 /// A controller made with the default daemon calls fetches the rules when it
@@ -1754,7 +1761,7 @@ void TestRuleController::storeBacked_commitsDirectlyWithThreeWayMergeAndZeroDBus
         QVERIFY(externalStore.addRule(externalRule));
     }
 
-    // Committing writes directly through RuleStore::setAllRules() (locked +
+    // Committing writes directly through RuleStore::commitAllRules() (locked +
     // 3-way merged) with zero D-Bus calls, preserving BOTH local and external rules.
     QSignalSpy applied(&controller, &RuleController::applyResult);
     controller.apply();
@@ -1844,6 +1851,197 @@ void TestRuleController::storeBacked_reloadAndRevertDoNotDoubleLoad()
         QVERIFY(!controller.isDirty());
         QCOMPARE(controller.model()->rowCount(), 3);
     }
+}
+
+namespace {
+
+bool writeFile(const QString& path, const QByteArray& content)
+{
+    QFile file(path);
+    return file.open(QIODevice::WriteOnly | QIODevice::Truncate) && file.write(content) == content.size();
+}
+
+QByteArray readFile(const QString& path)
+{
+    QFile file(path);
+    return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+}
+
+/// The ids of the rules in the file.
+QSet<QUuid> idsInFile(const QString& path)
+{
+    const RuleStore store(path);
+    QSet<QUuid> ids;
+    for (const Rule& rule : store.ruleSet().rules()) {
+        ids.insert(rule.id);
+    }
+    return ids;
+}
+
+} // namespace
+
+/// With rules.json broken, no save says that it worked, and the file stays as
+/// it is. After the repair, the same save works.
+void TestRuleController::storeBacked_brokenFileRefusesEachSave()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const Rule base = floatApp(QStringLiteral("base-app"));
+    const Rule local = floatApp(QStringLiteral("local-app"));
+    RuleStore store(path);
+    QVERIFY(store.setAllRules({base}));
+    RuleController controller{scopedPageId(QStringLiteral("rules")), &store};
+    controller.stageUserRules({base, local});
+    const QByteArray good = readFile(path);
+    const QByteArray broken = QByteArrayLiteral("{ broken user edit");
+    QVERIFY(writeFile(path, broken));
+
+    QSignalSpy applied(&controller, &RuleController::applyResult);
+    for (int i = 0; i < 3; ++i) {
+        controller.apply();
+        QCOMPARE(applied.count(), i + 1);
+        QVERIFY(!applied.at(i).at(0).toBool());
+        QVERIFY(controller.isDirty());
+        QCOMPARE(controller.model()->rowCount(), 2);
+        QCOMPARE(readFile(path), broken);
+    }
+
+    // The page asks for the rules while the file is broken, which counts as a
+    // conflict. It is over when the file has the same rules again.
+    controller.reload();
+    QVERIFY(controller.daemonChangedWhileDirty());
+    // The message names the cause, not the conflict.
+    controller.apply();
+    QVERIFY(!applied.last().at(0).toBool());
+    QVERIFY(applied.last().at(1).toString().contains(QLatin1String("rules.json")));
+    QVERIFY(writeFile(path, good));
+    controller.apply();
+    QVERIFY(applied.last().at(0).toBool());
+    QVERIFY(!controller.daemonChangedWhileDirty());
+    QVERIFY(!controller.isDirty());
+    QCOMPARE(idsInFile(path), QSet<QUuid>({base.id, local.id}));
+}
+
+void TestRuleController::storeBacked_refusedSaveKeepsTheRulesOfAnotherProcess_data()
+{
+    QTest::addColumn<bool>("watched");
+    QTest::newRow("the watcher loads the file") << true;
+    QTest::newRow("no load before the next save") << false;
+}
+
+/// Another process adds a rule and the save is refused. The page warns when
+/// the watcher loads the file, and the next save never deletes the rule.
+void TestRuleController::storeBacked_refusedSaveKeepsTheRulesOfAnotherProcess()
+{
+    QFETCH(bool, watched);
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const Rule base = floatApp(QStringLiteral("base-app"));
+    const Rule local = floatApp(QStringLiteral("local-app"));
+    const Rule external = floatApp(QStringLiteral("external-app"));
+    RuleStore store(path);
+    QVERIFY(store.setAllRules({base}));
+    RuleController controller{scopedPageId(QStringLiteral("rules")), &store};
+    controller.stageUserRules({base, local});
+    {
+        RuleStore other(path);
+        QVERIFY(other.addRule(external));
+    }
+
+    // A directory in the place of the lock file refuses the save.
+    const QString lock = path + QStringLiteral(".lock");
+    QFile::remove(lock);
+    QVERIFY(QDir().mkpath(lock));
+    QSignalSpy applied(&controller, &RuleController::applyResult);
+    controller.apply();
+    QVERIFY(!applied.last().at(0).toBool());
+    QVERIFY(controller.isDirty());
+    QVERIFY(QDir().rmdir(lock));
+
+    if (watched) {
+        store.load();
+        QVERIFY(controller.daemonChangedWhileDirty());
+        controller.apply();
+        QVERIFY(!applied.last().at(0).toBool());
+        QCOMPARE(idsInFile(path), QSet<QUuid>({base.id, external.id}));
+        return;
+    }
+    controller.apply();
+    QVERIFY(applied.last().at(0).toBool());
+    QCOMPARE(idsInFile(path), QSet<QUuid>({base.id, local.id, external.id}));
+    QCOMPARE(controller.model()->rowCount(), 3);
+}
+
+/// The repaired file has a rule that the page does not know. The next save
+/// warns and does not delete it.
+void TestRuleController::storeBacked_repairedFileWithOtherRulesWarns()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const Rule base = floatApp(QStringLiteral("base-app"));
+    const Rule external = floatApp(QStringLiteral("external-app"));
+    RuleStore store(path);
+    QVERIFY(store.setAllRules({base}));
+    RuleController controller{scopedPageId(QStringLiteral("rules")), &store};
+    controller.stageUserRules({base, floatApp(QStringLiteral("local-app"))});
+    QVERIFY(writeFile(path, QByteArrayLiteral("{ broken user edit")));
+    QSignalSpy applied(&controller, &RuleController::applyResult);
+    controller.apply();
+    QVERIFY(!applied.last().at(0).toBool());
+
+    QVERIFY(QFile::remove(path));
+    {
+        RuleStore other(path);
+        QVERIFY(other.setAllRules({base, external}));
+    }
+    // Also "Save anyway" warns first, because the page did not show this rule.
+    controller.asyncCommit(true);
+    QVERIFY(!applied.last().at(0).toBool());
+    QVERIFY(controller.daemonChangedWhileDirty());
+    QVERIFY(controller.isDirty());
+    QCOMPARE(idsInFile(path), QSet<QUuid>({base.id, external.id}));
+    controller.apply();
+    QVERIFY(!applied.last().at(0).toBool());
+    QCOMPARE(idsInFile(path), QSet<QUuid>({base.id, external.id}));
+    // The user saw the warning, and overwrites.
+    controller.asyncCommit(true);
+    QVERIFY(applied.last().at(0).toBool());
+    QVERIFY(!idsInFile(path).contains(external.id));
+}
+
+/// The page warned about a rule before the file broke. After a repair with the
+/// same rules, "Save anyway" works at the first click.
+void TestRuleController::storeBacked_repairedFileWithKnownRulesIsOverwritten()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const QString path = dir.filePath(QStringLiteral("rules.json"));
+    const Rule base = floatApp(QStringLiteral("base-app"));
+    const Rule local = floatApp(QStringLiteral("local-app"));
+    RuleStore store(path);
+    QVERIFY(store.setAllRules({base}));
+    RuleController controller{scopedPageId(QStringLiteral("rules")), &store};
+    controller.stageUserRules({base, local});
+    {
+        RuleStore other(path);
+        QVERIFY(other.addRule(floatApp(QStringLiteral("external-app"))));
+    }
+    store.load();
+    QVERIFY(controller.daemonChangedWhileDirty());
+
+    const QByteArray good = readFile(path);
+    QVERIFY(writeFile(path, QByteArrayLiteral("{ broken user edit")));
+    QSignalSpy applied(&controller, &RuleController::applyResult);
+    controller.asyncCommit(true);
+    QVERIFY(!applied.last().at(0).toBool());
+    QVERIFY(store.loadFailed());
+    QVERIFY(writeFile(path, good));
+    controller.asyncCommit(true);
+    QVERIFY(applied.last().at(0).toBool());
+    QCOMPARE(idsInFile(path), QSet<QUuid>({base.id, local.id}));
 }
 
 QTEST_MAIN(TestRuleController)

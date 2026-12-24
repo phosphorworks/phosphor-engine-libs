@@ -238,6 +238,232 @@ private Q_SLOTS:
         QCOMPARE(stored.count(), 1);
     }
 
+    /// A value that another process just wrote does not survive the reset.
+    void resetTakesAConfigValueOfAnotherProcess()
+    {
+        Settings settings;
+        const int threshold = settings.adjacentThreshold();
+        QVERIFY(changeAndSave(settings));
+        {
+            Settings other;
+            other.setAdjacentThreshold(threshold + 5);
+            QVERIFY(other.save());
+        }
+        QVERIFY(settings.reset());
+        QCOMPARE(settings.adjacentThreshold(), threshold);
+        const Settings again;
+        QCOMPARE(again.adjacentThreshold(), threshold);
+        QVERIFY(again.showOsd());
+    }
+
+    /// A reset that fails takes the value of another process from the file, and
+    /// tells each kind of listener.
+    void failedResetAnnouncesAValueOfAnotherProcess()
+    {
+        Settings settings;
+        const int threshold = settings.adjacentThreshold();
+        QVERIFY(changeAndSave(settings));
+        {
+            Settings other;
+            other.setAdjacentThreshold(threshold + 5);
+            QVERIFY(other.setHostValue(hostGroup(), hostKey(), true));
+            QVERIFY(other.save());
+        }
+        // A directory in the place of the lock file refuses the write.
+        const QString lock = ConfigDefaults::configFilePath() + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        const QSignalSpy thresholds(&settings, &Settings::adjacentThresholdChanged);
+        const QSignalSpy values(&settings, &Settings::valueChanged);
+        const QSignalSpy hostValues(&settings, &Settings::hostValueChanged);
+        const QSignalSpy changed(&settings, &Settings::settingsChanged);
+        QVERIFY(!settings.reset());
+        QCOMPARE(settings.resetProblem(), Settings::ResetProblem::ConfigNotWritten);
+        QCOMPARE(settings.adjacentThreshold(), threshold + 5);
+        QCOMPARE(thresholds.count(), 1);
+        QCOMPARE(values.count(), 2);
+        QCOMPARE(hostValues.count(), 1);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(QDir().rmdir(lock));
+        QVERIFY(settings.reset());
+        QCOMPARE(settings.adjacentThreshold(), threshold);
+    }
+
+    /// A reset that fails takes a per-screen value of another process, and the
+    /// listener that hears of it finds the unsaved edits in their place.
+    void failedResetAnnouncesWithTheEditsBack()
+    {
+        Settings settings;
+        QVERIFY(changeAndSave(settings));
+        const int edited = settings.shaderFrameRate() == 45 ? 60 : 45;
+        settings.setShaderFrameRate(edited);
+        {
+            Settings other;
+            other.setPerScreenAutotileSetting(kMonitor, QStringLiteral("InnerGap"), 17);
+            QVERIFY(other.save());
+        }
+        const QString lock = ConfigDefaults::configFilePath() + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        QList<int> heard;
+        connect(&settings, &Settings::settingsChanged, &settings, [&] {
+            heard.append(settings.shaderFrameRate());
+        });
+        QVERIFY(!settings.reset());
+        QCOMPARE(settings.getPerScreenAutotileSettings(kMonitor).value(QStringLiteral("InnerGap")).toInt(), 17);
+        QCOMPARE(heard, QList<int>{edited});
+        QCOMPARE(settings.shaderFrameRate(), edited);
+        QVERIFY(QDir().rmdir(lock));
+    }
+
+    /// The per-screen value of the other process and the disable lists that
+    /// cannot come back make one settingsChanged. A listener of the rules that
+    /// reloads the settings hears of the per-screen value from the reset only.
+    void failedResetAnnouncesEachChangeOnce_data()
+    {
+        QTest::addColumn<bool>("listsLost");
+        QTest::newRow("the lists come back") << false;
+        QTest::newRow("the lists stay reset") << true;
+    }
+
+    void failedResetAnnouncesEachChangeOnce()
+    {
+        QFETCH(bool, listsLost);
+        PhosphorRules::RuleStore store(ConfigDefaults::rulesFilePath());
+        Settings settings(&store, nullptr);
+        QVERIFY(changeAndSave(settings));
+        const QString lock = ConfigDefaults::configFilePath() + QStringLiteral(".lock");
+        int calls = 0;
+        QList<int> gapsWhenTheRulesAreBack;
+        const auto gap = [&settings] {
+            return settings.getPerScreenAutotileSettings(kMonitor).value(QStringLiteral("InnerGap")).toInt();
+        };
+        connect(&store, &PhosphorRules::RuleStore::rulesChanged, &store, [&] {
+            if (++calls == 1) {
+                Settings other;
+                other.setPerScreenAutotileSetting(kMonitor, QStringLiteral("InnerGap"), 17);
+                QVERIFY(other.save());
+                QFile::remove(lock);
+                QVERIFY(QDir().mkpath(lock));
+                if (listsLost) {
+                    QVERIFY(breakFile(store.filePath()));
+                }
+                return;
+            }
+            gapsWhenTheRulesAreBack.append(gap());
+            settings.reloadPreservingLocalEdits();
+        });
+        const QSignalSpy perScreen(&settings, &Settings::perScreenAutotileSettingsChanged);
+        const QSignalSpy changed(&settings, &Settings::settingsChanged);
+        QVERIFY(!settings.reset());
+        QCOMPARE(settings.resetProblem(),
+                 listsLost ? Settings::ResetProblem::OnlyDisableLists : Settings::ResetProblem::ConfigNotWritten);
+        QCOMPARE(gapsWhenTheRulesAreBack, listsLost ? QList<int>() : QList<int>{17});
+        QCOMPARE(gap(), 17);
+        QCOMPARE(perScreen.count(), 1);
+        QCOMPARE(changed.count(), 1);
+        QVERIFY(QDir().rmdir(lock));
+    }
+
+    /// The file has a proportion with the kind of a fixed width, and an unsaved
+    /// edit makes the same value right. A reset that fails keeps the edit.
+    void failedResetKeepsAColumnWidth()
+    {
+        constexpr double Width = 0.7;
+        {
+            Settings seed;
+            seed.setScrollingDefaultColumnWidthKind(ConfigDefaults::scrollingWidthKindFixed());
+            seed.setScrollingDefaultColumnWidthValue(800);
+            QVERIFY(seed.save());
+        }
+        QJsonObject root = readConfigFile();
+        QJsonObject group = root.value(ConfigDefaults::scrollingGroup()).toObject();
+        QVERIFY(group.contains(ConfigDefaults::defaultColumnWidthValueKey()));
+        group.insert(ConfigDefaults::defaultColumnWidthValueKey(), Width);
+        root.insert(ConfigDefaults::scrollingGroup(), group);
+        QFile file(ConfigDefaults::configFilePath());
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write(QJsonDocument(root).toJson()) > 0);
+        file.close();
+
+        Settings settings;
+        QCOMPARE_GT(settings.scrollingDefaultColumnWidthValue(), 1.0);
+        settings.setScrollingDefaultColumnWidthKind(ConfigDefaults::scrollingWidthKindProportion());
+        settings.setScrollingDefaultColumnWidthValue(Width);
+        const QString lock = ConfigDefaults::configFilePath() + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        QVERIFY(!settings.reset());
+        QVERIFY(QDir().rmdir(lock));
+        QCOMPARE(settings.scrollingDefaultColumnWidthKind(), ConfigDefaults::scrollingWidthKindProportion());
+        QCOMPARE(settings.scrollingDefaultColumnWidthValue(), Width);
+    }
+
+    void resetWithAReloadInTheMiddle_data()
+    {
+        QTest::addColumn<bool>("reloaded");
+        QTest::addColumn<bool>("broken");
+        QTest::newRow("no reload") << false << false;
+        QTest::newRow("a reload") << true << false;
+        QTest::newRow("a reload, then config.json breaks") << true << true;
+    }
+
+    /// Another process writes config.json between the two files of the reset.
+    /// The reset takes that value too. The rows with a reload by a listener of
+    /// the rules guard the place where the reset reads the file again: it still
+    /// does everything or nothing, and keeps the unsaved edits when it fails.
+    void resetWithAReloadInTheMiddle()
+    {
+        QFETCH(bool, reloaded);
+        QFETCH(bool, broken);
+        PhosphorRules::RuleStore store(ConfigDefaults::rulesFilePath());
+        Settings settings(&store, nullptr);
+        const int threshold = settings.adjacentThreshold();
+        const int rate = settings.shaderFrameRate();
+        QVERIFY(changeAndSave(settings));
+        const int edited = rate == 45 ? 60 : 45;
+        settings.setShaderFrameRate(edited);
+        int calls = 0;
+        connect(&store, &PhosphorRules::RuleStore::rulesChanged, &store, [&] {
+            if (++calls == 1) {
+                Settings other;
+                other.setAdjacentThreshold(threshold + 5);
+                QVERIFY(other.save());
+                if (reloaded) {
+                    settings.reloadPreservingLocalEdits();
+                    QCOMPARE(settings.adjacentThreshold(), threshold + 5);
+                }
+                if (broken) {
+                    QVERIFY(breakFile(ConfigDefaults::configFilePath()));
+                }
+                return;
+            }
+            settings.reloadPreservingLocalEdits();
+        });
+        // Each listener hears of the value of the other process, and that it is
+        // gone again.
+        const QSignalSpy thresholds(&settings, &Settings::adjacentThresholdChanged);
+        QCOMPARE(settings.reset(), !broken);
+        QCOMPARE(calls, broken ? 2 : 1);
+        QCOMPARE(thresholds.count(), broken ? 1 : (reloaded ? 2 : 0));
+        if (broken) {
+            QCOMPARE(settings.resetProblem(), Settings::ResetProblem::ConfigNotWritten);
+            QVERIFY(!settings.showOsd());
+            QCOMPARE(settings.shaderFrameRate(), edited);
+            QCOMPARE(settings.adjacentThreshold(), threshold + 5);
+            QCOMPARE(settings.disabledMonitors(kMode), QStringList{kMonitor});
+            return;
+        }
+        for (const bool fresh : {false, true}) {
+            const Settings again;
+            const Settings& checked = fresh ? again : settings;
+            QVERIFY(checked.showOsd());
+            QCOMPARE(checked.adjacentThreshold(), threshold);
+            QCOMPARE(checked.shaderFrameRate(), rate);
+            QVERIFY(checked.disabledMonitors(kMode).isEmpty());
+        }
+    }
+
     /// When the disable lists cannot come back either, the result says so and
     /// the listeners hear of the lists.
     void resetThatCannotPutTheRulesBackSaysSo()
@@ -252,7 +478,9 @@ private Q_SLOTS:
             QVERIFY(breakFile(store.filePath()));
         });
         QSignalSpy lists(&settings, &Settings::disabledMonitorsChanged);
+        const QSignalSpy changed(&settings, &Settings::settingsChanged);
         QVERIFY(!settings.reset());
+        QCOMPARE(changed.count(), 1);
         QCOMPARE(settings.resetProblem(), Settings::ResetProblem::OnlyDisableLists);
         QVERIFY(!settings.showOsd());
         QVERIFY(settings.disabledMonitors(kMode).isEmpty());

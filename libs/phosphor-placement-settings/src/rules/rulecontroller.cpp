@@ -623,6 +623,30 @@ void RuleController::asyncCommit(bool force)
         Q_EMIT applyResult(true, QString());
         return;
     }
+    const auto refuseUnwritten = [this] {
+        Q_EMIT applyResult(false,
+                           PlacementI18n::tr("Could not save window rules to disk. Check that rules.json is "
+                                             "readable and writable."));
+    };
+    if (m_ruleStore && m_ruleStore->loadFailed()) {
+        // The store refuses each write until the next good load, so look at the
+        // file again. This is outside the commit guard, so that rules another
+        // process wrote meanwhile count as a conflict below.
+        const QList<Rule> known = m_ruleStore->ruleSet().rules();
+        m_ruleStore->load();
+        if (m_ruleStore->loadFailed()) {
+            refuseUnwritten();
+            return;
+        }
+        // "Save anyway" was for the rules that the page warned about, not for
+        // the ones that came only now.
+        force = force && m_ruleStore->ruleSet().rules() == known;
+    }
+    if (m_ruleStore && m_daemonChangedWhileDirty && !m_daemonRulesWhileDirty) {
+        // A broken file raised this conflict. The store tells nothing when the
+        // repaired file has the rules that it had, so compare them now.
+        loadFromStore(/*fromRevert=*/false);
+    }
     if (m_daemonChangedWhileDirty && !force) {
         qCWarning(lcConfig) << "RuleController::asyncCommit: refusing to push — daemon rules changed while the "
                                "page had staged edits; review or force-overwrite required";
@@ -640,11 +664,11 @@ void RuleController::asyncCommit(bool force)
             return;
         }
         const QScopedValueRollback<bool> commitGuard(m_committingToStore, true);
-        if (!m_ruleStore->setAllRules(rules)) {
-            m_ruleStore->load();
-            Q_EMIT applyResult(false,
-                               PlacementI18n::tr("Could not save window rules to disk. Check that rules.json is "
-                                                 "readable and writable."));
+        // commitAllRules() keeps the old rules when the write is refused. Do not
+        // load here. The page would not learn of the rules of another process,
+        // and its next save would delete them.
+        if (!m_ruleStore->commitAllRules(rules)) {
+            refuseUnwritten();
             return;
         }
         // Reload under the guard so the model and baseline adopt any concurrent

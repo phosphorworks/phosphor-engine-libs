@@ -1247,7 +1247,7 @@ void EngineRuntime::initEnginesAndWiring()
             &ControlService::notifyShortcutsChanged);
 
     // Handle KCM assignment change resnap/OSD. This runs AFTER the KCM's batch
-    // save completes (all setAssignmentEntry + notifyReload finished), so all
+    // save completes (every setAssignmentEntry finished), so all
     // assignments and settings are fully committed. Separated from settingsChanged
     // handler to avoid feedback loops with autotile/snapping transitions. The
     // handler body lives in init_assignment_apply.cpp.

@@ -587,6 +587,12 @@ public:
     void setAssignmentEntryDirect(const QString& screenId, int virtualDesktop, const QString& activity,
                                   const AssignmentEntry& entry);
 
+    /// Read rules.json again when the last read failed. The store refuses each
+    /// write until a read succeeds. A caller that builds entries from
+    /// @ref exactContextEntry calls this first, so that they start from the
+    /// repaired file.
+    void rereadRulesAfterFailure();
+
     /// One assignment context entry for @ref saveAssignmentEntries.
     struct AssignmentUpdate
     {
@@ -600,7 +606,8 @@ public:
     /// backing RuleStore in one locked, 3-way-merged save. Preserves each
     /// existing rule's id, name, enabled state, priority, managed flag, and
     /// non-assignment actions. Returns false if the store refused to persist
-    /// (for example, unreadable rules.json or lock failure).
+    /// (for example, unreadable rules.json or lock failure). Nothing changed
+    /// then, so the caller can try the same entries again.
     [[nodiscard]] bool saveAssignmentEntries(const QList<AssignmentUpdate>& updates);
 
     /// Assign @p templateId as the context's scrolling TEMPLATE (the native
@@ -1643,7 +1650,10 @@ private:
                                                           const QString& activity, const ScreenShape& shape,
                                                           std::optional<AssignmentEntry> rules) const;
     /// Drop each session entry on @p screenId whose key covers the tuple.
-    void dropSessionAssignmentsCovering(const QString& screenId, int virtualDesktop, const QString& activity);
+    /// Returns the (screen, desktop) pairs dropped. Desktop 0 is a pair for
+    /// every desktop.
+    QSet<QPair<QString, int>> dropSessionAssignmentsCovering(const QString& screenId, int virtualDesktop,
+                                                             const QString& activity);
     /// Drop each session entry that names @p layoutId as its snapping layout
     /// or scrolling template. Returns the (screen, desktop) pairs dropped.
     QSet<QPair<QString, int>> dropSessionAssignmentsNaming(const QString& layoutId);

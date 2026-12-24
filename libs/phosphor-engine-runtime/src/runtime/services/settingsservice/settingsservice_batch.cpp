@@ -69,11 +69,9 @@ bool SettingsService::setSettings(const QVariantMap& settings)
     // handler invocations (autotile transitions, KWin effect reloads) mid-batch
     // with partially-applied state. QSignalBlocker suppresses emissions outright
     // (it does not queue them), so everything the batch changed must be re-emitted
-    // explicitly after the blocker scope closes — see below. (This used to say the
-    // KCM's notifyReload() drives the reload; it does not, and the writer is the
-    // settings app rather than the KCM anyway — it writes config in-process.
-    // Nothing in this tree calls setSettings at all; it is a published D-Bus
-    // surface for external clients.)
+    // explicitly after the blocker scope closes — see below. Nothing in
+    // this tree calls setSettings. It is a published D-Bus surface for external
+    // clients.
     //
     // Adopt any external write before the blocker goes up, so its
     // announcement is not swallowed: a composite setter in the batch refreshes

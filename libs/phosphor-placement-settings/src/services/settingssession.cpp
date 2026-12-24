@@ -444,8 +444,7 @@ void SettingsSession::defaults()
     ScopedFlag loadingScope(m_loading);
 
     // Nothing below may proceed on a reset that did not land. Settings::reset()
-    // puts back what it changed, so the staging and the managed rules of the
-    // service must stay too.
+    // puts back what it changed, so the staged edits must stay too.
     if (!m_s.settings->reset()) {
         QLatin1String reason = ReasonResetNotWritten;
         switch (m_s.settings->resetProblem()) {

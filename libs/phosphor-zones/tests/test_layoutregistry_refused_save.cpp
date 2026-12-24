@@ -18,7 +18,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QRectF>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -142,6 +144,154 @@ private Q_SLOTS:
         QCOMPARE(layoutInFile(), second);
         m_registry->assignLayout(kScreen, 1, QString(), nullptr);
         QCOMPARE(layoutInFile(), QString());
+    }
+
+    void savedEntries_data()
+    {
+        QTest::addColumn<bool>("broken");
+        QTest::newRow("the file is broken") << true;
+        QTest::newRow("the file is locked") << false;
+    }
+
+    /// A save of assignment entries that is refused changes nothing, also the
+    /// second time. The same save works when the cause is gone.
+    void savedEntries()
+    {
+        QFETCH(bool, broken);
+        m_registry->assignLayout(kScreen, 1, QString(), m_first);
+        m_registry->setSessionOnlyLayoutSwitchProvider([] {
+            return true;
+        });
+        {
+            const LayoutRegistry::LayoutSwitchScope layoutSwitch(m_registry.get());
+            m_registry->assignLayout(kScreen, 1, QString(), m_second);
+        }
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+        const auto readAll = [this] {
+            QFile file(m_store->filePath());
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const QByteArray good = readAll();
+        const QString lock = m_store->filePath() + QStringLiteral(".lock");
+        if (broken) {
+            breakTheFile();
+        } else {
+            QFile::remove(lock);
+            QVERIFY(QDir().mkpath(lock));
+        }
+        const QByteArray before = readAll();
+        AssignmentEntry entry;
+        entry.mode = AssignmentEntry::Snapping;
+        entry.snappingLayout = m_second->id().toString();
+        const QList<LayoutRegistry::AssignmentUpdate> updates{{kScreen, 1, QString(), entry}};
+        QSignalSpy assigned(m_registry.get(), &LayoutRegistry::layoutAssigned);
+        for (int i = 0; i < 2; ++i) {
+            QVERIFY(!m_registry->saveAssignmentEntries(updates));
+            QCOMPARE(readAll(), before);
+            QCOMPARE(assigned.count(), 0);
+            QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+            QCOMPARE(m_registry->exactContextEntry(kScreen, 1, QString()).snappingLayout, m_first->id().toString());
+        }
+
+        if (broken) {
+            QFile file(m_store->filePath());
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QCOMPARE(file.write(good), good.size());
+        } else {
+            QVERIFY(QDir().rmdir(lock));
+        }
+        QVERIFY(m_registry->saveAssignmentEntries(updates));
+        QCOMPARE(assigned.count(), 1);
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+        PhosphorRules::RuleStore store(m_store->filePath());
+        const LayoutRegistry registry(&store, QStringLiteral("phosphor-zones-test/layouts"));
+        QCOMPARE(registry.exactContextEntry(kScreen, 1, QString()).snappingLayout, entry.snappingLayout);
+    }
+
+    /// A session switch of the whole screen ends with an entry of one desktop,
+    /// so every desktop of the screen is announced.
+    void savedEntryThatEndsAScreenWideSwitch_isAnnouncedForTheScreen_data()
+    {
+        QTest::addColumn<bool>("saved");
+        QTest::newRow("a new entry") << false;
+        QTest::newRow("an entry that is saved already") << true;
+    }
+
+    void savedEntryThatEndsAScreenWideSwitch_isAnnouncedForTheScreen()
+    {
+        QFETCH(bool, saved);
+        if (saved) {
+            m_registry->assignLayout(kScreen, 1, QString(), m_first);
+        }
+        m_registry->setSessionOnlyLayoutSwitchProvider([] {
+            return true;
+        });
+        {
+            const LayoutRegistry::LayoutSwitchScope layoutSwitch(m_registry.get());
+            m_registry->assignLayout(kScreen, 0, QString(), m_second);
+        }
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+        AssignmentEntry entry;
+        entry.mode = AssignmentEntry::Snapping;
+        entry.snappingLayout = m_first->id().toString();
+        QSet<int> desktops;
+        connect(m_registry.get(), &LayoutRegistry::layoutAssigned, this, [&](const QString&, int desktop) {
+            desktops.insert(desktop);
+        });
+        QVERIFY(m_registry->saveAssignmentEntries({{kScreen, 1, QString(), entry}}));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+        QCOMPARE(desktops, QSet<int>({0, 1}));
+    }
+
+    /// The same for a rule that another process wrote. The desktop of the rule
+    /// is announced too, with its layout.
+    void outsideRuleThatEndsAScreenWideSwitch_isAnnounced()
+    {
+        m_registry->setSessionOnlyLayoutSwitchProvider([] {
+            return true;
+        });
+        {
+            const LayoutRegistry::LayoutSwitchScope layoutSwitch(m_registry.get());
+            m_registry->assignLayout(kScreen, 0, QString(), m_second);
+        }
+        {
+            PhosphorRules::RuleStore otherStore(m_store->filePath());
+            LayoutRegistry other(&otherStore, QStringLiteral("phosphor-zones-test/layouts"));
+            AssignmentEntry entry;
+            entry.mode = AssignmentEntry::Snapping;
+            entry.snappingLayout = m_first->id().toString();
+            QVERIFY(other.saveAssignmentEntries({{kScreen, 1, QString(), entry}}));
+        }
+        QHash<int, Layout*> announced;
+        connect(m_registry.get(), &LayoutRegistry::layoutAssigned, this,
+                [&](const QString&, int desktop, Layout* layout) {
+                    announced.insert(desktop, layout);
+                });
+        m_store->load();
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+        QCOMPARE(announced.size(), 2);
+        QVERIFY(announced.contains(0));
+        QCOMPARE(announced.value(1), m_first);
+    }
+
+    /// The saved entry comes back in place of a session switch. No rule
+    /// changes, but the screen shows another layout.
+    void savedEntryThatEndsASessionSwitch_isAnnounced()
+    {
+        m_registry->assignLayout(kScreen, 1, QString(), m_first);
+        m_registry->setSessionOnlyLayoutSwitchProvider([] {
+            return true;
+        });
+        {
+            const LayoutRegistry::LayoutSwitchScope layoutSwitch(m_registry.get());
+            m_registry->assignLayout(kScreen, 1, QString(), m_second);
+        }
+        QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+        QSignalSpy assigned(m_registry.get(), &LayoutRegistry::layoutAssigned);
+        QVERIFY(m_registry->saveAssignmentEntries(
+            {{kScreen, 1, QString(), m_registry->exactContextEntry(kScreen, 1, QString())}}));
+        QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_first);
+        QCOMPARE(assigned.count(), 1);
     }
 
     void newAssignmentOfTheScreen_keepsTheOnesOfItsDesktops()

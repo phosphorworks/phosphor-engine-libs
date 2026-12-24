@@ -165,11 +165,11 @@ bool Settings::writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, in
     const QStringList after = canonicalDisableEntries(axis, entries);
 
     // No-op guard: when the canonical disable sets are equal there is nothing
-    // to persist. Skip the kept-rebuild + setAllRules walk entirely — the
+    // to persist. Skip the kept-rebuild + commitAllRules walk entirely — the
     // rebuild would produce a structurally identical rule list
     // (makeDisableRule is deterministic via disableRuleIdFor's createUuidV5
     // over (screenId, desktop, activity, modeToken), so the ids match
-    // byte-for-byte and setAllRules would correctly detect "no change"),
+    // byte-for-byte and commitAllRules would correctly detect "no change"),
     // but walking every rule in the store and allocating fresh Rule
     // copies just to discover that is wasted work. Pure micro-optimization,
     // not a correctness guard against UUID churn.
@@ -206,7 +206,7 @@ bool Settings::writeDisableEntries(PhosphorZones::AssignmentEntry::Mode mode, in
                 // re-asserts its exact entry, in which case the append loop
                 // rebuilds the same tuple as an ENABLED rule with the same
                 // deterministic id. The append loop runs after this walk, so
-                // keeping the disabled one too would hand setAllRules the
+                // keeping the disabled one too would hand commitAllRules the
                 // disabled rule first, and RuleSet::setRules keeps the FIRST
                 // entry for any id and drops later collisions — the rebuilt
                 // ENABLED rule would be the one thrown away, leaving the

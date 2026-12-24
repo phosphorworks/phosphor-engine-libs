@@ -282,18 +282,21 @@ std::optional<AssignmentEntry> LayoutRegistry::applySessionAssignment(const QStr
     return entry;
 }
 
-void LayoutRegistry::dropSessionAssignmentsCovering(const QString& screenId, int virtualDesktop,
-                                                    const QString& activity)
+QSet<QPair<QString, int>> LayoutRegistry::dropSessionAssignmentsCovering(const QString& screenId, int virtualDesktop,
+                                                                         const QString& activity)
 {
+    QSet<QPair<QString, int>> dropped;
     for (auto it = m_sessionAssignments.begin(); it != m_sessionAssignments.end();) {
         if (keyCovers(it.key(), screenId, virtualDesktop, activity)) {
             qCDebug(lcZonesLib) << "Saved assignment replaces the session switch of screen=" << it.key().screenId
                                 << "desktop=" << it.key().virtualDesktop << "activity=" << it.key().activity;
+            dropped.insert(qMakePair(it.key().screenId, it.key().virtualDesktop));
             it = m_sessionAssignments.erase(it);
         } else {
             ++it;
         }
     }
+    return dropped;
 }
 
 QSet<QPair<QString, int>> LayoutRegistry::dropSessionAssignmentsNaming(const QString& layoutId)
@@ -360,9 +363,9 @@ void LayoutRegistry::onRulesChangedForSession()
         if (dims.screenId.isEmpty()) {
             continue;
         }
-        const qsizetype before = m_sessionAssignments.size();
-        dropSessionAssignmentsCovering(dims.screenId, dims.virtualDesktop, dims.activity);
-        if (m_sessionAssignments.size() != before) {
+        const auto dropped = dropSessionAssignmentsCovering(dims.screenId, dims.virtualDesktop, dims.activity);
+        if (!dropped.isEmpty()) {
+            affected.unite(dropped);
             affected.insert(qMakePair(dims.screenId, dims.virtualDesktop));
         }
     }

@@ -162,6 +162,9 @@ bool StagingService::flushAssignments(PhosphorZones::LayoutRegistry& registry,
 {
     qCDebug(lcCore) << "flushAssignments: count=" << m_assignments.size();
     bool ok = true;
+    // The entries below start from the saved ones, so read a repaired file first.
+    registry.rereadRulesAfterFailure();
+
     QList<PhosphorZones::LayoutRegistry::AssignmentUpdate> updates;
     updates.reserve(static_cast<qsizetype>(m_assignments.size()));
 
