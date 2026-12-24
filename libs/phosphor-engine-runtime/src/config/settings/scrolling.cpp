@@ -10,6 +10,8 @@
 // edge auto-scroll defaults, so both sides are compared rather than copied.
 #include <PhosphorScrollEngine/IScrollSettings.h>
 
+#include <QSignalBlocker>
+
 namespace PhosphorEngineRuntime {
 
 // ── Scrolling (PhosphorConfig::Store-backed) ────────────────────────────────
@@ -381,55 +383,105 @@ P_STORE_SET_BOOL(setScrollingTabIndicatorEnabled, scrollingTabIndicatorGroup, en
 
 P_STORE_GET(int, scrollingTabIndicatorStyle, scrollingTabIndicatorGroup, styleKey, int)
 
-// Hand-written style setter, the setScrollingDefaultColumnWidthKind shape: one
-// stored Width key serves both styles, and the thickness that suits one is
+// One stored Width key serves both styles, and the thickness that suits one is
 // unusable for the other. A bar is a few pixels of color; a chip has to hold a
-// title. Flipping style without re-seeding leaves a 28 px bar (a stripe) or a
-// 4 px chip run (no readable title at all), which is what the setting looks
-// broken as.
+// title. The corner radius is the same case: a chip is rounder than a bar.
 //
-// PRESERVATION TEST, not a style sniff, exactly like the width-kind setter's
-// two arms: re-seed ONLY when the stored thickness is the value the OTHER
-// style would have been given, i.e. a thickness the user demonstrably never
-// chose. Any other number is a deliberate choice and survives the flip, so a
-// user who set 40 for chips still has 40 after a bar round trip.
-//
-// The corner radius follows the same rule: a chip is rounder than a bar.
+// So the default of both keys is a value that means "the one of the style", and
+// this is the one place that gives its number. It holds for each way the style
+// can change: a setter, a config file, a profile and a reset.
+QVariant Settings::tabIndicatorValueForStyle(const QString& group, const QString& key, const QVariant& stored,
+                                             int style)
+{
+    if (group == ConfigDefaults::scrollingTabIndicatorGroup()) {
+        if (key == ConfigDefaults::widthKey()
+            && stored.toInt() == ConfigDefaults::scrollingTabIndicatorWidthOfStyle()) {
+            return ConfigDefaults::scrollingTabIndicatorWidthForStyle(style);
+        }
+        if (key == ConfigDefaults::cornerRadiusKey()
+            && stored.toInt() == ConfigDefaults::scrollingTabIndicatorCornerRadiusOfStyle()) {
+            return ConfigDefaults::scrollingTabIndicatorCornerRadiusForStyle(style);
+        }
+    }
+    return stored;
+}
+
+int Settings::scrollingTabIndicatorWidth() const
+{
+    return value(ConfigDefaults::scrollingTabIndicatorGroup(), ConfigDefaults::widthKey()).toInt();
+}
+
+int Settings::scrollingTabIndicatorCornerRadius() const
+{
+    return value(ConfigDefaults::scrollingTabIndicatorGroup(), ConfigDefaults::cornerRadiusKey()).toInt();
+}
+
+void Settings::setScrollingTabIndicatorWidth(int px)
+{
+    const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+    const QString key = ConfigDefaults::widthKey();
+    const int storedBefore = m_store->read<int>(group, key);
+    const int before = scrollingTabIndicatorWidth();
+    m_store->write(group, key, qMax(px, ConfigDefaults::scrollingTabIndicatorWidthMin()));
+    if (scrollingTabIndicatorWidth() != before) {
+        Q_EMIT scrollingTabIndicatorWidthChanged();
+    }
+    if (m_store->read<int>(group, key) != storedBefore) {
+        Q_EMIT settingsChanged();
+    }
+}
+
+void Settings::setScrollingTabIndicatorCornerRadius(int px)
+{
+    const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+    const QString key = ConfigDefaults::cornerRadiusKey();
+    const int storedBefore = m_store->read<int>(group, key);
+    const int before = scrollingTabIndicatorCornerRadius();
+    m_store->write(group, key, qMax(px, ConfigDefaults::scrollingTabIndicatorCornerRadiusMin()));
+    if (scrollingTabIndicatorCornerRadius() != before) {
+        Q_EMIT scrollingTabIndicatorCornerRadiusChanged();
+    }
+    if (m_store->read<int>(group, key) != storedBefore) {
+        Q_EMIT settingsChanged();
+    }
+}
+
+// A stored number that is the one of the old style goes too, because an older
+// version wrote it on each change of the style. So here, the number of a style
+// means "the one of the style", also when the user typed it. Any other number
+// is a deliberate choice and survives the change, so a user who set 40 for
+// chips still has 40 after a bar round trip.
 void Settings::setScrollingTabIndicatorStyle(int style)
 {
     const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
     const int before = m_store->read<int>(group, ConfigDefaults::styleKey());
+    const int widthBefore = scrollingTabIndicatorWidth();
+    const int radiusBefore = scrollingTabIndicatorCornerRadius();
+
+    // Every value is in the store before the first signal, so no listener
+    // reads the new style with the thickness or the radius of the old one.
+    QSignalBlocker silent(m_store.get());
     m_store->write(group, ConfigDefaults::styleKey(), style);
-    const int after = m_store->read<int>(group, ConfigDefaults::styleKey());
-    if (after == before) {
+    if (m_store->read<int>(group, ConfigDefaults::styleKey()) == before) {
         return;
     }
-
-    // Every value is in the store before the first property signal, so no
-    // handler of one reads the new style with the thickness or the radius of
-    // the old one.
-    const auto reseed = [&](const QString& key, int ofBefore, int ofAfter) {
-        if (ofBefore == ofAfter || m_store->read<int>(group, key) != ofBefore) {
-            return false;
-        }
-        m_store->write(group, key, ofAfter);
-        return true;
-    };
-    const bool widthMoved =
-        reseed(ConfigDefaults::widthKey(), ConfigDefaults::scrollingTabIndicatorWidthForStyle(before),
-               ConfigDefaults::scrollingTabIndicatorWidthForStyle(after));
-    const bool radiusMoved =
-        reseed(ConfigDefaults::cornerRadiusKey(), ConfigDefaults::scrollingTabIndicatorCornerRadiusForStyle(before),
-               ConfigDefaults::scrollingTabIndicatorCornerRadiusForStyle(after));
+    if (widthBefore == ConfigDefaults::scrollingTabIndicatorWidthForStyle(before)) {
+        m_store->reset(group, ConfigDefaults::widthKey());
+    }
+    if (radiusBefore == ConfigDefaults::scrollingTabIndicatorCornerRadiusForStyle(before)) {
+        m_store->reset(group, ConfigDefaults::cornerRadiusKey());
+    }
+    silent.unblock();
+    announceValue(group, ConfigDefaults::styleKey());
 
     // Style announced FIRST, for the width-kind setter's reason. ONE aggregate
     // emit per style flip, the setScrollingDefaultColumnWidthKind contract: each
     // one drives the engine's refresh+retile sweep.
     Q_EMIT scrollingTabIndicatorStyleChanged();
-    if (widthMoved) {
+    if (scrollingTabIndicatorWidth() != widthBefore) {
         Q_EMIT scrollingTabIndicatorWidthChanged();
     }
-    if (radiusMoved) {
+    if (scrollingTabIndicatorCornerRadius() != radiusBefore) {
         Q_EMIT scrollingTabIndicatorCornerRadiusChanged();
     }
     Q_EMIT settingsChanged();
@@ -450,9 +502,6 @@ P_STORE_SET_BOOL(setScrollingTabIndicatorPlaceWithinColumn, scrollingTabIndicato
 P_STORE_GET(int, scrollingTabIndicatorGap, scrollingTabIndicatorGroup, gapKey, int)
 P_STORE_SET_INT(setScrollingTabIndicatorGap, scrollingTabIndicatorGroup, gapKey, scrollingTabIndicatorGapChanged)
 
-P_STORE_GET(int, scrollingTabIndicatorWidth, scrollingTabIndicatorGroup, widthKey, int)
-P_STORE_SET_INT(setScrollingTabIndicatorWidth, scrollingTabIndicatorGroup, widthKey, scrollingTabIndicatorWidthChanged)
-
 P_STORE_GET(qreal, scrollingTabIndicatorLengthProportion, scrollingTabIndicatorGroup, lengthProportionKey, double)
 P_STORE_SET_DOUBLE(setScrollingTabIndicatorLengthProportion, scrollingTabIndicatorGroup, lengthProportionKey,
                    scrollingTabIndicatorLengthProportionChanged)
@@ -460,10 +509,6 @@ P_STORE_SET_DOUBLE(setScrollingTabIndicatorLengthProportion, scrollingTabIndicat
 P_STORE_GET(int, scrollingTabIndicatorGapsBetweenTabs, scrollingTabIndicatorGroup, gapsBetweenTabsKey, int)
 P_STORE_SET_INT(setScrollingTabIndicatorGapsBetweenTabs, scrollingTabIndicatorGroup, gapsBetweenTabsKey,
                 scrollingTabIndicatorGapsBetweenTabsChanged)
-
-P_STORE_GET(int, scrollingTabIndicatorCornerRadius, scrollingTabIndicatorGroup, cornerRadiusKey, int)
-P_STORE_SET_INT(setScrollingTabIndicatorCornerRadius, scrollingTabIndicatorGroup, cornerRadiusKey,
-                scrollingTabIndicatorCornerRadiusChanged)
 
 P_STORE_GET(QString, scrollingTabIndicatorActiveColor, scrollingTabIndicatorGroup, activeColorKey, QString)
 P_STORE_SET_STRING(setScrollingTabIndicatorActiveColor, scrollingTabIndicatorGroup, activeColorKey,

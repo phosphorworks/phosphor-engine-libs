@@ -93,8 +93,14 @@ bool SettingsService::setSettings(const QVariantMap& settings)
     bool allOk = true;
     {
         QSignalBlocker blocker(m_settings);
-        for (auto it = settings.constBegin(); it != settings.constEnd(); ++it) {
-            const QString& key = it.key();
+        // The style of the tabs is first. Its setter changes the thickness and
+        // the radius, so a number of the batch must come after it.
+        QStringList keys = settings.keys();
+        const QString tabStyle = QStringLiteral("scrollingTabIndicatorStyle");
+        if (keys.removeOne(tabStyle)) {
+            keys.prepend(tabStyle);
+        }
+        for (const QString& key : std::as_const(keys)) {
             auto setter = m_setters.find(key);
             if (setter == m_setters.end()) {
                 // A key with a getter but no setter is read-only (e.g.
@@ -117,7 +123,17 @@ bool SettingsService::setSettings(const QVariantMap& settings)
             // complex values (QVariantList of QVariantMaps, e.g.
             // dragActivationTriggers) before they get here; wrapped, toList()
             // and toMap() would return empty containers and silently zero them.
-            const QVariant& converted = it.value();
+            const QVariant converted = settings.value(key);
+            // The thickness and the radius of the tabs follow their style. The
+            // same number is no edit, as in setSetting(), so that a client that
+            // writes back what it read leaves them to the style. A batch with a
+            // new style keeps the numbers that it has: a client must leave them
+            // out to get the ones of the new style.
+            if ((key == QLatin1String("scrollingTabIndicatorWidth")
+                 || key == QLatin1String("scrollingTabIndicatorCornerRadius"))
+                && converted == m_getters.value(key)()) {
+                continue;
+            }
             if (!setter.value()(converted)) {
                 qCWarning(lcDbusSettings) << "setSettings: setter failed for key" << key;
                 allOk = false;

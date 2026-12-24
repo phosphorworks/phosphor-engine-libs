@@ -24,6 +24,7 @@
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QSet>
+#include <QSignalBlocker>
 #include <QUuid>
 
 #include <algorithm>
@@ -498,7 +499,7 @@ Settings::Settings(PhosphorConfig::IBackend* backend, PhosphorAnimation::CurveRe
     // which performs the migration itself for standalone tools and tests.)
     // Every write of a key, through any path, reaches valueChanged. A reload
     // writes no key, so reloadFromDisk announces the keys that it moved.
-    connect(m_store.get(), &PhosphorConfig::Store::changed, this, &Settings::valueChanged);
+    connect(m_store.get(), &PhosphorConfig::Store::changed, this, &Settings::announceValue);
     load();
     connectRuleStoreGapReactivity();
     trackSystemPaletteChanges();
@@ -526,7 +527,7 @@ Settings::Settings(QObject* parent)
     qCDebug(lcConfig) << "Settings constructed without explicit CurveRegistry — using process-static fallback.";
     // Every write of a key, through any path, reaches valueChanged. A reload
     // writes no key, so reloadFromDisk announces the keys that it moved.
-    connect(m_store.get(), &PhosphorConfig::Store::changed, this, &Settings::valueChanged);
+    connect(m_store.get(), &PhosphorConfig::Store::changed, this, &Settings::announceValue);
     load();
     connectRuleStoreGapReactivity();
     trackSystemPaletteChanges();
@@ -551,7 +552,7 @@ Settings::Settings(PhosphorRules::RuleStore* ruleStore, QObject* parent)
     qCDebug(lcConfig) << "Settings constructed without explicit CurveRegistry — using process-static fallback.";
     // Every write of a key, through any path, reaches valueChanged. A reload
     // writes no key, so reloadFromDisk announces the keys that it moved.
-    connect(m_store.get(), &PhosphorConfig::Store::changed, this, &Settings::valueChanged);
+    connect(m_store.get(), &PhosphorConfig::Store::changed, this, &Settings::announceValue);
     load();
     connectRuleStoreGapReactivity();
     trackSystemPaletteChanges();
@@ -729,6 +730,11 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // Whatever the reparse just brought in may have bypassed the kind-aware
     // width setter, and the schema clamp cannot catch it (its bounds span both
     // kinds). Coerce before anything reads the pair.
+    //
+    // The store is silent until the edits are back. The comparison at the end
+    // tells each value that moved. A write here would tell a value of a state
+    // in between, or tell the same one a second time.
+    QSignalBlocker silent(m_store.get());
     normalizeScrollingColumnWidthValue();
 
     if (preserveLocalEdits) {
@@ -741,6 +747,7 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
         // other half just adopted from disk.
         normalizeScrollingColumnWidthValue();
     }
+    silent.unblock();
 
     // Per-mode disable lists live in rules.json, a separate file the
     // config backend's reparseConfiguration() does not touch. Reload the
@@ -899,8 +906,13 @@ void Settings::reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* bef
     // (`writeDisableEntries` included).
     const bool anyHostChanged = emitChangedHostValues(before->hostValues);
     emitChangedValues(before->values);
+    // As announceKeyWrites() does for a write.
+    const QVariantMap tabsBefore = before->values.value(ConfigDefaults::scrollingTabIndicatorGroup());
+    const bool tabsMoved = storedTabNumbers()
+        != std::pair{tabsBefore.value(ConfigDefaults::widthKey()).toInt(),
+                     tabsBefore.value(ConfigDefaults::cornerRadiusKey()).toInt()};
 
-    if (anyChanged || anyDisableChanged || perScreenChanged || virtualScreensChanged || anyHostChanged) {
+    if (anyChanged || tabsMoved || anyDisableChanged || perScreenChanged || virtualScreensChanged || anyHostChanged) {
         if (m_screenRenameDepth > 0) {
             m_heldRenameSignals.settings = true;
         } else {
@@ -1445,6 +1457,7 @@ bool Settings::applyConfigOverlayStaged(const QJsonObject& fullConfigBlob)
     const QVector<QVariant> propSnapshot = snapshotNotifyProperties();
     const AnimationProfileState animProfileSnapshot = animationProfileState();
     const QVector<QVariant> editorSnapshot = snapshotEditorSettings();
+    const std::pair<int, int> tabNumbers = storedTabNumbers();
 
     // importFromJson is additive/overwriting over declared keys: it writes
     // every key the blob carries and skips every key it does not. A
@@ -1474,7 +1487,7 @@ bool Settings::applyConfigOverlayStaged(const QJsonObject& fullConfigBlob)
     const bool anyChanged = emitChangedNotifyProperties(propSnapshot);
     emitAnimationProfileChangeIfMoved(animProfileSnapshot);
     emitChangedEditorSettings(editorSnapshot);
-    if (anyChanged)
+    if (anyChanged || storedTabNumbers() != tabNumbers)
         Q_EMIT settingsChanged();
     return true;
 }
@@ -1568,13 +1581,36 @@ QHash<QString, QVariantMap> Settings::schemaValues() const
     return values;
 }
 
+void Settings::announceValue(const QString& group, const QString& key)
+{
+    Q_EMIT valueChanged(group, key);
+    if (group != ConfigDefaults::scrollingTabIndicatorGroup() || key != ConfigDefaults::styleKey()) {
+        return;
+    }
+    // These two move with the style, and the store writes no key for them.
+    if (m_store->read<int>(group, ConfigDefaults::widthKey()) == ConfigDefaults::scrollingTabIndicatorWidthOfStyle()) {
+        Q_EMIT valueChanged(group, ConfigDefaults::widthKey());
+    }
+    if (m_store->read<int>(group, ConfigDefaults::cornerRadiusKey())
+        == ConfigDefaults::scrollingTabIndicatorCornerRadiusOfStyle()) {
+        Q_EMIT valueChanged(group, ConfigDefaults::cornerRadiusKey());
+    }
+}
+
 void Settings::emitChangedValues(const QHash<QString, QVariantMap>& before)
 {
     const auto& schema = m_store->schema();
+    const int styleBefore =
+        before.value(ConfigDefaults::scrollingTabIndicatorGroup()).value(ConfigDefaults::styleKey()).toInt();
     for (auto it = schema.groups.constBegin(); it != schema.groups.constEnd(); ++it) {
         const QVariantMap groupBefore = before.value(it.key());
         for (const auto& def : it.value()) {
-            if (m_store->readVariant(it.key(), def.key) != groupBefore.value(def.key)) {
+            const QVariant stored = groupBefore.value(def.key);
+            // The second half is a value that moves with the style and is not
+            // stored.
+            if (m_store->readVariant(it.key(), def.key) != stored
+                || (it.key() == ConfigDefaults::scrollingTabIndicatorGroup()
+                    && value(it.key(), def.key) != tabIndicatorValueForStyle(it.key(), def.key, stored, styleBefore))) {
                 Q_EMIT valueChanged(it.key(), def.key);
             }
         }
@@ -1604,9 +1640,17 @@ void Settings::emitAnimationProfileChangeIfMoved(const AnimationProfileState& be
     }
 }
 
+std::pair<int, int> Settings::storedTabNumbers() const
+{
+    const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+    return {m_store->read<int>(group, ConfigDefaults::widthKey()),
+            m_store->read<int>(group, ConfigDefaults::cornerRadiusKey())};
+}
+
 Settings::KeyWriteState Settings::captureKeyWriteState() const
 {
-    return {animationProfileState(), snapshotNotifyProperties(), snapshotEditorSettings(), snapshotHostValues()};
+    return {animationProfileState(), snapshotNotifyProperties(), snapshotEditorSettings(), snapshotHostValues(),
+            storedTabNumbers()};
 }
 
 bool Settings::announceKeyWrites(const KeyWriteState& before, bool asSetter)
@@ -1621,8 +1665,11 @@ bool Settings::announceKeyWrites(const KeyWriteState& before, bool asSetter)
     const bool editorMoved = emitChangedEditorSettings(before.editor, /*aggregate=*/!asSetter);
     const bool hostMoved = emitChangedHostValues(before.hostValues);
     const bool propertyMoved = emitChangedNotifyProperties(before.properties);
-    const bool anyMoved = propertyMoved || hostMoved || editorMoved || profileMoved;
-    if (propertyMoved || hostMoved || (asSetter && anyMoved)) {
+    // A number can replace the same number of the style. No property moves then,
+    // but the key is an edit that the user can save.
+    const bool tabsMoved = storedTabNumbers() != before.tabNumbers;
+    const bool anyMoved = propertyMoved || hostMoved || editorMoved || profileMoved || tabsMoved;
+    if (propertyMoved || hostMoved || tabsMoved || (asSetter && anyMoved)) {
         Q_EMIT settingsChanged();
     }
     return anyMoved;
@@ -1670,7 +1717,7 @@ QVariant Settings::value(const QString& group, const QString& key) const
     if (!m_store->schema().findKey(group, key)) {
         return {};
     }
-    return m_store->readVariant(group, key);
+    return tabIndicatorValueForStyle(group, key, m_store->readVariant(group, key), scrollingTabIndicatorStyle());
 }
 
 bool Settings::setValue(const QString& group, const QString& key, const QVariant& value)
@@ -1941,12 +1988,14 @@ bool Settings::reset()
         // until all of it is back, because a listener reads every setting.
         // The steps are the ones of reloadFromDisk's preserving branch: the
         // width pair is repaired before the baseline, and again after a kept
-        // edit to one half of it.
+        // edit to one half of it. The store is silent there too.
         m_configBackend->reparseConfiguration();
+        QSignalBlocker silent(m_store.get());
         normalizeScrollingColumnWidthValue();
         captureBaseline();
         reapplyLocalEdits(editsBeforeReset, namedBaselineBeforeReset);
         normalizeScrollingColumnWidthValue();
+        silent.unblock();
         if (!m_configBackend->loadFailed()) {
             reloadMembersKeepingEdits();
         }

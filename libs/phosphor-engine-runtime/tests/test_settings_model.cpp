@@ -35,6 +35,8 @@
 #include <QTest>
 #include <QUuid>
 
+#include <algorithm>
+#include <array>
 #include <memory>
 
 using namespace PhosphorEngineRuntime;
@@ -100,6 +102,20 @@ QJsonObject readConfigFile()
         return {};
     }
     return QJsonDocument::fromJson(file.readAll()).object();
+}
+
+/// Writes a config file that has only @p tabs in the group of the tab indicator.
+void writeTabs(const QJsonObject& tabs)
+{
+    const QString path = ConfigDefaults::configFilePath();
+    QVERIFY(QDir().mkpath(QFileInfo(path).path()));
+    QFile file(path);
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    const QJsonObject root{
+        {ConfigDefaults::versionKey(), TestSchemaVersion},
+        {QStringLiteral("Scrolling"), QJsonObject{{QStringLiteral("TabIndicator"), tabs}}},
+    };
+    file.write(QJsonDocument(root).toJson());
 }
 } // namespace
 
@@ -365,6 +381,111 @@ private Q_SLOTS:
         QVERIFY(QDir().rmdir(lock));
     }
 
+    void failedResetPutsTheTabsBack_data()
+    {
+        QTest::addColumn<bool>("unsaved");
+        QTest::newRow("a saved style") << false;
+        QTest::newRow("an unsaved style, and another process removes the thickness") << true;
+    }
+
+    /// A reset that fails puts the style of the tabs back with its thickness and
+    /// its radius, and tells each value that moved once.
+    void failedResetPutsTheTabsBack()
+    {
+        QFETCH(bool, unsaved);
+        const int chips = ConfigDefaults::scrollingTabIndicatorStyleChips();
+        const int bar = ConfigDefaults::scrollingTabIndicatorStyleBar();
+        const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+        writeTabs(unsaved ? QJsonObject{{QStringLiteral("Style"), bar}, {QStringLiteral("Width"), 40}}
+                          : QJsonObject{{QStringLiteral("Style"), chips}});
+        Settings settings;
+        if (unsaved) {
+            settings.setScrollingTabIndicatorStyle(chips);
+            QCOMPARE(settings.scrollingTabIndicatorWidth(), 40);
+            writeTabs({{QStringLiteral("Style"), bar}});
+        }
+        const QString lock = ConfigDefaults::configFilePath() + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        const QSignalSpy style(&settings, &Settings::scrollingTabIndicatorStyleChanged);
+        const QSignalSpy width(&settings, &Settings::scrollingTabIndicatorWidthChanged);
+        const QSignalSpy radius(&settings, &Settings::scrollingTabIndicatorCornerRadiusChanged);
+        const QSignalSpy changed(&settings, &Settings::settingsChanged);
+        QStringList told;
+        connect(&settings, &Settings::valueChanged, &settings, [&](const QString& inGroup, const QString& key) {
+            QCOMPARE(inGroup, group);
+            // Each listener finds the style, the thickness and the radius of the end.
+            QCOMPARE(settings.scrollingTabIndicatorStyle(), chips);
+            QCOMPARE(settings.scrollingTabIndicatorWidth(), 28);
+            QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 6);
+            told.append(key);
+        });
+        QVERIFY(!settings.reset());
+        QVERIFY(QDir().rmdir(lock));
+        QCOMPARE(settings.resetProblem(), Settings::ResetProblem::ConfigNotWritten);
+        QCOMPARE(settings.scrollingTabIndicatorStyle(), chips);
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 28);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 6);
+        const int moved = unsaved ? 1 : 0;
+        QCOMPARE(style.count(), 0);
+        QCOMPARE(width.count(), moved);
+        QCOMPARE(radius.count(), 0);
+        QCOMPARE(changed.count(), moved);
+        QCOMPARE(told, unsaved ? QStringList{ConfigDefaults::widthKey()} : QStringList());
+    }
+
+    void reloadDuringAResetKeepsTheTabsTogether_data()
+    {
+        QTest::addColumn<bool>("refused");
+        QTest::newRow("the reset works") << false;
+        QTest::newRow("the reset fails") << true;
+    }
+
+    /// Another process changes the style between the two files of the reset, and
+    /// a listener of the rules reloads. Each listener of the thickness finds the
+    /// style and the radius that belong to it.
+    void reloadDuringAResetKeepsTheTabsTogether()
+    {
+        QFETCH(bool, refused);
+        const int chips = ConfigDefaults::scrollingTabIndicatorStyleChips();
+        const int bar = ConfigDefaults::scrollingTabIndicatorStyleBar();
+        PhosphorRules::RuleStore store(ConfigDefaults::rulesFilePath());
+        Settings settings(&store, nullptr);
+        QVERIFY(changeAndSave(settings));
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
+        const QString lock = ConfigDefaults::configFilePath() + QStringLiteral(".lock");
+        int calls = 0;
+        connect(&store, &PhosphorRules::RuleStore::rulesChanged, &store, [&] {
+            if (++calls == 1) {
+                writeTabs({{QStringLiteral("Style"), chips}});
+                if (refused) {
+                    QFile::remove(lock);
+                    QVERIFY(QDir().mkpath(lock));
+                }
+            }
+            settings.reloadPreservingLocalEdits();
+        });
+        using Tabs = std::array<int, 3>;
+        const auto tabs = [&settings] {
+            return Tabs{settings.scrollingTabIndicatorStyle(), settings.scrollingTabIndicatorWidth(),
+                        settings.scrollingTabIndicatorCornerRadius()};
+        };
+        const Tabs ofChips{chips, 28, 6};
+        const Tabs ofBar{bar, 4, 2};
+        QList<Tabs> heard;
+        connect(&settings, &Settings::scrollingTabIndicatorWidthChanged, &settings, [&] {
+            heard.append(tabs());
+        });
+        const QSignalSpy radius(&settings, &Settings::scrollingTabIndicatorCornerRadiusChanged);
+        QCOMPARE(settings.reset(), !refused);
+        if (refused) {
+            QVERIFY(QDir().rmdir(lock));
+        }
+        QCOMPARE(tabs(), refused ? ofChips : ofBar);
+        QCOMPARE(heard, refused ? QList<Tabs>{ofChips} : (QList<Tabs>{ofChips, ofBar}));
+        QCOMPARE(radius.count(), heard.size());
+    }
+
     /// The file has a proportion with the kind of a fixed width, and an unsaved
     /// edit makes the same value right. A reset that fails keeps the edit.
     void failedResetKeepsAColumnWidth()
@@ -397,6 +518,162 @@ private Q_SLOTS:
         QVERIFY(QDir().rmdir(lock));
         QCOMPARE(settings.scrollingDefaultColumnWidthKind(), ConfigDefaults::scrollingWidthKindProportion());
         QCOMPARE(settings.scrollingDefaultColumnWidthValue(), Width);
+    }
+
+    void anUnsavedColumnWidthStaysInAPage_data()
+    {
+        QTest::addColumn<bool>("reset");
+        QTest::newRow("a reload") << false;
+        QTest::newRow("a reset that fails") << true;
+    }
+
+    /// The file has the kind of a fixed width with no width, so each read
+    /// repairs the width. A page keeps the last value that it heard, and that
+    /// is the unsaved one. No value moved, so nobody hears a thing.
+    void anUnsavedColumnWidthStaysInAPage()
+    {
+        QFETCH(bool, reset);
+        const QString path = ConfigDefaults::configFilePath();
+        QVERIFY(QDir().mkpath(QFileInfo(path).path()));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const QJsonObject root{
+            {ConfigDefaults::versionKey(), TestSchemaVersion},
+            {ConfigDefaults::scrollingGroup(),
+             QJsonObject{{ConfigDefaults::defaultColumnWidthKindKey(), ConfigDefaults::scrollingWidthKindFixed()}}},
+        };
+        QVERIFY(file.write(QJsonDocument(root).toJson()) > 0);
+        file.close();
+
+        Settings settings;
+        QCOMPARE_GT(settings.scrollingDefaultColumnWidthValue(), 1.0);
+        const QString group = ConfigDefaults::scrollingGroup();
+        const QString key = ConfigDefaults::defaultColumnWidthValueKey();
+        double page = 0.0;
+        connect(&settings, &Settings::valueChanged, &settings, [&](const QString& ofGroup, const QString& ofKey) {
+            if (ofGroup == group && ofKey == key) {
+                page = settings.value(group, key).toDouble();
+            }
+        });
+        settings.setScrollingDefaultColumnWidthValue(900);
+        QCOMPARE(page, 900.0);
+        const QSignalSpy values(&settings, &Settings::valueChanged);
+        if (reset) {
+            const QString lock = path + QStringLiteral(".lock");
+            QFile::remove(lock);
+            QVERIFY(QDir().mkpath(lock));
+            QVERIFY(!settings.reset());
+            QVERIFY(QDir().rmdir(lock));
+        } else {
+            settings.reloadPreservingLocalEdits();
+        }
+        QCOMPARE(settings.scrollingDefaultColumnWidthValue(), 900.0);
+        QCOMPARE(page, 900.0);
+        QCOMPARE(values.count(), 0);
+    }
+
+    /// The user types the number that the style has. The number on the page
+    /// stays, but it is an edit now. A client that writes back the numbers that
+    /// it read makes no edit.
+    void theNumberOfTheStyleIsAnEdit()
+    {
+        const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+        const QString key = ConfigDefaults::widthKey();
+        writeTabs({{QStringLiteral("Style"), ConfigDefaults::scrollingTabIndicatorStyleChips()}});
+        Settings settings;
+        {
+            SettingsService service(&settings);
+            const QString property = QStringLiteral("scrollingTabIndicatorWidth");
+            QVERIFY(service.setSettings({{property, 28}}));
+            QVERIFY(!settings.isKeyModified(group, key));
+            QVERIFY(service.setSettings({{property, 30}}));
+            QCOMPARE(settings.scrollingTabIndicatorWidth(), 30);
+            settings.resetKeys({{group, key}});
+            QVERIFY(settings.save());
+        }
+        const QSignalSpy changed(&settings, &Settings::settingsChanged);
+        QVERIFY(settings.setValue(group, key, 28));
+        QVERIFY(settings.isKeyModified(group, key));
+        QCOMPARE(changed.count(), 1);
+        settings.resetKeys({{group, key}});
+        QVERIFY(!settings.isKeyModified(group, key));
+        QCOMPARE(changed.count(), 2);
+        // A discard of the whole file tells it too.
+        QVERIFY(settings.setValue(group, key, 28));
+        settings.load();
+        QCOMPARE(changed.count(), 4);
+    }
+
+    /// A batch with a style and its numbers. The numbers are the ones of the
+    /// client, also when they are those of the old style, and a client that
+    /// writes back what it read leaves them to the style.
+    void aBatchKeepsItsNumbersWithANewStyle_data()
+    {
+        QTest::addColumn<int>("from");
+        QTest::addColumn<int>("to");
+        QTest::newRow("bar to chips") << ConfigDefaults::scrollingTabIndicatorStyleBar()
+                                      << ConfigDefaults::scrollingTabIndicatorStyleChips();
+        QTest::newRow("chips to bar") << ConfigDefaults::scrollingTabIndicatorStyleChips()
+                                      << ConfigDefaults::scrollingTabIndicatorStyleBar();
+    }
+    void aBatchKeepsItsNumbersWithANewStyle()
+    {
+        QFETCH(int, from);
+        QFETCH(int, to);
+        const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+        const QString style = QStringLiteral("scrollingTabIndicatorStyle");
+        const QString width = QStringLiteral("scrollingTabIndicatorWidth");
+        const QString radius = QStringLiteral("scrollingTabIndicatorCornerRadius");
+        writeTabs({{QStringLiteral("Style"), from}});
+        Settings settings;
+        SettingsService service(&settings);
+        const int oldWidth = settings.scrollingTabIndicatorWidth();
+        const int oldRadius = settings.scrollingTabIndicatorCornerRadius();
+        const QVariantMap before{{style, from}, {width, oldWidth}, {radius, oldRadius}};
+
+        QVERIFY(service.setSettings({{style, to}}));
+        QVERIFY(settings.scrollingTabIndicatorWidth() != oldWidth);
+        QVERIFY(settings.scrollingTabIndicatorCornerRadius() != oldRadius);
+        QVERIFY(service.setSettings(before));
+        const QJsonObject stored = readConfigFile()
+                                       .value(QStringLiteral("Scrolling"))
+                                       .toObject()
+                                       .value(QStringLiteral("TabIndicator"))
+                                       .toObject();
+        // A save leaves out a value that is the default.
+        QCOMPARE(stored.value(QStringLiteral("Style")).toInt(ConfigDefaults::scrollingTabIndicatorStyle()), from);
+        QCOMPARE(stored.value(QStringLiteral("Width")).toInt(0), 0);
+        QCOMPARE(stored.value(QStringLiteral("CornerRadius")).toInt(-2), -2);
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), oldWidth);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), oldRadius);
+        QCOMPARE(settings.value(group, ConfigDefaults::styleKey()).toInt(), from);
+        QVERIFY(service.setSettings({{style, to}}));
+        QVERIFY2(settings.scrollingTabIndicatorWidth() != oldWidth, "the numbers follow the style again");
+        QVERIFY(service.setSettings({{style, from}}));
+
+        QVERIFY(service.setSettings({{style, to}, {width, oldWidth}, {radius, oldRadius}}));
+        QCOMPARE(settings.scrollingTabIndicatorStyle(), to);
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), oldWidth);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), oldRadius);
+    }
+
+    /// A listener of any value finds the style with its own thickness.
+    void aNewStyleComesWithItsNumbers()
+    {
+        const int chips = ConfigDefaults::scrollingTabIndicatorStyleChips();
+        writeTabs(
+            {{QStringLiteral("Style"), chips}, {QStringLiteral("Width"), 28}, {QStringLiteral("CornerRadius"), 6}});
+        Settings settings;
+        QStringList told;
+        connect(&settings, &Settings::valueChanged, &settings, [&](const QString&, const QString& key) {
+            QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
+            QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 2);
+            told.append(key);
+        });
+        settings.setScrollingTabIndicatorStyle(ConfigDefaults::scrollingTabIndicatorStyleBar());
+        QCOMPARE(
+            told,
+            (QStringList{ConfigDefaults::styleKey(), ConfigDefaults::widthKey(), ConfigDefaults::cornerRadiusKey()}));
     }
 
     void resetWithAReloadInTheMiddle_data()
@@ -693,6 +970,144 @@ private Q_SLOTS:
         QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 2);
         QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
         QCOMPARE(all.count(), 2);
+    }
+
+    /// A config file with only a style gets the thickness and the radius of that
+    /// style, at the start and when a program reloads the file.
+    void aStyleInTheFileBringsItsThicknessAndRadius()
+    {
+        const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+        writeTabs({{QStringLiteral("Style"), 0}});
+        Settings settings;
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 28);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 6);
+        // The pages read the same numbers.
+        QCOMPARE(settings.value(group, ConfigDefaults::widthKey()).toInt(), 28);
+        QCOMPARE(settings.value(group, ConfigDefaults::cornerRadiusKey()).toInt(), 6);
+
+        QSignalSpy width(&settings, &Settings::scrollingTabIndicatorWidthChanged);
+        QSignalSpy radius(&settings, &Settings::scrollingTabIndicatorCornerRadiusChanged);
+        QSignalSpy values(&settings, &Settings::valueChanged);
+        const auto told = [&](const QString& key) {
+            return std::count_if(values.cbegin(), values.cend(), [&](const QList<QVariant>& args) {
+                return args.at(0).toString() == group && args.at(1).toString() == key;
+            });
+        };
+        writeTabs({{QStringLiteral("Style"), 1}});
+        settings.load();
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 2);
+        QCOMPARE(width.count(), 1);
+        QCOMPARE(radius.count(), 1);
+        QCOMPARE(told(ConfigDefaults::widthKey()), 1);
+        QCOMPARE(told(ConfigDefaults::cornerRadiusKey()), 1);
+
+        // The numbers of the file win, also those of the other style.
+        writeTabs({{QStringLiteral("Style"), 0}, {QStringLiteral("Width"), 4}, {QStringLiteral("CornerRadius"), 2}});
+        settings.load();
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 2);
+        QVERIFY(settings.save());
+        Settings again;
+        QCOMPARE(again.scrollingTabIndicatorWidth(), 4);
+        QCOMPARE(again.scrollingTabIndicatorCornerRadius(), 2);
+    }
+
+    /// The runtime reloads the file while the user edits. The numbers follow the
+    /// style that counts: the one of the file, or the one that the user did not
+    /// save yet.
+    void aReloadBesideEditsKeepsTheNumbersOfTheStyle()
+    {
+        const int chips = ConfigDefaults::scrollingTabIndicatorStyleChips();
+        const int bar = ConfigDefaults::scrollingTabIndicatorStyleBar();
+        writeTabs({{QStringLiteral("Style"), bar}});
+        Settings settings;
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
+
+        QSignalSpy width(&settings, &Settings::scrollingTabIndicatorWidthChanged);
+        writeTabs({{QStringLiteral("Style"), chips}});
+        settings.reloadPreservingLocalEdits();
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 28);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 6);
+        QCOMPARE(width.count(), 1);
+
+        writeTabs({{QStringLiteral("Style"), bar}});
+        QVERIFY(settings.adoptExternalChanges());
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 2);
+        QCOMPARE(width.count(), 2);
+
+        // The style that the user did not save wins over the file, and the gap of the file comes in.
+        settings.setScrollingTabIndicatorStyle(chips);
+        writeTabs({{QStringLiteral("Style"), bar}, {QStringLiteral("GapsBetweenTabs"), 9}});
+        settings.reloadPreservingLocalEdits();
+        QCOMPARE(settings.scrollingTabIndicatorGapsBetweenTabs(), 9);
+        QCOMPARE(settings.scrollingTabIndicatorStyle(), chips);
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 28);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 6);
+    }
+
+    /// An older version stored the numbers of the chips with the style. A file
+    /// cannot tell them from numbers that the user chose, so they stay until a
+    /// reset, or until the user leaves chips in the settings.
+    void theStoredNumbersOfAnOlderVersionStay()
+    {
+        const int bar = ConfigDefaults::scrollingTabIndicatorStyleBar();
+        const QJsonObject old{{QStringLiteral("Style"), bar},
+                              {QStringLiteral("Width"), 28},
+                              {QStringLiteral("CornerRadius"), 6}};
+        const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+        writeTabs(old);
+        Settings settings;
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 28);
+        settings.setScrollingTabIndicatorStyle(ConfigDefaults::scrollingTabIndicatorStyleChips());
+        QVERIFY(settings.isKeyModified(group, ConfigDefaults::styleKey()));
+        QVERIFY(!settings.isKeyModified(group, ConfigDefaults::widthKey()));
+        settings.setScrollingTabIndicatorStyle(bar);
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 2);
+        settings.load();
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 28);
+        settings.resetKeys({{group, ConfigDefaults::widthKey()}, {group, ConfigDefaults::cornerRadiusKey()}});
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 2);
+    }
+
+    /// The user selects chips in the settings and saves. The next start has the
+    /// thickness and the radius of chips, and so does a reset of the two.
+    void aStyleOfTheSettingsBringsItsThicknessAndRadius()
+    {
+        {
+            Settings settings;
+            settings.setScrollingTabIndicatorStyle(ConfigDefaults::scrollingTabIndicatorStyleChips());
+            QVERIFY(settings.save());
+        }
+        Settings settings;
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 28);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 6);
+        const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
+
+        QSignalSpy width(&settings, &Settings::scrollingTabIndicatorWidthChanged);
+        settings.setScrollingTabIndicatorWidth(28);
+        QCOMPARE(width.count(), 0);
+        settings.setScrollingTabIndicatorWidth(40);
+        settings.setScrollingTabIndicatorCornerRadius(2);
+        QCOMPARE(width.count(), 1);
+        settings.resetKeys({{group, ConfigDefaults::widthKey()}, {group, ConfigDefaults::cornerRadiusKey()}});
+        QCOMPARE(width.count(), 2);
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 28);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), 6);
+
+        // A write of the style by its key brings them too.
+        QVERIFY(settings.setValue(group, ConfigDefaults::styleKey(), ConfigDefaults::scrollingTabIndicatorStyleBar()));
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 4);
+        QCOMPARE(width.count(), 3);
+
+        // A property has no value for "of the style".
+        settings.setScrollingTabIndicatorWidth(0);
+        QCOMPARE(settings.scrollingTabIndicatorWidth(), 1);
+        settings.setScrollingTabIndicatorCornerRadius(-9);
+        QCOMPARE(settings.scrollingTabIndicatorCornerRadius(), ConfigDefaults::scrollingTabIndicatorCornerRadiusPill());
     }
 
     /// A value that the user saved stays, through a new start and through a

@@ -467,11 +467,18 @@ public:
     /// own font would draw outside the band it was given.
     ///
     /// Derived from the DEFAULT style rather than written out, so the two can
-    /// never disagree, and re-seeded by the style setter when the user flips
-    /// styles without having chosen a thickness of their own.
+    /// never disagree. The stored default is scrollingTabIndicatorWidthOfStyle(),
+    /// which follows the style that the user selects.
     static constexpr int scrollingTabIndicatorWidth()
     {
         return scrollingTabIndicatorWidthForStyle(scrollingTabIndicatorStyle());
+    }
+    /// The stored thickness that means "the one of the style", and the default
+    /// of the key. A config file with only a style thus gets the thickness of
+    /// that style. Settings gives the number, and no page or getter shows this.
+    static constexpr int scrollingTabIndicatorWidthOfStyle()
+    {
+        return 0;
     }
     static constexpr int scrollingTabIndicatorWidthMin()
     {
@@ -524,8 +531,8 @@ public:
         return -1;
     }
     /// The radius each STYLE wants, from the design system. One stored key
-    /// serves both, so the style setter re-seeds between these as it does for
-    /// the thickness (see Settings::setScrollingTabIndicatorStyle).
+    /// serves both, and with no value of the user it follows the style, as the
+    /// thickness does (see Settings::setScrollingTabIndicatorStyle).
     ///
     /// A bar segment has round ends: half of its default thickness.
     static constexpr int scrollingTabIndicatorCornerRadiusForBar()
@@ -547,6 +554,13 @@ public:
     static constexpr int scrollingTabIndicatorCornerRadius()
     {
         return scrollingTabIndicatorCornerRadiusForStyle(scrollingTabIndicatorStyle());
+    }
+    /// The stored radius that means "the one of the style", and the default of
+    /// the key, as scrollingTabIndicatorWidthOfStyle() is for the thickness. It
+    /// is below the "fully rounded" value.
+    static constexpr int scrollingTabIndicatorCornerRadiusOfStyle()
+    {
+        return -2;
     }
     static constexpr int scrollingTabIndicatorCornerRadiusMin()
     {
@@ -885,9 +899,9 @@ static_assert(ConfigDefaultsScrolling::scrollingTabIndicatorWidth()
                       <= ConfigDefaultsScrolling::scrollingTabIndicatorWidthMax(),
               "ConfigDefaults::scrollingTabIndicatorWidth() outside the declared [min, max] range");
 // Both per-style thickness figures explicitly, not just the default-style one
-// the accessor above resolves to: the style setter re-seeds the ranged Width
-// key from these, so an out-of-range edit would otherwise be silently snapped
-// by the schema on the first style flip instead of failing the build.
+// the accessor above resolves to: Settings gives these for a style with no
+// stored thickness, past the clamp of the schema, so an out-of-range edit would
+// otherwise reach the indicator instead of failing the build.
 static_assert(ConfigDefaultsScrolling::scrollingTabIndicatorWidthForBar()
                       >= ConfigDefaultsScrolling::scrollingTabIndicatorWidthMin()
                   && ConfigDefaultsScrolling::scrollingTabIndicatorWidthForBar()

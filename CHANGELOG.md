@@ -194,6 +194,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   assignment of a screen no longer hides the ones of its desktops. The same assignment or clear again tries the refused
   save again. `LayoutRegistry::rereadRulesAfterFailure()` reads the file again when the last read failed.
   ([workspace#198](https://github.com/phosphorworks/workspace/issues/198))
+- `phosphor-engine-runtime`: a config file with only a style of the tab indicator gets the thickness and the corner
+  radius of that style. Before, `"Style": 0` alone gave chips of 4 px with cut titles, because the defaults were those
+  of the bar. The stored default of `Width` is now 0 and that of `CornerRadius` is -2, which mean "of the style". The
+  getters, `Settings::value()` and the pages give the number. A file, a profile, a reset and the settings all follow
+  the style. A number that the user saved stays through a new start, also when it is the default of the other style. A
+  change of the style in the settings still drops a number that is the default of the old style. An older version
+  stored 28 and 6 when the user selected chips, and these count as numbers of the user. Thus an edit of only `Style` in
+  such a file keeps them. A reset of the two values removes them, and so does a change from chips to bars in the
+  settings.
+- `phosphor-engine-runtime`: a reload that keeps the unsaved edits, and a reset that fails, announce only the values that
+  moved, and each one once. Before, `Settings::valueChanged()` also came for each edit that was put back.
+- `phosphor-placement-settings`: the comparison of profiles shows words for a tab radius that is fully rounded and for
+  a value that follows the style. Before, a fully rounded tab was "-1 px".
 - `phosphor-engine-runtime`: on a snapping desktop, `getWindowStatesForDesktop` has the application windows that no
   engine holds, with no zone. Before, the windows of a desktop that changed from tiling to snapping were not in the
   list until they got a zone, so a map of the desktop was empty. `windowStateChanged` tells when such a window opens

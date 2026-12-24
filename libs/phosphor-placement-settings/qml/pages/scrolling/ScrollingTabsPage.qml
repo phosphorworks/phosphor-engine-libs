@@ -54,10 +54,9 @@ SettingsFlickable {
     /// Named once here rather than repeated per row so the gate cannot drift.
     readonly property bool indicatorOn: root.controller.values.tabIndicatorEnabled
 
-    // The setter of the style is hand-written on Settings: it also moves the
-    // thickness and the corner radius when they still have the values of the
-    // other style. So the style writes through it, not through the values of
-    // the page.
+    // The setter of the style is hand-written on Settings: it also drops a
+    // stored thickness or corner radius that is the one of the other style. So
+    // the style writes through it, not through the values of the page.
     function setTabIndicatorStyle(v) {
         PlacementContext.settings.scrollingTabIndicatorStyle = v;
     }
@@ -320,11 +319,11 @@ SettingsFlickable {
                         accessibleName: PlacementI18n.i18n("Fully rounded tabs")
                         // The pill is stored as a sentinel in the same key the
                         // radius uses, so the toggle writes the sentinel one way
-                        // and the default radius of the style the other. So on and
+                        // and "the radius of the style" the other. So on and
                         // off again gives the tabs of before, and the radius goes
                         // on to follow the style.
                         onToggled: function (newValue) {
-                            root.controller.values.tabIndicatorCornerRadius = newValue ? root._scrollConsts.tabCornerRadiusPill : root._scrollConsts.tabCornerRadiusByStyle[root.controller.values.tabIndicatorStyle];
+                            root.controller.values.tabIndicatorCornerRadius = newValue ? root._scrollConsts.tabCornerRadiusPill : root._scrollConsts.tabCornerRadiusOfStyle;
                         }
                     }
                 }

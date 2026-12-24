@@ -391,8 +391,8 @@ void SettingsService::initializeRegistryScrolling()
     // (Settings::resolvedSystemColor), so they take the zone quartet's shape:
     // the plain key carries the RESOLVED color and the "Raw" companion carries
     // the stored sentinel. A round-trip through a QVariantMap stays lossless
-    // because keys are applied in sorted order, so "<key>Raw" lands after
-    // "<key>" and the sentinel wins. (That holds ON A CONCRETE Settings
+    // because keys are applied in sorted order after the tab style, so
+    // "<key>Raw" lands after "<key>" and the sentinel wins. (That holds ON A CONCRETE Settings
     // backend: the two Raw keys register inside the `concrete` guard below, so
     // on anything else the sentinel does not survive a round-trip — the
     // interface's own setter bodies are empty, so a literally-bare ISettings
