@@ -100,8 +100,10 @@ QJsonObject autotilePreviewToLayoutJson(const PhosphorLayout::LayoutPreview& pre
         QJsonObject zone;
         // Synthetic per-zone id: autotile previews are read-only in the editor
         // (previewMode is forced for autotile ids), but the editor's zone model
-        // and QML key zones by id, never index — so each needs a stable id.
-        zone[::PhosphorZones::ZoneJsonKeys::Id] = QUuid::createUuid().toString();
+        // and QML key zones by id, never index — so each needs a stable id. The
+        // same zone of the same algorithm has the same one in each answer.
+        zone[::PhosphorZones::ZoneJsonKeys::Id] =
+            QUuid::createUuidV5(QUuid(), preview.id + QLatin1Char('#') + QString::number(i + 1)).toString();
         zone[::PhosphorZones::ZoneJsonKeys::ZoneNumber] =
             (i < preview.zoneNumbers.size()) ? preview.zoneNumbers.at(i) : (i + 1);
         zone[::PhosphorZones::ZoneJsonKeys::RelativeGeometry] = relGeo;

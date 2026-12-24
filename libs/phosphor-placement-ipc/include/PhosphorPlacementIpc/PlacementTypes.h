@@ -162,6 +162,23 @@ struct ShortcutInfo
     [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<ShortcutInfo> fromJson(const QJsonObject& object);
 };
 
+/// What places the windows of a screen.
+struct AssignmentInfo
+{
+    QString screen;
+    int desktop = 0; ///< From 1, and 0 for each desktop
+    QString activity; ///< Empty for each activity
+    QString mode; ///< One of Mode
+    QString layout; ///< The ID in the target `layouts`, `none`, or empty for the default one
+    QString templateId; ///< As `layout`, for a screen that scrolls. The member is `template`.
+    QString source; ///< One of AssignmentSource
+
+    bool operator==(const AssignmentInfo&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<AssignmentInfo> fromJson(const QJsonObject& object);
+};
+
 struct PlacementStatus
 {
     bool running = false;

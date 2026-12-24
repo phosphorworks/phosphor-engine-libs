@@ -8,6 +8,8 @@
 
 #include <QJsonValue>
 
+#include <utility>
+
 namespace PhosphorPlacementIpc {
 
 namespace {
@@ -64,6 +66,10 @@ constexpr QLatin1StringView kDescription("description");
 constexpr QLatin1StringView kTemplateDescription("templateDescription");
 constexpr QLatin1StringView kMode("mode");
 constexpr QLatin1StringView kSequences("sequences");
+constexpr QLatin1StringView kActivity("activity");
+constexpr QLatin1StringView kLayout("layout");
+constexpr QLatin1StringView kTemplate("template");
+constexpr QLatin1StringView kSource("source");
 constexpr QLatin1StringView kX("x");
 constexpr QLatin1StringView kY("y");
 constexpr QLatin1StringView kWidth("width");
@@ -346,6 +352,39 @@ std::optional<ShortcutInfo> ShortcutInfo::fromJson(const QJsonObject& object)
     info.templateDescription = object.value(kTemplateDescription).toString();
     info.mode = object.value(kMode).toString();
     info.sequences = stringList(object.value(kSequences));
+    return info;
+}
+
+QJsonObject AssignmentInfo::toJson() const
+{
+    QJsonObject object{{kScreen, screen}, {kMode, mode}, {kSource, source}};
+    if (desktop > 0) {
+        object.insert(kDesktop, desktop);
+    }
+    const std::pair<QLatin1StringView, const QString&> texts[] = {{kActivity, activity},
+                                                                  {kLayout, layout},
+                                                                  {kTemplate, templateId}};
+    for (const auto& [key, text] : texts) {
+        if (!text.isEmpty()) {
+            object.insert(key, text);
+        }
+    }
+    return object;
+}
+
+std::optional<AssignmentInfo> AssignmentInfo::fromJson(const QJsonObject& object)
+{
+    AssignmentInfo info;
+    info.screen = object.value(kScreen).toString();
+    if (info.screen.isEmpty()) {
+        return std::nullopt;
+    }
+    info.desktop = object.value(kDesktop).toInt();
+    info.activity = object.value(kActivity).toString();
+    info.mode = object.value(kMode).toString();
+    info.layout = object.value(kLayout).toString();
+    info.templateId = object.value(kTemplate).toString();
+    info.source = object.value(kSource).toString();
     return info;
 }
 

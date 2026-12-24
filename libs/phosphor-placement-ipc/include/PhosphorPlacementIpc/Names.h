@@ -32,6 +32,9 @@ inline constexpr QLatin1StringView Placement("placement");
 inline constexpr QLatin1StringView Screens("screens");
 inline constexpr QLatin1StringView Desktops("desktops");
 inline constexpr QLatin1StringView Strip("strip");
+inline constexpr QLatin1StringView Layouts("layouts");
+inline constexpr QLatin1StringView Assignments("assignments");
+inline constexpr QLatin1StringView Rules("rules");
 } // namespace Target
 
 namespace Event {
@@ -42,6 +45,7 @@ inline constexpr QLatin1StringView WindowsChanged("windowsChanged");
 inline constexpr QLatin1StringView FocusChanged("focusChanged");
 inline constexpr QLatin1StringView TilesChanged("tilesChanged");
 inline constexpr QLatin1StringView ShortcutsChanged("shortcutsChanged");
+inline constexpr QLatin1StringView SlotsChanged("slotsChanged");
 } // namespace Event
 
 /// The member `state` of a window.
@@ -62,6 +66,25 @@ inline constexpr QLatin1StringView Snapping("snapping");
 inline constexpr QLatin1StringView Tiling("tiling");
 inline constexpr QLatin1StringView Scrolling("scrolling");
 } // namespace Mode
+
+/// The member `kind` of a layout.
+namespace LayoutKind {
+inline constexpr QLatin1StringView Zones("zones");
+/// A template for a screen that scrolls
+inline constexpr QLatin1StringView Template("template");
+/// An algorithm for a screen that tiles. No client can write it.
+inline constexpr QLatin1StringView Algorithm("algorithm");
+} // namespace LayoutKind
+
+/// The member `source` of an assignment.
+namespace AssignmentSource {
+/// In the rules
+inline constexpr QLatin1StringView Saved("saved");
+/// Until the host stops
+inline constexpr QLatin1StringView Session("session");
+/// No assignment
+inline constexpr QLatin1StringView Default("default");
+} // namespace AssignmentSource
 
 /// The optional parts of a host, as placement.status() lists them.
 namespace Capability {

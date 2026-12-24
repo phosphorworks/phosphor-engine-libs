@@ -3,8 +3,11 @@
 
 #include <PhosphorPlacementIpc/PlacementIpcHost.h>
 
+#include "targets/assignmentstarget.h"
 #include "targets/desktopstarget.h"
+#include "targets/layoutstarget.h"
 #include "targets/placementtarget.h"
+#include "targets/rulestarget.h"
 #include "targets/screenstarget.h"
 #include "targets/striptarget.h"
 
@@ -105,10 +108,16 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     auto* const screens = new ScreensTarget(runtime);
     auto* const desktops = new DesktopsTarget(runtime);
     auto* const strip = new StripTarget(runtime);
+    auto* const layouts = new LayoutsTarget(runtime);
+    auto* const assignments = new AssignmentsTarget(runtime);
+    auto* const rules = new RulesTarget(runtime);
     d->add(Target::Placement, d->placement);
     d->add(Target::Screens, screens);
     d->add(Target::Desktops, desktops);
     d->add(Target::Strip, strip);
+    d->add(Target::Layouts, layouts);
+    d->add(Target::Assignments, assignments);
+    d->add(Target::Rules, rules);
     d->forward(Target::Placement, d->placement, &PlacementTarget::statusChanged, Event::StatusChanged);
     d->forward(Target::Placement, d->placement, &PlacementTarget::windowsChanged, Event::WindowsChanged);
     d->forward(Target::Placement, d->placement, &PlacementTarget::focusChanged, Event::FocusChanged);
@@ -118,6 +127,10 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     d->forward(Target::Desktops, desktops, &DesktopsTarget::changed, Event::Changed);
     d->forward(Target::Desktops, desktops, &DesktopsTarget::activitiesChanged, Event::ActivitiesChanged);
     d->forward(Target::Strip, strip, &StripTarget::changed, Event::Changed);
+    d->forward(Target::Layouts, layouts, &LayoutsTarget::changed, Event::Changed);
+    d->forward(Target::Assignments, assignments, &AssignmentsTarget::changed, Event::Changed);
+    d->forward(Target::Assignments, assignments, &AssignmentsTarget::slotsChanged, Event::SlotsChanged);
+    d->forward(Target::Rules, rules, &RulesTarget::changed, Event::Changed);
     connect(
         runtime, &PhosphorEngineRuntime::EngineRuntime::servicesClosing, this,
         [this] {

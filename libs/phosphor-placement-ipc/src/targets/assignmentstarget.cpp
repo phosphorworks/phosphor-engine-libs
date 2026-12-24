@@ -1,0 +1,444 @@
+// SPDX-FileCopyrightText: 2026 Phosphor Works Team
+// SPDX-License-Identifier: LGPL-2.1-or-later
+
+#include "assignmentstarget.h"
+
+#include "placementreads.h"
+
+#include <PhosphorPlacementIpc/Names.h>
+
+#include <PhosphorEngine/IPlacementState.h>
+#include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngine/WindowMetadata.h>
+#include <PhosphorEngine/WindowRegistry.h>
+#include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/LayoutService.h>
+#include <PhosphorEngineRuntime/RuleService.h>
+#include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorEngineRuntime/TilingService.h>
+#include <PhosphorEngineRuntime/WindowTracker.h>
+#include <PhosphorIpc/IpcProtocol.h>
+#include <PhosphorLayoutApi/LayoutId.h>
+#include <PhosphorScreens/Manager.h>
+#include <PhosphorWorkspaces/ActivityManager.h>
+#include <PhosphorWorkspaces/VirtualDesktopManager.h>
+#include <PhosphorZones/AssignmentEntry.h>
+#include <PhosphorZones/Layout.h>
+#include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/ScrollingTemplate.h>
+
+#include <QJsonDocument>
+
+#include <algorithm>
+#include <optional>
+#include <tuple>
+#include <utility>
+
+namespace PhosphorPlacementIpc {
+
+using PhosphorEngine::WindowRegistry;
+using PhosphorEngineRuntime::LayoutService;
+using PhosphorEngineRuntime::TilingService;
+using PhosphorEngineRuntime::WindowTracker;
+using PhosphorScreens::ScreenManager;
+using PhosphorWorkspaces::VirtualDesktopManager;
+using PhosphorZones::AssignmentEntry;
+using PhosphorZones::LayoutRegistry;
+
+namespace {
+
+QString modeName(AssignmentEntry::Mode mode)
+{
+    switch (mode) {
+    case AssignmentEntry::Autotile:
+        return QString(Mode::Tiling);
+    case AssignmentEntry::Scrolling:
+        return QString(Mode::Scrolling);
+    case AssignmentEntry::Snapping:
+        break;
+    }
+    return QString(Mode::Snapping);
+}
+
+/// The ID of the algorithm in the target `layouts`.
+QString algorithmLayout(const QString& algorithm)
+{
+    return algorithm.isEmpty() || algorithm == PhosphorZones::NoTilingAlgorithm
+        ? algorithm
+        : PhosphorLayout::LayoutId::makeAutotileId(algorithm);
+}
+
+AssignmentInfo toInfo(const AssignmentEntry& entry, const QString& screen, int desktop, const QString& activity,
+                      QLatin1StringView source)
+{
+    AssignmentInfo info{.screen = screen,
+                        .desktop = desktop,
+                        .activity = activity,
+                        .mode = modeName(entry.mode),
+                        .layout = {},
+                        .templateId = {},
+                        .source = QString(source)};
+    if (entry.mode == AssignmentEntry::Snapping) {
+        info.layout = entry.snappingLayout;
+    } else if (entry.mode == AssignmentEntry::Autotile) {
+        info.layout = algorithmLayout(entry.tilingAlgorithm);
+    } else {
+        info.templateId = entry.scrollingTemplateLayout;
+    }
+    return info;
+}
+
+} // namespace
+
+AssignmentsTarget::AssignmentsTarget(PhosphorEngineRuntime::EngineRuntime* runtime)
+    : EngineTarget(runtime)
+    , m_known(contents())
+    , m_knownSlots(slotLists())
+    , m_knownTileCounts(tileCounts())
+{
+    const auto watchFor = [this](auto* sender, auto signal) {
+        watch(sender, signal, [this] {
+            m_isChanged = true;
+            m_areSlotsChanged = true;
+            startTimer();
+        });
+    };
+    LayoutService* const service = engine()->layoutService();
+    watchFor(service, &LayoutService::screenStatesChanged);
+    watchFor(service, &LayoutService::assignmentChangesApplied);
+    watchFor(service, &LayoutService::quickLayoutSlotsChanged);
+    // The default layout of a screen can be another one.
+    watchFor(service, &LayoutService::layoutListChanged);
+    watchFor(service, &LayoutService::scrollingTemplatesChanged);
+    watchFor(engine()->layoutManager(), &LayoutRegistry::layoutAssigned);
+    watchFor(engine()->ruleService(), &PhosphorEngineRuntime::RuleService::rulesChanged);
+    // The defaults of each mode.
+    watchFor(engine()->settings(), &PhosphorEngineRuntime::Settings::settingsChanged);
+    // A rule can depend on the color scheme.
+    watchFor(engine()->settings(), &PhosphorEngineRuntime::Settings::systemColorSchemeChanged);
+    ScreenManager* const screens = engine()->screenManager();
+    watchFor(screens, &ScreenManager::screenAdded);
+    watchFor(screens, &ScreenManager::screenRemoved);
+    watchFor(screens, &ScreenManager::virtualScreensChanged);
+    watchFor(screens, &ScreenManager::screenIdentifierChanged);
+    // A rule can depend on the size and the shape of a screen.
+    watchFor(screens, &ScreenManager::screenGeometryChanged);
+    watchFor(screens, &ScreenManager::virtualScreenRegionsChanged);
+    watchFor(screens, &ScreenManager::acceptedPixelSizeChanged);
+    if (VirtualDesktopManager* const desktops = engine()->virtualDesktopManager()) {
+        watchFor(desktops, &VirtualDesktopManager::desktopsChanged);
+        watchFor(desktops, &VirtualDesktopManager::desktopCountChanged);
+        watchFor(desktops, &VirtualDesktopManager::currentDesktopChanged);
+        watchFor(desktops, &VirtualDesktopManager::screenDesktopChanged);
+        watchFor(desktops, &VirtualDesktopManager::screenDesktopSeeded);
+    }
+    if (PhosphorWorkspaces::ActivityManager* const activities = engine()->activityManager()) {
+        watchFor(activities, &PhosphorWorkspaces::ActivityManager::currentActivityChanged);
+    }
+    // Each of them can change the number of tiles, also on a hidden desktop.
+    // refreshAwaited() looks if it did, because most of them do not.
+    watch(engine()->tilingService(), &TilingService::tilingChanged);
+    watch(engine()->windowTracker(), &WindowTracker::windowStateChanged);
+    watch(engine()->windowTracker(), &WindowTracker::windowFloatingChanged);
+    watch(engine()->windowRegistry(), &WindowRegistry::windowDisappeared);
+    watch(engine()->windowRegistry(), &WindowRegistry::metadataChanged);
+}
+
+QList<AssignmentInfo> AssignmentsTarget::assignments() const
+{
+    const LayoutRegistry* const layouts = engine()->layoutManager();
+    QList<AssignmentInfo> result;
+    const auto screens = layouts->screenAssignments();
+    for (auto it = screens.cbegin(); it != screens.cend(); ++it) {
+        result.append(toInfo(it.value(), it.key(), 0, {}, AssignmentSource::Saved));
+    }
+    const auto desktops = layouts->desktopAssignments();
+    for (auto it = desktops.cbegin(); it != desktops.cend(); ++it) {
+        result.append(toInfo(it.value(), it.key().first, it.key().second, {}, AssignmentSource::Saved));
+    }
+    const auto activities = layouts->activityAssignments();
+    for (auto it = activities.cbegin(); it != activities.cend(); ++it) {
+        result.append(toInfo(it.value(), it.key().first, 0, it.key().second, AssignmentSource::Saved));
+    }
+    const auto combined = layouts->combinedAssignments();
+    for (auto it = combined.cbegin(); it != combined.cend(); ++it) {
+        result.append(
+            toInfo(it.value(), it.key().screenId, it.key().virtualDesktop, it.key().activity, AssignmentSource::Saved));
+    }
+    const auto& session = layouts->sessionAssignments();
+    for (auto it = session.cbegin(); it != session.cend(); ++it) {
+        result.append(toInfo(it.value(), it.key().screenId, it.key().virtualDesktop, it.key().activity,
+                             AssignmentSource::Session));
+    }
+    std::sort(result.begin(), result.end(), [](const AssignmentInfo& a, const AssignmentInfo& b) {
+        return std::tie(a.screen, a.desktop, a.activity, a.source)
+            < std::tie(b.screen, b.desktop, b.activity, b.source);
+    });
+    return result;
+}
+
+AssignmentInfo AssignmentsTarget::inEffect(const QString& screen, int desktop, const QString& activity) const
+{
+    LayoutRegistry* const layouts = engine()->layoutManager();
+    AssignmentEntry entry = layouts->assignmentEntryForScreen(screen, desktop, activity);
+    // The IDs that the engine uses, with the defaults filled in.
+    if (entry.mode == AssignmentEntry::Snapping) {
+        const PhosphorZones::Layout* const layout = layouts->isContextActiveLayoutSuppressed(screen, desktop, activity)
+            ? nullptr
+            : layouts->layoutForScreen(screen, desktop, activity);
+        entry.snappingLayout = layout ? layout->id().toString() : QString(PhosphorZones::NoSnappingLayout);
+    } else if (entry.mode == AssignmentEntry::Autotile) {
+        if (entry.tilingAlgorithm.isEmpty()) {
+            if (layouts->isDefaultAssignmentSuppressedForContext(screen, desktop, activity)) {
+                entry.tilingAlgorithm = QString(PhosphorZones::NoTilingAlgorithm);
+            } else {
+                const QString algorithm = engine()->settings()->defaultAutotileAlgorithm();
+                entry.tilingAlgorithm =
+                    algorithm.isEmpty() ? PhosphorEngineRuntime::ConfigDefaults::defaultAutotileAlgorithm() : algorithm;
+            }
+        }
+    } else {
+        const PhosphorZones::ScrollingTemplate running =
+            layouts->scrollingTemplateForContext(screen, desktop, activity);
+        entry.scrollingTemplateLayout =
+            running.isValid() ? running.id.toString() : QString(PhosphorZones::NoScrollingTemplate);
+    }
+    QLatin1StringView source = AssignmentSource::Default;
+    switch (layouts->assignmentSource(screen, desktop, activity)) {
+    case LayoutRegistry::AssignmentSource::Saved:
+        source = AssignmentSource::Saved;
+        break;
+    case LayoutRegistry::AssignmentSource::Session:
+        source = AssignmentSource::Session;
+        break;
+    case LayoutRegistry::AssignmentSource::Default:
+        break;
+    }
+    return toInfo(entry, screen, desktop, activity, source);
+}
+
+QHash<QString, QByteArray> AssignmentsTarget::contents() const
+{
+    QHash<QString, QByteArray> result;
+    const auto add = [&result](const AssignmentInfo& info) {
+        result[info.screen] += QJsonDocument(info.toJson()).toJson(QJsonDocument::Compact);
+    };
+    const QList<AssignmentInfo> stored = assignments();
+    for (const AssignmentInfo& info : stored) {
+        add(info);
+    }
+    const PhosphorWorkspaces::ActivityManager* const activities = engine()->activityManager();
+    const QString activity = activities ? activities->currentActivity() : QString();
+    const QStringList screens = engine()->screenManager()->effectiveScreenIds();
+    const VirtualDesktopManager* const manager = engine()->virtualDesktopManager();
+    const int desktops = manager ? std::max(1, manager->desktopCount()) : 1;
+    for (const QString& screen : screens) {
+        // First the one that an empty argument gives.
+        add(inEffect(screen, currentDesktop(*engine(), screen), activity));
+        for (int desktop = 1; desktop <= desktops; ++desktop) {
+            add(inEffect(screen, desktop, activity));
+        }
+    }
+    return result;
+}
+
+QJsonObject AssignmentsTarget::slotLists() const
+{
+    const auto list = [this](AssignmentEntry::Mode mode) {
+        QJsonObject object;
+        const QHash<int, QString> entries = engine()->layoutManager()->quickLayoutSlots(mode);
+        for (auto it = entries.cbegin(); it != entries.cend(); ++it) {
+            if (!it.value().isEmpty()) {
+                object.insert(QString::number(it.key()), it.value());
+            }
+        }
+        return object;
+    };
+    return {{Mode::Snapping, list(AssignmentEntry::Snapping)},
+            {Mode::Tiling, list(AssignmentEntry::Autotile)},
+            {Mode::Scrolling, list(AssignmentEntry::Scrolling)}};
+}
+
+QList<int> AssignmentsTarget::tileCounts() const
+{
+    const PhosphorWorkspaces::ActivityManager* const activities = engine()->activityManager();
+    const QString activity = activities ? activities->currentActivity() : QString();
+    const VirtualDesktopManager* const manager = engine()->virtualDesktopManager();
+    const int desktops = manager ? std::max(1, manager->desktopCount()) : 1;
+    QList<int> result;
+    const QStringList screens = engine()->screenManager()->effectiveScreenIds();
+    for (const QString& screen : screens) {
+        for (int desktop = 1; desktop <= desktops; ++desktop) {
+            for (const PhosphorEngine::PlacementEngineBase* const placement :
+                 {engine()->autotileEngine(), engine()->scrollEngine()}) {
+                const PhosphorEngine::IPlacementState* const state =
+                    placement ? placement->stateForContext(screen, desktop, activity) : nullptr;
+                result.append(state ? state->tiledWindowCount() : -1);
+            }
+        }
+    }
+    return result;
+}
+
+QJsonArray AssignmentsTarget::list()
+{
+    refreshAssignments();
+    return listToJson(assignments());
+}
+
+QJsonObject AssignmentsTarget::resolve(const QString& screen, int desktop, const QString& activity)
+{
+    refreshAssignments();
+    const std::optional<QString> id = screenArgument(screen);
+    if (!id) {
+        return {};
+    }
+    if (desktop < 0) {
+        return failArgument(QStringLiteral("desktop"), QStringLiteral("a desktop is a number from 1"));
+    }
+    const PhosphorWorkspaces::ActivityManager* const activities = engine()->activityManager();
+    const QString current = activities ? activities->currentActivity() : QString();
+    return inEffect(*id, desktop == 0 ? currentDesktop(*engine(), *id) : desktop,
+                    activity.isEmpty() ? current : activity)
+        .toJson();
+}
+
+QJsonObject AssignmentsTarget::slots()
+{
+    refreshSlots();
+    return slotLists();
+}
+
+void AssignmentsTarget::refreshAwaited()
+{
+    // A subscriber can come after the engine stopped.
+    if (!engine()) {
+        return;
+    }
+    const auto areTilesChanged = [this] {
+        logRead("tile counts");
+        return tileCounts() != m_knownTileCounts;
+    };
+    // The change of the other event stays for its next subscriber.
+    if (hasSubscribers(Event::Changed) && (m_isChanged || areTilesChanged())) {
+        refreshAssignments();
+    }
+    if (hasSubscribers(Event::SlotsChanged) && m_areSlotsChanged) {
+        refreshSlots();
+    }
+}
+
+void AssignmentsTarget::refresh()
+{
+    refreshAssignments();
+    refreshSlots();
+}
+
+void AssignmentsTarget::refreshAssignments()
+{
+    if (!engine()) {
+        return;
+    }
+    m_isChanged = false;
+    m_knownTileCounts = tileCounts();
+    logRead("assignments");
+    const QHash<QString, QByteArray> now = contents();
+    QStringList screens;
+    for (auto it = now.cbegin(); it != now.cend(); ++it) {
+        if (m_known.value(it.key()) != it.value()) {
+            screens.append(it.key());
+        }
+    }
+    for (auto it = m_known.cbegin(); it != m_known.cend(); ++it) {
+        if (!now.contains(it.key())) {
+            screens.append(it.key());
+        }
+    }
+    screens.sort();
+    m_known = now;
+    if (!screens.isEmpty()) {
+        Q_EMIT changed({{QStringLiteral("revision"), ++m_revision},
+                        {QStringLiteral("screens"), QJsonArray::fromStringList(screens)}});
+    }
+}
+
+void AssignmentsTarget::refreshSlots()
+{
+    if (!engine()) {
+        return;
+    }
+    m_areSlotsChanged = false;
+    logRead("slots");
+    const QJsonObject now = slotLists();
+    if (now != m_knownSlots) {
+        m_knownSlots = now;
+        Q_EMIT slotsChanged({{QStringLiteral("revision"), ++m_slotRevision}});
+    }
+}
+
+QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
+{
+    using namespace PhosphorIpc;
+    const auto field = [](const char* name, const char* description) {
+        return IpcResultField{.name = QString::fromLatin1(name), .description = QString::fromLatin1(description)};
+    };
+    return {
+        {.name = QStringLiteral("list"),
+         .lockClass = IpcLockClass::Allowed,
+         .description = QStringLiteral("The assignments. One whose rule is off is in the list too."),
+         .result = {.description = QStringLiteral("One entry for each assignment."),
+                    .fields = {field("screen", "The ID of the screen."),
+                               field("desktop", "The number of the desktop. Without it, each desktop."),
+                               field("activity", "The ID of the activity. Without it, each activity."),
+                               field("mode", "`snapping`, `tiling` or `scrolling`."),
+                               field("layout", "The ID in `layouts`, or `none`. Without it, the default one."),
+                               field("template", "The same for a screen that scrolls."),
+                               field("source", "`saved`, or `session` until the host stops.")}}},
+        {.name = QStringLiteral("resolve"),
+         .lockClass = IpcLockClass::Allowed,
+         .description = QStringLiteral("What places the windows of a screen."),
+         .arguments = {{.name = QStringLiteral("screen"),
+                        .description = QStringLiteral("The ID. Empty is the screen with the focus.")},
+                       {.name = QStringLiteral("desktop"),
+                        .description = QStringLiteral("The number. 0 is the one that the screen shows.")},
+                       {.name = QStringLiteral("activity"),
+                        .description = QStringLiteral("The ID. Empty is the current one.")}},
+         .result = {.description = QStringLiteral("The entry in effect."),
+                    .fields = {field("screen", "The ID of the screen."), field("desktop", "The number of the desktop."),
+                               field("activity", "The ID of the activity. It is missing without activities."),
+                               field("mode", "`snapping`, `tiling` or `scrolling`."),
+                               field("layout", "The ID in `layouts`, or `none` when nothing places them."),
+                               field("template", "The same for a screen that scrolls."),
+                               field("source", "`saved`, `session`, or `default` without an assignment.")}},
+         .errors = {noScreenInfo(),
+                    {QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
+                     QStringLiteral("The desktop is less than 0.")}}},
+        {.name = QStringLiteral("slots"),
+         .lockClass = IpcLockClass::Allowed,
+         .description = QStringLiteral("The layouts of the number keys."),
+         .result = {.description = QStringLiteral("For each mode, an object from the number to the ID of the layout."),
+                    .fields = {field("snapping", "Layouts with zones."), field("tiling", "Algorithms."),
+                               field("scrolling", "Templates.")}}},
+    };
+}
+
+QList<PhosphorIpc::IpcEventInfo> AssignmentsTarget::eventInfo()
+{
+    return {
+        {.name = QString(Event::Changed),
+         .description = QStringLiteral("The assignments of a screen changed, or another one is in effect on one of its "
+                                       "desktops in the current activity."),
+         .arguments = {{.name = QStringLiteral("change"),
+                        .description = QStringLiteral(
+                            "`revision` grows by one with each event. `screens` has the IDs of the screens.")}},
+         .query = QStringLiteral("list")},
+        {.name = QString(Event::SlotsChanged),
+         .description = QStringLiteral("A number key has another layout."),
+         .arguments = {{.name = QStringLiteral("change"),
+                        .description = QStringLiteral("`revision` grows by one with each event.")}},
+         .query = QStringLiteral("slots")},
+    };
+}
+
+} // namespace PhosphorPlacementIpc

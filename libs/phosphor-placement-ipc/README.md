@@ -19,12 +19,13 @@ runs the engine. The program makes the routers, opens their sockets, and knows w
 
 | Type | Role |
 | --- | --- |
-| `Names.h` | The role socket (`roleSocketPath()`), the version of the interface, and the names of the targets, the events, the capabilities, the window states and the modes. |
+| `Names.h` | The role socket (`roleSocketPath()`), the version of the interface, and the names of the targets, the events, the capabilities, the window states, the modes, the kinds of layout and the sources of an assignment. |
 | `PlacementStatus` | The answer of `placement.status()`: the host, its capabilities, the lock state, and the screens of each engine. |
 | `ScreenInfo`, `ScreenPart` | A monitor, and the parts that the user split it into. |
 | `DesktopInfo`, `ActivityList` | The virtual desktops and the activities. |
 | `WindowInfo`, `ZoneInfo`, `TileInfo` | A window, a zone with its windows, and a window of a screen that tiles or scrolls. |
 | `ShortcutInfo` | An action that a key can start. |
+| `AssignmentInfo` | The mode and the layout of a screen, and where they come from. |
 | `PlacementIpcHost` | Registers the targets on one router or more, and decides which calls run while the session is locked. |
 
 ## Use
@@ -84,6 +85,16 @@ m_placement->setSessionLocked(false);
 | `desktops.activitiesChanged(change)` | `current`, the ID of the current activity. |
 | `strip.get(screen)` | The strip of a screen that scrolls: `model`, `visible`, `blueprint`, `presets` and `groups`. `WRONG_MODE` for another screen. |
 | `strip.changed(change)` | The `screen` with a strip that can have changed. |
+| `layouts.list(kind)` | The summary of each layout, with its preview. `kind` is `zones`, `template` or `algorithm`. |
+| `layouts.get(id)` | One layout with everything that its file has. For an algorithm, it is the preview with the saved settings. |
+| `layouts.changed(change)` | `revision`, and the IDs of the layouts in `changed` and `removed`. |
+| `assignments.list()` | One `AssignmentInfo` for each saved assignment and each one of this session. |
+| `assignments.resolve(screen, desktop, activity)` | The `AssignmentInfo` in effect, with the defaults filled in. |
+| `assignments.changed(change)` | `revision`, and the IDs of the `screens`. A saved or session assignment changed, or another one is in effect on a desktop in the current activity. |
+| `assignments.slots()`, `assignments.slotsChanged(change)` | The layouts of the number keys, for each mode. `slotsChanged` has a `revision` of its own. |
+| `rules.status()` | `revision`, `count`, `persisted` and `windowRulesHeldOnRenumber`. |
+| `rules.list()`, `rules.get(id)` | The rules. While the session is locked, they fail with `SESSION_LOCKED`, because a rule can hold the title of a window. |
+| `rules.changed(change)` | `revision`, the IDs in `changed` and `removed`, and `persisted`. |
 
 `revision` counts the events `changed` or `windowsChanged` of a target. To have a list and each later event of it,
 subscribe with the query of the event (`IpcClient::subscribeWithQuery()`).
@@ -101,4 +112,4 @@ The function table of the router has the arguments, the results and the errors, 
 
 - `PhosphorPlacementIpc`: `Qt6::Core`, `PhosphorIpc::PhosphorIpcCore`
 - `PhosphorPlacementIpcHost`: `PhosphorPlacementIpc`, `phosphor-engine-runtime`, `phosphor-screens`,
-  `phosphor-workspaces`, `phosphor-zones`, `phosphor-engine`, `phosphor-identity`, `Qt6::Gui`
+  `phosphor-workspaces`, `phosphor-zones`, `phosphor-engine`, `phosphor-identity`, `phosphor-layout-api`, `Qt6::Gui`

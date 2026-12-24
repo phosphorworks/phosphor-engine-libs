@@ -235,6 +235,32 @@ private Q_SLOTS:
         QCOMPARE(savedLayoutAfterRestart(), idOf(m_first));
     }
 
+    /// Where the entry of a context comes from.
+    void theSourceOfAnAssignment()
+    {
+        using Source = LayoutRegistry::AssignmentSource;
+        // init() assigned a layout to Screen already.
+        const QString screen = QStringLiteral("screen-b");
+        AssignmentEntry entry;
+        entry.mode = AssignmentEntry::Scrolling;
+        QCOMPARE(m_registry->assignmentSource(Screen, Desktop, QString()), Source::Saved);
+        QCOMPARE(m_registry->assignmentSource(screen, Desktop, QString()), Source::Default);
+        QVERIFY(m_registry->screenAssignments().isEmpty());
+        m_registry->setAssignmentEntryDirect(screen, 0, QString(), entry);
+        QCOMPARE(m_registry->assignmentSource(screen, Desktop, QString()), Source::Saved);
+        QCOMPARE(m_registry->screenAssignments().size(), 1);
+        QCOMPARE(m_registry->screenAssignments().value(screen), entry);
+        QCOMPARE(m_registry->desktopAssignments().size(), 1);
+
+        {
+            const LayoutRegistry::LayoutSwitchScope scope(m_registry.get());
+            m_registry->assignLayoutById(screen, Desktop, QString(), idOf(m_second));
+        }
+        QCOMPARE(m_registry->assignmentSource(screen, Desktop, QString()), Source::Session);
+        QCOMPARE(m_registry->sessionAssignments().size(), 1);
+        QCOMPARE(m_registry->assignmentSource(screen, Desktop + 1, QString()), Source::Saved);
+    }
+
     /// The identifier of an output flips when a monitor of the same model
     /// connects or leaves. Its session switch and the layouts that are
     /// allowed on it follow the new id, and the layouts are saved. An id that
