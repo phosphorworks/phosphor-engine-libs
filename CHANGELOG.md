@@ -72,6 +72,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- The build needs CMake 3.24 or later. Before, it needed 3.23. The tests build `phosphor-design`, which asks for it.
 - **Breaking:** `phosphor-engine-runtime`: `setDisabledMonitors()`, `setDisabledDesktops()` and
   `setDisabledActivities()` of the settings interfaces return whether the list was written.
   `SettingsService::setSetting()` passes this on for the keys of these lists.

@@ -26,9 +26,9 @@
 # config, so it still configures alone from its own directory. Add new
 # libraries under libs/ following the phosphor-<name> convention.
 
-# 3.23: the phosphor-libs tree added below asks for it (target_sources with
-# FILE_SET). The presets (CMakePresets.json) need 3.25.
-cmake_minimum_required(VERSION 3.23)
+# 3.24: phosphor-design, which the tests build from phosphor-components, asks
+# for it. The presets (CMakePresets.json) need 3.25.
+cmake_minimum_required(VERSION 3.24)
 
 project(PhosphorEngineLibs VERSION 0.3.0 LANGUAGES C CXX)
 
