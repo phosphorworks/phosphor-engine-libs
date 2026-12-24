@@ -24,6 +24,7 @@
 #include "tileenginelogging.h"
 #include <PhosphorIdentity/WindowId.h>
 #include <PhosphorScreens/Manager.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorZones/Zone.h>
 #include <PhosphorScreens/ScreenIdentity.h>
@@ -172,6 +173,15 @@ void AutotileEngine::setCurrentDesktopForScreen(const QString& screenId, int des
         // updateEngineScreens, which runs strictly after this in the same
         // handler.
         clearPendingInitialOrder(screenId);
+        // The report can name an output whose virtual screens have the seeds.
+        if (!PhosphorIdentity::VirtualScreenId::isVirtual(screenId)) {
+            const QStringList seeded = m_pendingInitialOrders.keys() + m_pendingInitialFocus.keys();
+            for (const QString& key : seeded) {
+                if (PhosphorIdentity::VirtualScreenId::samePhysical(key, screenId)) {
+                    clearPendingInitialOrder(key);
+                }
+            }
+        }
         // A window on its way back from its own workspace takes its place with
         // the switch, before the context is retiled. Every autotile screen is
         // asked, since the report can name the output of several virtual
@@ -218,6 +228,7 @@ void AutotileEngine::clearPendingInitialOrder(const QString& screenId)
     m_pendingInitialOrders.remove(screenId);
     m_pendingOrderGeneration.remove(screenId);
     m_strictInitialOrderScreens.remove(screenId);
+    m_pendingInitialFocus.remove(screenId);
 }
 
 void AutotileEngine::setCurrentActivity(const QString& activity)
@@ -244,6 +255,7 @@ void AutotileEngine::setCurrentActivity(const QString& activity)
         for (const QString& screenId : seeded) {
             clearPendingInitialOrder(screenId);
         }
+        m_pendingInitialFocus.clear();
     }
 }
 
@@ -456,6 +468,9 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
         // No producer of advisory orders exists today (setInitialWindowOrder is
         // the sole writer and always marks strict); the branch below is a
         // retained forward contract, which is why it reads as unreachable.
+        // The focus seed is read before that: a handoff there purges the window
+        // from every seed.
+        const QString seededFocus = m_pendingInitialFocus.value(screenId);
         if (m_pendingInitialOrders.contains(screenId) && m_strictInitialOrderScreens.contains(screenId)) {
             const QStringList order = m_pendingInitialOrders.value(screenId);
             if (!m_windowRegistry) {
@@ -571,6 +586,14 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                 // effect's windowOpened announcements land.
                 qCWarning(PhosphorTileEngine::lcTileEngine) << "setAutotileScreens: no tiling state for" << screenId
                                                             << "— strict seed retained for insert-time consumption";
+            }
+        }
+        // Also for a state that kept its windows from an earlier time.
+        if (!seededFocus.isEmpty()) {
+            if (PhosphorTiles::TilingState* const held = m_states.stateForKey(currentKeyForScreen(screenId));
+                held && held->containsWindow(seededFocus)) {
+                m_pendingInitialFocus.insert(screenId, seededFocus);
+                applyInitialFocus(held, screenId, seededFocus);
             }
         }
         scheduleRetileForScreen(screenId);

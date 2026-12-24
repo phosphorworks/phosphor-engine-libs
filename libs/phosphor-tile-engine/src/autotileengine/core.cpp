@@ -198,8 +198,11 @@ int AutotileEngine::pruneStaleWindows(const QSet<QString>& aliveWindowIds)
     m_pendingFocusByScreen.removeIf([&aliveWindowIds](const auto& entry) {
         return !aliveWindowIds.contains(entry.value());
     });
-    if (!m_pendingFocusReseedWindowId.isEmpty() && !aliveWindowIds.contains(m_pendingFocusReseedWindowId)) {
-        m_pendingFocusReseedWindowId.clear();
+    m_pendingInitialFocus.removeIf([&aliveWindowIds](const auto& entry) {
+        return !aliveWindowIds.contains(entry.value());
+    });
+    if (!m_pendingFocusReseed.windowId.isEmpty() && !aliveWindowIds.contains(m_pendingFocusReseed.windowId)) {
+        m_pendingFocusReseed = {};
     }
     // After the walk — see purgeFromPendingOrders for why the resolution
     // re-check must not erase other entries mid-iteration.

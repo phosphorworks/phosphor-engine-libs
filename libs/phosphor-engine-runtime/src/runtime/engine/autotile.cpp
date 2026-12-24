@@ -431,6 +431,15 @@ void EngineRuntime::updateEngineScreens()
     const QSet<QString> addedScreens = autotileScreens - currentAutotileScreens;
     for (const QString& screenId : addedScreens) {
         seedAutotileOrderForScreen(screenId);
+        // The focus of the compositor, when it is on this screen. A strip that the
+        // screen leaves names a column only, and the focus can be on a floating
+        // window. Without either, the empty id clears the seed of an earlier change.
+        const QString captured = m_transitionFocusSeed.take(screenId);
+        const QString focusedScreen = m_windowTracker ? m_windowTracker->lastActiveScreenName() : QString();
+        const bool focusIsHere =
+            !focusedScreen.isEmpty() && PhosphorScreens::ScreenIdentity::screensMatch(focusedScreen, screenId);
+        const QString focusedId = focusIsHere ? m_windowTracker->lastActiveWindowId() : QString();
+        m_autotileEngine->setInitialFocusedWindow(screenId, focusedId.isEmpty() ? captured : focusedId);
     }
 
     // Apply per-screen overrides BEFORE setActiveScreens so that newly added

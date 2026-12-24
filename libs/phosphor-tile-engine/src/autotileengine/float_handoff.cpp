@@ -452,6 +452,9 @@ void AutotileEngine::handoffReceive(const HandoffContext& ctx)
     // arrival — symmetric with the removal hook in handoffRelease.
     notifyAlgorithmWindowAdded(state, ctx.toScreenId, windowId);
     m_states.setKeyForWindow(windowId, destKey);
+    if (destInView) {
+        applyInitialFocus(state, ctx.toScreenId, windowId);
+    }
     // Seed the source engine's last-known min size so the first retile
     // clamps correctly instead of waiting a refuse/re-discover round-trip.
     if (ctx.minSize.width() > 0 || ctx.minSize.height() > 0) {

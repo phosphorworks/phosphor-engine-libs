@@ -424,6 +424,44 @@ private Q_SLOTS:
         QCOMPARE(world.algorithm(0), kFewTiles);
     }
 
+    /// A mode change moves no focus, so the compositor reports none.
+    void modeChangeToTilingKeepsTheFocusedWindow_data()
+    {
+        QTest::addColumn<int>("from");
+        QTest::addColumn<bool>("floating");
+        QTest::newRow("from snapping") << int(Mode::Snapping) << false;
+        QTest::newRow("from scrolling") << int(Mode::Scrolling) << false;
+        QTest::newRow("from scrolling, a floating window") << int(Mode::Scrolling) << true;
+    }
+
+    void modeChangeToTilingKeepsTheFocusedWindow()
+    {
+        QFETCH(int, from);
+        QFETCH(bool, floating);
+        World world;
+        QVERIFY(world.start());
+        world.assign(0, Mode(from));
+        const QString first = world.open(QStringLiteral("w1"), 1);
+        const QString second = world.open(QStringLiteral("w2"), 1);
+        const QString third = world.open(QStringLiteral("w3"), 1);
+        if (floating) {
+            // The strip keeps a column as its active one.
+            world.runtime->scrollEngine()->setWindowFloat(second, true);
+        } else if (Mode(from) == Mode::Scrolling) {
+            world.runtime->tilingService()->notifyWindowFocused(second, kScreen);
+        }
+        world.runtime->windowTracker()->windowActivated(second, kScreen);
+        QCoreApplication::processEvents();
+
+        world.assign(0, Mode::Autotile);
+        // The compositor announces its windows to the engine that has the screen now.
+        for (const QString& windowId : {first, second, third}) {
+            world.runtime->tilingService()->windowOpened(windowId, kScreen, 0, 0);
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(world.runtime->tilingService()->managedFocusedWindow(kScreen), second);
+    }
+
     void hiddenDesktopThatNoLongerTilesHasNoCount()
     {
         World world;

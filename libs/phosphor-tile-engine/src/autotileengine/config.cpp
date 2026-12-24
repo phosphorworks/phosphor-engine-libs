@@ -288,6 +288,38 @@ void AutotileEngine::setInitialWindowOrder(const QString& screenId, const QStrin
     schedulePendingOrderTimeout(screenId, gen);
 }
 
+void AutotileEngine::setInitialFocusedWindow(const QString& screenId, const QString& windowId)
+{
+    // Empty clears: this change found no focus, and an earlier seed is stale.
+    if (windowId.isEmpty()) {
+        m_pendingInitialFocus.remove(screenId);
+    } else {
+        const QString canonicalId = canonicalizeWindowId(windowId);
+        m_pendingInitialFocus.insert(screenId, canonicalId);
+        // A focus report for this screen that no state took is from before
+        // this change. Its replay would put the focus back.
+        const bool otherScreen = !m_pendingFocusReseed.screenId.isEmpty() && m_pendingFocusReseed.screenId != screenId;
+        if (m_pendingFocusReseed.windowId != canonicalId && !otherScreen) {
+            m_pendingFocusReseed = {};
+        }
+    }
+}
+
+bool AutotileEngine::applyInitialFocus(PhosphorTiles::TilingState* state, const QString& screenId,
+                                       const QString& windowId)
+{
+    const auto it = m_pendingInitialFocus.constFind(screenId);
+    if (it == m_pendingInitialFocus.constEnd() || it.value() != windowId) {
+        return false;
+    }
+    m_pendingInitialFocus.erase(it);
+    // Not m_activeScreen: several screens can change their mode in one pass,
+    // and only one of them has the compositor's focus.
+    const bool changed = state->focusedWindow() != windowId;
+    state->setFocusedWindow(windowId);
+    return changed;
+}
+
 void AutotileEngine::schedulePendingOrderTimeout(const QString& screenId, uint64_t generation)
 {
     // Use a generation counter so stale timers from overwritten calls become no-ops.

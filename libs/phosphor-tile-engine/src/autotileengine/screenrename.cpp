@@ -86,6 +86,8 @@ void AutotileEngine::renameScreen(const QString& oldPhysicalId, const QString& n
     }
     m_context.renameScreen(oldPhysicalId, newPhysicalId);
     m_configResolver->renameScreen(oldPhysicalId, newPhysicalId);
+    PhosphorEngine::renameScreenKeys(m_pendingInitialFocus, oldPhysicalId, newPhysicalId);
+    PhosphorEngine::renameScreenIdValue(m_pendingFocusReseed.screenId, oldPhysicalId, newPhysicalId);
     PhosphorEngine::renameScreenKeys(m_pendingInitialOrders, oldPhysicalId, newPhysicalId);
     // The timeout armed for a pending order names the old id and now finds no
     // generation there. A timeout under the new id reaps the order instead. A

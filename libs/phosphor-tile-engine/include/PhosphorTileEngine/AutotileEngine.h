@@ -240,11 +240,14 @@ public:
         return capturedWindowOrder(screenId);
     }
     QStringList capturedWindowOrder(const QString& screenId) const;
-    /// Capture half only. This engine paints no view of its own, so it has
-    /// nothing to restore on the way IN (setInitialFocusedWindow keeps the
-    /// interface's no-op default) — but a screen flipping OUT of autotile
-    /// still has to tell the incoming engine which window the user was on.
+    /// The focused window of the screen's current context. A screen that leaves
+    /// autotile gives it to the incoming engine.
     QString managedFocusedWindow(const QString& screenId) const override;
+    /// A mode change moves no compositor focus, so no focus report comes for the
+    /// windows that arrive with it. Without this seed the state has no focused
+    /// window until the user changes the focus. The seed goes to the state as
+    /// soon as the state holds the window.
+    void setInitialFocusedWindow(const QString& screenId, const QString& windowId) override;
     /// The desktop this engine has pinned this screen to, or 0. See the
     /// interface doc for why the gate compares the PIN and not the resolved key.
     int stickyPinnedDesktopForScreen(const QString& screenId) const override
@@ -710,13 +713,19 @@ public:
      */
     void clearScreenScheduling(const QString& screenId);
 
-    /// Drop a screen's initial-order seed: the order, its generation counter and
-    /// its strict marker, which only ever live or die together.
+    /// Drop a screen's initial seeds: the focus, and the order with its
+    /// generation counter and its strict marker, which only ever live or die
+    /// together.
     ///
     /// The seed is keyed by bare screen id but probed and consumed against the
     /// screen's CONTEXT, so anything that moves the context invalidates it —
     /// otherwise one desktop's saved order is applied to another's layout.
     void clearPendingInitialOrder(const QString& screenId);
+
+    /// Give @p state the focus seed of @p screenId when the seed names
+    /// @p windowId, which the state holds. The seed is then used up. Returns
+    /// whether the focused window of the state changed.
+    bool applyInitialFocus(PhosphorTiles::TilingState* state, const QString& screenId, const QString& windowId);
 
     /**
      * @brief Purge @p windowId from every pending initial order, with full
@@ -1517,7 +1526,7 @@ public:
 private Q_SLOTS:
     void onWindowAdded(const QString& windowId);
     void onWindowRemoved(const QString& windowId);
-    void onWindowFocused(const QString& windowId);
+    void onWindowFocused(const QString& windowId, const QString& screenId = QString());
     void onScreenGeometryChanged(const QString& screenId);
     void onLayoutChanged(PhosphorZones::Layout* layout);
 
@@ -2243,6 +2252,11 @@ private:
     // window" preference for new windows.
     QSet<QString> m_strictInitialOrderScreens;
 
+    // The window that had the focus when a screen entered autotile, keyed by
+    // screen. See setInitialFocusedWindow. A focus report for a window of the
+    // screen is newer and drops the entry.
+    QHash<QString, QString> m_pendingInitialFocus;
+
     // Per-screen overflow tracking with O(1) reverse-index lookups.
     OverflowManager m_overflow;
 
@@ -2284,9 +2298,15 @@ private:
     // Focus-before-track reseed: a windowFocused() can name a window not yet tracked in a TilingState, most
     // visibly on daemon restart, where the effect re-notifies the active window during bring-up and the
     // re-announce (windowsOpenedBatch) lands afterwards. onWindowFocused would drop that focus, leaving a
-    // focus-driven layout (Theater) with no focused window until the user clicks around. Stash the dropped id
-    // here and replay it in onWindowAdded once the window is tracked.
-    QString m_pendingFocusReseedWindowId;
+    // focus-driven layout (Theater) with no focused window until the user clicks around. Stash the dropped
+    // report here and replay it in onWindowAdded once the window is tracked. The screen is empty when the
+    // report names none.
+    struct PendingFocusReseed
+    {
+        QString windowId;
+        QString screenId;
+    };
+    PendingFocusReseed m_pendingFocusReseed;
 
     // The live drag-insert preview; DragInsertPreview is in AutotileEngineTypes.h.
     std::optional<DragInsertPreview> m_dragInsertPreview;
