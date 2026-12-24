@@ -562,6 +562,10 @@ void LayoutStore::deleteLayout(const QString& layoutId)
     if (reply.type() == QDBusMessage::ErrorMessage) {
         qCWarning(lcCore) << "deleteLayout failed:" << reply.errorMessage();
         Q_EMIT operationFailed(PlacementI18n::tr("Could not delete layout: %1").arg(reply.errorMessage()));
+    } else if (!reply.arguments().isEmpty() && !reply.arguments().constFirst().toBool()) {
+        // An older engine gives no value, and its answer is no refusal.
+        qCWarning(lcCore) << "deleteLayout: daemon refused" << layoutId;
+        Q_EMIT operationFailed(PlacementI18n::tr("Could not delete the layout."));
     }
     scheduleLoad();
 }
@@ -579,6 +583,8 @@ void LayoutStore::duplicateLayout(const QString& layoutId)
             // create's id must not stay armed (same reasoning as the error
             // branch below).
             m_list.pendingSelectId.clear();
+            qCWarning(lcCore) << "duplicateLayout: daemon refused" << layoutId;
+            Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate the layout."));
         }
     } else if (reply.type() == QDBusMessage::ErrorMessage) {
         qCWarning(lcCore) << "duplicateLayout failed:" << reply.errorMessage();

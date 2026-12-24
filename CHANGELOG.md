@@ -136,6 +136,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-placement-dbus`: `LayoutAdaptor::deleteLayout()` returns whether the layout is deleted. A host with an
+  interface file adds `<arg name="deleted" type="b" direction="out"/>` to the method.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - The build needs CMake 3.24 or later. Before, it needed 3.23. The tests build `phosphor-design`, which asks for it.
 - `phosphor-engine-runtime`: the zones in a preview of an algorithm keep their IDs from one
   `LayoutService::getLayout()` to the next.
@@ -242,6 +245,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-placement-settings`: the Layouts page tells the user when the engine refuses to delete or to copy a layout.
+  Before, nothing happened and nothing told why.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-zones`, `phosphor-engine-runtime`: a layout that cannot be saved is refused. Before, a new, copied, imported
   or edited layout stayed in memory without its file, and the caller got a success. `saveLayout()` returns false when a
   file is not written, and it puts the layout file back when the settings file fails after it. `deleteLayout()` returns

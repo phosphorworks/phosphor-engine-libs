@@ -854,6 +854,38 @@ private Q_SLOTS:
         owner.unregisterService(QString(PhosphorProtocol::Service::Name));
     }
 
+    /// The engine refuses with an answer and not with a D-Bus error, and the page tells the user.
+    void layouts_refusalsReachTheUser()
+    {
+        IsolatedConfigGuard guard;
+        const QString layoutsDir = guard.dataPath() + QStringLiteral("/layouts");
+        QVERIFY(QDir().mkpath(layoutsDir));
+        Registries reg;
+        reg.layouts.setLiveReload(false);
+        reg.layouts.setLayoutDirectory(layoutsDir);
+        auto* const layout = oneZone(QStringLiteral("Mine"));
+        const QString id = layout->id().toString();
+        reg.layouts.addLayout(layout);
+
+        LayoutDaemonThread daemon(QStringLiteral("test-layout-refusals-daemon"), ConfigDefaults::rulesFilePath(),
+                                  layoutsDir, ConfigDefaults::scrollingTemplatesSubdir());
+        QVERIFY(daemon.startAndWaitReady());
+        LayoutStore store(reg.layouts, reg.sources, reg.templates);
+        QSignalSpy failed(&store, &LayoutStore::operationFailed);
+        const QString gone = QUuid::createUuid().toString();
+        store.deleteLayout(gone);
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.at(0).at(0).toString(), PlacementI18n::tr("Could not delete the layout."));
+        store.duplicateLayout(gone);
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(failed.at(1).at(0).toString(), PlacementI18n::tr("Could not duplicate the layout."));
+
+        store.duplicateLayout(id);
+        store.deleteLayout(id);
+        QCOMPARE(failed.count(), 2);
+        QVERIFY(engineLayout(id).isEmpty());
+    }
+
     /// Scrolling template CRUD calls saveScrollingTemplate,
     /// duplicateScrollingTemplate, and deleteScrollingTemplate over D-Bus
     /// against the real LayoutAdaptor without falling into UnknownMethod errors.
