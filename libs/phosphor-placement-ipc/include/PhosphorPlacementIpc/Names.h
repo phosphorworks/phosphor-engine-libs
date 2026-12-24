@@ -35,6 +35,7 @@ inline constexpr QLatin1StringView Strip("strip");
 inline constexpr QLatin1StringView Layouts("layouts");
 inline constexpr QLatin1StringView Assignments("assignments");
 inline constexpr QLatin1StringView Rules("rules");
+inline constexpr QLatin1StringView Settings("settings");
 inline constexpr QLatin1StringView Overlay("overlay");
 /// Only when the host gives one of its functions
 inline constexpr QLatin1StringView Daemon("daemon");
@@ -49,6 +50,8 @@ inline constexpr QLatin1StringView FocusChanged("focusChanged");
 inline constexpr QLatin1StringView TilesChanged("tilesChanged");
 inline constexpr QLatin1StringView ShortcutsChanged("shortcutsChanged");
 inline constexpr QLatin1StringView SlotsChanged("slotsChanged");
+/// The engine read a file of settings.
+inline constexpr QLatin1StringView Applied("applied");
 } // namespace Event
 
 /// The errors of the targets, beside the ones of PhosphorIpc::ErrorCode.
@@ -62,6 +65,10 @@ inline constexpr QLatin1StringView NoZone("NO_ZONE");
 inline constexpr QLatin1StringView NoDesktop("NO_DESKTOP");
 inline constexpr QLatin1StringView NoColumn("NO_COLUMN");
 inline constexpr QLatin1StringView NoRule("NO_RULE");
+/// No setting has the name.
+inline constexpr QLatin1StringView NoKey("NO_KEY");
+/// No compositor is connected, or it does not answer.
+inline constexpr QLatin1StringView NoCompositor("NO_COMPOSITOR");
 /// The number key has no layout for the mode.
 inline constexpr QLatin1StringView EmptySlot("EMPTY_SLOT");
 /// The program or its files own it, so no client can change it.

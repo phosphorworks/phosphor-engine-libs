@@ -372,6 +372,13 @@ QString Settings::animationEasingCurve() const
     return spec.isEmpty() ? ConfigDefaults::animationEasingCurve() : spec;
 }
 
+bool Settings::isKnownCurve(const QString& curve) const
+{
+    const PhosphorAnimation::CurveRegistry& registry =
+        m_curveRegistry ? *m_curveRegistry : ConfigDefaults::fallbackCurveRegistry();
+    return registry.tryCreate(curve) != nullptr;
+}
+
 void Settings::setAnimationEasingCurve(const QString& curve)
 {
     // NOT routed through patchProfileField — the easing setter has a pre-

@@ -4,6 +4,7 @@
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ConfigLogging.h>
 #include "config/settings/settings_detail.h"
+#include "config/settings/settingspreview.h"
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 
 // For the bidirectional default asserts below: the interface names the four
@@ -167,6 +168,7 @@ P_STORE_GET(int, scrollingDefaultColumnWidthKind, scrollingGroup, defaultColumnW
 // else entirely.
 void Settings::setScrollingDefaultColumnWidthKind(int value)
 {
+    endPreview();
     const int before =
         m_store->read<int>(ConfigDefaults::scrollingGroup(), ConfigDefaults::defaultColumnWidthKindKey());
     m_store->write(ConfigDefaults::scrollingGroup(), ConfigDefaults::defaultColumnWidthKindKey(), value);
@@ -238,6 +240,7 @@ P_STORE_GET(qreal, scrollingDefaultColumnWidthValue, scrollingGroup, defaultColu
 // breaking the emit ordering a test pins.
 void Settings::normalizeScrollingColumnWidthValue()
 {
+    const SettingsPreview::Pause pause(*m_preview);
     const int kind = scrollingDefaultColumnWidthKind();
     const qreal stored = scrollingDefaultColumnWidthValue();
     // ClientDecides and Preset store no width of their own — both
@@ -277,6 +280,7 @@ void Settings::normalizeScrollingColumnWidthValue()
 // width a later Fixed round trip is meant to get back.
 void Settings::setScrollingDefaultColumnWidthValue(qreal value)
 {
+    endPreview();
     value = clampColumnWidthForKind(value, scrollingDefaultColumnWidthKind());
     const qreal before =
         m_store->read<double>(ConfigDefaults::scrollingGroup(), ConfigDefaults::defaultColumnWidthValueKey());
@@ -453,6 +457,7 @@ void Settings::setScrollingTabIndicatorCornerRadius(int px)
 // chips still has 40 after a bar round trip.
 void Settings::setScrollingTabIndicatorStyle(int style)
 {
+    endPreview();
     const QString group = ConfigDefaults::scrollingTabIndicatorGroup();
     const int before = m_store->read<int>(group, ConfigDefaults::styleKey());
     const int widthBefore = scrollingTabIndicatorWidth();

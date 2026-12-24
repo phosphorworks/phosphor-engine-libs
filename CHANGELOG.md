@@ -33,6 +33,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `save`, `setEnabled` and `remove`. Each one checks all its values before it changes anything, and a file that cannot
   be written leaves the engine as it was. `Names.h` has the error `EMPTY_SLOT`.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-placement-ipc`: the new target `settings` reads and changes the settings of the engine. A call changes all its
+  values or none. A preview shows values that are in no file. The event `applied` has the SHA-256 of the file that the engine read,
+  and the keys with a value that is not in effect. `Names.h` has the errors `NO_KEY` and `NO_COMPOSITOR`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-engine-runtime`: add `Settings::changeTogether()`, `preview()`, `endPreview()`, `hasPreview()`, `readDefaults()`
+  and `lastReadFile()`, and the signal `Settings::configFileRead()`. Add `SettingsService::changeSettings()`,
+  `previewSettings()`, `endSettingsPreview()`, `hasSettingsPreview()`, `settingInfos()` and `settingsFile()`. Add
+  `EngineRuntime::hasCompositor()`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-zones`: `LayoutRegistry::AssignmentUpdate::isCleared` clears an assignment in the batch of
   `saveAssignmentEntries()`. `setSessionAssignmentEntries()` takes the same batch for this session only.
   `rereadQuickLayoutsAfterFailure()` reads a repaired `quicklayouts.json` before a write.

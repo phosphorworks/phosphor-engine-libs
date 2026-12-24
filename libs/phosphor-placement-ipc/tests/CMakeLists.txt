@@ -32,7 +32,7 @@ phosphor_apply_test_isolation(test_placement_ipc_types PhosphorPlacementIpc::Typ
 set_property(TEST PhosphorPlacementIpc::Types APPEND PROPERTY LABELS "phosphorplacementipc")
 
 # Each one has an engine without a display.
-foreach(name IN ITEMS Host Writes Edits Layouts)
+foreach(name IN ITEMS Host Writes Edits Layouts Settings)
     string(TOLOWER ${name} suffix)
     set(test test_placement_ipc_${suffix})
     add_executable(${test} ${test}.cpp placementipcfixture.h)

@@ -11,6 +11,7 @@
 #include "targets/placementtarget.h"
 #include "targets/rulestarget.h"
 #include "targets/screenstarget.h"
+#include "targets/settingstarget.h"
 #include "targets/striptarget.h"
 
 #include <PhosphorPlacementIpc/Names.h>
@@ -94,10 +95,12 @@ struct PlacementIpcHost::Private
             }
         }
         placement = nullptr;
+        settings = nullptr;
     }
 
     std::vector<Entry> entries;
     PlacementTarget* placement = nullptr;
+    SettingsTarget* settings = nullptr;
     QList<QPointer<PhosphorIpc::IpcRouter>> routers;
 };
 
@@ -114,6 +117,7 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     auto* const layouts = new LayoutsTarget(runtime);
     auto* const assignments = new AssignmentsTarget(runtime);
     auto* const rules = new RulesTarget(runtime);
+    d->settings = new SettingsTarget(runtime);
     d->add(Target::Placement, d->placement);
     d->add(Target::Screens, screens);
     d->add(Target::Desktops, desktops);
@@ -121,6 +125,7 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     d->add(Target::Layouts, layouts);
     d->add(Target::Assignments, assignments);
     d->add(Target::Rules, rules);
+    d->add(Target::Settings, d->settings);
     d->add(Target::Overlay, new OverlayTarget(runtime));
     if (daemon) {
         d->add(Target::Daemon, daemon);
@@ -138,6 +143,8 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     d->forward(Target::Assignments, assignments, &AssignmentsTarget::changed, Event::Changed);
     d->forward(Target::Assignments, assignments, &AssignmentsTarget::slotsChanged, Event::SlotsChanged);
     d->forward(Target::Rules, rules, &RulesTarget::changed, Event::Changed);
+    d->forward(Target::Settings, d->settings, &SettingsTarget::changed, Event::Changed);
+    d->forward(Target::Settings, d->settings, &SettingsTarget::applied, Event::Applied);
     connect(
         runtime, &PhosphorEngineRuntime::EngineRuntime::servicesClosing, this,
         [this] {
@@ -209,6 +216,7 @@ void PlacementIpcHost::setSessionLocked(bool locked)
 {
     if (d->placement) {
         d->placement->setLocked(locked);
+        d->settings->setLocked(locked);
     }
 }
 

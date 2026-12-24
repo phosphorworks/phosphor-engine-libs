@@ -37,11 +37,14 @@
 #include <QVector>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
 
 namespace PhosphorEngineRuntime {
+
+class SettingsPreview;
 
 /**
  * @brief Global settings of the placement runtime
@@ -1044,7 +1047,7 @@ public:
      * @param parent Parent QObject.
      */
     Settings(PhosphorRules::RuleStore* ruleStore, QObject* parent);
-    ~Settings() override = default;
+    ~Settings() override;
 
     // No singleton - use dependency injection instead
 
@@ -2034,6 +2037,9 @@ public:
         m_curveRegistry = registry;
     }
 
+    /// Whether @p curve is the name or the numbers of a curve that this object knows.
+    bool isKnownCurve(const QString& curve) const;
+
     void setAnimationProfile(const PhosphorAnimation::Profile& profile);
     int animationDuration() const override;
     void setAnimationDuration(int duration) override;
@@ -2548,6 +2554,50 @@ public:
     using ConfigKey = QPair<QString, QString>;
     using ConfigKeyList = QList<ConfigKey>;
 
+    enum class ChangeResult {
+        Done,
+        /// change() did not take a value
+        Refused,
+        /// A file cannot be read or written
+        NotWritten,
+    };
+    /// Makes one change of several settings and saves it, or changes nothing in
+    /// memory and in the files. @p change runs setters of config.json and tells
+    /// whether they took each value. @p changeLists runs the setters of the disable
+    /// lists, which write rules.json, and tells whether they did. The signals
+    /// come once at the end. A preview with one of @p keys, or with another key that
+    /// the change moved, ends.
+    ChangeResult changeTogether(const std::function<bool()>& change, const std::function<bool()>& changeLists,
+                                const ConfigKeyList& keys);
+    /// Shows what the setters in @p change do, and writes it to no file. It
+    /// replaces the preview before it. Only a value that is a bool, a number or a
+    /// text can be in it. Returns false and changes nothing when @p change does, or
+    /// for another value.
+    ///
+    /// Each reader gets the preview until endPreview(). It ends sooner when a write or
+    /// a reload of the file moves one of its keys, and in discardKeys(), resetKeys(),
+    /// reset(), applyConfigOverlayStaged() and a setter that derives one key from
+    /// another. A listener that writes what it reads can put a preview into a file, so
+    /// use it only for keys without one.
+    bool preview(const std::function<bool()>& change);
+    void endPreview();
+    bool hasPreview() const;
+    /// Runs @p read while each key of config.json has its default.
+    void readDefaults(const std::function<void()>& read);
+
+    /// What the last read of config.json found.
+    struct ReadFile
+    {
+        /// The SHA-256 of its bytes, in hexadecimal digits
+        QByteArray hash;
+        /// The content, or the one of the last good read
+        QJsonObject content;
+        /// The value in effect of each declared key, by group
+        QHash<QString, QVariantMap> values;
+        bool isUnreadable = false;
+    };
+    const ReadFile& lastReadFile() const;
+
     /// True when the current in-memory value of (@p group, @p key) differs
     /// from the committed baseline — i.e. the key carries an unsaved edit.
     bool isKeyModified(const QString& group, const QString& key) const;
@@ -2689,6 +2739,9 @@ Q_SIGNALS:
     /// it. A reload announces each key that it moved. A listener reads the
     /// value again, so a repeated announcement does no harm.
     void valueChanged(const QString& group, const QString& key);
+    /// lastReadFile() is of a new read. A write sends no signal, because it does
+    /// not read the file.
+    void configFileRead();
     /// configUnreadable() flipped. Emitted from every path that reads or
     /// writes config.json (the reload body, which the composite setters'
     /// refresh also runs, and save() / reset()), so a listener needs no other
@@ -2929,6 +2982,8 @@ private:
     /// captured before deleting anything, so one reload announces every value
     /// the reset moved, each signal once and settingsChanged() at most once.
     void reloadFromDisk(bool preserveLocalEdits, const AnnouncedState* before = nullptr);
+    /// Send the signals for all that is not as in @p before.
+    void announceMoved(const AnnouncedState& before);
     /// Reload the per-screen and virtual-screen members from config.json, and
     /// keep what was changed in memory since they were last read or saved.
     /// It is a three-way merge against m_memberBase, or against
@@ -3310,6 +3365,9 @@ private:
     // setCurveRegistry() documents why it should still come before the
     // first one.
     PhosphorAnimation::CurveRegistry* m_curveRegistry = nullptr;
+
+    const std::unique_ptr<SettingsPreview> m_preview;
+    ReadFile m_readFile;
 };
 
 } // namespace PhosphorEngineRuntime

@@ -91,7 +91,7 @@ private Q_SLOTS:
         QCOMPARE(targets,
                  QStringList({QString(Target::Assignments), QString(Target::Desktops), QString(Target::Layouts),
                               QString(Target::Overlay), QString(Target::Placement), QString(Target::Rules),
-                              QString(Target::Screens), QString(Target::Strip)}));
+                              QString(Target::Screens), QString(Target::Settings), QString(Target::Strip)}));
         useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
         QTRY_COMPARE(currentStatus()->scrollingScreens, QStringList{kScreenA});
         // The query of an event is a function of its target.
@@ -1582,7 +1582,7 @@ private Q_SLOTS:
         QVERIFY(second.listTargets().isEmpty());
         QVERIFY(m_router->listTargets().isEmpty());
         QVERIFY(m_host->registerOn(*m_router));
-        QCOMPARE(m_router->listTargets().size(), 8);
+        QCOMPARE(m_router->listTargets().size(), 9);
     }
 
     // All of the targets or none.

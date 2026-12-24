@@ -47,6 +47,12 @@ phosphorengineruntime_add_test(test_settings_model)
 target_link_libraries(test_settings_model PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
                       PhosphorZones::PhosphorZones)
 phosphorengineruntime_add_test(test_trigger_list_setters)
+# The table is not a part of the interface of the library.
+phosphorengineruntime_add_test(test_setting_keys)
+target_sources(test_setting_keys PRIVATE ../src/runtime/services/settingsservice/settingkeys.cpp)
+target_include_directories(test_setting_keys PRIVATE ../src)
+target_link_libraries(test_setting_keys PRIVATE PhosphorConfig::PhosphorConfig PhosphorPaths::PhosphorPaths
+                      PhosphorProtocol::PhosphorProtocol)
 phosphorengineruntime_add_test(test_settings_without_gui)
 phosphorengineruntime_add_test(test_core_helpers)
 phosphorengineruntime_add_test(test_config_backends)

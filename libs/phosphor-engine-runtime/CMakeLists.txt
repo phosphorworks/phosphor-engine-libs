@@ -274,6 +274,7 @@ set(phosphorengineruntime_SRCS
     src/config/placementsettingshost.cpp
     src/config/settings.cpp
     src/config/settings/animationprofile.cpp
+    src/config/settings/change.cpp
     src/config/settings/disable.cpp
     src/config/settings/gestures.cpp
     src/config/settings/loadsave.cpp
@@ -284,6 +285,8 @@ set(phosphorengineruntime_SRCS
     src/config/settings/scrolling.cpp
     src/config/settings/setters.cpp
     src/config/settings/settings_detail.h
+    src/config/settings/settingspreview.cpp
+    src/config/settings/settingspreview.h
     src/config/settings/shortcuts.cpp
     src/config/settings/storescalars.cpp
     src/config/settings/systemcolors.cpp
@@ -404,7 +407,10 @@ set(phosphorengineruntime_SRCS
     src/runtime/services/ruleservice.cpp
     src/runtime/services/scrollingservice/scrollingservice.cpp
     src/runtime/services/settingsservice/settingsservice.cpp
+    src/runtime/services/settingsservice/settingkeys.cpp
+    src/runtime/services/settingsservice/settingkeys.h
     src/runtime/services/settingsservice/settingsservice_batch.cpp
+    src/runtime/services/settingsservice/settingsservice_change.cpp
     src/runtime/services/settingsservice/settingsservice_registry.cpp
     src/runtime/services/settingsservice/settingsservice_registry_autotile.cpp
     src/runtime/services/settingsservice/settingsservice_registry_scrolling.cpp
