@@ -5,6 +5,8 @@
 
 #include <PhosphorEngineRuntime/ScreenScale.h>
 
+#include <PhosphorEngine/ScreenRename.h>
+#include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/PhysicalScreen.h>
 
@@ -26,49 +28,129 @@ QStringList ScreenReshapeTracker::noteReshaped(const QStringList& screenIds)
         if (!snapshot || snapshot->shapeToken == m_lookups.shapeToken(screenId)) {
             continue;
         }
-        if (!m_preChangeAssignmentIds.contains(screenId)) {
-            m_preChangeAssignmentIds.insert(screenId, snapshot->assignmentId);
+        auto record = m_records.find(screenId);
+        if (record == m_records.end()) {
+            record = m_records.insert(screenId, Record{snapshot->assignmentId, snapshot->desktop});
         }
+        record->reshaped = true;
         reshaped.append(screenId);
     }
     return reshaped;
 }
 
-QSet<QString> ScreenReshapeTracker::takeVerdictChanges()
+void ScreenReshapeTracker::noteEdited(const QStringList& screenIds)
 {
-    QSet<QString> moved;
-    for (auto it = m_preChangeAssignmentIds.constBegin(); it != m_preChangeAssignmentIds.constEnd(); ++it) {
+    for (const QString& screenId : screenIds) {
+        auto record = m_records.find(screenId);
+        if (record == m_records.end()) {
+            const std::optional<SnapshotEntry> snapshot = m_lookups.snapshot(screenId);
+            if (!snapshot) {
+                continue;
+            }
+            record = m_records.insert(screenId, Record{snapshot->assignmentId, snapshot->desktop});
+        }
+        record->movedByEdit = m_lookups.assignmentId(screenId) != record->assignmentId;
+    }
+}
+
+void ScreenReshapeTracker::dropSwitchedModes()
+{
+    const auto isTiling = [](const QString& assignmentId) {
+        return PhosphorLayout::LayoutId::isAutotile(assignmentId)
+            || PhosphorLayout::LayoutId::isScrolling(assignmentId);
+    };
+    for (auto it = m_records.begin(); it != m_records.end();) {
         const std::optional<SnapshotEntry> snapshot = m_lookups.snapshot(it.key());
-        if (snapshot && snapshot->assignmentId != it.value()) {
-            moved.insert(it.key());
+        const bool tiles = snapshot && isTiling(snapshot->assignmentId);
+        const bool waitsForZones = it->leftTiling && !tiles;
+        const bool switched =
+            snapshot && !it->reshaped && !it->movedByEdit && !waitsForZones && tiles != isTiling(it->assignmentId);
+        it = switched ? m_records.erase(it) : std::next(it);
+    }
+}
+
+void ScreenReshapeTracker::noteLeftTiling(const QSet<QString>& screenIds)
+{
+    for (auto it = m_records.begin(); it != m_records.end(); ++it) {
+        it->leftTiling = it->leftTiling || screenIds.contains(it.key());
+    }
+}
+
+void ScreenReshapeTracker::noteBackOnZones(const QSet<QString>& screenIds)
+{
+    for (auto it = m_records.begin(); it != m_records.end(); ++it) {
+        it->leftTiling = it->leftTiling && !screenIds.contains(it.key());
+    }
+}
+
+QSet<QString> ScreenReshapeTracker::leftTiling() const
+{
+    QSet<QString> screenIds;
+    for (auto it = m_records.constBegin(); it != m_records.constEnd(); ++it) {
+        if (it->leftTiling) {
+            screenIds.insert(it.key());
         }
     }
-    m_preChangeAssignmentIds.clear();
+    return screenIds;
+}
+
+void ScreenReshapeTracker::remapDesktops(const std::function<int(int desktop)>& newNumber)
+{
+    for (auto it = m_records.begin(); it != m_records.end();) {
+        it->desktop = newNumber(it->desktop);
+        it = it->desktop == 0 ? m_records.erase(it) : std::next(it);
+    }
+}
+
+QSet<QString> ScreenReshapeTracker::takeVerdictChanges(QSet<QString> moved)
+{
+    for (auto it = m_records.constBegin(); it != m_records.constEnd(); ++it) {
+        const std::optional<SnapshotEntry> snapshot = m_lookups.snapshot(it.key());
+        if (!snapshot) {
+            continue;
+        }
+        if (snapshot->assignmentId != it->assignmentId) {
+            moved.insert(it.key());
+        } else {
+            moved.remove(it.key());
+        }
+    }
+    m_records.clear();
     return moved;
 }
 
 void ScreenReshapeTracker::dropRecords(const QStringList& screenIds)
 {
     for (const QString& screenId : screenIds) {
-        m_preChangeAssignmentIds.remove(screenId);
+        m_records.remove(screenId);
     }
 }
 
 void ScreenReshapeTracker::dropRecordsWhere(const std::function<bool(const QString& screenId)>& matches)
 {
-    for (auto it = m_preChangeAssignmentIds.begin(); it != m_preChangeAssignmentIds.end();) {
-        it = matches(it.key()) ? m_preChangeAssignmentIds.erase(it) : std::next(it);
+    for (auto it = m_records.begin(); it != m_records.end();) {
+        it = matches(it.key()) ? m_records.erase(it) : std::next(it);
     }
 }
 
 void ScreenReshapeTracker::clearRecords()
 {
-    m_preChangeAssignmentIds.clear();
+    m_records.clear();
+}
+
+bool ScreenReshapeTracker::isEmpty() const
+{
+    return m_records.isEmpty();
+}
+
+void ScreenReshapeTracker::renameRecords(const QString& oldId, const QString& newId)
+{
+    PhosphorEngine::renameScreenKeys(m_records, oldId, newId);
 }
 
 bool ScreenReshapeTracker::hasRecord(const QString& screenId) const
 {
-    return m_preChangeAssignmentIds.contains(screenId);
+    return m_records.value(screenId).reshaped;
 }
 
 ScreenReshapeTracker::ReportVerdict ScreenReshapeTracker::evaluateReport(const QString& connectorName,
@@ -154,7 +236,7 @@ void ScreenReshapeTracker::clearSilent()
 
 void ScreenReshapeTracker::reset()
 {
-    m_preChangeAssignmentIds.clear();
+    m_records.clear();
     m_awaitingFirstReport.clear();
     m_parkedReports.clear();
     m_silentScreens.clear();

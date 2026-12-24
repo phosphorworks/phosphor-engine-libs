@@ -423,6 +423,11 @@ public:
      */
     void remapDesktops(const PhosphorEngine::DesktopRemap& remap);
 
+    /// Give the screen @p layout and move its windows, as a drop on the zone
+    /// selector does. Sends @ref layoutPicked.
+    void pickLayout(const QString& screenId, int virtualDesktop, const QString& activity,
+                    PhosphorZones::Layout* layout);
+
 Q_SIGNALS:
     /**
      * Emitted when the zone geometry under the cursor changes during drag.
@@ -460,6 +465,10 @@ Q_SIGNALS:
      */
     void snapAssistReady(const QString& windowId, const QString& releaseScreenId,
                          const PhosphorProtocol::EmptyZoneList& emptyZones);
+
+    /// A drop on the zone selector gave the screen another layout and moved
+    /// its windows.
+    void layoutPicked(const QString& screenId);
 
 private:
     // Tolerance constants for geometry matching (fallback detection)

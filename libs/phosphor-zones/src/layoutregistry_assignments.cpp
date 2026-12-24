@@ -105,10 +105,6 @@ void retryRefusedSave(PWR::RuleStore& store)
 bool LayoutRegistry::upsertAssignmentRule(const QString& screenId, int virtualDesktop, const QString& activity,
                                           const AssignmentEntry& entry)
 {
-    // A saved assignment replaces the session switches that would hide it.
-    // Done before the no-op guard below: an identical re-save must still
-    // bring the saved assignment back into force.
-    dropSessionAssignmentsCovering(screenId, virtualDesktop, activity);
     const OwnRuleWrite ownWrite(this);
 
     // Pass the entry's mode through `modeToWireString` so a future Mode
@@ -221,19 +217,12 @@ bool LayoutRegistry::upsertAssignmentRule(const QString& screenId, int virtualDe
 
 bool LayoutRegistry::removeAssignmentRule(const QString& screenId, int virtualDesktop, const QString& activity)
 {
-    // Clearing a saved assignment clears the session switches that cover it
-    // too, so the context shows the result of the clear. The count is part
-    // of the result: a clear that removed only a session switch still
-    // changed what the context resolves to.
-    const qsizetype sessionBefore = m_sessionAssignments.size();
-    dropSessionAssignmentsCovering(screenId, virtualDesktop, activity);
-    const bool sessionDropped = m_sessionAssignments.size() != sessionBefore;
     const OwnRuleWrite ownWrite(this);
     const PWR::Rule* rule = findExactContextRule(screenId, virtualDesktop, activity);
     if (rule == nullptr) {
         // The rule can still be in the file after a refused save.
         retryRefusedSave(*m_ruleStore);
-        return sessionDropped;
+        return false;
     }
     // Symmetric with the rebuild paths' merge. findExactContextRule claims
     // MIXED rules (a context assignment the user also hung a SetOpacity or

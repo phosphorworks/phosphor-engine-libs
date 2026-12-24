@@ -54,6 +54,7 @@ void EngineRuntime::renameScreenEverywhere(const QString& oldId, const QString& 
     renameScreenKeys(m_scrollFfmMaxScrollPercent, oldId, newId);
     renameScreenKeys(m_lastTiledCountByScreen, oldId, newId);
     renameScreenKeys(m_lastAnnouncedTemplateByScreen, oldId, newId);
+    m_reshapeTracker.renameRecords(oldId, newId);
     // The active layout of each screen. Left under the old id, the reconcile
     // that the rule write below schedules would see a layout change on the
     // output (resnap and OSD) where there is none. The bus mirror gets the

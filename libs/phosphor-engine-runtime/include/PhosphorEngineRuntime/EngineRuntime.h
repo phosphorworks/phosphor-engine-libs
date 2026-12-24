@@ -1030,7 +1030,9 @@ private:
      * A screen whose shape changed also counts when its verdict differs from
      * the one recorded before the change (@ref m_reshapeTracker's reshape
      * records), even if an earlier diff already folded the new verdict into
-     * the snapshot. updateEngineScreens() runs on EVERY call regardless: gap and
+     * the snapshot. The same goes for a rule edit from outside, which records
+     * every screen. A recorded screen whose verdict is the one of before does
+     * not count, whatever the diff says. updateEngineScreens() runs on EVERY call regardless: gap and
      * tiling-parameter rules move tiled geometry without moving any assignment
      * id, and it force-retiles the already-active autotile screens for exactly
      * that case. Only the resnap / OSD apply, and the controller and layout
@@ -1043,6 +1045,14 @@ private:
      * assignment writers can flip N rules without a full reconcile per rule.
      */
     void reconcileActiveAssignments();
+
+    /// Put the snapped windows of the screens among @p screenIds that are not on
+    /// tiling now back on their zones, with no OSD.
+    void putBackOnZones(const QSet<QString>& screenIds);
+
+    /// The effective screens that a tiling engine runs on now: autotile or
+    /// scrolling (ScreenModeRouter::partitionByMode).
+    QSet<QString> tilingScreens() const;
 
     /**
      * @brief Restate the snapped windows of every screen whose snapping
@@ -1185,7 +1195,8 @@ private:
      * @p knownBefore is the snapshot's key set from before the change. New ids
      * are primed by the diff and left out, because nothing was laid out under
      * an earlier verdict for them, and removed ids are left out because there
-     * is nothing left to apply to. Recorded reshapes are folded in through
+     * is nothing left to apply to. The records of reshapes and of rule edits
+     * from outside decide their screens through
      * ScreenReshapeTracker::takeVerdictChanges.
      */
     QSet<QString> diffSurvivingAssignments(const QSet<QString>& knownBefore);
@@ -2064,7 +2075,8 @@ private:
 
     // The reshape and pixel-size report bookkeeping (see ScreenReshapeTracker), over
     // m_activeAssignmentByScreen and screenShapeToken. Its reshape records are noted
-    // by the shape handlers, consumed by reconcileActiveAssignments and
+    // by the shape handlers and for a rule edit from outside
+    // (LayoutRegistry::outsideRuleEdit), consumed by reconcileActiveAssignments and
     // diffSurvivingAssignments, dropped for the screens an assignment apply or a
     // desktop or activity switch has laid out, and for a removed output. Its silent
     // set is filled by onCompositorPixelSizeChanged and read by

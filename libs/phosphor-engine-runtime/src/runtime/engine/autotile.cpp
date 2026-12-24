@@ -18,6 +18,7 @@
 #include <PhosphorContext/ContextResolver.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
+#include <PhosphorEngineRuntime/ScreenModeRouter.h>
 #include <PhosphorEngineRuntime/SnapService.h>
 #include <PhosphorEngineRuntime/DragResolver.h>
 #include <PhosphorEngineRuntime/WindowTrackerInternal.h>
@@ -236,6 +237,16 @@ void EngineRuntime::updateEngineScreens()
     if (!m_contextResolver) {
         return;
     }
+
+    // A screen can leave tiling here while the reconcile of an outside edit
+    // waits, for example when the edit ends a session layout switch of another
+    // screen. The reconcile then puts its windows back on their zones.
+    const QSet<QString> tiledBefore = m_reshapeTracker.isEmpty() ? QSet<QString>() : tilingScreens();
+    const auto noteLeftTiling = qScopeGuard([this, &tiledBefore]() {
+        if (!tiledBefore.isEmpty()) {
+            m_reshapeTracker.noteLeftTiling(tiledBefore - tilingScreens());
+        }
+    });
 
     const QString activity = currentActivity();
 
@@ -755,6 +766,25 @@ QSet<QString> EngineRuntime::diffActiveAssignments()
     return changed;
 }
 
+QSet<QString> EngineRuntime::tilingScreens() const
+{
+    if (!m_screenModeRouter || !m_screenManager) {
+        return {};
+    }
+    const auto parts = m_screenModeRouter->partitionByMode(m_screenManager->effectiveScreenIds());
+    return QSet<QString>(parts.autotile.begin(), parts.autotile.end())
+        + QSet<QString>(parts.scrolling.begin(), parts.scrolling.end());
+}
+
+void EngineRuntime::putBackOnZones(const QSet<QString>& screenIds)
+{
+    // An empty list would mean every screen.
+    const QSet<QString> onZones = screenIds - tilingScreens();
+    if (!onZones.isEmpty() && m_snapService) {
+        m_snapService->reapplySnapZones(QStringList(onZones.begin(), onZones.end()), /*restatement=*/true);
+    }
+}
+
 void EngineRuntime::reconcileActiveAssignments()
 {
     // The screens onCompositorPixelSizeChanged and the screenGeometryChanged
@@ -784,12 +814,17 @@ void EngineRuntime::reconcileActiveAssignments()
     // so new virtual screens or setting changes are in place before rules
     // reconcile.
     syncConfigBeforeRuleReconcile();
-    QSet<QString> changed = diffActiveAssignments();
-    // A screen whose shape changed since the last reconcile counts when its
-    // verdict differs from the one it had before the change, even if a diff
-    // between the two (a screen add, a layout list change) already folded the
-    // new verdict into the snapshot and the diff above came back empty for it.
-    changed.unite(m_reshapeTracker.takeVerdictChanges());
+    // A screen whose shape changed, or that an outside rule edit changed, since
+    // the last reconcile counts when its verdict differs from the one it had
+    // before the change, even if a diff between the two (a screen add, a layout
+    // list change, a settings save) already folded the new verdict into the
+    // snapshot and the diff comes back empty for it. A screen whose verdict is
+    // the one of before again does not count, whatever the diff says.
+    //
+    // The first of two edits can have put a screen on tiling already, and the
+    // screen can have left it again since.
+    const QSet<QString> tiledBefore = tilingScreens() + m_reshapeTracker.leftTiling();
+    const QSet<QString> changed = m_reshapeTracker.takeVerdictChanges(diffActiveAssignments());
     // Per-context tiling rules change a screen's resolved layout WITHOUT changing
     // its assignment id, so they never appear in `changed` (diffActiveAssignments
     // only tracks the active snapping-layout uuid / "autotile:<algo>" id). These
@@ -812,6 +847,9 @@ void EngineRuntime::reconcileActiveAssignments()
     // preserved snap-ZONE half (the KCM apply below drains it without
     // applying). Put those windows back on their recorded zones.
     flushPendingSnapZoneRestores();
+    // A screen that is back on the zones of before, after tiling in between, is
+    // not in `changed`, and its windows sit where the tiling put them.
+    putBackOnZones(tiledBefore - changed);
     // Snapping screens resnap through the same assignmentChangesApplied handler
     // the KCM batch uses, so rule-driven and assignment-driven changes run
     // identical code. Gated on `changed` (applyChangedAssignments is a no-op for
@@ -910,18 +948,26 @@ ScreenReshapeTracker::Lookups EngineRuntime::reshapeTrackerLookups()
         if (snapshot == m_activeAssignmentByScreen.constEnd()) {
             return std::nullopt;
         }
-        return ScreenReshapeTracker::SnapshotEntry{snapshot->assignmentId, snapshot->shapeToken};
+        return ScreenReshapeTracker::SnapshotEntry{snapshot->assignmentId, snapshot->shapeToken,
+                                                   currentDesktopForScreen(screenId)};
     };
     lookups.shapeToken = [this](const QString& screenId) {
         return screenShapeToken(screenId);
+    };
+    lookups.assignmentId = [this](const QString& screenId) {
+        return m_layoutManager
+            ? m_layoutManager->assignmentIdForScreen(screenId, currentDesktopForScreen(screenId), currentActivity())
+            : QString();
     };
     return lookups;
 }
 
 QSet<QString> EngineRuntime::diffSurvivingAssignments(const QSet<QString>& knownBefore)
 {
-    QSet<QString> changed = diffActiveAssignments();
-    changed.unite(m_reshapeTracker.takeVerdictChanges());
+    const QSet<QString> leftTiling = m_reshapeTracker.leftTiling();
+    QSet<QString> changed = m_reshapeTracker.takeVerdictChanges(diffActiveAssignments());
+    // The records are taken here, so the reconcile no longer does this.
+    putBackOnZones(leftTiling - changed);
     for (auto it = changed.begin(); it != changed.end();) {
         it = knownBefore.contains(*it) && m_activeAssignmentByScreen.contains(*it) ? std::next(it) : changed.erase(it);
     }

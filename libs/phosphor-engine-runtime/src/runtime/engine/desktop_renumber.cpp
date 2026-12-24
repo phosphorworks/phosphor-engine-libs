@@ -306,6 +306,11 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
             m_tilingService->flushOffContextOpensForScreen(screenId);
         }
     }
+    // A screen that showed a removed desktop shows other windows now, so the
+    // layout recorded for it tells nothing about them.
+    m_reshapeTracker.remapDesktops([&remap](int desktop) {
+        return remap.map(desktop);
+    });
     diffActiveAssignments();
     if (m_overlayService) {
         m_overlayService->hideDisabledAndRefresh();

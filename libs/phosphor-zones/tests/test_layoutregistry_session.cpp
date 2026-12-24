@@ -15,11 +15,14 @@
 
 #include <QDir>
 #include <QRectF>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 
@@ -467,6 +470,106 @@ private Q_SLOTS:
         QVERIFY(!m_registry->hasExplicitAssignment(Screen, Desktop, QString()));
     }
 
+    void savedWrite_announcesEachSwitchThatEnds_data()
+    {
+        QTest::addColumn<QString>("write");
+        QTest::newRow("assign") << QStringLiteral("assign");
+        QTest::newRow("clear") << QStringLiteral("clear");
+        QTest::newRow("clear with no saved assignment") << QStringLiteral("clear2");
+        QTest::newRow("batch") << QStringLiteral("batch");
+        QTest::newRow("combined batch") << QStringLiteral("combined");
+    }
+
+    /// A saved assignment of one desktop ends a session switch of the whole
+    /// monitor. The other desktops show another layout then too, so the
+    /// registry also announces the monitor, after the change.
+    void savedWrite_announcesEachSwitchThatEnds()
+    {
+        QFETCH(QString, write);
+        {
+            const LayoutRegistry::LayoutSwitchScope layoutSwitch(m_registry.get());
+            m_registry->assignLayoutById(Screen, 0, QString(), idOf(m_second));
+        }
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+
+        const QSignalSpy outside(m_registry.get(), &LayoutRegistry::outsideRuleEdit);
+        QList<int> desktops;
+        connect(m_registry.get(), &LayoutRegistry::layoutAssigned, this,
+                [this, &desktops](const QString& screenId, int desktop, Layout*) {
+                    QCOMPARE(screenId, Screen);
+                    QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+                    desktops.append(desktop);
+                });
+        const auto stopListening = qScopeGuard([this]() {
+            m_registry->disconnect(this);
+        });
+        int written = Desktop;
+        if (write == QLatin1String("assign")) {
+            m_registry->assignLayoutById(Screen, Desktop, QString(), idOf(m_first));
+        } else if (write == QLatin1String("clear")) {
+            m_registry->clearAssignment(Screen, Desktop, QString());
+        } else if (write == QLatin1String("clear2")) {
+            written = Desktop + 1;
+            m_registry->clearAssignment(Screen, written, QString());
+        } else if (write == QLatin1String("batch")) {
+            m_registry->setAllDesktopAssignments({{qMakePair(Screen, Desktop), idOf(m_first)}});
+        } else {
+            m_registry->setAllCombinedAssignments(
+                {{PhosphorZones::CombinedAssignmentKey{Screen, Desktop, Activity}, idOf(m_first)}});
+        }
+        std::sort(desktops.begin(), desktops.end());
+        QCOMPARE(desktops, (QList<int>{0, written}));
+        QCOMPARE(outside.count(), 0);
+    }
+
+    void batchWithoutTheAssignment_endsTheSwitch_data()
+    {
+        QTest::addColumn<bool>("combined");
+        QTest::newRow("desktops") << false;
+        QTest::newRow("combined") << true;
+    }
+
+    /// A batch that leaves a saved assignment out clears it, and the session
+    /// switch that covers it.
+    void batchWithoutTheAssignment_endsTheSwitch()
+    {
+        QFETCH(bool, combined);
+        const QString other = QStringLiteral("Other:Monitor:1");
+        m_registry->assignLayoutById(Screen, Desktop, combined ? Activity : QString(), idOf(m_first));
+        {
+            const LayoutRegistry::LayoutSwitchScope layoutSwitch(m_registry.get());
+            m_registry->assignLayoutById(Screen, 0, QString(), idOf(m_second));
+            m_registry->assignLayoutById(other, 0, QString(), idOf(m_second));
+        }
+        QCOMPARE(m_registry->sessionAssignmentCount(), 2);
+        QSignalSpy assigned(m_registry.get(), &LayoutRegistry::layoutAssigned);
+        const QString third = QStringLiteral("Third:Monitor:1");
+        if (combined) {
+            m_registry->setAllCombinedAssignments(
+                {{PhosphorZones::CombinedAssignmentKey{third, Desktop, Activity}, idOf(m_first)}});
+        } else {
+            m_registry->setAllDesktopAssignments({{qMakePair(third, Desktop), idOf(m_first)}});
+        }
+        QVERIFY(!m_registry->hasSessionAssignment(Screen, 0, QString()));
+        QVERIFY(m_registry->hasSessionAssignment(other, 0, QString()));
+        QVERIFY(std::any_of(assigned.cbegin(), assigned.cend(), [](const QList<QVariant>& arguments) {
+            return arguments.at(0).toString() == Screen && arguments.at(1).toInt() == 0;
+        }));
+    }
+
+    /// The switch and the saved assignment are for the same desktop: one
+    /// announcement.
+    void savedActivityAssignment_announcesItsDesktopOnce()
+    {
+        m_registry->cycleToNextLayout(Screen);
+        QVERIFY(m_registry->hasSessionAssignment(Screen, Desktop, QString()));
+        QSignalSpy assigned(m_registry.get(), &LayoutRegistry::layoutAssigned);
+        m_registry->assignLayoutById(Screen, Desktop, Activity, idOf(m_first));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+        QCOMPARE(assigned.count(), 1);
+        QCOMPARE(assigned.at(0).at(1).toInt(), Desktop);
+    }
+
     void sessionSwitch_keepsSavedActivityAssignment()
     {
         // The quick-slot path writes the desktop with any activity and, in
@@ -562,8 +665,18 @@ private Q_SLOTS:
             entry.tilingAlgorithm = QStringLiteral("columns");
             writer.setAssignmentEntryDirect(Screen, Desktop, QString(), entry);
         }
+        // The edit first, then the end of the switch.
+        QStringList order;
+        connect(m_registry.get(), &LayoutRegistry::outsideRuleEdit, m_registry.get(), [this, &order]() {
+            QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+            order.append(QStringLiteral("edit"));
+        });
+        connect(m_registry.get(), &LayoutRegistry::layoutAssigned, m_registry.get(), [&order]() {
+            order.append(QStringLiteral("assigned"));
+        });
         m_store->load();
 
+        QCOMPARE(order, QStringList({QStringLiteral("edit"), QStringLiteral("assigned")}));
         QCOMPARE(m_registry->sessionAssignmentCount(), 0);
         QCOMPARE(m_registry->layoutForScreen(Screen, Desktop, QString()), m_first);
     }

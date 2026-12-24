@@ -478,6 +478,22 @@ void EngineRuntime::initEnginesAndWiring()
     connect(m_ruleStore.get(), &PhosphorRules::RuleStore::rulesChanged, this, [this](bool /*persisted*/) {
         scheduleReconcileActiveAssignments();
     });
+    // The reconcile above is queued, and a diff that runs before it takes the
+    // change out of the snapshot without moving a window: the layoutAssigned of
+    // a session switch that the edit ends, and the settings handler, for a gap
+    // rule in the same edit or a config.json saved with it. So the layout that
+    // each screen has is recorded here, before any of them. The reconcile
+    // compares it with the layout at the end, because a second edit or a new
+    // default in config.json can still change the layout or bring the old one
+    // back. The registry connects to the store first, so this comes ahead of
+    // the other receivers of the same rulesChanged. Disconnect-first, because
+    // m_layoutManager survives a stop() → init() cycle.
+    disconnect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::outsideRuleEdit, this, nullptr);
+    connect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::outsideRuleEdit, this, [this]() {
+        if (!m_shuttingDown) {
+            m_reshapeTracker.noteEdited(m_screenManager->effectiveScreenIds());
+        }
+    });
 
     // A system color-scheme flip changes Field::ColorScheme rule verdicts
     // WITHOUT a rule-set revision bump. The registry's cached context
@@ -545,7 +561,9 @@ void EngineRuntime::initEnginesAndWiring()
     });
 
     // Prime the snapshot from the initial rule set so the first real rule edit
-    // diffs against the live assignments rather than an empty baseline.
+    // diffs against the live assignments rather than an empty baseline. A
+    // record from before it compares with nothing that is laid out now.
+    m_reshapeTracker.clearRecords();
     diffActiveAssignments();
 
     // SnapEngine saves and loads through the WTA's session store. The QPointer is a belt: stop()

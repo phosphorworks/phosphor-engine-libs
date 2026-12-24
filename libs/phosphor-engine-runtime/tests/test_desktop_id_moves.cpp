@@ -16,6 +16,7 @@
 #include <PhosphorEngineRules/Registration.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/IWorkspaceHost.h>
+#include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
@@ -31,6 +32,7 @@
 #include <PhosphorSnapEngine/PlacementDirective.h>
 #include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
+#include <PhosphorZones/LayoutRegistry.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -46,6 +48,7 @@
 namespace DesktopIdMovesTest {
 
 using PhosphorEngineRuntime::EngineRuntime;
+using PhosphorEngineRuntime::LayoutService;
 using PhosphorEngineRuntime::WindowTracker;
 using PhosphorScreens::PhysicalScreen;
 namespace MetaKey = PhosphorProtocol::Service::WindowMetadataKey;
@@ -468,6 +471,29 @@ private Q_SLOTS:
         TAKE_ONLY_MOVE(moves, move);
         QCOMPARE(move.desktopId, desktopId(3));
         QCOMPARE(move.desktop, 2);
+    }
+
+    // An outside rule edit records the layout of the screen, and the shown
+    // desktop goes before the reconcile. The screen shows the next desktop,
+    // whose windows have their own layout already.
+    void ruleEditThenRemovedDesktop_appliesNothing()
+    {
+        World world;
+        QVERIFY(world.start());
+        PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
+        const QString first = QStringLiteral("autotile:bsp");
+        const QString second = QStringLiteral("autotile:grid");
+        layouts->assignLayoutById(kScreen, 1, QString(), first);
+        layouts->assignLayoutById(kScreen, 2, QString(), second);
+        QTest::qWait(50);
+        QCOMPARE(layouts->assignmentIdForScreen(kScreen, 1, QString()), first);
+
+        QSignalSpy applied(world.runtime->layoutService(), &LayoutService::assignmentChangesApplied);
+        QVERIFY(world.addRule(PhosphorEngineRules::ActionType::Float, {}));
+        QVERIFY(world.desktops->removeDesktopNow(desktopId(1)));
+        QCOMPARE(layouts->assignmentIdForScreen(kScreen, 1, QString()), second);
+        QTest::qWait(50);
+        QCOMPARE(applied.count(), 0);
     }
 
     // Between the compositor's first signal of a change and its commit, the

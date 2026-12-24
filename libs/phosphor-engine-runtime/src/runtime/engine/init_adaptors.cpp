@@ -220,6 +220,12 @@ void EngineRuntime::initCoreAdaptors()
 
     // PhosphorZones::Zone selector methods are called directly from DragResolver.
 
+    // Such a drop lays the screen out, so a record of an edit or a reshape
+    // before it is spent.
+    connect(m_dragResolver, &DragResolver::layoutPicked, this, [this](const QString& screenId) {
+        m_reshapeTracker.dropRecords({screenId});
+    });
+
     // Give the drag resolver access to the shortcut manager for
     // registering/unregistering the Escape cancel shortcut during drags.
     // Routed through the PhosphorShortcutsIntegration::IAdhocRegistrar interface so the underlying

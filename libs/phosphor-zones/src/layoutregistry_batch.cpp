@@ -311,6 +311,9 @@ void LayoutRegistry::applyBatchAssignments(const QHash<KeyT, QString>& assignmen
         QString name;
         bool managed = false;
     };
+    // The session switches that this save ends. Each one can cover more
+    // desktops than the assignment that ends it, so it is announced too.
+    QSet<QPair<QString, int>> endedSwitches;
     QHash<KeyT, OldEntrySnapshot> oldEntries;
     for (auto it = assignments.cbegin(); it != assignments.cend(); ++it) {
         const BatchContext ctx = decode(it.key());
@@ -322,8 +325,8 @@ void LayoutRegistry::applyBatchAssignments(const QHash<KeyT, QString>& assignmen
             continue;
         }
         // A saved assignment replaces the session switches that would hide
-        // it, as upsertAssignmentRule does for a single write.
-        dropSessionAssignmentsCovering(ctx.screenId, ctx.virtualDesktop, ctx.activity);
+        // it, as writeAssignment does for a single write.
+        endedSwitches.unite(dropSessionAssignmentsCovering(ctx.screenId, ctx.virtualDesktop, ctx.activity));
         if (const PWR::Rule* existing = findExactContextRule(ctx.screenId, ctx.virtualDesktop, ctx.activity)) {
             PWR::Rule carrier;
             carryOverNonAssignmentActions(carrier, *existing);
@@ -371,6 +374,8 @@ void LayoutRegistry::applyBatchAssignments(const QHash<KeyT, QString>& assignmen
         if (hasEngineModeAction(rule) && familyMatches(rule.match) && isPureAssignmentRule(rule)) {
             const ContextDims dims = decodeDims(rule.match);
             droppedContexts.insert(dims);
+            // Without the assignment, a switch that covers it goes, as a single clear does.
+            endedSwitches.unite(dropSessionAssignmentsCovering(dims.screenId, dims.virtualDesktop, dims.activity));
             continue;
         }
         keptIndexById.insert(rule.id, kept.size());
@@ -474,6 +479,9 @@ void LayoutRegistry::applyBatchAssignments(const QHash<KeyT, QString>& assignmen
     // ones pinned to the desktop it named. Rewriting them to the live desktop
     // would leave the erased desktop's observers unnotified.
     emitContexts.unite(droppedContexts);
+    for (const auto& [sid, desk] : std::as_const(endedSwitches)) {
+        emitContexts.insert(ContextDims{sid, desk, QString()});
+    }
     // The PAYLOAD resolves under the CURRENT activity: layoutAssigned carries
     // no activity of its own and every consumer reads it as "this screen's
     // layout now", so resolving under a rule's non-current activity would hand
@@ -574,6 +582,9 @@ void LayoutRegistry::setAllCombinedAssignments(const QHash<CombinedAssignmentKey
         QString name;
         bool managed = false;
     };
+    // The session switches that this save ends. Each one can cover more
+    // desktops than the assignment that ends it, so it is announced too.
+    QSet<QPair<QString, int>> endedSwitches;
     QHash<CombinedAssignmentKey, OldEntrySnapshot> oldEntries;
     // Validity gate up front: a malformed key (zero desktop or empty
     // activity) would otherwise route through findExactContextRule with
@@ -590,7 +601,7 @@ void LayoutRegistry::setAllCombinedAssignments(const QHash<CombinedAssignmentKey
         if (!isValidCombinedKey(key)) {
             continue;
         }
-        dropSessionAssignmentsCovering(key.screenId, key.virtualDesktop, key.activity);
+        endedSwitches.unite(dropSessionAssignmentsCovering(key.screenId, key.virtualDesktop, key.activity));
         if (const PWR::Rule* existing = findExactContextRule(key.screenId, key.virtualDesktop, key.activity)) {
             PWR::Rule carrier;
             carryOverNonAssignmentActions(carrier, *existing);
@@ -621,6 +632,7 @@ void LayoutRegistry::setAllCombinedAssignments(const QHash<CombinedAssignmentKey
             && isPureAssignmentRule(rule)) {
             const ContextDims dims = decodeDims(rule.match);
             droppedKeys.insert(CombinedAssignmentKey{dims.screenId, dims.virtualDesktop, dims.activity});
+            endedSwitches.unite(dropSessionAssignmentsCovering(dims.screenId, dims.virtualDesktop, dims.activity));
             continue;
         }
         keptIndexById.insert(rule.id, kept.size());
@@ -687,6 +699,9 @@ void LayoutRegistry::setAllCombinedAssignments(const QHash<CombinedAssignmentKey
     // Combined rule pinned to a non-current activity must not fan its layout
     // out as though it were on screen.
     emittedKeys.unite(droppedKeys);
+    for (const auto& [sid, desk] : std::as_const(endedSwitches)) {
+        emittedKeys.insert(CombinedAssignmentKey{sid, desk, QString()});
+    }
     // Deduped on (screen, desktop): the payload is activity-independent, so
     // several Combined keys on one screen+desktop would otherwise fan out
     // byte-identical signals, each re-running the daemon's engine-screen

@@ -36,7 +36,8 @@ namespace PhosphorEngineRuntime {
  * A diff that runs between the change and the reconcile without applying (a
  * screen add, a layout list change) folds the new verdict into the snapshot,
  * after which the reconcile's own diff comes back empty for that screen. The
- * recorded id is what still tells it the verdict moved.
+ * recorded id is what still tells it the verdict moved. A rule edit from
+ * outside the daemon records a screen for the same reason (noteEdited).
  *
  * Compositor pixel-size reports, keyed by connector name. ScreenManager holds
  * each report PENDING, and no reader sees it until the daemon accepts it. A
@@ -68,6 +69,8 @@ public:
     {
         QString assignmentId;
         QString shapeToken;
+        /// The desktop that the screen shows.
+        int desktop = 0;
     };
 
     /// What the tracker reads of the daemon, injected so it runs without one.
@@ -78,6 +81,8 @@ public:
         std::function<std::optional<SnapshotEntry>(const QString& screenId)> snapshot;
         /// The screen's shape token as the layout registry reads it now.
         std::function<QString(const QString& screenId)> shapeToken;
+        /// The assignment id that the layout registry gives the screen now.
+        std::function<QString(const QString& screenId)> assignmentId;
     };
 
     /// What the daemon knows about a connector's report when it asks.
@@ -131,9 +136,40 @@ public:
     /// windows were laid out under.
     QStringList noteReshaped(const QStringList& screenIds);
 
-    /// Consume every record and return the recorded screens still in the
-    /// snapshot whose assignment id now differs from the recorded one.
-    QSet<QString> takeVerdictChanges();
+    /// Record the screens among @p screenIds that the snapshot holds, before
+    /// anything reacts to an edit. That includes a screen that the edit alone
+    /// does not change, because what comes with the edit (a new default) can. A
+    /// record that a screen has already stands, as in @ref noteReshaped. Call it
+    /// when the layout registry has the edit and the snapshot does not.
+    void noteEdited(const QStringList& screenIds);
+
+    /// A master switch moved screens between snapping and tiling, and the
+    /// snapshot has the new layouts. The records of the screens that are laid
+    /// out go. A record stays when an edit or a new shape gave the screen
+    /// another layout. It also stays while the screen shows zones and its windows
+    /// are not back on them (@ref noteLeftTiling).
+    void dropSwitchedModes();
+
+    /// The recorded screens among @p screenIds left tiling, and nothing has
+    /// put their windows back on zones.
+    void noteLeftTiling(const QSet<QString>& screenIds);
+
+    /// The windows of @p screenIds are back on their zones.
+    void noteBackOnZones(const QSet<QString>& screenIds);
+
+    /// The recorded screens whose windows are not back on their zones.
+    QSet<QString> leftTiling() const;
+
+    /// The desktops have new numbers, and @p newNumber gives the new number of
+    /// a desktop, or 0 for a removed one. The record of a screen that showed a
+    /// removed desktop goes, as with a desktop switch.
+    void remapDesktops(const std::function<int(int desktop)>& newNumber);
+
+    /// Consume every record. The result is @p moved, the screens that the
+    /// diff just before this reports, with each recorded screen in the snapshot
+    /// decided by its record: in it when its assignment id differs from the
+    /// recorded one, and not in it when the id is the recorded one again.
+    QSet<QString> takeVerdictChanges(QSet<QString> moved = {});
 
     /// Drop the records of @p screenIds, which an apply or a context switch
     /// has laid out under their current verdict.
@@ -142,9 +178,16 @@ public:
     /// Drop the records whose screen id satisfies @p matches.
     void dropRecordsWhere(const std::function<bool(const QString& screenId)>& matches);
 
+    /// The records of the screen @p oldId, and of its parts, go to @p newId.
+    void renameRecords(const QString& oldId, const QString& newId);
+
     /// Drop every record.
     void clearRecords();
 
+    /// There is no record of any screen.
+    bool isEmpty() const;
+
+    /// The shape of the screen changed. An edit alone does not count.
     bool hasRecord(const QString& screenId) const;
 
     // ─── Compositor pixel-size reports ───────────────────────────────────
@@ -198,8 +241,19 @@ public:
     void reset();
 
 private:
+    struct Record
+    {
+        QString assignmentId;
+        int desktop = 0;
+        /// The shape of the screen changed.
+        bool reshaped = false;
+        /// The last edit left the screen on another layout than the recorded one.
+        bool movedByEdit = false;
+        bool leftTiling = false;
+    };
+
     Lookups m_lookups;
-    QHash<QString, QString> m_preChangeAssignmentIds;
+    QHash<QString, Record> m_records;
     QSet<QString> m_awaitingFirstReport;
     QSet<QString> m_parkedReports;
     QSet<QString> m_silentScreens;

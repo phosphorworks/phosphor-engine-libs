@@ -190,7 +190,9 @@ void EngineRuntime::connectLayoutSignals()
             // was stored before the emit. Capturing the post-write ids here
             // makes the deferred rulesChanged reconcile diff empty for
             // self-inflicted writes — its apply pass is reserved for external
-            // rule edits, which never pass through here.
+            // rule edits. Such an edit comes here too when it ends a session
+            // layout switch, but outsideRuleEdit has recorded its changes by
+            // then.
             diffActiveAssignments();
 
             // Sync unified controller cycling index when assignment affects current desktop.
@@ -334,19 +336,16 @@ void EngineRuntime::connectLayoutSignals()
     // because the controller is created only in initializeUnifiedController,
     // which runs between the two; the connections die with the per-start
     // controller, so no tracked handle is needed.
-    connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::layoutApplied, this,
-            [this](PhosphorZones::Layout*) {
-                refreshCheatsheetIfVisible();
-            });
-    connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::scrollingTemplateApplied, this,
-            [this](const QString&, const QString&) {
-                refreshCheatsheetIfVisible();
-            });
-
-    connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::autotileApplied, this,
-            [this](const QString&, int) {
-                refreshCheatsheetIfVisible();
-            });
+    //
+    // The apply also laid the screen out, so a record of an edit or a reshape
+    // before it is spent, as in handleAssignmentChangesApplied.
+    const auto onApplied = [this] {
+        m_reshapeTracker.dropRecords({m_unifiedLayoutController->currentScreenName()});
+        refreshCheatsheetIfVisible();
+    };
+    connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::layoutApplied, this, onApplied);
+    connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::scrollingTemplateApplied, this, onApplied);
+    connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::autotileApplied, this, onApplied);
 
     // The generic None press (explicit no-layout opt-out on a
     // snapping/autotile context). No OSD card — the None-pick silent posture
@@ -354,12 +353,13 @@ void EngineRuntime::connectLayoutSignals()
     // open snap assist, and the cheatsheet's mode-derived rows may differ
     // with no layout in force, so both get the nudge the three apply signals
     // above deliver for their families.
-    connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::noLayoutApplied, this, [this](const QString&) {
-        if (m_overlayService && m_overlayService->isSnapAssistVisible()) {
-            m_overlayService->hideSnapAssist();
-        }
-        refreshCheatsheetIfVisible();
-    });
+    connect(m_unifiedLayoutController.get(), &UnifiedLayoutController::noLayoutApplied, this,
+            [this, onApplied](const QString&) {
+                if (m_overlayService && m_overlayService->isSnapAssistVisible()) {
+                    m_overlayService->hideSnapAssist();
+                }
+                onApplied();
+            });
 
     // Record manual layout only when user explicitly selects one via zone selector
     // or unified layout controller — NOT on every internal layout change.
