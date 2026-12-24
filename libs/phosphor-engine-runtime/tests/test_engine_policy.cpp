@@ -1395,6 +1395,246 @@ private Q_SLOTS:
         QCOMPARE(filtered.first().windowId, QStringLiteral("org.example.term|t2"));
     }
 
+    /// The windows of a desktop that changes from tiling to snapping stay on
+    /// the desktop, and no engine holds them. The map of the desktop must
+    /// still have them.
+    void theWindowsOfADesktopStayAfterAChangeToSnapping()
+    {
+        auto runtime = createHeadlessRuntime(nullptr, 2);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        auto* tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        tracker->seedScreenDesktop(kScreenB, 1);
+
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+        QCoreApplication::processEvents();
+
+        const QString app = QStringLiteral("org.example.app");
+        const QString one = app + QStringLiteral("|one");
+        const QString two = app + QStringLiteral("|two");
+        pushWindow(*runtime, QStringLiteral("one"), app, QStringLiteral("One"), QRect(100, 100, 800, 600));
+        pushWindow(*runtime, QStringLiteral("two"), app, QStringLiteral("Two"), QRect(200, 100, 800, 600));
+        runtime->tilingService()->windowOpened(one, kScreenA, 0, 0);
+        runtime->tilingService()->windowOpened(two, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+
+        const auto idsOn = [tracker](const QString& screen, int desktop) {
+            QStringList ids;
+            const auto rows = tracker->getWindowStatesForDesktop(screen, desktop);
+            for (const auto& row : rows) {
+                ids.append(row.windowId);
+            }
+            ids.sort();
+            return ids;
+        };
+        const QStringList both{one, two};
+        QCOMPARE(idsOn(kScreenA, 1), both);
+
+        runtime->settings()->setSnappingEnabled(true);
+        PhosphorZones::Layout* layout = installTwoZoneLayout(*runtime, kScreenA);
+        QVERIFY(layout);
+        QTRY_COMPARE(idsOn(kScreenA, 1), both);
+        QVERIFY(idsOn(kScreenA, 2).isEmpty());
+        QVERIFY(idsOn(kScreenB, 1).isEmpty());
+
+        // A snapped window has one row, with its zone. The free one has none.
+        const QString zone = layout->zones().first()->id().toString();
+        runtime->snapService()->windowSnapped(one, zone, kScreenA);
+        QCOMPARE(idsOn(kScreenA, 1), both);
+        const auto rows = tracker->getWindowStatesForDesktop(kScreenA, 1);
+        for (const auto& row : rows) {
+            QCOMPARE(row.zoneId, row.windowId == one ? zone : QString());
+            QCOMPARE(row.screenId, kScreenA);
+        }
+    }
+
+    /// A free window tells when it opens, when its desktop changes and when it closes. A
+    /// dialog is not a window of the map.
+    void aFreeWindowTellsItsDesktopAndItsEnd()
+    {
+        auto runtime = createHeadlessRuntime(nullptr, 2);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        auto* tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        QVERIFY(installTwoZoneLayout(*runtime, kScreenA));
+
+        const QString app = QStringLiteral("org.example.app");
+        const QRect frame(100, 100, 800, 600);
+        QSignalSpy states(tracker, &PhosphorEngineRuntime::WindowTracker::windowStateChanged);
+        pushWindow(*runtime, QStringLiteral("free"), app, QStringLiteral("Free"), frame);
+        pushWindow(*runtime, QStringLiteral("dialog"), app, QStringLiteral("Dialog"), frame, 1, WindowType::Dialog);
+        QCOMPARE(tracker->getWindowStatesForDesktop(kScreenA, 1).size(), 1);
+
+        const QString freeId = app + QStringLiteral("|free");
+        const auto takeOnly = [&states, &freeId] {
+            QCoreApplication::processEvents();
+            if (states.count() != 1) {
+                qWarning() << "notices:" << states;
+                states.clear();
+                return PhosphorProtocol::WindowStateEntry{};
+            }
+            const auto entry = states.takeFirst().at(1).value<PhosphorProtocol::WindowStateEntry>();
+            return entry.windowId == freeId ? entry : PhosphorProtocol::WindowStateEntry{};
+        };
+        const auto push = [&runtime, &app, &frame](const QString& id, int desktop, WindowType type, bool skipTaskbar) {
+            pushWindow(*runtime, id, app, id, frame, desktop, type,
+                       {{QString(MetaKey::SkipTaskbar), skipTaskbar}, {QString(MetaKey::IsSticky), false}});
+        };
+        const QString freeInstance = QStringLiteral("free");
+        const QString dialogInstance = QStringLiteral("dialog");
+        const auto opened = takeOnly();
+        QCOMPARE(opened.changeType, QStringLiteral("opened"));
+        QCOMPARE(opened.screenId, kScreenA);
+
+        push(freeInstance, 2, WindowType::Normal, false);
+        push(dialogInstance, 2, WindowType::Dialog, false);
+        QCOMPARE(takeOnly().changeType, QStringLiteral("desktop_changed"));
+        QVERIFY(tracker->getWindowStatesForDesktop(kScreenA, 1).isEmpty());
+        QCOMPARE(tracker->getWindowStatesForDesktop(kScreenA, 2).size(), 1);
+
+        // A window that leaves the taskbar leaves the map too, and it can come back.
+        push(freeInstance, 2, WindowType::Normal, true);
+        QCOMPARE(takeOnly().changeType, QStringLiteral("closed"));
+        QVERIFY(tracker->getWindowStatesForDesktop(kScreenA, 2).isEmpty());
+        push(freeInstance, 2, WindowType::Normal, false);
+        QCOMPARE(takeOnly().changeType, QStringLiteral("opened"));
+
+        // A new activity is a new context, as a new desktop is.
+        const QString activity = QStringLiteral("11111111-2222-3333-4444-555555555555");
+        tracker->setWindowMetadata(freeInstance, app, app, freeInstance, QString(), 100, 2, activity,
+                                   static_cast<int>(WindowType::Normal), QVariantMap{});
+        QCOMPARE(takeOnly().changeType, QStringLiteral("desktop_changed"));
+
+        // The frame alone tells the new screen too.
+        tracker->seedScreenDesktop(kScreenB, 2);
+        tracker->setFrameGeometry(freeId, 2700, 100, 800, 600);
+        const auto crossed = takeOnly();
+        QCOMPARE(crossed.changeType, QStringLiteral("screen_changed"));
+        QCOMPARE(crossed.screenId, kScreenB);
+        QCOMPARE(tracker->getWindowStatesForDesktop(kScreenB, 2).size(), 1);
+        tracker->setFrameGeometry(freeId, 2800, 100, 800, 600);
+        QCoreApplication::processEvents();
+        QCOMPARE(states.count(), 0);
+
+        // The notice of the new screen can come before its frame.
+        tracker->reportWindowScreenCrossing(freeId, kScreenB, kScreenA);
+        const auto reported = takeOnly();
+        QCOMPARE(reported.changeType, QStringLiteral("screen_changed"));
+        QCOMPARE(reported.screenId, kScreenA);
+
+        // A floating window that leaves the taskbar leaves the map, and it can come back.
+        tracker->setWindowFloatingForScreen(freeId, kScreenB, true);
+        QCoreApplication::processEvents();
+        states.clear();
+        QCOMPARE(tracker->getWindowStatesForDesktop(kScreenB, 2).size(), 1);
+        const auto pushFloat = [&](bool skipTaskbar) {
+            pushWindow(*runtime, freeInstance, app, freeInstance, QRect(2800, 100, 800, 600), 2, WindowType::Normal,
+                       {{QString(MetaKey::SkipTaskbar), skipTaskbar}, {QString(MetaKey::IsSticky), false}});
+        };
+        pushFloat(true);
+        QCOMPARE(takeOnly().changeType, QStringLiteral("closed"));
+        QVERIFY(tracker->getWindowStatesForDesktop(kScreenB, 2).isEmpty());
+        pushFloat(false);
+        const auto back = takeOnly();
+        QCOMPARE(back.changeType, QStringLiteral("opened"));
+        QVERIFY(back.isFloating);
+        QCOMPARE(tracker->getWindowStatesForDesktop(kScreenB, 2).size(), 1);
+        tracker->setWindowFloatingForScreen(freeId, kScreenB, false);
+        QCoreApplication::processEvents();
+        states.clear();
+
+        tracker->windowClosed(app + QStringLiteral("|dialog"), kScreenA);
+        tracker->windowClosed(freeId, kScreenB);
+        const auto closed = takeOnly();
+        QCOMPARE(closed.changeType, QStringLiteral("closed"));
+        QVERIFY(closed.screenId.isEmpty());
+        QVERIFY(tracker->getWindowStatesForDesktop(kScreenB, 2).isEmpty());
+    }
+
+    /// A tile that goes to a snapping desktop is free there, and a free window that goes to a
+    /// tiling screen is gone from the screen that it left. Each map must hear of both.
+    void aWindowBetweenTilingAndSnappingTellsBothMaps()
+    {
+        auto runtime = createHeadlessRuntime(nullptr, 2);
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        auto* tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        tracker->seedScreenDesktop(kScreenB, 1);
+        PhosphorZones::AssignmentEntry tiling;
+        tiling.mode = PhosphorZones::AssignmentEntry::Autotile;
+        tiling.tilingAlgorithm = QStringLiteral("bsp");
+        PhosphorZones::AssignmentEntry snapping;
+        snapping.mode = PhosphorZones::AssignmentEntry::Snapping;
+        auto* layouts = runtime->layoutManager();
+        layouts->setAssignmentEntryDirect(kScreenA, 1, QString(), tiling);
+        layouts->setAssignmentEntryDirect(kScreenA, 2, QString(), snapping);
+        layouts->setAssignmentEntryDirect(kScreenB, 0, QString(), snapping);
+        QCoreApplication::processEvents();
+
+        const QString app = QStringLiteral("org.example.app");
+        const QString tile = app + QStringLiteral("|tile");
+        const QRect frame(100, 100, 800, 600);
+        pushWindow(*runtime, QStringLiteral("tile"), app, QStringLiteral("Tile"), frame);
+        runtime->tilingService()->windowOpened(tile, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(runtime->autotileEngine()->isWindowTracked(tile));
+
+        QSignalSpy states(tracker, &PhosphorEngineRuntime::WindowTracker::windowStateChanged);
+        const auto changesOf = [&states](const QString& windowId) {
+            QCoreApplication::processEvents();
+            QStringList changes;
+            for (const auto& arguments : std::as_const(states)) {
+                const auto entry = arguments.at(1).value<PhosphorProtocol::WindowStateEntry>();
+                if (entry.windowId == windowId) {
+                    changes.append(entry.changeType + QLatin1Char(' ') + entry.screenId);
+                }
+            }
+            states.clear();
+            return changes;
+        };
+        pushWindow(*runtime, QStringLiteral("tile"), app, QStringLiteral("Tile"), frame, 2);
+        QCOMPARE(changesOf(tile), QStringList{QStringLiteral("desktop_changed ") + kScreenA});
+        QCOMPARE(tracker->getWindowStatesForDesktop(kScreenA, 2).size(), 1);
+
+        // On a tiling desktop, a window that the engine does not hold is not a tile.
+        pushWindow(*runtime, QStringLiteral("outside"), app, QStringLiteral("Outside"), frame);
+        QVERIFY(tracker->getWindowStatesForDesktop(kScreenA, 1).isEmpty());
+        QCOMPARE(tracker->getWindowStatesForDesktop(kScreenA, 2).size(), 1);
+        QCoreApplication::processEvents();
+        states.clear();
+
+        const QString free = app + QStringLiteral("|free");
+        const QRect onB(2700, 100, 800, 600);
+        pushWindow(*runtime, QStringLiteral("free"), app, QStringLiteral("Free"), onB);
+        QCOMPARE(changesOf(free), QStringList{QStringLiteral("opened ") + kScreenB});
+        // The engine has the window before the notice, and the frame comes last.
+        runtime->tilingService()->windowOpened(free, kScreenA, 0, 0);
+        tracker->reportWindowScreenCrossing(free, kScreenB, kScreenA);
+        tracker->setFrameGeometry(free, frame.x(), frame.y(), frame.width(), frame.height());
+        QCOMPARE(changesOf(free), QStringList{QStringLiteral("screen_changed ") + kScreenA});
+        QVERIFY(tracker->getWindowStatesForDesktop(kScreenB, 1).isEmpty());
+    }
+
     void transportExposesNewPolicyMethods()
     {
         auto runtime = createHeadlessRuntime();
@@ -1575,6 +1815,8 @@ private Q_SLOTS:
                    QStringLiteral("Cross Held"), QRect(100, 100, 800, 600));
         runtime->snapService()->windowSnapped(winHeld, layoutA->zones().first()->id().toString(), kScreenA);
         QVERIFY(!runtime->windowTracker()->getZoneForWindow(winHeld).isEmpty());
+        // The notices of the windows above come after the engines have settled.
+        QCoreApplication::processEvents();
         stateSpy.clear();
         screenSource->addScreen(PhysicalScreen{
             .name = QStringLiteral("DP-3"),

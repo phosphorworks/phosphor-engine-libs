@@ -893,7 +893,7 @@ void WindowTracker::setFrameGeometry(const QString& windowId, int x, int y, int 
     // float-back. Reads match.
     const QString shadowId = shadowWindowId(windowId);
     const QRect frame(x, y, width, height);
-    m_frameGeometry[shadowId] = frame;
+    storeFrameGeometry(shadowId, frame);
     // The frame a managed window settled at, which can differ from the rect
     // the engine emitted (a size-constrained client centered in its tile, a
     // size-increment client short of its zone). Never from a drag: the drag
@@ -905,6 +905,28 @@ void WindowTracker::setFrameGeometry(const QString& windowId, int x, int y, int 
     // A fresh report supersedes what the open path asked for, landed or not.
     m_pendingOpenGeometry.remove(shadowId);
     m_pendingOpenSize.remove(shadowId);
+}
+
+void WindowTracker::storeFrameGeometry(const QString& shadowId, const QRect& frame)
+{
+    if (m_frameGeometry.value(shadowId) == frame) {
+        return;
+    }
+    // The screen of a free window is where its frame is, and the frame can
+    // come after the notice that the window went to a different screen. A drag
+    // comes here for each step, so the engines are asked only when the screen
+    // changes.
+    const auto facts = m_shellWindowFacts.constFind(shadowId);
+    if (facts == m_shellWindowFacts.cend() || !facts->application) {
+        m_frameGeometry[shadowId] = frame;
+        return;
+    }
+    const QString before = freeWindowScreen(shadowId);
+    m_frameGeometry[shadowId] = frame;
+    const QString now = freeWindowScreen(shadowId);
+    if (now != before && isFreeApplicationWindow(shadowId)) {
+        noteFreeWindowChange(shadowId, {.wasApplication = true, .wasFree = true, .toScreen = now});
+    }
 }
 
 void WindowTracker::setInteractiveDragWindow(const QString& windowId)
@@ -944,7 +966,7 @@ void WindowTracker::notifyWindowResized(const QString& windowId, int oldX, int o
     const QRect newFrame(newX, newY, newWidth, newHeight);
     // Keep the frame shadow in sync with the committed geometry, in the
     // map's canonical key space (see setFrameGeometry).
-    m_frameGeometry[shadowWindowId(windowId)] = newFrame;
+    storeFrameGeometry(shadowWindowId(windowId), newFrame);
 
     const QRect oldFrame(oldX, oldY, oldWidth, oldHeight);
     // Scroll strips reconcile the interactive resize into the column's

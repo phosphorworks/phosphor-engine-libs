@@ -96,7 +96,25 @@ void WindowTracker::onShellRegistryMetadata(const QString& instanceId, const Pho
     const QString windowId = shellWindowIdFor(instanceId);
 
     // Desktop / pid ledger for the per-desktop reads (shellsurface_desktop.cpp).
+    const bool known = m_shellWindowFacts.contains(windowId);
+    const ShellWindowFacts before = m_shellWindowFacts.value(windowId);
     recordShellWindowFacts(windowId, current);
+    const ShellWindowFacts after = m_shellWindowFacts.value(windowId);
+
+    // No engine tells of a window before it holds the window, or of a free
+    // window that goes to a different desktop. A map of the desktops hears
+    // both here.
+    const bool contextChanged = before.virtualDesktop != after.virtualDesktop
+        || before.virtualDesktops != after.virtualDesktops || before.sticky != after.sticky
+        || before.activity != after.activity || before.activities != after.activities;
+    const bool taskbarChanged = known && before.skipTaskbar != after.skipTaskbar;
+    if (before.application != after.application || taskbarChanged || (after.application && contextChanged)) {
+        noteFreeWindowChange(windowId,
+                             {.wasApplication = before.application,
+                              .wasFree = before.application && !isHeldByEngine(windowId),
+                              .taskbarChanged = taskbarChanged,
+                              .toScreen = {}});
+    }
 
     // Identity: announced on first registration (previous null) and on any
     // later change of the two fields the announcement carries. Every other
@@ -129,7 +147,16 @@ void WindowTracker::onShellRegistryWindowGone(const QString& instanceId)
     // mapping is still available, so the id resolves to the same composite
     // the urgent set was keyed under.
     const QString windowId = shellWindowIdFor(instanceId);
+    const bool wasFree = isFreeApplicationWindow(windowId);
     m_shellWindowFacts.remove(windowId);
+    m_freeWindowNotices.remove(windowId);
+    if (wasFree) {
+        // No screen: the frame of the window is gone, and the registry record
+        // can name a screen that the window left before.
+        Q_EMIT windowStateChanged(windowId,
+                                  PhosphorProtocol::WindowStateEntry{windowId, QString(), QString(), false,
+                                                                     QStringLiteral("closed"), QStringList{}, false});
+    }
     if (m_urgentWindowIds.remove(windowId)) {
         Q_EMIT windowUrgencyChanged(windowId, false);
     }

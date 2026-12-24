@@ -393,6 +393,7 @@ void WindowTracker::setWindowRegistry(PhosphorEngine::WindowRegistry* registry)
     }
     m_registryConnections.clear();
     m_shellWindowFacts.clear();
+    m_freeWindowNotices.clear();
     m_urgentWindowIds.clear();
     clearAllMinimizeFloatState();
 
