@@ -754,7 +754,15 @@ public Q_SLOTS:
     // dropped on close. ──
 
     /**
-     * @brief getAllWindowStates, filtered to one screen and desktop.
+     * @brief The states of the windows on one screen and desktop.
+     *
+     * The rows are those of getAllWindowStates, and one row with no zone for
+     * each free window: an application window that no engine holds, such as a
+     * window that is open when the desktop changes from tiling to snapping.
+     * Only a snapping desktop has such rows.
+     * A dialog, a transient or a window that skips the taskbar has a row only
+     * when an engine holds it, and a floating window that skips the taskbar has none. A free window on a different
+     * activity has none.
      *
      * @p virtualDesktop is 1-based; 0 means the screen's current desktop.
      * A window is on a desktop when its last metadata push said so
@@ -1590,7 +1598,15 @@ Q_SIGNALS:
      * @param windowId Window whose state changed
      * @param state PhosphorProtocol::WindowStateEntry with windowId, zoneId, screenId,
      *        isFloating, changeType, zoneIds (multi-zone spans), isSticky;
-     *        changeType: "snapped", "unsnapped", "floated", "unfloated", "screen_changed".
+     *        changeType: "snapped", "unsnapped", "floated", "unfloated", "screen_changed",
+     *        "opened", "desktop_changed", "closed". The last three are for a free window only: an
+     *        application window that no engine holds, which has no zone and does not float.
+     *        "desktop_changed" also tells of a change of its activity. A window that stops to be an
+     *        application window, such as one that leaves the taskbar, tells "closed", and "opened"
+     *        when it is one again. A floating window tells these two for the taskbar only, with
+     *        isFloating set. The "closed" of a window that is gone comes at once and has no
+     *        screenId, also for a window that an engine released first. All the others come after
+     *        the engines have settled.
      *        "screen_changed" sets isFloating for a floating window, false for an unsnapped one.
      *        isSticky is query-only and always false here, and zoneIds is filled
      *        only on "snapped" entries; a subscriber needing either asks getWindowState.
@@ -2222,8 +2238,27 @@ private:
         int pid = 0;
         int virtualDesktop = 0;
         QList<int> virtualDesktops;
+        QString activity;
+        QStringList activities;
         bool sticky = false;
+        /// A normal window of an application: not a dialog, a transient or a
+        /// notification, and in the taskbar.
+        bool application = false;
+        bool skipTaskbar = false;
         quint64 seq = 0;
+        /// `seq` of the first record, so a new title does not change the order of the windows.
+        quint64 firstSeq = 0;
+    };
+    /// A change of a window that windowStateChanged tells after the engines have settled.
+    struct FreeWindowNotice
+    {
+        bool wasApplication = false;
+        /// The window was free before the change, or it can have been.
+        bool wasFree = false;
+        /// The window left the taskbar or came back to it.
+        bool taskbarChanged = false;
+        /// The screen that the window went to, or empty.
+        QString toScreen;
     };
     /// Registry subscriber, called from onShellRegistryMetadata: records the
     /// new record (called on every registry record change; `previous` unused).
@@ -2233,6 +2268,26 @@ private:
 
     /// True when the ledger row puts the window on @p desktop (1-based).
     static bool factsOnDesktop(const ShellWindowFacts& facts, int desktop);
+    /// True when the ledger row puts the window on the current activity.
+    bool factsOnCurrentActivity(const ShellWindowFacts& facts) const;
+    /// True for a registered application window that no engine holds.
+    bool isFreeApplicationWindow(const QString& windowId) const;
+    /// True for a tile, for a window in a zone, and for one that floats in any engine.
+    bool isHeldByEngine(const QString& windowId) const;
+    /// True when the current desktop of the screen is a snapping desktop.
+    bool isSnappingScreen(const QString& screenId) const;
+    /// The screen that shows a free window.
+    QString freeWindowScreen(const QString& windowId) const;
+    /// Stores the frame of a window, and tells when it puts a free window on a different screen.
+    void storeFrameGeometry(const QString& shadowId, const QRect& frame);
+    /// The row of a free window: no zone, on the screen that shows it.
+    PhosphorProtocol::WindowStateEntry freeWindowRow(const QString& windowId,
+                                                     const QString& changeType = QString()) const;
+    /// Keeps a notice for the next flush. The first notice of a window keeps what the window was.
+    void noteFreeWindowChange(const QString& windowId, const FreeWindowNotice& notice);
+    /// Tells the kept notices: the engines took and released their windows by now.
+    void flushFreeWindowNotices();
+    QHash<QString, FreeWindowNotice> m_freeWindowNotices;
     /// getWindowState's row (convenience.cpp): the tiling engine's view of a window it tracks
     /// unless snap holds the window on a context that runs snapping, else snap's.
     PhosphorProtocol::WindowStateEntry stateRowFor(const QString& windowId) const;

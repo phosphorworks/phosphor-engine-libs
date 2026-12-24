@@ -10,13 +10,26 @@
 // desktop, and the window behind a pid. Both answer from a small ledger
 // the registry mirror in shellsurface.cpp refreshes whenever a window's registry
 // record changes (desktop, spanned desktops, sticky, pid, change order) and drops on close.
-// The ledger is the only extra state; the states themselves come from
-// getAllWindowStates, so a row here is exactly a row there, filtered.
+// The ledger is the only extra state. The rows of the windows that an engine
+// holds come from getAllWindowStates, filtered. A free window on a snapping
+// desktop (one that no engine holds, such as each window after a change from
+// tiling to snapping) is not in that list, so its row is made here, with no zone.
 // ═══════════════════════════════════════════════════════════════════════════════
 
 #include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorEngineRuntime/Logging.h>
+#include <PhosphorEngineRuntime/Utils.h>
+#include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowRegistry.h>
+#include <PhosphorIdentity/WindowId.h>
+#include <PhosphorPlacement/WindowTrackingService.h>
+#include <PhosphorScreens/Manager.h>
+#include <PhosphorZones/LayoutRegistry.h>
+
+#include <QSet>
+
+#include <algorithm>
+#include <utility>
 
 namespace PhosphorEngineRuntime {
 
@@ -33,7 +46,15 @@ void WindowTracker::recordShellWindowFacts(const QString& windowId, const Phosph
     // in the metadata feed as "unknown" and falls back to the current desktop.
     // Same spelling, two feeds, two meanings; do not unify them.
     facts.sticky = current.isSticky.value_or(false) || current.virtualDesktop == 0;
+    facts.activity = current.activity;
+    facts.activities = current.activities;
+    facts.application = current.windowType == PhosphorProtocol::WindowType::Normal
+        && !current.isTransient.value_or(false) && !current.isNotification.value_or(false)
+        && !current.skipTaskbar.value_or(false);
+    facts.skipTaskbar = current.skipTaskbar.value_or(false);
     facts.seq = ++m_shellWindowFactsSeq;
+    const auto known = m_shellWindowFacts.constFind(windowId);
+    facts.firstSeq = known == m_shellWindowFacts.cend() ? facts.seq : known->firstSeq;
     m_shellWindowFacts.insert(windowId, facts);
 }
 
@@ -71,7 +92,10 @@ PhosphorProtocol::WindowStateList WindowTracker::getWindowStatesForDesktop(const
         }
     }
     const PhosphorProtocol::WindowStateList all = getAllWindowStates();
+    QSet<QString> held;
+    held.reserve(all.size());
     for (const auto& entry : all) {
+        held.insert(entry.windowId);
         if (!screenId.isEmpty() && entry.screenId != screenId) {
             continue;
         }
@@ -86,9 +110,158 @@ PhosphorProtocol::WindowStateList WindowTracker::getWindowStatesForDesktop(const
         if (!entry.isSticky && !factsOnDesktop(*facts, desktop)) {
             continue;
         }
+        // A float has no place in the layout, so the taskbar decides, as it does for a free window.
+        if (entry.isFloating && entry.zoneId.isEmpty() && facts->skipTaskbar) {
+            continue;
+        }
+        out.append(entry);
+    }
+    // The free windows, in the order in which they opened, so two reads of an
+    // unchanged set are equal.
+    QList<std::pair<quint64, QString>> freeWindows;
+    for (auto it = m_shellWindowFacts.cbegin(); it != m_shellWindowFacts.cend(); ++it) {
+        if (!it->application || held.contains(it.key()) || !factsOnCurrentActivity(*it)) {
+            continue;
+        }
+        if (factsOnDesktop(*it, desktop) || (m_service && m_service->isWindowSticky(it.key()))) {
+            freeWindows.append({it->firstSeq, it.key()});
+        }
+    }
+    std::sort(freeWindows.begin(), freeWindows.end());
+    for (const auto& [seq, windowId] : std::as_const(freeWindows)) {
+        const PhosphorProtocol::WindowStateEntry entry = freeWindowRow(windowId);
+        if (!screenId.isEmpty() && entry.screenId != screenId) {
+            continue;
+        }
+        // Only a snapping desktop has windows in no zone. In the other modes,
+        // a window that the engine does not hold is not in the layout, and a
+        // row with no zone is the row of a tile there.
+        if (m_layoutManager
+            && m_layoutManager->modeForScreen(entry.screenId, desktop, m_layoutManager->currentActivity())
+                != PhosphorZones::AssignmentEntry::Snapping) {
+            continue;
+        }
         out.append(entry);
     }
     return out;
+}
+
+bool WindowTracker::factsOnCurrentActivity(const ShellWindowFacts& facts) const
+{
+    const QString current = m_layoutManager ? m_layoutManager->currentActivity() : QString();
+    return current.isEmpty() || facts.activity.isEmpty() || facts.activity == current
+        || facts.activities.contains(current);
+}
+
+bool WindowTracker::isFreeApplicationWindow(const QString& windowId) const
+{
+    const auto facts = m_shellWindowFacts.constFind(windowId);
+    return facts != m_shellWindowFacts.cend() && facts->application && !isHeldByEngine(windowId);
+}
+
+bool WindowTracker::isHeldByEngine(const QString& windowId) const
+{
+    return (m_autotileEngine && m_autotileEngine->isWindowTracked(windowId))
+        || (m_scrollEngine && m_scrollEngine->isWindowTracked(windowId))
+        || (m_service
+            && (m_service->snappedWindows().contains(windowId) || m_service->floatingWindows().contains(windowId)));
+}
+
+bool WindowTracker::isSnappingScreen(const QString& screenId) const
+{
+    return m_layoutManager
+        && m_layoutManager->modeForScreen(screenId, currentDesktopForScreen(screenId),
+                                          m_layoutManager->currentActivity())
+        == PhosphorZones::AssignmentEntry::Snapping;
+}
+
+QString WindowTracker::freeWindowScreen(const QString& windowId) const
+{
+    const QString screen = liveScreenForWindow(windowId);
+    PhosphorScreens::ScreenManager* const screens = m_service ? m_service->screenManager() : nullptr;
+    if (!screen.isEmpty() || !screens || !m_windowRegistry) {
+        return screen;
+    }
+    // Before its first frame report, the window is where its registry record
+    // says that it is.
+    const auto meta = m_windowRegistry->metadata(PhosphorIdentity::WindowId::extractInstanceId(windowId));
+    if (!meta || !meta->positionX || !meta->positionY || !meta->width || !meta->height) {
+        return screen;
+    }
+    const QRect frame(*meta->positionX, *meta->positionY, *meta->width, *meta->height);
+    return Utils::effectiveScreenIdAt(screens, frame.center());
+}
+
+PhosphorProtocol::WindowStateEntry WindowTracker::freeWindowRow(const QString& windowId,
+                                                                const QString& changeType) const
+{
+    return PhosphorProtocol::WindowStateEntry{
+        windowId,
+        QString(),
+        freeWindowScreen(windowId),
+        false,
+        changeType,
+        QStringList(),
+        m_service && m_service->isWindowSticky(windowId),
+    };
+}
+
+void WindowTracker::noteFreeWindowChange(const QString& windowId, const FreeWindowNotice& notice)
+{
+    if (m_freeWindowNotices.isEmpty()) {
+        QMetaObject::invokeMethod(this, &WindowTracker::flushFreeWindowNotices, Qt::QueuedConnection);
+    }
+    const auto kept = m_freeWindowNotices.find(windowId);
+    if (kept == m_freeWindowNotices.end()) {
+        m_freeWindowNotices.insert(windowId, notice);
+        return;
+    }
+    kept->wasFree |= notice.wasFree;
+    kept->taskbarChanged |= notice.taskbarChanged;
+    if (!notice.toScreen.isEmpty()) {
+        kept->toScreen = notice.toScreen;
+    }
+}
+
+void WindowTracker::flushFreeWindowNotices()
+{
+    const QHash<QString, FreeWindowNotice> notices = std::exchange(m_freeWindowNotices, {});
+    for (auto it = notices.cbegin(); it != notices.cend(); ++it) {
+        const QString& windowId = it.key();
+        const auto facts = m_shellWindowFacts.constFind(windowId);
+        // The engines tell of a snapped window, and a notice with no zone would
+        // take the zone of the window away from the receiver.
+        if (facts == m_shellWindowFacts.cend() || (m_service && m_service->snappedWindows().contains(windowId))) {
+            continue;
+        }
+        // The engines tell of a float too, but not that it leaves the taskbar.
+        const bool floating = m_service && m_service->floatingWindows().contains(windowId);
+        if (floating && !it->taskbarChanged) {
+            continue;
+        }
+        const bool application = facts->application;
+        const bool isFree = isFreeApplicationWindow(windowId);
+        QString change;
+        if (floating) {
+            change = facts->skipTaskbar ? QStringLiteral("closed") : QStringLiteral("opened");
+        } else if (application && !it->wasApplication) {
+            change = isFree ? QStringLiteral("opened") : QString();
+        } else if (!application && it->wasApplication) {
+            change = it->wasFree ? QStringLiteral("closed") : QString();
+        } else if (application && (isFree || it->wasFree)) {
+            change = it->toScreen.isEmpty() ? QStringLiteral("desktop_changed") : QStringLiteral("screen_changed");
+        }
+        if (change.isEmpty()) {
+            continue;
+        }
+        PhosphorProtocol::WindowStateEntry row = freeWindowRow(windowId, change);
+        if (!it->toScreen.isEmpty()) {
+            row.screenId = it->toScreen;
+        }
+        row.isFloating = floating;
+        row.isSticky = false;
+        Q_EMIT windowStateChanged(windowId, row);
+    }
 }
 
 QString WindowTracker::findWindowByPid(int pid)

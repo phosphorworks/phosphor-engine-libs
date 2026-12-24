@@ -235,6 +235,12 @@ void WindowTracker::windowCrossedScreens(const QString& windowId, const QString&
                                   PhosphorProtocol::WindowStateEntry{windowId, QString(), resolved, false,
                                                                      QStringLiteral("screen_changed"), QStringList{},
                                                                      false});
+    } else if (m_shellWindowFacts.value(canonical).application
+               && (isSnappingScreen(resolved) || isSnappingScreen(resolveBusScreen(fromScreenId)))) {
+        // Free on the snapping screen that it left, where the engine of the
+        // new screen holds it by now, or free on the new one. Between two
+        // tiling screens, the engines tell of the tile.
+        noteFreeWindowChange(canonical, {.wasApplication = true, .wasFree = true, .toScreen = resolved});
     }
 }
 
@@ -633,6 +639,9 @@ void WindowTracker::windowScreenChanged(const QString& windowId, const QString& 
         // engine's slot on the monitor left).
         releaseLeftScreens(windowId, resolved, nullptr);
         releaseSlotsLeftBehind(m_service, windowId, record, resolved, nullptr);
+        if (isFreeApplicationWindow(canonical)) {
+            noteFreeWindowChange(canonical, {.wasApplication = true, .wasFree = true, .toScreen = resolved});
+        }
         return;
     }
 
