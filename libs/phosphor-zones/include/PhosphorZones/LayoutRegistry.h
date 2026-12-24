@@ -552,6 +552,12 @@ public:
     /// True when the session layer holds an entry for exactly this tuple.
     bool hasSessionAssignment(const QString& screenId, int virtualDesktop, const QString& activity) const;
 
+    /// The entries of the session layer.
+    [[nodiscard]] const QHash<CombinedAssignmentKey, AssignmentEntry>& sessionAssignments() const
+    {
+        return m_sessionAssignments;
+    }
+
     /// The number of entries in the session layer.
     [[nodiscard]] int sessionAssignmentCount() const
     {
@@ -1093,6 +1099,14 @@ public:
     AssignmentEntry assignmentEntryForScreen(const QString& screenId, int virtualDesktop = 0,
                                              const QString& activity = QString()) const;
 
+    /// Where @ref assignmentEntryForScreen takes its entry from.
+    enum class AssignmentSource {
+        Default, ///< The default of the settings, with no assignment
+        Saved, ///< A rule of the store
+        Session ///< The session layer
+    };
+    AssignmentSource assignmentSource(const QString& screenId, int virtualDesktop, const QString& activity) const;
+
     AssignmentEntry::Mode modeForScreen(const QString& screenId, int virtualDesktop = 0,
                                         const QString& activity = QString()) const;
 
@@ -1200,6 +1214,8 @@ public:
     /// through assignScrollingTemplate / setScrollingTemplateLayout, and the
     /// batch rebuild preserves it from the stored entry.
     QHash<QPair<QString, int>, AssignmentEntry> desktopAssignments() const;
+    /// The assignments of a whole screen, for each desktop and activity.
+    QHash<QString, AssignmentEntry> screenAssignments() const;
     QHash<QPair<QString, QString>, AssignmentEntry> activityAssignments() const;
     /// Strict Combined-context reader. See @ref setAllCombinedAssignments
     /// for the round-trip contract. Returns ONLY rules with all three
@@ -1590,6 +1606,11 @@ private:
     /// identically (see the definition for the full rationale).
     bool hasExplicitSnappingModePin(const QString& screenId, int virtualDesktop, const QString& activity,
                                     const AssignmentEntry& entry) const;
+    /// The entry of the cascade without its default. @p matched, when given, gets
+    /// the ID of the screen that has the assignment.
+    std::optional<AssignmentEntry> assignedEntry(const QString& screenId, int virtualDesktop, const QString& activity,
+                                                 const ScreenShape& shape, const std::optional<int>& tiledCount,
+                                                 QString* matched = nullptr) const;
 
     /// The stored-cascade walk behind both storedAssignmentIdForScreen and
     /// assignmentIdForScreen. Returns a DISENGAGED optional for a genuine

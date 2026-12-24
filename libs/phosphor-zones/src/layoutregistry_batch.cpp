@@ -751,6 +751,18 @@ QHash<CombinedAssignmentKey, AssignmentEntry> LayoutRegistry::combinedAssignment
     return result;
 }
 
+QHash<QString, AssignmentEntry> LayoutRegistry::screenAssignments() const
+{
+    QHash<QString, AssignmentEntry> result;
+    for (const PWR::Rule& rule : m_ruleStore->ruleSet().rules()) {
+        // No purity gate, for the same reason as combinedAssignments.
+        if (hasEngineModeAction(rule) && matchIsExactContextBase(rule.match)) {
+            result[decodeDims(rule.match).screenId] = entryFromRuleMatchActions(rule);
+        }
+    }
+    return result;
+}
+
 QHash<QPair<QString, int>, AssignmentEntry> LayoutRegistry::desktopAssignments() const
 {
     QHash<QPair<QString, int>, AssignmentEntry> result;

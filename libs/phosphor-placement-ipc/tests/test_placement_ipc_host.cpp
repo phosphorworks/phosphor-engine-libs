@@ -8,12 +8,15 @@
 #include <PhosphorPlacementIpc/PlacementIpcHost.h>
 #include <PhosphorPlacementIpc/PlacementTypes.h>
 
+#include <PhosphorEngine/PlacementEngineBase.h>
+#include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/ContextRuleBridge.h>
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/IWorkspaceHost.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/ScrollingService.h>
@@ -56,11 +59,14 @@
 #include <QLoggingCategory>
 #include <QRect>
 #include <QRegularExpression>
+#include <QSet>
 #include <QSignalSpy>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QUuid>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -251,6 +257,46 @@ private:
     Snapshot m_snapshot;
 };
 
+class FakeWorkspaceHost final : public PhosphorEngineRuntime::IWorkspaceHost
+{
+public:
+    bool supportsDynamicWorkspaces() const override
+    {
+        return false;
+    }
+    bool runsOwnDynamicWorkspaces() const override
+    {
+        return isDynamic;
+    }
+    bool perOutputDesktopsConfigured() const override
+    {
+        return false;
+    }
+    bool perOutputDesktopsConsented() const override
+    {
+        return false;
+    }
+    bool enablePerOutputDesktops() override
+    {
+        return false;
+    }
+    void perOutputDesktopsConsentUsed() override
+    {
+    }
+    bool stockDesktopShortcutsTakeoverWanted() const override
+    {
+        return false;
+    }
+    void takeOverStockDesktopShortcuts() override
+    {
+    }
+    void restoreStockDesktopShortcuts() override
+    {
+    }
+
+    bool isDynamic = false;
+};
+
 class FakeActivityBackend final : public PhosphorWorkspaces::IActivityBackend
 {
     Q_OBJECT
@@ -407,6 +453,8 @@ private Q_SLOTS:
         platform.activities = std::move(activities);
         platform.useGeometrySensors = false;
         m_runtime = std::make_unique<EngineRuntime>(std::move(platform));
+        m_workspaceHost = {};
+        m_runtime->setWorkspaceHost(&m_workspaceHost);
         QVERIFY(m_runtime->init());
         m_runtime->start();
         QCoreApplication::processEvents();
@@ -467,6 +515,10 @@ private Q_SLOTS:
             useZones(kScreenA);
             m_runtime->windowTracker()->windowActivated(kWindow, kScreenA);
             m_screens->resizeScreen(QStringLiteral("DP-1"), QRect(0, 0, 1440, 2560));
+            addTemplate();
+            m_runtime->ruleService()->setAllRules(QStringLiteral("{\"rules\":[]}"));
+            m_runtime->settings()->setDefaultAutotileAlgorithm(QStringLiteral("columns"));
+            useZones(kScreenA);
             m_host->setSessionLocked(true);
             QTest::qWait(20);
             m_host->setSessionLocked(false);
@@ -477,6 +529,10 @@ private Q_SLOTS:
 
         QCOMPARE(windows().size(), 1);
         QCOMPARE(taken(), QStringList{QStringLiteral("windows")});
+        for (const QLatin1StringView target : {Target::Layouts, Target::Assignments, Target::Rules}) {
+            QVERIFY(!call(target, QStringLiteral("list")).isError());
+            QCOMPARE(taken(), QStringList{QString(target)});
+        }
 
         // Only the part of the event, with the change of before.
         useMode(kScreenA, PhosphorZones::AssignmentEntry::Autotile);
@@ -506,7 +562,8 @@ private Q_SLOTS:
         QStringList targets = m_router->listTargets();
         targets.sort();
         QCOMPARE(targets,
-                 QStringList({QString(Target::Desktops), QString(Target::Placement), QString(Target::Screens),
+                 QStringList({QString(Target::Assignments), QString(Target::Desktops), QString(Target::Layouts),
+                              QString(Target::Placement), QString(Target::Rules), QString(Target::Screens),
                               QString(Target::Strip)}));
         useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
         QTRY_COMPARE(currentStatus()->scrollingScreens, QStringList{kScreenA});
@@ -1217,11 +1274,385 @@ private Q_SLOTS:
         useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
         subscribe(Target::Placement, Event::WindowsChanged);
         subscribe(Target::Strip, Event::Changed);
+        subscribe(Target::Assignments, Event::Changed);
         QTest::qWait(50);
         ReadCounter reads;
         Q_EMIT m_runtime->settings()->systemColorSchemeChanged();
         QTRY_VERIFY(reads.parts().contains(QStringLiteral("windows")));
         QTRY_VERIFY(reads.parts().contains(QStringLiteral("strip")));
+        QTRY_VERIFY(reads.parts().contains(QStringLiteral("assignments")));
+    }
+
+    void layouts()
+    {
+        const auto list = [this](const QString& kind = {}) {
+            return call(Target::Layouts, QStringLiteral("list"), {kind}).result.toArray();
+        };
+        const auto get = [this](const QString& id) {
+            return call(Target::Layouts, QStringLiteral("get"), {id});
+        };
+        QCOMPARE(call(Target::Layouts, QStringLiteral("list"), {QStringLiteral("other")}).errorCode,
+                 QStringLiteral("INVALID_ARG"));
+        QCOMPARE(get(QStringLiteral("other")).errorCode, QStringLiteral("NO_LAYOUT"));
+        QCOMPARE(get(QUuid::createUuid().toString()).errorCode, QStringLiteral("NO_LAYOUT"));
+        const QString bsp = QStringLiteral("autotile:bsp");
+        const QJsonArray algorithms = list(QStringLiteral("algorithm"));
+        QVERIFY(std::any_of(algorithms.begin(), algorithms.end(), [&bsp](const QJsonValue& entry) {
+            return entry.toObject().value(QLatin1StringView("id")).toString() == bsp;
+        }));
+        QCOMPARE(get(bsp).result.toObject().value(QLatin1StringView("kind")).toString(), QStringLiteral("algorithm"));
+        QCOMPARE(get(bsp).result, get(bsp).result);
+
+        subscribe(Target::Layouts, Event::Changed);
+        useZones(kScreenA);
+        const QString id = m_runtime->layoutManager()->layoutForScreen(kScreenA, 1, QString())->id().toString();
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(m_events.at(0).second,
+                 QJsonObject({{QStringLiteral("revision"), 1},
+                              {QStringLiteral("changed"), QJsonArray{id}},
+                              {QStringLiteral("removed"), QJsonArray()}}));
+        const QJsonArray zones = list(QStringLiteral("zones"));
+        QCOMPARE(zones.size(), 1);
+        const QJsonObject summary = zones.at(0).toObject();
+        QCOMPARE(summary.value(QLatin1StringView("id")).toString(), id);
+        QCOMPARE(summary.value(QLatin1StringView("name")).toString(), QStringLiteral("Halves"));
+        QCOMPARE(summary.value(QLatin1StringView("zones")).toArray().size(), 2);
+        QCOMPARE(summary.value(QLatin1StringView("hidden")), QJsonValue(false));
+        QCOMPARE(list().size(), algorithms.size() + 1 + list(QStringLiteral("template")).size());
+        const QJsonObject full = get(QUuid::fromString(id).toString(QUuid::WithoutBraces)).result.toObject();
+        QCOMPARE(full.value(QLatin1StringView("kind")).toString(), QStringLiteral("zones"));
+        QCOMPARE(full.value(QLatin1StringView("zones")).toArray().size(), 2);
+
+        m_runtime->layoutService()->setLayoutHidden(id, true);
+        QTRY_COMPARE(m_events.size(), 2);
+        QCOMPARE(list(QStringLiteral("zones")).at(0).toObject().value(QLatin1StringView("hidden")), QJsonValue(true));
+
+        const QString templateId = addTemplate();
+        QVERIFY(!templateId.isEmpty());
+        QTRY_COMPARE(m_events.size(), 3);
+        QCOMPARE(m_events.at(2).second.value(QLatin1StringView("changed")).toArray(), QJsonArray{templateId});
+        const QJsonObject stored = get(templateId).result.toObject();
+        QCOMPARE(stored.value(QLatin1StringView("kind")).toString(), QStringLiteral("template"));
+        QCOMPARE(stored.value(QLatin1StringView("columns")).toArray().size(), 1);
+
+        m_runtime->layoutService()->deleteLayout(id);
+        QTRY_COMPARE(m_events.size(), 4);
+        QCOMPARE(m_events.at(3).second.value(QLatin1StringView("removed")).toArray(), QJsonArray{id});
+        m_host->setSessionLocked(true);
+        QVERIFY(!call(Target::Layouts, QStringLiteral("list")).isError());
+        QVERIFY(!get(templateId).isError());
+    }
+
+    void assignments()
+    {
+        const auto list = [this] {
+            return listFromJson<AssignmentInfo>(call(Target::Assignments, QStringLiteral("list")).result.toArray());
+        };
+        const auto resolve = [this](const QJsonArray& args) {
+            return AssignmentInfo::fromJson(
+                call(Target::Assignments, QStringLiteral("resolve"), args).result.toObject());
+        };
+        QVERIFY(list().isEmpty());
+        QCOMPARE(resolve({kScreenA})->source, QStringLiteral("default"));
+        QCOMPARE(resolve({kScreenA})->activity, QStringLiteral("work"));
+        QCOMPARE(call(Target::Assignments, QStringLiteral("resolve"), {QStringLiteral("none")}).errorCode,
+                 QStringLiteral("NO_SCREEN"));
+        QCOMPARE(call(Target::Assignments, QStringLiteral("resolve"), {kScreenA, -1}).errorCode,
+                 QStringLiteral("INVALID_ARG"));
+
+        useZones(kScreenA);
+        const QString id = m_runtime->layoutManager()->layoutForScreen(kScreenA, 1, QString())->id().toString();
+        QCoreApplication::processEvents();
+        subscribe(Target::Assignments, Event::Changed);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), entry);
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenA});
+        const AssignmentInfo whole{.screen = kScreenA,
+                                   .desktop = 0,
+                                   .activity = {},
+                                   .mode = QString(Mode::Snapping),
+                                   .layout = id,
+                                   .templateId = {},
+                                   .source = QString(AssignmentSource::Saved)};
+        const AssignmentInfo second{.screen = kScreenA,
+                                    .desktop = 2,
+                                    .activity = {},
+                                    .mode = QString(Mode::Tiling),
+                                    .layout = QStringLiteral("autotile:bsp"),
+                                    .templateId = {},
+                                    .source = QString(AssignmentSource::Saved)};
+        QCOMPARE(list(), QList<AssignmentInfo>({whole, second}));
+        QCOMPARE(resolve({kScreenA})->layout, id);
+        QCOMPARE(resolve({kScreenA})->desktop, 1);
+        QCOMPARE(resolve({kScreenA, 2})->layout, second.layout);
+        QCOMPARE(resolve({kScreenA, 2, QStringLiteral("home")})->activity, QStringLiteral("home"));
+
+        // A switch for the session only.
+        m_runtime->layoutManager()->setSessionOnlyLayoutSwitchProvider([] {
+            return true;
+        });
+        {
+            const PhosphorZones::LayoutRegistry::LayoutSwitchScope scope(m_runtime->layoutManager());
+            m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
+        }
+        QTRY_COMPARE(m_events.size(), 2);
+        QCOMPARE(list().size(), 3);
+        QCOMPARE(list().at(1).source, QStringLiteral("session"));
+        QCOMPARE(resolve({kScreenA})->source, QStringLiteral("session"));
+        QCOMPARE(resolve({kScreenA})->mode, QStringLiteral("tiling"));
+
+        // Another desktop has another entry in effect.
+        m_desktops->setCurrentDesktop(QStringLiteral("desktop-3"));
+        QTRY_VERIFY(m_events.size() > 2);
+        QCOMPARE(resolve({kScreenA})->layout, id);
+
+        // The defaults, on a desktop that no screen shows.
+        PhosphorZones::AssignmentEntry onlyMode;
+        onlyMode.mode = PhosphorZones::AssignmentEntry::Autotile;
+        m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 2, QString(), onlyMode);
+        QTRY_COMPARE(resolve({kScreenB, 2})->mode, QString(Mode::Tiling));
+        QCOMPARE(resolve({kScreenB, 2})->layout,
+                 QStringLiteral("autotile:") + m_runtime->settings()->defaultAutotileAlgorithm());
+        QCoreApplication::processEvents();
+        m_events.clear();
+        m_runtime->settings()->setDefaultAutotileAlgorithm(QStringLiteral("columns"));
+        QTRY_VERIFY(!m_events.isEmpty());
+        QCOMPARE(resolve({kScreenB, 2})->layout, QStringLiteral("autotile:columns"));
+        m_runtime->settings()->setSuppressDefaultLayoutAssignment(true);
+        QTRY_COMPARE(resolve({kScreenB, 2})->layout, QStringLiteral("none"));
+        m_runtime->settings()->setSuppressDefaultLayoutAssignment(false);
+
+        const QString templateId = addTemplate();
+        onlyMode.mode = PhosphorZones::AssignmentEntry::Scrolling;
+        m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 2, QString(), onlyMode);
+        QTRY_COMPARE(resolve({kScreenB, 2})->mode, QString(Mode::Scrolling));
+        QVERIFY(resolve({kScreenB, 2})->templateId != templateId);
+        QCoreApplication::processEvents();
+        m_events.clear();
+        m_runtime->settings()->setDefaultScrollingTemplate(templateId);
+        QTRY_VERIFY(!m_events.isEmpty());
+        QCOMPARE(m_events.constLast().second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenB});
+        QCOMPARE(resolve({kScreenB, 2})->templateId, templateId);
+        m_host->setSessionLocked(true);
+        QVERIFY(!call(Target::Assignments, QStringLiteral("list")).isError());
+        QVERIFY(!call(Target::Assignments, QStringLiteral("slots")).isError());
+    }
+
+    // The monitor turns, and a desktop that no screen shows tiles then.
+    void assignmentForAnotherShape()
+    {
+        useZones(kScreenA);
+        saveRuleForAPortrait(kScreenA);
+        const auto mode = [this] {
+            return call(Target::Assignments, QStringLiteral("resolve"), {kScreenA, 2})
+                .result.toObject()
+                .value(QLatin1StringView("mode"))
+                .toString();
+        };
+        QCOMPARE(mode(), QString(Mode::Snapping));
+        subscribe(Target::Assignments, Event::Changed);
+        m_screens->resizeScreen(QStringLiteral("DP-1"), QRect(0, 0, 1440, 2560));
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenA});
+        QCOMPARE(mode(), QString(Mode::Tiling));
+    }
+
+    // A rule gives a desktop with a tile another algorithm. The desktop is out of
+    // view when its window closes.
+    void assignmentForTheTilesOfAHiddenDesktop()
+    {
+        tileOnAHiddenDesktop();
+        subscribe(Target::Assignments, Event::Changed);
+        QTest::qWait(50);
+        m_events.clear();
+        {
+            // The number of tiles stays, so the assignments are not read.
+            ReadCounter reads;
+            Q_EMIT m_runtime->tilingService()->tilingChanged(kScreenA);
+            QTest::qWait(20);
+            QCOMPARE(reads.parts(), QStringList{QStringLiteral("tile counts")});
+        }
+        m_runtime->tilingService()->windowClosed(kWindow);
+        m_runtime->windowTracker()->windowClosed(kWindow, kScreenA);
+        QTRY_VERIFY(!m_events.isEmpty());
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenA});
+        QCOMPARE(layoutOf(kScreenA, 2), QStringLiteral("autotile:bsp"));
+    }
+
+    // The window stays open, so only the engine tells of the tile that it lost.
+    void assignmentForAHiddenTileThatLeaves()
+    {
+        tileOnAHiddenDesktop();
+        subscribe(Target::Assignments, Event::Changed);
+        QTest::qWait(50);
+        m_events.clear();
+        m_runtime->autotileEngine()->handoffRelease(kWindow);
+        QTRY_VERIFY(!m_events.isEmpty());
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenA});
+        QCOMPARE(layoutOf(kScreenA, 2), QStringLiteral("autotile:bsp"));
+    }
+
+    void assignmentForAHiddenTileOnAnotherMonitor()
+    {
+        useMode(kScreenB, PhosphorZones::AssignmentEntry::Autotile);
+        tileOnAHiddenDesktop();
+        subscribe(Target::Assignments, Event::Changed);
+        QTest::qWait(50);
+        m_events.clear();
+        m_runtime->windowTracker()->reportWindowScreenCrossing(kWindow, kScreenA, kScreenB);
+        QTRY_COMPARE(layoutOf(kScreenA, 2), QStringLiteral("autotile:bsp"));
+        QTRY_VERIFY(!m_events.isEmpty());
+        QVERIFY(m_events.at(0).second.value(QLatin1StringView("screens")).toArray().contains(kScreenA));
+    }
+
+    // A subscriber gets the change that came before it, also one of the tiles.
+    void assignmentThatChangedBeforeTheSubscription()
+    {
+        tileOnAHiddenDesktop();
+        readAll(Target::Assignments);
+        QTest::qWait(50);
+        {
+            // Nobody waits, so not even the tiles are counted.
+            ReadCounter reads;
+            Q_EMIT m_runtime->tilingService()->tilingChanged(kScreenA);
+            QTest::qWait(20);
+            QCOMPARE(reads.parts(), QStringList());
+        }
+        m_runtime->tilingService()->windowClosed(kWindow);
+        m_runtime->windowTracker()->windowClosed(kWindow, kScreenA);
+        QTest::qWait(50);
+        QCOMPARE(m_events.size(), 0);
+        m_client->subscribe(QString(Target::Assignments), QString(Event::Changed), {});
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenA});
+    }
+
+    // A client that waits for one event leaves the change of the other event.
+    void assignmentsAndNumberKeysApart_data()
+    {
+        QTest::addColumn<QString>("first");
+        QTest::addColumn<QString>("query");
+        QTest::addColumn<QString>("second");
+        QTest::newRow("keys first") << QString(Event::SlotsChanged) << QStringLiteral("slots")
+                                    << QString(Event::Changed);
+        QTest::newRow("assignments first")
+            << QString(Event::Changed) << QStringLiteral("list") << QString(Event::SlotsChanged);
+    }
+
+    void assignmentsAndNumberKeysApart()
+    {
+        QFETCH(QString, first);
+        QFETCH(QString, query);
+        QFETCH(QString, second);
+        useZones(kScreenA);
+        const QString id = m_runtime->layoutManager()->layoutForScreen(kScreenA, 1, QString())->id().toString();
+        QTest::qWait(50);
+        readAll(Target::Assignments);
+        QTest::qWait(50);
+        m_client->subscribe(QString(Target::Assignments), first, {});
+        QTRY_VERIFY(m_router->hasSubscribers(QString(Target::Assignments), first));
+        useMode(kScreenA, PhosphorZones::AssignmentEntry::Autotile);
+        m_runtime->layoutService()->setQuickLayoutSlot(0, 3, id);
+        const auto names = [this] {
+            QSet<QString> result;
+            for (const auto& event : std::as_const(m_events)) {
+                result.insert(event.first);
+            }
+            return result;
+        };
+        QTRY_VERIFY(!m_events.isEmpty());
+        QTest::qWait(50);
+        QCOMPARE(names(), QSet<QString>{QStringLiteral("assignments.") + first});
+        QVERIFY(!call(Target::Assignments, query).isError());
+        m_events.clear();
+        m_client->subscribe(QString(Target::Assignments), second, {});
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(names(), QSet<QString>{QStringLiteral("assignments.") + second});
+    }
+
+    void numberKeys()
+    {
+        useZones(kScreenA);
+        const QString id = m_runtime->layoutManager()->layoutForScreen(kScreenA, 1, QString())->id().toString();
+        subscribe(Target::Assignments, Event::SlotsChanged);
+        m_runtime->layoutService()->setQuickLayoutSlot(0, 3, id);
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(m_events.at(0).second, QJsonObject({{QStringLiteral("revision"), 1}}));
+        const QJsonObject keys = call(Target::Assignments, QStringLiteral("slots")).result.toObject();
+        QCOMPARE(keys.keys(),
+                 QStringList({QStringLiteral("scrolling"), QStringLiteral("snapping"), QStringLiteral("tiling")}));
+        QCOMPARE(keys.value(QLatin1StringView("snapping")).toObject(), QJsonObject({{QStringLiteral("3"), id}}));
+        const QString templateId = addTemplate();
+        m_runtime->layoutService()->setQuickLayoutSlot(1, 4, QStringLiteral("autotile:bsp"));
+        m_runtime->layoutService()->setQuickLayoutSlot(2, 5, templateId);
+        QCOMPARE(
+            call(Target::Assignments, QStringLiteral("slots")).result.toObject(),
+            QJsonObject({{QStringLiteral("snapping"), QJsonObject{{QStringLiteral("3"), id}}},
+                         {QStringLiteral("tiling"), QJsonObject{{QStringLiteral("4"), QStringLiteral("autotile:bsp")}}},
+                         {QStringLiteral("scrolling"), QJsonObject{{QStringLiteral("5"), templateId}}}}));
+    }
+
+    void rules()
+    {
+        const auto status = [this] {
+            return call(Target::Rules, QStringLiteral("status")).result.toObject();
+        };
+        QVERIFY(m_runtime->ruleService()->setAllRules(QStringLiteral("{\"rules\":[]}")));
+        QCOMPARE(status().value(QLatin1StringView("count")).toInt(), 0);
+        QCOMPARE(status().value(QLatin1StringView("persisted")), QJsonValue(true));
+        QCOMPARE(status().value(QLatin1StringView("windowRulesHeldOnRenumber")), QJsonValue(false));
+        subscribe(Target::Rules, Event::Changed);
+        const int before = status().value(QLatin1StringView("revision")).toInt();
+        PhosphorRules::Rule rule;
+        rule.id = QUuid::createUuid();
+        rule.name = QStringLiteral("Float it");
+        rule.enabled = true;
+        rule.priority = 10;
+        rule.match = PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::AppId,
+                                                              PhosphorRules::Operator::Equals, kApp);
+        PhosphorRules::RuleAction action;
+        action.type = QString(PhosphorEngineRules::ActionType::Exclude);
+        rule.actions = {action};
+        QVERIFY(m_runtime->ruleService()->addRule(
+            QString::fromUtf8(QJsonDocument(rule.toJson()).toJson(QJsonDocument::Compact))));
+        QTRY_COMPARE(m_events.size(), 1);
+        const QString id = rule.id.toString();
+        QCOMPARE(m_events.at(0).second,
+                 QJsonObject({{QStringLiteral("revision"), before + 1},
+                              {QStringLiteral("changed"), QJsonArray{id}},
+                              {QStringLiteral("removed"), QJsonArray()},
+                              {QStringLiteral("persisted"), true}}));
+        const auto get = [this](const QString& ruleId) {
+            return call(Target::Rules, QStringLiteral("get"), {ruleId});
+        };
+        QCOMPARE(get(id).result.toObject(), rule.toJson());
+        QCOMPARE(get(rule.id.toString(QUuid::WithoutBraces)).result.toObject(), rule.toJson());
+        QCOMPARE(get(QStringLiteral("other")).errorCode, QStringLiteral("NO_RULE"));
+        QCOMPARE(call(Target::Rules, QStringLiteral("list")).result.toArray(), QJsonArray{rule.toJson()});
+
+        m_host->setSessionLocked(true);
+        QCOMPARE(get(id).errorCode, QStringLiteral("SESSION_LOCKED"));
+        QCOMPARE(call(Target::Rules, QStringLiteral("list")).errorCode, QStringLiteral("SESSION_LOCKED"));
+        QCOMPARE(status().value(QLatin1StringView("count")).toInt(), 1);
+        QVERIFY(m_runtime->ruleService()->removeRule(id));
+        QTRY_COMPARE(m_events.size(), 2);
+        QCOMPARE(m_events.at(1).second.value(QLatin1StringView("removed")).toArray(), QJsonArray{id});
+    }
+
+    // No rule changes, only the status.
+    void renumberThatHoldsTheRules()
+    {
+        QVERIFY(m_runtime->ruleService()->setAllRules(QStringLiteral("{\"rules\":[]}")));
+        subscribe(Target::Rules, Event::Changed);
+        m_workspaceHost.isDynamic = true;
+        m_desktops->removeDesktopNow(QStringLiteral("desktop-2"));
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(m_events.at(0).second.value(QLatin1StringView("changed")).toArray(), QJsonArray());
+        const QJsonObject status = call(Target::Rules, QStringLiteral("status")).result.toObject();
+        QCOMPARE(status.value(QLatin1StringView("windowRulesHeldOnRenumber")), QJsonValue(true));
     }
 
     void accessByClass()
@@ -1624,7 +2055,7 @@ private Q_SLOTS:
         QVERIFY(second.listTargets().isEmpty());
         QVERIFY(m_router->listTargets().isEmpty());
         QVERIFY(m_host->registerOn(*m_router));
-        QCOMPARE(m_router->listTargets().size(), 4);
+        QCOMPARE(m_router->listTargets().size(), 7);
     }
 
     // All of the targets or none.
@@ -1792,8 +2223,46 @@ private:
             call(target, QStringLiteral("list"));
             if (target == Target::Desktops) {
                 call(target, QStringLiteral("activities"));
+            } else if (target == Target::Assignments) {
+                call(target, QStringLiteral("slots"));
             }
         }
+    }
+    /// The layout in effect for the desktop.
+    QString layoutOf(const QString& screen, int desktop)
+    {
+        return call(Target::Assignments, QStringLiteral("resolve"), {screen, desktop})
+            .result.toObject()
+            .value(QLatin1StringView("layout"))
+            .toString();
+    }
+    /// Desktop 2 of the first screen has a tile, which gives it another layout by a
+    /// rule. The screen shows desktop 1.
+    void tileOnAHiddenDesktop()
+    {
+        useMode(kScreenA, PhosphorZones::AssignmentEntry::Autotile);
+        PhosphorRules::Rule rule;
+        rule.id = QUuid::createUuid();
+        rule.name = QStringLiteral("One tile");
+        rule.enabled = true;
+        rule.priority = 1000000;
+        rule.match = PhosphorRules::MatchExpression::makeLeaf(PhosphorEngineRules::MatchField::TiledWindowCount,
+                                                              PhosphorRules::Operator::GreaterThan, 0);
+        PhosphorRules::RuleAction action;
+        action.type = QString(PhosphorEngineRules::ActionType::SetTilingAlgorithm);
+        action.params = QJsonObject{{QString(PhosphorEngineRules::ActionParam::Algorithm), QStringLiteral("columns")}};
+        rule.actions.append(action);
+        QVERIFY(m_runtime->ruleService()->addRule(
+            QString::fromUtf8(QJsonDocument(rule.toJson()).toJson(QJsonDocument::Compact))));
+        m_runtime->windowTracker()->screenDesktopChanged(kScreenA, 2);
+        QTest::qWait(50);
+        pushWindow(QStringLiteral("Text"), QRect(100, 100, 800, 600), 2);
+        m_runtime->tilingService()->windowOpened(kWindow, kScreenA, 0, 0);
+        QTRY_COMPARE(layoutOf(kScreenA, 2), QStringLiteral("autotile:columns"));
+        m_runtime->windowTracker()->screenDesktopChanged(kScreenA, 1);
+        QTest::qWait(50);
+        QCOMPARE(layoutOf(kScreenA, 2), QStringLiteral("autotile:columns"));
+        QCOMPARE(layoutOf(kScreenA, 1), QStringLiteral("autotile:bsp"));
     }
     void subscribe(QLatin1StringView target, QLatin1StringView event)
     {
@@ -1816,6 +2285,7 @@ private:
     const QString kWindow = QStringLiteral("org.example.app|1");
     QTemporaryDir m_dataDir;
     std::unique_ptr<QTemporaryDir> m_dir;
+    FakeWorkspaceHost m_workspaceHost;
     std::unique_ptr<EngineRuntime> m_runtime;
     // The runtime owns them.
     FakePhysicalScreenSource* m_screens = nullptr;

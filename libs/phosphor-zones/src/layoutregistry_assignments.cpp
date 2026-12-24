@@ -1155,36 +1155,54 @@ std::optional<QString> LayoutRegistry::resolveStoredAssignmentId(const QString& 
     return resolveWithScreenFallback(screenId, tryResolve);
 }
 
+std::optional<AssignmentEntry> LayoutRegistry::assignedEntry(const QString& screenId, int virtualDesktop,
+                                                             const QString& activity, const ScreenShape& shape,
+                                                             const std::optional<int>& tiledCount,
+                                                             QString* matched) const
+{
+    auto tryResolve = [this, virtualDesktop, &activity, &shape, &tiledCount,
+                       matched](const QString& sid) -> std::optional<AssignmentEntry> {
+        const auto entry = resolveAssignmentEntry(sid, virtualDesktop, activity, shape, tiledCount);
+        // See hasExplicitSnappingModePin above: an explicit mode-only
+        // Snapping pin is accepted; anything else defers to the
+        // connector/VS fallback and then the default tier.
+        if (!entry
+            || (entry->activeLayoutId().isEmpty()
+                && !hasExplicitSnappingModePin(sid, virtualDesktop, activity, *entry))) {
+            return std::nullopt;
+        }
+        if (matched) {
+            *matched = sid;
+        }
+        return entry;
+    };
+    return resolveWithScreenFallback(screenId, tryResolve);
+}
+
 AssignmentEntry LayoutRegistry::assignmentEntryForScreen(const QString& screenId, int virtualDesktop,
                                                          const QString& activity) const
 {
     const ScreenShape shape = screenShape(screenId);
     const std::optional<int> tiledCount = tiledWindowCount(screenId, virtualDesktop, activity);
-    auto tryResolve = [this, virtualDesktop, &activity, &shape,
-                       &tiledCount](const QString& sid) -> std::optional<AssignmentEntry> {
-        const auto entry = resolveAssignmentEntry(sid, virtualDesktop, activity, shape, tiledCount);
-        if (!entry) {
-            return std::nullopt;
-        }
-        if (entry->activeLayoutId().isEmpty()) {
-            // See hasExplicitSnappingModePin above: an explicit mode-only
-            // Snapping pin is accepted; anything else defers to the
-            // connector/VS fallback and then the default tier.
-            if (hasExplicitSnappingModePin(sid, virtualDesktop, activity, *entry)) {
-                return entry;
-            }
-            return std::nullopt;
-        }
-        return entry;
-    };
-
-    if (const auto result = resolveWithScreenFallback(screenId, tryResolve)) {
+    if (const auto result = assignedEntry(screenId, virtualDesktop, activity, shape, tiledCount)) {
         return *result;
     }
 
     // Cascade miss — synthesize from the level-1 global default, honoring the
     // global suppress setting and any per-context DefaultLayoutAssignment override.
     return resolveDefaultAssignmentEntryForContext(screenId, virtualDesktop, activity, shape);
+}
+
+LayoutRegistry::AssignmentSource LayoutRegistry::assignmentSource(const QString& screenId, int virtualDesktop,
+                                                                  const QString& activity) const
+{
+    QString matched;
+    if (!assignedEntry(screenId, virtualDesktop, activity, screenShape(screenId),
+                       tiledWindowCount(screenId, virtualDesktop, activity), &matched)) {
+        return AssignmentSource::Default;
+    }
+    return sessionAssignmentFor(matched, virtualDesktop, activity) ? AssignmentSource::Session
+                                                                   : AssignmentSource::Saved;
 }
 
 AssignmentEntry::Mode LayoutRegistry::modeForScreen(const QString& screenId, int virtualDesktop,

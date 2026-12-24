@@ -21,6 +21,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   an event when the windows, the focus, the tiles or the shortcuts change. The new target `strip` gives the strip of a
   screen that scrolls. `placement.status()` has `revision`, the number of the last event of the windows.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-placement-ipc`: the new targets `layouts`, `assignments` and `rules` give the layouts, the mode and the
+  layout of each screen, and the rules. Each one has an event for its changes.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-zones`: add `LayoutRegistry::screenAssignments()`, `sessionAssignments()` and `assignmentSource()`, which
+  tells whether an assignment is saved, for this session or a default.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-engine-runtime`: add `WindowTracker::openWindows()`, the rows of `getWindowStatesForDesktop()` for every
   desktop at once.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
@@ -88,6 +94,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 ### Changed
 
 - The build needs CMake 3.24 or later. Before, it needed 3.23. The tests build `phosphor-design`, which asks for it.
+- `phosphor-engine-runtime`: the zones in a preview of an algorithm keep their IDs from one
+  `LayoutService::getLayout()` to the next.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - **Breaking:** `phosphor-engine-runtime`: `setDisabledMonitors()`, `setDisabledDesktops()` and
   `setDisabledActivities()` of the settings interfaces return whether the list was written.
   `SettingsService::setSetting()` passes this on for the keys of these lists.

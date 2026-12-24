@@ -193,6 +193,31 @@ private Q_SLOTS:
         QVERIFY(!ShortcutInfo::fromJson({}));
     }
 
+    void assignments()
+    {
+        AssignmentInfo info{.screen = QStringLiteral("a"),
+                            .desktop = 2,
+                            .activity = QStringLiteral("home"),
+                            .mode = QString(Mode::Tiling),
+                            .layout = QStringLiteral("autotile:bsp"),
+                            .templateId = {},
+                            .source = QString(AssignmentSource::Session)};
+        QCOMPARE(info.toJson(), parse(R"({"screen": "a", "desktop": 2, "activity": "home", "mode": "tiling",
+                                          "layout": "autotile:bsp", "source": "session"})"));
+        QCOMPARE(AssignmentInfo::fromJson(info.toJson()), info);
+        const AssignmentInfo whole{.screen = QStringLiteral("a"),
+                                   .desktop = 0,
+                                   .activity = {},
+                                   .mode = QString(Mode::Scrolling),
+                                   .layout = {},
+                                   .templateId = QStringLiteral("none"),
+                                   .source = QString(AssignmentSource::Saved)};
+        QCOMPARE(whole.toJson(),
+                 parse(R"({"screen": "a", "mode": "scrolling", "template": "none", "source": "saved"})"));
+        QCOMPARE(AssignmentInfo::fromJson(whole.toJson()), whole);
+        QVERIFY(!AssignmentInfo::fromJson({}));
+    }
+
     void otherVersions()
     {
         // A newer host has more members, and an older one has fewer.

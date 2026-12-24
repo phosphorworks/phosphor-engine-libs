@@ -36,6 +36,9 @@ endif()
 if(NOT TARGET PhosphorIdentity::PhosphorIdentity)
     find_package(PhosphorIdentity CONFIG REQUIRED)
 endif()
+if(NOT TARGET PhosphorLayoutApi::PhosphorLayoutApi)
+    find_package(PhosphorLayoutApi CONFIG REQUIRED)
+endif()
 if(NOT TARGET PhosphorScreens::PhosphorScreens)
     find_package(PhosphorScreens CONFIG REQUIRED)
 endif()
@@ -98,14 +101,20 @@ set_target_properties(PhosphorPlacementIpc PROPERTIES
 add_library(PhosphorPlacementIpcHost SHARED
     include/PhosphorPlacementIpc/PlacementIpcHost.h
     src/placementipchost.cpp
+    src/targets/assignmentstarget.cpp
+    src/targets/assignmentstarget.h
     src/targets/desktopstarget.cpp
     src/targets/desktopstarget.h
     src/targets/enginetarget.cpp
     src/targets/enginetarget.h
+    src/targets/layoutstarget.cpp
+    src/targets/layoutstarget.h
     src/targets/placementreads.cpp
     src/targets/placementreads.h
     src/targets/placementtarget.cpp
     src/targets/placementtarget.h
+    src/targets/rulestarget.cpp
+    src/targets/rulestarget.h
     src/targets/screenstarget.cpp
     src/targets/screenstarget.h
     src/targets/striptarget.cpp
@@ -118,6 +127,8 @@ generate_export_header(PhosphorPlacementIpcHost
     EXPORT_MACRO_NAME PHOSPHORPLACEMENTIPCHOST_EXPORT
 )
 
+# The target `assignments` has a method with the name `slots`, which Qt defines as a macro.
+target_compile_definitions(PhosphorPlacementIpcHost PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(PhosphorPlacementIpcHost
     PUBLIC
         PhosphorPlacementIpc::PhosphorPlacementIpc
@@ -126,6 +137,7 @@ target_link_libraries(PhosphorPlacementIpcHost
         Qt6::Gui
         PhosphorEngine::PhosphorEngine
         PhosphorIdentity::PhosphorIdentity
+        PhosphorLayoutApi::PhosphorLayoutApi
         PhosphorScreens::PhosphorScreens
         PhosphorWorkspaces::PhosphorWorkspaces
         PhosphorZones::PhosphorZones
