@@ -297,10 +297,11 @@ public:
     // ═══════════════════════════════════════════════════════════════════════════
     // Tab indicator (Scrolling.TabIndicator)
     //
-    // The indicator drawn alongside a tabbed column. Numeric defaults follow
-    // niri's tab-indicator section (gap 5, width 4, length 0.5,
-    // gaps-between-tabs 0) so a user coming from niri lands on familiar
-    // proportions. EVERY default here is niri's, including Style and Position:
+    // The indicator drawn alongside a tabbed column. The numeric defaults
+    // start from niri's tab-indicator section (width 4, length 0.5), so a user
+    // coming from niri lands on familiar proportions. The gap between tabs and
+    // the corner radius are those of the design system. Style and Position are
+    // niri's:
     // the segment bar on the column's left edge is the only indicator niri
     // has, so it is what "default" should mean. The title-chip style is a
     // local addition with no upstream equivalent and is one setting

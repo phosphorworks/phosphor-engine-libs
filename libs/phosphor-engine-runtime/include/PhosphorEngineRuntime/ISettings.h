@@ -539,7 +539,7 @@ public:
     {
     }
     /// Per-tab corner radius in logical pixels; -1 means fully rounded. The
-    /// default is square, niri's own; the sentinel is opted into.
+    /// default is that of a bar; the sentinel is opted into.
     virtual int scrollingTabIndicatorCornerRadius() const
     {
         return ScrollingTabIndicatorCornerRadiusDefault;

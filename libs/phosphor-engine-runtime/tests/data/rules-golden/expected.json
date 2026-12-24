@@ -1905,7 +1905,7 @@
             "domain": "context",
             "params": [
                 {
-                    "defaultDisplay": 0,
+                    "defaultDisplay": 2,
                     "key": "value",
                     "kind": "number",
                     "max": 64,
@@ -2071,7 +2071,7 @@
             "domain": "context",
             "params": [
                 {
-                    "defaultDisplay": 0,
+                    "defaultDisplay": 4,
                     "key": "value",
                     "kind": "number",
                     "max": 64,

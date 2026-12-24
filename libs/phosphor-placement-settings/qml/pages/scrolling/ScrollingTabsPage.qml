@@ -54,6 +54,14 @@ SettingsFlickable {
     /// Named once here rather than repeated per row so the gate cannot drift.
     readonly property bool indicatorOn: root.controller.values.tabIndicatorEnabled
 
+    // The setter of the style is hand-written on Settings: it also moves the
+    // thickness and the corner radius when they still have the values of the
+    // other style. So the style writes through it, not through the values of
+    // the page.
+    function setTabIndicatorStyle(v) {
+        PlacementContext.settings.scrollingTabIndicatorStyle = v;
+    }
+
     /// The five settings of the Font row. Its reset button puts them to their
     /// defaults (no family, which follows the system font, weight 600, and none of
     /// the three effects), and shows only while one of them differs.
@@ -147,6 +155,7 @@ SettingsFlickable {
                         Accessible.name: PlacementI18n.i18n("Tab indicator style")
                         controller: root.controller
                         anchor: "tabIndicatorStyle"
+                        setter: root.setTabIndicatorStyle
                     }
                 }
 
@@ -311,11 +320,11 @@ SettingsFlickable {
                         accessibleName: PlacementI18n.i18n("Fully rounded tabs")
                         // The pill is stored as a sentinel in the same key the
                         // radius uses, so the toggle writes the sentinel one way
-                        // and a plain radius the other. 0 (square) is the honest
-                        // partner for "not a pill": any other seed would be this
-                        // switch inventing a radius the user never chose.
+                        // and the default radius of the style the other. So on and
+                        // off again gives the tabs of before, and the radius goes
+                        // on to follow the style.
                         onToggled: function (newValue) {
-                            root.controller.values.tabIndicatorCornerRadius = newValue ? root._scrollConsts.tabCornerRadiusPill : 0;
+                            root.controller.values.tabIndicatorCornerRadius = newValue ? root._scrollConsts.tabCornerRadiusPill : root._scrollConsts.tabCornerRadiusByStyle[root.controller.values.tabIndicatorStyle];
                         }
                     }
                 }
