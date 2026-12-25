@@ -258,20 +258,30 @@ QList<PhosphorIpc::IpcFunctionInfo> StripTarget::functionInfo()
     const IpcArgumentInfo window{.name = QStringLiteral("windowId"),
                                  .description = QStringLiteral("The ID, or `active` for the window with the focus.")};
     const auto column = [](const char* name, const char* description) {
-        return IpcArgumentInfo{.name = QString::fromLatin1(name), .description = QString::fromLatin1(description)};
+        return IpcArgumentInfo{.name = QString::fromLatin1(name),
+                               .description = QString::fromLatin1(description),
+                               .minimum = 0};
     };
-    const QString columnDescription = QStringLiteral("The `index` of the column in the model, from 0.");
-    const IpcResultInfo screenResult{
-        .description = QStringLiteral("The screen."),
-        .fields = {{.name = QStringLiteral("screen"), .description = QStringLiteral("Its ID.")}}};
+    const auto step = [](const char* description) {
+        return IpcArgumentInfo{.name = QStringLiteral("delta"),
+                               .description = QString::fromLatin1(description),
+                               .allowedValues = {-1, 1}};
+    };
+    const char* const columnDescription = "The `index` of the column in the model.";
+    const IpcResultInfo screenResult{.description = QStringLiteral("The screen."),
+                                     .fields = {{.name = QStringLiteral("screen"),
+                                                 .description = QStringLiteral("Its ID."),
+                                                 .type = QStringLiteral("string")}}};
     IpcResultInfo columnResult = screenResult;
     columnResult.description = QStringLiteral("The column with the focus.");
     columnResult.fields.append(
         {.name = QStringLiteral("column"),
-         .description = QStringLiteral("Its index. Not there when the focus went to a screen that does not scroll.")});
-    const IpcResultInfo windowResult{
-        .description = QStringLiteral("The window."),
-        .fields = {{.name = QStringLiteral("windowId"), .description = QStringLiteral("Its ID.")}}};
+         .description = QStringLiteral("Its index. Not there when the focus went to a screen that does not scroll."),
+         .type = QStringLiteral("integer")});
+    const IpcResultInfo windowResult{.description = QStringLiteral("The window."),
+                                     .fields = {{.name = QStringLiteral("windowId"),
+                                                 .description = QStringLiteral("Its ID."),
+                                                 .type = QStringLiteral("string")}}};
     const IpcErrorInfo wrongMode{QString(Error::WrongMode),
                                  QStringLiteral("The screen does not scroll, or the user turned scrolling off.")};
     const IpcErrorInfo noColumn{QString(Error::NoColumn), QStringLiteral("There is no such column.")};
@@ -302,39 +312,43 @@ QList<PhosphorIpc::IpcFunctionInfo> StripTarget::functionInfo()
                     .fields = {{.name = QStringLiteral("model"),
                                 .description = QStringLiteral(
                                     "Every column with its tiles, and the part that shows, in pixels along the strip. "
-                                    "The keys are the ones of PhosphorProtocol::Service::StripModelKey.")},
+                                    "The keys are the ones of PhosphorProtocol::Service::StripModelKey."),
+                                .type = QStringLiteral("object")},
                                {.name = QStringLiteral("visible"),
                                 .description = QStringLiteral(
                                     "The tiles that show, each with `zoneNumber`, and with x, y, width and height "
-                                    "from 0 to 1.")},
+                                    "from 0 to 1."),
+                                .type = QStringLiteral("array")},
                                {.name = QStringLiteral("blueprint"),
-                                .description = QStringLiteral("The columns of the template: `total` and `used`.")},
+                                .description = QStringLiteral("The columns of the template: `total` and `used`."),
+                                .type = QStringLiteral("object")},
                                {.name = QStringLiteral("presets"),
                                 .description = QStringLiteral(
-                                    "`columnWidths` and `windowHeights` for the shortcuts, from 0 to 1.")},
+                                    "`columnWidths` and `windowHeights` for the shortcuts, from 0 to 1."),
+                                .type = QStringLiteral("object")},
                                {.name = QStringLiteral("groups"),
-                                .description = QStringLiteral("The groups of linked columns.")}}},
+                                .description = QStringLiteral("The groups of linked columns."),
+                                .type = QStringLiteral("array")}}},
          .errors = {noScreenInfo(), wrongMode}},
-        action("focus", "Gives a column the focus.",
-               {{.name = QStringLiteral("column"), .description = columnDescription}, screen}, columnResult,
+        action("focus", "Gives a column the focus.", {column("column", columnDescription), screen}, columnResult,
                {noScreenInfo(), wrongMode, noColumn, refused}),
         action("focusStep", "Gives the next column the focus. At the end of the strip, it can go to the next monitor.",
-               {column("delta", "1 for the next column, and -1 for the one before."), screen}, columnResult,
+               {step("1 for the next column, and -1 for the one before."), screen}, columnResult,
                {noScreenInfo(), wrongMode, wrongDelta, noTarget, refused}),
         action("moveColumn", "Moves a column to the place of another one.",
-               {{.name = QStringLiteral("from"), .description = columnDescription},
-                column("to", "Its new index."),
-                screen},
-               screenResult, {noScreenInfo(), wrongMode, noColumn, refused}),
+               {column("from", columnDescription), column("to", "Its new index."), screen}, screenResult,
+               {noScreenInfo(), wrongMode, noColumn, refused}),
         action("moveToTab", "Moves a window into a column of its screen, as a tab.",
-               {window, {.name = QStringLiteral("column"), .description = columnDescription}}, windowResult,
-               {noWindow, wrongMode, noColumn, refused}),
+               {window, column("column", columnDescription)}, windowResult, {noWindow, wrongMode, noColumn, refused}),
         action("scroll", "Moves the view by one step of the setting, and not the focus.",
-               {column("delta", "1 for a step to the end, and -1 for one to the start."), screen}, screenResult,
+               {step("1 for a step to the end, and -1 for one to the start."), screen}, screenResult,
                {noScreenInfo(), wrongMode, wrongDelta, noTarget, refused}),
         action("scrollPixels", "Moves the view, and not the focus.",
-               {column("pixels", "The distance to the end. A negative one goes to the start."), screen}, screenResult,
-               {noScreenInfo(), wrongMode, noTarget, refused}),
+               {{.name = QStringLiteral("pixels"),
+                 .description = QStringLiteral("The distance to the end. A negative one goes to the start."),
+                 .unit = QStringLiteral("px")},
+                screen},
+               screenResult, {noScreenInfo(), wrongMode, noTarget, refused}),
         action("toggleMaximizeToEdges",
                "Maximizes the column of a window to the edges of the screen, or ends that, as the maximize button of a "
                "window. `maximized` tells the state.",
@@ -344,7 +358,7 @@ QList<PhosphorIpc::IpcFunctionInfo> StripTarget::functionInfo()
                "does not change.",
                {window}, windowResult, {noWindow, wrongMode, refused}),
         action("link", "Links the column of a window with the next one or the one before, so that they move together.",
-               {window, column("delta", "1 for the next column, and -1 for the one before.")}, windowResult,
+               {window, step("1 for the next column, and -1 for the one before.")}, windowResult,
                {noWindow, wrongMode, wrongDelta, refused}),
         action("unlink", "Takes the column of a window out of its group.", {window}, windowResult,
                {noWindow, wrongMode, refused}),

@@ -177,6 +177,8 @@ struct AssignmentInfo
     QString layout; ///< The ID in the target `layouts`, `none`, or empty for the default one
     QString templateId; ///< As `layout`, for a screen that scrolls. The member is `template`.
     QString source; ///< One of AssignmentSource
+    /// Not from `list`: false where nothing places windows because the user turned the placement off.
+    std::optional<bool> enabled = {};
 
     bool operator==(const AssignmentInfo&) const = default;
 

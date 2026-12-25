@@ -119,7 +119,7 @@ private Q_SLOTS:
         status.screens = {QStringLiteral("a"), QStringLiteral("b")};
         status.focusedWindow = QStringLiteral("app|1");
         const QJsonObject object = status.toJson();
-        QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 1},
+        QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 2},
                            "host": {"name": "host", "version": "1.2"}, "inProcess": true,
                            "capabilities": ["virtualScreens"], "revision": 7, "tilingEnabled": true,
                            "managedScreens": ["a"],
@@ -215,6 +215,9 @@ private Q_SLOTS:
         QCOMPARE(whole.toJson(),
                  parse(R"({"screen": "a", "mode": "scrolling", "template": "none", "source": "saved"})"));
         QCOMPARE(AssignmentInfo::fromJson(whole.toJson()), whole);
+        info.enabled = false;
+        QCOMPARE(info.toJson().value(QLatin1StringView("enabled")), QJsonValue(false));
+        QCOMPARE(AssignmentInfo::fromJson(info.toJson()), info);
         QVERIFY(!AssignmentInfo::fromJson({}));
     }
 

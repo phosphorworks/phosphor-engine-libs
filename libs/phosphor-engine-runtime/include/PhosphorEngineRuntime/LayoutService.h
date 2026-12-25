@@ -130,6 +130,9 @@ public:
     /// The mode of getScreenStates() for one context that does not run a mode, because the user turned the placement
     /// off there.
     static constexpr int PlacementOffMode = -1;
+    /// Whether no mode runs in the context of an assignment with @p mode, because the user turned it off there.
+    bool isPlacementOff(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenId, int virtualDesktop,
+                        const QString& activity) const;
 
     using RunningModeResolver = std::function<PhosphorZones::AssignmentEntry::Mode(
         const QString& screenId, int virtualDesktop, const QString& activity)>;
@@ -883,10 +886,6 @@ private:
     QStringList m_relayedDesktopIds; ///< the last virtualDesktopIdsChanged payload
     PhosphorWorkspaces::ActivityManager* m_activityManager = nullptr;
     PhosphorScreens::ScreenManager* m_screenManager = nullptr;
-    /// Whether no mode runs in the context of an assignment with @p mode, because the user turned it off there.
-    bool isPlacementOff(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenId, int virtualDesktop,
-                        const QString& activity) const;
-
     /// @p screenId and its parts that use its assignment, because the windows are on the parts. For the current desktop
     /// of each part when @p virtualDesktop is 0.
     QStringList screensOfAssignment(const QString& screenId, int virtualDesktop, const QString& activity) const;

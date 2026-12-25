@@ -32,6 +32,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   writes files outside a save: the restore of the defaults, the import of settings, a new, copied, imported or removed
   tiling script, the overwrite of the rules, and a change of a layout while no engine is on the bus. A host whose engine
   does not watch its files can then reload them.
+- `phosphor-placement-ipc`: the schema of each target has the type of each result field, the allowed values, the ranges
+  and the units of the arguments, and tells which functions save. `assignments.resolve` has `enabled`, which is false
+  where nothing places windows because the user turned the placement off for the screen, the desktop or the activity.
+  The event `assignments.changed` also comes when the user turns the last mode off, because `layoutsAvailable` changes
+  then. The minor version of the interface is 2.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-placement-ipc`: the event `screens.changed` also comes when the compositor tells the scale of a screen and no
+  pixel size is known, because `pixelSize` comes from the scale then.
+- `phosphor-engine-runtime`: `LayoutService::isPlacementOff()` is public.
 - `phosphor-placement-ipc`: new library for the placement engine on a `phosphor-ipc` socket. `PhosphorPlacementIpc` has
   the names of the socket, the targets, the events and the capabilities, and the data types with their JSON form.
   `PhosphorPlacementIpcHost` has `PlacementIpcHost`, which gives the routers of a host the targets `placement`,

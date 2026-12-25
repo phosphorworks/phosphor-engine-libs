@@ -49,6 +49,13 @@ WindowInfo knownForm(WindowInfo window, bool isLocked)
     return window;
 }
 
+const QStringList& focusDirections()
+{
+    static const QStringList directions{QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("up"),
+                                        QStringLiteral("down"), QStringLiteral("next"),  QStringLiteral("previous")};
+    return directions;
+}
+
 /// The name of a client for the owner of a drop proxy. No bus name has this form.
 QString ownerName(quint64 connection)
 {
@@ -391,8 +398,7 @@ QJsonObject PlacementTarget::promote(const QString& windowId)
 
 QJsonObject PlacementTarget::focusDirection(const QString& direction, const QString& screen)
 {
-    static const QStringList directions{QStringLiteral("left"), QStringLiteral("right"), QStringLiteral("up"),
-                                        QStringLiteral("down"), QStringLiteral("next"),  QStringLiteral("previous")};
+    const QStringList& directions = focusDirections();
     if (!directions.contains(direction)) {
         return failArgument(QStringLiteral("direction"),
                             QStringLiteral("not one of %1").arg(directions.join(QStringLiteral(", "))));
@@ -649,22 +655,24 @@ void PlacementTarget::refreshTiles()
 QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
 {
     using namespace PhosphorIpc;
-    const auto field = [](const char* name, const char* description) {
-        return IpcResultField{.name = QString::fromLatin1(name), .description = QString::fromLatin1(description)};
+    const auto field = [](const char* name, const char* type, const char* description) {
+        return IpcResultField{.name = QString::fromLatin1(name),
+                              .description = QString::fromLatin1(description),
+                              .type = QString::fromLatin1(type)};
     };
     const QList<IpcResultField> windowFields{
-        field("windowId", "The ID for each argument `windowId`."),
-        field("appId", "The ID of the app."),
-        field("desktopFile", "The name of the desktop file of the app."),
-        field("title", "Empty while the session is locked."),
-        field("screen", "The ID of its screen."),
-        field("desktop", "The number of its desktop, from 1. 0 is every desktop."),
-        field("desktops", "Only for a window on some of the desktops: all of their numbers."),
-        field("state", "`snapped`, `tiled`, `floating`, or `free` for a window in no zone."),
-        field("zones", "The IDs of its zones."),
-        field("geometry", "x, y, width and height, as the compositor reported them last."),
-        field("floating", "Whether it floats."),
-        field("urgent", "Whether it asks for attention."),
+        field("windowId", "string", "The ID for each argument `windowId`."),
+        field("appId", "string", "The ID of the app."),
+        field("desktopFile", "string", "The name of the desktop file of the app."),
+        field("title", "string", "Empty while the session is locked."),
+        field("screen", "string", "The ID of its screen."),
+        field("desktop", "integer", "The number of its desktop, from 1. 0 is every desktop."),
+        field("desktops", "array", "Only for a window on some of the desktops: all of their numbers."),
+        field("state", "string", "`snapped`, `tiled`, `floating`, or `free` for a window in no zone."),
+        field("zones", "array", "The IDs of its zones."),
+        field("geometry", "object", "x, y, width and height, as the compositor reported them last."),
+        field("floating", "boolean", "Whether it floats."),
+        field("urgent", "boolean", "Whether it asks for attention."),
     };
     const QList<IpcArgumentInfo> screenArguments{
         {.name = QStringLiteral("screen"),
@@ -674,12 +682,28 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
     };
     const IpcArgumentInfo window = argument("windowId", "The ID, or `active` for the window with the focus.");
     const IpcArgumentInfo monitor = argument("screen", "The ID of the monitor. Empty is the one with the focus.");
+    const IpcArgumentInfo direction{.name = QStringLiteral("direction"),
+                                    .description = QStringLiteral("Where the next window is."),
+                                    .allowedValues = QJsonArray::fromStringList(focusDirections())};
+    const IpcArgumentInfo edges{.name = QStringLiteral("edges"),
+                                .description = QStringLiteral("One edge, or two that meet in a corner."),
+                                .allowedValues = {QStringLiteral("left"), QStringLiteral("right"),
+                                                  QStringLiteral("top"), QStringLiteral("bottom")}};
+    const IpcArgumentInfo desktop{.name = QStringLiteral("desktop"),
+                                  .description = QStringLiteral("The number of the desktop."),
+                                  .minimum = 1};
+    const auto pixels = [](const char* name, const char* description) {
+        return IpcArgumentInfo{.name = QString::fromLatin1(name),
+                               .description = QString::fromLatin1(description),
+                               .unit = QStringLiteral("px")};
+    };
     const IpcResultInfo windowResult{.description = QStringLiteral("The window."),
-                                     .fields = {field("windowId", "Its ID.")}};
-    const IpcResultInfo floatingResult{.description = QStringLiteral("The window."),
-                                       .fields = {field("windowId", "Its ID."), field("floating", "Its new state.")}};
+                                     .fields = {field("windowId", "string", "Its ID.")}};
+    const IpcResultInfo floatingResult{
+        .description = QStringLiteral("The window."),
+        .fields = {field("windowId", "string", "Its ID."), field("floating", "boolean", "Its new state.")}};
     const IpcResultInfo screenResult{.description = QStringLiteral("The screen."),
-                                     .fields = {field("screen", "Its ID.")}};
+                                     .fields = {field("screen", "string", "Its ID.")}};
     const IpcErrorInfo noWindow{QString::fromLatin1(ErrorCode::NoWindow), QStringLiteral("There is no such window.")};
     const IpcErrorInfo noMonitor{QString::fromLatin1(ErrorCode::NoScreen), QStringLiteral("There is no such monitor.")};
     const IpcErrorInfo notOwner{QString::fromLatin1(ErrorCode::AccessDenied),
@@ -708,18 +732,19 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
          .lockClass = IpcLockClass::Allowed,
          .description = QStringLiteral("The state of the placement engine and of its host."),
          .result = {.description = QStringLiteral("The state."),
-                    .fields = {field("running", "True."), field("locked", "The session is locked."),
-                               field("api", "`major` and `minor` of this interface."),
-                               field("host", "`name` and `version` of the program, for a report."),
-                               field("inProcess", "The host is the compositor."),
-                               field("capabilities", "The optional parts that the host has."),
-                               field("revision", "The one of the last event `windowsChanged`."),
-                               field("tilingEnabled", "A screen tiles or scrolls now."),
-                               field("managedScreens", "The IDs of the screens that tile or scroll."),
-                               field("scrollingEnabled", "The setting for scrolling is on."),
-                               field("scrollingScreens", "The IDs of the screens that scroll."),
-                               field("screens", "The IDs of the screens, with the parts of a split monitor."),
-                               field("focusedWindow", "The ID of the window with the focus.")}}},
+                    .fields = {field("running", "boolean", "True."),
+                               field("locked", "boolean", "The session is locked."),
+                               field("api", "object", "`major` and `minor` of this interface."),
+                               field("host", "object", "`name` and `version` of the program, for a report."),
+                               field("inProcess", "boolean", "The host is the compositor."),
+                               field("capabilities", "array", "The optional parts that the host has."),
+                               field("revision", "integer", "The one of the last event `windowsChanged`."),
+                               field("tilingEnabled", "boolean", "A screen tiles or scrolls now."),
+                               field("managedScreens", "array", "The IDs of the screens that tile or scroll."),
+                               field("scrollingEnabled", "boolean", "The setting for scrolling is on."),
+                               field("scrollingScreens", "array", "The IDs of the screens that scroll."),
+                               field("screens", "array", "The IDs of the screens, with the parts of a split monitor."),
+                               field("focusedWindow", "string", "The ID of the window with the focus.")}}},
         {.name = QStringLiteral("windows"),
          .lockClass = IpcLockClass::Reduced,
          .description =
@@ -745,33 +770,34 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
                             "event."),
          .arguments = screenArguments,
          .result = {.description = QStringLiteral("One entry for each zone. Empty on a screen without zones."),
-                    .fields = {field("id", "The ID of the zone."), field("number", "From 1."),
-                               field("geometry", "x, y, width and height, without the gaps."),
-                               field("windows", "The IDs of its windows.")}},
+                    .fields = {field("id", "string", "The ID of the zone."), field("number", "integer", "From 1."),
+                               field("geometry", "object", "x, y, width and height, without the gaps."),
+                               field("windows", "array", "The IDs of its windows.")}},
          .errors = {noScreenInfo()}},
         {.name = QStringLiteral("tiles"),
          .lockClass = IpcLockClass::Allowed,
          .description = QStringLiteral("The windows of a screen that tiles or scrolls, where the engine puts them."),
          .arguments = screenArguments,
          .result = {.description = QStringLiteral("One entry for each window. Empty on a screen with zones."),
-                    .fields = {field("windowId", "The ID of the window."),
-                               field("geometry", "x, y, width and height. All 0 for a floating window."),
-                               field("floating", "Whether it floats."),
-                               field("monocle", "Whether it is one of several that fill the screen."),
-                               field("maximized", "Whether it goes to the edges of the screen."),
-                               field("focused", "Whether it has the focus of this screen.")}},
+                    .fields = {field("windowId", "string", "The ID of the window."),
+                               field("geometry", "object", "x, y, width and height. All 0 for a floating window."),
+                               field("floating", "boolean", "Whether it floats."),
+                               field("monocle", "boolean", "Whether it is one of several that fill the screen."),
+                               field("maximized", "boolean", "Whether it goes to the edges of the screen."),
+                               field("focused", "boolean", "Whether it has the focus of this screen.")}},
          .errors = {noScreenInfo()}},
         {.name = QStringLiteral("shortcuts"),
          .lockClass = IpcLockClass::Allowed,
          .description = QStringLiteral("The actions that a key can start, in the order for the user."),
-         .result = {.description = QStringLiteral("One entry for each action."),
-                    .fields = {field("id", "The ID of the action."), field("group", "The name of its group."),
-                               field("label", "Its name."), field("description", "What it does."),
-                               field("templateDescription", "What it does on a screen with a scrolling template."),
-                               field(
-                                   "mode",
-                                   "Where it works: `all`, `snapping`, `tiling`, `scrolling`, `layouts` or `managed`."),
-                               field("sequences", "Each key sequence that starts it. Empty without one.")}}},
+         .result =
+             {.description = QStringLiteral("One entry for each action."),
+              .fields = {field("id", "string", "The ID of the action."),
+                         field("group", "string", "The name of its group."), field("label", "string", "Its name."),
+                         field("description", "string", "What it does."),
+                         field("templateDescription", "string", "What it does on a screen with a scrolling template."),
+                         field("mode", "string",
+                               "Where it works: `all`, `snapping`, `tiling`, `scrolling`, `layouts` or `managed`."),
+                         field("sequences", "array", "Each key sequence that starts it. Empty without one.")}}},
         action("activate", "Asks the compositor to give a window the focus.", {window}, windowResult, {noWindow}),
         action("setFloating", "Takes a window out of the layout, or puts it back.",
                {window, argument("floating", "True takes it out.")}, floatingResult, {noWindow, off, refused}),
@@ -781,7 +807,7 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
                {window, argument("zone", "The number of the zone from 1, or its ID."),
                 argument("screen", "The ID of the screen. Empty is the one of the window, or the one with the ID.")},
                {.description = QStringLiteral("The window."),
-                .fields = {field("windowId", "Its ID."), field("zones", "The IDs of its zones.")}},
+                .fields = {field("windowId", "string", "Its ID."), field("zones", "array", "The IDs of its zones.")}},
                {noWindow,
                 noScreenInfo(),
                 noZones,
@@ -790,7 +816,7 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
                 refused}),
         action("moveToDesktop",
                "Asks the compositor to move a window. The event windowsChanged tells when it is there.",
-               {window, argument("desktop", "The number of the desktop, from 1.")}, windowResult,
+               {window, desktop}, windowResult,
                {noWindow, {QString(Error::NoDesktop), QStringLiteral("There is no such desktop.")}}),
         action("swap", "Lets two windows change their places. Both snap, or both tile on one screen.",
                {window, argument("otherWindowId", "The ID of the other window, or `active`.")}, windowResult,
@@ -808,13 +834,12 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
             "focusDirection",
             "Gives the next window in a direction the focus. When the focus is on another screen, it goes to a "
             "window of this one.",
-            {argument("direction", "`left`, `right`, `up`, `down`, `next` or `previous`."), screenArguments.first()},
+            {direction, screenArguments.first()},
             {.description = QStringLiteral("The window that gets the focus."),
-             .fields = {field("windowId", "Its ID.")}},
+             .fields = {field("windowId", "string", "Its ID.")}},
             {noScreenInfo(), off, invalid, {QString(Error::NoTarget), QStringLiteral("No window is there.")}, refused}),
         action("resizeStep", "Moves the edges of a window, and what is next to them.",
-               {window, argument("edges", "One of `left`, `right`, `top` and `bottom`, or two that meet in a corner."),
-                argument("dx", "The pixels to the right."), argument("dy", "The pixels to the bottom.")},
+               {window, edges, pixels("dx", "The distance to the right."), pixels("dy", "The distance to the bottom.")},
                windowResult, {noWindow, off, invalid, refused}),
         action("snapAll", "Puts each window that is in no zone into an empty one.", screenArguments, screenResult,
                {noScreenInfo(), noZones, refused}),
@@ -824,13 +849,14 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
                {noScreenInfo(),
                 {QString(Error::WrongMode), QStringLiteral("The screen has zones, or the user turned its mode off.")},
                 refused}),
-        action(
-            "toggleTiling",
-            "Changes the mode of a screen between `snapping` and `tiling`. A screen that scrolls changes to `tiling`.",
-            screenArguments,
-            {.description = QStringLiteral("The new mode."),
-             .fields = {field("screen", "The ID of the screen."), field("mode", "The mode.")}},
-            {noScreenInfo(), refused}),
+        action("toggleTiling",
+               "Changes the mode of a screen between `snapping` and `tiling`. A screen that scrolls changes to "
+               "`tiling`. A user setting decides whether it is saved. A desktop that is off comes on, and its mode is "
+               "then always saved.",
+               screenArguments,
+               {.description = QStringLiteral("The new mode."),
+                .fields = {field("screen", "string", "The ID of the screen."), field("mode", "string", "The mode.")}},
+               {noScreenInfo(), refused}),
         action("setDropProxy",
                "Registers a picture of the windows on a monitor, which takes the windows that the user drops on it. It "
                "ends when the connection closes.",

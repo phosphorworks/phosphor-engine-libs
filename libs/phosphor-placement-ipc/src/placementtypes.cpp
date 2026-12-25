@@ -73,6 +73,7 @@ constexpr QLatin1StringView kActivity("activity");
 constexpr QLatin1StringView kLayout("layout");
 constexpr QLatin1StringView kTemplate("template");
 constexpr QLatin1StringView kSource("source");
+constexpr QLatin1StringView kEnabled("enabled");
 constexpr QLatin1StringView kLayoutsAvailable("layoutsAvailable");
 constexpr QLatin1StringView kLayoutId("layoutId");
 constexpr QLatin1StringView kLayoutName("layoutName");
@@ -416,6 +417,9 @@ QJsonObject AssignmentInfo::toJson() const
             object.insert(key, text);
         }
     }
+    if (enabled) {
+        object.insert(kEnabled, *enabled);
+    }
     return object;
 }
 
@@ -432,6 +436,9 @@ std::optional<AssignmentInfo> AssignmentInfo::fromJson(const QJsonObject& object
     info.layout = object.value(kLayout).toString();
     info.templateId = object.value(kTemplate).toString();
     info.source = object.value(kSource).toString();
+    if (const QJsonValue enabled = object.value(kEnabled); enabled.isBool()) {
+        info.enabled = enabled.toBool();
+    }
     return info;
 }
 

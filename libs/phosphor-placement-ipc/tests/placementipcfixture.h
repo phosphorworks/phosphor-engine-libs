@@ -126,6 +126,12 @@ public:
         }
     }
 
+    /// No signal of this source tells the change.
+    void renameSilently(qsizetype index, const QString& name)
+    {
+        m_screens[index].name = name;
+    }
+
     void removeScreen(const QString& name)
     {
         for (int i = 0; i < m_screens.size(); ++i) {
@@ -547,11 +553,89 @@ protected:
             // The callback must not write to it later.
             qFatal("no answer");
         }
+        if (!answer->isError()) {
+            compareWithTable(target, function, answer->result);
+        }
         return *answer;
     }
     IpcReply call(QLatin1StringView target, const QString& function, const QJsonArray& args = {})
     {
         return call(QString(target), function, args);
+    }
+    /// Fails when the answer has not the fields and the types of the table.
+    void compareWithTable(const QString& target, const QString& function, const QJsonValue& result)
+    {
+        // The description of these fields tells when they are missing.
+        static const QSet<QString> sometimes{QStringLiteral("placement.window.desktops"),
+                                             QStringLiteral("placement.windows.desktops"),
+                                             QStringLiteral("screens.get.parts"),
+                                             QStringLiteral("screens.get.monitor"),
+                                             QStringLiteral("screens.get.index"),
+                                             QStringLiteral("screens.get.region"),
+                                             QStringLiteral("strip.focus.column"),
+                                             QStringLiteral("strip.focusStep.column"),
+                                             QStringLiteral("layouts.list.description"),
+                                             QStringLiteral("assignments.list.desktop"),
+                                             QStringLiteral("assignments.list.activity"),
+                                             QStringLiteral("assignments.list.layout"),
+                                             QStringLiteral("assignments.list.template"),
+                                             QStringLiteral("assignments.resolve.activity"),
+                                             QStringLiteral("assignments.resolve.layout"),
+                                             QStringLiteral("assignments.resolve.template"),
+                                             QStringLiteral("assignments.applySlot.layout"),
+                                             QStringLiteral("assignments.applySlot.template"),
+                                             QStringLiteral("assignments.applySlot.activity"),
+                                             QStringLiteral("assignments.states.tiledWindowCount"),
+                                             QStringLiteral("rules.list.managed"),
+                                             QStringLiteral("rules.get.managed"),
+                                             QStringLiteral("rules.save.managed"),
+                                             QStringLiteral("rules.setEnabled.managed")};
+        const QList<PhosphorIpc::IpcFunctionInfo> table = m_router->functionInfo(target);
+        const auto info = std::ranges::find(table, function, &PhosphorIpc::IpcFunctionInfo::name);
+        if (info == table.cend()) {
+            return;
+        }
+        const auto typeFits = [](const QString& type, const QJsonValue& value) {
+            switch (value.type()) {
+            case QJsonValue::Bool:
+                return type == QLatin1StringView("boolean");
+            case QJsonValue::Double:
+                return type == QLatin1StringView("integer") && value.toDouble() == value.toInteger();
+            case QJsonValue::String:
+                return type == QLatin1StringView("string");
+            case QJsonValue::Array:
+                return type == QLatin1StringView("array");
+            case QJsonValue::Object:
+                return type == QLatin1StringView("object");
+            default:
+                return false;
+            }
+        };
+        const QString name = target + QLatin1Char('.') + function;
+        const QJsonArray functions = m_router->schemaFor(target)[QLatin1StringView("functions")].toArray();
+        const auto described = std::ranges::find_if(functions, [&function](const QJsonValue& value) {
+            return value[QLatin1StringView("name")].toString() == function;
+        });
+        QVERIFY2(described != functions.end(), qPrintable(name));
+        const QString type = (*described)[QLatin1StringView("returns")][QLatin1StringView("type")].toString();
+        QVERIFY2(result.isNull() || typeFits(type, result),
+                 qPrintable(name + QStringLiteral(" is described as '") + type + QLatin1Char('\'')));
+        if (info->result.fields.isEmpty()) {
+            return;
+        }
+        const QJsonArray entries = result.isArray() ? result.toArray() : QJsonArray{result};
+        for (const QJsonValue& entry : entries) {
+            QJsonObject answer = entry.toObject();
+            for (const PhosphorIpc::IpcResultField& field : info->result.fields) {
+                const QString path = name + QLatin1Char('.') + field.name;
+                const QJsonValue value = answer.take(field.name);
+                const bool fits = value.isUndefined() ? sometimes.contains(path) : typeFits(field.type, value);
+                QVERIFY2(fits, qPrintable(path + QStringLiteral(" is not in the answer, or is no ") + field.type));
+            }
+            // The text tells that a layout has more members.
+            QVERIFY2(answer.isEmpty() || target == Target::Layouts,
+                     qPrintable(name + QStringLiteral(" does not describe ") + answer.keys().join(QLatin1Char(' '))));
+        }
     }
     /// The code, and the argument, the index and the path of the detail.
     static QString faultOf(const IpcReply& reply)
