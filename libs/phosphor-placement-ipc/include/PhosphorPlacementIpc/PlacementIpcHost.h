@@ -10,6 +10,7 @@
 #include <QFuture>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QtTypes>
 #include <QtCore/qtclasshelpermacros.h>
 
@@ -56,6 +57,17 @@ struct HostOptions
     QString descriptorSocket = {};
 };
 
+/// Metadata of the external compositor bridge currently registered with the host.
+struct CompositorBridgeInfo
+{
+    bool registered = false;
+    QString name = {};
+    QString version = {};
+    QStringList capabilities = {};
+
+    bool operator==(const CompositorBridgeInfo&) const = default;
+};
+
 /// The targets of a placement engine, for the routers of its host. The host
 /// makes and starts the routers itself, after the engine is ready. A
 /// connection then means that the engine answers.
@@ -93,6 +105,16 @@ public:
     /// it. A function without a class does not run then. The bridge can call each
     /// function also then. Only the compositor can call the target `bridge`.
     [[nodiscard]] PhosphorIpc::IpcAccess checkAccess(const PhosphorIpc::IpcCallInfo& call) const;
+
+    /// The external compositor bridge currently registered, or an unregistered
+    /// value when no bridge is connected or the host runs in-process.
+    [[nodiscard]] CompositorBridgeInfo compositorBridge() const;
+
+Q_SIGNALS:
+    /// Emitted when an external compositor registers through `bridge.open()`.
+    void compositorBridgeRegistered(const QString& name, const QString& version, const QStringList& capabilities);
+    /// Emitted when the registered external compositor bridge disconnects or is released.
+    void compositorBridgeDisconnected();
 
 private:
     struct Private;
