@@ -744,6 +744,22 @@ SnapStateTable::setFloatingOnScreen(const QString& windowId, const QString& scre
     return res;
 }
 
+bool SnapStateTable::isMinimizeFloat(QStringView windowId) const noexcept
+{
+    const uint32_t slot = findSlot(windowId);
+    return slot != SnapWindowHandle::InvalidIndex && (m_flags[slot] & FlagMinimizeFloat) != 0;
+}
+
+void SnapStateTable::setMinimizeFloat(QStringView windowId, bool isMinimizeFloat)
+{
+    const uint32_t slot = findSlot(windowId);
+    if (slot == SnapWindowHandle::InvalidIndex) {
+        return;
+    }
+    const uint8_t cleared = static_cast<uint8_t>(m_flags[slot] & ~FlagMinimizeFloat);
+    setSlotFlags(slot, isMinimizeFloat ? static_cast<uint8_t>(cleared | FlagMinimizeFloat) : cleared);
+}
+
 bool SnapStateTable::clearPreFloatZone(QStringView windowId)
 {
     const uint32_t slot = findSlot(windowId);
@@ -888,7 +904,11 @@ SnapStateTable::MigrateResult SnapStateTable::migrateWindowTo(SnapStateTable& ta
         res.moved = true;
     }
     if ((srcFlags & FlagFloating) != 0) {
-        dstNewFlags = static_cast<uint8_t>(dstNewFlags | FlagFloating);
+        // A float of the user on either side stays one.
+        const bool isMinimizeFloat = (srcFlags & FlagMinimizeFloat) != 0
+            && ((dstOldFlags & FlagFloating) == 0 || (dstOldFlags & FlagMinimizeFloat) != 0);
+        dstNewFlags = static_cast<uint8_t>((dstNewFlags & ~FlagMinimizeFloat) | FlagFloating
+                                           | (isMinimizeFloat ? FlagMinimizeFloat : FlagNone));
         res.moved = true;
     }
     if ((srcFlags & FlagHasPreFloatZones) != 0) {
@@ -1206,6 +1226,9 @@ uint32_t SnapStateTable::findOrCreateSlot(const QString& windowId, size_t hash)
 
 void SnapStateTable::setSlotFlags(uint32_t slot, uint8_t newFlags)
 {
+    if ((newFlags & FlagFloating) == 0) {
+        newFlags = static_cast<uint8_t>(newFlags & ~FlagMinimizeFloat);
+    }
     const uint8_t oldFlags = m_flags[slot];
     if (oldFlags == newFlags) {
         if (newFlags == FlagNone) {

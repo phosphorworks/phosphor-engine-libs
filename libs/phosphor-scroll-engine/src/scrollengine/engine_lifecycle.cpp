@@ -63,9 +63,12 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     if (grant && !parkedCommitted.isEmpty() && !m_committedExtents.contains(windowId)) {
         m_committedExtents.insert(windowId, parkedCommitted);
     }
+    // The user floated the window here before the desktop had another mode.
+    const PhosphorEngine::PlacementStateKey currentKey = currentKeyForScreen(screenId);
+    const bool floatsAgain = !adoption && takeUserFloat(windowId, currentKey);
     if (grant && *grant != Seat::Tile) {
         finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, /*migration=*/true, /*oversized=*/false,
-                          placedBefore, nullptr, *grant == Seat::EngineFloat);
+                          placedBefore, nullptr, *grant == Seat::EngineFloat && !floatsAgain);
         return true;
     }
     // Never on an ADOPTION: the same float verdicts (oversized, rule float,
@@ -79,7 +82,7 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // consumption happens in finishFloatedOpen or never.
     if (!adoption && verdict.floats()) {
         finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, migration, oversized, placedBefore, nullptr,
-                          /*engineDecided=*/true);
+                          /*engineDecided=*/!floatsAgain);
         return true;
     }
 
@@ -114,14 +117,15 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // the saved strip places at login, or after its output came back, reopened
     // floating (#1301).
     const QString appId = currentAppIdFor(windowId);
-    const PhosphorEngine::PlacementStateKey currentKey = currentKeyForScreen(screenId);
     const bool ownFloatOnly = !adoption && m_windowTracker && stripStashHasTileFor(state, currentKey, windowId);
     const bool ownRecordFloats = ownFloatOnly && [&]() {
         const auto own = m_windowTracker->placementStore().peekExact(windowId);
         return own && own->slotFor(engineId()).state == PhosphorEngine::WindowPlacement::stateFloating();
     }();
     if (!adoption && m_windowTracker && PhosphorEngine::hasStableAppIdFor(appId, windowId)
-        && (!ownFloatOnly || ownRecordFloats)) {
+        && (!ownFloatOnly || ownRecordFloats) && (floatsAgain || !floatsOnOtherContext(windowId, currentKey))) {
+        // The record of a window that floats on another desktop can be the one
+        // of that float.
         // Another window's float floats this one only when the user made it.
         // A float that the engine decided (EngineSlot::engineDecided) belongs
         // to the window that the verdict floated. The window's own record
@@ -144,6 +148,13 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
                 return true;
             }
         }
+    }
+
+    if (floatsAgain) {
+        // No record can tell it, such as for a window without an app id.
+        finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, migration, /*oversized=*/false, placedBefore,
+                          nullptr, /*engineDecided=*/false);
+        return true;
     }
 
     // Taken off the params rather than re-resolved: layoutParamsForScreen
@@ -788,6 +799,13 @@ void ScrollEngine::windowOpened(const QString& rawWindowId, const QString& scree
     // window to another engine's cross-screen restore. (The adaptor's open
     // dispatch releases the slots of a window whose own record names another
     // screen first.)
+    // A window that is on both desktops of its screen does not move. It keeps
+    // its column or its float on the other one.
+    const bool keepsOldPlace =
+        oldState && oldKey.screenId == key.screenId && isWindowOnBothContexts(windowId, oldKey, key);
+    if (keepsOldPlace) {
+        oldState = nullptr;
+    }
     bool migratedWindowedFs = false;
     bool migratedMaximizedToEdges = false;
     std::optional<WindowHeight> migratedHeight;
@@ -887,7 +905,11 @@ void ScrollEngine::windowOpened(const QString& rawWindowId, const QString& scree
     // Track BEFORE inserting: insertOpenedWindow's oversized/rule-float
     // paths emit windowFloatingStateSynced, and a synchronous query-back from
     // a subscriber must already see the window as this engine's.
-    m_states.setKeyForWindow(windowId, key);
+    if (keepsOldPlace) {
+        m_states.addMembership(windowId, key);
+    } else {
+        m_states.setKeyForWindow(windowId, key);
+    }
     // Capture the pre-insert focus: with focus-new-windows OFF the
     // compositor keeps focus on the previous window, so the strip must not
     // adopt the arrival as its active column either — a diverged strip

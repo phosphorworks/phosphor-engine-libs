@@ -810,7 +810,7 @@ public Q_SLOTS:
 
     /// @brief The bus verb: setWindowFloatingForScreen on the window's live screen. Refused (logged) for an
     /// unregistered or screenless window, one off the desktop or activity its screen shows, or a disabled context.
-    /// @p externalCaller is passed on to setWindowFloatingForScreen.
+    /// This is the word of the user, with or without an external caller.
     void setWindowFloating(const QString& windowId, bool floating, const QString& externalCaller = QString());
 
     /**
@@ -1838,6 +1838,9 @@ public Q_SLOTS:
      * An external caller, a bus caller other than the compositor bridge, is held to setWindowFloating's gate, and
      * refused (logged) unless it names the screen the window is on (F1108, F1123).
      *
+     * Without an external caller, @p floating false says that a minimize ended. It never ends a float of the user. The
+     * user ends a float through setWindowFloating or a float toggle.
+     *
      * @param externalCaller The external caller's name, for that gate and its log lines. Empty for a trusted
      *        caller: the daemon itself, or the compositor bridge. The binding that serves the call decides.
      */
@@ -1853,6 +1856,8 @@ public:
                               const PhosphorEngine::PlacementStateKey& key, bool isSuspended);
     /// Move the contexts of the minimized windows with their desktops. In-process only.
     void remapSuspendedPlaces(const PhosphorEngine::DesktopRemap& remap);
+    /// The same places follow a screen that gets a new id.
+    void renameSuspendedPlaces(const QString& oldId, const QString& newId);
 
     // In-process only, like the pruneExcludedPlacements block above.
     /**
@@ -2639,12 +2644,20 @@ private:
     /// @p userFloating says that the user floated the window on the output that went away. Every other float here is
     /// the daemon's verdict, and its record floats no other window of the app.
     void floatEvacuee(const PhosphorProtocol::OutputSettleRow& row, bool snapFloating, bool userFloating);
-    /// setWindowFloatingForScreen(). @p isVerdict says that the float is not the word of the user.
+    enum class FloatCause {
+        User, ///< The word of the user, also for a minimized window.
+        Bridge, ///< The compositor bridge or the daemon: a minimize when the window is minimized.
+        Verdict, ///< The float is not the word of the user.
+        MinimizeEnd, ///< The window is restored. Such an unfloat ends no float of the user.
+    };
+    /// setWindowFloatingForScreen() with the reason of the call.
     void applyFloatForScreen(const QString& windowId, const QString& screenId, bool floating,
-                             const QString& externalCaller, bool isVerdict);
+                             const QString& externalCaller, FloatCause cause);
     /// Mark the float that the tiling engine @p engine holds of the window as one that the user did not make, and
     /// capture it.
     void markHeldFloatAsEngine(const PhosphorEngine::PlacementEngineBase* engine, const QString& windowId);
+    /// The opposite of markHeldFloatAsEngine(): the user made the float.
+    void markHeldFloatAsUser(const PhosphorEngine::PlacementEngineBase* engine, const QString& windowId);
     /// Whether the tiling engine @p engine holds the window as floating by the word of the user.
     bool holdsUserFloat(const PhosphorEngine::PlacementEngineBase* engine, const QString& windowId) const;
     /// Whether the tiling engine @p engine holds the window as floating, also past the window limit.
@@ -2693,7 +2706,20 @@ private:
     /// of view now: the window is no longer minimized, and it was restored on
     /// another desktop. The float in view ends through
     /// setWindowFloatingForScreen, so its record stays.
-    void liftSuspensionFloatsOutOfView(const QString& windowId);
+    /// Returns whether there was such a float.
+    bool liftSuspensionFloatsOutOfView(const QString& windowId);
+    /// Whether the window floats in view on @p screenId by the word of the user, and not only for a minimize.
+    bool isUserFloatInView(const QString& windowId, const QString& screenId,
+                           const PhosphorEngine::PlacementEngineBase* engine) const;
+    /// End the minimize of a window that the user floats in view on @p screenId: that float stays, and the ones that
+    /// the minimize made elsewhere end. Changes nothing and returns false in all other cases.
+    bool endMinimizeOnUserFloat(const QString& windowId, const QString& screenId);
+    /// Whether the window is on no desktop and activity that @p screenId shows. An unknown context counts as shown.
+    bool isWindowOffView(const QString& windowId, const QString& screenId) const;
+    /// End the minimize of a window that is out of view on @p screenId: only the floats that the minimize made end.
+    void endMinimizeOffView(const QString& windowId, const QString& screenId);
+    /// The engine that runs @p screenId, or nullptr when none is wired.
+    PhosphorEngine::PlacementEngineBase* engineOnScreen(const QString& screenId) const;
     /// Whether the tiling engine @p engine holds the window only on a desktop
     /// of @p screenId that is out of view, and the window is still on it.
     bool hasPlaceOnlyOutOfView(const PhosphorEngine::IPlacementEngine* engine, const QString& windowId,
@@ -2711,6 +2737,7 @@ private:
     QHash<QString, QPointer<QTimer>> m_pendingUnminimizeUnfloats;
     QHash<QString, MinimizeSuspensionRecord> m_minimizeSuspensionRecords;
     /// The contexts of the tiling engines where a window floats only because it was minimized there, by canonical id.
+    /// Snapping keeps the mark itself (SnapState::isMinimizeFloat).
     struct SuspendedPlace
     {
         QPointer<PhosphorEngine::PlacementEngineBase> engine;

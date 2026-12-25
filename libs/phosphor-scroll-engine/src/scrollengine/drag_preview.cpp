@@ -799,6 +799,10 @@ void ScrollEngine::commitDragInsertPreview()
     // instead — see reanchorForDropCommit.
     strip.reanchorForDropCommit(preDropViewOffset, params);
     m_states.addMembership(p.windowId, p.targetKey);
+    // The user gives the window a column here, which ends its float here.
+    m_states.forgetUserFloats(p.windowId, [&p](const PhosphorEngine::PlacementStateKey& key) {
+        return key == p.targetKey;
+    });
     // A cross-OUTPUT drop: the window left its prior screen for good, so the
     // places it held on that screen's other desktops go too (begin moved only
     // the membership the drag started from, so a cancel could leave them).

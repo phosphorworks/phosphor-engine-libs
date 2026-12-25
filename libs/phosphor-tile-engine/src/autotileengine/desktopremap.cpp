@@ -72,6 +72,9 @@ void AutotileEngine::renumberDesktopsAfterRemoval(int removedDesktop)
         highest = std::max(highest, pending.targetDesktop);
         highest = std::max(highest, pending.sourceDesktop);
     }
+    for (const int desktop : m_states.userFloatDesktops()) {
+        highest = std::max(highest, desktop);
+    }
     applyDesktopRemap(DesktopRemap::removal(removedDesktop, highest));
 }
 
@@ -84,6 +87,9 @@ void AutotileEngine::applyDesktopRemap(const DesktopRemap& remap)
     const auto mapped = [&remap](const TilingStateKey& key) {
         return TilingStateKey{key.screenId, remap.map(key.desktop), key.activity};
     };
+    m_states.rekeyUserFloats([&](const TilingStateKey& key) {
+        return remap.map(key.desktop) > 0 ? std::optional(mapped(key)) : std::nullopt;
+    });
     // A scratch key no live desktop can name, unique per old desktop.
     const auto scratch = [](const TilingStateKey& key) {
         return TilingStateKey{key.screenId, -key.desktop, key.activity};

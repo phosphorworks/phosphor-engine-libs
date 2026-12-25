@@ -41,6 +41,7 @@
 #include <QVarLengthArray>
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 
 namespace PhosphorTileEngine {
 
@@ -286,7 +287,10 @@ void AutotileEngine::windowOpened(const QString& rawWindowId, const QString& scr
         // reads false and no migration runs — which is what a re-announce on
         // a desktop the window already occupies should do.
         const auto existing = m_states.windowKey(windowId);
-        if (existing && *existing != newKey) {
+        // A window that is on both desktops of its screen keeps its place on
+        // the other one.
+        if (existing && *existing != newKey
+            && !(existing->screenId == newKey.screenId && isWindowOnContexts(windowId, {*existing, newKey}))) {
             const TilingStateKey oldKey = *existing;
             PhosphorTiles::TilingState* oldState = m_states.stateForKey(oldKey);
             if (oldState && oldState->containsWindow(windowId)) {
@@ -695,14 +699,37 @@ bool AutotileEngine::releaseScreenStateForTeardown(const PhosphorEngine::TilingS
     // one spans every state torn down in the same sweep.
     // A maximize leaves with the tracking too: a window that returns is
     // tiled again from its plain tile, as after any other release.
+    // They are values of the window. The maximize ends with the last tile.
+    // The minimum and a maximize that waits for the end of a float stay while
+    // another desktop holds the window. A sweep visits the desktops of a
+    // window in any order, and the memberships go after it.
+    const auto isHeldElsewhere = [&](const QString& windowId, bool asTile) {
+        return std::ranges::any_of(m_states.membershipsForWindow(windowId), [&](const TilingStateKey& other) {
+            const PhosphorTiles::TilingState* const held = other != key ? m_states.stateForKey(other) : nullptr;
+            return held && held->containsWindow(windowId) && !(asTile && held->isFloating(windowId));
+        });
+    };
     for (const QString& windowId : tiled) {
-        m_windowMinSizes.remove(windowId);
-        m_maximizedToEdgesWindows.remove(windowId);
-        m_lastAppliedMaximizedToEdges.remove(windowId);
-        m_maximizedBeforeFloat.remove(windowId);
+        if (!isHeldElsewhere(windowId, /*asTile=*/true)) {
+            m_maximizedToEdgesWindows.remove(windowId);
+            m_lastAppliedMaximizedToEdges.remove(windowId);
+        }
+        if (!isHeldElsewhere(windowId, /*asTile=*/false)) {
+            m_maximizedBeforeFloat.remove(windowId);
+        }
     }
     for (const QString& windowId : floated) {
-        m_windowMinSizes.remove(windowId);
+        // The window can have been a tile on a desktop that went before.
+        if (m_states.membershipsForWindow(windowId).size() > 1 && !isHeldElsewhere(windowId, /*asTile=*/false)) {
+            m_maximizedBeforeFloat.remove(windowId);
+        }
+    }
+    for (const QStringList& windows : {tiled, floated}) {
+        for (const QString& windowId : windows) {
+            if (!isHeldElsewhere(windowId, /*asTile=*/false)) {
+                m_windowMinSizes.remove(windowId);
+            }
+        }
     }
     // SCREEN-keyed, not context-keyed, so they only go when the whole screen
     // does. A context-scoped prune on a surviving screen (removed desktop or
@@ -717,6 +744,16 @@ bool AutotileEngine::releaseScreenStateForTeardown(const PhosphorEngine::TilingS
     }
     state->deleteLater();
     return releasedAny;
+}
+
+void AutotileEngine::forgetReleasedWindowValues(const QString& windowId, bool wasTile)
+{
+    m_windowMinSizes.remove(windowId);
+    if (wasTile) {
+        m_maximizedToEdgesWindows.remove(windowId);
+        m_lastAppliedMaximizedToEdges.remove(windowId);
+        m_maximizedBeforeFloat.remove(windowId);
+    }
 }
 
 void AutotileEngine::migrateWindowBetweenKeys(const QString& windowId, const TilingStateKey& oldKey,
@@ -806,6 +843,15 @@ void AutotileEngine::revalidateWindowContext(const QString& windowId, const QStr
     // migration would take it out of the desktop it was tiled on and the
     // pass would never put it back.
     if (m_states.hasMembership(windowId, newKey) || !shouldTileWindow(windowId)) {
+        return;
+    }
+    if (isWindowOnContexts(windowId, {oldKey, newKey})) {
+        // The window did not leave its other desktop. It gets a place here
+        // too. The end of a minimize gives a minimized window its place.
+        if (!isMinimizedOrSuspended(windowId) && adoptIntoContext(windowId, newKey)) {
+            scheduleRetileForScreen(screenId);
+            onWindowFocused(windowId);
+        }
         return;
     }
     // Move the reverse-map entry via the shared primitive, then run autotile's

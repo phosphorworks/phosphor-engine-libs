@@ -108,6 +108,9 @@ void ScrollEngine::renumberDesktopsAfterRemoval(int removedDesktop)
         reach(it.key());
     }
     std::for_each(m_pendingFocusEmitContexts.cbegin(), m_pendingFocusEmitContexts.cend(), reach);
+    for (const int desktop : m_states.userFloatDesktops()) {
+        highest = std::max(highest, desktop);
+    }
     applyDesktopRemap(DesktopRemap::removal(removedDesktop, highest));
 }
 
@@ -120,6 +123,9 @@ void ScrollEngine::applyDesktopRemap(const DesktopRemap& remap)
     const auto mapped = [&remap](const PlacementStateKey& key) {
         return PlacementStateKey{key.screenId, remap.map(key.desktop), key.activity};
     };
+    m_states.rekeyUserFloats([&](const PlacementStateKey& key) {
+        return remap.map(key.desktop) > 0 ? std::optional(mapped(key)) : std::nullopt;
+    });
     // A scratch key no live desktop can name, unique per old desktop.
     const auto scratch = [](const PlacementStateKey& key) {
         return PlacementStateKey{key.screenId, -key.desktop, key.activity};

@@ -81,6 +81,7 @@ private Q_SLOTS:
     void migrate_movesOneMembershipAndKeepsTheRest();
     void migrate_sameKeyIsANoOp();
     void removeWindowsIf_isPerMembership();
+    void userFloat_livesWithTheMemberships();
 
 private:
     std::vector<std::unique_ptr<FakeState>> m_owned;
@@ -361,6 +362,46 @@ void TestPerScreenStates::removeWindowsIf_isPerMembership()
     });
     QVERIFY2(states.hasWindow(QStringLiteral("w")), "only the matching membership goes");
     QCOMPARE(states.membershipsForWindow(QStringLiteral("w")), QList<PlacementStateKey>{key(QStringLiteral("S1"), 1)});
+}
+
+void TestPerScreenStates::userFloat_livesWithTheMemberships()
+{
+    PerScreenStates<FakeState> states;
+    const QString w = QStringLiteral("w");
+    const auto d1 = key(QStringLiteral("S1"), 1);
+    const auto d2 = key(QStringLiteral("S1"), 2);
+    const auto d3 = key(QStringLiteral("S1"), 3);
+    states.keepUserFloat(w, d2);
+    QVERIFY2(!states.takeUserFloat(w, d2), "a window that no state holds has none");
+
+    states.addMembership(w, d1);
+    states.keepUserFloat(w, d2);
+    QCOMPARE(states.userFloatDesktops(), QSet<int>{2});
+    QVERIFY(states.hasUserFloatOnOtherDesktop(QStringLiteral("S1"), 1));
+    QVERIFY(!states.hasUserFloatOnOtherDesktop(QStringLiteral("S1"), 2));
+    QVERIFY(!states.hasUserFloatOnOtherDesktop(QStringLiteral("S2"), 1));
+    QVERIFY(!states.takeUserFloat(w, d1));
+    QVERIFY(states.takeUserFloat(w, d2));
+    QVERIFY2(!states.takeUserFloat(w, d2), "one time only");
+
+    // Two desktops that change places.
+    states.keepUserFloat(w, d2);
+    states.rekeyUserFloats([&](const PlacementStateKey& k) {
+        return std::optional(k == d2 ? d3 : d2);
+    });
+    QVERIFY(!states.takeUserFloat(w, d2));
+    QVERIFY(states.takeUserFloat(w, d3));
+
+    states.keepUserFloat(w, d2);
+    states.removeWindowsIf([&](const QString&, const PlacementStateKey& k) {
+        return k == d2;
+    });
+    QVERIFY2(!states.takeUserFloat(w, d2), "a desktop that is gone");
+
+    states.keepUserFloat(w, d2);
+    states.removeMembership(w, d1);
+    states.addMembership(w, d1);
+    QVERIFY2(!states.takeUserFloat(w, d2), "a window that left the engine");
 }
 
 QTEST_MAIN(TestPerScreenStates)

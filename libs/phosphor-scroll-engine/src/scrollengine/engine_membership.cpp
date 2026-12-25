@@ -17,6 +17,8 @@
 // a change to the window's desktop set), and it ADDS memberships where every
 // path in that file moves or drops them.
 
+#include <PhosphorEngine/IWindowTrackingService.h>
+#include <PhosphorEngine/WindowPlacementStore.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
@@ -179,6 +181,7 @@ MembershipReconcileResult ScrollEngine::reconcileDesktopMemberships(const QStrin
             continue;
         }
         const DesktopSpan span = spanOf(windowId);
+        forgetUserFloatsOutside(windowId, span);
         // A sticky window's adopt is what the setting gates; a span window is
         // tiled under every setting on a scrolling screen.
         collectMembershipWork(windowId, screenId, currentKey, span,
@@ -198,7 +201,8 @@ void ScrollEngine::syncFloatMirrorForContext(const QString& screenId, const Plac
     QList<QPair<QString, bool>> held;
     if (const ScrollState* state = m_states.stateForKey(currentKey)) {
         for (const QString& windowId : state->managedWindows()) {
-            if (m_states.membershipsForWindow(windowId).size() > 1) {
+            // Another engine can hold it on its other desktops.
+            if (isOnSeveralDesktops(windowId)) {
                 held.append({windowId, state->isFloating(windowId)});
             }
         }
@@ -216,6 +220,7 @@ MembershipReconcileResult ScrollEngine::reconcileWindowMemberships(const QString
     }
     const QString windowId = canonicalizeForLookup(rawWindowId);
     const DesktopSpan span = spanOf(windowId);
+    forgetUserFloatsOutside(windowId, span);
     // A stash entry the window's span no longer covers is a desktop or
     // activity it LEFT, and its column there is given up, BEFORE the untracked
     // return: a window whose strip was stashed by a mode change is tracked
@@ -322,6 +327,12 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
             break;
         }
     }
+    // The user floated the window here before the desktop had another mode.
+    const bool floatsAgain = takeUserFloat(windowId, key);
+    if (floatsAgain) {
+        sourceFloating = true;
+        isEngineFloat = false;
+    }
     // The place that the window had on this desktop before its output went
     // away says more than its float on another desktop. The insert below takes
     // a granted column. A minimized window gives the column up, and it gets one
@@ -346,7 +357,7 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
         // mirror already says floating. A minimized window that floats on no
         // desktop has neither, and the entry keeps its minimum size.
         state->addFloating(windowId, isEngineFloat);
-        isSuspended = !floatsElsewhere;
+        isSuspended = !floatsElsewhere && !floatsAgain;
         if (!floatsElsewhere) {
             seedFloatRestoreForOpen(windowId, minWidth, minHeight);
         }
@@ -355,7 +366,7 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
         qCInfo(lcScrollEngine) << "reconcileDesktopMemberships: adopted" << windowId << "into desktop" << key.desktop
                                << "of" << key.screenId << "as floating";
         if (!floatsElsewhere) {
-            // The daemon ends this float when the window shows again.
+            // The daemon ends the float of a minimized window when it shows again.
             m_scrollFloatedWindows.insert(windowId);
             Q_EMIT windowFloatingStateSynced(windowId, true, key.screenId);
         }
@@ -510,8 +521,95 @@ void ScrollEngine::dropFromOtherContexts(const QString& windowId, const Placemen
     // no parked entry can exist; a parked entry left under it would be
     // restored onto a later re-adoption there as "on screen at the old rect".
     forgetContextMemo(keepKey, windowId);
+    m_states.forgetUserFloats(windowId, [](const PlacementStateKey&) {
+        return true;
+    });
+    dropFromContexts(windowId, [&keepKey](const PlacementStateKey& key) {
+        return key != keepKey;
+    });
+}
+
+void ScrollEngine::dropFromReleasedContext(const QString& windowId, const PlacementStateKey& releasedKey)
+{
+    dropFromContexts(windowId, [&](const PlacementStateKey& key) {
+        return key == releasedKey || key.screenId != releasedKey.screenId || !m_states.stateForKey(key)
+            || !isWindowOnBothContexts(windowId, releasedKey, key);
+    });
+}
+
+bool ScrollEngine::isWindowOnBothContexts(const QString& windowId, const PlacementStateKey& first,
+                                          const PlacementStateKey& second) const
+{
+    const auto reported = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
+    if (!reported) {
+        return false;
+    }
+    DesktopSpan span;
+    // The report of the service stands in for one that has no sticky value.
+    span.sticky = reported->sticky ? *reported->sticky : m_windowTracker && m_windowTracker->isWindowSticky(windowId);
+    span.desktops = reported->desktopSet().value_or(QSet<int>{});
+    span.known = span.sticky || !span.desktops.isEmpty();
+    span.activity = reported->activity;
+    span.activities = reported->activities;
+    return span.coversKey(first) && span.coversKey(second);
+}
+
+void ScrollEngine::forgetUserFloatsOutside(const QString& windowId, const PhosphorEngine::DesktopSpan& span)
+{
+    if (span.known) {
+        m_states.forgetUserFloats(windowId, [this, &span](const PlacementStateKey& key) {
+            return !span.coversKey(key) && key.desktop != m_context.stickyPinnedDesktop(key.screenId);
+        });
+    }
+}
+
+bool ScrollEngine::takeUserFloat(const QString& windowId, const PlacementStateKey& key)
+{
+    if (!m_states.takeUserFloat(windowId, key)) {
+        return false;
+    }
+    if (m_windowTracker) {
+        // The record tells how the window is on another desktop.
+        PhosphorEngine::WindowPlacement placement;
+        if (const auto stored = m_windowTracker->placementStore().peekExact(windowId)) {
+            placement = *stored;
+        }
+        placement.windowId = windowId;
+        placement.appId = currentAppIdFor(windowId);
+        placement.screenId = key.screenId;
+        placement.virtualDesktop = key.desktop;
+        placement.activity = key.activity;
+        PhosphorEngine::EngineSlot slot;
+        slot.state = PhosphorEngine::WindowPlacement::stateFloating();
+        slot.userFloat = true;
+        placement.engines.insert(engineId(), slot);
+        m_windowTracker->placementStore().record(placement);
+    }
+    return true;
+}
+
+bool ScrollEngine::isOnSeveralDesktops(const QString& windowId) const
+{
+    if (m_states.membershipsForWindow(windowId).size() > 1) {
+        return true;
+    }
+    const auto reported = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
+    return reported && (reported->sticky.value_or(false) || reported->desktopSet().value_or(QSet<int>{}).size() > 1);
+}
+
+bool ScrollEngine::floatsOnOtherContext(const QString& windowId, const PlacementStateKey& key) const
+{
+    return std::ranges::any_of(m_states.membershipsForWindow(windowId), [&](const PlacementStateKey& held) {
+        const ScrollState* const state = m_states.stateForKey(held);
+        return held != key && state && state->isFloating(windowId);
+    });
+}
+
+void ScrollEngine::dropFromContexts(const QString& windowId,
+                                    const std::function<bool(const PlacementStateKey&)>& isDropped)
+{
     for (const PlacementStateKey& key : m_states.membershipsForWindow(windowId)) {
-        if (key == keepKey) {
+        if (!isDropped(key)) {
             continue;
         }
         ScrollState* state = m_states.stateForKey(key);

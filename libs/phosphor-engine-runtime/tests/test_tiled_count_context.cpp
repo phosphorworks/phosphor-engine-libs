@@ -534,7 +534,7 @@ private Q_SLOTS:
         world.assign(2, Mode::Autotile);
         for (const QString& id : std::as_const(ids)) {
             world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
-            tracker->setWindowFloatingForScreen(id, kScreen, false);
+            tracker->setWindowFloating(id, false);
         }
         QCoreApplication::processEvents();
         QCOMPARE(world.shownCount(), 2);
@@ -829,7 +829,7 @@ private Q_SLOTS:
         world.assign(1, Mode(before), work);
         world.runtime->tilingService()->windowOpened(window, kScreen, 0, 0);
         if (floating) {
-            tracker->setWindowFloatingForScreen(window, kScreen, false);
+            tracker->setWindowFloating(window, false);
         }
         QCoreApplication::processEvents();
         QCOMPARE(world.shownCount(), 1);
@@ -1130,6 +1130,97 @@ private Q_SLOTS:
         QCOMPARE(world.shownCount(), 2);
         QCOMPARE(world.algorithm(3), kManyTiles);
         QCOMPARE(world.algorithm(2), kManyTiles);
+    }
+
+    // In an activity, the user floats a window on desktop 2. It is minimized on desktop 1 and restored on desktop 2.
+    void minimizeEndsNoFloatOfTheUserInAnActivity_data()
+    {
+        QTest::addColumn<int>("minimizedOn");
+        QTest::addColumn<int>("floatsOn");
+        QTest::addColumn<bool>("isPolicy");
+        for (const Mode minimizedOn : {Mode::Autotile, Mode::Scrolling}) {
+            for (const Mode floatsOn : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
+                for (const bool isPolicy : {false, true}) {
+                    QTest::addRow("%d, floats in %d%s", int(minimizedOn), int(floatsOn), isPolicy ? ", policy" : "")
+                        << int(minimizedOn) << int(floatsOn) << isPolicy;
+                }
+            }
+        }
+    }
+
+    void minimizeEndsNoFloatOfTheUserInAnActivity()
+    {
+        QFETCH(int, minimizedOn);
+        QFETCH(int, floatsOn);
+        QFETCH(bool, isPolicy);
+        const QString work = QStringLiteral("work");
+        const QString home = QStringLiteral("home");
+        World world({work, home});
+        QVERIFY(world.start());
+        QCoreApplication::processEvents();
+        PhosphorEngineRuntime::WindowTracker* const tracker = world.runtime->windowTracker();
+        tracker->setMinimizeFloatPolicy(isPolicy, 0, 0);
+        world.assign(1, Mode(minimizedOn), work);
+        world.assign(2, Mode(floatsOn), work);
+        const auto push = [&](bool isMinimized) {
+            const QString appId = QStringLiteral("org.example.app");
+            const QVariantMap extended{{QString(MetaKey::VirtualDesktops), QVariantList{1, 2}},
+                                       {QString(MetaKey::IsMinimized), isMinimized},
+                                       {QString(MetaKey::Width), 800},
+                                       {QString(MetaKey::Height), 600}};
+            tracker->setWindowMetadata(QStringLiteral("w1"), appId, appId, QStringLiteral("w1"), QString(), 100, 1,
+                                       work, static_cast<int>(PhosphorProtocol::WindowType::Normal), extended);
+        };
+        const QString window = world.open(QStringLiteral("w1"), 1, work);
+        push(false);
+        QTest::qWait(50);
+        const PhosphorEngine::PlacementEngineBase* const engine = Mode(minimizedOn) == Mode::Autotile
+            ? static_cast<PhosphorEngine::PlacementEngineBase*>(world.runtime->autotileEngine())
+            : world.runtime->scrollEngine();
+        const auto isTiled = [&] {
+            const PhosphorEngine::IPlacementState* const state = engine->stateForContext(kScreen, 1, work);
+            return state && state->containsWindow(window) && !state->isFloating(window);
+        };
+        QVERIFY(isTiled());
+        world.show(2);
+        if (Mode(floatsOn) != Mode::Snapping) {
+            world.runtime->tilingService()->windowOpened(window, kScreen, 0, 0);
+        }
+        tracker->setWindowFloating(window, true);
+        QTest::qWait(50);
+        QVERIFY(tracker->isWindowFloating(window));
+        world.show(1);
+        QVERIFY(isTiled());
+        push(true);
+        if (!isPolicy) {
+            tracker->setWindowFloatingForScreen(window, kScreen, true);
+        }
+        QTest::qWait(50);
+        QVERIFY(!isTiled());
+        world.show(2);
+        push(false);
+        if (!isPolicy) {
+            tracker->setWindowFloatingForScreen(window, kScreen, false);
+        }
+        QTest::qWait(50);
+        QVERIFY(tracker->isWindowFloating(window));
+        world.activities->setCurrentActivityNow(home);
+        QTest::qWait(50);
+        world.activities->setCurrentActivityNow(work);
+        QTest::qWait(50);
+        QVERIFY(tracker->isWindowFloating(window));
+        world.show(1);
+        QVERIFY(isTiled());
+        // Desktop 1 gets another mode while its activity is out of view.
+        world.activities->setCurrentActivityNow(home);
+        QTest::qWait(50);
+        world.assign(1, Mode::Snapping, work);
+        world.activities->setCurrentActivityNow(work);
+        QTest::qWait(50);
+        QVERIFY(!engine->stateForContext(kScreen, 1, work));
+        world.show(2);
+        QTest::qWait(50);
+        QVERIFY(tracker->isWindowFloating(window));
     }
 
     void ruleUsesTheCountOfTheActivityItIsAskedAbout()

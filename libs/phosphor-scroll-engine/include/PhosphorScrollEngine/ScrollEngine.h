@@ -227,6 +227,8 @@ public:
     /// that comes from outside this engine, such as one of a window whose
     /// output went away.
     void markEngineFloat(const QString& windowId);
+    /// End the mark of markEngineFloat(): the float is the user's from now on.
+    void markUserFloat(const QString& windowId);
     QStringList allFloatingWindows() const;
     bool isModeSpecificFloated(const QString& windowId) const override;
     void markModeSpecificFloated(const QString& windowId) override;
@@ -1748,6 +1750,23 @@ private:
     /// its screen, all of which clean the context they resolved and then have
     /// to take the window out of the OTHER desktops' strips too.
     void dropFromOtherContexts(const QString& windowId, const PhosphorEngine::PlacementStateKey& keepKey);
+    /// Drop @p windowId from @p key, whose strip is gone, and from each other context where it does not stay. It stays
+    /// on the other desktops of the screen when the registry says that it is on them too.
+    void dropFromReleasedContext(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
+    void dropFromContexts(const QString& windowId,
+                          const std::function<bool(const PhosphorEngine::PlacementStateKey&)>& isDropped);
+    /// Whether the registry says that the window is on the desktop and the activity of both keys.
+    bool isWindowOnBothContexts(const QString& windowId, const PhosphorEngine::PlacementStateKey& first,
+                                const PhosphorEngine::PlacementStateKey& second) const;
+    /// Whether the user floated the window in the context @p key before the context left this mode. The placement
+    /// record then tells that float again, so the open restores it. The answer is true once.
+    bool takeUserFloat(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);
+    /// Forget the floats of takeUserFloat() on the desktops that the window left.
+    void forgetUserFloatsOutside(const QString& windowId, const PhosphorEngine::DesktopSpan& span);
+    /// Whether the window has a place on several desktops, in this engine or by its report in the registry.
+    bool isOnSeveralDesktops(const QString& windowId) const;
+    /// Whether the window floats in a context other than @p key.
+    bool floatsOnOtherContext(const QString& windowId, const PhosphorEngine::PlacementStateKey& key) const;
     /// Park the per-window applied-rect and parked-edge memos of the
     /// multi-desktop windows on @p screenId under @p oldKey and restore
     /// @p newKey's, on a context switch. See m_contextRectMemory.

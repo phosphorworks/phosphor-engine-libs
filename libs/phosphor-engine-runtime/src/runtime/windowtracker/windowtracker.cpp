@@ -454,7 +454,10 @@ void WindowTracker::setWindowRegistry(PhosphorEngine::WindowRegistry* registry)
             onShellRegistryMetadata(instanceId, &oldMeta, newMeta);
             // Before the policy below ends the float in view, which can use up what the engine remembers of the place.
             if (m_windowRegistry && oldMeta.isMinimized.value_or(false) && !newMeta.isMinimized.value_or(false)) {
-                liftSuspensionFloatsOutOfView(m_windowRegistry->canonicalizeForLookup(instanceId));
+                const QString windowId = m_windowRegistry->canonicalizeForLookup(instanceId);
+                if (!endMinimizeOnUserFloat(windowId, resolveScreenForMinimize(windowId))) {
+                    liftSuspensionFloatsOutOfView(windowId);
+                }
             }
             if (!m_minimizeFloatPolicyEnabled || !m_windowRegistry || !newMeta.isMinimized.has_value()) {
                 return;

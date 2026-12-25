@@ -96,7 +96,8 @@ void ScrollEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicate&
         }
         if (allSticky) {
             if (phase == PhosphorEngine::StickyPinPhase::Acquire && !m_context.hasStickyPin(screenId)
-                && !hasStripOnOtherDesktop(m_states.states(), screenId, key.desktop)) {
+                && !hasStripOnOtherDesktop(m_states.states(), screenId, key.desktop)
+                && !m_states.hasUserFloatOnOtherDesktop(screenId, key.desktop)) {
                 m_context.setStickyPin(screenId, key.desktop);
                 qCInfo(lcScrollEngine) << "Pinning screen" << screenId << "to desktop" << key.desktop << "(all"
                                        << managed.size() << "windows sticky)";

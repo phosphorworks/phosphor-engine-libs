@@ -432,6 +432,7 @@ QSet<int> ScrollEngine::desktopsWithActiveState() const
             desktops.insert(it.key().desktop);
         }
     }
+    desktops.unite(m_states.userFloatDesktops());
     return desktops;
 }
 
@@ -634,6 +635,7 @@ void ScrollEngine::releaseHiddenContext(const PhosphorEngine::PlacementStateKey&
     // but the seeds and the tab strips of the screen belong to the desktop in
     // view, so releaseScreenState is not for this.
     const QStringList windows = state->managedWindows();
+    const QStringList userFloats = state->userFloats();
     stashStripStructure(key, state, stripAxisForScreen(key.screenId).axis());
     if (m_windowTracker) {
         for (const QString& windowId : windows) {
@@ -661,10 +663,19 @@ void ScrollEngine::releaseHiddenContext(const PhosphorEngine::PlacementStateKey&
     m_states.removeWindowsIf([&isReleased](const QString&, const PhosphorEngine::PlacementStateKey& other) {
         return isReleased(other);
     });
+    for (const QString& windowId : userFloats) {
+        m_states.keepUserFloat(windowId, key);
+    }
     pruneContextKeyedScreenArms(isReleased);
+    // No release tells of a window that another desktop holds, so its float marker ends here with its last float.
+    const QStringList floats = allFloatingWindows();
     QStringList released = windows;
-    released.removeIf([this](const QString& windowId) {
-        return m_states.hasWindow(windowId);
+    released.removeIf([&](const QString& windowId) {
+        const bool isHeld = m_states.hasWindow(windowId);
+        if (isHeld && !floats.contains(windowId)) {
+            clearModeSpecificFloatMarker(windowId);
+        }
+        return isHeld;
     });
     for (const QString& windowId : std::as_const(released)) {
         forgetReleasedWindowMemories(windowId);

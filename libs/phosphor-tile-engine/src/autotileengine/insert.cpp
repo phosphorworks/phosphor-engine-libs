@@ -339,7 +339,12 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
         }
         return *managedSizesHere;
     };
-    if (!inserted && hasStableAppId && m_windowTracker && !migrationReAdd) {
+    // The user floated the window here before the desktop had another mode.
+    const bool floatsAgain = takeUserFloat(windowId, currentKey);
+    // The record of a window that floats on another desktop can be the one of
+    // that float.
+    if (!inserted && hasStableAppId && m_windowTracker && !migrationReAdd
+        && (floatsAgain || !floatsOnOtherContext(windowId, currentKey))) {
         using PhosphorEngine::WindowPlacement;
         // takeForReopen carries the shared accept predicate (floating slot:
         // screen match, FIFO consumption needs a real float-back) and the two
@@ -429,6 +434,9 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
     // then emits windowFloatingStateSynced so the daemon mirrors the state.
     // A window that took its parked tile keeps it: that place says more than
     // the window's float on another desktop.
+    if (floatsAgain && !state->isFloating(windowId)) {
+        state->setFloating(windowId, true);
+    }
     if (!cameBackAsTile && !state->isFloating(windowId) && insertShouldFloat(windowId, screenId)) {
         state->setFloating(windowId, true);
         // A float rule can change or stop to match, so its float has the mark of

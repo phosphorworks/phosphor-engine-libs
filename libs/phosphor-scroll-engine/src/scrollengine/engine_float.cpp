@@ -198,7 +198,8 @@ void ScrollEngine::liftFloatInHiddenContext(const QString& rawWindowId, const Ph
 {
     const QString windowId = canonicalizeForLookup(rawWindowId);
     ScrollState* const state = m_states.stateForKey(key);
-    if (!state || key == currentKeyForScreen(key.screenId) || !state->isFloating(windowId)) {
+    if (!state || key == currentKeyForScreen(key.screenId) || !state->isFloating(windowId)
+        || !state->isEngineFloat(windowId)) {
         return;
     }
     // The window has one record of each kind for all its desktops. They stay

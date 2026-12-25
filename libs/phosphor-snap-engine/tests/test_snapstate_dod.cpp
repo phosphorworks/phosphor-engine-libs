@@ -224,6 +224,7 @@ private Q_SLOTS:
     void focusMemoryAndLayerTransitions();
     void bulkQueriesAndIntoBufferReuse();
     void migrateWindowAndDesktopRemap();
+    void minimizeFloatGoesWithTheFloat();
     void pruneStaleAndCanonicalLookup();
     void compatHashViewsAndSetters();
     void zeroSteadyStateOperatorNew();
@@ -545,6 +546,45 @@ void TestSnapStateDod::migrateWindowAndDesktopRemap()
     QCOMPARE(dst.desktopForWindow(w1), 2);
     QCOMPARE(dst.desktopForWindow(w2), 0); // removed desktop becomes 0
     QCOMPARE(dst.lastUsedDesktop(), 2);
+}
+
+void TestSnapStateDod::minimizeFloatGoesWithTheFloat()
+{
+    const QString window = QStringLiteral("app|w1");
+    const QString screen = QStringLiteral("DP-1");
+    const QString zone = QStringLiteral("zone-1");
+    SnapState state(screen);
+    state.assignWindowToZone(window, zone, screen, 1);
+    state.setMinimizeFloat(window, true);
+    QVERIFY(!state.isMinimizeFloat(window));
+    state.setFloatingOnScreen(window, screen, 1);
+    QVERIFY(!state.isMinimizeFloat(window));
+    state.setMinimizeFloat(window, true);
+    QVERIFY(state.isMinimizeFloat(window));
+    state.setFloating(window, false);
+    state.setFloating(window, true);
+    QVERIFY(!state.isMinimizeFloat(window));
+    state.setMinimizeFloat(window, true);
+    state.assignWindowToZone(window, zone, screen, 1);
+    state.setFloating(window, true);
+    QVERIFY(!state.isMinimizeFloat(window));
+
+    // The mark moves with the window. A float of the user on either side stays one.
+    for (const bool isSourceMarked : {true, false}) {
+        for (const bool isTargetFloating : {false, true}) {
+            for (const bool isTargetMarked : {false, true}) {
+                SnapState source(screen);
+                SnapState target(screen);
+                source.setFloating(window, true);
+                source.setMinimizeFloat(window, isSourceMarked);
+                target.setFloating(window, isTargetFloating);
+                target.setMinimizeFloat(window, isTargetMarked);
+                source.migrateWindowTo(&target, window, screen);
+                QVERIFY(target.isFloating(window));
+                QCOMPARE(target.isMinimizeFloat(window), isSourceMarked && (!isTargetFloating || isTargetMarked));
+            }
+        }
+    }
 }
 
 void TestSnapStateDod::pruneStaleAndCanonicalLookup()

@@ -16,6 +16,7 @@
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/Utils.h>
 #include <array>
+#include <utility>
 #include <PhosphorContext/IContextResolver.h>
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
@@ -349,7 +350,7 @@ void WindowTracker::setWindowFloating(const QString& windowId, bool floating, co
         qCInfo(lcDbusWindow) << "setWindowFloating:" << windowId << refusal << "on" << screen << "- refused";
         return;
     }
-    setWindowFloatingForScreen(windowId, screen, floating, externalCaller);
+    applyFloatForScreen(windowId, screen, floating, externalCaller, FloatCause::User);
 }
 
 void WindowTracker::syncWindowFloating(const QString& windowId, bool floating)
@@ -503,11 +504,25 @@ bool WindowTracker::relayWindowFloatingChanged(const QString& windowId, bool flo
 void WindowTracker::setWindowFloatingForScreen(const QString& windowId, const QString& screenId, bool floating,
                                                const QString& externalCaller)
 {
-    applyFloatForScreen(windowId, screenId, floating, externalCaller, /*isVerdict=*/false);
+    const FloatCause cause = !externalCaller.isEmpty() ? FloatCause::User
+        : floating                                     ? FloatCause::Bridge
+                                                       : FloatCause::MinimizeEnd;
+    applyFloatForScreen(windowId, screenId, floating, externalCaller, cause);
+}
+
+PhosphorEngine::PlacementEngineBase* WindowTracker::engineOnScreen(const QString& screenId) const
+{
+    if (m_autotileEngine && m_autotileEngine->isActiveOnScreen(screenId)) {
+        return m_autotileEngine.data();
+    }
+    if (m_scrollEngine && m_scrollEngine->isActiveOnScreen(screenId)) {
+        return m_scrollEngine.data();
+    }
+    return m_snapEngine.data();
 }
 
 void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& screenId, bool floating,
-                                        const QString& externalCaller, bool isVerdict)
+                                        const QString& externalCaller, FloatCause cause)
 {
     if (!validateWindowId(windowId, QStringLiteral("set float for screen"))) {
         return;
@@ -563,21 +578,6 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
     qCInfo(lcDbusWindow) << "setWindowFloatingForScreen: windowId=" << windowId << "floating=" << floating
                          << "screen=" << effectiveScreenId;
 
-    // Classify BEFORE routing so any capture the write triggers synchronously
-    // already sees the suspension bit. The minimize-edge caller pushes fresh
-    // metadata ahead of float traffic on the same edge; the effect's mode-swap
-    // and re-minimize RE-ASSERT callers arrive later and rely on the registry
-    // bit still being set from that edge.
-    // DECLASSIFY (the unfloat side) only AFTER routing, and only
-    // conditionally: the SNAP engine's setWindowFloat reads isSuspensionFloat
-    // to gate the suspension unfloat contract (no SnapToZone rule target, no
-    // cross-monitor restore, no fallback zone — Discussion #724), and
-    // clearing the bit before the routed call turned that gate into a
-    // constant false — every suspension unfloat ran as a user float toggle.
-    if (floating && m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false)) {
-        m_service->markSuspensionFloat(windowId);
-    }
-
     // Route to the correct engine based on screen mode. Both directions go
     // through the explicit cross-engine handoff contract when the window
     // isn't yet tracked by the destination engine. The scrolling engine is
@@ -585,14 +585,8 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
     // minimize-float / unminimize-unfloat and drag ApplyFloat on EVERY
     // engine-managed screen, and routing a scrolling screen to snap would
     // apply the float bit to an engine that does not own the window.
-    PhosphorEngine::PlacementEngineBase* dest = nullptr;
-    if (m_autotileEngine && m_autotileEngine->isActiveOnScreen(effectiveScreenId)) {
-        dest = m_autotileEngine.data();
-    } else if (m_scrollEngine && m_scrollEngine->isActiveOnScreen(effectiveScreenId)) {
-        dest = m_scrollEngine.data();
-    } else if (m_snapEngine) {
-        dest = m_snapEngine.data();
-    } else {
+    PhosphorEngine::PlacementEngineBase* dest = engineOnScreen(effectiveScreenId);
+    if (!dest) {
         // Every engine QPointer null (late-shutdown D-Bus traffic): a silent
         // no-op on a public entry point is undiagnosable — log like every
         // other bail in this file.
@@ -612,9 +606,60 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
             break;
         }
     }
+    const bool isMinimized = m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false);
+    // The compositor does not wait for the desktop of the window. The engine that holds the window there keeps it.
+    if (isMinimized && source && !dest->isWindowTracked(windowId) && isWindowOffView(windowId, effectiveScreenId)) {
+        dest = std::exchange(source, nullptr);
+    }
 
-    const PhosphorEngine::IPlacementState* const stateBefore = std::as_const(*dest).stateForScreen(effectiveScreenId);
-    const bool floatedBefore = stateBefore && stateBefore->isFloating(shadowWindowId(windowId));
+    const bool snapSlotDest = dest == m_snapEngine.data();
+    PhosphorSnapEngine::SnapEngine* const snap = snapSlotDest ? m_cachedSnapEngine.data() : nullptr;
+    const auto isHeldFloating = [&] {
+        const PhosphorEngine::PlacementEngineBase& engine = *dest;
+        const auto key = engine.heldKeyForWindow(windowId);
+        const auto* const state = key ? engine.stateForContext(key->screenId, key->desktop, key->activity) : nullptr;
+        return state && state->isFloating(shadowWindowId(windowId));
+    };
+    const bool floatedBefore = snap ? snap->isFloating(windowId) : isHeldFloating();
+    if (cause == FloatCause::MinimizeEnd) {
+        if (!isMinimized && isWindowOffView(windowId, effectiveScreenId)) {
+            endMinimizeOffView(windowId, effectiveScreenId);
+            return;
+        }
+        // Only the user ends a float of the user.
+        if (isUserFloatInView(windowId, effectiveScreenId, dest)) {
+            if (!isMinimized) {
+                endMinimizeOnUserFloat(windowId, effectiveScreenId);
+            }
+            return;
+        }
+        // The compositor asks more than once. The minimize can have ended already on another desktop.
+        if (snap && !snap->zoneForWindow(windowId).isEmpty() && !m_service->isSuspensionFloat(windowId)) {
+            relayWindowFloatingChanged(windowId, false, effectiveScreenId);
+            return;
+        }
+    }
+
+    // Classify BEFORE routing so any capture the write triggers synchronously
+    // already sees the suspension bit. The minimize-edge caller pushes fresh
+    // metadata ahead of float traffic on the same edge; the effect's mode-swap
+    // and re-minimize RE-ASSERT callers arrive later and rely on the registry
+    // bit still being set from that edge.
+    // DECLASSIFY (the unfloat side) only AFTER routing, and only
+    // conditionally: the SNAP engine's setWindowFloat reads isSuspensionFloat
+    // to gate the suspension unfloat contract (no SnapToZone rule target, no
+    // cross-monitor restore, no fallback zone — Discussion #724), and
+    // clearing the bit before the routed call turned that gate into a
+    // constant false — every suspension unfloat ran as a user float toggle.
+    const bool isMinimizeCall = floating && isMinimized && cause != FloatCause::User;
+    const bool isUserFloatOfSnapping = snap && floatedBefore && !snap->isMinimizeFloat(windowId);
+    const bool isPlacedBefore = snap && !snap->zoneForWindow(windowId).isEmpty();
+    if (isMinimizeCall && !isUserFloatOfSnapping) {
+        m_service->markSuspensionFloat(windowId);
+    } else if (cause == FloatCause::User && !isMinimized) {
+        // What is left of a minimize does not limit the user.
+        m_service->clearSuspensionFloat(windowId);
+    }
 
     // Float: adopt an untracked window unconditionally (a brand-new floating
     // dialog is a valid target — fromEngineId stays empty when neither side
@@ -659,15 +704,14 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
             ? std::optional(false)
             : isHeldFloatOfEngine(windowId);
     }
-    const bool isMinimized = m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false);
     const auto isMinimizeFloat = [&] {
         const auto record = m_service->placementStore().peekExact(shadowId);
-        return isMinimized && !(record && record->slotFor(dest->engineId()).isUserFloat());
+        return isMinimizeCall && !(record && record->slotFor(dest->engineId()).isUserFloat());
     };
     // A float of the user that the engine holds already stays one.
     const bool isEngineFloat = floating && dest != m_snapEngine.data()
         && (hasLeftPlace || !holdsUserFloat(dest, windowId))
-        && (isVerdict || (isCrossingFloatOfEngine ? *isCrossingFloatOfEngine : isMinimizeFloat()));
+        && (cause == FloatCause::Verdict || (isCrossingFloatOfEngine ? *isCrossingFloatOfEngine : isMinimizeFloat()));
     bool recaptureAfterFloatWrite = false;
     bool skipDestFloatCall = false;
     if (hasLeftPlace || !dest->isWindowTracked(windowId)) {
@@ -756,10 +800,18 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
     }
     if (isEngineFloat) {
         markHeldFloatAsEngine(dest, windowId);
+    } else if (floating && cause == FloatCause::User && dest != m_snapEngine.data()) {
+        // The engine marks each float of a minimized window as its own.
+        markHeldFloatAsUser(dest, windowId);
     }
-    if (floating && !floatedBefore && isMinimized) {
-        if (const auto key = dest->heldKeyForWindow(windowId);
-            key && key->screenId == dest->heldScreenForWindow(windowId)) {
+    if (snap && floating && (cause == FloatCause::User || (cause == FloatCause::Bridge && !isMinimized))) {
+        // Also for a drag of a window whose minimize snapping refused to end.
+        snap->setMinimizeFloat(windowId, false);
+    } else if (snap && isMinimizeCall && !floatedBefore) {
+        snap->setMinimizeFloat(windowId, isPlacedBefore || isCrossingFloatOfEngine.value_or(isMinimizeFloat()));
+    }
+    if (isMinimizeCall && (!floatedBefore || hasLeftPlace)) {
+        if (const auto key = dest->heldKeyForWindow(windowId)) {
             noteSuspendedPlace(windowId, dest, *key);
         }
     } else if (!floating && !isMinimized) {
@@ -789,7 +841,6 @@ void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& 
     // while the bit is still set, stays correct for a different reason: it
     // passes fromStateChange=true, which bypasses that guard entirely.)
     if (!floating) {
-        const bool snapSlotDest = m_snapEngine && dest == m_snapEngine.data();
         if (snapSlotDest && !m_cachedSnapEngine) {
             // Reduced wiring (a non-SnapEngine in the snap slot): the
             // suspension contract cannot be evaluated, so the clear degrades

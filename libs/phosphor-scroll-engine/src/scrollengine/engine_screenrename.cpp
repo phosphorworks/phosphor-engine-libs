@@ -159,6 +159,9 @@ void ScrollEngine::renameScreen(const QString& oldPhysicalId, const QString& new
     }
     moveContextEntries(m_burstPendingApplies, oldPhysicalId, newPhysicalId, parkedContext);
     moveContextEntries(m_perScreenOverrides, oldPhysicalId, newPhysicalId, parkedContext);
+    m_states.rekeyUserFloats([&](const PlacementStateKey& key) {
+        return PhosphorEngine::placementKeyAfterRename(key, oldPhysicalId, newPhysicalId).value_or(key);
+    });
 
     // The per-screen bookkeeping.
     const bool screenSetChanged =

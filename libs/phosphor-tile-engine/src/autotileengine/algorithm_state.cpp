@@ -601,6 +601,7 @@ QSet<int> AutotileEngine::desktopsWithActiveState() const
     for (auto it = m_minFitCaps.cbegin(); it != m_minFitCaps.cend(); ++it) {
         out.insert(it.key().desktop);
     }
+    out.unite(m_states.userFloatDesktops());
     for (const PendingOverflowMove& pending : std::as_const(m_pendingOverflowMoves)) {
         if (pending.targetDesktop >= 1) {
             out.insert(pending.targetDesktop);
@@ -707,6 +708,7 @@ void AutotileEngine::releaseHiddenContext(const TilingStateKey& key)
         return other == key;
     };
     QStringList released;
+    const QStringList userFloats = userFloatsIn(key);
     m_states.removeStatesIf(
         [&isReleased](const TilingStateKey& other, PhosphorTiles::TilingState*) {
             return isReleased(other);
@@ -723,13 +725,22 @@ void AutotileEngine::releaseHiddenContext(const TilingStateKey& key)
     m_states.removeWindowsIf([&isReleased](const QString&, const TilingStateKey& other) {
         return isReleased(other);
     });
+    for (const QString& windowId : userFloats) {
+        m_states.keepUserFloat(windowId, key);
+    }
     m_dirtyBackgroundContexts.remove(key);
     m_userTunedSplitRatio.remove(key);
     m_userTunedMasterCount.remove(key);
     m_minFitCaps.remove(key);
     m_overflow.dropContexts(isReleased);
-    released.removeIf([this](const QString& windowId) {
-        return m_states.hasWindow(windowId);
+    // No release tells of a window that another desktop holds, so its float marker ends here with its last float.
+    const QStringList floats = allFloatingWindows();
+    released.removeIf([&](const QString& windowId) {
+        const bool isHeld = m_states.hasWindow(windowId);
+        if (isHeld && !floats.contains(windowId)) {
+            clearModeSpecificFloatMarker(windowId);
+        }
+        return isHeld;
     });
     if (!released.isEmpty()) {
         Q_EMIT windowsReleased(released, {key.screenId});
@@ -741,7 +752,8 @@ void AutotileEngine::liftFloatInHiddenContext(const QString& rawWindowId, const 
 {
     const QString windowId = canonicalizeForLookup(rawWindowId);
     PhosphorTiles::TilingState* const state = m_states.stateForKey(key);
-    if (!state || key == currentKeyForScreen(key.screenId) || !state->isFloating(windowId)) {
+    if (!state || key == currentKeyForScreen(key.screenId) || !state->isFloating(windowId)
+        || userFloatsIn(key).contains(windowId)) {
         return;
     }
     state->setFloating(windowId, false);

@@ -173,6 +173,7 @@ public:
     };
     FloatResult setFloating(const QString& windowId, bool floating);
     void markEngineFloat(const QString& windowId);
+    void markUserFloat(const QString& windowId);
     bool isEngineFloat(const QString& windowId) const noexcept;
 
     // ── Master count & split ratio ──

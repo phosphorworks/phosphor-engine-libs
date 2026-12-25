@@ -142,7 +142,8 @@ void AutotileEngine::syncFloatMirrorForContext(const QString& screenId, const Ti
         return;
     }
     for (const QString& windowId : m_states.trackedWindowIds()) {
-        if (m_states.membershipsForWindow(windowId).size() < 2 || !m_states.hasMembership(windowId, currentKey)
+        // Another engine can hold it on its other desktops.
+        if (!isOnSeveralDesktops(windowId) || !m_states.hasMembership(windowId, currentKey)
             || !state->containsWindow(windowId)) {
             continue;
         }
@@ -174,7 +175,9 @@ MembershipReconcileResult AutotileEngine::reconcileDesktopMemberships(const QStr
         if (!onThisScreen) {
             continue;
         }
-        collectMembershipWork(windowId, screenId, currentKey, spanOf(windowId), adoptAllowed, pending);
+        const PhosphorEngine::DesktopSpan span = spanOf(windowId);
+        forgetUserFloatsOutside(windowId, span);
+        collectMembershipWork(windowId, screenId, currentKey, span, adoptAllowed, pending);
     }
     MembershipReconcileResult result = applyMembershipWork(screenId, currentKey, pending);
     syncFloatMirrorForContext(screenId, currentKey);
@@ -202,7 +205,9 @@ MembershipReconcileResult AutotileEngine::reconcileWindowMemberships(const QStri
     }
     const TilingStateKey currentKey = currentKeyForScreen(screenId);
     QList<PendingMembership> pending;
-    collectMembershipWork(windowId, screenId, currentKey, spanOf(windowId), isAutotileScreen(screenId), pending);
+    const PhosphorEngine::DesktopSpan span = spanOf(windowId);
+    forgetUserFloatsOutside(windowId, span);
+    collectMembershipWork(windowId, screenId, currentKey, span, isAutotileScreen(screenId), pending);
     return applyMembershipWork(screenId, currentKey, pending);
 }
 
@@ -350,12 +355,86 @@ void AutotileEngine::dropFromOtherContexts(const QString& windowId, const Tiling
     // the rest, with the same hook pairing, or those states keep a tile
     // nothing reaps — pruneStaleWindows walks tracked ids, which no longer
     // name the window, and the layout goes on reserving a slot for it.
+    m_states.forgetUserFloats(windowId, [](const TilingStateKey&) {
+        return true;
+    });
     for (const TilingStateKey& key : m_states.membershipsForWindow(windowId)) {
         if (key == keepKey) {
             continue;
         }
         releaseMembership(windowId, key);
     }
+}
+
+void AutotileEngine::dropFromReleasedContext(const QString& windowId, const TilingStateKey& key)
+{
+    for (const TilingStateKey& held : m_states.membershipsForWindow(windowId)) {
+        if (held == key || held.screenId != key.screenId || !m_states.stateForKey(held)
+            || !isWindowOnContexts(windowId, {key, held})) {
+            releaseMembership(windowId, held);
+        }
+    }
+}
+
+QStringList AutotileEngine::userFloatsIn(const TilingStateKey& key) const
+{
+    const PhosphorTiles::TilingState* const state = m_states.stateForKey(key);
+    QStringList result = state ? state->floatingWindows() : QStringList{};
+    result.removeIf([&](const QString& windowId) {
+        return state->isEngineFloat(windowId) || m_overflow.isOverflowIn(windowId, key);
+    });
+    return result;
+}
+
+void AutotileEngine::forgetUserFloatsOutside(const QString& windowId, const PhosphorEngine::DesktopSpan& span)
+{
+    if (span.known) {
+        m_states.forgetUserFloats(windowId, [this, &span](const TilingStateKey& key) {
+            return !span.coversKey(key) && key.desktop != m_context.stickyPinnedDesktop(key.screenId);
+        });
+    }
+}
+
+bool AutotileEngine::takeUserFloat(const QString& windowId, const TilingStateKey& key)
+{
+    if (!m_states.takeUserFloat(windowId, key)) {
+        return false;
+    }
+    if (m_windowTracker) {
+        // The record tells how the window is on another desktop.
+        PhosphorEngine::WindowPlacement placement;
+        if (const auto stored = m_windowTracker->placementStore().peekExact(windowId)) {
+            placement = *stored;
+        }
+        placement.windowId = windowId;
+        placement.appId = currentAppIdFor(windowId);
+        placement.screenId = key.screenId;
+        placement.virtualDesktop = key.desktop;
+        placement.activity = key.activity;
+        PhosphorEngine::EngineSlot slot;
+        slot.state = PhosphorEngine::WindowPlacement::stateFloating();
+        slot.userFloat = true;
+        placement.engines.insert(engineId(), slot);
+        m_windowTracker->placementStore().record(placement);
+    }
+    return true;
+}
+
+bool AutotileEngine::isOnSeveralDesktops(const QString& windowId) const
+{
+    if (m_states.membershipsForWindow(windowId).size() > 1) {
+        return true;
+    }
+    const auto reported = m_windowRegistry ? m_windowRegistry->desktopContext(windowId) : std::nullopt;
+    return reported && (reported->sticky.value_or(false) || reported->desktopSet().value_or(QSet<int>{}).size() > 1);
+}
+
+bool AutotileEngine::floatsOnOtherContext(const QString& windowId, const TilingStateKey& key) const
+{
+    return std::ranges::any_of(m_states.membershipsForWindow(windowId), [&](const TilingStateKey& held) {
+        const PhosphorTiles::TilingState* const state = m_states.stateForKey(held);
+        return held != key && state && state->isFloating(windowId);
+    });
 }
 
 void AutotileEngine::noteBackgroundChange(const TilingStateKey& key)

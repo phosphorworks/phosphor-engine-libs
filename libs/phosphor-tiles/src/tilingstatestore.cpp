@@ -914,6 +914,13 @@ void TilingStateStore::markEngineFloat(const QString& windowId)
     }
 }
 
+void TilingStateStore::markUserFloat(const QString& windowId)
+{
+    if (const int32_t slot = findSlot(windowId); slot >= 0) {
+        m_flags[static_cast<size_t>(slot)] &= static_cast<uint8_t>(~FlagEngineFloat);
+    }
+}
+
 bool TilingStateStore::isEngineFloat(const QString& windowId) const noexcept
 {
     const int32_t slot = findSlot(windowId);

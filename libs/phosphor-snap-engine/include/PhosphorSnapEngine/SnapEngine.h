@@ -944,6 +944,15 @@ public:
 
     PhosphorEngine::IPlacementState* stateForScreen(const QString& screenId) override;
     const PhosphorEngine::IPlacementState* stateForScreen(const QString& screenId) const override;
+    const PhosphorEngine::IPlacementState* stateForContext(const QString& screenId, int desktop,
+                                                           const QString& activity) const override;
+    /// SnapState::isMinimizeFloat() of the float that isFloating() answers for.
+    bool isMinimizeFloat(const QString& windowId) const;
+    void setMinimizeFloat(const QString& windowId, bool isMinimizeFloat);
+    /// Ends the floats that a minimize made in contexts out of view. The window gets back the zones that the float took
+    /// it from. When the layout there does not have them any more, the window stays a normal float.
+    /// Returns whether there was such a float.
+    bool endMinimizeFloatsOutOfView(const QString& windowId);
 
     // ═══════════════════════════════════════════════════════════════════════════
     // Internal navigation helpers (concrete SnapEngine methods that the

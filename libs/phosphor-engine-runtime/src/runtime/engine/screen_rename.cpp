@@ -16,6 +16,7 @@
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/ScreenRuleRename.h>
 #include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorEngine/OwnWorkspaceHoldLookup.h>
 #include <PhosphorEngine/ScreenRename.h>
 #include <PhosphorRules/RuleStore.h>
@@ -45,6 +46,9 @@ void EngineRuntime::renameScreenEverywhere(const QString& oldId, const QString& 
     }
     if (auto* scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get())) {
         scroll->renameScreen(oldId, newId);
+    }
+    if (m_windowTracker) {
+        m_windowTracker->renameSuspendedPlaces(oldId, newId);
     }
     // The orders saved for a return to tiling or scrolling, the screen sets
     // of the last updateEngineScreens and the memos of what was last resolved

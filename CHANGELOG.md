@@ -335,6 +335,21 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   settings. Before, it did nothing.
 - `phosphor-placement-ipc`: a save that is refused gives `placement.toggleTiling` the `reason` `not_saved` also when the
   desktop was on. Before, it changed the mode until the next start.
+- `phosphor-tile-engine`, `phosphor-scroll-engine`: a window on several desktops keeps its tile, its column or its float
+  on one desktop when another one changes its mode. Before, it lost its place on every other desktop. A desktop that has
+  its earlier mode again also floats the window again when the user floated it there.
+- `phosphor-tile-engine`, `phosphor-scroll-engine`: a float that the user makes of a minimized window stays when the
+  window is restored. `markUserFloat()` of the engines ends the mark of `markEngineFloat()`.
+- `phosphor-engine-runtime`, `phosphor-snap-engine`: only the user ends a float that the user made. A window on several
+  desktops floats on one, is minimized on another and is restored on the first. It now floats there again, in each
+  combination of snapping, tiling and scrolling. Before, the end of the minimize ended that float. In snapping, a
+  minimize that ended on another desktop also left the window floating on the desktop where it was minimized.
+  `SnapState::isMinimizeFloat()` says whether a minimize made a float in snapping.
+  `WindowTracker::setWindowFloatingForScreen()` with `false` and no external caller now says that a minimize ended, and
+  it ends no float of the user. A host calls `WindowTracker::setWindowFloating()` when the user floats a window or ends
+  a float.
+- `phosphor-engine-runtime`: a window that is minimized while its screen shows another desktop keeps its place. Before,
+  the engine of the desktop in view could take the window over when that desktop has another mode.
 - `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: the actions that focus and cycle windows
   pass over minimized windows. So do a swap of zones and a swap with a screen of another mode. Before, these shortcuts
   chose such a window in a compositor that does not float minimized windows. `ScrollStrip::TakesNoFocus` tells the

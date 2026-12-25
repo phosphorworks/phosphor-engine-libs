@@ -8,13 +8,16 @@
 #include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/IPlacementState.h>
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <type_traits>
+#include <utility>
 
 #include <QHash>
 #include <QList>
 #include <QLoggingCategory>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <QtGlobal>
@@ -163,6 +166,7 @@ public:
     void setKeyForWindow(const QString& windowId, const PlacementStateKey& key)
     {
         m_windowMemberships.insert(windowId, {key});
+        m_userFloats.remove(windowId);
     }
 
     /// Add `key` to the window's memberships, keeping the ones it has. No-op
@@ -187,6 +191,7 @@ public:
         it.value().removeAll(key);
         if (it.value().isEmpty()) {
             m_windowMemberships.erase(it);
+            m_userFloats.remove(windowId);
         }
     }
 
@@ -194,12 +199,14 @@ public:
     void removeWindow(const QString& windowId)
     {
         m_windowMemberships.remove(windowId);
+        m_userFloats.remove(windowId);
     }
 
     /// Remove every membership and return the primary (default key when
     /// absent), mirroring QHash::take.
     PlacementStateKey takeWindow(const QString& windowId)
     {
+        m_userFloats.remove(windowId);
         return primaryOf(m_windowMemberships.take(windowId));
     }
 
@@ -341,11 +348,96 @@ public:
             keys.removeIf([&pred, &windowId](const PlacementStateKey& key) {
                 return pred(windowId, key);
             });
+            forgetUserFloats(windowId, [&pred, &windowId](const PlacementStateKey& key) {
+                return pred(windowId, key);
+            });
             if (keys.isEmpty()) {
+                m_userFloats.remove(windowId);
                 it = m_windowMemberships.erase(it);
             } else {
                 ++it;
             }
+        }
+    }
+
+    // ── Floats of the user in a context that this engine left ────────────────
+    //
+    // A window has one placement record for all its desktops. When one of them
+    // leaves the mode of the engine, the record tells how the window is on the
+    // others. So the float of the user on that desktop is kept here until the
+    // desktop has the mode again. A window that no state holds has none.
+
+    /// Remember that the user floats `windowId` in the context `key`, whose
+    /// state is gone. No effect on a window that no state holds.
+    void keepUserFloat(const QString& windowId, const PlacementStateKey& key)
+    {
+        if (hasWindow(windowId)) {
+            m_userFloats[windowId].insert(key);
+        }
+    }
+
+    /// Whether keepUserFloat() ran for the window and the context. The entry
+    /// is gone after the call.
+    bool takeUserFloat(const QString& windowId, const PlacementStateKey& key)
+    {
+        const auto it = m_userFloats.find(windowId);
+        if (it == m_userFloats.end()) {
+            return false;
+        }
+        const bool wasKept = it->remove(key);
+        if (it->isEmpty()) {
+            m_userFloats.erase(it);
+        }
+        return wasKept;
+    }
+
+    /// The desktops of all entries, for the prune of a desktop.
+    QSet<int> userFloatDesktops() const
+    {
+        QSet<int> desktops;
+        for (const QSet<PlacementStateKey>& keys : m_userFloats) {
+            for (const PlacementStateKey& key : keys) {
+                desktops.insert(key.desktop);
+            }
+        }
+        return desktops;
+    }
+
+    /// Whether a window has an entry on the screen, on another desktop than `desktop`. No desktop stands for all the
+    /// others then.
+    bool hasUserFloatOnOtherDesktop(const QString& screenId, int desktop) const
+    {
+        return std::ranges::any_of(m_userFloats, [&](const QSet<PlacementStateKey>& keys) {
+            return std::ranges::any_of(keys, [&](const PlacementStateKey& key) {
+                return key.screenId == screenId && key.desktop != desktop;
+            });
+        });
+    }
+
+    /// Drop the entries of `windowId` whose context matches `pred`.
+    void forgetUserFloats(const QString& windowId, const std::function<bool(const PlacementStateKey&)>& pred)
+    {
+        const auto it = m_userFloats.find(windowId);
+        if (it != m_userFloats.end()) {
+            it->removeIf(pred);
+            if (it->isEmpty()) {
+                m_userFloats.erase(it);
+            }
+        }
+    }
+
+    /// Give each entry the context that `renamed` returns, all at once. An
+    /// entry without one goes.
+    void rekeyUserFloats(const std::function<std::optional<PlacementStateKey>(const PlacementStateKey&)>& renamed)
+    {
+        for (QSet<PlacementStateKey>& keys : m_userFloats) {
+            QSet<PlacementStateKey> moved;
+            for (const PlacementStateKey& key : std::as_const(keys)) {
+                if (const auto to = renamed(key)) {
+                    moved.insert(*to);
+                }
+            }
+            keys = moved;
         }
     }
 
@@ -375,6 +467,7 @@ private:
 
     QHash<PlacementStateKey, StateT*> m_states; ///< key -> owning state (Qt-parent-owned by engine)
     QHash<QString, QList<PlacementStateKey>> m_windowMemberships; ///< windowId -> every state holding it
+    QHash<QString, QSet<PlacementStateKey>> m_userFloats; ///< windowId -> contexts of keepUserFloat()
     ContextKeyResolver m_contextKeyResolver;
 };
 
