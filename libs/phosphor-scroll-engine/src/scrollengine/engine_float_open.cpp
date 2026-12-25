@@ -84,14 +84,8 @@ void ScrollEngine::finishFloatedOpen(ScrollState* state, const QString& windowId
                                      int minHeight, bool migration, bool oversized, bool placedBefore,
                                      const PhosphorEngine::WindowPlacement* record, bool engineDecided)
 {
-    state->addFloating(windowId);
+    state->addFloating(windowId, engineDecided);
     seedFloatRestoreForOpen(windowId, minWidth, minHeight);
-    // Set before the announce below, because the daemon can answer it with a
-    // capture. A float from a record takes the record's mark. A re-entry with
-    // neither keeps the mark of its entry.
-    if (engineDecided || record) {
-        m_floatRestore[windowId].engineDecided = engineDecided;
-    }
     // Engine-decided or record-decided, the float carries the mode marker
     // like every other float this engine makes: isModeSpecificFloated has to
     // answer true or the daemon captures the scroll-mode float into the snap

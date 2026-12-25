@@ -953,6 +953,9 @@ public:
                        ///< the source BEFORE handoffRelease drops its tracking.
         QStringList sourceZoneIds; ///< zones the window held at source (empty if not snapped)
         bool wasFloating = false; ///< window was floating in source engine
+        /// With @ref wasFloating: the float is the verdict of an engine or the host, and not the word of the user
+        /// (EngineSlot::engineDecided).
+        bool isEngineFloat = false;
         bool heldFocus = false; ///< the window held compositor focus at
                                 ///< handoff time, per the daemon's
                                 ///< windowActivated tracking. Receivers seed

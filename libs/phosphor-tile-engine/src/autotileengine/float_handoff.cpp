@@ -448,6 +448,9 @@ void AutotileEngine::handoffReceive(const HandoffContext& ctx)
     // A non-floating arrival gets tiled (the layout engine picks the slot)
     // — drag-from-another-autotile-screen typically falls here.
     state->setFloating(windowId, ctx.wasFloating);
+    if (ctx.wasFloating && ctx.isEngineFloat) {
+        state->markEngineFloat(windowId);
+    }
     // Keep the memory algorithm's bookkeeping consistent for a non-floating
     // arrival — symmetric with the removal hook in handoffRelease.
     notifyAlgorithmWindowAdded(state, ctx.toScreenId, windowId);
@@ -875,6 +878,11 @@ void AutotileEngine::setWindowFloat(const QString& rawWindowId, bool shouldFloat
     }
 
     state->setFloating(windowId, shouldFloat);
+    if (shouldFloat && isMinimizedOrSuspended(windowId)) {
+        // The float of a minimize lasts until the window shows again, so it is
+        // not a float of the user.
+        state->markEngineFloat(windowId);
+    }
     // Only the context of the state that changed: the window's primary one.
     const TilingStateKey floatedKey = m_states.keyForWindow(windowId);
     if (m_overflow.isOverflowIn(windowId, floatedKey)) {

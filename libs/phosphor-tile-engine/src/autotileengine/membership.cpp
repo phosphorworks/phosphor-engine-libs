@@ -91,8 +91,7 @@ void AutotileEngine::collectMembershipWork(const QString& windowId, const QStrin
     // strict seed and the effect's catch-scan both defer a hidden window, and
     // a tile granted here would hold a layout slot for something the user
     // cannot see. Its unminimize re-announces it, which adopts it then.
-    const bool minimized = (m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false))
-        || (m_windowTracker && m_windowTracker->isSuspensionFloat(windowId));
+    const bool minimized = isMinimizedOrSuspended(windowId);
     entry.adopt = adoptAllowed && span.coversKey(currentKey) && !m_states.hasMembership(windowId, currentKey)
         && !minimized && shouldTileWindow(windowId);
     if (entry.adopt || !entry.stale.isEmpty()) {
@@ -238,17 +237,26 @@ bool AutotileEngine::adoptIntoContext(const QString& windowId, const TilingState
     // float is no choice of the user: it says only that the window did not
     // fit there, so it carries nothing, and this context's own layout decides.
     bool wasFloating = false;
+    bool isEngineFloat = false;
+    const bool floatsElsewhere =
+        std::ranges::any_of(m_states.membershipsForWindow(windowId), [&](const TilingStateKey& held) {
+            const PhosphorTiles::TilingState* heldState = m_states.stateForKey(held);
+            return heldState && heldState->isFloating(windowId);
+        });
     for (const TilingStateKey& held : m_states.membershipsForWindow(windowId)) {
         if (const PhosphorTiles::TilingState* heldState = m_states.stateForKey(held);
             heldState && heldState->isFloating(windowId) && !m_overflow.isOverflowIn(windowId, held)) {
             wasFloating = true;
-            break;
+            isEngineFloat = heldState->isEngineFloat(windowId);
+            if (!isEngineFloat) {
+                break;
+            }
         }
     }
     QScopeGuard clearArrival([this] {
         m_migrationArrival.reset();
     });
-    m_migrationArrival = MigrationArrival{windowId, wasFloating};
+    m_migrationArrival = MigrationArrival{windowId, wasFloating, isEngineFloat};
     // insertWindow ADDS the current key (its tail is an addMembership), so
     // the window's other contexts survive; on a refusal it drops only that
     // key and sweeps the per-window caches only when no context is left.
@@ -269,10 +277,16 @@ bool AutotileEngine::adoptIntoContext(const QString& windowId, const TilingState
     // Same passive float-state sync the other insert callers perform, so a
     // window this insert floated does not desync from the daemon until its
     // next add.
-    emitInsertFloatStateSync(windowId, key.screenId);
+    const bool isTile = state && state->containsWindow(windowId) && !state->isFloating(windowId);
+    if (floatsElsewhere && isTile) {
+        // The daemon's mirror is per window and still says floating.
+        Q_EMIT windowFloatingStateSynced(windowId, false, key.screenId);
+    } else {
+        emitInsertFloatStateSync(windowId, key.screenId);
+    }
     qCInfo(PhosphorTileEngine::lcTileEngine)
         << "reconcileDesktopMemberships: adopted" << windowId << "into desktop" << key.desktop << "of" << key.screenId
-        << (wasFloating ? "as floating" : "as a tile");
+        << (isTile ? "as a tile" : "as floating");
     return true;
 }
 

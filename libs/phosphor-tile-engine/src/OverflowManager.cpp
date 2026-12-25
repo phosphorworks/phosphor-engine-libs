@@ -309,19 +309,6 @@ void OverflowManager::migrateWindow(const QString& windowId)
     m_contexts.remove(windowId);
 }
 
-void OverflowManager::clearForRemovedScreens(const QSet<QString>& activeScreens)
-{
-    QStringList toRemove;
-    for (auto it = m_windowToScreen.constBegin(); it != m_windowToScreen.constEnd(); ++it) {
-        if (!activeScreens.contains(it.value())) {
-            toRemove.append(it.key());
-        }
-    }
-    for (const QString& wid : toRemove) {
-        clearOverflow(wid);
-    }
-}
-
 bool OverflowManager::isEmpty() const
 {
     return m_windowToScreen.isEmpty();

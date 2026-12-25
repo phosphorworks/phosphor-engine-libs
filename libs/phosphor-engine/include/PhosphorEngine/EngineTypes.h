@@ -269,6 +269,9 @@ struct MembershipReconcileResult
     QList<std::pair<QString, PlacementStateKey>> released;
     /// (windowId, key) memberships granted.
     QList<std::pair<QString, PlacementStateKey>> adopted;
+    /// The part of @c adopted that floats only because the window is
+    /// minimized. The float ends when the window shows again.
+    QList<std::pair<QString, PlacementStateKey>> suspended;
 
     bool isEmpty() const
     {

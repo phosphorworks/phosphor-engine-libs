@@ -319,6 +319,15 @@ public:
     void setFloating(const QString& windowId, bool floating);
 
     /**
+     * @brief Say that the user did not make the float that the window has here
+     *
+     * Nothing happens for a window that does not float here. The mark ends
+     * with the float: a window that tiles and floats again has none.
+     */
+    void markEngineFloat(const QString& windowId);
+    bool isEngineFloat(const QString& windowId) const;
+
+    /**
      * @brief Get list of floating windows
      */
     QStringList floatingWindows() const override;

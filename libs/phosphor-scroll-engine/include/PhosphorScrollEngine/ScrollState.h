@@ -46,9 +46,29 @@ public:
         return m_strip;
     }
 
-    void addFloating(const QString& windowId)
+    /// @p isEngineFloat says that the engine or the host floats the window, and not the user. The engine floats a
+    /// window that no column can hold, one of a float rule or of the sticky handling, and one that the strip refuses.
+    /// The placement capture writes the mark into the record's slot (EngineSlot::engineDecided). The reopen gives that
+    /// record to no other window of the app. The window's own record still floats it.
+    void addFloating(const QString& windowId, bool isEngineFloat = false)
     {
         m_floating.insert(windowId);
+        if (isEngineFloat) {
+            m_engineFloats.insert(windowId);
+        } else {
+            m_engineFloats.remove(windowId);
+        }
+    }
+    /// Give the float of the window the mark of addFloating(). No effect on a window that does not float.
+    void markEngineFloat(const QString& windowId)
+    {
+        if (m_floating.contains(windowId)) {
+            m_engineFloats.insert(windowId);
+        }
+    }
+    bool isEngineFloat(const QString& windowId) const
+    {
+        return m_engineFloats.contains(windowId);
     }
     /// Whether anything floats out of this strip, without building the sorted
     /// list floatingWindows() returns — the emptiness question has a caller on
@@ -68,6 +88,7 @@ public:
             m_lastFloatingFocus.clear();
             m_floatingHasFocus = false;
         }
+        m_engineFloats.remove(windowId);
         return m_floating.remove(windowId);
     }
 
@@ -358,6 +379,8 @@ private:
     QString m_screenId;
     ScrollStrip m_strip;
     QSet<QString> m_floating;
+    /// The windows of m_floating that the user did not float
+    QSet<QString> m_engineFloats;
     QString m_lastFloatingFocus;
     bool m_floatingHasFocus = false;
     int m_lastAppliedViewOffset = 0;

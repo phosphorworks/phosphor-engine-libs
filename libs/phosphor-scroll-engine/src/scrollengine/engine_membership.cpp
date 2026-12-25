@@ -17,9 +17,11 @@
 // a change to the window's desktop set), and it ADDS memberships where every
 // path in that file moves or drops them.
 
+#include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 
+#include "evacueepark_p.h"
 #include "scrollenginelogging.h"
 
 #include <algorithm>
@@ -121,8 +123,12 @@ MembershipReconcileResult ScrollEngine::applyMembershipWork(const QString& scree
         // and the one it is leaving is the one that knows (F1001). The release
         // then finds it still floating where it was adopted and keeps the
         // float mirror.
-        if (entry.adopt && adoptIntoContext(entry.windowId, currentKey)) {
+        bool isSuspended = false;
+        if (entry.adopt && adoptIntoContext(entry.windowId, currentKey, isSuspended)) {
             result.adopted.append({entry.windowId, currentKey});
+            if (isSuspended) {
+                result.suspended.append({entry.windowId, currentKey});
+            }
             touchedCurrent = true;
         }
         for (const PlacementStateKey& stale : entry.stale) {
@@ -178,7 +184,28 @@ MembershipReconcileResult ScrollEngine::reconcileDesktopMemberships(const QStrin
         collectMembershipWork(windowId, screenId, currentKey, span,
                               adoptAllowed || (!span.sticky && m_scrollingScreens.contains(screenId)), pending);
     }
-    return applyMembershipWork(screenId, currentKey, pending);
+    const MembershipReconcileResult result = applyMembershipWork(screenId, currentKey, pending);
+    syncFloatMirrorForContext(screenId, currentKey);
+    return result;
+}
+
+void ScrollEngine::syncFloatMirrorForContext(const QString& screenId, const PlacementStateKey& currentKey)
+{
+    // Float is per desktop here and per window in the daemon's mirror, which
+    // keeps what it heard last. So the desktop that the screen just entered
+    // tells the state of each window that has a place on several desktops, as
+    // the tile engine does. The daemon drops a repeat.
+    QList<QPair<QString, bool>> held;
+    if (const ScrollState* state = m_states.stateForKey(currentKey)) {
+        for (const QString& windowId : state->managedWindows()) {
+            if (m_states.membershipsForWindow(windowId).size() > 1) {
+                held.append({windowId, state->isFloating(windowId)});
+            }
+        }
+    }
+    for (const auto& [windowId, isFloating] : std::as_const(held)) {
+        Q_EMIT windowFloatingStateSynced(windowId, isFloating, screenId);
+    }
 }
 
 MembershipReconcileResult ScrollEngine::reconcileWindowMemberships(const QString& rawWindowId,
@@ -222,8 +249,9 @@ MembershipReconcileResult ScrollEngine::reconcileWindowMemberships(const QString
     return applyMembershipWork(screenId, currentKey, pending);
 }
 
-bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStateKey& key)
+bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStateKey& key, bool& isSuspended)
 {
+    isSuspended = false;
     ScrollState* state = stateForKey(key, true);
     if (!state) {
         return false;
@@ -248,8 +276,22 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
     // float mirror still saying "floating".
     int minWidth = 0;
     int minHeight = 0;
-    bool sourceFloating = false;
-    for (const PlacementStateKey& other : m_states.membershipsForWindow(windowId)) {
+    // A minimized window is adopted floating whatever holds it elsewhere: only
+    // the desktop where the user minimized it floats it.
+    const bool isMinimized = isMinimizedOrSuspended(windowId);
+    bool sourceFloating = isMinimized;
+    const QList<PlacementStateKey> heldElsewhere = m_states.membershipsForWindow(windowId);
+    // A float of the user anywhere is the user's here too.
+    bool floatsElsewhere = false;
+    bool isEngineFloat = true;
+    for (const PlacementStateKey& other : heldElsewhere) {
+        const ScrollState* source = m_states.stateForKey(other);
+        if (source && source->isFloating(windowId)) {
+            floatsElsewhere = true;
+            isEngineFloat = isEngineFloat && source->isEngineFloat(windowId);
+        }
+    }
+    for (const PlacementStateKey& other : heldElsewhere) {
         const ScrollState* source = m_states.stateForKey(other);
         if (!source) {
             continue;
@@ -280,6 +322,19 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
             break;
         }
     }
+    // The place that the window had on this desktop before its output went
+    // away says more than its float on another desktop. The insert below takes
+    // a granted column. A minimized window gives the column up, and it gets one
+    // when it is shown again.
+    if (sourceFloating && m_evacueePark) {
+        const auto granted = m_evacueePark->grants.constFind(key);
+        if (!isMinimized && granted != m_evacueePark->grants.cend() && granted->contains(windowId)
+            && granted->value(windowId) == ScrollEvacueePark::Seat::Tile) {
+            sourceFloating = false;
+        } else {
+            m_evacueePark->takeGrant(key, windowId);
+        }
+    }
     // Membership BEFORE the insert, matching windowOpened: the insert can
     // emit windowFloatingStateSynced, and a subscriber querying back
     // synchronously must already see the window as this engine's.
@@ -288,10 +343,22 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
         // Floating on the desktop it came from, so floating here. The
         // FloatRestore entry and the mode-float marker are per window and
         // already describe it; nothing announces, because the daemon's
-        // mirror already says floating.
-        state->addFloating(windowId);
+        // mirror already says floating. A minimized window that floats on no
+        // desktop has neither, and the entry keeps its minimum size.
+        state->addFloating(windowId, isEngineFloat);
+        isSuspended = !floatsElsewhere;
+        if (!floatsElsewhere) {
+            seedFloatRestoreForOpen(windowId, minWidth, minHeight);
+        }
+        // A float takes no stashed tile, so the stash must not wait for it.
+        consumeStripStashTileForFloat(state, key, windowId);
         qCInfo(lcScrollEngine) << "reconcileDesktopMemberships: adopted" << windowId << "into desktop" << key.desktop
                                << "of" << key.screenId << "as floating";
+        if (!floatsElsewhere) {
+            // The daemon ends this float when the window shows again.
+            m_scrollFloatedWindows.insert(windowId);
+            Q_EMIT windowFloatingStateSynced(windowId, true, key.screenId);
+        }
         Q_EMIT placementChanged(key.screenId);
         return true;
     }
@@ -330,6 +397,10 @@ bool ScrollEngine::adoptIntoContext(const QString& windowId, const PlacementStat
     }
     qCInfo(lcScrollEngine) << "reconcileDesktopMemberships: adopted" << windowId << "into desktop" << key.desktop
                            << "of" << key.screenId;
+    if (floatsElsewhere && state->strip().containsWindow(windowId)) {
+        // The daemon's mirror is per window and still says floating.
+        Q_EMIT windowFloatingStateSynced(windowId, false, key.screenId);
+    }
     Q_EMIT placementChanged(key.screenId);
     return true;
 }

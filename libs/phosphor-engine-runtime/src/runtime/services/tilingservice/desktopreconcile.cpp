@@ -163,7 +163,8 @@ void TilingService::applyMembershipResult(PhosphorEngine::IPlacementEngine* engi
     if (lifecycleEngine && m_windowTracker) {
         // An engine can take the float of a minimized window along to the desktop that comes into view.
         for (const auto& [windowId, key] : result.adopted) {
-            m_windowTracker->noteCopiedSuspension(windowId, engine, key);
+            m_windowTracker->noteCopiedSuspension(windowId, engine, key,
+                                                  result.suspended.contains(std::pair(windowId, key)));
         }
     }
     QSet<QString> fullyReleased;
@@ -759,6 +760,14 @@ QVariantMap TilingService::applyWindowContextEdit(const QString& windowId, const
         return true;
     };
 
+    // The window changes no screen here, so no float after it continues the one of the engine.
+    const auto releaseHere = [this, &canonicalId] {
+        releaseWindowTracking(canonicalId);
+        if (m_windowTracker) {
+            m_windowTracker->forgetReleasedEngineFloat(canonicalId);
+        }
+    };
+
     switch (edge.kind) {
     case WindowContextEdge::Kind::Unclassifiable:
         return verdict;
@@ -770,7 +779,7 @@ QVariantMap TilingService::applyWindowContextEdit(const QString& windowId, const
         return verdict;
     case WindowContextEdge::Kind::Departed:
         if (edge.genuineMove && trackedAfter) {
-            releaseWindowTracking(canonicalId);
+            releaseHere();
         }
         if (wasTrackedBefore || managed) {
             verdict.insert(QStringLiteral("releaseLocalClaims"), true);
@@ -781,7 +790,7 @@ QVariantMap TilingService::applyWindowContextEdit(const QString& windowId, const
         if (!managed) {
             if (!edge.becameEverywhere && (edge.genuineMove || edge.onlyInView)) {
                 if (trackedAfter) {
-                    releaseWindowTracking(canonicalId);
+                    releaseHere();
                 }
                 const bool owedFree =
                     edge.genuineMove && (wasTiledBefore || m_owedFreePlacementFromTiling.contains(canonicalId));
@@ -800,7 +809,7 @@ QVariantMap TilingService::applyWindowContextEdit(const QString& windowId, const
         m_owedFreePlacementFromTiling.remove(canonicalId);
         if (m_windowTracker && m_windowTracker->isWindowExcluded(canonicalId, effectiveScreen)) {
             if (trackedAfter) {
-                releaseWindowTracking(canonicalId);
+                releaseHere();
             }
             verdict.insert(QStringLiteral("releaseLocalClaims"), true);
             verdict.insert(QStringLiteral("action"), QStringLiteral("arrived_excluded"));
@@ -835,7 +844,7 @@ QVariantMap TilingService::applyWindowContextEdit(const QString& windowId, const
         }
         if (!managed && (wasTrackedBefore || trackedAfter) && edge.onlyInView) {
             if (trackedAfter) {
-                releaseWindowTracking(canonicalId);
+                releaseHere();
             }
             forgetTiledWindow(canonicalId);
             m_owedFreePlacementFromTiling.remove(canonicalId);

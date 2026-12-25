@@ -264,6 +264,16 @@ void TilingState::setFloating(const QString& windowId, bool floating)
     notifyStateChanged();
 }
 
+void TilingState::markEngineFloat(const QString& windowId)
+{
+    m_store.markEngineFloat(windowId);
+}
+
+bool TilingState::isEngineFloat(const QString& windowId) const
+{
+    return m_store.isEngineFloat(windowId);
+}
+
 QStringList TilingState::floatingWindows() const
 {
     return m_store.floatingWindows();

@@ -175,16 +175,6 @@ public:
     void migrateWindow(const QString& windowId);
 
     /**
-     * @brief Clear overflow entries for windows on screens not in the active set
-     *
-     * Used during screen deactivation to clean up orphaned overflow entries
-     * that weren't caught by takeForScreen().
-     *
-     * @param activeScreens Set of currently active autotile screen names
-     */
-    void clearForRemovedScreens(const QSet<QString>& activeScreens);
-
-    /**
      * @brief Check if there are any overflow windows tracked
      * @return true if no overflow windows are tracked on any screen
      */

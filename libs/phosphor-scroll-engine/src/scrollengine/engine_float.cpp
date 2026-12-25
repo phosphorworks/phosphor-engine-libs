@@ -54,12 +54,10 @@ bool ScrollEngine::floatWindowInternal(ScrollState* state, const PhosphorEngine:
         qCWarning(lcScrollEngine) << "floatWindowInternal:" << windowId
                                   << "tracked but absent from strip and floating set on" << key.screenId
                                   << "— healing by adopting as floating";
-        state->addFloating(windowId);
+        state->addFloating(windowId, engineDecided);
         if (!m_floatRestore.contains(windowId)) {
             m_floatRestore.insert(windowId, FloatRestore{});
         }
-        // This float sets the mark. A stale entry does not keep the mark of an older float.
-        m_floatRestore[windowId].engineDecided = engineDecided;
         m_scrollFloatedWindows.insert(windowId);
         // Drop the per-window memories, the rect included (the main path keeps
         // it as the float-back guard, but a residue has no column rect worth
@@ -80,7 +78,6 @@ bool ScrollEngine::floatWindowInternal(ScrollState* state, const PhosphorEngine:
     }
     FloatRestore restore;
     restore.column = columnIdx;
-    restore.engineDecided = engineDecided;
     const Column& sourceColumn = state->strip().columns().at(columnIdx);
     // Captured VERBATIM, a full width included, and that is the intended
     // trade rather than an oversight.
@@ -152,7 +149,7 @@ bool ScrollEngine::floatWindowInternal(ScrollState* state, const PhosphorEngine:
             restore.tabbedHeightHeirIntent = state->strip().windowHeightIntent(restore.tabbedHeightHeirId);
         }
     }
-    state->addFloating(windowId);
+    state->addFloating(windowId, engineDecided);
     if (wasActiveTile) {
         state->setLastFloatingFocus(windowId);
         state->setFloatingHasFocus(true);
@@ -252,6 +249,7 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
     // held them — the capture is what lets the insert-refused restore arm
     // put the pair back.
     const bool wasFloatFocus = state->floatingHasFocus() && state->lastFloatingFocus() == windowId;
+    const bool wasEngineFloat = state->isEngineFloat(windowId);
 
     if (!state->removeFloating(windowId)) {
         // This engine holds no float for the window — but the SHARED float
@@ -366,7 +364,7 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
         // inconsistency floatWindowInternal warns about. Put it back.
         qCWarning(lcScrollEngine) << "unfloatWindowInternal: every insert refused for" << windowId
                                   << "— restoring floating state";
-        state->addFloating(windowId);
+        state->addFloating(windowId, wasEngineFloat);
         if (hadSlot) {
             m_floatRestore.insert(windowId, restore);
         }
@@ -442,7 +440,10 @@ bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& wind
         // the pair when this window held it (the wasFloatFocus capture above
         // exists for the refusal arm's restore, not for a second clear).
     }
-    m_scrollFloatedWindows.remove(windowId);
+    // The marker is per window. It stays while the window floats on another desktop.
+    if (!allFloatingWindows().contains(windowId)) {
+        m_scrollFloatedWindows.remove(windowId);
+    }
     // contextScreen, not the caller's raw screenId — the same fallback form
     // floatWindowInternal uses, so an empty caller hint cannot mislabel the
     // announcement's screen (both current callers pass a matching screen;
@@ -560,7 +561,10 @@ void ScrollEngine::setWindowFloatAnnounced(const QString& rawWindowId, bool shou
     }
 
     if (shouldFloat) {
-        floatWindowInternal(state, key, windowId, screenId, announce);
+        // The float of a minimize lasts until the window shows again, so it is
+        // not a float of the user.
+        floatWindowInternal(state, key, windowId, screenId, announce, /*applyAfter=*/true,
+                            /*engineDecided=*/isMinimizedOrSuspended(windowId));
     } else {
         unfloatWindowInternal(state, windowId, key.screenId, true, announce);
     }

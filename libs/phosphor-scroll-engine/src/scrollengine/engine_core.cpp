@@ -1300,6 +1300,14 @@ bool ScrollEngine::isWindowFloatingInScroll(const QString& windowId) const
     return state && state->isFloating(id);
 }
 
+void ScrollEngine::markEngineFloat(const QString& windowId)
+{
+    const QString id = canonicalizeForLookup(windowId);
+    if (ScrollState* const state = stateForWindow(id)) {
+        state->markEngineFloat(id);
+    }
+}
+
 QStringList ScrollEngine::allFloatingWindows() const
 {
     QStringList all;

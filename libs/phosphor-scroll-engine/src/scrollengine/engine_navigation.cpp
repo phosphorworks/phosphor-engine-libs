@@ -512,15 +512,14 @@ void ScrollEngine::adoptAsFloatAfterRefusal(ScrollState* owner, const QString& w
     // deliberately not carried. The contains-guard keeps a pre-existing real
     // entry authoritative. Focus-memory seeding stays at the call sites:
     // only the mover leg holds compositor focus.
-    owner->addFloating(windowId);
+    // The strip refused the window, so the engine floats it.
+    owner->addFloating(windowId, /*isEngineFloat=*/true);
     if (!m_floatRestore.contains(windowId)) {
         FloatRestore restore;
         restore.minWidth = minSize.width();
         restore.minHeight = minSize.height();
         m_floatRestore.insert(windowId, restore);
     }
-    // The strip refused the window, so the engine floated it.
-    m_floatRestore[windowId].engineDecided = true;
     m_scrollFloatedWindows.insert(windowId);
     m_lastAppliedRect.remove(windowId);
     m_parkedScrollEdge.remove(windowId);
