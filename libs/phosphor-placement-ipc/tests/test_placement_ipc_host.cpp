@@ -102,6 +102,134 @@ private Q_SLOTS:
         }
     }
 
+    // Each value and each end of a range in the table works, and one outside does not.
+    void eachDescribedValueWorks()
+    {
+        useMode(kScreenA, PhosphorZones::AssignmentEntry::Scrolling);
+        QTRY_COMPARE(currentStatus()->scrollingScreens, QStringList{kScreenA});
+        pushWindow(QStringLiteral("Text"), QRect(100, 100, 800, 600));
+        m_runtime->tilingService()->windowOpened(kWindow, kScreenA, 0, 0);
+        QTRY_COMPARE(columnCount(kScreenA), 1);
+        const QHash<QString, QJsonValue> usual{{QStringLiteral("windowId"), kWindow},
+                                               {QStringLiteral("screen"), kScreenA},
+                                               {QStringLiteral("activity"), QString()},
+                                               {QStringLiteral("mode"), QString(Mode::Snapping)},
+                                               {QStringLiteral("slot"), 1},
+                                               {QStringLiteral("column"), 0},
+                                               {QStringLiteral("from"), 0},
+                                               {QStringLiteral("to"), 0},
+                                               {QStringLiteral("desktop"), 1},
+                                               {QStringLiteral("dx"), 0},
+                                               {QStringLiteral("dy"), 0},
+                                               {QStringLiteral("delta"), 1},
+                                               {QStringLiteral("edges"), QJsonArray{QStringLiteral("left")}}};
+        useZones(kScreenB);
+        const auto layoutOfKind = [this](const QJsonValue& kind) {
+            return call(Target::Layouts, QStringLiteral("list"), {kind})
+                .result.toArray()
+                .at(0)[QLatin1StringView("id")];
+        };
+        int checked = 0;
+        const QStringList targets = m_router->listTargets();
+        for (const QString& target : targets) {
+            const QList<PhosphorIpc::IpcFunctionInfo> table = m_router->functionInfo(target);
+            for (const PhosphorIpc::IpcFunctionInfo& function : table) {
+                for (qsizetype i = 0; i < function.arguments.size(); ++i) {
+                    const PhosphorIpc::IpcArgumentInfo& argument = function.arguments.at(i);
+                    QJsonArray good = argument.allowedValues;
+                    QJsonArray bad;
+                    if (!good.isEmpty()) {
+                        bad.append(good.last().isString() ? QJsonValue(QStringLiteral("other")) : QJsonValue(0));
+                    }
+                    if (argument.minimum) {
+                        good.append(*argument.minimum);
+                        bad.append(*argument.minimum - 1);
+                    }
+                    if (argument.maximum) {
+                        good.append(*argument.maximum);
+                        bad.append(*argument.maximum + 1);
+                    }
+                    const auto callWith = [&](const QJsonValue& value) {
+                        QJsonArray args;
+                        for (qsizetype other = 0; other < function.arguments.size(); ++other) {
+                            args.append(usual.value(function.arguments.at(other).name));
+                        }
+                        if (target == Target::Layouts && function.name == QLatin1StringView("edit")
+                            && (value == LayoutKind::Zones || value == LayoutKind::Algorithm)) {
+                            args[0] = layoutOfKind(value); // The editor opens no new one of these.
+                        }
+                        args[i] = usual.value(argument.name).isArray() ? QJsonValue(QJsonArray{value}) : value;
+                        return call(target, function.name, args);
+                    };
+                    const QString name = target + QLatin1Char('.') + function.name + QLatin1Char(' ') + argument.name;
+                    // The codes of a value that is outside. EMPTY_SLOT is a number that is inside.
+                    const auto isOutside = [&](const QJsonValue& value) {
+                        static const QStringList codes{QStringLiteral("INVALID_ARG"), QString(Error::NoDesktop),
+                                                       QString(Error::NoColumn)};
+                        return codes.contains(callWith(value).errorCode);
+                    };
+                    for (const QJsonValue& value : std::as_const(good)) {
+                        QVERIFY2(!isOutside(value), qPrintable(name));
+                        ++checked;
+                    }
+                    for (const QJsonValue& value : std::as_const(bad)) {
+                        QVERIFY2(isOutside(value), qPrintable(name));
+                    }
+                }
+            }
+        }
+        QVERIFY(checked > 30);
+    }
+
+    // A client warns before a change that stays. `assignments.apply`, `assignments.applySlot` and
+    // `placement.toggleTiling` have no effect in the table, because an argument or a setting decides it.
+    void theTableTellsWhichFunctionsSave()
+    {
+        QStringList saved;
+        QStringList temporary;
+        const QStringList targets = m_router->listTargets();
+        for (const QString& target : targets) {
+            const QList<PhosphorIpc::IpcFunctionInfo> table = m_router->functionInfo(target);
+            for (const PhosphorIpc::IpcFunctionInfo& function : table) {
+                if (function.effect) {
+                    (*function.effect == PhosphorIpc::IpcEffect::Saved ? saved : temporary)
+                        .append(target + QLatin1Char('.') + function.name);
+                }
+            }
+        }
+        saved.sort();
+        temporary.sort();
+        QCOMPARE(saved,
+                 QStringList({QStringLiteral("assignments.setSlots"), QStringLiteral("layouts.duplicate"),
+                              QStringLiteral("layouts.importFile"), QStringLiteral("layouts.remove"),
+                              QStringLiteral("layouts.save"), QStringLiteral("layouts.setFlags"),
+                              QStringLiteral("rules.remove"), QStringLiteral("rules.save"),
+                              QStringLiteral("rules.setEnabled"), QStringLiteral("screens.setVirtual"),
+                              QStringLiteral("settings.set")}));
+        QCOMPARE(temporary,
+                 QStringList({QStringLiteral("overlay.hide"), QStringLiteral("overlay.highlight"),
+                              QStringLiteral("overlay.show"), QStringLiteral("settings.endPreview"),
+                              QStringLiteral("settings.preview")}));
+    }
+
+    // Without a pixel size, the size comes from the scale, which the compositor tells late.
+    void aNewScaleReadsTheScreensAgain()
+    {
+        subscribe(Target::Screens, Event::Changed);
+        PhosphorScreens::ScreenManager* const manager = m_runtime->screenManager();
+        const PhosphorScreens::PhysicalScreen screen = manager->screens().constFirst();
+        // Only the signal of the scale tells about each change.
+        using Signal = void (PhosphorScreens::ScreenManager::*)(const PhosphorScreens::PhysicalScreen&);
+        int number = 7;
+        for (const Signal signal : {Signal(&PhosphorScreens::ScreenManager::logicalScaleChanged),
+                                    Signal(&PhosphorScreens::ScreenManager::logicalScaleSensorMapped)}) {
+            m_events.clear();
+            m_screens->renameSilently(0, QStringLiteral("DP-%1").arg(++number));
+            Q_EMIT(manager->*signal)(screen);
+            QTRY_COMPARE(m_events.size(), 1);
+        }
+    }
+
     void status()
     {
         const std::optional<PlacementStatus> status = currentStatus();
@@ -982,8 +1110,39 @@ private Q_SLOTS:
                 QTRY_COMPARE(m_events.size(), 1);
                 QCOMPARE(m_events.at(0).second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenA});
                 m_events.clear();
+                // The mode stays the one that runs when the placement is on again.
+                for (const int number : {1, 2}) {
+                    const auto entry = AssignmentInfo::fromJson(
+                        call(Target::Assignments, QStringLiteral("resolve"), {kScreenA, number}).result.toObject());
+                    QVERIFY(entry);
+                    QCOMPARE(entry->mode, QString(Mode::Snapping));
+                    QCOMPARE(entry->enabled,
+                             std::optional(!off.contains(kScreenA + QLatin1Char('/') + QString::number(number))));
+                }
             }
         }
+    }
+
+    // The screen tiles, and tiling is off already. The assignment and the state of the mode stay.
+    void theLastModeThatGoesOffIsAChange()
+    {
+        useMode(kScreenA, PhosphorZones::AssignmentEntry::Autotile);
+        m_runtime->settings()->setAutotileEnabled(false);
+        m_runtime->settings()->setScrollingEnabled(false);
+        const auto hasLayouts = [this] {
+            const auto states =
+                listFromJson<ScreenStateInfo>(call(Target::Assignments, QStringLiteral("states")).result.toArray());
+            const auto state = std::ranges::find(states, kScreenA, &ScreenStateInfo::screen);
+            return state != states.cend() && state->layoutsAvailable;
+        };
+        QTRY_VERIFY(hasLayouts());
+        subscribe(Target::Assignments, Event::Changed);
+        QTest::qWait(50);
+        m_events.clear();
+        m_runtime->settings()->setSnappingEnabled(false);
+        QTRY_VERIFY(!m_events.isEmpty());
+        QVERIFY(m_events.constLast().second.value(QLatin1StringView("screens")).toArray().contains(kScreenA));
+        QVERIFY(!hasLayouts());
     }
 
     // The monitor turns, and a desktop that no screen shows tiles then.

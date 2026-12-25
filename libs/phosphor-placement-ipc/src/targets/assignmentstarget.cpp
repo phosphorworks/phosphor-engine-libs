@@ -203,7 +203,9 @@ AssignmentInfo AssignmentsTarget::inEffect(const QString& screen, int desktop, c
     case LayoutRegistry::AssignmentSource::Default:
         break;
     }
-    return toInfo(entry, screen, desktop, activity, source);
+    AssignmentInfo info = toInfo(entry, screen, desktop, activity, source);
+    info.enabled = !engine()->layoutService()->isPlacementOff(entry.mode, screen, desktop, activity);
+    return info;
 }
 
 QHash<QString, QByteArray> AssignmentsTarget::contents() const
@@ -226,11 +228,15 @@ QHash<QString, QByteArray> AssignmentsTarget::contents() const
         add(inEffect(screen, currentDesktop(*engine(), screen), activity));
         for (int desktop = 1; desktop <= desktops; ++desktop) {
             add(inEffect(screen, desktop, activity));
-            // states() gives it, and the assignment stays the same.
-            if (engine()->layoutService()->getModeForScreenDesktop(screen, desktop)
-                == LayoutService::PlacementOffMode) {
-                result[screen] += "off";
-            }
+        }
+    }
+    // states() gives it. The last mode that the user turns off changes it on each screen, also where another mode is
+    // assigned.
+    const QJsonArray rows = QJsonDocument::fromJson(engine()->layoutService()->getScreenStates().toUtf8()).array();
+    for (const QJsonValue& value : rows) {
+        const QJsonObject row = value.toObject();
+        if (row.value(QLatin1StringView("layoutsAvailable")).toBool()) {
+            result[row.value(QLatin1StringView("screenId")).toString()] += "layouts";
         }
     }
     return result;
@@ -469,19 +475,28 @@ void AssignmentsTarget::refreshSlots()
 QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
 {
     using namespace PhosphorIpc;
-    const auto field = [](const char* name, const char* description) {
-        return IpcResultField{.name = QString::fromLatin1(name), .description = QString::fromLatin1(description)};
+    const auto field = [](const char* name, const char* type, const char* description) {
+        return IpcResultField{.name = QString::fromLatin1(name),
+                              .description = QString::fromLatin1(description),
+                              .type = QString::fromLatin1(type)};
     };
-    const QList<IpcResultField> slotFields{field("snapping", "Layouts with zones."), field("tiling", "Algorithms."),
-                                           field("scrolling", "Templates.")};
+    const QList<IpcResultField> slotFields{field("snapping", "object", "Layouts with zones."),
+                                           field("tiling", "object", "Algorithms."),
+                                           field("scrolling", "object", "Templates.")};
     const QList<IpcResultField> effectFields{
-        field("screen", "The ID of the screen."),
-        field("desktop", "The number of the desktop."),
-        field("activity", "The ID of the activity. It is missing without activities."),
-        field("mode", "`snapping`, `tiling` or `scrolling`."),
-        field("layout", "The ID in `layouts`, or `none` when nothing places them."),
-        field("template", "The same for a screen that scrolls."),
-        field("source", "`saved`, `session`, or `default` without an assignment.")};
+        field("screen", "string", "The ID of the screen."),
+        field("desktop", "integer", "The number of the desktop."),
+        field("activity", "string", "The ID of the activity. It is missing without activities."),
+        field("mode", "string", "`snapping`, `tiling` or `scrolling`."),
+        field("layout", "string",
+              "The ID in `layouts`, or `none` when nothing places them. It is missing in the mode `scrolling`."),
+        field("template", "string", "The same for the mode `scrolling`. It is missing in each other mode."),
+        field("source", "string", "`saved`, `session`, or `default` without an assignment."),
+        field(
+            "enabled", "boolean",
+            "False where nothing places windows because the user turned the placement off for this screen, desktop or "
+            "activity. A desktop where only tiling or scrolling is off snaps, and `mode` stays the assigned one. "
+            "`layoutsAvailable` of `states` tells about the main switches of all modes.")};
     const IpcErrorInfo badChange{QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
                                  QStringLiteral("A change is wrong. The detail has its position in `index` and its "
                                                 "member in `path`. No change was made.")};
@@ -492,48 +507,51 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
          .lockClass = IpcLockClass::Allowed,
          .description = QStringLiteral("The assignments. One whose rule is off is in the list too."),
          .result = {.description = QStringLiteral("One entry for each assignment."),
-                    .fields = {field("screen", "The ID of the screen."),
-                               field("desktop", "The number of the desktop. Without it, each desktop."),
-                               field("activity", "The ID of the activity. Without it, each activity."),
-                               field("mode", "`snapping`, `tiling` or `scrolling`."),
-                               field("layout",
+                    .fields = {field("screen", "string", "The ID of the screen."),
+                               field("desktop", "integer", "The number of the desktop. Without it, each desktop."),
+                               field("activity", "string", "The ID of the activity. Without it, each activity."),
+                               field("mode", "string", "`snapping`, `tiling` or `scrolling`."),
+                               field("layout", "string",
                                      "The ID in `layouts`, or `none`. Without it, the one of a wider assignment, or "
                                      "the default one."),
-                               field("template", "The same for a screen that scrolls."),
-                               field("source", "`saved`, or `session` until the host stops.")}}},
+                               field("template", "string", "The same for a screen that scrolls."),
+                               field("source", "string", "`saved`, or `session` until the host stops.")}}},
         {.name = QStringLiteral("states"),
          .lockClass = IpcLockClass::Allowed,
          .description = QStringLiteral("The live assignment state of each effective screen on its active desktop."),
          .result =
              {.description = QStringLiteral("One ScreenStateInfo entry for each effective screen."),
-              .fields = {field("screen", "The ID of the screen."),
-                         field("desktop", "The active desktop of the screen, or 0 without a desktop manager."),
-                         field("activity", "The active activity ID, or empty without activities."),
-                         field("mode",
-                               "`snapping`, `tiling`, `scrolling`, or `off` where the user turned the placement "
-                               "off."),
-                         field("assignedMode", "The mode of the assignment, which runs when the placement is on."),
-                         field("layoutsAvailable", "Whether layouts are available on the screen."),
-                         field("layoutId", "The resolved snapping layout ID, or empty."),
-                         field("layoutName", "The display name of `layoutId`, or empty."),
-                         field("snappingLayoutId", "The raw cascade snapping layout ID (`none`, ID, or empty)."),
-                         field("layoutIdExplicit", "Whether the saved exact context pins the snapping layout."),
-                         field("algorithmId", "The resolved tiling algorithm ID (`none`, ID, or empty)."),
-                         field("algorithmName", "The display name of `algorithmId`, or empty."),
-                         field("algorithmIdExplicit", "Whether the saved exact context pins the algorithm."),
-                         field("scrollingTemplateId", "The raw cascade scrolling template ID (`none`, ID, or empty)."),
-                         field("scrollingTemplateName", "The display name of `scrollingTemplateId`, or empty."),
-                         field("scrollingTemplateExplicit", "Whether the saved exact context pins the template."),
-                         field("activeScrollingTemplateId", "The resolved scrolling template ID in use, or empty."),
-                         field("tiledWindowCount",
-                               "The live tiled window count. Missing when no tiling engine runs on the screen.")}}},
+              .fields =
+                  {field("screen", "string", "The ID of the screen."),
+                   field("desktop", "integer", "The active desktop of the screen, or 0 without a desktop manager."),
+                   field("activity", "string", "The active activity ID, or empty without activities."),
+                   field("mode", "string",
+                         "`snapping`, `tiling`, `scrolling`, or `off` where the user turned the placement "
+                         "off."),
+                   field("assignedMode", "string", "The mode of the assignment, which runs when the placement is on."),
+                   field("layoutsAvailable", "boolean", "Whether layouts are available on the screen."),
+                   field("layoutId", "string", "The resolved snapping layout ID, or empty."),
+                   field("layoutName", "string", "The display name of `layoutId`, or empty."),
+                   field("snappingLayoutId", "string", "The raw cascade snapping layout ID (`none`, ID, or empty)."),
+                   field("layoutIdExplicit", "boolean", "Whether the saved exact context pins the snapping layout."),
+                   field("algorithmId", "string", "The resolved tiling algorithm ID (`none`, ID, or empty)."),
+                   field("algorithmName", "string", "The display name of `algorithmId`, or empty."),
+                   field("algorithmIdExplicit", "boolean", "Whether the saved exact context pins the algorithm."),
+                   field("scrollingTemplateId", "string",
+                         "The raw cascade scrolling template ID (`none`, ID, or empty)."),
+                   field("scrollingTemplateName", "string", "The display name of `scrollingTemplateId`, or empty."),
+                   field("scrollingTemplateExplicit", "boolean", "Whether the saved exact context pins the template."),
+                   field("activeScrollingTemplateId", "string", "The resolved scrolling template ID in use, or empty."),
+                   field("tiledWindowCount", "integer",
+                         "The live tiled window count. Missing when no tiling engine runs on the screen.")}}},
         {.name = QStringLiteral("resolve"),
          .lockClass = IpcLockClass::Allowed,
          .description = QStringLiteral("What places the windows of a screen."),
          .arguments = {{.name = QStringLiteral("screen"),
                         .description = QStringLiteral("The ID. Empty is the screen with the focus.")},
                        {.name = QStringLiteral("desktop"),
-                        .description = QStringLiteral("The number. 0 is the one that the screen shows.")},
+                        .description = QStringLiteral("The number. 0 is the one that the screen shows."),
+                        .minimum = 0},
                        {.name = QStringLiteral("activity"),
                         .description = QStringLiteral("The ID. Empty is the current one.")}},
          .result = {.description = QStringLiteral("The entry in effect."), .fields = effectFields},
@@ -552,7 +570,7 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
                        {.name = QStringLiteral("sessionOnly"),
                         .description = QStringLiteral("Until the host stops. The saved assignments stay.")}},
          .result = {.description = QStringLiteral("The state after it."),
-                    .fields = {field("revision", "The one of the last event `changed`.")}},
+                    .fields = {field("revision", "integer", "The one of the last event `changed`.")}},
          .errors = {badChange, writeFailed}},
         {.name = QStringLiteral("slots"),
          .lockClass = IpcLockClass::Allowed,
@@ -566,14 +584,19 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
                         .description = QStringLiteral("Objects with `mode`, `slot` from 1 to 9, and `layout`, or "
                                                       "`clear` as true. A template is a `layout` too.")}},
          .result = {.description = QStringLiteral("The same as from `slots`."), .fields = slotFields},
-         .errors = {badChange, writeFailed}},
+         .errors = {badChange, writeFailed},
+         .effect = IpcEffect::Saved},
         {.name = QStringLiteral("applySlot"),
          .lockClass = IpcLockClass::Refused,
          .description = QStringLiteral("Gives the layout of a number key, and its mode, to the desktop that the screen "
                                        "shows. A user setting decides whether it is saved."),
          .arguments = {{.name = QStringLiteral("mode"),
-                        .description = QStringLiteral("`snapping`, `tiling` or `scrolling`.")},
-                       {.name = QStringLiteral("slot"), .description = QStringLiteral("The number, from 1 to 9.")},
+                        .description = QStringLiteral("The mode of the layout."),
+                        .allowedValues = {Mode::Snapping, Mode::Tiling, Mode::Scrolling}},
+                       {.name = QStringLiteral("slot"),
+                        .description = QStringLiteral("The number."),
+                        .minimum = 1,
+                        .maximum = LayoutRegistry::QuickSlotCount},
                        {.name = QStringLiteral("screen"),
                         .description = QStringLiteral("The ID. Empty is the screen with the focus.")}},
          .result = {.description = QStringLiteral("The entry in effect."), .fields = effectFields},
@@ -592,7 +615,8 @@ QList<PhosphorIpc::IpcEventInfo> AssignmentsTarget::eventInfo()
     return {
         {.name = QString(Event::Changed),
          .description = QStringLiteral("The assignments of a screen changed, or another one is in effect on one of its "
-                                       "desktops in the current activity."),
+                                       "desktops in the current activity, or the user turned the placement on or off "
+                                       "there. `states` and `resolve` have what is in effect."),
          .arguments = {{.name = QStringLiteral("change"),
                         .description = QStringLiteral(
                             "`revision` grows by one with each event. `screens` has the IDs of the screens.")}},

@@ -62,6 +62,9 @@ ScreensTarget::ScreensTarget(PhosphorEngineRuntime::EngineRuntime* runtime)
     watch(manager, &ScreenManager::virtualScreenRegionsChanged);
     watch(manager, &ScreenManager::screenIdentifierChanged);
     watch(manager, &ScreenManager::acceptedPixelSizeChanged);
+    // Without an accepted size, the pixel size comes from the scale.
+    watch(manager, &ScreenManager::logicalScaleChanged);
+    watch(manager, &ScreenManager::logicalScaleSensorMapped);
     watch(qGuiApp, &QGuiApplication::primaryScreenChanged);
 }
 
@@ -247,27 +250,47 @@ QList<PhosphorIpc::IpcFunctionInfo> ScreensTarget::functionInfo()
     using namespace PhosphorIpc;
     const IpcErrorInfo noScreen{QString::fromLatin1(ErrorCode::NoScreen), QStringLiteral("There is no such screen.")};
     const QList<IpcResultField> fields{
-        {.name = QStringLiteral("screen"), .description = QStringLiteral("The ID for each argument `screen`.")},
-        {.name = QStringLiteral("output"), .description = QStringLiteral("The name of the connector.")},
-        {.name = QStringLiteral("name"), .description = QStringLiteral("The name for the user.")},
-        {.name = QStringLiteral("geometry"), .description = QStringLiteral("x, y, width and height.")},
-        {.name = QStringLiteral("availableGeometry"), .description = QStringLiteral("The area without the panels.")},
-        {.name = QStringLiteral("primary"), .description = QStringLiteral("Whether it is the primary screen.")},
+        {.name = QStringLiteral("screen"),
+         .description = QStringLiteral("The ID for each argument `screen`."),
+         .type = QStringLiteral("string")},
+        {.name = QStringLiteral("output"),
+         .description = QStringLiteral("The name of the connector."),
+         .type = QStringLiteral("string")},
+        {.name = QStringLiteral("name"),
+         .description = QStringLiteral("The name for the user."),
+         .type = QStringLiteral("string")},
+        {.name = QStringLiteral("geometry"),
+         .description = QStringLiteral("x, y, width and height."),
+         .type = QStringLiteral("object")},
+        {.name = QStringLiteral("availableGeometry"),
+         .description = QStringLiteral("The area without the panels."),
+         .type = QStringLiteral("object")},
+        {.name = QStringLiteral("primary"),
+         .description = QStringLiteral("Whether it is the primary screen."),
+         .type = QStringLiteral("boolean")},
         {.name = QStringLiteral("pixelSize"),
-         .description = QStringLiteral("Width and height in device pixels, when known or estimated.")},
+         .description = QStringLiteral("Width and height in device pixels, when known or estimated."),
+         .type = QStringLiteral("object")},
         {.name = QStringLiteral("pixelSizeKnown"),
-         .description = QStringLiteral("Whether `pixelSize` comes from an accepted report or seed.")},
+         .description = QStringLiteral("Whether `pixelSize` comes from an accepted report or seed."),
+         .type = QStringLiteral("boolean")},
         {.name = QStringLiteral("parts"),
          .description = QStringLiteral("The parts of a split monitor, each with its ID, index, name, region "
                                        "from 0 to 1, geometry, availableGeometry, primary, pixelSize and "
-                                       "pixelSizeKnown.")},
+                                       "pixelSizeKnown."),
+         .type = QStringLiteral("array")},
     };
     QList<IpcResultField> oneScreen = fields;
     oneScreen += {
-        {.name = QStringLiteral("monitor"), .description = QStringLiteral("Only for a part: the ID of its monitor.")},
-        {.name = QStringLiteral("index"), .description = QStringLiteral("Only for a part: its number in the ID.")},
+        {.name = QStringLiteral("monitor"),
+         .description = QStringLiteral("Only for a part: the ID of its monitor."),
+         .type = QStringLiteral("string")},
+        {.name = QStringLiteral("index"),
+         .description = QStringLiteral("Only for a part: its number in the ID."),
+         .type = QStringLiteral("integer")},
         {.name = QStringLiteral("region"),
-         .description = QStringLiteral("Only for a part: its share of the monitor, from 0 to 1.")},
+         .description = QStringLiteral("Only for a part: its share of the monitor, from 0 to 1."),
+         .type = QStringLiteral("object")},
     };
     return {
         {.name = QStringLiteral("list"),
