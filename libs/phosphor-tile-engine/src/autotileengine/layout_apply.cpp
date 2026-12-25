@@ -1090,7 +1090,12 @@ void AutotileEngine::backfillWindows()
     // the REMOVE/ADD hooks, and the scheduled retile on the prior screen
     // reconciles that algorithm's bookkeeping against the state's full
     // window list via prepareTilingState().
-    for (const QString& screenId : m_autotileScreens) {
+    // From a copy, as in retile(): the float sync below emits a signal at once.
+    const QSet<QString> screens = m_autotileScreens;
+    for (const QString& screenId : screens) {
+        if (!isAutotileScreen(screenId)) {
+            continue;
+        }
         // Overflow recovery is NOT done here — it is handled by retileScreen()
         // which defers signal emission until after the full retile cycle.
         // Doing it here would emit windowFloatingChanged synchronously before
@@ -1134,6 +1139,11 @@ void AutotileEngine::backfillWindows()
             // the mid-transition feedback loop the overflow-recovery note warns of.
             if (inserted) {
                 emitInsertFloatStateSync(windowId, screenId);
+            }
+            // A slot of that signal can take the screen away, and its state
+            // goes with it.
+            if (!isAutotileScreen(screenId) || m_states.stateForKey(currentKeyForScreen(screenId)) != state) {
+                break;
             }
             if (state->tiledWindowCount() >= maxWin) {
                 break;
