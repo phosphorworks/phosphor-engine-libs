@@ -64,7 +64,7 @@ bool acceptsReopen(const WindowPlacement& p, const QString& engineId, const QStr
         if (!sameInstance && fallbackUserFloatsOnly && s.engineDecided) {
             return false;
         }
-        if (!sameInstance && !p.anyFreeGeometry().isValid()) {
+        if (!sameInstance && !p.floatsAnotherWindow(engineId)) {
             return false;
         }
         return p.screenId.isEmpty() || p.screenId == screenId;
@@ -536,7 +536,7 @@ bool WindowPlacementStore::record(WindowPlacement incoming)
                     if (storedSlot == stored.engines.constEnd() || storedSlot->state != e->state
                         || storedSlot->zoneIds != e->zoneIds || storedSlot->order != e->order
                         || storedSlot->maximizedToEdges != e->maximizedToEdges
-                        || storedSlot->engineDecided != e->engineDecided) {
+                        || storedSlot->engineDecided != e->engineDecided || storedSlot->userFloat != e->userFloat) {
                         identical = false;
                         break;
                     }
@@ -686,6 +686,25 @@ void WindowPlacementStore::evictForCapacity(uint32_t bucketIdx)
     }
 }
 
+namespace {
+
+/// Whether both records are floats of the user in the same engine on the same
+/// screen. Such records say the same when one of them has no position.
+bool sameUserFloat(const WindowPlacement& a, const WindowPlacement& b)
+{
+    if (a.screenId != b.screenId) {
+        return false;
+    }
+    for (auto it = a.engines.constBegin(); it != a.engines.constEnd(); ++it) {
+        if (it->isUserFloat() && b.slotFor(it.key()).isUserFloat()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
 bool WindowPlacementStore::collapsePureFloatSiblings(const QString& appId, const QString& keepWindowId)
 {
     if (appId.isEmpty() || keepWindowId.isEmpty()) {
@@ -713,8 +732,7 @@ bool WindowPlacementStore::collapsePureFloatSiblings(const QString& appId, const
     }
     const uint32_t keepSlot = slots[static_cast<std::size_t>(keepPos)];
     const std::size_t initialKeepDense = static_cast<std::size_t>(m_slotToDense[keepSlot]);
-    if ((m_flags[initialKeepDense] & FlagIsPureFloat) == 0
-        || m_records[initialKeepDense].freeGeometryByScreen.isEmpty()) {
+    if ((m_flags[initialKeepDense] & FlagIsPureFloat) == 0 || (m_flags[initialKeepDense] & FlagHasRestorable) == 0) {
         return false;
     }
     // A float that the engine decided does not replace the user's floats. The
@@ -759,7 +777,8 @@ bool WindowPlacementStore::collapsePureFloatSiblings(const QString& appId, const
             const WindowPlacement& other = m_records[otherDense];
             WindowPlacement& keep = m_records[keepDense];
 
-            bool sharesScreen = false;
+            bool sharesScreen = (keep.freeGeometryByScreen.isEmpty() || other.freeGeometryByScreen.isEmpty())
+                && sameUserFloat(keep, other);
             for (auto git = other.freeGeometryByScreen.constBegin(); git != other.freeGeometryByScreen.constEnd();
                  ++git) {
                 if (keep.freeGeometryByScreen.contains(git.key())) {
@@ -1062,6 +1081,7 @@ bool WindowPlacementStore::releaseEngineSlot(const QString& windowId, const QStr
         slotIt->zoneIds.clear();
         slotIt->zonesByDesktop.clear();
         slotIt->order = -1;
+        slotIt->userFloat = false;
         m_flags[dense] |= FlagTouchedThisSession;
         refreshDerivedFlags(dense);
         changed = true;

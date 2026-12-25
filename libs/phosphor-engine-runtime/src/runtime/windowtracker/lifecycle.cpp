@@ -470,6 +470,14 @@ void WindowTracker::captureWindowPlacement(const QString& windowId, const QStrin
         const bool isFreeOutput = output != m_outputFrames.cend() && !output->isFromManaged && output->frame == frame;
         if (frame.isValid() && (isFreeOutput || !m_service->isManagedFrame(windowId, frame))) {
             m_service->recordFloatingClose(windowId, authoritativeScreen, frame, engineDecided);
+        } else if (own && !engineDecided && own->screenId == authoritativeScreen
+                   && own->slotFor(owningEngine).isUserFloat()
+                   && m_service->placementStore().collapsePureFloatSiblings(own->appId, windowId)) {
+            // A window that the user floated and never moved closes on its
+            // managed frame. Its record is the newest word of the user for the
+            // app, so older floats of the app go, as after a close at a free
+            // frame. Every other window on its managed frame did not close free.
+            m_service->markDirty(PhosphorPlacement::WindowTrackingService::DirtyWindowPlacements);
         }
     }
 }

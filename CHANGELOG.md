@@ -12,9 +12,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine`: `EngineSlot::userFloat` marks a float that the user made in a tiling engine. A window that floated
+  and never moved now floats again when its application opens it again or after a restart. Before, it opened as a tile,
+  because the saved float had no position. `WindowPlacement::hasPlacedContent()` says whether a record places a
+  window by itself.
 - `phosphor-placement-settings`: the module calls `ApplicationController::notifyFilesWritten()` after each action that
   writes files outside a save: the restore of the defaults, the import of settings, a new, copied, imported or removed
-  tiling script, the overwrite of the rules, and a change of a layout while no engine is on the bus. A host whose engine does not watch its files can then reload them.
+  tiling script, the overwrite of the rules, and a change of a layout while no engine is on the bus. A host whose engine
+  does not watch its files can then reload them.
 - `phosphor-placement-ipc`: new library for the placement engine on a `phosphor-ipc` socket. `PhosphorPlacementIpc` has
   the names of the socket, the targets, the events and the capabilities, and the data types with their JSON form.
   `PhosphorPlacementIpcHost` has `PlacementIpcHost`, which gives the routers of a host the targets `placement`,

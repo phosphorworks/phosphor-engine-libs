@@ -1085,7 +1085,8 @@ bool AutotileEngine::tryOverflowMove(const QString& windowId, const QString& scr
                                     if (!sameInstance && slot.engineDecided) {
                                         return false;
                                     }
-                                    return sameInstance || p.anyFreeGeometry().isValid();
+                                    return sameInstance
+                                        || p.floatsAnotherWindow(PhosphorEngine::WindowPlacement::autotileEngineId());
                                 })
                 .has_value();
         query.restored = exactRestored || fifoRestored;
@@ -1259,6 +1260,9 @@ void AutotileEngine::cancelPendingOverflowMoveToFloat(const QString& windowId, c
         state->addWindow(windowId);
     }
     state->setFloating(windowId, true);
+    // It floats because it does not fit, not because the user asked. The mark
+    // brings it back when room opens, and its record says tiled.
+    m_overflow.markOverflow(windowId, srcKey);
     m_autotileFloatedWindows.insert(windowId);
     Q_EMIT windowFloatingStateSynced(windowId, true, pending.sourceScreenId);
 }

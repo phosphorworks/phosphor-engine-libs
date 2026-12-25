@@ -400,7 +400,10 @@ SnapResult SnapEngine::resolveWindowRestore(const QString& windowId, const QStri
                 // and short-circuiting to no-snap. (Mirrors AutotileEngine's restore
                 // accept predicate, which likewise only consumes records with a real
                 // autotile slot.)
-                if (!p.hasRestorableContent()) {
+                // A tiling engine's float with no position places only its own
+                // window. It says nothing about another one that opens here.
+                if (PhosphorIdentity::WindowId::sameWindowInstance(p.windowId, windowId) ? !p.hasRestorableContent()
+                                                                                         : !p.hasPlacedContent()) {
                     return false;
                 }
                 // A record no engine ever captured is the pre-tile geometry
