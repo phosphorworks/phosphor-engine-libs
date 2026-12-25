@@ -22,6 +22,9 @@ namespace PhosphorScrollEngine {
 struct ScrollEvacueePark
 {
     QHash<QString, QHash<PhosphorEngine::PlacementStateKey, QSet<QString>>> byOutput;
+    /// The number of the last park of each output. A later park has a higher one.
+    QHash<QString, quint64> parkNumbers;
+    quint64 lastParkNumber = 0;
     /// Windows parked floating, which re-enter floating.
     QSet<QString> floating;
     /// The windows of `floating` that the engine floated by its own verdict

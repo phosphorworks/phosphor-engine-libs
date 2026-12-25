@@ -37,8 +37,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
-- `phosphor-tile-engine`: the return of a window to an output no longer crashes when the output goes away again during
-  the return. The newest place of the window on that output counts.
+- `phosphor-tile-engine`, `phosphor-scroll-engine`: the return of a window to an output no longer crashes when the
+  output goes away again during the return. The newest place of the window on that output counts.
 - `phosphor-tile-engine`: a layout of all screens no longer crashes when a screen goes away in the middle of it, for
   example because a monitor is unplugged just after a change of the settings.
   The same is true for the end of a pin of windows on all desktops, when the desktop that comes has windows of its own.
