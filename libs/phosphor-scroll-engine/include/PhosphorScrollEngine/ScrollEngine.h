@@ -1093,6 +1093,7 @@ public:
     QSet<int> desktopsWithActiveState() const override;
     void pruneStatesForDesktop(int removedDesktop) override;
     void releaseHiddenContext(const PhosphorEngine::PlacementStateKey& key) override;
+    void liftFloatInHiddenContext(const QString& windowId, const PhosphorEngine::PlacementStateKey& key) override;
     void renumberDesktopsAfterRemoval(int removedDesktop) override;
     void remapDesktops(const PhosphorEngine::DesktopRemap& remap) override; // engine_desktopremap.cpp
     void pruneStatesForActivities(const QStringList& validActivities) override;
@@ -1772,7 +1773,8 @@ private:
     /// Active = user float (windowFloatingChanged), Passive = engine-initiated (windowFloatingStateSynced).
     enum class FloatAnnounce : quint8 {
         Active,
-        Passive
+        Passive,
+        None ///< for a context out of view, whose float is not the one that the host tells of
     };
     void announceFloat(FloatAnnounce announce, const QString& windowId, bool floating, const QString& screenId);
     void setWindowFloatAnnounced(const QString& rawWindowId, bool shouldFloat, const QString& screenId,
@@ -1794,8 +1796,10 @@ private:
     /// Whether column @p columnIdx of @p strip holds a tile under the compositor's own-fullscreen hold, so an
     /// opening window must not join it.
     bool columnHoldsFullscreenHold(const ScrollStrip& strip, int columnIdx) const;
+    /// @p context is the context of @p state, when that is not the primary one of the window.
     bool unfloatWindowInternal(ScrollState* state, const QString& windowId, const QString& screenId,
-                               bool applyAfter = true, FloatAnnounce announce = FloatAnnounce::Active);
+                               bool applyAfter = true, FloatAnnounce announce = FloatAnnounce::Active,
+                               const std::optional<PhosphorEngine::PlacementStateKey>& context = std::nullopt);
     // engine_navigation.cpp
     /// Move the active window off the strip's boundary onto the adjacent
     /// output in @p direction. Scroll→scroll crossings migrate internally;

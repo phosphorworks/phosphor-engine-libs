@@ -452,6 +452,14 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
 
     m_autotileScreens = screens;
 
+    // A pinned key does not follow the switch. The desktop that was left would
+    // count as the one in view, and its windows would lose their places.
+    if (m_isDesktopContextSwitch) {
+        for (const QString& screenId : removed) {
+            m_context.releaseScreenOwnership(screenId);
+        }
+    }
+
     if (!removed.isEmpty()) {
         cancelPendingOverflowMovesForRemovedScreens(removed);
     }
@@ -639,6 +647,7 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
     // untouched here — by the time their desktop becomes current the screen is
     // already absent from m_autotileScreens, so this loop never sees them again;
     // they are healed per-window (windowFocused / windowOpened migration),
+    // released by releaseHiddenContext when their desktop gets another mode,
     // reaped wholesale by pruneStatesForDesktop / pruneStatesForActivities when
     // their desktop or activity is destroyed, and by
     // pruneStatesForRemovedScreen when the OUTPUT itself is unplugged (the

@@ -11,20 +11,24 @@
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 
+#include <PhosphorEngineRuntime/SnapService.h>
 #include <PhosphorEngineRuntime/WindowTrackerInternal.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
 
+#include <PhosphorContext/ContextResolver.h>
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorEngine/WindowPlacement.h>
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
+#include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/LayoutUtils.h>
 
 #include <PhosphorEngineRuntime/Constants.h>
 #include <PhosphorEngineRuntime/Logging.h>
+#include <PhosphorEngineRuntime/Settings.h>
 
 #include <QRect>
 #include <QScopeGuard>
@@ -34,6 +38,7 @@
 #include <algorithm>
 #include <array>
 #include <tuple>
+#include <utility>
 
 namespace PhosphorEngineRuntime {
 
@@ -113,8 +118,11 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     && m_scrollEngine->isActiveOnScreen(windowScreen))
                    || (otherTilingMode == PhosphorZones::AssignmentEntry::Autotile && m_autotileEngine
                        && m_autotileEngine->isActiveOnScreen(windowScreen)));
-            // The claims are those of the desktop in view, so they say nothing of a released desktop out of view.
-            const bool headedToOtherEngine = !windowScreen.isEmpty() && otherEngineClaims && !m_releasedHiddenContext;
+            // The claims are those of the desktop in view, so a released desktop out of view answers with its own mode.
+            const bool headedToOtherEngine = m_releasedHiddenContext
+                ? runningModeForContext(m_releasedHiddenContext->screenId, releasedDesktop, currentActivity())
+                    == otherTilingMode
+                : !windowScreen.isEmpty() && otherEngineClaims;
             if (headedToOtherEngine) {
                 releasingEngine->clearModeSpecificFloatMarker(windowId);
                 qCDebug(lcDaemon) << "windowsReleased: skipping" << windowId
@@ -282,7 +290,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     qCWarning(lcDaemon) << "windowsReleased: snap-zone restore for" << windowId
                                         << "failed — zone geometry unresolved for" << snapSlot.zoneIds;
                 }
-            } else if ((releasedFromScroll || m_releasedHiddenContext) && rec
+            } else if (!optOut && (releasedFromScroll || m_releasedHiddenContext) && rec
                        && snapSlot.state != PhosphorEngine::WindowPlacement::stateSnapped()) {
                 // Tiled-in-strip window with NO snap state to return to: it was
                 // free (never zone-snapped, never explicitly floated) when the
@@ -357,6 +365,10 @@ QList<PhosphorEngine::PlacementStateKey> EngineRuntime::releaseHiddenTiles()
     const QString activity = currentActivity();
     const QStringList screenIds = m_screenManager->effectiveScreenIds();
     const std::array<PhosphorEngine::IPlacementEngine*, 2> engines{m_autotileEngine.get(), m_scrollEngine.get()};
+    const auto modeOf = [this](const PhosphorEngine::IPlacementEngine* engine) {
+        return engine == m_scrollEngine.get() ? PhosphorZones::AssignmentEntry::Scrolling
+                                              : PhosphorZones::AssignmentEntry::Autotile;
+    };
     for (PhosphorEngine::IPlacementEngine* const engine : engines) {
         if (!engine) {
             continue;
@@ -366,7 +378,7 @@ QList<PhosphorEngine::PlacementStateKey> EngineRuntime::releaseHiddenTiles()
             for (const int desktop : desktops) {
                 if (desktop == currentDesktopForScreen(screenId)
                     || !engine->stateForContext(screenId, desktop, activity)
-                    || routedModeForContext(screenId, desktop, activity) != PhosphorZones::AssignmentEntry::Snapping) {
+                    || runningModeForContext(screenId, desktop, activity) == modeOf(engine)) {
                     continue;
                 }
                 const PhosphorEngine::PlacementStateKey key{screenId, desktop, activity};
@@ -375,18 +387,21 @@ QList<PhosphorEngine::PlacementStateKey> EngineRuntime::releaseHiddenTiles()
                     m_releasedHiddenContext.reset();
                 });
                 const QStringList order = engine->managedWindowOrder(key);
+                const bool counted = m_releasedTiledCounts.contains(key);
+                if (const std::optional<int> count = tiledWindowCountForContext(screenId, desktop, activity)) {
+                    m_releasedTiledCounts.insert(key, *count);
+                }
                 engine->releaseHiddenContext(key);
                 if (engine->stateForContext(screenId, desktop, activity)) {
+                    if (!counted) {
+                        m_releasedTiledCounts.remove(key);
+                    }
                     continue; // A sticky pin shows the desktop, so the engine kept it.
                 }
                 // For tiling that comes back, an empty order too, as when the desktop in view leaves tiling.
                 // Two engines can hold one context when its mode changed out of view. The newer order is that of the
                 // mode that the desktop has now. An engine can also keep a desktop with no windows, which has no order.
-                const PhosphorZones::AssignmentEntry::Mode mode =
-                    m_layoutManager->modeForScreen(screenId, desktop, activity);
-                const bool runsHere = mode
-                    == (engine == m_scrollEngine.get() ? PhosphorZones::AssignmentEntry::Scrolling
-                                                       : PhosphorZones::AssignmentEntry::Autotile);
+                const bool runsHere = m_layoutManager->modeForScreen(screenId, desktop, activity) == modeOf(engine);
                 if (!released.contains(key)
                     || (!order.isEmpty() && (runsHere || m_lastEngineOrders.value(key).isEmpty()))) {
                     m_lastEngineOrders.insert(key, order);
@@ -401,6 +416,54 @@ QList<PhosphorEngine::PlacementStateKey> EngineRuntime::releaseHiddenTiles()
         return std::tie(a.desktop, a.screenId) < std::tie(b.desktop, b.screenId);
     });
     return released;
+}
+
+QSet<QString> EngineRuntime::layOutScreensAfterTiling(const QSet<QString>& leftTiling,
+                                                      const QList<PhosphorEngine::PlacementStateKey>& leftHidden)
+{
+    using Mode = PhosphorZones::AssignmentEntry::Mode;
+    if (!m_snapService || !m_layoutManager || (leftTiling.isEmpty() && leftHidden.isEmpty())) {
+        return {};
+    }
+    const QSet<QString> laidOut = m_snapService->layOutAfterTiling(
+        leftTiling, PhosphorZones::LayoutUtils::buildGlobalZonePositionMap(m_layoutManager->layouts()),
+        [this](const QString& screenId, int desktop) -> const PhosphorZones::Layout* {
+            const int laidOutDesktop = desktop > 0 ? desktop : currentDesktopForScreen(screenId);
+            // Snapping can be off for one desktop out of view.
+            const bool isDisabled = m_contextResolver
+                && m_contextResolver->isDisabled(
+                    PhosphorContext::ContextHandle{screenId, laidOutDesktop, currentActivity(), Mode::Snapping});
+            return !isDisabled && routedModeForContext(screenId, laidOutDesktop, currentActivity()) == Mode::Snapping
+                ? m_layoutManager->layoutForScreen(screenId, laidOutDesktop, currentActivity())
+                : nullptr;
+        },
+        m_settings && m_settings->snappingEnabled() ? leftHidden : QList<PhosphorEngine::PlacementStateKey>{});
+    // A second restore of a minimized window would forget its free geometry.
+    m_pendingSnapFloatRestores.removeIf([&laidOut](const ZoneAssignmentEntry& entry) {
+        return laidOut.contains(entry.windowId);
+    });
+    return laidOut;
+}
+
+void EngineRuntime::layOutHiddenAssignmentChanges()
+{
+    if (!m_windowTracker || !m_snapService) {
+        return;
+    }
+    auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    if (!snap) {
+        return;
+    }
+    const auto forgetCounts = qScopeGuard([this] {
+        m_releasedTiledCounts.clear();
+    });
+    // The restores of a screen in view belong to another consumer.
+    const QVector<ZoneAssignmentEntry> inView = std::exchange(m_pendingSnapFloatRestores, {});
+    layOutScreensAfterTiling({}, releaseHiddenTiles());
+    const QVector<ZoneAssignmentEntry> hidden = std::exchange(m_pendingSnapFloatRestores, inView);
+    if (!hidden.isEmpty()) {
+        snap->emitBatchedResnap(hidden);
+    }
 }
 
 } // namespace PhosphorEngineRuntime

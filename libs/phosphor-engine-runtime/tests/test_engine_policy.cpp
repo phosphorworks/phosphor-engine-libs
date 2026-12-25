@@ -3622,6 +3622,67 @@ private Q_SLOTS:
         QVERIFY(splitVerdict.value(QStringLiteral("focusArrival")).toBool());
     }
 
+    // The window goes to the screen of the other engine before the first engine
+    // lets it go. Its float there is the one that counts.
+    void floatOnArrivalFromTheOtherEngineIsTold()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setAutotileEnabled(true);
+        runtime->settings()->setScrollingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        PhosphorEngineRuntime::TilingService* const tiling = runtime->tilingService();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        tracker->seedScreenDesktop(kScreenB, 1);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Autotile;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
+        entry.mode = PhosphorZones::AssignmentEntry::Scrolling;
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenB, 1, QString(), entry);
+        QCoreApplication::processEvents();
+
+        const QString appId = QStringLiteral("org.example.arrives");
+        const QString windowId = appId + QStringLiteral("|w1");
+        const auto place = [&](const QRect& frame) {
+            PhosphorEngine::WindowMetadata meta;
+            meta.appId = appId;
+            meta.title = appId;
+            meta.pid = 400;
+            meta.virtualDesktop = 1;
+            meta.windowType = PhosphorProtocol::WindowType::Normal;
+            meta.width = frame.width();
+            meta.height = frame.height();
+            meta.positionX = frame.x();
+            meta.positionY = frame.y();
+            meta.isResizable = true;
+            meta.isMovable = true;
+            runtime->windowRegistry()->upsert(QStringLiteral("w1"), meta);
+            tracker->setFrameGeometry(windowId, frame.x(), frame.y(), frame.width(), frame.height());
+        };
+        place(QRect(2660, 100, 800, 600));
+        tiling->windowOpened(windowId, kScreenB, 0, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(runtime->scrollEngine()->isWindowTiled(windowId));
+
+        const QSignalSpy told(tracker, &PhosphorEngineRuntime::WindowTracker::windowFloatingChanged);
+        place(QRect(100, 100, 800, 600));
+        PhosphorEngine::PlacementEngineBase* const autotile = runtime->autotileEngine();
+        autotile->windowOpened(windowId, kScreenA, 0, 0);
+        QVERIFY(runtime->scrollEngine()->isWindowTracked(windowId));
+        autotile->setWindowFloat(windowId, true, kScreenA);
+        QCoreApplication::processEvents();
+        QVERIFY(autotile->stateForScreen(kScreenA)->isFloating(windowId));
+        QVERIFY(!told.isEmpty());
+        QCOMPARE(told.last().at(1).toBool(), true);
+        QVERIFY(!runtime->scrollEngine()->isWindowTracked(windowId));
+    }
+
     void desktopSwitchDemoteAndRestore()
     {
         auto runtime = createHeadlessRuntime(nullptr, /*desktopCount=*/3);
@@ -3719,9 +3780,8 @@ private Q_SLOTS:
         PhosphorZones::AssignmentEntry snapEntry;
         snapEntry.mode = PhosphorZones::AssignmentEntry::Snapping;
         snapEntry.snappingLayout = snapLayout->id().toString();
+        // Desktop 2 comes into view before the reconcile that lays out a desktop out of view.
         runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), snapEntry);
-        QCoreApplication::processEvents();
-
         tracker->screenDesktopChanged(kScreenA, 2);
         QCoreApplication::processEvents();
 

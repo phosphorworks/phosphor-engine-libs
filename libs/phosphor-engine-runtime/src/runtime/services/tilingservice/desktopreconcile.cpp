@@ -20,6 +20,7 @@
 #include <PhosphorZones/LayoutRegistry.h>
 
 #include <algorithm>
+#include <ranges>
 #include <utility>
 
 namespace PhosphorEngineRuntime {
@@ -117,22 +118,34 @@ void TilingService::setWindowRegistry(PhosphorEngine::WindowRegistry* registry)
     if (!registry) {
         return;
     }
-    m_registryDesktopConnection =
-        QObject::connect(registry, &PhosphorEngine::WindowRegistry::metadataChanged, this,
-                         [this, registry](const QString& instanceId, const PhosphorEngine::WindowMetadata& oldMeta,
-                                          const PhosphorEngine::WindowMetadata& newMeta) {
-                             // Only a change to the CONTEXT a window belongs to is a
-                             // move. The registry re-emits for every metadata edit,
-                             // title ticks included, and those must not cost an engine
-                             // walk each.
-                             if (sameContextFields(oldMeta, newMeta)) {
-                                 return;
-                             }
-                             // The engines key by the canonical composite id; the registry
-                             // signals with the bare instance id.
-                             const QString windowId = registry->canonicalizeForLookup(instanceId);
-                             reconcileWindowMembership(windowId, spanFor(newMeta, windowId));
-                         });
+    m_registryDesktopConnection = QObject::connect(
+        registry, &PhosphorEngine::WindowRegistry::metadataChanged, this,
+        [this, registry](const QString& instanceId, const PhosphorEngine::WindowMetadata& oldMeta,
+                         const PhosphorEngine::WindowMetadata& newMeta) {
+            // Both passes leave out a minimized window, and the compositor
+            // announces no window that it announced before.
+            if (oldMeta.isMinimized.value_or(false) && !newMeta.isMinimized.value_or(false)) {
+                const QString windowId = registry->canonicalizeForLookup(instanceId);
+                reconcileWindowMembership(windowId, spanFor(newMeta, windowId));
+                for (const PhosphorEngine::IPlacementEngine* engine : std::as_const(m_lifecycleEngines)) {
+                    if (const auto key = engine->heldKeyForWindow(windowId)) {
+                        adoptFromOtherEngines(key->screenId, {instanceId});
+                        break;
+                    }
+                }
+            }
+            // Only a change to the CONTEXT a window belongs to is a
+            // move. The registry re-emits for every metadata edit,
+            // title ticks included, and those must not cost an engine
+            // walk each.
+            if (sameContextFields(oldMeta, newMeta)) {
+                return;
+            }
+            // The engines key by the canonical composite id; the registry
+            // signals with the bare instance id.
+            const QString windowId = registry->canonicalizeForLookup(instanceId);
+            reconcileWindowMembership(windowId, spanFor(newMeta, windowId));
+        });
 }
 
 void TilingService::applyMembershipResult(PhosphorEngine::IPlacementEngine* engine, bool lifecycleEngine,
@@ -147,6 +160,12 @@ void TilingService::applyMembershipResult(PhosphorEngine::IPlacementEngine* engi
     // cannot do itself: the replay cache, the float-relay dedup and the
     // parked opens. The engine's own windowClosed is a no-op by then, so the
     // bookkeeping is the whole point.
+    if (lifecycleEngine && m_windowTracker) {
+        // An engine can take the float of a minimized window along to the desktop that comes into view.
+        for (const auto& [windowId, key] : result.adopted) {
+            m_windowTracker->noteCopiedSuspension(windowId, engine, key);
+        }
+    }
     QSet<QString> fullyReleased;
     QHash<QString, QString> releasedLifecycleScreens;
     for (const auto& [windowId, key] : result.released) {
@@ -190,7 +209,9 @@ void TilingService::applyMembershipResult(PhosphorEngine::IPlacementEngine* engi
             releaseWindowTrackingVia(windowId, engine);
         }
         for (auto it = releasedLifecycleScreens.cbegin(); it != releasedLifecycleScreens.cend(); ++it) {
-            m_owedFreePlacementFromTiling.insert(it.key(), it.value());
+            if (!isHeldInViewByOtherEngine(it.key(), engine)) {
+                m_owedFreePlacementFromTiling.insert(it.key(), it.value());
+            }
         }
     }
 }
@@ -265,10 +286,63 @@ void TilingService::reconcileDesktopMemberships(const QString& screenId)
         applyMembershipResult(engine, /*lifecycleEngine=*/true, engine->reconcileDesktopMemberships(screenId, spanOf),
                               preTiled);
     }
+    adoptFromOtherEngines(screenId, instances);
     for (PhosphorEngine::IPlacementEngine* engine : std::as_const(m_membershipEngines)) {
         applyMembershipResult(engine, /*lifecycleEngine=*/false, engine->reconcileDesktopMemberships(screenId, spanOf));
     }
     flushOffContextOpensForScreen(screenId);
+}
+
+bool TilingService::isHeldInViewByOtherEngine(const QString& windowId,
+                                              const PhosphorEngine::IPlacementEngine* engine) const
+{
+    const auto hasInView = [&windowId](const PhosphorEngine::IPlacementEngine* candidate) {
+        const QString screenId = candidate ? candidate->heldScreenForWindow(windowId) : QString();
+        return !screenId.isEmpty() && candidate->isActiveOnScreen(screenId);
+    };
+    // Both can have it in view for a moment, on two screens. The window is then on its way to @p engine.
+    return !hasInView(engine) && std::ranges::any_of(m_lifecycleEngines, hasInView);
+}
+
+void TilingService::adoptFromOtherEngines(const QString& screenId, const QStringList& windowIds)
+{
+    const auto running =
+        std::find_if(m_lifecycleEngines.cbegin(), m_lifecycleEngines.cend(), [&screenId](const auto* engine) {
+            return engine->isActiveOnScreen(screenId);
+        });
+    if (running == m_lifecycleEngines.cend() || !m_windowRegistry || !m_windowTracker) {
+        return;
+    }
+    PhosphorEngine::IPlacementEngine* const engine = *running;
+    for (const QString& instanceId : windowIds) {
+        const QString windowId = m_windowRegistry->canonicalizeForLookup(instanceId);
+        const auto holder =
+            std::find_if(m_lifecycleEngines.cbegin(), m_lifecycleEngines.cend(), [&](const auto* other) {
+                const auto key = other == engine ? std::nullopt : other->heldKeyForWindow(windowId);
+                return key && PhosphorScreens::ScreenIdentity::screensMatch(key->screenId, screenId);
+            });
+        // Also not for a window that is minimized or on another desktop.
+        if (holder == m_lifecycleEngines.cend()
+            || m_windowTracker->tilingEligibilityForOpen(windowId, screenId)
+                != WindowTracker::TilingEligibilityVerdict::Eligible) {
+            continue;
+        }
+        if (!engine->isWindowTracked(windowId)) {
+            // Straight to the engine that runs the screen, not through the open
+            // path: the window did not open, so no rule routes it.
+            const QSize minSize = (*holder)->windowMinimumSize(windowId);
+            PhosphorProtocol::WindowOpenedEntry entry{windowId, screenId, qMax(0, minSize.width()),
+                                                      qMax(0, minSize.height())};
+            entry.focusEligible = false;
+            qCInfo(lcDbusTiling) << "adoptFromOtherEngines:" << windowId << "gets a place in" << engine->engineId()
+                                 << "on" << screenId;
+            dispatchOpenToClaimingEngine(entry, /*allowPark=*/false, /*allowCrossScreenClaim=*/false);
+        }
+        const PhosphorEngine::IPlacementState* const state = engine->stateForScreen(screenId);
+        if (state && state->containsWindow(windowId)) {
+            m_windowTracker->syncWindowFloating(windowId, state->isFloating(windowId));
+        }
+    }
 }
 
 void TilingService::noteRenumberEvictees(const QStringList& candidates, const QSet<int>& removedDesktops)
@@ -295,6 +369,7 @@ void TilingService::readoptRenumberEvictees(const InViewTest& inView)
     if (!inView || !m_windowRegistry) {
         return;
     }
+    QSet<QString> screensToReconcile;
     for (const RenumberEvictee& evictee : evictees) {
         const bool held = std::any_of(m_lifecycleEngines.cbegin(), m_lifecycleEngines.cend(), [&](auto* engine) {
             return engine->isWindowTracked(evictee.windowId);
@@ -302,7 +377,12 @@ void TilingService::readoptRenumberEvictees(const InViewTest& inView)
         const bool managed = std::any_of(m_lifecycleEngines.cbegin(), m_lifecycleEngines.cend(), [&](auto* engine) {
             return engine->isActiveOnScreen(evictee.screenId);
         });
-        if (held || !managed) {
+        if (!managed) {
+            continue;
+        }
+        if (held) {
+            // Held on another desktop, maybe by the other engine. The desktop in view can still owe it a place.
+            screensToReconcile.insert(evictee.screenId);
             continue;
         }
         const auto meta = m_windowRegistry->metadata(PhosphorIdentity::WindowId::extractInstanceId(evictee.windowId));
@@ -318,6 +398,9 @@ void TilingService::readoptRenumberEvictees(const InViewTest& inView)
                                                   qMax(0, evictee.minSize.height())};
         entry.focusEligible = false;
         dispatchOpenToClaimingEngine(entry, /*allowPark=*/true, /*allowCrossScreenClaim=*/false);
+    }
+    for (const QString& screenId : std::as_const(screensToReconcile)) {
+        reconcileDesktopMemberships(screenId);
     }
 }
 

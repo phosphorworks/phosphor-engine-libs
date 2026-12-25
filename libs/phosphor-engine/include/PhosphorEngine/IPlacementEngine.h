@@ -1177,6 +1177,14 @@ public:
     {
         Q_UNUSED(key)
     }
+    /// End the float of @p windowId in @p key, a context that its screen does not show: the window floated there only
+    /// because it was minimized, and it was restored in another context. Moves nothing that is in view. No-op for the
+    /// context in view, or when the window does not float in @p key.
+    virtual void liftFloatInHiddenContext(const QString& windowId, const PlacementStateKey& key)
+    {
+        Q_UNUSED(windowId)
+        Q_UNUSED(key)
+    }
     /// Shift every per-(screen, desktop, activity) state ABOVE @p removedDesktop down by one, because Plasma
     /// renumbers x11 desktop numbers when a desktop in the middle is deleted (removing 2 of 4 makes 3 become 2 and
     /// 4 become 3). The companion to pruneStatesForDesktop, which only drops the removed desktop's own state:

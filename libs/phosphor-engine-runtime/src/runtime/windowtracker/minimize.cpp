@@ -13,7 +13,9 @@
 #include <PhosphorSnapEngine/SnapState.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
+#include <QScopeGuard>
 #include <QTimer>
+#include <algorithm>
 #include <utility>
 
 namespace PhosphorEngineRuntime {
@@ -177,6 +179,7 @@ void WindowTracker::clearMinimizeFloatState(const QString& windowId)
     cancelPendingMinimizeTimer(shadowId);
     cancelPendingUnminimizeTimer(shadowId);
     m_minimizeSuspensionRecords.remove(shadowId);
+    m_suspendedPlaces.remove(shadowId);
     if (shadowId != windowId) {
         cancelPendingMinimizeTimer(windowId);
         cancelPendingUnminimizeTimer(windowId);
@@ -220,9 +223,86 @@ void WindowTracker::pruneMinimizeFloatState(const QSet<QString>& aliveInstances)
     };
     pruneTimers(m_pendingMinimizeFloats);
     pruneTimers(m_pendingUnminimizeUnfloats);
-    m_minimizeSuspensionRecords.removeIf([&aliveInstances](const auto& entry) {
+    const auto isGone = [&aliveInstances](const auto& entry) {
         return !aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(entry.key()));
+    };
+    m_minimizeSuspensionRecords.removeIf(isGone);
+    m_suspendedPlaces.removeIf(isGone);
+}
+
+void WindowTracker::noteSuspendedPlace(const QString& windowId, PhosphorEngine::IPlacementEngine* engine,
+                                       const PhosphorEngine::PlacementStateKey& key)
+{
+    PhosphorEngine::PlacementEngineBase* const tiling = engine == m_autotileEngine.data() ? m_autotileEngine.data()
+        : engine == m_scrollEngine.data()                                                 ? m_scrollEngine.data()
+                                                                                          : nullptr;
+    const QString shadowId = shadowWindowId(windowId);
+    const PhosphorEngine::IPlacementState* const state =
+        tiling ? std::as_const(*tiling).stateForContext(key.screenId, key.desktop, key.activity) : nullptr;
+    if (!state || !state->isFloating(shadowId)) {
+        return;
+    }
+    QList<SuspendedPlace>& places = m_suspendedPlaces[shadowId];
+    const bool isNoted = std::ranges::any_of(places, [&](const SuspendedPlace& place) {
+        return place.engine == tiling && place.key == key;
     });
+    if (!isNoted) {
+        places.append({tiling, key});
+    }
+}
+
+void WindowTracker::noteCopiedSuspension(const QString& windowId, PhosphorEngine::IPlacementEngine* engine,
+                                         const PhosphorEngine::PlacementStateKey& key)
+{
+    // The first place of the window tells that its float is not that of the user.
+    if (m_suspendedPlaces.contains(shadowWindowId(windowId))) {
+        noteSuspendedPlace(windowId, engine, key);
+    }
+}
+
+void WindowTracker::liftSuspensionFloatsOutOfView(const QString& windowId)
+{
+    const QString shadowId = shadowWindowId(windowId);
+    QList<SuspendedPlace> places = m_suspendedPlaces.take(shadowId);
+    places.removeIf([&shadowId](const SuspendedPlace& place) {
+        if (!place.engine) {
+            return true;
+        }
+        // The engine leaves the context in view alone.
+        place.engine->liftFloatInHiddenContext(shadowId, place.key);
+        const PhosphorEngine::IPlacementState* const state =
+            std::as_const(*place.engine).stateForContext(place.key.screenId, place.key.desktop, place.key.activity);
+        return !state || !state->isFloating(shadowId);
+    });
+    if (!places.isEmpty()) {
+        m_suspendedPlaces.insert(shadowId, places);
+    }
+}
+
+bool WindowTracker::hasPlaceOnlyOutOfView(const PhosphorEngine::IPlacementEngine* engine, const QString& windowId,
+                                          const QString& screenId) const
+{
+    if (!engine || (engine != m_autotileEngine.data() && engine != m_scrollEngine.data()) || !m_windowRegistry
+        || !m_windowRegistry->contains(PhosphorIdentity::WindowId::extractInstanceId(windowId))
+        || !engine->heldScreenForWindow(windowId).isEmpty()) {
+        return false;
+    }
+    const std::optional<PhosphorEngine::PlacementStateKey> key = engine->heldKeyForWindow(windowId);
+    return key && PhosphorScreens::ScreenIdentity::screensMatch(key->screenId, screenId)
+        && m_service->isOnDesktop(windowId, key->desktop)
+        && m_service->isOnDesktop(windowId, WindowTrackingInternal::shownDesktop(*this, screenId));
+}
+
+void WindowTracker::remapSuspendedPlaces(const PhosphorEngine::DesktopRemap& remap)
+{
+    for (QList<SuspendedPlace>& places : m_suspendedPlaces) {
+        for (SuspendedPlace& place : places) {
+            place.key.desktop = remap.map(place.key.desktop);
+        }
+        places.removeIf([](const SuspendedPlace& place) {
+            return place.key.desktop == 0;
+        });
+    }
 }
 
 void WindowTracker::commitMinimizeFloat(const QString& windowId, const QString& expectedScreenId)
@@ -273,6 +353,12 @@ void WindowTracker::commitUnminimizeUnfloat(const QString& windowId)
     if (m_windowRegistry->minimizedState(shadowId).value_or(true)) {
         return;
     }
+    // The desktop can change in the grace. The one where the window was restored is then out of view.
+    liftSuspensionFloatsOutOfView(shadowId);
+    // A float in view that the rest of this function does not end is a normal float from now on.
+    const auto forgetPlaces = qScopeGuard([this, &shadowId] {
+        m_suspendedPlaces.remove(shadowId);
+    });
     if (!m_service->isSuspensionFloat(shadowId)) {
         m_minimizeSuspensionRecords.remove(shadowId);
         return;

@@ -552,25 +552,8 @@ void EngineRuntime::initLayoutAndSettingsWiring()
             // same save can bring a new default layout. The windows of a
             // desktop out of view move too: no desktop switch lays them out.
             // One that still tiles keeps its windows.
-            QSet<QString> laidOut;
-            if (!leftTiling.isEmpty() || !leftHidden.isEmpty()) {
-                laidOut = m_snapService->layOutAfterTiling(
-                    leftTiling, PhosphorZones::LayoutUtils::buildGlobalZonePositionMap(m_layoutManager->layouts()),
-                    [this](const QString& screenId, int desktop) -> const PhosphorZones::Layout* {
-                        using Mode = PhosphorZones::AssignmentEntry::Mode;
-                        const int laidOutDesktop = desktop > 0 ? desktop : currentDesktopForScreen(screenId);
-                        // Snapping can be off for one desktop out of view.
-                        const bool isDisabled = m_contextResolver
-                            && m_contextResolver->isDisabled(PhosphorContext::ContextHandle{
-                                screenId, laidOutDesktop, currentActivity(), Mode::Snapping});
-                        return !isDisabled
-                                && routedModeForContext(screenId, laidOutDesktop, currentActivity()) == Mode::Snapping
-                            ? m_layoutManager->layoutForScreen(screenId, laidOutDesktop, currentActivity())
-                            : nullptr;
-                    },
-                    snappingNow ? leftHidden : QList<PhosphorEngine::PlacementStateKey>{});
-                m_reshapeTracker.noteBackOnZones(leftTiling);
-            }
+            const QSet<QString> laidOut = layOutScreensAfterTiling(leftTiling, leftHidden);
+            m_reshapeTracker.noteBackOnZones(leftTiling);
             // Batched float-restore: one resnap signal per autotile-disabled
             // toggle instead of per-window D-Bus chatter. Downcast mirrors
             // signals.cpp's resnap-batching path; a non-snap concrete engine
@@ -587,11 +570,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
                 // exclusion set keeps buildAutotileRestoreEntries from also
                 // emitting a pre-tile rect for a window that has a zone restore
                 // here (its own floating guard covers the float half).
-                // Nor for one that is laid out above: a second restore of a
-                // minimized window would forget its free geometry.
-                m_pendingSnapFloatRestores.removeIf([&laidOut](const ZoneAssignmentEntry& e) {
-                    return laidOut.contains(e.windowId);
-                });
+                // Nor for one that is laid out above.
                 QSet<QString> restoredWindows = laidOut;
                 for (const ZoneAssignmentEntry& e : m_pendingSnapFloatRestores) {
                     restoredWindows.insert(e.windowId);
@@ -618,6 +597,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
                 concreteSnap->emitBatchedResnap(entries);
             }
         }
+        m_releasedTiledCounts.clear();
         // Any other save runs the same derive pass and can release windows with
         // no screen that left tiling. Nothing above consumes the snap-zone half
         // of those releases, so it goes out here, as every other recompute

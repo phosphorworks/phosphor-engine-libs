@@ -603,6 +603,9 @@ void WindowTracker::setWindowFloatingForScreen(const QString& windowId, const QS
         }
     }
 
+    const PhosphorEngine::IPlacementState* const stateBefore = std::as_const(*dest).stateForScreen(effectiveScreenId);
+    const bool floatedBefore = stateBefore && stateBefore->isFloating(shadowWindowId(windowId));
+
     // Float: adopt an untracked window unconditionally (a brand-new floating
     // dialog is a valid target — fromEngineId stays empty when neither side
     // tracks it, so receive-side reasoning that depends on the source mode
@@ -629,6 +632,8 @@ void WindowTracker::setWindowFloatingForScreen(const QString& windowId, const QS
     bool skipDestFloatCall = false;
     if (dest && !dest->isWindowTracked(windowId)) {
         const bool sourceTracked = source && source->isWindowTracked(windowId);
+        // A window on several desktops keeps its place on the ones out of view.
+        const bool sourceKeeps = sourceTracked && hasPlaceOnlyOutOfView(source, windowId, effectiveScreenId);
         // Autotile AND scrolling destinations adopt via the handoff (their
         // handoffReceive tiles a wasFloating=false arrival); only a snap
         // destination takes the no-adoption unfloat path documented above.
@@ -654,8 +659,8 @@ void WindowTracker::setWindowFloatingForScreen(const QString& windowId, const QS
             // isActiveOnScreen pick above and the receive would otherwise
             // strand the window (released, refused) while subscribers are
             // told it is not floating.
-            const bool adopted =
-                WindowTrackingInternal::guardedHandoff(sourceTracked ? source : nullptr, dest, ctx, recoverScreen);
+            const bool adopted = WindowTrackingInternal::guardedHandoff(
+                sourceTracked && !sourceKeeps ? source : nullptr, dest, ctx, recoverScreen);
             if (!floating && adopted) {
                 relayWindowFloatingChanged(windowId, false, effectiveScreenId);
             }
@@ -674,16 +679,17 @@ void WindowTracker::setWindowFloatingForScreen(const QString& windowId, const QS
             // guardedHandoff returns false having announced NOTHING, and the
             // dest refusal branch is then the one edge that corrects the
             // caller's pre-latched cache (the #1028 stale-latch class).
-            if (floating && !adopted && sourceTracked && source->isWindowTracked(windowId)) {
+            if (floating && !adopted && sourceTracked && !sourceKeeps && source->isWindowTracked(windowId)) {
                 skipDestFloatCall = true;
             }
-        } else if (sourceTracked) {
+        } else if (sourceTracked && !sourceKeeps) {
             source->handoffRelease(windowId);
             relayWindowFloatingChanged(windowId, false, effectiveScreenId);
             recaptureAfterFloatWrite = true;
         } else if (!floating) {
-            // Fourth case: unfloat with NEITHER engine tracking the window
-            // (its tracking was torn down while minimized/mode-flipped). The
+            // Fourth case: unfloat with NEITHER engine tracking the window on
+            // this desktop (its tracking was torn down while
+            // minimized/mode-flipped, or it is on another desktop only). The
             // setWindowFloat below can fail open with no signal at all, which
             // leaves the effect's float cache stuck at the last broadcast
             // (typically true from a minimize-float) until a restart — so the
@@ -702,6 +708,17 @@ void WindowTracker::setWindowFloatingForScreen(const QString& windowId, const QS
     // teleports it back to its source-monitor zone (Discussion #724).
     if (!skipDestFloatCall) {
         dest->setWindowFloat(windowId, floating, effectiveScreenId);
+    }
+    const bool isMinimized = m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false);
+    if (floating && !floatedBefore && isMinimized) {
+        if (const auto key = dest->heldKeyForWindow(windowId);
+            key && key->screenId == dest->heldScreenForWindow(windowId)) {
+            noteSuspendedPlace(windowId, dest, *key);
+        }
+    } else if (!floating && !isMinimized) {
+        // The desktop can change between the restore of the window and this call.
+        liftSuspensionFloatsOutOfView(windowId);
+        m_suspendedPlaces.remove(shadowWindowId(windowId));
     }
 
     // Declassify only after the routed engine call above has consumed the

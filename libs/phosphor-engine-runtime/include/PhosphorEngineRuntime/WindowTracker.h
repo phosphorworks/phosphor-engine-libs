@@ -1840,6 +1840,14 @@ public Q_SLOTS:
                                     const QString& externalCaller = QString());
 
 public:
+    /// @p engine gave the window a place in @p key. When the window floats
+    /// there only because it is minimized, that float ends with the others.
+    /// In-process only.
+    void noteCopiedSuspension(const QString& windowId, PhosphorEngine::IPlacementEngine* engine,
+                              const PhosphorEngine::PlacementStateKey& key);
+    /// Move the contexts of the minimized windows with their desktops. In-process only.
+    void remapSuspendedPlaces(const PhosphorEngine::DesktopRemap& remap);
+
     // In-process only, like the pruneExcludedPlacements block above.
     /**
      * @brief Single broadcast chokepoint for engine-relayed float changes.
@@ -2652,6 +2660,17 @@ private:
     void cancelPendingMinimizeTimer(const QString& shadowId);
     void cancelPendingUnminimizeTimer(const QString& shadowId);
     void clearMinimizeFloatState(const QString& windowId);
+    void noteSuspendedPlace(const QString& windowId, PhosphorEngine::IPlacementEngine* engine,
+                            const PhosphorEngine::PlacementStateKey& key);
+    /// End the floats that minimizing the window made on desktops that are out
+    /// of view now: the window is no longer minimized, and it was restored on
+    /// another desktop. The float in view ends through
+    /// setWindowFloatingForScreen, so its record stays.
+    void liftSuspensionFloatsOutOfView(const QString& windowId);
+    /// Whether the tiling engine @p engine holds the window only on a desktop
+    /// of @p screenId that is out of view, and the window is still on it.
+    bool hasPlaceOnlyOutOfView(const PhosphorEngine::IPlacementEngine* engine, const QString& windowId,
+                               const QString& screenId) const;
     void clearAllMinimizeFloatState();
     void pruneMinimizeFloatState(const QSet<QString>& aliveInstances);
     void commitMinimizeFloat(const QString& windowId, const QString& expectedScreenId);
@@ -2664,6 +2683,13 @@ private:
     QHash<QString, QPointer<QTimer>> m_pendingMinimizeFloats;
     QHash<QString, QPointer<QTimer>> m_pendingUnminimizeUnfloats;
     QHash<QString, MinimizeSuspensionRecord> m_minimizeSuspensionRecords;
+    /// The contexts of the tiling engines where a window floats only because it was minimized there, by canonical id.
+    struct SuspendedPlace
+    {
+        QPointer<PhosphorEngine::PlacementEngineBase> engine;
+        PhosphorEngine::PlacementStateKey key;
+    };
+    QHash<QString, QList<SuspendedPlace>> m_suspendedPlaces;
 };
 
 } // namespace PhosphorEngineRuntime

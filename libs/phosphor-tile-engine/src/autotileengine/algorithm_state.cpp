@@ -739,6 +739,28 @@ void AutotileEngine::releaseHiddenContext(const TilingStateKey& key)
     Q_EMIT placementChanged(key.screenId);
 }
 
+void AutotileEngine::liftFloatInHiddenContext(const QString& rawWindowId, const TilingStateKey& key)
+{
+    const QString windowId = canonicalizeForLookup(rawWindowId);
+    PhosphorTiles::TilingState* const state = m_states.stateForKey(key);
+    if (!state || key == currentKeyForScreen(key.screenId) || !state->isFloating(windowId)) {
+        return;
+    }
+    state->setFloating(windowId, false);
+    m_overflow.clearOverflowIn(windowId, key);
+    dropMinSizeOnReturnToTiles(windowId);
+    // The marker is that of the window, which can also float on another desktop.
+    const bool floatsElsewhere =
+        std::ranges::any_of(m_states.membershipsForWindow(windowId), [&](const TilingStateKey& other) {
+            const PhosphorTiles::TilingState* const held = m_states.stateForKey(other);
+            return held && held->isFloating(windowId);
+        });
+    if (!floatsElsewhere) {
+        clearModeSpecificFloatMarker(windowId);
+    }
+    noteBackgroundChange(key);
+}
+
 void AutotileEngine::pruneStatesForRemovedScreen(const QString& physicalScreenId)
 {
     // The dirty-background memo for a departed output goes with its states:

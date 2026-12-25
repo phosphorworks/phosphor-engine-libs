@@ -391,6 +391,7 @@ public:
     /// a change of KWin's desktop list, the renumber's one removal included (src/autotileengine/desktopremap.cpp).
     void pruneStatesForDesktop(int removedDesktop) override;
     void releaseHiddenContext(const PhosphorEngine::PlacementStateKey& key) override;
+    void liftFloatInHiddenContext(const QString& windowId, const PhosphorEngine::PlacementStateKey& key) override;
     void renumberDesktopsAfterRemoval(int removedDesktop) override;
     void remapDesktops(const PhosphorEngine::DesktopRemap& remap) override;
 

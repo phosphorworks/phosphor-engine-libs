@@ -948,11 +948,21 @@ private:
     void handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine* releasingEngine, const QStringList& windowIds,
                                      const QSet<QString>& releasedScreenIds);
     /// Release the tiles of each desktop out of view that a tiling engine
-    /// holds and that runs snapping now, in the current activity.
+    /// holds and does not run now, in the current activity.
     /// handleEngineWindowsReleased fills m_pendingSnapFloatRestores for them,
     /// and m_lastEngineOrders keeps their order for tiling that comes back.
     /// @return the released contexts, the lowest desktop first.
     QList<PhosphorEngine::PlacementStateKey> releaseHiddenTiles();
+    /// Put the windows of the screens @p leftTiling, and of the contexts out of
+    /// view @p leftHidden, on the layouts that they have now, and take them out
+    /// of m_pendingSnapFloatRestores.
+    /// @return the windows that it laid out.
+    QSet<QString> layOutScreensAfterTiling(const QSet<QString>& leftTiling,
+                                           const QList<PhosphorEngine::PlacementStateKey>& leftHidden);
+    /// Release the desktops out of view whose assignment took them from their
+    /// tiling engine. The windows of one that snaps now go to their zones or
+    /// free positions. Those of one that another engine runs wait for it.
+    void layOutHiddenAssignmentChanges();
 
     /**
      * @brief Capture autotile window order for all autotile screens
@@ -2182,6 +2192,10 @@ private:
     QVector<ZoneAssignmentEntry> m_pendingSnapFloatRestores;
     /// The context out of view that releaseHiddenTiles releases now.
     std::optional<PhosphorEngine::PlacementStateKey> m_releasedHiddenContext;
+    /// The count of tiles that each context had when releaseHiddenTiles released it. A rule on the count can give the
+    /// context its mode, so the count answers until the windows are laid out. The caller of releaseHiddenTiles clears
+    /// this after that.
+    QHash<PhosphorEngine::PlacementStateKey, int> m_releasedTiledCounts;
 
     // State tracking for settingsChanged delta detection (replaces individual signal handlers)
     // Initialized from m_settings in init() before settingsChanged is connected.

@@ -197,6 +197,12 @@ void EngineRuntime::connectLayoutSignals()
 
             // Sync unified controller cycling index when assignment affects current desktop.
             const int curDesktop = currentDesktopForScreen(screenId);
+            if (virtualDesktop != curDesktop) {
+                // The reconcile lays out the desktops out of view, one time for
+                // all writes of this turn. A switch for the session only is in
+                // no rule, so nothing else schedules it.
+                scheduleReconcileActiveAssignments();
+            }
             if (virtualDesktop != 0 && virtualDesktop != curDesktop) {
                 return;
             }
@@ -736,6 +742,16 @@ void EngineRuntime::syncAutotileFloatStatePassive(const QString& windowId, bool 
     if (!m_autotileEngine || !m_windowTracker) {
         return;
     }
+    // The change is on a desktop out of view, and another engine has the window
+    // in view: that engine's float is the one that the tracker tells of.
+    if (m_tilingService && m_tilingService->isHeldInViewByOtherEngine(windowId, m_autotileEngine.get())) {
+        if (floating) {
+            m_autotileEngine->markModeSpecificFloated(windowId);
+        } else {
+            m_autotileEngine->clearModeSpecificFloatMarker(windowId);
+        }
+        return;
+    }
     PhosphorPlacement::WindowTrackingService* wts = m_windowTracker->service();
     // The Tiling channel never hears this edge: its dedup memory goes, so the
     // next active float edge there goes out (F593).
@@ -781,6 +797,15 @@ void EngineRuntime::syncScrollFloatStatePassive(const QString& windowId, bool fl
     }
     PhosphorPlacement::WindowTrackingService* wts = m_windowTracker->service();
     if (!wts) {
+        return;
+    }
+    // As in syncAutotileFloatStatePassive.
+    if (m_tilingService && m_tilingService->isHeldInViewByOtherEngine(windowId, m_scrollEngine.get())) {
+        if (floating) {
+            m_scrollEngine->markModeSpecificFloated(windowId);
+        } else {
+            m_scrollEngine->clearModeSpecificFloatMarker(windowId);
+        }
         return;
     }
     // As in syncAutotileFloatStatePassive (F593).

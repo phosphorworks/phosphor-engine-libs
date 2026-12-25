@@ -1141,8 +1141,11 @@ void TilingService::releaseWindowTrackingVia(const QString& windowId, PhosphorEn
         removeOffContextOpen(windowId);
     }
     // Released from tracking is gone from the engine's point of view, which
-    // is the replay cache's point of view too.
-    forgetTileEntriesForWindow(windowId);
+    // is the replay cache's point of view too. The entries of a window that
+    // another engine has in view are those of that engine.
+    if (!owner || !isHeldInViewByOtherEngine(windowId, owner)) {
+        forgetTileEntriesForWindow(windowId);
+    }
     // (No move-release excuse is armed for the re-announce: under the reopen
     // contract a window's next announce on another screen is never pulled back,
     // whatever its record says, so there is nothing to suppress.)

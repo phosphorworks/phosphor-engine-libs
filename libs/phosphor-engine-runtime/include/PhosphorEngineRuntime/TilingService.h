@@ -191,9 +191,18 @@ public:
     /// dropped either way, and an empty @p inView only drops it.
     void readoptRenumberEvictees(const InViewTest& inView);
 
+    /// Whether a tiling engine other than @p engine runs the screen of the
+    /// window and holds the window on the desktop in view. A window on several
+    /// desktops can have a place in two engines, and only the one in view says
+    /// where the window is and if it floats.
+    bool isHeldInViewByOtherEngine(const QString& windowId, const PhosphorEngine::IPlacementEngine* engine) const;
+
     /// The screen-wide form: every engine gives every window whose span
     /// covers @p screenId's current context a place in it and takes back the
-    /// places the span no longer covers. The daemon runs it after a desktop
+    /// places the span no longer covers. The engine that runs the screen also
+    /// takes the windows of the context that only another tiling engine holds,
+    /// on another desktop or activity: the compositor announces a window one
+    /// time only. The daemon runs it after a desktop
     /// switch on that screen and, for every screen, after an activity switch,
     /// once the engines' active-screen sets have been recomputed for the new
     /// context (the tiling engines gate on that set).
@@ -690,10 +699,11 @@ Q_SIGNALS:
      * @brief Emitted when windows are released from engine management
      *
      * Fired when screens leave an engine-managed mode (e.g., switching to
-     * manual snapping). NOTE: no effect-side subscriber exists — the
-     * restore actually runs through the daemon-internal in-process
-     * `windowsReleased` wiring plus the resnap path; this D-Bus signal is
-     * external contract surface only.
+     * manual snapping), also for a desktop that is out of view. The restore
+     * of the positions does not use this signal: it runs through the
+     * in-process `windowsReleased` wiring and the resnap path. A compositor
+     * that remembers which windows it announced must forget these, or the next
+     * engine never gets them.
      *
      * NOTE: This is the D-Bus-facing signal and carries only @p windowIds —
      * the in-process `PlacementEngineBase::windowsReleased` signal
@@ -956,6 +966,11 @@ private:
     void dispatchOpenToClaimingEngine(const PhosphorProtocol::WindowOpenedEntry& entry, bool allowPark,
                                       bool allowCrossScreenClaim = true);
     void removeUnclaimedOpen(const QString& windowId);
+    /// The last part of reconcileDesktopMemberships, for the windows that
+    /// another tiling engine holds. Also tells the tracker the float state that
+    /// such a window has in the context in view, because each engine keeps its
+    /// own.
+    void adoptFromOtherEngines(const QString& screenId, const QStringList& windowIds);
     /// The panel-geometry deferral queue's twin of removeUnclaimedOpen —
     /// every close path calls both, so a window that opens and closes inside
     /// the startup panel-query window is never dispatched post-mortem at

@@ -16,6 +16,7 @@
 #include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
 #include <PhosphorPaths/SuiteDirectories.h>
+#include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorProtocol/WindowTypeEnum.h>
 #include <PhosphorRules/FieldRegistry.h>
@@ -474,10 +475,15 @@ private Q_SLOTS:
         world.show(1);
         QCOMPARE(world.algorithm(2), kManyTiles);
 
-        // The engine keeps its state of desktop 2 until the desktop comes into
-        // view, but nothing tiles there now.
-        world.assign(2, Mode::Snapping);
+        // Nothing tiles there now, also before the engine lets the desktop go.
+        PhosphorZones::AssignmentEntry snapping;
+        snapping.mode = Mode::Snapping;
+        snapping.tilingAlgorithm = kFewTiles;
+        world.runtime->layoutManager()->setAssignmentEntryDirect(kScreen, 2, QString(), snapping);
         QVERIFY(world.runtime->autotileEngine()->stateForContext(kScreen, 2, QString()) != nullptr);
+        QCOMPARE(world.algorithm(2), kFewTiles);
+        QCoreApplication::processEvents();
+        QVERIFY(!world.runtime->autotileEngine()->stateForContext(kScreen, 2, QString()));
         QCOMPARE(world.mode(2), Mode::Snapping);
         QCOMPARE(world.algorithm(2), kFewTiles);
     }
@@ -503,6 +509,75 @@ private Q_SLOTS:
         world.show(1);
         QCOMPARE(world.mode(1), Mode::Autotile);
         QCOMPARE(world.mode(2), Mode::Scrolling);
+    }
+
+    // The count goes with the engine that lets the desktop go, but the desktop
+    // leaves for the mode that the rule gave it. The windows wait for the
+    // scrolling engine, so none of them goes back to its free position.
+    void ruleOnTheCountTakesAHiddenDesktopToScrolling()
+    {
+        World world;
+        QVERIFY(world.start());
+        PhosphorEngineRuntime::WindowTracker* const tracker = world.runtime->windowTracker();
+        world.assign(0, Mode::Snapping);
+        world.show(2);
+        QStringList ids;
+        for (const QString& name : {QStringLiteral("w1"), QStringLiteral("w2")}) {
+            ids.append(world.open(name, 2));
+            tracker->setWindowFloatingForScreen(ids.constLast(), kScreen, true);
+            tracker->service()->recordFreeGeometry(ids.constLast(), kScreen, QRect(100, 100, 800, 600), true);
+        }
+        world.assign(2, Mode::Autotile);
+        for (const QString& id : std::as_const(ids)) {
+            world.runtime->tilingService()->windowOpened(id, kScreen, 0, 0);
+            tracker->setWindowFloatingForScreen(id, kScreen, false);
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(world.shownCount(), 2);
+        world.show(1);
+        QVERIFY(world.runtime->autotileEngine()->stateForContext(kScreen, 2, QString()));
+
+        const QSignalSpy moves(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested);
+        const QSignalSpy batches(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        const QSignalSpy floats(tracker, &PhosphorEngineRuntime::WindowTracker::windowFloatingChanged);
+        QVERIFY(world.addRuleForTwoTiles(PhosphorEngineRules::ActionType::SetEngineMode,
+                                         PhosphorEngineRules::ActionParam::Mode, QStringLiteral("scrolling")));
+        QTest::qWait(50);
+        QVERIFY(!world.runtime->autotileEngine()->stateForContext(kScreen, 2, QString()));
+        QCOMPARE(moves.count(), 0);
+        QCOMPARE(batches.count(), 0);
+        QCOMPARE(floats.count(), 0);
+    }
+
+    // The desktops out of view of another activity leave their engine when that
+    // activity comes into view.
+    void hiddenDesktopOfAnotherActivityLeavesItsEngine()
+    {
+        const QString work = QStringLiteral("work");
+        const QString home = QStringLiteral("home");
+        World world({work, home});
+        QVERIFY(world.start());
+        QCoreApplication::processEvents();
+        world.assign(0, Mode::Snapping);
+        world.assign(2, Mode::Autotile);
+        const PhosphorEngine::PlacementEngineBase* const tiling = world.runtime->autotileEngine();
+        world.show(2);
+        world.open(QStringLiteral("w1"), 2, work);
+        world.activities->setCurrentActivityNow(home);
+        QCoreApplication::processEvents();
+        world.open(QStringLiteral("w2"), 2, home);
+        world.show(1);
+        world.activities->setCurrentActivityNow(work);
+        QCoreApplication::processEvents();
+        QVERIFY(tiling->stateForContext(kScreen, 2, work));
+        QVERIFY(tiling->stateForContext(kScreen, 2, home));
+
+        world.assign(2, Mode::Snapping);
+        QTest::qWait(50);
+        QVERIFY(!tiling->stateForContext(kScreen, 2, work));
+        world.activities->setCurrentActivityNow(home);
+        QTest::qWait(50);
+        QVERIFY(!tiling->stateForContext(kScreen, 2, home));
     }
 
     void windowsOnEveryDesktopCountOnAHiddenDesktop()
