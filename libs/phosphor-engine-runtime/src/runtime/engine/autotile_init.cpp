@@ -26,6 +26,7 @@
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
@@ -38,6 +39,8 @@
 #include <QVector>
 
 #include <algorithm>
+#include <optional>
+#include <tuple>
 #include <utility>
 
 using PlacementEngineBase = PhosphorEngine::PlacementEngineBase;
@@ -190,57 +193,79 @@ void EngineRuntime::handleTilingModeToggle()
         qCWarning(lcDaemon) << "Mode toggle: empty screenId from resolveCursorScreenId";
         return;
     }
-    toggleScreenMode(screenId, false);
+    // It told the reason of a refusal.
+    std::ignore = toggleScreenMode(screenId, false);
 }
 
-void EngineRuntime::chooseModeByKey(const QString& screenId, int desktop, const QString& activity,
-                                    PhosphorZones::AssignmentEntry::Mode mode)
+std::expected<void, LayoutService::ModeChoiceFault>
+EngineRuntime::chooseModeByKey(const QString& screenId, int desktop, const QString& activity,
+                               PhosphorZones::AssignmentEntry::Mode mode)
+{
+    if (!m_layoutService) {
+        return std::unexpected(LayoutService::ModeChoiceFault::NotSaved);
+    }
+    return m_layoutService->chooseMode(screenId, desktop, activity, static_cast<int>(mode))
+        .or_else([&](LayoutService::ModeChoiceFault fault) -> std::expected<void, LayoutService::ModeChoiceFault> {
+            return refuseModeByKey(screenId, mode, fault);
+        });
+}
+
+std::unexpected<LayoutService::ModeChoiceFault>
+EngineRuntime::refuseModeByKey(const QString& screenId, PhosphorZones::AssignmentEntry::Mode mode,
+                               LayoutService::ModeChoiceFault fault)
 {
     using Fault = LayoutService::ModeChoiceFault;
-    if (!m_layoutService) {
-        return;
-    }
-    const auto chosen = m_layoutService->chooseMode(screenId, desktop, activity, static_cast<int>(mode));
-    if (chosen) {
-        return;
-    }
-    switch (chosen.error()) {
+    using Mode = PhosphorZones::AssignmentEntry::Mode;
+    QString text;
+    switch (fault) {
     case Fault::ScreenOff:
-        showContextDisabledOsd(screenId, desktop, activity, DisabledReason::MonitorDisabled);
-        return;
+        text = mode == Mode::Snapping ? RuntimeI18n::tr("Snapping is off for this screen")
+            : mode == Mode::Autotile  ? RuntimeI18n::tr("Tiling is off for this screen")
+                                      : RuntimeI18n::tr("Scrolling is off for this screen");
+        break;
     case Fault::ActivityOff:
-        showContextDisabledOsd(screenId, desktop, activity, DisabledReason::ActivityDisabled);
-        return;
-    case Fault::ModeOff: // toggleScreenMode() picks no such mode.
+        text = mode == Mode::Snapping ? RuntimeI18n::tr("Snapping is off for this activity")
+            : mode == Mode::Autotile  ? RuntimeI18n::tr("Tiling is off for this activity")
+                                      : RuntimeI18n::tr("Scrolling is off for this activity");
+        break;
     case Fault::ModeRule:
+        text = RuntimeI18n::tr("A rule sets the mode");
+        break;
+    case Fault::ModeOff:
+        text = mode == Mode::Snapping ? RuntimeI18n::tr("Snapping is off in the settings")
+            : mode == Mode::Autotile  ? RuntimeI18n::tr("Tiling is off in the settings")
+                                      : RuntimeI18n::tr("Scrolling is off in the settings");
+        break;
+    case Fault::NoLayout:
+        break; // Only the log has it.
     case Fault::NotSaved:
     case Fault::WrongValue:
-        showModeNotChosenOsd(screenId, chosen.error() == Fault::ModeRule);
-        return;
+        text = RuntimeI18n::tr("Could not save the mode");
+        break;
     }
+    qCInfo(lcDaemon) << "Mode toggle: refused" << LayoutService::modeChoiceFaultName(fault) << "screen=" << screenId
+                     << "mode=" << static_cast<int>(mode) << "text=" << text;
+    if (!text.isEmpty() && m_overlayService && !shouldSuppressOsd(screenId)) {
+        m_overlayService->showMessageOsd(text, QStringLiteral("info"), screenId);
+    }
+    return std::unexpected(fault);
 }
 
-void EngineRuntime::showModeNotChosenOsd(const QString& screenId, bool byRule)
+std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenMode(const QString& screenId,
+                                                                                    bool snappingAutotilePair)
 {
-    if (m_overlayService && !shouldSuppressOsd(screenId)) {
-        m_overlayService->showMessageOsd(byRule ? RuntimeI18n::tr("A rule sets the mode")
-                                                : RuntimeI18n::tr("Could not save the mode"),
-                                         QStringLiteral("info"), screenId);
+    using Fault = LayoutService::ModeChoiceFault;
+    if (!m_settings || !m_unifiedLayoutController || !m_layoutManager || !m_layoutService) {
+        return std::unexpected(Fault::NotSaved);
     }
-}
-
-void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutotilePair)
-{
-    if (!m_settings) {
-        return;
-    }
-    if (!m_unifiedLayoutController || !m_layoutManager) {
-        return;
-    }
+    // The user can have repaired the file, and the store refuses each save until it is read again.
+    m_layoutManager->rereadRulesAfterFailure();
     // The mode toggle is a layout switch: with "This session only" its
     // writes stay in the session layer. Every write below, through
     // applyLayoutById or setAssignmentEntryDirect, runs inside this scope.
-    const PhosphorZones::LayoutRegistry::LayoutSwitchScope layoutSwitch(m_layoutManager.get());
+    // The mode stays when it cannot be saved.
+    using SwitchScope = PhosphorZones::LayoutRegistry::LayoutSwitchScope;
+    const SwitchScope layoutSwitch(m_layoutManager.get(), SwitchScope::RefusedSave::Undo);
     // Feature gate happens below, after the current mode is known,
     // so we can check the flag for the TARGET mode (not just autotile).
     int desktop = currentDesktopForScreen(screenId);
@@ -258,7 +283,7 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
     // during the teardown window must not act ungated (the
     // wasAutotile branch below derefs the engine).
     if (!m_contextResolver || !m_autotileEngine) {
-        return;
+        return std::unexpected(Fault::NotSaved);
     }
     const auto currentMode = currentModeFor(screenId);
     const DisabledReason why = toDaemonDisabledReason(
@@ -266,11 +291,10 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
     // A desktop that is off hides an activity that is off, and the key does not turn the activity on.
     const bool isActivityOff = m_settings->isActivityDisabled(currentMode, screenId, activity);
     if (why == DisabledReason::MonitorDisabled || isActivityOff) {
+        const bool isScreenOff = why == DisabledReason::MonitorDisabled;
         showContextDisabledOsd(screenId, desktop, activity,
-                               isActivityOff && why != DisabledReason::MonitorDisabled
-                                   ? DisabledReason::ActivityDisabled
-                                   : DisabledReason::MonitorDisabled);
-        return;
+                               isScreenOff ? DisabledReason::MonitorDisabled : DisabledReason::ActivityDisabled);
+        return std::unexpected(isScreenOff ? Fault::ScreenOff : Fault::ActivityOff);
     }
 
     // Three-mode cycle: Snapping → Tiling → Scrolling → Snapping.
@@ -293,25 +317,40 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
     // on (EngineRuntime::modeEnabled, shared with the cheatsheet's show gate so the
     // two cannot disagree about what "enabled" means). Disabled modes are
     // skipped, so with scrolling off the cycle degrades to the historical
-    // two-state flip; with every other mode off the toggle is a no-op.
+    // two-state flip; with every other mode off the toggle only shows why.
     // The pair (Control.toggleAutotileForScreen) flips snapping and autotile
-    // only, scrolling going to autotile, and does nothing when the target's
+    // only, scrolling going to autotile, and only shows why when the target's
     // master switch is off.
     Mode target = snappingAutotilePair ? (currentMode == Mode::Autotile ? Mode::Snapping : Mode::Autotile)
                                        : nextInCycle(currentMode);
-    while (!snappingAutotilePair && target != currentMode && !modeEnabled(target)) {
+    // A mode that is off for this screen or activity counts as off too. Saved now, it would start later, when the user
+    // turns it on again.
+    std::optional<std::pair<Mode, Fault>> offHere;
+    const auto canUse = [&](Mode mode) {
+        if (!modeEnabled(mode)) {
+            return false;
+        }
+        const std::optional<Fault> fault = m_layoutService->widerOffEntry(mode, screenId, activity);
+        if (fault && !offHere) {
+            offHere.emplace(mode, *fault);
+        }
+        return !fault;
+    };
+    while (!snappingAutotilePair && target != currentMode && !canUse(target)) {
         target = nextInCycle(target);
     }
     const bool isDesktopOff = why == DisabledReason::DesktopDisabled;
-    if ((target == currentMode && !isDesktopOff) || !modeEnabled(target)) {
-        qCInfo(lcDaemon) << "Mode toggle: ignored — no other enabled mode to switch into";
-        return;
+    if ((target == currentMode && !isDesktopOff) || !canUse(target)) {
+        if (offHere) {
+            return refuseModeByKey(screenId, offHere->first, offHere->second);
+        }
+        // No other mode is on. The reason is about the one that comes next.
+        return refuseModeByKey(screenId, snappingAutotilePair ? target : nextInCycle(currentMode), Fault::ModeOff);
     }
     // The key turns a desktop on, as a choice of the mode in a shell does. The end of "off" is saved, so the mode is
     // saved too, also with "This session only".
     if (isDesktopOff || m_settings->isDesktopDisabled(target, screenId, desktop)) {
-        chooseModeByKey(screenId, desktop, activity, target);
-        return;
+        return chooseModeByKey(screenId, desktop, activity, target);
     }
 
     // A rule of the user goes before a saved assignment, but not before one for the session.
@@ -322,8 +361,7 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
     update.entry.mode = target;
     if (!m_layoutManager->sessionLayoutSwitchActive()
         && m_layoutManager->modeAfterSaving(update, screenId, activity) != target) {
-        showModeNotChosenOsd(screenId, true);
-        return;
+        return refuseModeByKey(screenId, target, Fault::ModeRule);
     }
 
     // Set the screen context so applyEntry knows which screen to assign
@@ -431,18 +469,19 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
                 entry.scrollingTemplateLayout =
                     m_layoutManager->scrollingTemplateLayoutForScreen(screenId, desktop, QString());
             }
-            m_layoutManager->setAssignmentEntryDirect(screenId, desktop, activity, entry);
-            refreshCheatsheetIfVisible();
-            if (m_overlayService) {
-                m_overlayService->hideSnapAssist();
+            applied = m_layoutManager->setAssignmentEntryDirect(screenId, desktop, activity, entry);
+            if (applied) {
+                refreshCheatsheetIfVisible();
+                if (m_overlayService) {
+                    m_overlayService->hideSnapAssist();
+                }
             }
-            applied = true;
         } else if (!layoutId.isEmpty()) {
             applied = m_unifiedLayoutController->applyLayoutById(layoutId);
         }
         // Fallback when snappingLayout is empty (fresh install) or stale
         // (layout was deleted). Use the active layout or first available layout.
-        if (!applied) {
+        if (!applied && !layoutSwitch.wasSaveRefused()) {
             PhosphorZones::Layout* fallback = m_layoutManager->activeLayout();
             if (!fallback && !m_layoutManager->layouts().isEmpty()) {
                 fallback = m_layoutManager->layouts().first();
@@ -516,12 +555,13 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
                 entry.scrollingTemplateLayout =
                     m_layoutManager->scrollingTemplateLayoutForScreen(screenId, desktop, QString());
             }
-            m_layoutManager->setAssignmentEntryDirect(screenId, desktop, activity, entry);
-            refreshCheatsheetIfVisible();
-            if (m_overlayService) {
-                m_overlayService->hideSnapAssist();
+            applied = m_layoutManager->setAssignmentEntryDirect(screenId, desktop, activity, entry);
+            if (applied) {
+                refreshCheatsheetIfVisible();
+                if (m_overlayService) {
+                    m_overlayService->hideSnapAssist();
+                }
             }
-            applied = true;
         } else if (!algoId.isEmpty()) {
             // Pre-seed the autotile engine with the saved autotile order (if
             // available) or zone-ordered windows, so the first tile lands in a
@@ -557,28 +597,29 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
             // is empty, so the seeded tilingAlgorithm is empty too.
             PhosphorZones::AssignmentEntry entry = m_layoutManager->assignmentWriteSeed(screenId, desktop, activity);
             entry.mode = PhosphorZones::AssignmentEntry::Autotile;
-            m_layoutManager->setAssignmentEntryDirect(screenId, desktop, activity, entry);
-            // No layoutApplied/autotileApplied signal fires for a direct
-            // entry write, so surface the feedback OSD here: the mode
-            // switched to autotile but nothing is assigned to tile with.
-            // The cheatsheet refilter rides those same signals, so an
-            // open sheet also needs the explicit nudge on this path.
-            //
-            // DELIBERATELY ungated on showOsdOnLayoutSwitch, unlike the
-            // scrolling arm's mode card below. That toggle governs passive
-            // "your layout changed" announcements; this card explains why an
-            // explicit user action produced no visible effect, which is the
-            // same job the locked-context card does — and that one bypasses
-            // the toggle for the same reason.
-            showNotAssignedOsd(screenId);
-            refreshCheatsheetIfVisible();
-            // A snap-assist popup is stale the moment placement changes; the
-            // two signal-driven arms and the scrolling arm all hide it, and
-            // this arm's direct write reaches none of them.
-            if (m_overlayService) {
-                m_overlayService->hideSnapAssist();
+            applied = m_layoutManager->setAssignmentEntryDirect(screenId, desktop, activity, entry);
+            if (applied) {
+                // No layoutApplied/autotileApplied signal fires for a direct
+                // entry write, so surface the feedback OSD here: the mode
+                // switched to autotile but nothing is assigned to tile with.
+                // The cheatsheet refilter rides those same signals, so an
+                // open sheet also needs the explicit nudge on this path.
+                //
+                // DELIBERATELY ungated on showOsdOnLayoutSwitch, unlike the
+                // scrolling arm's mode card below. That toggle governs passive
+                // "your layout changed" announcements; this card explains why an
+                // explicit user action produced no visible effect, which is the
+                // same job the locked-context card does — and that one bypasses
+                // the toggle for the same reason.
+                showNotAssignedOsd(screenId);
+                refreshCheatsheetIfVisible();
+                // A snap-assist popup is stale the moment placement changes; the
+                // two signal-driven arms and the scrolling arm all hide it, and
+                // this arm's direct write reaches none of them.
+                if (m_overlayService) {
+                    m_overlayService->hideSnapAssist();
+                }
             }
-            applied = true;
         }
     } else {
         // → Scrolling. The mode IS the assignment (the strip has
@@ -608,26 +649,27 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
         if (entry.tilingAlgorithm.isEmpty() && !activity.isEmpty()) {
             entry.tilingAlgorithm = m_layoutManager->tilingAlgorithmForScreen(screenId, desktop, QString());
         }
-        m_layoutManager->setAssignmentEntryDirect(screenId, desktop, activity, entry);
-        // Direct writes fire no layoutApplied/autotileApplied, so
-        // nudge every surface those signals normally refresh.
-        refreshCheatsheetIfVisible();
-        // Announce the mode change. Both sibling arms give feedback
-        // (layoutApplied → Snapping, autotileApplied → Autotile, and
-        // showNotAssignedOsd for the bare-autotile direct write), so
-        // without this the primary way into scrolling was the only
-        // silent one. showScrollingModeOsd exists for exactly this
-        // announcement and was reachable only from the KCM apply path
-        // and the desktop-switch OSD.
-        if (isOsdTriggerEnabled(OsdTrigger::LayoutSwitch, screenId)) {
-            showScrollingModeOsd(screenId, OsdTrigger::LayoutSwitch);
+        applied = m_layoutManager->setAssignmentEntryDirect(screenId, desktop, activity, entry);
+        if (applied) {
+            // Direct writes fire no layoutApplied/autotileApplied, so
+            // nudge every surface those signals normally refresh.
+            refreshCheatsheetIfVisible();
+            // Announce the mode change. Both sibling arms give feedback
+            // (layoutApplied → Snapping, autotileApplied → Autotile, and
+            // showNotAssignedOsd for the bare-autotile direct write), so
+            // without this the primary way into scrolling was the only
+            // silent one. showScrollingModeOsd exists for exactly this
+            // announcement and was reachable only from the KCM apply path
+            // and the desktop-switch OSD.
+            if (isOsdTriggerEnabled(OsdTrigger::LayoutSwitch, screenId)) {
+                showScrollingModeOsd(screenId, OsdTrigger::LayoutSwitch);
+            }
+            // A snap-assist popup is stale the moment placement changes;
+            // both signal-driven arms hide it for that reason.
+            if (m_overlayService) {
+                m_overlayService->hideSnapAssist();
+            }
         }
-        // A snap-assist popup is stale the moment placement changes;
-        // both signal-driven arms hide it for that reason.
-        if (m_overlayService) {
-            m_overlayService->hideSnapAssist();
-        }
-        applied = true;
     }
 
     // If apply failed (e.g. layout was deleted), restore the correct filter
@@ -638,6 +680,14 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
         m_reshapeTracker.dropRecords({screenId});
     } else {
         updateLayoutFilter();
+        // The screen does not tile, so the order for its first tile is not for a later one.
+        if (auto* const tile = qobject_cast<PhosphorTileEngine::AutotileEngine*>(m_autotileEngine.get());
+            tile && target == Mode::Autotile) {
+            tile->clearPendingInitialOrder(screenId);
+        }
+    }
+    if (layoutSwitch.wasSaveRefused()) {
+        return refuseModeByKey(screenId, target, Fault::NotSaved);
     }
 
     // Resnap autotiled windows into the new manual layout's zones using
@@ -878,6 +928,11 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
         // One batched signal; a batch emits no resnap feedback.
         concreteSnap->emitBatchedResnap(allResnapEntries);
     }
+    if (!applied) {
+        qCWarning(lcDaemon) << "Mode toggle: no layout for the mode" << static_cast<int>(target) << "on" << screenId;
+        return refuseModeByKey(screenId, target, Fault::NoLayout);
+    }
+    return {};
 }
 
 } // namespace PhosphorEngineRuntime

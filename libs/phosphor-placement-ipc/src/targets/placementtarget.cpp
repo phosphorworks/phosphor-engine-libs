@@ -849,17 +849,19 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
                {noScreenInfo(),
                 {QString(Error::WrongMode), QStringLiteral("The screen has zones, or the user turned its mode off.")},
                 refused}),
-        action("toggleTiling",
-               "Changes the mode of a screen between `snapping` and `tiling`. A screen that scrolls changes to "
-               "`tiling`. A user setting decides whether it is saved. A desktop that is off comes on, and its mode is "
-               "then always saved.",
-               screenArguments,
-               {.description = QStringLiteral("The new mode."),
-                .fields = {field("screen", "string", "The ID of the screen."), field("mode", "string", "The mode.")}},
-               {noScreenInfo(),
-                refused,
-                {QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
-                 QStringLiteral("The file was not written. No change was made. The `reason` is `not_saved`.")}}),
+        action(
+            "toggleTiling",
+            "Changes the mode of a screen between `snapping` and `tiling`. A screen that scrolls changes to "
+            "`tiling`. A user setting decides whether it is saved. A desktop that is off comes on, and its mode is "
+            "then always saved. With the `reason` `no_layout`, the assignment can have the mode `tiling`, but nothing "
+            "tiles.",
+            screenArguments,
+            {.description = QStringLiteral("The new mode."),
+             .fields = {field("screen", "string", "The ID of the screen."), field("mode", "string", "The mode.")}},
+            {noScreenInfo(),
+             refused,
+             {QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+              QStringLiteral("The file was not written. No change was made. The `reason` is `not_saved`.")}}),
         action("setDropProxy",
                "Registers a picture of the windows on a monitor, which takes the windows that the user drops on it. It "
                "ends when the connection closes.",

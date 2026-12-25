@@ -46,11 +46,12 @@ void ControlService::snapWindowToZone(const QString& windowId, int zoneNumber, c
     }
 }
 
-void ControlService::toggleAutotileForScreen(const QString& screenId)
+std::expected<void, LayoutService::ModeChoiceFault> ControlService::toggleAutotileForScreen(const QString& screenId)
 {
+    using Fault = LayoutService::ModeChoiceFault;
     if (screenId.isEmpty()) {
         qCWarning(lcDbusWindow) << "toggleAutotileForScreen: empty screenId";
-        return;
+        return std::unexpected(Fault::WrongValue);
     }
     // A connector name or a split monitor's id resolves to the virtual screen
     // in question (F22), and the switch itself is the mode-toggle shortcut's
@@ -59,17 +60,17 @@ void ControlService::toggleAutotileForScreen(const QString& screenId)
     const QString resolved = m_wta ? m_wta->resolveBusScreen(screenId) : QString();
     if (resolved.isEmpty()) {
         qCWarning(lcDbusWindow) << "toggleAutotileForScreen: unknown screen" << screenId;
-        return;
+        return std::unexpected(Fault::WrongValue);
     }
     if (!m_modeToggle) {
         qCWarning(lcDbusWindow) << "toggleAutotileForScreen: no mode toggle wired";
-        return;
+        return std::unexpected(Fault::NotSaved);
     }
     qCInfo(lcDbusWindow) << "toggleAutotileForScreen:" << screenId << "->" << resolved;
-    m_modeToggle(resolved);
+    return m_modeToggle(resolved);
 }
 
-void ControlService::setModeToggleHandler(std::function<void(const QString& screenId)> handler)
+void ControlService::setModeToggleHandler(ModeToggle handler)
 {
     m_modeToggle = std::move(handler);
 }

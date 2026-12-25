@@ -10,6 +10,8 @@
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
 
+#include <QDir>
+#include <QFile>
 #include <QFuture>
 #include <QPromise>
 
@@ -499,7 +501,22 @@ private Q_SLOTS:
             QCOMPARE(reply.result.toObject().value(QLatin1StringView("mode")).toString(), QString::fromLatin1(mode));
             QCoreApplication::processEvents();
         }
-        m_runtime->settings()->setAutotileEnabled(false);
+        PhosphorEngineRuntime::Settings* const settings = m_runtime->settings();
+        QVERIFY(settings->setDisabledMonitors(Mode::Autotile, {kScreenA}));
+        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("screen_off"));
+        const int desktop = m_runtime->layoutService()->getCurrentVirtualDesktop();
+        QCOMPARE(m_runtime->layoutManager()->modeForScreen(kScreenA, desktop, m_activities->currentActivity()),
+                 Mode::Snapping);
+        QVERIFY(settings->setDisabledMonitors(Mode::Autotile, {}));
+        // A directory in the place of the lock file refuses each save.
+        const QString lock = PhosphorEngineRuntime::ConfigDefaults::rulesFilePath() + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        const IpcReply unsaved = placement("toggleTiling", {kScreenA});
+        QVERIFY(QDir().rmdir(lock));
+        QCOMPARE(codeOf(unsaved), QStringLiteral("WRITE_FAILED"));
+        QCOMPARE(unsaved.errorDetail.value(Error::Reason).toString(), QStringLiteral("not_saved"));
+        settings->setAutotileEnabled(false);
         QCoreApplication::processEvents();
         QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("mode_disabled"));
         // The reasons of the present mode come before the main switch of the other mode.
@@ -552,6 +569,27 @@ private Q_SLOTS:
         const bool isTiling = m_runtime->screenModeRouter()->modeFor(kScreenA) == Mode::Autotile;
         saveModeRule(kScreenA, isTiling ? QStringLiteral("autotile") : QStringLiteral("snapping"));
         QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("mode_rule"));
+    }
+
+    // The user wants no default algorithm, and the screen has none. Its assignment changes, but nothing tiles.
+    void toggleTilingWithoutAnAlgorithm()
+    {
+        useZones(kScreenA);
+        m_runtime->settings()->setAutotileEnabled(true);
+        m_runtime->settings()->setSuppressDefaultLayoutAssignment(true);
+        m_runtime->settings()->setScrollingEnabled(true);
+        const PhosphorEngineRuntime::ScreenModeRouter* const router = m_runtime->screenModeRouter();
+        for (const Mode mode : {Mode::Snapping, Mode::Scrolling}) {
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode = mode;
+            m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+            QCoreApplication::processEvents();
+            QCOMPARE(router->modeFor(kScreenA), mode);
+            QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("no_layout"));
+            QCOMPARE(router->modeFor(kScreenA), Mode::Snapping);
+            m_runtime->layoutManager()->clearAssignment(
+                kScreenA, m_runtime->layoutService()->getCurrentVirtualDesktop(), m_activities->currentActivity());
+        }
     }
 
     void columns()

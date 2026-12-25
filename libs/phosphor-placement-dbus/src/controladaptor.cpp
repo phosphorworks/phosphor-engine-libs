@@ -13,6 +13,7 @@
 #include <QDBusContext>
 
 #include <memory>
+#include <tuple>
 #include <utility>
 
 namespace PhosphorPlacementDBus {
@@ -59,7 +60,8 @@ void ControlAdaptor::snapWindowToZone(const QString& windowId, int zoneNumber, c
 void ControlAdaptor::toggleAutotileForScreen(const QString& screenId)
 {
     if (m_service) {
-        m_service->toggleAutotileForScreen(screenId);
+        // The slot has no result. The engine shows the reason of a refusal.
+        std::ignore = m_service->toggleAutotileForScreen(screenId);
     }
 }
 

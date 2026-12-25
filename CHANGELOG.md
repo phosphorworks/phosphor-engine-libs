@@ -189,6 +189,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- **Breaking.** `phosphor-engine-runtime`: `ControlService::toggleAutotileForScreen()` returns the reason when the mode
+  stays, as a `std::expected`. The handler of `setModeToggleHandler()` returns it too, so a handler that returned
+  nothing needs `return {};`. The function is no longer a slot, so it cannot be called by its name. The fault `NoLayout`
+  is new in `LayoutService::ModeChoiceFault`.
 - `phosphor-engine-runtime`: `getScreenStates` and `getModeForScreenDesktop` give the mode -1, off, where the user turned
   the placement off for a monitor, a desktop or an activity, and no mode runs there. Before, they gave the mode of the
   assignment, so a shell showed the wrong mode. `getScreenStates` gives that one as `assignedMode`.
@@ -312,6 +316,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`, `phosphor-zones`: the key for the next mode changes nothing when the mode cannot be saved,
+  and shows "Could not save the mode". Before, the mode changed until the next start. A `LayoutSwitchScope` with
+  `RefusedSave::Undo` does this for each assignment inside of it, and the functions that assign one context return false.
+- `phosphor-engine-runtime`: the key for the next mode goes past a mode that is off for the screen or the activity only.
+  When no other mode is left, it shows for example "Tiling is off for this screen". Before, it saved that mode, and the
+  mode started later, when the user turned it on again. It also shows a text when each other mode is off in the
+  settings. Before, it did nothing.
+- `phosphor-placement-ipc`: a save that is refused gives `placement.toggleTiling` the `reason` `not_saved` also when the
+  desktop was on. Before, it changed the mode until the next start.
 - `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: the actions that focus and cycle windows
   pass over minimized windows. So do a swap of zones and a swap with a screen of another mode. Before, these shortcuts
   chose such a window in a compositor that does not float minimized windows. `ScrollStrip::TakesNoFocus` tells the

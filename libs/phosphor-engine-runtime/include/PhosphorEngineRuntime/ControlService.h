@@ -4,7 +4,9 @@
 #pragma once
 
 #include "phosphorengineruntime_export.h"
+#include <PhosphorEngineRuntime/LayoutService.h>
 #include <QObject>
+#include <expected>
 #include <functional>
 #include <QString>
 #include <QStringList>
@@ -73,18 +75,6 @@ public Q_SLOTS:
     void snapWindowToZone(const QString& windowId, int zoneNumber, const QString& screenId);
 
     /**
-     * @brief Switch a screen between snapping and autotile, the way the
-     *        mode-toggle shortcut does on that screen
-     * @param screenId Screen id or connector name; a split monitor's id
-     *        resolves to the virtual screen the cursor is in
-     * @note Runs the handler setModeToggleHandler installs: the screen's
-     *       current desktop and activity, the layout or algorithm it had
-     *       before, no switch into a mode that is turned off, and the
-     *       disabled-context notice. A scrolling screen goes to autotile.
-     */
-    void toggleAutotileForScreen(const QString& screenId);
-
-    /**
      * @brief Execute a discrete touchpad gesture action on a screen
      * @param screenId Target screen id or connector name. Empty resolves the active screen.
      * @param mode PlacementMode enum value
@@ -119,6 +109,23 @@ Q_SIGNALS:
     void shortcutsChanged();
 
 public:
+    /**
+     * @brief Switch a screen between snapping and autotile, the way the
+     *        mode-toggle shortcut does on that screen
+     * @param screenId Screen id or connector name; a split monitor's id
+     *        resolves to the virtual screen the cursor is in
+     * @return The reason when the assignment keeps its mode. Nothing changed then. With the default assignment
+     *         suppressed, a screen without an algorithm gets the mode autotile and does not tile.
+     * @note Runs the handler setModeToggleHandler installs: the screen's
+     *       current desktop and activity, the layout or algorithm it had
+     *       before, no switch into a mode that is turned off, and a display
+     *       with the reason, except for a mode without a layout. A scrolling screen goes to autotile.
+     */
+    std::expected<void, LayoutService::ModeChoiceFault> toggleAutotileForScreen(const QString& screenId);
+
+    /// What the mode toggle runs on a screen, and gives back.
+    using ModeToggle = std::function<std::expected<void, LayoutService::ModeChoiceFault>(const QString& screenId)>;
+
     /// The catalog source. ShortcutManager lives in the daemon, not in the
     /// core library this adaptor ships in, so the daemon hands the read in
     /// as a callable rather than a type. Cleared by detach().
@@ -126,7 +133,7 @@ public:
     /// The mode switch toggleAutotileForScreen runs on a resolved screen: the
     /// daemon's toggleScreenMode, which this library cannot name. Cleared by
     /// detach().
-    void setModeToggleHandler(std::function<void(const QString& screenId)> handler);
+    void setModeToggleHandler(ModeToggle handler);
     /// Handler invoked by triggerGestureAction. Cleared by detach().
     void
     setGestureActionHandler(std::function<void(const QString& screenId, int mode, int action, int direction)> handler);
@@ -141,7 +148,7 @@ private:
     PhosphorZones::LayoutRegistry* m_layoutManager;
     PhosphorEngine::IPlacementEngine* m_autotileEngine;
     std::function<QVariantList()> m_shortcutCatalog;
-    std::function<void(const QString& screenId)> m_modeToggle;
+    ModeToggle m_modeToggle;
     std::function<void(const QString& screenId, int mode, int action, int direction)> m_gestureAction;
 };
 

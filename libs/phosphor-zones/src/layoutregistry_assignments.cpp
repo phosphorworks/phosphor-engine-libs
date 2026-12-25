@@ -116,18 +116,26 @@ bool LayoutRegistry::upsertAssignmentRule(const QString& screenId, int virtualDe
     return true;
 }
 
-bool LayoutRegistry::removeAssignmentRule(const QString& screenId, int virtualDesktop, const QString& activity)
+LayoutRegistry::Erased LayoutRegistry::removeAssignmentRule(const QString& screenId, int virtualDesktop,
+                                                            const QString& activity)
 {
     const OwnRuleWrite ownWrite(this);
     QList<PWR::Rule> rules = m_ruleStore->ruleSet().rules();
-    if (!clearAssignmentRules(rules, screenId, virtualDesktop, activity)) {
+    const bool isRemoved = clearAssignmentRules(rules, screenId, virtualDesktop, activity);
+    if (m_undoesRefusedSave) {
+        // Also for rules that did not change, because the rule can still be in the file after a refused save.
+        if (!m_ruleStore->commitAllRules(rules)) {
+            m_wasSaveRefused = true;
+            return Erased::Refused;
+        }
+    } else if (isRemoved) {
+        // The assignment is gone from memory also when the save fails.
+        m_ruleStore->setAllRules(rules);
+    } else {
         // The rule can still be in the file after a refused save.
         retryRefusedSave(*m_ruleStore);
-        return false;
     }
-    // The assignment is gone from memory also when the save fails.
-    m_ruleStore->setAllRules(rules);
-    return true;
+    return isRemoved ? Erased::Removed : Erased::Nothing;
 }
 
 bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool* isWritten)
@@ -457,7 +465,7 @@ bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool*
 
 // ── Mutators ────────────────────────────────────────────────────────────────
 
-void LayoutRegistry::assignLayout(const QString& screenId, int virtualDesktop, const QString& activity,
+bool LayoutRegistry::assignLayout(const QString& screenId, int virtualDesktop, const QString& activity,
                                   PhosphorZones::Layout* layout)
 {
     if (layout) {
@@ -469,7 +477,7 @@ void LayoutRegistry::assignLayout(const QString& screenId, int virtualDesktop, c
         AssignmentEntry entry = seedEntryForWrite(screenId, virtualDesktop, activity);
         entry.mode = AssignmentEntry::Snapping;
         entry.snappingLayout = layout->id().toString();
-        // The return value is deliberately IGNORED. upsertAssignmentRule
+        // The signal does not depend on a change of the rules. upsertAssignmentRule
         // suppresses a redundant WRITE (no revision bump, no rules.json
         // rewrite, no cache drop), which is the part that was violating
         // emit-on-change. layoutAssigned is not a value-changed signal
@@ -478,7 +486,9 @@ void LayoutRegistry::assignLayout(const QString& screenId, int virtualDesktop, c
         // issues precisely to force a re-derive must still fan out. This is
         // the shape that previously broke the scrolling→snapping restore
         // when a "duplicate" pass was suppressed.
-        writeAssignment(screenId, virtualDesktop, activity, entry);
+        if (!writeAssignment(screenId, virtualDesktop, activity, entry)) {
+            return false;
+        }
         qCDebug(lcZonesLib) << "assignLayout: screen=" << screenId << "desktop=" << virtualDesktop
                             << "activity=" << (activity.isEmpty() ? QStringLiteral("(all)") : activity)
                             << "layout=" << layout->name();
@@ -487,17 +497,19 @@ void LayoutRegistry::assignLayout(const QString& screenId, int virtualDesktop, c
         // removeAssignmentRule deletes the rule outright only when nothing
         // else survives on it — a rule carrying other actions keeps them.
         // Skip the signal when there was nothing to remove.
-        if (!eraseAssignment(screenId, virtualDesktop, activity)) {
-            return;
+        const Erased erased = eraseAssignment(screenId, virtualDesktop, activity);
+        if (erased != Erased::Removed) {
+            return erased != Erased::Refused;
         }
         qCDebug(lcZonesLib) << "assignLayout: removed screen=" << screenId << "desktop=" << virtualDesktop
                             << "activity=" << (activity.isEmpty() ? QStringLiteral("(all)") : activity);
     }
 
     Q_EMIT layoutAssigned(screenId, virtualDesktop, layout);
+    return true;
 }
 
-void LayoutRegistry::assignLayoutById(const QString& screenId, int virtualDesktop, const QString& activity,
+bool LayoutRegistry::assignLayoutById(const QString& screenId, int virtualDesktop, const QString& activity,
                                       const QString& layoutId)
 {
     // The tiling-family sentinels ("autotile:…" and the bare "scrolling:")
@@ -541,7 +553,9 @@ void LayoutRegistry::assignLayoutById(const QString& screenId, int virtualDeskto
         // Emit unconditionally — see assignLayout: the write suppression is
         // real, but layoutAssigned drives the engine-screen re-derive and an
         // idempotent D-Bus assign must still reach it.
-        writeAssignment(screenId, virtualDesktop, activity, entry);
+        if (!writeAssignment(screenId, virtualDesktop, activity, entry)) {
+            return false;
+        }
         Q_EMIT layoutAssigned(screenId, virtualDesktop, nullptr);
     } else {
         // Deliberate asymmetry with assignScrollingTemplate's unresolvable-id
@@ -555,11 +569,12 @@ void LayoutRegistry::assignLayoutById(const QString& screenId, int virtualDeskto
         // expects of a failed assign. Rewriting to the opt-out word here
         // would turn an internal error into a user-visible "this screen now
         // has no layout".
-        assignLayout(screenId, virtualDesktop, activity, layoutById(QUuid::fromString(layoutId)));
+        return assignLayout(screenId, virtualDesktop, activity, layoutById(QUuid::fromString(layoutId)));
     }
+    return true;
 }
 
-void LayoutRegistry::assignScrollingTemplate(const QString& screenId, int virtualDesktop, const QString& activity,
+bool LayoutRegistry::assignScrollingTemplate(const QString& screenId, int virtualDesktop, const QString& activity,
                                              const QString& templateId)
 {
     // Seed from the exact-shape rule so the sibling mode's stored fields
@@ -615,11 +630,14 @@ void LayoutRegistry::assignScrollingTemplate(const QString& screenId, int virtua
             entry.scrollingTemplateLayout = parsed.toString();
         }
     }
-    writeAssignment(screenId, virtualDesktop, activity, entry);
+    if (!writeAssignment(screenId, virtualDesktop, activity, entry)) {
+        return false;
+    }
     // Emit unconditionally — see assignLayout: the write suppression is real,
     // but layoutAssigned drives the engine-screen re-derive (which pushes the
     // template vocabulary), and an idempotent re-apply must still reach it.
     Q_EMIT layoutAssigned(screenId, virtualDesktop, nullptr);
+    return true;
 }
 
 PhosphorZones::ScrollingTemplate
@@ -691,7 +709,7 @@ bool LayoutRegistry::scrollingTemplateExplicitlyNone(const QString& screenId, in
     return entry && entry->mode == AssignmentEntry::Scrolling && entry->scrollingTemplateLayout == NoScrollingTemplate;
 }
 
-void LayoutRegistry::setAssignmentEntryDirect(const QString& screenId, int virtualDesktop, const QString& activity,
+bool LayoutRegistry::setAssignmentEntryDirect(const QString& screenId, int virtualDesktop, const QString& activity,
                                               const AssignmentEntry& entry)
 {
     // Store the entry — mode-only entries (empty snapping + empty tiling) are
@@ -701,7 +719,9 @@ void LayoutRegistry::setAssignmentEntryDirect(const QString& screenId, int virtu
     // screens, so an idempotent call made to force that re-derive must reach
     // it. See assignLayout for the full reasoning. Inside a layout switch
     // (the mode toggle) the write follows the session-only setting.
-    writeAssignment(screenId, virtualDesktop, activity, entry);
+    if (!writeAssignment(screenId, virtualDesktop, activity, entry)) {
+        return false;
+    }
 
     qCDebug(lcZonesLib) << "setAssignmentEntryDirect: screen=" << screenId << "desktop=" << virtualDesktop
                         << "activity=" << activity << "mode=" << entry.mode << "snapping=" << entry.snappingLayout
@@ -712,6 +732,7 @@ void LayoutRegistry::setAssignmentEntryDirect(const QString& screenId, int virtu
         layout = layoutById(QUuid::fromString(entry.snappingLayout));
     }
     Q_EMIT layoutAssigned(screenId, virtualDesktop, layout);
+    return true;
 }
 
 void LayoutRegistry::rereadRulesAfterFailure()

@@ -615,7 +615,7 @@ private Q_SLOTS:
     void onLayoutAssigned(const QString& screen, int virtualDesktop, PhosphorZones::Layout* layout);
 
 public:
-    /// Why chooseMode() did not give the desktop the mode.
+    /// Why chooseMode() or ControlService::toggleAutotileForScreen() did not give the desktop the mode.
     enum class ModeChoiceFault {
         WrongValue, ///< An empty screen, a desktop below 1, or no such mode or layout.
         ModeOff, ///< The user turned the mode off for all screens.
@@ -623,9 +623,10 @@ public:
         ActivityOff, ///< The user turned the mode off for the activity on this screen.
         ModeRule, ///< A rule of the user, or an assignment of each part of a split monitor, goes before the choice.
         NotSaved, ///< The write was refused. Nothing changed.
+        NoLayout, ///< The mode has no layout to use. Only the toggle gives it.
     };
     /// The name of @p fault for a client: `wrong_value`, `mode_off`, `screen_off`, `activity_off`,
-    /// `mode_rule` or `not_saved`.
+    /// `mode_rule`, `not_saved` or `no_layout`.
     static QString modeChoiceFaultName(ModeChoiceFault fault);
 
     /// Give one desktop the mode that the user picks in a shell, and turn the placement on there, also when the

@@ -425,6 +425,8 @@ QString LayoutService::modeChoiceFaultName(ModeChoiceFault fault)
         return QStringLiteral("mode_rule");
     case ModeChoiceFault::NotSaved:
         return QStringLiteral("not_saved");
+    case ModeChoiceFault::NoLayout:
+        return QStringLiteral("no_layout");
     }
     return {};
 }

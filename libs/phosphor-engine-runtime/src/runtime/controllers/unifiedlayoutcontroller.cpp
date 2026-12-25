@@ -475,9 +475,11 @@ bool UnifiedLayoutController::applyEntry(const PhosphorLayout::LayoutPreview& pr
                 // Most specific context wins — an activity-keyed entry takes
                 // priority over a desktop-only entry in the cascade, and a
                 // different activity falls through to the broader entry.
-                m_layoutManager->assignLayoutById(m_currentScreenName,
-                                                  m_layoutManager->currentVirtualDesktopForScreen(m_currentScreenName),
-                                                  m_currentActivity, preview.id);
+                if (!m_layoutManager->assignLayoutById(
+                        m_currentScreenName, m_layoutManager->currentVirtualDesktopForScreen(m_currentScreenName),
+                        m_currentActivity, preview.id)) {
+                    return false;
+                }
             }
             m_autotileEngine->setAlgorithm(algoId);
             setCurrentLayoutId(preview.id);
@@ -545,7 +547,9 @@ bool UnifiedLayoutController::applyEntry(const PhosphorLayout::LayoutPreview& pr
             }
             assignedId = templateUuid->toString();
         }
-        m_layoutManager->assignScrollingTemplate(m_currentScreenName, desktop, m_currentActivity, assignedId);
+        if (!m_layoutManager->assignScrollingTemplate(m_currentScreenName, desktop, m_currentActivity, assignedId)) {
+            return false;
+        }
         setCurrentLayoutId(preview.id);
         qCInfo(lcDaemon) << "Applied scrolling template=" << preview.displayName << "screen=" << m_currentScreenName;
         Q_EMIT scrollingTemplateApplied(preview.id, m_currentScreenName);
@@ -590,7 +594,9 @@ bool UnifiedLayoutController::applyEntry(const PhosphorLayout::LayoutPreview& pr
         const QString assignedId = mode == PhosphorZones::AssignmentEntry::Autotile
             ? PhosphorLayout::LayoutId::makeAutotileId(QString(PhosphorZones::NoTilingAlgorithm))
             : QString(PhosphorZones::NoSnappingLayout);
-        m_layoutManager->assignLayoutById(m_currentScreenName, desktop, m_currentActivity, assignedId);
+        if (!m_layoutManager->assignLayoutById(m_currentScreenName, desktop, m_currentActivity, assignedId)) {
+            return false;
+        }
         // The CURRENT id is the row's own id, not the stored wire id: the
         // picker highlight compares against the None card, and
         // displayIdForAssignment performs the same translation for ids read
@@ -631,7 +637,9 @@ bool UnifiedLayoutController::applyEntry(const PhosphorLayout::LayoutPreview& pr
                 // Only the per-context assignment is stored — the global
                 // activeLayout pointer is NOT updated so that other screens
                 // and contexts keep their existing fallback layout.
-                m_layoutManager->assignLayout(m_currentScreenName, desktop, m_currentActivity, layout);
+                if (!m_layoutManager->assignLayout(m_currentScreenName, desktop, m_currentActivity, layout)) {
+                    return false;
+                }
             }
             setCurrentLayoutId(preview.id);
             qCInfo(lcDaemon) << "Applied unified layout=" << preview.displayName << "screen=" << m_currentScreenName;
