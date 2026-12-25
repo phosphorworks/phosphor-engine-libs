@@ -340,15 +340,17 @@ void LayoutRegistry::onRulesChangedForSession()
     if (m_ownRuleWriteDepth > 0 || m_sessionAssignments.isEmpty()) {
         return;
     }
+    // A rule that is off before and after the edit assigns nothing.
     QList<PhosphorRules::Rule> changed;
     for (auto it = current.constBegin(); it != current.constEnd(); ++it) {
         const auto before = previous.constFind(it.key());
-        if (before == previous.constEnd() || !(before.value() == it.value())) {
+        const bool known = before != previous.constEnd();
+        if ((it.value().enabled || (known && before.value().enabled)) && !(known && before.value() == it.value())) {
             changed.append(it.value());
         }
     }
     for (auto it = previous.constBegin(); it != previous.constEnd(); ++it) {
-        if (!current.contains(it.key())) {
+        if (it.value().enabled && !current.contains(it.key())) {
             changed.append(it.value());
         }
     }

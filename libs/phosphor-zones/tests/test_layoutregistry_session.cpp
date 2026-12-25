@@ -5,6 +5,7 @@
 // session-only provider is on applies at once, is never written to the rule
 // store, and gives way to a saved assignment.
 
+#include <PhosphorEngineRules/ContextRuleBridge.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
@@ -580,6 +581,34 @@ private Q_SLOTS:
 
         QCOMPARE(m_registry->sessionAssignmentCount(), 1);
         QCOMPARE(m_registry->layoutForScreen(Screen, Desktop, QString()), m_second);
+    }
+
+    /// A rule that is off assigns nothing, so only the edit that turns it on or off ends the session switch.
+    void outsideRuleEditOfARuleThatIsOff_keepsSessionSwitch()
+    {
+        namespace Bridge = PhosphorEngineRules::ContextRuleBridge;
+        PhosphorRules::Rule rule =
+            Bridge::makeAssignmentRule(QStringLiteral("Tiles"), Screen, Desktop, QString(), QStringLiteral("autotile"),
+                                       QString(), QStringLiteral("bsp"), 1000, QString());
+        rule.id = QUuid::createUuid();
+        rule.enabled = false;
+        m_registry->cycleToNextLayout(Screen);
+        QVERIFY(m_store->addRule(rule));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+        rule.name = QStringLiteral("Tiles, off");
+        QVERIFY(m_store->updateRule(rule));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+        QVERIFY(m_store->removeRule(rule.id));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+
+        rule.enabled = true;
+        QVERIFY(m_store->addRule(rule));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+        m_registry->cycleToNextLayout(Screen);
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+        rule.enabled = false;
+        QVERIFY(m_store->updateRule(rule));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
     }
 
     void ownRuleRewrite_keepsSessionSwitch()

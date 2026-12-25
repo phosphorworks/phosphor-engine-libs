@@ -36,6 +36,7 @@ endfunction()
 
 phosphorzones_add_test(test_scrollingtemplatestore_location test_scrollingtemplatestore_location.cpp)
 phosphorzones_add_test(test_layoutregistry_session test_layoutregistry_session.cpp)
+target_link_libraries(test_layoutregistry_session PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules)
 phosphorzones_add_test(test_zonegeometrytable test_zonegeometrytable.cpp)
 phosphorzones_add_test(test_phosphorzones_benchmark test_phosphorzones_benchmark.cpp)
 set_property(TEST test_phosphorzones_benchmark APPEND PROPERTY LABELS "benchmark")
