@@ -485,6 +485,72 @@ private Q_SLOTS:
         QCOMPARE(assigned.count(), 1);
     }
 
+    /// A scope that undoes a refused save leaves the rules, the session entries and the signals alone.
+    void refusedSwitch_isUndone()
+    {
+        using Scope = LayoutRegistry::LayoutSwitchScope;
+        QVERIFY(m_registry->assignLayout(kScreen, 1, QString(), m_first));
+        bool isSessionOnly = true;
+        m_registry->setSessionOnlyLayoutSwitchProvider([&isSessionOnly] {
+            return isSessionOnly;
+        });
+        {
+            const Scope scope(m_registry.get());
+            QVERIFY(m_registry->assignLayout(kScreen, 1, QString(), m_second));
+        }
+        isSessionOnly = false;
+        const auto rules = m_store->ruleSet().rules();
+        const QString lock = m_store->filePath() + QStringLiteral(".lock");
+        QFile::remove(lock);
+        QVERIFY(QDir().mkpath(lock));
+        QSignalSpy assigned(m_registry.get(), &LayoutRegistry::layoutAssigned);
+        AssignmentEntry tiling;
+        tiling.mode = AssignmentEntry::Autotile;
+        {
+            const Scope scope(m_registry.get(), Scope::RefusedSave::Undo);
+            const Scope inner(m_registry.get());
+            QVERIFY(!scope.wasSaveRefused());
+            QVERIFY(!m_registry->assignLayout(kScreen, 1, QString(), m_second));
+            QVERIFY(!m_registry->assignLayoutById(kScreen, 1, QString(), m_second->id().toString()));
+            QVERIFY(!m_registry->assignLayoutById(kScreen, 1, QString(), QStringLiteral("autotile:bsp")));
+            QVERIFY(!m_registry->assignScrollingTemplate(kScreen, 1, QString(),
+                                                         QString(PhosphorZones::NoScrollingTemplate)));
+            QVERIFY(!m_registry->setAssignmentEntryDirect(kScreen, 1, QString(), tiling));
+            QVERIFY(!m_registry->assignLayout(kScreen, 1, QString(), nullptr));
+            QVERIFY(scope.wasSaveRefused());
+        }
+        QCOMPARE(assigned.count(), 0);
+        QVERIFY(m_store->ruleSet().rules() == rules);
+        QVERIFY(m_registry->hasSessionAssignment(kScreen, 1, QString()));
+        QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_second);
+
+        // The file has this layout already, so nothing has to be saved. Only the session entry goes.
+        {
+            const Scope scope(m_registry.get(), Scope::RefusedSave::Undo);
+            QVERIFY(m_registry->assignLayout(kScreen, 1, QString(), m_first));
+            QVERIFY(!scope.wasSaveRefused());
+        }
+        QVERIFY(!m_registry->hasSessionAssignment(kScreen, 1, QString()));
+        QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), m_first);
+
+        QVERIFY(QDir().rmdir(lock));
+        {
+            const Scope scope(m_registry.get(), Scope::RefusedSave::Undo);
+            QVERIFY(m_registry->setAssignmentEntryDirect(kScreen, 1, QString(), tiling));
+            QVERIFY(!scope.wasSaveRefused());
+        }
+        QVERIFY(!m_registry->hasSessionAssignment(kScreen, 1, QString()));
+        QCOMPARE(m_registry->modeForScreen(kScreen, 1, QString()), AssignmentEntry::Autotile);
+        {
+            const Scope scope(m_registry.get(), Scope::RefusedSave::Undo);
+            QVERIFY(m_registry->assignLayout(kScreen, 1, QString(), nullptr));
+            // Nothing is left to clear, and that is no refusal.
+            QVERIFY(m_registry->assignLayout(kScreen, 1, QString(), nullptr));
+            QVERIFY(!scope.wasSaveRefused());
+        }
+        QVERIFY(m_registry->desktopAssignments().isEmpty());
+    }
+
     /// The same assignment or the same clear again reaches the file, when the
     /// first save was refused for a file that can be read.
     void sameChangeAgain_isWritten()

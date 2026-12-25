@@ -22,10 +22,12 @@
 #include <QSet>
 #include <QThreadPool>
 #include <chrono>
+#include <expected>
 #include <functional>
 #include <optional>
 #include <memory>
 
+#include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/ShortcutManager.h>
 #include <PhosphorEngineRuntime/ISurfacePresentationHost.h>
 #include <PhosphorEngineRuntime/IIdleSource.h>
@@ -759,13 +761,18 @@ private:
     /// The mode-toggle shortcut's handler (autotile_init.cpp): toggleScreenMode on the cursor's screen.
     void handleTilingModeToggle();
     /// Cycles @p screenId Snapping → Tiling → Scrolling → Snapping (or flips snapping and autotile only for
-    /// @p snappingAutotilePair), skipping modes switched off, carrying window order and snap state across.
-    void toggleScreenMode(const QString& screenId, bool snappingAutotilePair);
+    /// @p snappingAutotilePair), carrying window order and snap state across. The cycle goes past a mode that is off,
+    /// also for this screen or activity only. When the mode stays, nothing changed, and the reason comes back.
+    std::expected<void, LayoutService::ModeChoiceFault> toggleScreenMode(const QString& screenId,
+                                                                         bool snappingAutotilePair);
     /// Turn a desktop on with @p mode, or show why it stays off.
-    void chooseModeByKey(const QString& screenId, int desktop, const QString& activity,
-                         PhosphorZones::AssignmentEntry::Mode mode);
-    /// Show that the key did not change the mode: a rule of the user sets it, or it could not be saved.
-    void showModeNotChosenOsd(const QString& screenId, bool byRule);
+    std::expected<void, LayoutService::ModeChoiceFault> chooseModeByKey(const QString& screenId, int desktop,
+                                                                        const QString& activity,
+                                                                        PhosphorZones::AssignmentEntry::Mode mode);
+    /// Show why the key did not change the mode to @p mode, and give @p fault back.
+    std::unexpected<LayoutService::ModeChoiceFault> refuseModeByKey(const QString& screenId,
+                                                                    PhosphorZones::AssignmentEntry::Mode mode,
+                                                                    LayoutService::ModeChoiceFault fault);
     void handleSwapVirtualScreen(NavigationDirection direction);
     void handleRotateVirtualScreens(bool clockwise);
 

@@ -29,6 +29,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <utility>
 
 namespace PhosphorFsLoader {
 class WatchedDirectorySet;
@@ -512,24 +513,42 @@ public:
     class LayoutSwitchScope
     {
     public:
-        explicit LayoutSwitchScope(LayoutRegistry* registry)
+        /// What an assignment does when the rule store refuses its save.
+        enum class RefusedSave {
+            Keep, ///< It is in effect until the process ends, and a later save writes it.
+            Undo, ///< Nothing changes and no signal goes out. The function that assigns returns false.
+                  ///< A scope inside of this one does the same.
+        };
+        explicit LayoutSwitchScope(LayoutRegistry* registry, RefusedSave refusedSave = RefusedSave::Keep)
             : m_registry(registry)
         {
             if (m_registry) {
                 ++m_registry->m_layoutSwitchDepth;
+                m_undidRefusedSave = m_registry->m_undoesRefusedSave;
+                if (refusedSave == RefusedSave::Undo && !m_undidRefusedSave) {
+                    m_registry->m_undoesRefusedSave = true;
+                    m_registry->m_wasSaveRefused = false;
+                }
             }
         }
         ~LayoutSwitchScope()
         {
             if (m_registry) {
                 --m_registry->m_layoutSwitchDepth;
+                m_registry->m_undoesRefusedSave = m_undidRefusedSave;
             }
+        }
+        /// True when a save was refused and undone inside the outermost scope with RefusedSave::Undo.
+        bool wasSaveRefused() const
+        {
+            return m_registry && m_registry->m_undoesRefusedSave && m_registry->m_wasSaveRefused;
         }
         LayoutSwitchScope(const LayoutSwitchScope&) = delete;
         LayoutSwitchScope& operator=(const LayoutSwitchScope&) = delete;
 
     private:
         LayoutRegistry* m_registry;
+        bool m_undidRefusedSave = false;
     };
 
     /// Move what names the screen @p oldId or one of its virtual screens to
@@ -616,15 +635,16 @@ public:
     /// Assign a layout to a context. A saved assignment takes effect also when
     /// the user switched its rule off: it switches the rule on. The rule keeps
     /// its other actions switched off, and the assignment gets a rule of its own.
-    /// The other functions that assign one context do the same.
-    Q_INVOKABLE void assignLayout(const QString& screenId, int virtualDesktop, const QString& activity, Layout* layout);
-    Q_INVOKABLE void assignLayoutById(const QString& screenId, int virtualDesktop, const QString& activity,
+    /// The other functions that assign one context do the same. They return false only for a refused save inside a
+    /// LayoutSwitchScope with RefusedSave::Undo.
+    Q_INVOKABLE bool assignLayout(const QString& screenId, int virtualDesktop, const QString& activity, Layout* layout);
+    Q_INVOKABLE bool assignLayoutById(const QString& screenId, int virtualDesktop, const QString& activity,
                                       const QString& layoutId);
 
     /// Store a full entry directly (from KCM via D-Bus). Stores
     /// regardless of @c isValid() - mode-only entries are valid when
     /// explicitly set.
-    void setAssignmentEntryDirect(const QString& screenId, int virtualDesktop, const QString& activity,
+    bool setAssignmentEntryDirect(const QString& screenId, int virtualDesktop, const QString& activity,
                                   const AssignmentEntry& entry);
 
     /// Read rules.json again when the last read failed. The store refuses each
@@ -686,7 +706,7 @@ public:
     /// "scrolling:" sentinel. An id unknown to the wired store is stored as
     /// "no template" (empty), matching the resolver's deleted-template
     /// degrade. Impl in layoutregistry_assignments.cpp.
-    void assignScrollingTemplate(const QString& screenId, int virtualDesktop, const QString& activity,
+    bool assignScrollingTemplate(const QString& screenId, int virtualDesktop, const QString& activity,
                                  const QString& templateId);
     /// The resolved ScrollingTemplate for a scrolling context, by value —
     /// invalid when the cascade has no Scrolling entry, the entry names no
@@ -1812,14 +1832,20 @@ private:
     /// the write goes to the session layer and one exists, else the saved
     /// exact-context rule, else an empty entry.
     AssignmentEntry seedEntryForWrite(const QString& screenId, int virtualDesktop, const QString& activity) const;
+    /// What a clear of an assignment did.
+    enum class Erased {
+        Nothing, ///< There was nothing to remove.
+        Removed,
+        Refused, ///< The save was refused, and the scope undoes it (LayoutSwitchScope::RefusedSave::Undo).
+    };
     /// Write @p entry to the session layer or to the rule store, as
-    /// sessionLayoutSwitchActive() selects. Returns what upsertAssignmentRule
-    /// returns for a saved write, and true for a session write.
+    /// sessionLayoutSwitchActive() selects. False when the save was refused and
+    /// the scope undoes it (LayoutSwitchScope::RefusedSave::Undo).
     bool writeAssignment(const QString& screenId, int virtualDesktop, const QString& activity,
                          const AssignmentEntry& entry);
     /// Remove the assignment of exactly this tuple from the layer that
-    /// writeAssignment would write. Returns true when something was removed.
-    bool eraseAssignment(const QString& screenId, int virtualDesktop, const QString& activity);
+    /// writeAssignment would write.
+    Erased eraseAssignment(const QString& screenId, int virtualDesktop, const QString& activity);
     /// The most specific session entry that covers the context, or nullptr.
     const AssignmentEntry* sessionAssignmentFor(const QString& screenId, int virtualDesktop,
                                                 const QString& activity) const;
@@ -1859,8 +1885,8 @@ private:
 
     /// Take the assignment from each enabled rule of exactly this tuple, or from
     /// the disabled one when none is enabled. A rule with other actions keeps
-    /// them, and one without is removed. Returns true if a rule changed.
-    bool removeAssignmentRule(const QString& screenId, int virtualDesktop, const QString& activity);
+    /// them, and one without is removed.
+    Erased removeAssignmentRule(const QString& screenId, int virtualDesktop, const QString& activity);
 
     /// Shared driver behind the @c setAll*Assignments setters: assign each
     /// changed entry of the list, clear the contexts of the family that are not
@@ -2084,6 +2110,10 @@ private:
     std::function<bool()> m_sessionOnlyLayoutSwitchProvider;
     /// The number of LayoutSwitchScope objects alive.
     int m_layoutSwitchDepth = 0;
+    /// True inside a LayoutSwitchScope with RefusedSave::Undo.
+    bool m_undoesRefusedSave = false;
+    /// See LayoutSwitchScope::wasSaveRefused().
+    bool m_wasSaveRefused = false;
     /// The session layer: the layout switches of this process that were not
     /// saved, keyed by their exact (screen, desktop, activity) tuple.
     QHash<CombinedAssignmentKey, AssignmentEntry> m_sessionAssignments;

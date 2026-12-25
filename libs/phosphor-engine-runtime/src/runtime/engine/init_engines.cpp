@@ -1266,7 +1266,7 @@ void EngineRuntime::initEnginesAndWiring()
     m_controlService = new ControlService(m_windowTracker, m_snapService, m_layoutManager.get(), autotileEngine, this);
     // Control.toggleAutotileForScreen runs the mode-toggle shortcut's switch.
     m_controlService->setModeToggleHandler([this](const QString& screenId) {
-        toggleScreenMode(screenId, true);
+        return toggleScreenMode(screenId, true);
     });
     // Control.triggerGestureAction dispatches discrete touchpad gestures across all modes.
     m_controlService->setGestureActionHandler([this](const QString& screenId, int mode, int action, int direction) {

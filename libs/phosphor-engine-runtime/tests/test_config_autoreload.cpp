@@ -2185,7 +2185,7 @@ private Q_SLOTS:
             f.runtime->dragResolver()->pickLayout(f.screenId, 1, QString(), f.layouts()->layoutById(QUuid(f.third)));
         } else {
             picked = QStringLiteral("autotile:none");
-            f.runtime->controlService()->toggleAutotileForScreen(f.screenId);
+            QVERIFY(f.runtime->controlService()->toggleAutotileForScreen(f.screenId));
         }
         QCOMPARE(f.current(), picked);
         QTest::qWait(150);

@@ -257,10 +257,23 @@ bool LayoutRegistry::writeAssignment(const QString& screenId, int virtualDesktop
         // A saved assignment replaces the session switches that would hide it.
         // They go also when the rule does not change, because an identical
         // save must still bring the saved assignment back into force.
+        const auto sessionBefore = m_sessionAssignments;
         const auto dropped = dropSessionAssignmentsCovering(screenId, virtualDesktop, activity);
-        const bool written = upsertAssignmentRule(screenId, virtualDesktop, activity, entry);
+        if (m_undoesRefusedSave) {
+            const OwnRuleWrite ownWrite(this);
+            QList<PhosphorRules::Rule> rules = m_ruleStore->ruleSet().rules();
+            RuleHelpers::assignContext(rules, screenId, virtualDesktop, activity, entry);
+            // Also for rules that did not change, because an earlier save can still be missing.
+            if (!m_ruleStore->commitAllRules(rules)) {
+                m_sessionAssignments = sessionBefore;
+                m_wasSaveRefused = true;
+                return false;
+            }
+        } else {
+            upsertAssignmentRule(screenId, virtualDesktop, activity, entry);
+        }
         announceDroppedSessionAssignments(dropped, screenId, virtualDesktop);
-        return written;
+        return true;
     }
     m_sessionAssignments.insert(CombinedAssignmentKey{screenId, virtualDesktop, activity}, entry);
     qCDebug(lcZonesLib) << "Session layout switch: screen=" << screenId << "desktop=" << virtualDesktop
@@ -268,22 +281,29 @@ bool LayoutRegistry::writeAssignment(const QString& screenId, int virtualDesktop
     return true;
 }
 
-bool LayoutRegistry::eraseAssignment(const QString& screenId, int virtualDesktop, const QString& activity)
+LayoutRegistry::Erased LayoutRegistry::eraseAssignment(const QString& screenId, int virtualDesktop,
+                                                       const QString& activity)
 {
     if (!sessionLayoutSwitchActive()) {
         // Clearing a saved assignment clears the session switches that cover
         // it too, so the context shows the result of the clear. A clear that
         // removed only a session switch still changed what the context
         // resolves to, so that counts in the result.
+        const auto sessionBefore = m_sessionAssignments;
         const auto dropped = dropSessionAssignmentsCovering(screenId, virtualDesktop, activity);
-        const bool removed = removeAssignmentRule(screenId, virtualDesktop, activity);
+        const Erased erased = removeAssignmentRule(screenId, virtualDesktop, activity);
+        if (erased == Erased::Refused) {
+            m_sessionAssignments = sessionBefore;
+            return erased;
+        }
         announceDroppedSessionAssignments(dropped, screenId, virtualDesktop);
-        return removed || !dropped.isEmpty();
+        return dropped.isEmpty() ? erased : Erased::Removed;
     }
     // A session switch never changes a saved assignment, so it removes only
     // its own entry. A saved rule of this tuple stays, and the session entry
     // of the wider tuple that the caller writes next hides it.
-    return m_sessionAssignments.remove(CombinedAssignmentKey{screenId, virtualDesktop, activity}) > 0;
+    return m_sessionAssignments.remove(CombinedAssignmentKey{screenId, virtualDesktop, activity}) ? Erased::Removed
+                                                                                                  : Erased::Nothing;
 }
 
 const AssignmentEntry* LayoutRegistry::sessionAssignmentFor(const QString& screenId, int virtualDesktop,
