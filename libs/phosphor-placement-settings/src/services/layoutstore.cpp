@@ -3,61 +3,104 @@
 
 #include "layoutstore.h"
 
-#include <PhosphorEngineRuntime/DaemonScreenScale.h>
-#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
-#include "placementsettingsnamespace.h"
 #include "placementi18n.h"
+#include "placementsettingsnamespace.h"
 #include "rules/ruleauthoring.h"
-#include "utils/dbusutils.h"
+#include "utils/placementipcclient.h"
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/Constants.h>
 #include <PhosphorEngineRuntime/GeometryUtils.h>
 #include <PhosphorEngineRuntime/LayoutPreviewSerialize.h>
 #include <PhosphorEngineRuntime/Logging.h>
+#include <PhosphorEngineRuntime/PlacementSettingsHost.h>
+#include <PhosphorEngineRuntime/ScreenScale.h>
 #include <PhosphorEngineRuntime/Utils.h>
 #include <PhosphorLayoutApi/AspectRatioClass.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorLayoutApi/LayoutSourceBundle.h>
-#include <PhosphorProtocol/ClientHelpers.h>
+#include <PhosphorPlacementIpc/Names.h>
+#include <PhosphorPlacementIpc/PlacementTypes.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutComputeService.h>
+#include <PhosphorZones/LayoutFactory.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorZones/ScrollingTemplate.h>
 #include <PhosphorZones/ScrollingTemplateStore.h>
+#include <PhosphorZones/Zone.h>
 #include <PhosphorZones/ZoneJsonKeys.h>
 
-#include <QDBusConnection>
-#include <QDBusConnectionInterface>
-#include <QDBusMessage>
-#include <QDBusPendingCallWatcher>
-#include <QDBusPendingReply>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QScreen>
 #include <QUrl>
 #include <QUuid>
+#include <QtMath>
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace PhosphorPlacementSettings {
 
 namespace {
 /// Upper bound on a scrolling-template file this app will read into memory.
-/// Matches the profile-tree bound in the settings D-Bus adaptor.
 constexpr qint64 kMaxTemplateFileBytes = 64 * 1024;
 // The largest file of another program's layouts that the import hands to the
 // host's source (PlacementSettingsHost.h, LayoutImportSource::importFile).
 constexpr qint64 kMaxLayoutImportFileBytes = 1024 * 1024;
+
+/// Reverse the key projection that LayoutsTarget::toSummary() applies to each
+/// LayoutService::getLayoutList() row so IPC summaries match localLayoutPreviews().
+QJsonObject fromIpcLayoutSummary(QJsonObject row)
+{
+    const QString kind = row.take(QLatin1StringView("kind")).toString();
+    const bool isTemplate = (kind == PhosphorPlacementIpc::LayoutKind::Template);
+    const bool isAlgorithm = (kind == PhosphorPlacementIpc::LayoutKind::Algorithm);
+    row.insert(QLatin1StringView("isScrollingTemplate"), isTemplate);
+    row.insert(QLatin1StringView("isAutotile"), isAlgorithm);
+    row.insert(QLatin1StringView("category"),
+               isTemplate        ? static_cast<int>(PhosphorZones::LayoutCategory::ScrollingTemplate)
+                   : isAlgorithm ? static_cast<int>(PhosphorZones::LayoutCategory::Autotile)
+                                 : static_cast<int>(PhosphorZones::LayoutCategory::Manual));
+    if (row.contains(QLatin1StringView("name"))) {
+        row.insert(QLatin1StringView("displayName"), row.take(QLatin1StringView("name")));
+    }
+    const QJsonValue hidden = row.take(QLatin1StringView("hidden"));
+    if (!isTemplate) {
+        row.insert(PhosphorZones::ZoneJsonKeys::HiddenFromSelector, hidden.toBool(false));
+    }
+    if (row.contains(QLatin1StringView("aspectRatio"))) {
+        row.insert(PhosphorZones::ZoneJsonKeys::AspectRatioClassKey, row.take(QLatin1StringView("aspectRatio")));
+    }
+    return row;
+}
+
+/// Logical scale derived from an IPC ScreenInfo's device-pixel and logical sizes,
+/// or 0 when the info is incomplete or outside plausible output bounds.
+qreal scaleFromIpcScreen(const PhosphorPlacementIpc::ScreenInfo& info)
+{
+    if (info.geometry.width() <= 0 || info.geometry.height() <= 0 || info.pixelSize.width() <= 0
+        || info.pixelSize.height() <= 0) {
+        return 0.0;
+    }
+    const qreal scale = info.geometry.width() >= info.geometry.height()
+        ? static_cast<qreal>(info.pixelSize.width()) / static_cast<qreal>(info.geometry.width())
+        : static_cast<qreal>(info.pixelSize.height()) / static_cast<qreal>(info.geometry.height());
+    if (!qIsFinite(scale) || scale < MinPlausibleScreenScale || scale > MaxPlausibleScreenScale) {
+        return 0.0;
+    }
+    return scale;
+}
 } // namespace
 
 // ── The layout list ─────────────────────────────────────────────────────────
@@ -72,7 +115,7 @@ void beginDaemonRead(LayoutList& list)
 
 bool adoptLocalLayouts(LayoutList& list, QVariantList local)
 {
-    // Withhold the local view while a D-Bus getLayoutList call is in flight.
+    // Withhold the local view while an IPC layouts.list call is in flight.
     // It carries no daemon-side enrichment, so publishing it now would drop
     // that off every entry for the length of the round trip and force a
     // second full model rebuild when the reply lands. The last reply adopts
@@ -206,11 +249,12 @@ QVariantList activeLayoutMatchOptions(const QVariantList& layouts)
 // ── LayoutStore ─────────────────────────────────────────────────────────────
 
 LayoutStore::LayoutStore(PhosphorZones::LayoutRegistry& registry, const PhosphorLayout::LayoutSourceBundle& sources,
-                         PhosphorZones::ScrollingTemplateStore& templates, QObject* parent)
+                         PhosphorZones::ScrollingTemplateStore& templates, QObject* parent, PlacementIpcClient* ipc)
     : QObject(parent)
     , m_registry(registry)
     , m_sources(sources)
     , m_templates(templates)
+    , m_ipc(ipc)
 {
     m_loadTimer.setSingleShot(true);
     m_loadTimer.setInterval(50);
@@ -230,6 +274,18 @@ LayoutStore::LayoutStore(PhosphorZones::LayoutRegistry& registry, const Phosphor
     // screen invalidates the cache, which keys on the screen.
     if (auto* guiApp = qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         connect(guiApp, &QGuiApplication::primaryScreenChanged, this, &LayoutStore::refreshPrimaryScreenScale);
+    }
+}
+
+LayoutStore::~LayoutStore()
+{
+    if (m_ipc) {
+        if (m_layoutsSub != 0) {
+            m_ipc->unsubscribe(m_layoutsSub);
+        }
+        if (m_screensSub != 0) {
+            m_ipc->unsubscribe(m_screensSub);
+        }
     }
 }
 
@@ -258,36 +314,33 @@ void LayoutStore::loadLocal()
     m_registry.loadLayouts();
 }
 
-void LayoutStore::subscribeToDaemon(QStringList& failed)
+void LayoutStore::subscribeToDaemon()
 {
-    // Route every layout signal through the 50 ms scheduleLoad() debounce,
-    // so a burst (an editor save sends layoutChanged and layoutListChanged
-    // together) folds into one loadAsync() instead of a full preview
-    // recompute and D-Bus round trip for each.
-    const QString layoutIface = QString(PhosphorProtocol::Service::Interface::LayoutRegistry);
-    DaemonDBus::subscribe(layoutIface, QStringLiteral("layoutCreated"), this, SLOT(scheduleLoad()), failed);
-    DaemonDBus::subscribe(layoutIface, QStringLiteral("layoutDeleted"), this, SLOT(scheduleLoad()), failed);
-    // layoutChanged fires when a layout is modified (editor saves, zone
-    // changes, rename).
-    DaemonDBus::subscribe(layoutIface, QStringLiteral("layoutChanged"), this, SLOT(scheduleLoad()), failed);
-    // layoutPropertyChanged fires on compact property mutations (hidden,
-    // autoAssign, aspectRatioClass).
-    DaemonDBus::subscribe(layoutIface, QStringLiteral("layoutPropertyChanged"), this, SLOT(scheduleLoad()), failed);
-    // layoutListChanged fires when the layout list changes (editor, import,
-    // system layout reload).
-    DaemonDBus::subscribe(layoutIface, QStringLiteral("layoutListChanged"), this, SLOT(scheduleLoad()), failed);
-    // scrollingTemplatesChanged fires on template store CRUD (save, delete,
-    // duplicate, rescan): reload the LOCAL read view first, so the bundle's
-    // template source and export/open-file answer fresh, then the debounced
-    // layout reload refreshes the cards.
-    DaemonDBus::subscribe(layoutIface, QStringLiteral("scrollingTemplatesChanged"), this, SLOT(onTemplatesChanged()),
-                          failed);
-    // Screen geometry changes, a settled fractional scale among them,
-    // refresh the cached primary scale that recalcLocalLayouts reads. Not
-    // filtered to the primary screen: the refresh asks for the current
-    // primary and reloads only on a real change.
-    DaemonDBus::subscribe(QString(PhosphorProtocol::Service::Interface::Screen),
-                          QStringLiteral("screenGeometryChanged"), this, SLOT(refreshPrimaryScreenScale()), failed);
+    if (!m_ipc || m_subscribed) {
+        return;
+    }
+    m_subscribed = true;
+    // Route every layout and template change through the 50 ms scheduleLoad()
+    // debounce, reloading the local scrolling template view first so export and
+    // open-file answer fresh.
+    m_layoutsSub = m_ipc->subscribe(PhosphorPlacementIpc::Target::Layouts, PhosphorPlacementIpc::Event::Changed);
+    // Screen changes, a settled fractional scale among them, refresh the cached
+    // primary scale that recalcLocalLayouts reads.
+    m_screensSub = m_ipc->subscribe(PhosphorPlacementIpc::Target::Screens, PhosphorPlacementIpc::Event::Changed);
+    connect(m_ipc, &PlacementIpcClient::ready, this, [this] {
+        scheduleLoad();
+        refreshPrimaryScreenScale();
+    });
+    connect(m_ipc, &PlacementIpcClient::eventReceived, this,
+            [this](const QString& target, const QString& signalName, const QJsonArray&) {
+                if (target == PhosphorPlacementIpc::Target::Layouts
+                    && signalName == PhosphorPlacementIpc::Event::Changed) {
+                    onTemplatesChanged();
+                } else if (target == PhosphorPlacementIpc::Target::Screens
+                           && signalName == PhosphorPlacementIpc::Event::Changed) {
+                    refreshPrimaryScreenScale();
+                }
+            });
 }
 
 void LayoutStore::scheduleLoad()
@@ -297,55 +350,63 @@ void LayoutStore::scheduleLoad()
 
 void LayoutStore::loadAsync()
 {
+    if (!m_ipc || !m_ipc->isConnected()) {
+        // Refresh the local stores directly when no placement host is connected.
+        m_templates.loadTemplates();
+        m_registry.loadLayouts();
+        if (m_list.pendingDaemonReads == 0) {
+            m_list.pendingSelectId.clear();
+        }
+        return;
+    }
+
     // Count this read in BEFORE the local reload: loadLayouts() drives
     // onRegistryReloaded synchronously, and that view carries none of the
     // daemon-side enrichment that the reply brings back. The gate withholds
     // it, and the last reply in flight adopts it only if the daemon turns
     // out to be unreachable.
     beginDaemonRead(m_list);
-    // Refresh the in-process registry from disk before issuing the D-Bus read
-    // so the local fallback preview stays current even if a filesystem watcher
+    // Refresh the in-process stores from disk before issuing the IPC read so
+    // the local fallback preview stays current even if a filesystem watcher
     // event has not fired yet.
+    m_templates.loadTemplates();
     m_registry.loadLayouts();
 
-    auto* watcher = new QDBusPendingCallWatcher(
-        PhosphorProtocol::ClientHelpers::asyncCall(PhosphorProtocol::Service::Interface::LayoutRegistry,
-                                                   QStringLiteral("getLayoutList")),
-        this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        QDBusPendingReply<QStringList> reply = *w;
-        std::optional<QVariantList> layouts;
-        if (!reply.isError()) {
-            QVariantList list;
-            const QStringList layoutJsonList = reply.value();
-            for (const QString& layoutJson : layoutJsonList) {
-                const QJsonDocument doc = QJsonDocument::fromJson(layoutJson.toUtf8());
-                if (!doc.isNull() && doc.isObject()) {
-                    list.append(doc.object().toVariantMap());
-                }
-            }
-            sortMergedLayoutList(list);
-            layouts = std::move(list);
-        }
-        const DaemonReplyOutcome outcome = adoptDaemonReply(m_list, std::move(layouts));
-        if (reply.isError()) {
-            qCWarning(lcCore) << "Failed to load layouts (D-Bus):" << reply.error().message()
-                              << (outcome.layoutsChanged
-                                      ? "— falling back to the local manual-layout previews."
-                                      : "— a newer request is still in flight, leaving the refresh to it.");
-        }
-        if (outcome.readAgain) {
-            loadAsync();
-        }
-        if (outcome.layoutsChanged) {
-            Q_EMIT layoutsChanged();
-        }
-        // Select after the model is populated.
-        if (!outcome.selectId.isEmpty()) {
-            Q_EMIT layoutAdded(outcome.selectId);
-        }
-    });
+    m_ipc->call(PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("list"), {QString()}, this,
+                [this](const PhosphorIpc::IpcReply& reply) {
+                    std::optional<QVariantList> layouts;
+                    const bool ok = !reply.isError() && reply.result.isArray();
+                    if (ok) {
+                        QVariantList list;
+                        const QJsonArray entries = reply.result.toArray();
+                        list.reserve(entries.size());
+                        for (const QJsonValue& entry : entries) {
+                            if (entry.isObject()) {
+                                list.append(fromIpcLayoutSummary(entry.toObject()).toVariantMap());
+                            }
+                        }
+                        sortMergedLayoutList(list);
+                        layouts = std::move(list);
+                    }
+                    const DaemonReplyOutcome outcome = adoptDaemonReply(m_list, std::move(layouts));
+                    if (!ok) {
+                        qCWarning(lcCore) << "Failed to load layouts (IPC):"
+                                          << (reply.isError() ? reply.errorMessage : QStringLiteral("unexpected reply"))
+                                          << (outcome.layoutsChanged
+                                                  ? "Falling back to the local manual-layout previews."
+                                                  : "A newer request is still in flight, leaving the refresh to it.");
+                    }
+                    if (outcome.readAgain) {
+                        loadAsync();
+                    }
+                    if (outcome.layoutsChanged) {
+                        Q_EMIT layoutsChanged();
+                    }
+                    // Select after the model is populated.
+                    if (!outcome.selectId.isEmpty()) {
+                        Q_EMIT layoutAdded(outcome.selectId);
+                    }
+                });
 }
 
 void LayoutStore::onRegistryReloaded()
@@ -456,96 +517,144 @@ void LayoutStore::refreshPrimaryScreenScale()
     // primary screen still retires any older one still in flight.
     const quint64 request = ++m_primaryScreenScaleRequest;
     QScreen* primary = Utils::primaryScreen();
-    const QString screenId = primary ? PhosphorScreens::ScreenIdentity::identifierFor(primary) : QString();
-    if (screenId.isEmpty()) {
+    if (!primary || !m_ipc || !m_ipc->isConnected()) {
         return;
     }
-    auto* watcher = new QDBusPendingCallWatcher(
-        PhosphorProtocol::ClientHelpers::asyncCall(PhosphorProtocol::Service::Interface::Screen,
-                                                   QStringLiteral("getScreenInfo"), {screenId}),
-        this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, request, screenId](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        if (request != m_primaryScreenScaleRequest) {
-            return;
-        }
-        // A failed or implausible reply keeps the last good scale, the same
-        // "keep what you had" the recalc applies to a zero one.
-        const qreal scale = parseDaemonScreenScale(w->reply(), screenId);
-        if (scale <= 0.0 || (screenId == m_primaryScreenScaleId && scale == m_primaryScreenScale)) {
-            return;
-        }
-        m_primaryScreenScaleId = screenId;
-        m_primaryScreenScale = scale;
-        // The reload runs recalcLocalLayouts again with the new scale and
-        // republishes the cards. Only a device-pixel layout reads the scale,
-        // so any other change leaves nothing to redo.
-        const auto layouts = m_registry.layouts();
-        if (std::any_of(layouts.cbegin(), layouts.cend(), [](const PhosphorZones::Layout* layout) {
-                return layout && layout->fixedGeometryInDevicePixels();
-            })) {
-            scheduleLoad();
-        }
-    });
+    const QString screenId = PhosphorScreens::ScreenIdentity::identifierFor(primary);
+    m_ipc->call(PhosphorPlacementIpc::Target::Screens, QLatin1StringView("list"), {}, this,
+                [this, request, screenId](const PhosphorIpc::IpcReply& reply) {
+                    if (request != m_primaryScreenScaleRequest) {
+                        return;
+                    }
+                    if (reply.isError() || !reply.result.isArray()) {
+                        return;
+                    }
+                    const QList<PhosphorPlacementIpc::ScreenInfo> screens =
+                        PhosphorPlacementIpc::listFromJson<PhosphorPlacementIpc::ScreenInfo>(reply.result.toArray());
+                    const PhosphorPlacementIpc::ScreenInfo* match = nullptr;
+                    if (!screenId.isEmpty()) {
+                        for (const auto& info : screens) {
+                            if (info.screen == screenId) {
+                                match = &info;
+                                break;
+                            }
+                        }
+                    }
+                    if (!match) {
+                        for (const auto& info : screens) {
+                            if (info.primary) {
+                                match = &info;
+                                break;
+                            }
+                        }
+                    }
+                    if (!match) {
+                        return;
+                    }
+                    // A failed or implausible reply keeps the last good scale, the same
+                    // "keep what you had" the recalc applies to a zero one.
+                    const qreal scale = scaleFromIpcScreen(*match);
+                    if (scale <= 0.0 || (screenId == m_primaryScreenScaleId && scale == m_primaryScreenScale)) {
+                        return;
+                    }
+                    m_primaryScreenScaleId = screenId;
+                    m_primaryScreenScale = scale;
+                    // The reload runs recalcLocalLayouts again with the new scale and
+                    // republishes the cards. Only a device-pixel layout reads the scale,
+                    // so any other change leaves nothing to redo.
+                    const auto layouts = m_registry.layouts();
+                    if (std::any_of(layouts.cbegin(), layouts.cend(), [](const PhosphorZones::Layout* layout) {
+                            return layout && layout->fixedGeometryInDevicePixels();
+                        })) {
+                        scheduleLoad();
+                    }
+                });
 }
 
-bool LayoutStore::createLayout(const QString& name, const QString& type, int aspectRatioClass, bool openInEditor)
+void LayoutStore::createLayout(const QString& name, const QString& type, int aspectRatioClass, bool openInEditor)
 {
+    const quint64 gen = ++m_createGen;
     QString sanitizedName = name.trimmed();
-    if (sanitizedName.isEmpty())
+    if (sanitizedName.isEmpty()) {
         sanitizedName = PlacementI18n::tr("New Layout");
+    }
     // Clamp client-side to the daemon's cap so the pending-select name matches
-    // what the daemon actually stores (it silently truncates at this length).
+    // what the daemon actually stores.
     sanitizedName = clampName(sanitizedName);
 
-    const QString layoutType = type.isEmpty() ? QStringLiteral("custom") : type;
-
-    QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("createLayout"), {sanitizedName, layoutType});
-
-    if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
-        QString newLayoutId = reply.arguments().first().toString();
-        if (!newLayoutId.isEmpty()) {
-            if (aspectRatioClass >= 0) {
-                QDBusMessage arReply = DaemonDBus::callDaemon(
-                    QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                    QStringLiteral("setLayoutAspectRatioClass"), {newLayoutId, aspectRatioClass});
-                if (arReply.type() == QDBusMessage::ErrorMessage) {
-                    qCWarning(lcCore) << "setLayoutAspectRatioClass failed:" << arReply.errorMessage();
-                    // Surface to QML. The layout was created but its aspect-ratio
-                    // class wasn't applied. Mirror the other layout-mutation
-                    // paths (setLayoutHidden / setLayoutAutoAssign / standalone
-                    // setLayoutAspectRatio) which all emit layoutOperationFailed
-                    // on partial failure.
-                    Q_EMIT operationFailed(PlacementI18n::tr("Layout created, but aspect-ratio class could not be "
-                                                             "applied: %1")
-                                               .arg(arReply.errorMessage()));
-                } else if (!arReply.arguments().isEmpty() && !arReply.arguments().constFirst().toBool()) {
-                    Q_EMIT operationFailed(PlacementI18n::tr("Failed to update aspect ratio."));
-                }
-            }
-            if (openInEditor) {
-                editLayout(newLayoutId);
-            }
-            m_list.pendingSelectId = newLayoutId;
-            scheduleLoad();
-            return true;
-        }
-        // Daemon returned a reply but with an empty layout ID
-        Q_EMIT operationFailed(
-            PlacementI18n::tr("Could not create the layout. The daemon returned an empty layout ID."));
+    if (!m_ipc || !m_ipc->isConnected()) {
+        const QString err = PlacementI18n::tr("Could not create the layout. The daemon may not be running.");
+        Q_EMIT operationFailed(err);
+        Q_EMIT layoutCreateFinished(false, err);
         scheduleLoad();
-        return false;
+        return;
     }
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        qCWarning(lcCore) << "createLayout failed:" << reply.errorMessage();
-        Q_EMIT operationFailed(reply.errorMessage());
-    } else {
-        Q_EMIT operationFailed(PlacementI18n::tr("Could not create the layout. The daemon may not be running."));
+
+    const QString layoutType = type.isEmpty() ? QStringLiteral("custom") : type;
+    std::unique_ptr<PhosphorZones::Layout> layout(PhosphorZones::LayoutFactory::create(layoutType, nullptr));
+    if (!layout) {
+        layout = std::make_unique<PhosphorZones::Layout>(sanitizedName);
     }
-    // Still refresh, because the daemon may have partially processed the request
-    scheduleLoad();
-    return false;
+    layout->setName(sanitizedName);
+    if (layout->zoneCount() == 0) {
+        auto* const zone = new PhosphorZones::Zone(layout.get());
+        zone->setZoneNumber(1);
+        zone->setName(QStringLiteral("Zone 1"));
+        zone->setRelativeGeometry(QRectF(0.0, 0.0, 1.0, 1.0));
+        layout->addZone(zone);
+    }
+    if (aspectRatioClass >= 0) {
+        layout->setAspectRatioClass(PhosphorLayout::ScreenClassification::fromJsonValue(QJsonValue(aspectRatioClass)));
+    } else if (QScreen* const screen = Utils::primaryScreen()) {
+        const QRect geo = screen->geometry();
+        if (geo.isValid()) {
+            layout->setAspectRatioClass(PhosphorLayout::ScreenClassification::classify(geo.width(), geo.height()));
+        }
+    }
+
+    QJsonObject payload = layout->toJson();
+    // Absence of `id` tells layouts.save() to create a new layout.
+    payload.remove(PhosphorZones::ZoneJsonKeys::Id);
+
+    m_ipc->call(PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("save"), {payload}, this,
+                [this, gen, openInEditor](const PhosphorIpc::IpcReply& reply) {
+                    const bool stale = (gen != m_createGen);
+                    if (!reply.isError() && reply.result.isObject()) {
+                        const QString newLayoutId = reply.result.toObject().value(QLatin1StringView("id")).toString();
+                        if (!newLayoutId.isEmpty()) {
+                            if (!stale && openInEditor) {
+                                editLayout(newLayoutId);
+                            }
+                            if (!stale) {
+                                m_list.pendingSelectId = newLayoutId;
+                            }
+                            scheduleLoad();
+                            if (!stale) {
+                                Q_EMIT layoutCreateFinished(true, QString());
+                            }
+                            return;
+                        }
+                        if (stale) {
+                            return;
+                        }
+                        const QString err =
+                            PlacementI18n::tr("Could not create the layout. The daemon returned an empty layout ID.");
+                        Q_EMIT operationFailed(err);
+                        Q_EMIT layoutCreateFinished(false, err);
+                        scheduleLoad();
+                        return;
+                    }
+                    if (stale) {
+                        return;
+                    }
+                    const QString err = reply.isError() && !reply.errorMessage.isEmpty()
+                        ? reply.errorMessage
+                        : PlacementI18n::tr("Could not create the layout. The daemon may not be running.");
+                    qCWarning(lcCore) << "createLayout failed:" << reply.errorCode << reply.errorMessage;
+                    Q_EMIT operationFailed(err);
+                    Q_EMIT layoutCreateFinished(false, err);
+                    scheduleLoad();
+                });
 }
 
 void LayoutStore::deleteLayout(const QString& layoutId)
@@ -557,44 +666,57 @@ void LayoutStore::deleteLayout(const QString& layoutId)
     if (m_list.pendingSelectId == layoutId) {
         m_list.pendingSelectId.clear();
     }
-    QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("deleteLayout"), {layoutId});
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        qCWarning(lcCore) << "deleteLayout failed:" << reply.errorMessage();
-        Q_EMIT operationFailed(PlacementI18n::tr("Could not delete layout: %1").arg(reply.errorMessage()));
-    } else if (!reply.arguments().isEmpty() && !reply.arguments().constFirst().toBool()) {
-        // An older engine gives no value, and its answer is no refusal.
-        qCWarning(lcCore) << "deleteLayout: daemon refused" << layoutId;
+    if (!m_ipc) {
         Q_EMIT operationFailed(PlacementI18n::tr("Could not delete the layout."));
+        scheduleLoad();
+        return;
     }
-    scheduleLoad();
+    m_ipc->call(
+        PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("remove"), {layoutId}, this,
+        [this, layoutId](const PhosphorIpc::IpcReply& reply) {
+            if (reply.isError()) {
+                qCWarning(lcCore) << "deleteLayout failed:" << layoutId << reply.errorCode << reply.errorMessage;
+                if (reply.fromClient) {
+                    Q_EMIT operationFailed(PlacementI18n::tr("Could not delete layout: %1").arg(reply.errorMessage));
+                } else {
+                    Q_EMIT operationFailed(PlacementI18n::tr("Could not delete the layout."));
+                }
+            }
+            scheduleLoad();
+        });
 }
 
 void LayoutStore::duplicateLayout(const QString& layoutId)
 {
-    QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("duplicateLayout"), {layoutId});
-    if (reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()) {
-        QString newId = reply.arguments().first().toString();
-        if (!newId.isEmpty()) {
-            m_list.pendingSelectId = newId;
-        } else {
-            // A refusal carried in a ReplyMessage minted nothing; a stale
-            // create's id must not stay armed (same reasoning as the error
-            // branch below).
-            m_list.pendingSelectId.clear();
-            qCWarning(lcCore) << "duplicateLayout: daemon refused" << layoutId;
-            Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate the layout."));
-        }
-    } else if (reply.type() == QDBusMessage::ErrorMessage) {
-        qCWarning(lcCore) << "duplicateLayout failed:" << reply.errorMessage();
-        Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate layout: %1").arg(reply.errorMessage()));
-        // Clear so a stale create's reply doesn't accidentally land
-        // a layoutAdded() for an id this failed duplicate never
-        // produced. The user has no other context for the emit.
+    if (!m_ipc) {
         m_list.pendingSelectId.clear();
+        Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate the layout."));
+        scheduleLoad();
+        return;
     }
-    scheduleLoad();
+    m_ipc->call(
+        PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("duplicate"), {layoutId}, this,
+        [this, layoutId](const PhosphorIpc::IpcReply& reply) {
+            if (reply.isError()) {
+                qCWarning(lcCore) << "duplicateLayout failed:" << layoutId << reply.errorCode << reply.errorMessage;
+                m_list.pendingSelectId.clear();
+                if (reply.fromClient) {
+                    Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate layout: %1").arg(reply.errorMessage));
+                } else {
+                    Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate the layout."));
+                }
+            } else {
+                const QString newId = reply.result.toObject().value(QLatin1StringView("id")).toString();
+                if (!newId.isEmpty()) {
+                    m_list.pendingSelectId = newId;
+                } else {
+                    m_list.pendingSelectId.clear();
+                    qCWarning(lcCore) << "duplicateLayout: daemon returned empty id for" << layoutId;
+                    Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate the layout."));
+                }
+            }
+            scheduleLoad();
+        });
 }
 
 void LayoutStore::onTemplatesChanged()
@@ -629,8 +751,7 @@ void LayoutStore::importTemplate(const QString& filePath)
     }
     // Bound the read before readAll() pulls the whole file into memory: this
     // path takes an arbitrary user-picked file, and a template is a small JSON
-    // document (the same 64 KiB bound the settings adaptor puts on a profile
-    // tree). Anything larger is not a template, so it fails as a bad file.
+    // document. Anything larger is not a template, so it fails as a bad file.
     if (file.size() > kMaxTemplateFileBytes) {
         qCWarning(lcCore) << "importTemplate: refusing oversized file" << safe << file.size();
         Q_EMIT operationFailed(PlacementI18n::tr("That file is not a scrolling template this app can read."));
@@ -642,19 +763,49 @@ void LayoutStore::importTemplate(const QString& filePath)
         Q_EMIT operationFailed(PlacementI18n::tr("That file is not a scrolling template this app can read."));
         return;
     }
-    QVariantMap data = doc.object().toVariantMap();
-    // Imports always mint a fresh id: keeping a file's id would silently
-    // OVERWRITE an existing template that happens to share it (or shadow a
-    // bundled one), which is never what "import" means.
-    data.remove(PhosphorZones::TemplateJsonKeys::Id);
-    // Route through the daemon-first save so the authoritative store
-    // persists it; validation failures toast through the shared path.
-    // Stash the minted id so the refresh that follows selects the import in
-    // the list, the way importLayout and duplicateLayout do.
-    const QString newId = saveTemplate(data);
-    if (!newId.isEmpty()) {
-        m_list.pendingSelectId = newId;
+    QJsonObject data = doc.object();
+    if (data.contains(PhosphorZones::ZoneJsonKeys::Zones)) {
+        Q_EMIT operationFailed(PlacementI18n::tr("That file is not a scrolling template this app can read."));
+        return;
     }
+    if (!m_ipc) {
+        Q_EMIT operationFailed(PlacementI18n::tr("Could not save the template: %1")
+                                   .arg(PlacementI18n::tr("The placement service is not connected.")));
+        return;
+    }
+
+    const auto onSaved = [this](const PhosphorIpc::IpcReply& reply) {
+        if (reply.isError() || !reply.result.isObject()
+            || reply.result.toObject().value(QLatin1StringView("id")).toString().isEmpty()) {
+            const QString error = reply.fromClient
+                ? reply.errorMessage
+                : PlacementI18n::tr("The daemon refused the template. Check that it has a name.");
+            qCWarning(lcCore) << "importTemplate failed:" << reply.errorCode << reply.errorMessage;
+            Q_EMIT operationFailed(PlacementI18n::tr("Could not save the template: %1").arg(error));
+            return;
+        }
+        m_list.pendingSelectId = reply.result.toObject().value(QLatin1StringView("id")).toString();
+        m_templates.loadTemplates();
+        scheduleLoad();
+    };
+
+    if (data.contains(QLatin1StringView("columns"))) {
+        // layouts.importFile repairs template fields and always mints a fresh id.
+        m_ipc->call(PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("importFile"), {safe}, this, onSaved);
+        return;
+    }
+    if (data.value(PhosphorZones::ZoneJsonKeys::Name).toString().trimmed().isEmpty()) {
+        Q_EMIT operationFailed(
+            PlacementI18n::tr("Could not save the template: %1")
+                .arg(PlacementI18n::tr("The daemon refused the template. Check that it has a name.")));
+        return;
+    }
+    // Normalize through ScrollingTemplate so minimal templates receive the same
+    // repair semantics as layouts.importFile. Imports always mint a fresh id.
+    QJsonObject normalized = PhosphorZones::ScrollingTemplate::fromJson(data).toJson();
+    normalized.remove(PhosphorZones::TemplateJsonKeys::Id);
+    normalized.insert(QLatin1StringView("kind"), QString(PhosphorPlacementIpc::LayoutKind::Template));
+    m_ipc->call(PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("save"), {normalized}, this, onSaved);
 }
 
 void LayoutStore::exportTemplate(const QString& templateId, const QString& filePath)
@@ -711,28 +862,6 @@ void LayoutStore::openTemplateFile(const QString& templateId)
     QDesktopServices::openUrl(QUrl::fromLocalFile(templ.sourcePath));
 }
 
-QString LayoutStore::saveTemplate(const QVariantMap& templateData)
-{
-    // Daemon-first like every layout mutation; the local store refreshes on
-    // the scrollingTemplatesChanged subscription.
-    const QString payload =
-        QString::fromUtf8(QJsonDocument(QJsonObject::fromVariantMap(templateData)).toJson(QJsonDocument::Compact));
-    QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("saveScrollingTemplate"), {payload});
-    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()
-        || reply.arguments().first().toString().isEmpty()) {
-        const QString error = reply.type() == QDBusMessage::ErrorMessage
-            ? reply.errorMessage()
-            : PlacementI18n::tr("The daemon refused the template. Check that it has a name.");
-        qCWarning(lcCore) << "saveTemplate failed:" << error;
-        Q_EMIT operationFailed(PlacementI18n::tr("Could not save the template: %1").arg(error));
-        return {};
-    }
-    const QString savedId = reply.arguments().first().toString();
-    scheduleLoad();
-    return savedId;
-}
-
 void LayoutStore::deleteTemplate(const QString& templateId)
 {
     // Template ids ride the same pending-select slot as layouts, so mirror
@@ -741,72 +870,87 @@ void LayoutStore::deleteTemplate(const QString& templateId)
     if (m_list.pendingSelectId == templateId) {
         m_list.pendingSelectId.clear();
     }
-    QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("deleteScrollingTemplate"), {templateId});
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        qCWarning(lcCore) << "deleteTemplate failed:" << reply.errorMessage();
-        Q_EMIT operationFailed(PlacementI18n::tr("Could not delete the template: %1").arg(reply.errorMessage()));
-    } else if (reply.arguments().isEmpty() || !reply.arguments().first().toBool()) {
-        // The daemon answers false for a refusal it can name (a bundled
-        // template, an unwritable user directory). That is a ReplyMessage, not
-        // an ErrorMessage, so it needs its own branch or it reads as success.
-        // This is the same shape exportLayout uses below.
-        qCWarning(lcCore) << "deleteTemplate: daemon refused" << templateId;
+    if (!m_ipc) {
         Q_EMIT operationFailed(PlacementI18n::tr("Could not delete the template."));
+        scheduleLoad();
+        return;
     }
-    scheduleLoad();
+    m_ipc->call(PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("remove"), {templateId}, this,
+                [this, templateId](const PhosphorIpc::IpcReply& reply) {
+                    if (reply.isError()) {
+                        qCWarning(lcCore)
+                            << "deleteTemplate failed:" << templateId << reply.errorCode << reply.errorMessage;
+                        if (reply.fromClient) {
+                            Q_EMIT operationFailed(
+                                PlacementI18n::tr("Could not delete the template: %1").arg(reply.errorMessage));
+                        } else {
+                            Q_EMIT operationFailed(PlacementI18n::tr("Could not delete the template."));
+                        }
+                    }
+                    m_templates.loadTemplates();
+                    scheduleLoad();
+                });
 }
 
 void LayoutStore::duplicateTemplate(const QString& templateId)
 {
-    QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("duplicateScrollingTemplate"), {templateId});
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        qCWarning(lcCore) << "duplicateTemplate failed:" << reply.errorMessage();
-        Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate the template: %1").arg(reply.errorMessage()));
-        // Clear so a stale create's reply cannot land a layoutAdded() for an
-        // id this failed duplicate never produced, matching duplicateLayout.
+    if (!m_ipc) {
         m_list.pendingSelectId.clear();
-    } else if (reply.arguments().isEmpty() || reply.arguments().first().toString().isEmpty()) {
-        // An empty id is how the daemon reports a refusal it can name (an id
-        // that no longer resolves, an unwritable user directory). This is the same
-        // ReplyMessage-carrying-a-rejection shape saveTemplate checks
-        // for above.
-        qCWarning(lcCore) << "duplicateTemplate: daemon refused" << templateId;
         Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate the template."));
-        // Same stale-reveal reasoning as the ErrorMessage branch above: a
-        // refused duplicate minted nothing, so nothing may stay armed.
-        m_list.pendingSelectId.clear();
-    } else {
-        // Select the copy once the refresh lands, the way duplicateLayout does.
-        m_list.pendingSelectId = reply.arguments().first().toString();
+        scheduleLoad();
+        return;
     }
-    scheduleLoad();
+    m_ipc->call(PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("duplicate"), {templateId}, this,
+                [this, templateId](const PhosphorIpc::IpcReply& reply) {
+                    if (reply.isError()) {
+                        qCWarning(lcCore)
+                            << "duplicateTemplate failed:" << templateId << reply.errorCode << reply.errorMessage;
+                        m_list.pendingSelectId.clear();
+                        if (reply.fromClient) {
+                            Q_EMIT operationFailed(
+                                PlacementI18n::tr("Could not duplicate the template: %1").arg(reply.errorMessage));
+                        } else {
+                            Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate the template."));
+                        }
+                    } else {
+                        const QString newId = reply.result.toObject().value(QLatin1StringView("id")).toString();
+                        if (!newId.isEmpty()) {
+                            m_list.pendingSelectId = newId;
+                        } else {
+                            m_list.pendingSelectId.clear();
+                            qCWarning(lcCore) << "duplicateTemplate: daemon returned empty id for" << templateId;
+                            Q_EMIT operationFailed(PlacementI18n::tr("Could not duplicate the template."));
+                        }
+                    }
+                    m_templates.loadTemplates();
+                    scheduleLoad();
+                });
 }
 
-// The three editor launchers used to be one-way calls, which made every
-// failure invisible: a stopped daemon silently discards the message, and a
-// missing or broken editor binary died inside the daemon with only a journal
-// line. The launch verbs now answer whether the process was spawned, so the
-// launchers read the reply and toast the one failure the user can act on.
-void LayoutStore::launchEditor(const QString& method, const QVariantList& args)
+void LayoutStore::launchEditor(const QString& id, const QString& screen, const QString& kind)
 {
-    const QDBusMessage reply =
-        DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry), method, args);
-    if (reply.type() != QDBusMessage::ReplyMessage) {
+    if (!m_ipc) {
         Q_EMIT operationFailed(PlacementI18n::tr("Could not open the editor. The daemon may not be running."));
         return;
     }
-    if (!reply.arguments().value(0).toBool()) {
-        // The daemon answered and refused: the editor binary could not be
-        // started, or the id failed the daemon-side validation.
-        Q_EMIT operationFailed(PlacementI18n::tr("Could not open the editor."));
-    }
+    m_ipc->call(PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("edit"), {id, screen, kind}, this,
+                [this](const PhosphorIpc::IpcReply& reply) {
+                    if (!reply.isError()) {
+                        return;
+                    }
+                    qCWarning(lcCore) << "launchEditor failed:" << reply.errorCode << reply.errorMessage;
+                    if (reply.fromClient) {
+                        Q_EMIT operationFailed(
+                            PlacementI18n::tr("Could not open the editor. The daemon may not be running."));
+                    } else {
+                        Q_EMIT operationFailed(PlacementI18n::tr("Could not open the editor."));
+                    }
+                });
 }
 
 void LayoutStore::editLayout(const QString& layoutId)
 {
-    launchEditor(QStringLiteral("openEditorForLayoutOnScreen"), {layoutId, QString()});
+    launchEditor(layoutId, QString(), QString());
 }
 
 void LayoutStore::editLayoutOnScreen(const QString& layoutId, const QString& screenId)
@@ -814,12 +958,12 @@ void LayoutStore::editLayoutOnScreen(const QString& layoutId, const QString& scr
     if (layoutId.isEmpty() || screenId.isEmpty()) {
         return;
     }
-    launchEditor(QStringLiteral("openEditorForLayoutOnScreen"), {layoutId, screenId});
+    launchEditor(layoutId, screenId, QString());
 }
 
 void LayoutStore::editTemplate(const QString& templateId)
 {
-    launchEditor(QStringLiteral("openEditorForScrollingTemplate"), {templateId});
+    launchEditor(templateId, QString(), QString(PhosphorPlacementIpc::LayoutKind::Template));
 }
 
 void LayoutStore::openLayoutsFolder()
@@ -834,84 +978,88 @@ void LayoutStore::openLayoutsFolder()
 
 void LayoutStore::importLayout(const QString& filePath)
 {
+    m_list.pendingSelectId.clear();
     const QString safe = Utils::sanitizeIOPath(filePath);
     if (safe.isEmpty()) {
         qCWarning(lcCore) << "importLayout: refusing unsafe path" << filePath;
         Q_EMIT operationFailed(PlacementI18n::tr("That file path is not allowed."));
         return;
     }
-    QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                QStringLiteral("importLayout"), {safe});
-    if (reply.type() == QDBusMessage::ErrorMessage) {
-        // The transport itself failed: the daemon is not running, or the method
-        // is missing. The daemon's own rejections do NOT arrive here (its
-        // importLayout sends no error reply). They come back as an empty id
-        // below.
-        qCWarning(lcCore) << "importLayout failed:" << reply.errorMessage();
-        Q_EMIT operationFailed(PlacementI18n::tr("Failed to import layout: %1").arg(reply.errorMessage()));
-    } else if (reply.arguments().isEmpty() || reply.arguments().first().toString().isEmpty()) {
-        // An empty id is how the daemon reports every rejection it can name: a
-        // file that is not there, not readable, not JSON, or not a layout. It is
-        // a ReplyMessage, so without this branch the page just refreshes and the
-        // user is left to work out that nothing was imported.
-        qCWarning(lcCore) << "importLayout: daemon rejected" << safe;
+    const std::expected<QJsonObject, QString> content = PhosphorZones::LayoutRegistry::readJsonFile(safe);
+    if (!content || !content->contains(PhosphorZones::ZoneJsonKeys::Zones)) {
+        qCWarning(lcCore) << "importLayout: refusing non-layout file" << safe
+                          << (content ? QStringLiteral("missing zones") : content.error());
         Q_EMIT operationFailed(PlacementI18n::tr("That file is not a layout this app can read."));
-    } else {
-        m_list.pendingSelectId = reply.arguments().first().toString();
+        return;
     }
-    scheduleLoad();
+    if (!m_ipc) {
+        Q_EMIT operationFailed(PlacementI18n::tr("Failed to import layout: %1")
+                                   .arg(PlacementI18n::tr("The placement service is not connected.")));
+        scheduleLoad();
+        return;
+    }
+    m_ipc->call(PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("importFile"), {safe}, this,
+                [this, safe](const PhosphorIpc::IpcReply& reply) {
+                    if (reply.isError()) {
+                        qCWarning(lcCore) << "importLayout failed:" << safe << reply.errorCode << reply.errorMessage;
+                        if (reply.errorCode == PhosphorPlacementIpc::Error::FileError) {
+                            Q_EMIT operationFailed(PlacementI18n::tr("That file is not a layout this app can read."));
+                        } else {
+                            Q_EMIT operationFailed(
+                                PlacementI18n::tr("Failed to import layout: %1").arg(reply.errorMessage));
+                        }
+                    } else {
+                        const QString newId = reply.result.toObject().value(QLatin1StringView("id")).toString();
+                        if (!newId.isEmpty()) {
+                            m_list.pendingSelectId = newId;
+                        } else {
+                            qCWarning(lcCore) << "importLayout: daemon returned empty id for" << safe;
+                            Q_EMIT operationFailed(PlacementI18n::tr("That file is not a layout this app can read."));
+                        }
+                    }
+                    scheduleLoad();
+                });
 }
 
 void LayoutStore::exportLayout(const QString& layoutId, const QString& filePath)
 {
-    if (layoutId.isEmpty())
+    if (layoutId.isEmpty()) {
         return;
+    }
     const QString safe = Utils::sanitizeIOPath(filePath);
     if (safe.isEmpty()) {
         qCWarning(lcCore) << "exportLayout: refusing unsafe path" << filePath;
         Q_EMIT operationFailed(PlacementI18n::tr("That export path is not allowed."));
         return;
     }
-    // A replying call, not sendOneWay. The write happens in the daemon, so a
-    // one-way send has nowhere to put "the folder is not writable" and the file
-    // picker just closed on a user who is owed an answer. Sent async through a
-    // QDBusPendingCallWatcher (same idiom as loadLayoutsAsync above) so the UI
-    // thread never stalls on the round-trip; the watcher lambda evaluates the
-    // reply and surfaces the same failure toasts a blocking call would.
-    auto* watcher = new QDBusPendingCallWatcher(
-        PhosphorProtocol::ClientHelpers::asyncCall(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                   QStringLiteral("exportLayout"), {layoutId, safe}),
-        this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, safe](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        // Evaluate the raw QDBusMessage rather than a typed QDBusPendingReply<bool>
-        // so the branch structure matches the daemon's actual reply shapes:
-        // transport/daemon errors arrive as an ErrorMessage; a rejection the
-        // daemon can name arrives as a ReplyMessage carrying false.
-        const QDBusMessage reply = w->reply();
-        if (reply.type() == QDBusMessage::ErrorMessage) {
-            qCWarning(lcCore) << "exportLayout failed:" << reply.errorMessage();
-            Q_EMIT operationFailed(PlacementI18n::tr("Failed to export layout: %1").arg(reply.errorMessage()));
-            return;
-        }
-        // The daemon answers false for a destination it could not open, write or
-        // commit. That is a ReplyMessage, not an ErrorMessage, so it needs its own
-        // branch or it reads as success.
-        if (reply.arguments().isEmpty() || !reply.arguments().first().toBool()) {
-            qCWarning(lcCore) << "exportLayout: daemon could not write" << safe;
-            Q_EMIT operationFailed(PlacementI18n::tr("Could not write the export. Check that the folder is writable."));
-        }
-    });
+    if (!m_ipc) {
+        Q_EMIT operationFailed(PlacementI18n::tr("Failed to export layout: %1")
+                                   .arg(PlacementI18n::tr("The placement service is not connected.")));
+        return;
+    }
+    m_ipc->call(PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("exportFile"), {layoutId, safe}, this,
+                [this, safe](const PhosphorIpc::IpcReply& reply) {
+                    if (!reply.isError()) {
+                        return;
+                    }
+                    qCWarning(lcCore) << "exportLayout failed:" << safe << reply.errorCode << reply.errorMessage;
+                    if (reply.errorCode == PhosphorPlacementIpc::Error::FileError) {
+                        Q_EMIT operationFailed(
+                            PlacementI18n::tr("Could not write the export. Check that the folder is writable."));
+                    } else {
+                        Q_EMIT operationFailed(
+                            PlacementI18n::tr("Failed to export layout: %1").arg(reply.errorMessage));
+                    }
+                });
 }
 
 void LayoutStore::changeLayout(const LayoutChange& change, const std::function<bool()>& save)
 {
     const auto fail = [this, change](const QString& reason) {
-        qCWarning(lcCore) << change.method << "failed for" << change.layoutId << reason;
+        qCWarning(lcCore) << "layouts.setFlags(" << change.flagKey << ") failed for" << change.layoutId << reason;
         Q_EMIT operationFailed(change.failureText);
     };
-    QDBusConnectionInterface* const bus = QDBusConnection::sessionBus().interface();
-    if (!bus || !bus->isServiceRegistered(QString(PhosphorProtocol::Service::Name))) {
+    if (!m_ipc || !m_ipc->isConnected()) {
         const bool saved = save();
         Q_EMIT filesWritten();
         if (!saved) {
@@ -925,22 +1073,15 @@ void LayoutStore::changeLayout(const LayoutChange& change, const std::function<b
     showLayoutChange(change);
     // The reads under way have the old value.
     m_list.staleDaemonReads = m_list.pendingDaemonReads;
-    auto* const watcher = new QDBusPendingCallWatcher(
-        PhosphorProtocol::ClientHelpers::asyncCall(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                                                   change.method, {change.layoutId, change.argument}),
-        this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, fail](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        const QDBusMessage reply = w->reply();
-        // An engine of an older version answers with no value.
-        const bool isSaved = reply.type() != QDBusMessage::ErrorMessage
-            && (reply.arguments().isEmpty() || reply.arguments().constFirst().toBool());
-        if (!isSaved) {
-            // The page does not save the change itself: the engine can still make it after an error.
-            fail(reply.errorMessage());
-            loadAsync();
-        }
-    });
+    const QJsonObject flags{{change.flagKey, change.flagValue}};
+    m_ipc->call(PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("setFlags"), {change.layoutId, flags}, this,
+                [this, fail](const PhosphorIpc::IpcReply& reply) {
+                    if (reply.isError()) {
+                        // The page does not save the change itself: the engine can still make it after an error.
+                        fail(reply.errorMessage);
+                        loadAsync();
+                    }
+                });
 }
 
 void LayoutStore::showLayoutChange(const LayoutChange& change)
@@ -967,8 +1108,8 @@ void LayoutStore::setLayoutHidden(const QString& layoutId, bool hidden)
         return;
     }
     changeLayout({.layoutId = layoutId,
-                  .method = QStringLiteral("setLayoutHidden"),
-                  .argument = hidden,
+                  .flagKey = QStringLiteral("hidden"),
+                  .flagValue = hidden,
                   .rowKey = PhosphorZones::ZoneJsonKeys::HiddenFromSelector,
                   .rowValue = hidden,
                   .failureText = PlacementI18n::tr("Failed to update layout visibility.")},
@@ -997,8 +1138,8 @@ void LayoutStore::setLayoutAutoAssign(const QString& layoutId, bool enabled)
         return;
     }
     changeLayout({.layoutId = layoutId,
-                  .method = QStringLiteral("setLayoutAutoAssign"),
-                  .argument = enabled,
+                  .flagKey = QStringLiteral("autoAssign"),
+                  .flagValue = enabled,
                   .rowKey = PhosphorZones::ZoneJsonKeys::AutoAssign,
                   .rowValue = enabled,
                   .failureText = PlacementI18n::tr("Failed to update auto-assign.")},
@@ -1014,11 +1155,12 @@ void LayoutStore::setLayoutAspectRatio(const QString& layoutId, int aspectRatioC
     }
     const PhosphorLayout::AspectRatioClass cls =
         PhosphorLayout::ScreenClassification::fromJsonValue(QJsonValue(aspectRatioClass));
+    const QString aspectRatioName = PhosphorLayout::ScreenClassification::toString(cls);
     changeLayout({.layoutId = layoutId,
-                  .method = QStringLiteral("setLayoutAspectRatioClass"),
-                  .argument = aspectRatioClass,
+                  .flagKey = QStringLiteral("aspectRatio"),
+                  .flagValue = aspectRatioName,
                   .rowKey = PhosphorZones::ZoneJsonKeys::AspectRatioClassKey,
-                  .rowValue = PhosphorLayout::ScreenClassification::toString(cls),
+                  .rowValue = aspectRatioName,
                   .failureText = PlacementI18n::tr("Failed to update aspect ratio.")},
                  [this, layoutId, aspectRatioClass] {
                      return m_registry.setLayoutAspectRatioClass(QUuid::fromString(layoutId), aspectRatioClass);

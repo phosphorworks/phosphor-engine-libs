@@ -6,21 +6,17 @@
  * @brief Coverage for RuleController, the staging controller behind
  *        the unified Rules page.
  *
- * The controller talks to the daemon over D-Bus; in a headless unit run the
- * daemon is absent, so `daemonReachable` is false and the model starts empty.
- * The staging contract (in-memory CRUD by UUID, dirty-tracking, revert) is
- * fully exercisable without a live daemon. This file pins that staging
- * contract, the authoring metadata the editor is driven from, the user-rule
- * staging gate, and the zone lists the editor's pickers read; each slot says
- * what it pins.
+ * The controller supports both direct RuleStore persistence and an
+ * asynchronous placement IPC / daemon-callback path. In a headless unit run
+ * without a store or IPC client, `daemonReachable` is false and the model
+ * starts empty. This file pins the staging contract, authoring metadata,
+ * user-rule staging gate, zone list providers, renumber/conflict/repush
+ * machinery, direct RuleStore persistence, and placement IPC integration.
  */
 
-#include <QDBusConnection>
-#include <QDBusError>
-#include <QDBusMessage>
-#include <QDBusPendingCall>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSet>
@@ -32,20 +28,24 @@
 #include <algorithm>
 #include <memory>
 
-#include "rules/ruleauthoring.h"
 #include "pageids.h"
+#include "rules/ruleauthoring.h"
 #include "rules/rulecontroller.h"
 #include "rules/rulemodel.h"
+#include "utils/placementipcclient.h"
 
 #include <PhosphorEngine/DesktopRemap.h>
-#include <PhosphorRules/MatchExpression.h>
-#include <PhosphorRules/RuleAction.h>
-#include <PhosphorRules/Rule.h>
-#include <PhosphorRules/RuleSet.h>
-#include <PhosphorRules/RuleStore.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorEngineRules/ContextRuleBridge.h>
+#include <PhosphorIpc/IpcCallContext.h>
+#include <PhosphorIpc/IpcRouter.h>
+#include <PhosphorPlacementIpc/Names.h>
+#include <PhosphorRules/MatchExpression.h>
+#include <PhosphorRules/Rule.h>
+#include <PhosphorRules/RuleAction.h>
+#include <PhosphorRules/RuleSet.h>
+#include <PhosphorRules/RuleStore.h>
 
 using namespace PhosphorPlacementSettings;
 using namespace PhosphorRules;
@@ -56,7 +56,6 @@ class TestRuleController : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    void initTestCase();
     void newEmptyRuleShapesBySubject();
     void addUpdateRemoveByUuid();
     void dirtyTrackingAndRevert();
@@ -92,25 +91,15 @@ private Q_SLOTS:
     void failedSaveAfterTheDaemonsMoveComparesTheSets();
     void renumberAsksTheDaemonOnlyWhenARuleNamesADesktop();
     void failedFetchOnADirtyPageRaisesTheConflict();
-    void storeBacked_commitsDirectlyWithThreeWayMergeAndZeroDBus();
+    void storeBacked_commitsDirectlyWithThreeWayMergeAndZeroWireCalls();
     void storeBacked_reloadAndRevertDoNotDoubleLoad();
     void storeBacked_brokenFileRefusesEachSave();
     void storeBacked_refusedSaveKeepsTheRulesOfAnotherProcess_data();
     void storeBacked_refusedSaveKeepsTheRulesOfAnotherProcess();
     void storeBacked_repairedFileWithOtherRulesWarns();
     void storeBacked_repairedFileWithKnownRulesIsOverwritten();
+    void ipcBacked_listsReactsToChangesAndReconnects();
 };
-
-/// A controller made with the default daemon calls fetches the rules when it
-/// is made and subscribes to rulesChanged. Those calls must not reach the
-/// daemon of the session that runs the tests. The session bus connects on
-/// first use, so an address that names no bus keeps them local.
-void TestRuleController::initTestCase()
-{
-    qputenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent/test-rule-controller");
-    // A connection made before this point would still reach the real bus.
-    QVERIFY(!QDBusConnection::sessionBus().isConnected());
-}
 
 void TestRuleController::newEmptyRuleShapesBySubject()
 {
@@ -222,44 +211,15 @@ void TestRuleController::dirtyTrackingAndRevert()
     QVERIFY(controller.isDirty());
     QCOMPARE(dirtySpy.count(), 1);
 
-    // revert() re-fetches the daemon's authoritative set asynchronously and
-    // only clears the dirty bit if the re-fetch succeeded. The contract this
-    // test guards is the linkage between the async outcome and the dirty-state
-    // transition: a successful revert (rulesLoaded fires) MUST clear dirty, a
-    // failed revert MUST preserve it. The earlier bug was a failed revert
-    // silently dropping staged edits while reporting success.
-    //
-    // The check is symmetric, so it passes whether or not a daemon answers.
-    // But only one arm is ever a real assertion on a given run, and CI runs the
-    // failure arm exclusively: there is no daemon on the session bus, so
-    // `reverted` is always false there and only "a failed revert preserves
-    // dirty" is exercised. The success arm runs only on a dev box with the
-    // daemon up. That asymmetry is accepted rather than mocked away: the
-    // controller reaches the bus directly through `QDBusConnection::sessionBus()`
-    // (see rulecontroller.cpp's fetchAndLoad), so making the success arm
-    // hermetic means standing up a real `org.phosphor_works.Placement.Rules` service on a
-    // private bus. No other test in this file needs that fixture, for one
-    // transition the daemon-side rule tests already cover from the other end.
-    // Under ctest the TEST_LAUNCHER private bus declares NO service
-    // directories, so org.phosphor_works.Placement.Rules is never reachable and the
-    // failure arm below is the one that runs. The assertion IS
-    // outcome-derived (the branch keeps the success arm alive for a direct
-    // dev-box run against a live daemon), so a ctest environment that ever
-    // grew a service directory would silently swap which contract is
-    // asserted. That is accepted, since the launcher config is part of this
-    // repo's test contract.
+    // Without a store or IPC client, revert() fails asynchronously and leaves
+    // the staged edit intact so unsaved changes are never dropped silently.
+    QSignalSpy revertSpy(&controller, &RuleController::revertFinished);
     QSignalSpy loadedSpy(&controller, &RuleController::rulesLoaded);
     controller.revert();
-    // Pump the event loop briefly so the QDBusPendingCall reply (an error
-    // under ctest) lands.
-    loadedSpy.wait(500);
-    if (loadedSpy.count() > 0) {
-        // Direct run against a live daemon: a landed revert clears dirty.
-        QVERIFY(!controller.isDirty());
-    } else {
-        // The ctest path: no daemon, revert cannot land, dirty must stay.
-        QVERIFY(controller.isDirty());
-    }
+    QTRY_COMPARE(revertSpy.count(), 1);
+    QCOMPARE(revertSpy.first().first().toBool(), false);
+    QCOMPARE(loadedSpy.count(), 0);
+    QVERIFY(controller.isDirty());
 }
 
 void TestRuleController::userAuthorableFilterHidesInternalActions()
@@ -1261,21 +1221,25 @@ int desktopOf(const Rule& rule)
     return rule.match.predicate().value.toInt();
 }
 
-/// A finished D-Bus call that answered @p value.
-QDBusPendingCall answered(const QVariant& value)
+/// A completed DaemonReply carrying a rules JSON payload.
+RuleController::DaemonReply answeredPayload(const QString& payload)
 {
-    const QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.example.Test"), QStringLiteral("/"),
-                                                             QStringLiteral("org.example.Test"), QStringLiteral("m"));
-    return QDBusPendingCall::fromCompletedCall(call.createReply(value));
+    return RuleController::DaemonReply{.ok = true, .payload = payload, .accepted = false, .errorMessage = {}};
 }
 
-/// A finished D-Bus call that failed.
-QDBusPendingCall failed()
+/// A completed DaemonReply carrying a setAllRules acceptance boolean.
+RuleController::DaemonReply answeredAccepted(bool accepted)
 {
-    const QDBusMessage call = QDBusMessage::createMethodCall(QStringLiteral("org.example.Test"), QStringLiteral("/"),
-                                                             QStringLiteral("org.example.Test"), QStringLiteral("m"));
-    return QDBusPendingCall::fromCompletedCall(
-        call.createErrorReply(QDBusError::NoReply, QStringLiteral("the daemon did not answer")));
+    return RuleController::DaemonReply{.ok = true, .payload = {}, .accepted = accepted, .errorMessage = {}};
+}
+
+/// A failed DaemonReply.
+RuleController::DaemonReply failedReply()
+{
+    return RuleController::DaemonReply{.ok = false,
+                                       .payload = {},
+                                       .accepted = false,
+                                       .errorMessage = QStringLiteral("the daemon did not answer")};
 }
 
 /// The rules of a setAllRules payload.
@@ -1284,16 +1248,21 @@ QList<Rule> pushedRules(const QString& json)
     return RuleSet::fromJson(QJsonDocument::fromJson(json.toUtf8()).object()).value_or(RuleSet{}).rules();
 }
 
-/// Daemon calls that never reach a bus: getAllRules answers @p rules, and
+/// Daemon calls that never touch a socket: getAllRules answers @p rules, and
 /// setAllRules answers @p accepted.
 RuleController::DaemonCalls fakeDaemon(const QList<Rule>& rules, bool accepted)
 {
-    return {[rules] {
-                return answered(rulesJson(rules));
+    return {
+        .getAllRules =
+            [rules](std::function<void(RuleController::DaemonReply)> done) {
+                done(answeredPayload(rulesJson(rules)));
             },
-            [accepted](const QString&) {
-                return answered(accepted);
-            }};
+        .setAllRules =
+            [accepted](const QString&, std::function<void(RuleController::DaemonReply)> done) {
+                done(answeredAccepted(accepted));
+            },
+        .resetManagedDefaults = {},
+    };
 }
 
 /// Desktop 1 of four removed. Desktops 2, 3 and 4 become 1, 2 and 3.
@@ -1490,9 +1459,9 @@ void TestRuleController::renumberDuringASaveSavesTheMovedRules()
 {
     auto pushes = std::make_shared<QStringList>();
     RuleController::DaemonCalls calls = fakeDaemon({}, true);
-    calls.setAllRules = [pushes](const QString& json) {
+    calls.setAllRules = [pushes](const QString& json, std::function<void(RuleController::DaemonReply)> done) {
         pushes->append(json);
-        return answered(true);
+        done(answeredAccepted(true));
     };
     RuleController controller{scopedPageId(QStringLiteral("rules")), calls};
     QVERIFY(daemonAnswers(controller, {}, true));
@@ -1521,12 +1490,12 @@ void TestRuleController::renumberDuringTheSecondPushFailsTheSave()
     auto pushes = std::make_shared<QStringList>();
     RuleController* target = nullptr;
     RuleController::DaemonCalls calls = fakeDaemon({}, true);
-    calls.setAllRules = [pushes, &target](const QString& json) {
+    calls.setAllRules = [pushes, &target](const QString& json, std::function<void(RuleController::DaemonReply)> done) {
         pushes->append(json);
         if (pushes->size() == 2) {
             target->renumberDesktops(firstOfThreeRemoved());
         }
-        return answered(true);
+        done(answeredAccepted(true));
     };
     RuleController controller{scopedPageId(QStringLiteral("rules")), calls};
     target = &controller;
@@ -1558,8 +1527,8 @@ void TestRuleController::failedSecondPushKeepsThePageDirty()
     const Rule draft = floatOnDesktop(3);
     auto pushes = std::make_shared<int>(0);
     RuleController::DaemonCalls calls = fakeDaemon({floatOnDesktop(2, draft.id)}, true);
-    calls.setAllRules = [pushes](const QString&) {
-        return ++*pushes == 1 ? answered(true) : failed();
+    calls.setAllRules = [pushes](const QString&, std::function<void(RuleController::DaemonReply)> done) {
+        done(++*pushes == 1 ? answeredAccepted(true) : failedReply());
     };
     RuleController controller{scopedPageId(QStringLiteral("rules")), calls};
     QVERIFY(daemonAnswers(controller, {}, true));
@@ -1588,12 +1557,13 @@ void TestRuleController::renumberDuringAFailedSecondPushKeepsThePageDirty()
     auto pushes = std::make_shared<int>(0);
     RuleController* target = nullptr;
     RuleController::DaemonCalls calls = fakeDaemon({}, true);
-    calls.setAllRules = [pushes, &target](const QString&) {
+    calls.setAllRules = [pushes, &target](const QString&, std::function<void(RuleController::DaemonReply)> done) {
         if (++*pushes == 1) {
-            return answered(true);
+            done(answeredAccepted(true));
+            return;
         }
         target->renumberDesktops(firstOfThreeRemoved());
-        return failed();
+        done(failedReply());
     };
     RuleController controller{scopedPageId(QStringLiteral("rules")), calls};
     target = &controller;
@@ -1663,8 +1633,8 @@ void TestRuleController::failedSaveAfterTheDaemonsMoveComparesTheSets()
 {
     const Rule saved = floatOnDesktop(3);
     RuleController::DaemonCalls calls = fakeDaemon({floatOnDesktop(2, saved.id)}, true);
-    calls.setAllRules = [](const QString&) {
-        return failed();
+    calls.setAllRules = [](const QString&, std::function<void(RuleController::DaemonReply)> done) {
+        done(failedReply());
     };
     RuleController controller{scopedPageId(QStringLiteral("rules")), calls};
     QVERIFY(daemonAnswers(controller, {saved}, true));
@@ -1714,8 +1684,8 @@ void TestRuleController::renumberAsksTheDaemonOnlyWhenARuleNamesADesktop()
 void TestRuleController::failedFetchOnADirtyPageRaisesTheConflict()
 {
     RuleController::DaemonCalls calls = fakeDaemon({}, true);
-    calls.getAllRules = [] {
-        return failed();
+    calls.getAllRules = [](std::function<void(RuleController::DaemonReply)> done) {
+        done(failedReply());
     };
     RuleController controller{scopedPageId(QStringLiteral("rules")), calls};
     const Rule draft = floatApp(QStringLiteral("z"));
@@ -1729,7 +1699,7 @@ void TestRuleController::failedFetchOnADirtyPageRaisesTheConflict()
     QVERIFY(!ruleWithId(controller.model()->rules(), draft.id).id.isNull());
 }
 
-void TestRuleController::storeBacked_commitsDirectlyWithThreeWayMergeAndZeroDBus()
+void TestRuleController::storeBacked_commitsDirectlyWithThreeWayMergeAndZeroWireCalls()
 {
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
@@ -2051,6 +2021,156 @@ void TestRuleController::storeBacked_repairedFileWithKnownRulesIsOverwritten()
     controller.asyncCommit(true);
     QVERIFY(applied.last().at(0).toBool());
     QCOMPARE(idsInFile(path), QSet<QUuid>({base.id, local.id}));
+}
+
+namespace {
+
+class FakeRulesIpcTarget : public QObject, protected PhosphorIpc::IpcCallContext
+{
+    Q_OBJECT
+public:
+    QJsonArray rulesArray;
+
+    Q_INVOKABLE QJsonValue list()
+    {
+        return rulesArray;
+    }
+
+    void emitChanged()
+    {
+        Q_EMIT changed(QJsonObject{{QStringLiteral("revision"), ++m_rev},
+                                   {QStringLiteral("changed"), QJsonArray{}},
+                                   {QStringLiteral("removed"), QJsonArray{}},
+                                   {QStringLiteral("persisted"), true}});
+    }
+
+Q_SIGNALS:
+    void changed(const QJsonObject& change);
+
+private:
+    qint64 m_rev = 0;
+};
+
+struct RulesIpcServer
+{
+    QTemporaryDir dir;
+    QString socketPath;
+    FakeRulesIpcTarget rules;
+    std::unique_ptr<PhosphorIpc::IpcRouter> router;
+
+    RulesIpcServer()
+    {
+        if (dir.isValid()) {
+            socketPath = dir.filePath(QStringLiteral("rules.sock"));
+        }
+        QObject::connect(&rules, &FakeRulesIpcTarget::changed, &rules, [this](const QJsonObject& payload) {
+            if (router) {
+                router->broadcastEvent(QString(PhosphorPlacementIpc::Target::Rules),
+                                       QString(PhosphorPlacementIpc::Event::Changed), {payload});
+            }
+        });
+    }
+
+    ~RulesIpcServer()
+    {
+        stop();
+    }
+
+    [[nodiscard]] bool start()
+    {
+        if (!dir.isValid() || socketPath.isEmpty()) {
+            return false;
+        }
+        router = std::make_unique<PhosphorIpc::IpcRouter>();
+        if (!router->registerTarget(QString(PhosphorPlacementIpc::Target::Rules), &rules)
+            || !router->start(socketPath)) {
+            router.reset();
+            return false;
+        }
+        return true;
+    }
+
+    void stop()
+    {
+        if (router) {
+            router->stop();
+            router.reset();
+        }
+    }
+};
+
+} // namespace
+
+/// IPC-backed RuleController loads via `rules.list`, reacts to `rules.changed`
+/// (reloading when clean, flagging conflict when dirty), reverts cleanly, and
+/// tracks disconnect/reconnect.
+void TestRuleController::ipcBacked_listsReactsToChangesAndReconnects()
+{
+    RulesIpcServer server;
+    const Rule r1 = floatApp(QStringLiteral("ipc-app-1"));
+    const Rule r2 = floatApp(QStringLiteral("ipc-app-2"));
+    server.rules.rulesArray = QJsonArray{r1.toJson()};
+    QVERIFY(server.start());
+
+    PlacementIpcClient ipc(server.socketPath);
+    RuleController controller{scopedPageId(QStringLiteral("rules")), RuleController::DaemonCalls{}, nullptr, &ipc};
+    QVERIFY(!controller.daemonReachable());
+
+    ipc.start();
+    QTRY_VERIFY(controller.daemonReachable());
+    QTRY_COMPARE(controller.model()->rowCount(), 1);
+    QCOMPARE(controller.model()->rules().first().id, r1.id);
+
+    // Live rules.changed while clean reloads the new rule set.
+    server.rules.rulesArray = QJsonArray{r1.toJson(), r2.toJson()};
+    server.rules.emitChanged();
+    QTRY_COMPARE(controller.model()->rowCount(), 2);
+    QVERIFY(!controller.daemonChangedWhileDirty());
+
+    // While dirty, a foreign rules.changed raises daemonChangedWhileDirty
+    // without stomping the staged edit.
+    const Rule staged = floatApp(QStringLiteral("staged-ipc"));
+    controller.stageUserRules({r1, r2, staged});
+    QVERIFY(controller.isDirty());
+
+    const Rule r3 = floatApp(QStringLiteral("ipc-app-3"));
+    server.rules.rulesArray = QJsonArray{r1.toJson(), r2.toJson(), r3.toJson()};
+    server.rules.emitChanged();
+    QTRY_VERIFY(controller.daemonChangedWhileDirty());
+    QVERIFY(!ruleWithId(controller.model()->rules(), staged.id).id.isNull());
+
+    // revert() fetches the authoritative IPC rule set and clears dirty + conflict.
+    QSignalSpy revertSpy(&controller, &RuleController::revertFinished);
+    controller.revert();
+    QTRY_COMPARE(revertSpy.count(), 1);
+    QVERIFY(revertSpy.first().first().toBool());
+    QVERIFY(!controller.isDirty());
+    QVERIFY(!controller.daemonChangedWhileDirty());
+    QCOMPARE(controller.model()->rowCount(), 3);
+    QVERIFY(!ruleWithId(controller.model()->rules(), r3.id).id.isNull());
+
+    // Committing without a local RuleStore or custom push seam fails as
+    // unsupported without falsely marking the connected IPC service unreachable.
+    controller.stageUserRules({r1, r2, r3, staged});
+    QVERIFY(controller.isDirty());
+    QSignalSpy applySpy(&controller, &RuleController::applyResult);
+    controller.asyncCommit();
+    QTRY_COMPARE(applySpy.count(), 1);
+    QVERIFY(!applySpy.first().at(0).toBool());
+    QVERIFY(applySpy.first().at(1).toString().contains(QLatin1String("RuleStore")));
+    QVERIFY(controller.daemonReachable());
+    QVERIFY(controller.isDirty());
+    controller.revert();
+    QTRY_COMPARE(revertSpy.count(), 2);
+    QVERIFY(!controller.isDirty());
+
+    // Disconnect flips daemonReachable false. Reconnect reloads.
+    server.stop();
+    QTRY_VERIFY(!controller.daemonReachable());
+    server.rules.rulesArray = QJsonArray{r1.toJson()};
+    QVERIFY(server.start());
+    QTRY_VERIFY(controller.daemonReachable());
+    QTRY_COMPARE(controller.model()->rowCount(), 1);
 }
 
 QTEST_MAIN(TestRuleController)

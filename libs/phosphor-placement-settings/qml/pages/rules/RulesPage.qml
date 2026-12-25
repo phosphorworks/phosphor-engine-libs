@@ -547,9 +547,8 @@ SettingsFlickable {
                     icon.name: "document-save"
                     text: PlacementI18n.i18n("Overwrite")
                     onTriggered: {
-                        // Use the async path (asyncCommit dispatches
-                        // setAllRules via QDBusPendingCallWatcher) so a
-                        // stuck daemon doesn't freeze the chrome.
+                        // Use the async commit path so a slow or stuck host
+                        // does not freeze the chrome.
                         // applyResult fires later with the outcome.
                         // Surface a toast on failure via the one-shot
                         // wiring below.

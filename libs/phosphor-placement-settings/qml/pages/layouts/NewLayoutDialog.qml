@@ -252,10 +252,14 @@ Kirigami.Dialog {
         root._creating = false;
         wizardFooter.errorText = "";
     }
+    onClosed: {
+        root._creating = false;
+    }
 
     ColumnLayout {
         id: dialogContent
 
+        enabled: !root._creating
         spacing: Kirigami.Units.largeSpacing
 
         // ── Step indicator ─────────────────────────────────────────────
@@ -386,7 +390,7 @@ Kirigami.Dialog {
                             //
                             // A failed create releases the `_creating` guard so the
                             // user can retry, which leaves a held Return free to
-                            // re-fire the D-Bus call on every repeat. Ignore
+                            // re-fire the IPC call on every repeat. Ignore
                             // auto-repeat so one press is one attempt.
                             Keys.onReturnPressed: event => {
                                 if (!event.isAutoRepeat && wizardFooter.createEnabled)
@@ -472,9 +476,16 @@ Kirigami.Dialog {
     }
 
     Connections {
-        function onLayoutOperationFailed(reason) {
-            if (root.opened)
-                wizardFooter.errorText = reason;
+        function onLayoutCreateFinished(ok, error) {
+            if (!root._creating)
+                return;
+            if (ok) {
+                root.close();
+            } else {
+                root._creating = false;
+                if (root.opened)
+                    wizardFooter.errorText = error.length > 0 ? error : PlacementI18n.i18n("Could not create the layout.");
+            }
         }
 
         target: root.library
@@ -486,6 +497,7 @@ Kirigami.Dialog {
         currentStep: root.currentStep
         createText: PlacementI18n.i18n("Create Layout")
         createEnabled: nameField.text.trim().length > 0 && !root._creating
+        busy: root._creating
         onBackClicked: root.currentStep = 0
         onNextClicked: root.currentStep = 1
         onCreateClicked: {
@@ -497,13 +509,7 @@ Kirigami.Dialog {
 
             root._creating = true;
             wizardFooter.errorText = "";
-            if (root.library.createLayout(nameField.text.trim(), root.selectedType, root.selectedAspectRatio, root.openInEditor)) {
-                root.close();
-            } else {
-                // Creation failed and the dialog stays open showing why, so
-                // release the guard for the retry.
-                root._creating = false;
-            }
+            root.library.createLayout(nameField.text.trim(), root.selectedType, root.selectedAspectRatio, root.openInEditor);
         }
         onCancelClicked: root.close()
     }

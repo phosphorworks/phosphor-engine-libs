@@ -3,31 +3,29 @@
 
 #include "rulecontroller.h"
 #include <PhosphorEngineRuntime/ConfigLogging.h>
+#include "placementi18n.h"
 #include "placementsettingsnamespace.h"
-
 #include "ruleauthoring.h"
 #include "ruletemplates.h"
+#include "utils/placementipcclient.h"
 
 #include <PhosphorEngineRuntime/DesktopRuleRemap.h>
 #include <PhosphorEngineRuntime/Logging.h>
-#include "placementi18n.h"
-
-#include <PhosphorProtocol/ClientHelpers.h>
-#include <PhosphorProtocol/ServiceConstants.h>
+#include <PhosphorPlacementIpc/Names.h>
 #include <PhosphorRules/MatchTypes.h>
 #include <PhosphorRules/RuleSet.h>
 #include <PhosphorRules/RuleStore.h>
 
-#include <QDBusConnection>
-#include <QDBusPendingCallWatcher>
-#include <QDBusMessage>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QMetaObject>
 #include <QScopedValueRollback>
 #include <QSet>
 #include <QUuid>
 
 #include <limits>
+#include <memory>
 #include <utility>
 
 namespace PhosphorPlacementSettings {
@@ -59,7 +57,7 @@ Rule ruleFromVariant(const QVariantMap& map)
 } // namespace
 
 RuleController::RuleController(const QString& id, QObject* parent)
-    : RuleController(id, DaemonCalls{}, parent)
+    : RuleController(id, DaemonCalls{}, parent, nullptr)
 {
 }
 
@@ -69,11 +67,7 @@ RuleController::RuleController(const QString& id, PhosphorRules::RuleStore* stor
 {
     if (!m_ruleStore) {
         m_daemonCalls = withDefaults({});
-        if (!subscribeRulesChanged()) {
-            qCWarning(lcConfig)
-                << "RuleController: failed to subscribe to org.phosphor_works.Placement.Rules.rulesChanged "
-                   "— will retry when the daemon becomes reachable";
-        }
+        subscribeRulesChanged();
         reload();
         return;
     }
@@ -82,75 +76,52 @@ RuleController::RuleController(const QString& id, PhosphorRules::RuleStore* stor
     loadFromStore(/*fromRevert=*/false);
 }
 
-RuleController::RuleController(const QString& id, DaemonCalls calls, QObject* parent)
+RuleController::RuleController(const QString& id, DaemonCalls calls, QObject* parent, PlacementIpcClient* ipc)
     : PhosphorControl::PageController(id, parent)
+    , m_ipc(ipc)
     , m_daemonCalls(withDefaults(std::move(calls)))
 {
-    // Re-fetch from the daemon whenever it broadcasts a rule change, but only
-    // while the page is clean, so a daemon-side write doesn't silently stomp
-    // the user's unsaved staged edits.
-    //
-    // `QDBusConnection::connect` accepts only the const-char* SLOT form (no
-    // member-pointer overload), so the SLOT() macro is canonical here. Capture
-    // the return so a failed subscription (e.g. service not yet up) is
-    // diagnosable rather than a silent miss. The deferred reload below still
-    // fetches the initial state, but without this subscription the page would
-    // never re-sync on subsequent daemon-side writes.
-    // Subscribe to daemon-side rule mutations. The connect() and the
-    // disconnect() in the dtor must use IDENTICAL (service, path,
-    // interface, signal, slot) tuples. Otherwise the bus keeps a
-    // dangling slot binding referencing a destroyed object. Routing
-    // both through `rulesChangedSubscriptionArgs()` makes that
-    // symmetry mechanical: a future rename of the signal touches the
-    // tuple in one place and connect+disconnect track each other.
-    if (!subscribeRulesChanged()) {
-        qCWarning(lcConfig) << "RuleController: failed to subscribe to org.phosphor_works.Placement.Rules.rulesChanged "
-                               "— will retry when the daemon becomes reachable";
-    }
-    // Kick off the initial fetch immediately. The call is asynchronous
-    // (QDBusPendingCallWatcher), so the constructor returns without
-    // blocking and the settings page can finish loading. The reply
-    // handler repopulates the model on the next event-loop turn.
+    subscribeRulesChanged();
+    // Kick off the initial fetch immediately. The call is asynchronous, so the
+    // constructor returns without blocking and the settings page can finish
+    // loading. The reply handler repopulates the model on the next event-loop
+    // turn.
     reload();
 }
 
 RuleController::~RuleController()
 {
     if (!m_ruleStore) {
-        // Mirror the `connect()` from the constructor. See subscribe
-        // helper docstring above.
         unsubscribeRulesChanged();
     }
 }
 
-RuleController::RulesChangedSubscription RuleController::rulesChangedSubscriptionArgs()
+void RuleController::subscribeRulesChanged()
 {
-    // QLatin1String avoids the QString allocation that `QString(...)` of a
-    // const-char* produced. The protocol constants are compile-time
-    // literals, and the implicit-conversion to QString happens once at
-    // the QDBus connect call boundary.
-    return {QLatin1String(PhosphorProtocol::Service::Name), QLatin1String(PhosphorProtocol::Service::ObjectPath),
-            QLatin1String(PhosphorProtocol::Service::Interface::Rules), QStringLiteral("rulesChanged")};
-}
-
-bool RuleController::subscribeRulesChanged()
-{
-    const auto args = rulesChangedSubscriptionArgs();
-    // Owns the flag rather than leaving each caller to assign it, which is how
-    // unsubscribeRulesChanged already works. Two callers hand-assigning a
-    // member that mirrors this function's own result is one edit away from a
-    // subscription the retry path thinks is attached.
-    m_rulesChangedSubscribed = QDBusConnection::sessionBus().connect(args.service, args.objectPath, args.interface,
-                                                                     args.signalName, this, SLOT(reload()));
-    return m_rulesChangedSubscribed;
+    if (!m_ipc || m_rulesChangedSub != 0) {
+        return;
+    }
+    m_rulesChangedSub = m_ipc->subscribe(PhosphorPlacementIpc::Target::Rules, PhosphorPlacementIpc::Event::Changed);
+    connect(m_ipc, &PlacementIpcClient::ready, this, &RuleController::reload);
+    connect(m_ipc, &PlacementIpcClient::disconnected, this, [this](const QString&) {
+        ++m_fetchGen;
+        setDaemonReachable(false);
+    });
+    connect(m_ipc, &PlacementIpcClient::eventReceived, this,
+            [this](const QString& target, const QString& signalName, const QJsonArray&) {
+                if (target == PhosphorPlacementIpc::Target::Rules
+                    && signalName == PhosphorPlacementIpc::Event::Changed) {
+                    reload();
+                }
+            });
 }
 
 void RuleController::unsubscribeRulesChanged()
 {
-    const auto args = rulesChangedSubscriptionArgs();
-    QDBusConnection::sessionBus().disconnect(args.service, args.objectPath, args.interface, args.signalName, this,
-                                             SLOT(reload()));
-    m_rulesChangedSubscribed = false;
+    if (m_ipc && m_rulesChangedSub != 0) {
+        m_ipc->unsubscribe(m_rulesChangedSub);
+    }
+    m_rulesChangedSub = 0;
 }
 
 // Label-lookup setters (setScreenLookup, setActivityLookup,
@@ -164,13 +135,9 @@ bool RuleController::isDirty() const
 
 void RuleController::apply()
 {
-    // StagingDomain::apply contract: asyncCommit dispatches the
-    // setAllRules push via QDBusPendingCallWatcher and emits
-    // applyResult(ok, error) on the reply. The chrome's
-    // ApplicationController::applyAllAsync waits on this signal so a
-    // stuck daemon no longer freezes the Settings window. The user
-    // sees a "Saving…" indicator and an error toast if the push
-    // fails.
+    // StagingDomain::apply contract: asyncCommit writes directly through
+    // RuleStore (or dispatches setAllRules asynchronously when no store is
+    // injected) and emits applyResult(ok, error) on completion.
     asyncCommit(/*force=*/false);
 }
 
@@ -225,14 +192,6 @@ void RuleController::setDaemonReachable(bool reachable)
         return;
     }
     m_daemonReachable = reachable;
-    // Retry the rulesChanged subscription if a previous attempt failed.
-    // Covers the "controller built before the daemon was up" scenario:
-    // the initial subscribe() in the ctor returned false, but once the
-    // daemon arrives the next setDaemonReachable(true) reattaches the
-    // signal so subsequent daemon-side writes refresh the page.
-    if (reachable && !m_rulesChangedSubscribed && subscribeRulesChanged()) {
-        qCInfo(lcConfig) << "RuleController: rulesChanged subscription attached after daemon became reachable";
-    }
     Q_EMIT daemonReachableChanged();
 }
 
@@ -284,15 +243,32 @@ void RuleController::sendPush(const QList<Rule>& rules, const QString& payload, 
     // failPush).
     m_asyncCommitInFlight = true;
     m_pushedRulesMoved = rules;
-    auto* watcher = new QDBusPendingCallWatcher(m_daemonCalls.setAllRules(payload), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, rules, conflictAtDispatch, repush](QDBusPendingCallWatcher* w) {
-                w->deleteLater();
-                onPushReply(*w, rules, conflictAtDispatch, repush);
-            });
+    auto inDispatch = std::make_shared<bool>(true);
+    QPointer<RuleController> guard(this);
+    m_daemonCalls.setAllRules(payload, [guard, inDispatch, rules, conflictAtDispatch, repush](DaemonReply reply) {
+        if (!guard) {
+            return;
+        }
+        if (*inDispatch) {
+            // Settle synchronous test seams on the next event-loop turn so
+            // callers observe the same asynchronous reply contract as a wire
+            // call, without adding an extra turn for already-async callbacks.
+            QMetaObject::invokeMethod(
+                guard,
+                [guard, reply = std::move(reply), rules, conflictAtDispatch, repush] {
+                    if (guard) {
+                        guard->onPushReply(reply, rules, conflictAtDispatch, repush);
+                    }
+                },
+                Qt::QueuedConnection);
+            return;
+        }
+        guard->onPushReply(reply, rules, conflictAtDispatch, repush);
+    });
+    *inDispatch = false;
 }
 
-void RuleController::onPushReply(const QDBusPendingCall& call, const QList<Rule>& rules, bool conflictAtDispatch,
+void RuleController::onPushReply(const DaemonReply& reply, const QList<Rule>& rules, bool conflictAtDispatch,
                                  bool repush)
 {
     // m_asyncCommitInFlight stays set until the save ends, at the end of
@@ -300,24 +276,19 @@ void RuleController::onPushReply(const QDBusPendingCall& call, const QList<Rule>
     // can send a second setAllRules beside the second push of a save.
     const QList<Rule> moved = std::exchange(m_pushedRulesMoved, std::nullopt).value_or(rules);
     const bool skippedReload = std::exchange(m_reloadSkippedDuringCommit, false);
-    // Read the reply message, not a typed QDBusPendingReply: the answer is
-    // checked by its value type, so a test can hand in a completed call
-    // (DaemonCalls) that never crossed a bus.
-    const QDBusMessage reply = call.reply();
-    if (call.isError()) {
-        setDaemonReachable(false);
-        qCWarning(lcConfig) << "RuleController::onPushReply: setAllRules failed —" << call.error().message();
-        failPush(conflictAtDispatch, skippedReload, call.error().message());
+    if (!reply.ok) {
+        if (reply.transportFailure) {
+            setDaemonReachable(false);
+        }
+        qCWarning(lcConfig) << "RuleController::onPushReply: setAllRules failed:" << reply.errorMessage;
+        failPush(conflictAtDispatch, skippedReload, reply.errorMessage);
         return;
     }
     setDaemonReachable(true);
     // The daemon's bool reply tells us whether it accepted every rule;
     // treat anything other than `true` as a partial-drop failure so the
     // page can stay dirty for retry.
-    const QVariantList answer = reply.arguments();
-    const bool ok =
-        answer.size() == 1 && answer.constFirst().typeId() == QMetaType::Bool && answer.constFirst().toBool();
-    if (!ok) {
+    if (!reply.accepted) {
         failPush(conflictAtDispatch, skippedReload, PlacementI18n::tr("The daemon rejected one or more rules."));
         return;
     }
@@ -415,37 +386,49 @@ void RuleController::failPush(bool conflictAtDispatch, bool skippedReload, const
 
 void RuleController::fetchAndLoad(bool fromRevert)
 {
-    // Asynchronous `getAllRules`. The reply handler repopulates the model.
-    // Bound to `this` for parent, so a controller teardown before the reply
-    // arrives cancels the watcher cleanly (no dangling lambda).
-    auto* watcher = new QDBusPendingCallWatcher(m_daemonCalls.getAllRules(), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, fromRevert](QDBusPendingCallWatcher* w) {
-        w->deleteLater();
-        // The reply message, as in onPushReply. A reply that carries
-        // no string reads as an empty payload, which onDaemonRules refuses.
-        const QDBusMessage reply = w->reply();
-        if (w->isError()) {
-            // Daemon unreachable or method missing. Leave the model and the
-            // dirty bit untouched so a staged-but-unsavable edit isn't silently
-            // dropped. `daemonReachable` flips so the page can surface the
-            // warning banner. A dirty page cannot compare the daemon's set
-            // with its snapshot now, so it raises the conflict, as it did
-            // before reload() compared the sets.
-            qCWarning(lcConfig) << "RuleController::fetchAndLoad: getAllRules failed —" << w->error().message();
-            setDaemonReachable(false);
-            if (fromRevert) {
-                Q_EMIT revertFinished(false);
-            } else if (m_dirty) {
-                m_daemonRulesWhileDirty.reset();
-                setDaemonChangedWhileDirty(true);
-            }
+    const quint64 gen = ++m_fetchGen;
+    auto inDispatch = std::make_shared<bool>(true);
+    QPointer<RuleController> guard(this);
+    m_daemonCalls.getAllRules([guard, inDispatch, fromRevert, gen](DaemonReply reply) {
+        if (!guard) {
             return;
         }
-        setDaemonReachable(true);
-        const QVariantList answer = reply.arguments();
-        const bool isString = answer.size() == 1 && answer.constFirst().typeId() == QMetaType::QString;
-        onDaemonRules(isString ? answer.constFirst().toString() : QString(), fromRevert);
+        auto settle = [guard, fromRevert, gen, reply = std::move(reply)]() {
+            if (!guard) {
+                return;
+            }
+            if (!fromRevert && gen != guard->m_fetchGen) {
+                return;
+            }
+            if (!reply.ok) {
+                // Daemon unreachable or method missing. Leave the model and
+                // the dirty bit untouched so a staged-but-unsavable edit
+                // isn't silently dropped.
+                qCWarning(lcConfig) << "RuleController::fetchAndLoad: getAllRules failed:" << reply.errorMessage;
+                if (reply.transportFailure) {
+                    guard->setDaemonReachable(false);
+                }
+                if (fromRevert) {
+                    Q_EMIT guard->revertFinished(false);
+                } else if (guard->m_dirty) {
+                    guard->m_daemonRulesWhileDirty.reset();
+                    guard->setDaemonChangedWhileDirty(true);
+                }
+                return;
+            }
+            guard->setDaemonReachable(true);
+            guard->onDaemonRules(reply.payload, fromRevert);
+        };
+        if (*inDispatch) {
+            // Settle synchronous test seams on the next event-loop turn so
+            // callers observe the same asynchronous reply contract as a wire
+            // call.
+            QMetaObject::invokeMethod(guard, std::move(settle), Qt::QueuedConnection);
+            return;
+        }
+        settle();
     });
+    *inDispatch = false;
 }
 
 void RuleController::onDaemonRules(const QString& json, bool fromRevert)
@@ -583,7 +566,7 @@ void RuleController::reload()
         // before the reply that clears m_dirty. The guard below would then
         // latch daemonChangedWhileDirty over a conflict that never happened.
         // Record that a signal was skipped, and let the reply decide
-        // (onPushReply). On a successful push, D-Bus FIFO ordering makes the
+        // (onPushReply). On a successful push, IPC FIFO ordering makes the
         // skip safe. A signal ordered before our reply is the echo or a write
         // that our push superseded. A later foreign write's signal arrives
         // after the reply clears the guard. On a failed push, failPush
@@ -709,10 +692,9 @@ void RuleController::renumberDesktops(const PhosphorEngine::DesktopRemap& remap)
     if (remap.isIdentity()) {
         return;
     }
-    // The daemon's answer comes through a blocking call. Ask only when the
-    // renumber moves a rule of the page. The answer only narrows the rules
-    // that move, so when the renumber moves none with every rule in reach,
-    // it moves none with the answer either.
+    // Ask the provider only when the renumber moves a rule of the page. The
+    // answer only narrows the rules that move, so when the renumber moves none
+    // with every rule in reach, it moves none with the answer either.
     const auto moves = [&remap](const QList<Rule>& rules) {
         return PhosphorEngineRuntime::renumberDesktopRules(rules, remap).has_value();
     };
@@ -750,15 +732,47 @@ QList<Rule> RuleController::renumberedRules(const QList<Rule>& rules, const Phos
 RuleController::DaemonCalls RuleController::withDefaults(DaemonCalls calls)
 {
     if (!calls.getAllRules) {
-        calls.getAllRules = [] {
-            return PhosphorProtocol::ClientHelpers::asyncCall(QString(PhosphorProtocol::Service::Interface::Rules),
-                                                              QStringLiteral("getAllRules"));
+        QPointer<PlacementIpcClient> ipc = m_ipc;
+        QPointer<RuleController> self(this);
+        calls.getAllRules = [ipc, self](std::function<void(DaemonReply)> done) {
+            if (!ipc || !ipc->isConnected()) {
+                done(DaemonReply{.ok = false,
+                                 .payload = {},
+                                 .accepted = false,
+                                 .errorMessage = QStringLiteral("the placement service is not connected")});
+                return;
+            }
+            ipc->call(
+                PhosphorPlacementIpc::Target::Rules, QLatin1StringView("list"), {}, self.data(),
+                [done = std::move(done)](const PhosphorIpc::IpcReply& reply) {
+                    if (reply.isError() || !reply.result.isArray()) {
+                        done(DaemonReply{.ok = false,
+                                         .payload = {},
+                                         .accepted = false,
+                                         .errorMessage = reply.isError()
+                                             ? reply.errorMessage
+                                             : QStringLiteral("unexpected rules.list reply")});
+                        return;
+                    }
+                    const QJsonObject root{{QStringLiteral("_version"), PhosphorRules::RuleSet::SchemaVersion},
+                                           {QStringLiteral("rules"), reply.result.toArray()}};
+                    done(DaemonReply{.ok = true,
+                                     .payload = QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact)),
+                                     .accepted = false,
+                                     .errorMessage = {}});
+                });
         };
     }
     if (!calls.setAllRules) {
-        calls.setAllRules = [](const QString& rulesJson) {
-            return PhosphorProtocol::ClientHelpers::asyncCall(QString(PhosphorProtocol::Service::Interface::Rules),
-                                                              QStringLiteral("setAllRules"), {rulesJson});
+        QPointer<PlacementIpcClient> ipc = m_ipc;
+        calls.setAllRules = [ipc](const QString&, std::function<void(DaemonReply)> done) {
+            const bool connected = ipc && ipc->isConnected();
+            done(DaemonReply{.ok = false,
+                             .payload = {},
+                             .accepted = false,
+                             .errorMessage = connected ? QStringLiteral("direct rule writes require a local RuleStore")
+                                                       : QStringLiteral("the placement service is not connected"),
+                             .transportFailure = !connected});
         };
     }
     return calls;

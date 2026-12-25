@@ -16,8 +16,6 @@
 
 #include <PhosphorEngineRuntime/Logging.h>
 
-#include <PhosphorProtocol/ClientHelpers.h>
-#include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleStore.h>
 
@@ -121,12 +119,9 @@ void RuleController::resetManagedDefaults()
         m_ruleStore->load();
         return;
     }
-    // Fire-and-forget: no out-args, and the model refresh comes from the daemon's
-    // rulesChanged broadcast + the revert() the caller issues. Ordered before any
-    // subsequent getAllRules on this connection, so a paired revert() sees the
-    // reset set.
-    PhosphorProtocol::ClientHelpers::asyncCall(QString(PhosphorProtocol::Service::Interface::Rules),
-                                               QStringLiteral("resetManagedDefaults"));
+    if (m_daemonCalls.resetManagedDefaults) {
+        m_daemonCalls.resetManagedDefaults();
+    }
 }
 
 } // namespace PhosphorPlacementSettings

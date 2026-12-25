@@ -3,7 +3,9 @@
 
 #pragma once
 
+#include <QJsonValue>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QTimer>
@@ -25,6 +27,8 @@ struct LayoutImportResult;
 }
 
 namespace PhosphorPlacementSettings {
+
+class PlacementIpcClient;
 
 /// The layout list that the pages show, and the gate that holds back the
 /// local view while a daemon read is in flight. Plain data: the functions
@@ -90,18 +94,20 @@ QVariantList activeLayoutMatchOptions(const QVariantList& layouts);
 /// The layouts of this app: the merged list of manual layouts, autotile rows
 /// and scrolling templates that every page reads, and the actions on the
 /// layout and template stores. The daemon owns the stores. Every action goes
-/// to it over D-Bus and then reloads the list, which the in-process registry
-/// also answers when the daemon is down.
+/// to it over placement IPC and then reloads the list, which the in-process
+/// registry also answers when the daemon is down.
 ///
-/// It borrows the in-process layout registry, the source bundle over it and
-/// the template store. Each outlives it.
+/// It borrows the in-process layout registry, the source bundle over it,
+/// the template store and the optional shared IPC client. Each outlives it.
 class LayoutStore : public QObject
 {
     Q_OBJECT
 
 public:
     LayoutStore(PhosphorZones::LayoutRegistry& registry, const PhosphorLayout::LayoutSourceBundle& sources,
-                PhosphorZones::ScrollingTemplateStore& templates, QObject* parent = nullptr);
+                PhosphorZones::ScrollingTemplateStore& templates, QObject* parent = nullptr,
+                PlacementIpcClient* ipc = nullptr);
+    ~LayoutStore() override;
 
     QVariantList layouts() const;
     QVariantList activeLayoutMatchOptions() const;
@@ -110,12 +116,12 @@ public:
     /// Reads the layouts from disk into the registry, which publishes the
     /// local view. The first load at startup, before any daemon read.
     void loadLocal();
-    /// Connects the daemon's layout and template signals. A failed connect
-    /// is appended to @p failed.
-    void subscribeToDaemon(QStringList& failed);
+    /// Subscribes to the placement host's layout and screen change events
+    /// through the shared IPC client.
+    void subscribeToDaemon();
 
     // Snapping layouts.
-    bool createLayout(const QString& name, const QString& type, int aspectRatioClass, bool openInEditor);
+    void createLayout(const QString& name, const QString& type, int aspectRatioClass, bool openInEditor);
     void editLayout(const QString& layoutId);
     void editLayoutOnScreen(const QString& layoutId, const QString& screenId);
     void duplicateLayout(const QString& layoutId);
@@ -172,6 +178,9 @@ Q_SIGNALS:
     /// @p layoutId was created, imported or duplicated by this app and is in
     /// the list now.
     void layoutAdded(const QString& layoutId);
+    /// An asynchronous createLayout() call finished. @p ok is true when the
+    /// host saved the new layout. Otherwise @p error explains why it failed.
+    void layoutCreateFinished(bool ok, const QString& error);
     void operationFailed(const QString& reason);
     /// An import of a layout import source ended. @p message is the text to
     /// show.
@@ -189,15 +198,14 @@ private:
     void onLayoutSettingsChanged();
     QVariantList localLayoutPreviews() const;
     void recalcLocalLayouts();
-    QString saveTemplate(const QVariantMap& templateData);
-    void launchEditor(const QString& method, const QVariantList& args);
-    /// A change of one value of a layout: the method of the engine with its
-    /// argument, and the value in the row of the list.
+    void launchEditor(const QString& id, const QString& screen, const QString& kind);
+    /// A change of one flag of a layout: the IPC `layouts.setFlags` key/value,
+    /// and the corresponding key/value in the local row of the list.
     struct LayoutChange
     {
         QString layoutId;
-        QString method;
-        QVariant argument;
+        QString flagKey;
+        QJsonValue flagValue;
         QString rowKey;
         QVariant rowValue;
         QString failureText;
@@ -212,6 +220,10 @@ private:
     PhosphorZones::LayoutRegistry& m_registry;
     const PhosphorLayout::LayoutSourceBundle& m_sources;
     PhosphorZones::ScrollingTemplateStore& m_templates;
+    QPointer<PlacementIpcClient> m_ipc;
+    int m_layoutsSub = 0;
+    int m_screensSub = 0;
+    bool m_subscribed = false;
     LayoutList m_list;
     QTimer m_loadTimer;
 
@@ -224,6 +236,7 @@ private:
     qreal m_primaryScreenScale = 0.0;
     QString m_primaryScreenScaleId;
     quint64 m_primaryScreenScaleRequest = 0;
+    quint64 m_createGen = 0;
 };
 
 } // namespace PhosphorPlacementSettings

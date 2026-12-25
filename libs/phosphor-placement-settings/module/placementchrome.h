@@ -10,6 +10,7 @@
 #include <QPointer>
 #include <QString>
 #include <QUrl>
+#include <QVariantList>
 
 #include <functional>
 
@@ -97,6 +98,7 @@ private:
     void onResetFailed(const QString& page, const QString& reason);
     void onDiscardFailed(const QString& page);
     void onWriteFailed(const QString& reason);
+    void onSettingsApplyFailed(const QString& file, const QVariantList& errors);
     void onLayoutOperationFailed(const QString& reason);
     QString titleOf(const QString& localId) const;
 

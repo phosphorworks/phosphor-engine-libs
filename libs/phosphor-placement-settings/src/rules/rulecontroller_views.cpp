@@ -309,10 +309,10 @@ QVariantList RuleController::monitorOverview(const QVariantList& screens, const 
         const QVariantMap screen = sv.toMap();
         // Rule matches pin an EDID screen id, so the tile has to be keyed by the
         // same thing. On the daemon-served path "name" IS that id:
-        // ScreenProvider::fetchScreens fills ScreenInfo::name from the daemon's
-        // `getScreens`, which returns effective screen identifiers (see
-        // data/dbus/org.phosphor_works.Placement.Screen.xml), and parks the real connector under a
-        // separate "connectorName" key this lookup never reads. "screenId" is the
+        // ScreenProvider::screensFromIpc fills ScreenInfo::name from the
+        // placement IPC `screens.list` `screen` field (effective screen
+        // identifier), and parks the real connector under a separate
+        // "connectorName" key this lookup never reads. "screenId" is the
         // alternate; fall back to it so the overview never silently drops a tile
         // whose name happens to be empty.
         QString screenId = screen.value(QStringLiteral("name")).toString();

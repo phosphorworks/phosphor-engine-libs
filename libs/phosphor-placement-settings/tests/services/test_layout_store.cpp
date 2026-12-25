@@ -9,49 +9,58 @@
  * first cases pin them with no daemon: the local view is withheld while a
  * daemon read is in flight, the last failed read adopts it, and a successful
  * read hands out the pending selection. The sort and the ActiveLayout match
- * options are pinned the same way. The last cases drive the store against a
- * real in-process registry in an isolated data directory.
+ * options are pinned the same way. The remaining cases drive the store against
+ * a real in-process registry and an in-process placement IPC router over an
+ * isolated QTemporaryDir Unix socket.
  */
 
-#include <QDBusConnection>
-#include <QDBusMessage>
-#include <QDBusVariant>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QScopeGuard>
-#include <QSemaphore>
+#include <QScreen>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
-#include <QThread>
-#include <QTimer>
+#include <QUuid>
 
-#include "placementsettingsnamespace.h"
 #include "helpers/IsolatedConfigGuard.h"
 #include "helpers/TestHost.h"
 #include "placementi18n.h"
+#include "placementsettingsnamespace.h"
 #include "services/layoutstore.h"
+#include "utils/placementipcclient.h"
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/LayoutBundleBuilder.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
+#include <PhosphorEngineRuntime/Utils.h>
+#include <PhosphorIpc/IpcCallContext.h>
+#include <PhosphorIpc/IpcPendingReply.h>
+#include <PhosphorIpc/IpcProtocol.h>
+#include <PhosphorIpc/IpcRouter.h>
+#include <PhosphorLayoutApi/AspectRatioClass.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorLayoutApi/LayoutSourceBundle.h>
-#include <PhosphorPlacementDBus/LayoutAdaptor.h>
-#include <PhosphorProtocol/ClientHelpers.h>
-#include <PhosphorProtocol/ServiceConstants.h>
+#include <PhosphorPlacementIpc/Names.h>
+#include <PhosphorPlacementIpc/PlacementTypes.h>
+#include <PhosphorRules/RuleStore.h>
+#include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorZones/Layout.h>
-#include <PhosphorRules/RuleStore.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/ScrollingTemplate.h>
 #include <PhosphorZones/ScrollingTemplateStore.h>
 #include <PhosphorZones/Zone.h>
+#include <PhosphorZones/ZoneJsonKeys.h>
 
+#include <list>
+#include <memory>
+#include <optional>
 #include <utility>
 
 using namespace PhosphorPlacementSettings;
@@ -72,7 +81,7 @@ const QVariantList kEnriched{QVariantMap{{QStringLiteral("id"), QStringLiteral("
                                          {QStringLiteral("hasSystemOrigin"), true}}};
 
 /// The in-process registry, its source bundle and the template store, as
-/// The composition root builds them.
+/// the composition root builds them.
 struct Registries
 {
     PhosphorTiles::AlgorithmRegistry algorithms{nullptr};
@@ -99,104 +108,6 @@ bool containsId(const QVariantList& list, const QString& id)
     return false;
 }
 
-/// Hosts a real LayoutService and LayoutAdaptor on its own D-Bus connection.
-/// Synchronous DaemonDBus::callDaemon() calls from the main thread exercise
-/// live wire method names without blocking the server event loop.
-class InProcessLayoutDaemon
-{
-public:
-    InProcessLayoutDaemon(const QString& connectionName, const QString& rulesPath, const QString& layoutsDir,
-                          const QString& templatesSubdir)
-        : m_connectionName(connectionName)
-        , m_rules(rulesPath)
-        , m_templates(templatesSubdir)
-        , m_registry(&m_rules, ConfigDefaults::layoutsSubdir())
-        , m_service(&m_registry)
-    {
-        PhosphorEngineRuntime::buildStandardLayoutSourceBundle(m_sources, &m_registry, &m_algorithms, &m_templates);
-        m_service.setLayoutSource(m_sources.composite());
-        m_templates.setLiveReload(false);
-        m_templates.loadTemplates();
-        m_registry.setLayoutDirectory(layoutsDir);
-        m_registry.setLiveReload(false);
-        m_registry.setScrollingTemplateStore(&m_templates);
-        m_registry.loadLayouts();
-        new PhosphorPlacementDBus::LayoutAdaptor(&m_service, &m_host);
-
-        QDBusConnection bus = QDBusConnection::connectToBus(QDBusConnection::SessionBus, m_connectionName);
-        m_registered = bus.isConnected()
-            && bus.registerObject(QString(PhosphorProtocol::Service::ObjectPath), &m_host,
-                                  QDBusConnection::ExportAdaptors)
-            && bus.registerService(QString(PhosphorProtocol::Service::Name));
-    }
-
-    ~InProcessLayoutDaemon()
-    {
-        if (!m_connectionName.isEmpty()) {
-            {
-                QDBusConnection bus(m_connectionName);
-                bus.unregisterService(QString(PhosphorProtocol::Service::Name));
-                bus.unregisterObject(QString(PhosphorProtocol::Service::ObjectPath));
-            }
-            QDBusConnection::disconnectFromBus(m_connectionName);
-        }
-    }
-
-    bool isRegistered() const
-    {
-        return m_registered;
-    }
-
-    QObject& host()
-    {
-        return m_host;
-    }
-
-private:
-    QString m_connectionName;
-    PhosphorRules::RuleStore m_rules;
-    PhosphorZones::ScrollingTemplateStore m_templates;
-    PhosphorZones::LayoutRegistry m_registry;
-    PhosphorTiles::AlgorithmRegistry m_algorithms{nullptr};
-    PhosphorLayout::LayoutSourceBundle m_sources;
-    PhosphorEngineRuntime::LayoutService m_service;
-    QObject m_host;
-    bool m_registered = false;
-};
-
-/// Takes the changes that the engine makes itself.
-class PropertyChanges final : public QObject
-{
-    Q_OBJECT
-
-public:
-    QStringList seen;
-    int lists = 0;
-
-    bool listen()
-    {
-        const bool hearsLists = QDBusConnection::sessionBus().connect(
-            QString(PhosphorProtocol::Service::Name), QString(PhosphorProtocol::Service::ObjectPath),
-            QString(PhosphorProtocol::Service::Interface::LayoutRegistry), QStringLiteral("layoutListChanged"), this,
-            SLOT(takeList()));
-        return hearsLists
-            && QDBusConnection::sessionBus().connect(
-                QString(PhosphorProtocol::Service::Name), QString(PhosphorProtocol::Service::ObjectPath),
-                QString(PhosphorProtocol::Service::Interface::LayoutRegistry), QStringLiteral("layoutPropertyChanged"),
-                this, SLOT(take(QString, QString, QDBusVariant)));
-    }
-
-private Q_SLOTS:
-    void take(const QString& layoutId, const QString& property, const QDBusVariant& value)
-    {
-        seen.append(layoutId + QLatin1Char(' ') + property + QLatin1Char('=') + value.variant().toString());
-    }
-    void takeList()
-    {
-        ++lists;
-    }
-};
-
 PhosphorZones::Layout* oneZone(const QString& name)
 {
     auto* const layout = new PhosphorZones::Layout(name);
@@ -207,64 +118,442 @@ PhosphorZones::Layout* oneZone(const QString& name)
     return layout;
 }
 
-/// The layout as the engine has it.
-QJsonObject engineLayout(const QString& id)
+/// Mirror LayoutsTarget::toSummary() so the test exercises LayoutStore's
+/// exact reverse-projection on wire summaries.
+QJsonObject toIpcSummary(QJsonObject obj)
 {
-    const QDBusMessage reply = PhosphorProtocol::ClientHelpers::syncCall(
-        QString(PhosphorProtocol::Service::Interface::LayoutRegistry), QStringLiteral("getLayout"), {id});
-    return QJsonDocument::fromJson(reply.arguments().value(0).toString().toUtf8()).object();
+    const bool isTemplate = obj.take(QLatin1StringView("isScrollingTemplate")).toBool();
+    const bool isAlgorithm = obj.take(QLatin1StringView("isAutotile")).toBool();
+    obj.remove(QLatin1StringView("category"));
+    obj.insert(QLatin1StringView("kind"),
+               isTemplate        ? QString(PhosphorPlacementIpc::LayoutKind::Template)
+                   : isAlgorithm ? QString(PhosphorPlacementIpc::LayoutKind::Algorithm)
+                                 : QString(PhosphorPlacementIpc::LayoutKind::Zones));
+    obj.insert(QLatin1StringView("name"), obj.take(QLatin1StringView("displayName")));
+    obj.insert(QLatin1StringView("hidden"), obj.take(QLatin1StringView("hiddenFromSelector")).toBool());
+    obj.insert(QLatin1StringView("aspectRatio"), obj.take(QLatin1StringView("aspectRatioClass")));
+    return obj;
 }
 
-class LayoutDaemonThread final : public QThread
+/// In-process placement IPC target wrapping a real LayoutService on the main
+/// thread (LayoutStore is 100% async so no worker thread is needed).
+class TestLayoutsIpcTarget : public QObject, protected PhosphorIpc::IpcCallContext
 {
+    Q_OBJECT
+
 public:
-    LayoutDaemonThread(QString connectionName, QString rulesPath, QString layoutsDir, QString templatesSubdir)
-        : m_connectionName(std::move(connectionName))
-        , m_rulesPath(std::move(rulesPath))
-        , m_layoutsDir(std::move(layoutsDir))
-        , m_templatesSubdir(std::move(templatesSubdir))
+    PhosphorRules::RuleStore rules;
+    PhosphorZones::ScrollingTemplateStore templates;
+    PhosphorZones::LayoutRegistry registry;
+    PhosphorTiles::AlgorithmRegistry algorithms{nullptr};
+    PhosphorLayout::LayoutSourceBundle sources;
+    PhosphorEngineRuntime::LayoutService service;
+
+    QStringList propertyChanges;
+    int listSignals = 0;
+    bool failSetFlags = false;
+    bool failEdit = false;
+    bool deferNextSave = false;
+    struct DeferredSave
     {
+        PhosphorIpc::IpcPendingReply reply;
+        QJsonObject payload;
+    };
+    std::list<DeferredSave> deferredSaves;
+    struct EditCall
+    {
+        QString id;
+        QString screen;
+        QString kind;
+    };
+    QList<EditCall> editCalls;
+
+    TestLayoutsIpcTarget(const QString& rulesPath, const QString& layoutsDir, const QString& templatesSubdir)
+        : rules(rulesPath)
+        , templates(templatesSubdir)
+        , registry(&rules, ConfigDefaults::layoutsSubdir())
+        , service(&registry)
+    {
+        PhosphorEngineRuntime::buildStandardLayoutSourceBundle(sources, &registry, &algorithms, &templates);
+        service.setLayoutSource(sources.composite());
+        service.setAlgorithmRegistry(&algorithms);
+        templates.setLiveReload(false);
+        templates.loadTemplates();
+        registry.setLayoutDirectory(layoutsDir);
+        registry.setLiveReload(false);
+        registry.setScrollingTemplateStore(&templates);
+        registry.loadLayouts();
+
+        connect(&service, &PhosphorEngineRuntime::LayoutService::layoutListChanged, this, [this] {
+            ++listSignals;
+            emitChanged();
+        });
+        connect(&service, &PhosphorEngineRuntime::LayoutService::layoutPropertyChanged, this,
+                [this](const QString& layoutId, const QString& property, const QVariant& value) {
+                    propertyChanges.append(layoutId + QLatin1Char(' ') + property + QLatin1Char('=')
+                                           + value.toString());
+                    emitChanged({layoutId});
+                });
+        connect(&service, &PhosphorEngineRuntime::LayoutService::scrollingTemplatesChanged, this, [this] {
+            emitChanged();
+        });
     }
 
-    ~LayoutDaemonThread() override
+    QJsonObject engineLayout(const QString& id)
     {
-        stopAndWait();
+        return QJsonDocument::fromJson(service.getLayout(id).toUtf8()).object();
     }
 
-    bool startAndWaitReady()
+    std::optional<QJsonObject> summaryById(const QString& id)
     {
-        start();
-        m_ready.acquire();
-        return m_registered;
+        const QUuid uuid = QUuid::fromString(id);
+        const QString known = uuid.isNull() ? id : uuid.toString();
+        const QStringList rows = service.getLayoutList();
+        for (const QString& rowJson : rows) {
+            const QJsonObject summary = toIpcSummary(QJsonDocument::fromJson(rowJson.toUtf8()).object());
+            if (summary.value(QLatin1StringView("id")).toString() == known) {
+                return summary;
+            }
+        }
+        return std::nullopt;
     }
 
-    void stopAndWait()
+    QJsonObject fullLayout(const QString& id, const QString& kind)
     {
-        if (isRunning()) {
-            quit();
-            wait();
+        QJsonObject obj;
+        if (kind == PhosphorPlacementIpc::LayoutKind::Template) {
+            const QJsonArray arr = QJsonDocument::fromJson(service.getScrollingTemplates().toUtf8()).array();
+            for (const QJsonValue& v : arr) {
+                if (v.toObject().value(QLatin1StringView("id")).toString() == id) {
+                    obj = v.toObject();
+                    break;
+                }
+            }
+        } else {
+            obj = engineLayout(id);
+        }
+        obj.insert(QLatin1StringView("kind"), kind);
+        return obj;
+    }
+
+    Q_INVOKABLE QJsonValue list(const QString& kind)
+    {
+        QJsonArray out;
+        const QStringList rows = service.getLayoutList();
+        for (const QString& rowJson : rows) {
+            const QJsonObject summary = toIpcSummary(QJsonDocument::fromJson(rowJson.toUtf8()).object());
+            if (kind.isEmpty() || summary.value(QLatin1StringView("kind")).toString() == kind) {
+                out.append(summary);
+            }
+        }
+        return out;
+    }
+
+    Q_INVOKABLE QJsonValue save(const QJsonObject& layout)
+    {
+        if (deferNextSave) {
+            deferNextSave = false;
+            deferredSaves.push_back({deferReply(), layout});
+            return {};
+        }
+        return finishSaveObject(layout);
+    }
+
+    QJsonValue finishSaveObject(const QJsonObject& layout)
+    {
+        QJsonObject content = layout;
+        const QString kind = content.take(QLatin1StringView("kind")).toString();
+        if (kind == PhosphorPlacementIpc::LayoutKind::Template) {
+            const QString name = content.value(PhosphorZones::ZoneJsonKeys::Name).toString().trimmed();
+            if (name.isEmpty()) {
+                sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
+                               QStringLiteral("name is required"));
+                return {};
+            }
+            const QString id =
+                service.saveScrollingTemplate(QString::fromUtf8(QJsonDocument(content).toJson(QJsonDocument::Compact)));
+            if (id.isEmpty()) {
+                sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+                               QStringLiteral("template was not written"));
+                return {};
+            }
+            return fullLayout(id, QString(PhosphorPlacementIpc::LayoutKind::Template));
+        }
+
+        if (content.value(PhosphorZones::ZoneJsonKeys::Zones).toArray().isEmpty()) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
+                           QStringLiteral("zones must have at least 1 entry"));
+            return {};
+        }
+        content.insert(PhosphorZones::ZoneJsonKeys::Id, QUuid::createUuid().toString());
+        const QString id =
+            service.createLayoutFromJson(QString::fromUtf8(QJsonDocument(content).toJson(QJsonDocument::Compact)));
+        if (id.isEmpty()) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+                           QStringLiteral("layout was not written"));
+            return {};
+        }
+        return fullLayout(id, QString(PhosphorPlacementIpc::LayoutKind::Zones));
+    }
+
+    Q_INVOKABLE QJsonValue setFlags(const QString& id, const QJsonObject& flags)
+    {
+        if (failSetFlags) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::Unavailable),
+                           QStringLiteral("simulated failure"));
+            return {};
+        }
+        const std::optional<QJsonObject> known = summaryById(id);
+        if (!known) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::NoLayout),
+                           QStringLiteral("no layout '%1'").arg(id));
+            return {};
+        }
+        const QString kind = known->value(QLatin1StringView("kind")).toString();
+        PhosphorZones::LayoutRegistry::LayoutFlags wanted;
+        if (flags.contains(QLatin1StringView("hidden"))) {
+            wanted.hidden = flags.value(QLatin1StringView("hidden")).toBool();
+        }
+        if (flags.contains(QLatin1StringView("autoAssign"))) {
+            wanted.autoAssign = flags.value(QLatin1StringView("autoAssign")).toBool();
+        }
+        if (flags.contains(QLatin1StringView("aspectRatio"))) {
+            const QJsonValue v = flags.value(QLatin1StringView("aspectRatio"));
+            if (!v.isString()) {
+                sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
+                               QStringLiteral("aspectRatio must be a string"));
+                return {};
+            }
+            wanted.aspectRatioClass = static_cast<int>(PhosphorLayout::ScreenClassification::fromJsonValue(v));
+        }
+        const bool ok = kind == PhosphorPlacementIpc::LayoutKind::Zones
+            ? service.setLayoutFlags(id, wanted)
+            : (!wanted.hidden || service.setLayoutHidden(id, *wanted.hidden));
+        if (!ok) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+                           QStringLiteral("the layout was not written"));
+            return {};
+        }
+        return summaryById(id).value_or(QJsonObject{});
+    }
+
+    Q_INVOKABLE QJsonValue duplicate(const QString& id)
+    {
+        const std::optional<QJsonObject> known = summaryById(id);
+        if (!known) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::NoLayout),
+                           QStringLiteral("no layout '%1'").arg(id));
+            return {};
+        }
+        const QString kind = known->value(QLatin1StringView("kind")).toString();
+        const QString newId = kind == PhosphorPlacementIpc::LayoutKind::Template
+            ? service.duplicateScrollingTemplate(id)
+            : service.duplicateLayout(id);
+        if (newId.isEmpty()) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+                           QStringLiteral("duplicate failed"));
+            return {};
+        }
+        return fullLayout(newId, kind);
+    }
+
+    Q_INVOKABLE void remove(const QString& id)
+    {
+        const std::optional<QJsonObject> known = summaryById(id);
+        if (!known) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::NoLayout),
+                           QStringLiteral("no layout '%1'").arg(id));
+            return;
+        }
+        const QString kind = known->value(QLatin1StringView("kind")).toString();
+        const bool ok = kind == PhosphorPlacementIpc::LayoutKind::Template ? service.deleteScrollingTemplate(id)
+                                                                           : service.deleteLayout(id);
+        if (!ok) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed), QStringLiteral("remove failed"));
         }
     }
 
-protected:
-    void run() override
+    Q_INVOKABLE QJsonValue importFile(const QString& path)
     {
-        InProcessLayoutDaemon daemon(m_connectionName, m_rulesPath, m_layoutsDir, m_templatesSubdir);
-        m_registered = daemon.isRegistered();
-        QTimer::singleShot(0, &daemon.host(), [this]() {
-            m_ready.release();
-        });
-        exec();
+        const QString safe = PhosphorEngineRuntime::Utils::sanitizeIOPath(path);
+        if (safe.isEmpty()) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg), QStringLiteral("unsafe path"));
+            return {};
+        }
+        const auto content = PhosphorZones::LayoutRegistry::readJsonFile(safe);
+        if (!content) {
+            sendErrorReply(QString(PhosphorPlacementIpc::Error::FileError), content.error());
+            return {};
+        }
+        if (!content->contains(PhosphorZones::ZoneJsonKeys::Zones) && content->contains(QLatin1StringView("columns"))) {
+            if (!content->value(QLatin1StringView("columns")).isArray()
+                || content->value(PhosphorZones::ZoneJsonKeys::Name).toString().trimmed().isEmpty()) {
+                sendErrorReply(QString(PhosphorPlacementIpc::Error::FileError), QStringLiteral("not a template"));
+                return {};
+            }
+            QJsonObject imported = *content;
+            imported.remove(QLatin1StringView("id"));
+            const QString id = service.saveScrollingTemplate(
+                QString::fromUtf8(QJsonDocument(imported).toJson(QJsonDocument::Compact)));
+            if (id.isEmpty()) {
+                sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+                               QStringLiteral("template not written"));
+                return {};
+            }
+            return fullLayout(id, QString(PhosphorPlacementIpc::LayoutKind::Template));
+        }
+        if (content->value(PhosphorZones::ZoneJsonKeys::Name).toString().trimmed().isEmpty()
+            || !PhosphorZones::LayoutRegistry::isLayoutJsonValid(*content, safe)) {
+            sendErrorReply(QString(PhosphorPlacementIpc::Error::FileError), QStringLiteral("not a layout"));
+            return {};
+        }
+        const QString id = service.importLayoutJson(*content);
+        if (id.isEmpty()) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+                           QStringLiteral("layout not written"));
+            return {};
+        }
+        return fullLayout(id, QString(PhosphorPlacementIpc::LayoutKind::Zones));
     }
 
+    Q_INVOKABLE void exportFile(const QString& id, const QString& path)
+    {
+        const std::optional<QJsonObject> known = summaryById(id);
+        if (!known) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::NoLayout),
+                           QStringLiteral("no layout '%1'").arg(id));
+            return;
+        }
+        const QString safe = PhosphorEngineRuntime::Utils::sanitizeIOPath(path);
+        if (safe.isEmpty()) {
+            sendErrorReply(QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg), QStringLiteral("unsafe path"));
+            return;
+        }
+        if (!service.exportLayout(id, safe)) {
+            sendErrorReply(QString(PhosphorPlacementIpc::Error::FileError), QStringLiteral("not written"));
+        }
+    }
+
+    Q_INVOKABLE void edit(const QString& id, const QString& screen, const QString& kind)
+    {
+        editCalls.append({id, screen, kind});
+        if (failEdit) {
+            sendErrorReply(QString(PhosphorPlacementIpc::Error::NoEditor), QStringLiteral("editor did not start"));
+        }
+    }
+
+    void emitChanged(const QStringList& changedIds = {})
+    {
+        Q_EMIT changed(QJsonObject{{QStringLiteral("revision"), ++m_rev},
+                                   {QStringLiteral("changed"), QJsonArray::fromStringList(changedIds)},
+                                   {QStringLiteral("removed"), QJsonArray{}}});
+    }
+
+Q_SIGNALS:
+    void changed(const QJsonObject& change);
+
 private:
-    QString m_connectionName;
-    QString m_rulesPath;
-    QString m_layoutsDir;
-    QString m_templatesSubdir;
-    QSemaphore m_ready;
-    bool m_registered = false;
+    qint64 m_rev = 0;
 };
+
+class TestScreensIpcTarget : public QObject, protected PhosphorIpc::IpcCallContext
+{
+    Q_OBJECT
+
+public:
+    QHash<QString, PhosphorPlacementIpc::ScreenInfo> byId;
+    int listCalls = 0;
+
+    Q_INVOKABLE QJsonValue list()
+    {
+        ++listCalls;
+        return PhosphorPlacementIpc::listToJson(byId.values());
+    }
+
+    void emitChanged(const QStringList& changedIds = {})
+    {
+        Q_EMIT changed(QJsonObject{{QStringLiteral("revision"), ++m_rev},
+                                   {QStringLiteral("changed"), QJsonArray::fromStringList(changedIds)},
+                                   {QStringLiteral("removed"), QJsonArray{}}});
+    }
+
+Q_SIGNALS:
+    void changed(const QJsonObject& change);
+
+private:
+    qint64 m_rev = 0;
+};
+
+struct TestLayoutIpcServer
+{
+    QTemporaryDir dir;
+    QString socketPath;
+    TestLayoutsIpcTarget layouts;
+    TestScreensIpcTarget screens;
+    // Declared after targets so IpcRouter stops before targets are destroyed.
+    std::unique_ptr<PhosphorIpc::IpcRouter> router;
+
+    TestLayoutIpcServer(const QString& rulesPath, const QString& layoutsDir, const QString& templatesSubdir)
+        : layouts(rulesPath, layoutsDir, templatesSubdir)
+    {
+        if (dir.isValid()) {
+            socketPath = dir.filePath(QStringLiteral("layouts.sock"));
+        }
+        QObject::connect(&layouts, &TestLayoutsIpcTarget::changed, &layouts, [this](const QJsonObject& payload) {
+            if (router) {
+                router->broadcastEvent(QString(PhosphorPlacementIpc::Target::Layouts),
+                                       QString(PhosphorPlacementIpc::Event::Changed), {payload});
+            }
+        });
+        QObject::connect(&screens, &TestScreensIpcTarget::changed, &screens, [this](const QJsonObject& payload) {
+            if (router) {
+                router->broadcastEvent(QString(PhosphorPlacementIpc::Target::Screens),
+                                       QString(PhosphorPlacementIpc::Event::Changed), {payload});
+            }
+        });
+    }
+
+    ~TestLayoutIpcServer()
+    {
+        stop();
+    }
+
+    [[nodiscard]] bool start()
+    {
+        if (!dir.isValid() || socketPath.isEmpty()) {
+            return false;
+        }
+        router = std::make_unique<PhosphorIpc::IpcRouter>();
+        const bool ok = router->registerTarget(QString(PhosphorPlacementIpc::Target::Layouts), &layouts)
+            && router->registerTarget(QString(PhosphorPlacementIpc::Target::Screens), &screens)
+            && router->start(socketPath);
+        if (!ok) {
+            router.reset();
+            return false;
+        }
+        return true;
+    }
+
+    void stop()
+    {
+        if (router) {
+            router->stop();
+            router.reset();
+        }
+    }
+};
+
+[[nodiscard]] bool waitForFifoFence(PlacementIpcClient& client, const QObject* context)
+{
+    bool done = false;
+    client.call(PhosphorPlacementIpc::Target::Layouts, QLatin1StringView("list"), {QString()}, context,
+                [&done](const PhosphorIpc::IpcReply&) {
+                    done = true;
+                });
+    return QTest::qWaitFor([&done] {
+        return done;
+    });
+}
 
 } // namespace
 
@@ -416,7 +705,6 @@ private Q_SLOTS:
         IsolatedConfigGuard guard;
         Registries r;
         auto* layout = new PhosphorZones::Layout(QStringLiteral("Pinned"));
-        // A layout with no zone is not saved.
         auto* zone = new PhosphorZones::Zone(layout);
         zone->setZoneNumber(1);
         zone->setRelativeGeometry(QRectF(0, 0, 1, 1));
@@ -488,7 +776,6 @@ private Q_SLOTS:
         QCOMPARE(store.importLayoutsFromFile(TestHost::layoutImportSourceId(), huge), 0);
 
         QCOMPARE(finished.count(), 2);
-        // Both reach the check of the file, not the check of the path.
         for (const QList<QVariant>& args : std::as_const(finished)) {
             QCOMPARE(args.at(1).toString(), PlacementI18n::tr("That file is not a layout file that can be imported."));
         }
@@ -593,9 +880,8 @@ private Q_SLOTS:
 
         QSignalSpy failed(&store, &LayoutStore::operationFailed);
         QSignalSpy changed(&store, &LayoutStore::layoutsChanged);
-
-        // No daemon is on the bus, so the store writes the file and says so.
         QSignalSpy written(&store, &LayoutStore::filesWritten);
+
         store.setLayoutHidden(id, true);
         QTRY_COMPARE(changed.count(), 1);
         QCOMPARE(written.count(), 1);
@@ -607,13 +893,10 @@ private Q_SLOTS:
         QTRY_COMPARE(changed.count(), 4);
         // Repeating an identical mutation emits no redundant signal.
         store.setLayoutHidden(id, true);
-        // The answer to a refused change comes after the one before it.
         store.setLayoutAutoAssign(QStringLiteral("no-such-layout"), true);
         QTRY_COMPARE(failed.count(), 1);
         QCOMPARE(changed.count(), 4);
 
-        // Verify store.layouts() preserves BOTH hiddenFromSelector and
-        // autoAssign together on the mutated row, plus sibling & autotile rows.
         const QVariantMap mainRow = rowForId(id);
         QCOMPARE(mainRow.value(QStringLiteral("hiddenFromSelector")).toBool(), true);
         QCOMPARE(mainRow.value(QStringLiteral("autoAssign")).toBool(), true);
@@ -625,7 +908,6 @@ private Q_SLOTS:
         const QVariantMap bspRow = rowForId(QStringLiteral("autotile:bsp"));
         QCOMPARE(bspRow.value(QStringLiteral("hiddenFromSelector")).toBool(), true);
 
-        // Reload in a fresh registry to verify disk persistence.
         PhosphorRules::RuleStore verifyRules(ConfigDefaults::rulesFilePath());
         PhosphorZones::LayoutRegistry verifyReg(&verifyRules, ConfigDefaults::layoutsSubdir());
         verifyReg.setLiveReload(false);
@@ -640,8 +922,8 @@ private Q_SLOTS:
                     .toBool());
     }
 
-    /// The engine does not watch its files, and each change applies there at
-    /// once, because the engine makes it.
+    /// The engine does not watch its files, and each flag change applies there
+    /// at once through placement IPC `layouts.setFlags`.
     void flags_applyInAnEngineThatDoesNotReload()
     {
         IsolatedConfigGuard guard;
@@ -657,42 +939,67 @@ private Q_SLOTS:
         const QUuid otherId = other->id();
         reg.layouts.addLayout(other);
 
-        LayoutDaemonThread daemon(QStringLiteral("test-layout-flags-daemon"), ConfigDefaults::rulesFilePath(),
-                                  layoutsDir, ConfigDefaults::scrollingTemplatesSubdir());
-        QVERIFY(daemon.startAndWaitReady());
-        QCOMPARE(engineLayout(id).value(QLatin1String("name")).toString(), QStringLiteral("Mine"));
-        // The start of the engine sends the list once, within 200 ms.
-        QTest::qWait(400);
-        PropertyChanges changes;
-        QVERIFY(changes.listen());
+        TestLayoutIpcServer server(ConfigDefaults::rulesFilePath(), layoutsDir,
+                                   ConfigDefaults::scrollingTemplatesSubdir());
+        class StubAlgorithm final : public PhosphorTiles::TilingAlgorithm
+        {
+        public:
+            explicit StubAlgorithm(QObject* parent = nullptr)
+                : PhosphorTiles::TilingAlgorithm(parent)
+            {
+            }
+            QString name() const override
+            {
+                return QStringLiteral("BSP");
+            }
+            QString description() const override
+            {
+                return QStringLiteral("Stub");
+            }
+            QVector<QRect> calculateZones(const PhosphorTiles::TilingParams&) const override
+            {
+                return {};
+            }
+        };
+        QVERIFY(server.layouts.algorithms.registerAlgorithm(QStringLiteral("bsp"),
+                                                            new StubAlgorithm(&server.layouts.algorithms)));
+        QVERIFY(server.start());
+        QCOMPARE(server.layouts.engineLayout(id).value(QLatin1String("name")).toString(), QStringLiteral("Mine"));
 
-        LayoutStore store(reg.layouts, reg.sources, reg.templates);
+        PlacementIpcClient ipc(server.socketPath);
+        LayoutStore store(reg.layouts, reg.sources, reg.templates, nullptr, &ipc);
         store.loadLocal();
+        ipc.start();
+        QTRY_VERIFY(ipc.isConnected());
+        QVERIFY(waitForFifoFence(ipc, this));
+
         QSignalSpy failed(&store, &LayoutStore::operationFailed);
         const auto isHiddenInRow = [&store, &id] {
             for (const QVariant& item : store.layouts()) {
-                const QVariantMap row = item.toMap();
-                if (row.value(QStringLiteral("id")).toString() == id) {
-                    return row.value(QStringLiteral("hiddenFromSelector")).toBool();
+                const QVariantMap r = item.toMap();
+                if (r.value(QStringLiteral("id")).toString() == id) {
+                    return r.value(QStringLiteral("hiddenFromSelector")).toBool();
                 }
             }
             return false;
         };
+
+        const int listsAtStart = server.layouts.listSignals;
         store.setLayoutHidden(id, true);
-        // A second click sends the opposite of the row, so the row does not wait for the answer.
+        // Optimistic row update: a rapid second click sends the opposite of the row.
         QVERIFY(isHiddenInRow());
         store.setLayoutAutoAssign(id, true);
         store.setLayoutAspectRatio(id, 2); // Ultrawide
         const QStringList manual{id + QStringLiteral(" hidden=true"), id + QStringLiteral(" autoAssign=true"),
                                  id + QStringLiteral(" aspectRatioClass=2")};
-        QTRY_COMPARE(changes.seen, manual);
-        // The list is the same. Its signal would come within 200 ms.
-        QTest::qWait(400);
-        QCOMPARE(changes.lists, 0);
+        QTRY_COMPARE(server.layouts.propertyChanges, manual);
+        QVERIFY(waitForFifoFence(ipc, this));
+        QCOMPARE(server.layouts.listSignals, listsAtStart);
         QVERIFY(isHiddenInRow());
+
         store.setLayoutHidden(QStringLiteral("autotile:bsp"), true);
-        QTRY_COMPARE(changes.seen, manual + QStringList{QStringLiteral("autotile:bsp hidden=true")});
-        const QJsonObject changed = engineLayout(id);
+        QTRY_COMPARE(server.layouts.propertyChanges, manual + QStringList{QStringLiteral("autotile:bsp hidden=true")});
+        const QJsonObject changed = server.layouts.engineLayout(id);
         QVERIFY(changed.value(QLatin1String("hiddenFromSelector")).toBool());
         QVERIFY(changed.value(QLatin1String("autoAssign")).toBool());
         QCOMPARE(changed.value(QLatin1String("aspectRatioClass")).toString(), QStringLiteral("ultrawide"));
@@ -708,25 +1015,25 @@ private Q_SLOTS:
             Qt::SingleShotConnection);
         store.scheduleLoad();
         QTRY_COMPARE(reads.count(), 2);
-        QTest::qWait(400);
+        QVERIFY(waitForFifoFence(ipc, this));
         QCOMPARE(reads.count(), 2);
         QVERIFY(isHiddenInRow());
 
         // The engine finds a change of another program when it saves, so the whole list is new.
-        const int listsBefore = changes.lists;
+        const int listsBefore = server.layouts.listSignals;
         QVERIFY(reg.layouts.setLayoutAutoAssign(otherId, true));
         store.setLayoutAutoAssign(id, false);
-        QTRY_VERIFY(changes.lists > listsBefore);
-        QVERIFY(engineLayout(otherId.toString()).value(QLatin1String("autoAssign")).toBool());
-        QTRY_COMPARE(changes.seen.size(), 5);
+        QTRY_VERIFY(server.layouts.listSignals > listsBefore);
+        QVERIFY(server.layouts.engineLayout(otherId.toString()).value(QLatin1String("autoAssign")).toBool());
+        QTRY_COMPARE(server.layouts.propertyChanges.size(), 5);
 
-        // The engine cannot write its file, and the page tells the user.
+        // The engine cannot write its file, and the page tells the user and reverts the row.
         QVERIFY(QDir().mkpath(QFileInfo(ConfigDefaults::rulesFilePath()).absolutePath()
                               + QStringLiteral("/layout-settings.json.lock/busy")));
         store.setLayoutHidden(id, false);
         QTRY_COMPARE_WITH_TIMEOUT(failed.count(), 1, 20000);
-        QVERIFY(engineLayout(id).value(QLatin1String("hiddenFromSelector")).toBool());
-        QCOMPARE(changes.seen.size(), 5);
+        QVERIFY(server.layouts.engineLayout(id).value(QLatin1String("hiddenFromSelector")).toBool());
+        QCOMPARE(server.layouts.propertyChanges.size(), 5);
         QTRY_VERIFY(isHiddenInRow());
     }
 
@@ -750,9 +1057,8 @@ private Q_SLOTS:
         QVERIFY(service.setLayoutHidden(id, false));
         QVERIFY(service.setLayoutAutoAssign(id, true));
         QVERIFY(service.setLayoutAspectRatioClass(id, 2));
-        QTest::qWait(400);
-        QCOMPARE(lists.count(), 1);
         QCOMPARE(properties.count(), 4);
+        QCOMPARE(lists.count(), 1);
     }
 
     /// A read that began before a change has the old value.
@@ -765,13 +1071,12 @@ private Q_SLOTS:
         beginDaemonRead(list);
         list.staleDaemonReads = list.pendingDaemonReads;
         DaemonReplyOutcome outcome = adoptDaemonReply(list, kLocal);
-        QVERIFY(!outcome.readAgain); // the next one is still under way
+        QVERIFY(!outcome.readAgain);
         outcome = adoptDaemonReply(list, kLocal);
         QVERIFY(outcome.readAgain);
         QVERIFY(!outcome.layoutsChanged);
         QCOMPARE(list.layouts, kEnriched);
         QCOMPARE(list.pendingSelectId, QStringLiteral("a"));
-        // An error of an old read shows no old value either.
         beginDaemonRead(list);
         QVERIFY(!adoptLocalLayouts(list, kLocal));
         list.staleDaemonReads = list.pendingDaemonReads;
@@ -827,38 +1132,48 @@ private Q_SLOTS:
     void flags_afterAnErrorThePageWritesNothing()
     {
         IsolatedConfigGuard guard;
+        const QString layoutsDir = guard.dataPath() + QStringLiteral("/layouts");
+        QVERIFY(QDir().mkpath(layoutsDir));
         Registries reg;
         reg.layouts.setLiveReload(false);
+        reg.layouts.setLayoutDirectory(layoutsDir);
         auto* const layout = oneZone(QStringLiteral("Mine"));
         const QUuid id = layout->id();
         reg.layouts.addLayout(layout);
-        LayoutStore store(reg.layouts, reg.sources, reg.templates);
+
+        TestLayoutIpcServer server(ConfigDefaults::rulesFilePath(), layoutsDir,
+                                   ConfigDefaults::scrollingTemplatesSubdir());
+        server.layouts.failSetFlags = true;
+        QVERIFY(server.start());
+
+        PlacementIpcClient ipc(server.socketPath);
+        LayoutStore store(reg.layouts, reg.sources, reg.templates, nullptr, &ipc);
         store.loadLocal();
+        ipc.start();
+        QTRY_VERIFY(ipc.isConnected());
+        QSignalSpy loaded(&store, &LayoutStore::layoutsChanged);
+        store.scheduleLoad();
+        QTRY_VERIFY(loaded.count() >= 1);
         const QVariantList saved = store.layouts();
         QVERIFY(containsId(saved, id.toString()));
 
-        // The name has an owner, and the object is not there.
-        const QString connection = QStringLiteral("test-layout-flags-no-object");
-        QDBusConnection owner = QDBusConnection::connectToBus(QDBusConnection::SessionBus, connection);
-        const auto leaveBus = qScopeGuard([&connection] {
-            QDBusConnection::disconnectFromBus(connection);
-        });
-        QVERIFY(owner.registerService(QString(PhosphorProtocol::Service::Name)));
         QSignalSpy failed(&store, &LayoutStore::operationFailed);
         store.setLayoutHidden(id.toString(), true);
         QTRY_COMPARE(failed.count(), 1);
         QTRY_COMPARE(store.layouts(), saved);
+
         PhosphorRules::RuleStore rules(ConfigDefaults::rulesFilePath());
         PhosphorZones::LayoutRegistry onDisk(&rules, ConfigDefaults::layoutsSubdir());
         onDisk.setLiveReload(false);
+        onDisk.setLayoutDirectory(layoutsDir);
         onDisk.loadLayouts();
         QVERIFY(onDisk.layoutById(id));
         QVERIFY(!onDisk.layoutById(id)->hiddenFromSelector());
-        owner.unregisterService(QString(PhosphorProtocol::Service::Name));
     }
 
-    /// The engine refuses with an answer and not with a D-Bus error, and the page tells the user.
-    void layouts_refusalsReachTheUser()
+    /// The engine refuses delete/duplicate over IPC, and the page reports the
+    /// failure cleanly. Valid duplicate and delete succeed asynchronously.
+    void layouts_refusalsAndCrudOverIpc()
     {
         IsolatedConfigGuard guard;
         const QString layoutsDir = guard.dataPath() + QStringLiteral("/layouts");
@@ -870,48 +1185,207 @@ private Q_SLOTS:
         const QString id = layout->id().toString();
         reg.layouts.addLayout(layout);
 
-        LayoutDaemonThread daemon(QStringLiteral("test-layout-refusals-daemon"), ConfigDefaults::rulesFilePath(),
-                                  layoutsDir, ConfigDefaults::scrollingTemplatesSubdir());
-        QVERIFY(daemon.startAndWaitReady());
-        LayoutStore store(reg.layouts, reg.sources, reg.templates);
+        TestLayoutIpcServer server(ConfigDefaults::rulesFilePath(), layoutsDir,
+                                   ConfigDefaults::scrollingTemplatesSubdir());
+        QVERIFY(server.start());
+
+        PlacementIpcClient ipc(server.socketPath);
+        LayoutStore store(reg.layouts, reg.sources, reg.templates, nullptr, &ipc);
+        store.subscribeToDaemon();
+        ipc.start();
+        QTRY_VERIFY(ipc.isConnected());
+        QVERIFY(waitForFifoFence(ipc, this));
+
         QSignalSpy failed(&store, &LayoutStore::operationFailed);
         const QString gone = QUuid::createUuid().toString();
         store.deleteLayout(gone);
-        QCOMPARE(failed.count(), 1);
+        QTRY_COMPARE(failed.count(), 1);
         QCOMPARE(failed.at(0).at(0).toString(), PlacementI18n::tr("Could not delete the layout."));
+
         store.duplicateLayout(gone);
-        QCOMPARE(failed.count(), 2);
+        QTRY_COMPARE(failed.count(), 2);
         QCOMPARE(failed.at(1).at(0).toString(), PlacementI18n::tr("Could not duplicate the layout."));
 
+        QSignalSpy added(&store, &LayoutStore::layoutAdded);
         store.duplicateLayout(id);
+        QTRY_COMPARE(added.count(), 1);
+        QVERIFY(!added.at(0).at(0).toString().isEmpty());
+
         store.deleteLayout(id);
+        QTRY_VERIFY(server.layouts.engineLayout(id).isEmpty());
         QCOMPARE(failed.count(), 2);
-        QVERIFY(engineLayout(id).isEmpty());
     }
 
-    /// Scrolling template CRUD calls saveScrollingTemplate,
-    /// duplicateScrollingTemplate, and deleteScrollingTemplate over D-Bus
-    /// against the real LayoutAdaptor without falling into UnknownMethod errors.
-    void scrollingTemplates_dbusCrudMatchesLayoutAdaptor()
+    /// createLayout, importLayout, exportLayout, and edit launchers run
+    /// asynchronously over placement IPC and surface errors cleanly.
+    void layouts_createImportExportAndEditOverIpc()
     {
-        QVERIFY2(QDBusConnection::sessionBus().isConnected(),
-                 "Isolated test session bus must be available for D-Bus CRUD checks");
+        IsolatedConfigGuard guard;
+        const QString layoutsDir = guard.dataPath() + QStringLiteral("/layouts");
+        QVERIFY(QDir().mkpath(layoutsDir));
+        Registries reg;
+        reg.layouts.setLiveReload(false);
+        reg.layouts.setLayoutDirectory(layoutsDir);
 
+        TestLayoutIpcServer server(ConfigDefaults::rulesFilePath(), layoutsDir,
+                                   ConfigDefaults::scrollingTemplatesSubdir());
+        QVERIFY(server.start());
+
+        PlacementIpcClient ipc(server.socketPath);
+        LayoutStore store(reg.layouts, reg.sources, reg.templates, nullptr, &ipc);
+        store.subscribeToDaemon();
+
+        // While disconnected, createLayout fails immediately without blocking.
+        QSignalSpy createFinished(&store, &LayoutStore::layoutCreateFinished);
+        QSignalSpy failed(&store, &LayoutStore::operationFailed);
+        store.createLayout(QStringLiteral("Offline"), QStringLiteral("custom"), 2, false);
+        QCOMPARE(createFinished.count(), 1);
+        QVERIFY(!createFinished.at(0).at(0).toBool());
+        QCOMPARE(failed.count(), 1);
+        createFinished.clear();
+        failed.clear();
+
+        ipc.start();
+        QTRY_VERIFY(ipc.isConnected());
+
+        // Blank canvas ("custom") seeds 1 zone, applies aspectRatioClass, and opens editor.
+        QSignalSpy added(&store, &LayoutStore::layoutAdded);
+        store.createLayout(QStringLiteral("Blank One"), QStringLiteral("custom"), 2, true);
+        QTRY_COMPARE(createFinished.count(), 1);
+        QVERIFY(createFinished.at(0).at(0).toBool());
+        QTRY_COMPARE(added.count(), 1);
+        const QString createdId = added.at(0).at(0).toString();
+        QVERIFY(!createdId.isEmpty());
+        const QJsonObject saved = server.layouts.engineLayout(createdId);
+        QCOMPARE(saved.value(QLatin1String("name")).toString(), QStringLiteral("Blank One"));
+        QCOMPARE(saved.value(QLatin1String("aspectRatioClass")).toString(), QStringLiteral("ultrawide"));
+        QCOMPARE(saved.value(QLatin1String("zones")).toArray().size(), 1);
+        QTRY_COMPARE(server.layouts.editCalls.size(), 1);
+        QCOMPARE(server.layouts.editCalls.first().id, createdId);
+        QVERIFY(server.layouts.editCalls.first().screen.isEmpty());
+        QVERIFY(server.layouts.editCalls.first().kind.isEmpty());
+
+        // Export and re-import the created layout.
+        const QString exportPath = guard.dataPath() + QStringLiteral("/exported.json");
+        store.exportLayout(createdId, exportPath);
+        QTRY_VERIFY(QFileInfo::exists(exportPath));
+        QCOMPARE(failed.count(), 0);
+
+        store.importLayout(exportPath);
+        QTRY_COMPARE(added.count(), 2);
+        QVERIFY(added.at(1).at(0).toString() != createdId);
+
+        // Bad file triggers FILE_ERROR -> user-facing message.
+        const QString badFile = guard.dataPath() + QStringLiteral("/bad-layout.json");
+        {
+            QFile f(badFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("{}");
+        }
+        store.importLayout(badFile);
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(failed.at(0).at(0).toString(), PlacementI18n::tr("That file is not a layout this app can read."));
+
+        // Scrolling template JSON (columns without zones) is rejected up front by importLayout().
+        const QString templateFile = guard.dataPath() + QStringLiteral("/scrolling-template.json");
+        {
+            PhosphorZones::ScrollingTemplate templ;
+            templ.name = QStringLiteral("Not A Zone Layout");
+            templ.columns.append(PhosphorZones::ScrollingTemplateColumn{0.5, 0});
+            QFile f(templateFile);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QJsonDocument(templ.toJson()).toJson(QJsonDocument::Compact));
+        }
+        store.importLayout(templateFile);
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(failed.at(1).at(0).toString(), PlacementI18n::tr("That file is not a layout this app can read."));
+
+        // Edit on screen and edit template pass screen/kind verbatim. NO_EDITOR surfaces an error.
+        store.editLayoutOnScreen(createdId, QStringLiteral("DP-1"));
+        store.editTemplate(QString());
+        QTRY_COMPARE(server.layouts.editCalls.size(), 3);
+        QCOMPARE(server.layouts.editCalls.at(1).screen, QStringLiteral("DP-1"));
+        QCOMPARE(server.layouts.editCalls.at(2).kind, QString(PhosphorPlacementIpc::LayoutKind::Template));
+
+        server.layouts.failEdit = true;
+        store.editLayout(createdId);
+        QTRY_COMPARE(failed.count(), 3);
+        QCOMPARE(failed.at(2).at(0).toString(), PlacementI18n::tr("Could not open the editor."));
+    }
+
+    /// A delayed reply from an earlier createLayout() call is ignored once a
+    /// newer createLayout() call starts, while still reloading the saved list.
+    void createLayout_staleReplyIgnoredAfterSecondCreate()
+    {
+        IsolatedConfigGuard guard;
+        const QString layoutsDir = guard.dataPath() + QStringLiteral("/layouts");
+        QVERIFY(QDir().mkpath(layoutsDir));
+        Registries reg;
+        reg.layouts.setLiveReload(false);
+        reg.layouts.setLayoutDirectory(layoutsDir);
+
+        TestLayoutIpcServer server(ConfigDefaults::rulesFilePath(), layoutsDir,
+                                   ConfigDefaults::scrollingTemplatesSubdir());
+        QVERIFY(server.start());
+
+        PlacementIpcClient ipc(server.socketPath);
+        LayoutStore store(reg.layouts, reg.sources, reg.templates, nullptr, &ipc);
+        store.subscribeToDaemon();
+        ipc.start();
+        QTRY_VERIFY(ipc.isConnected());
+
+        QSignalSpy createFinished(&store, &LayoutStore::layoutCreateFinished);
+        QSignalSpy failed(&store, &LayoutStore::operationFailed);
+
+        server.layouts.deferNextSave = true;
+        store.createLayout(QStringLiteral("First"), QStringLiteral("custom"), 1, true);
+        QTRY_COMPARE(server.layouts.deferredSaves.size(), size_t{1});
+
+        // Second createLayout() supersedes the first before the first replies.
+        store.createLayout(QStringLiteral("Second"), QStringLiteral("custom"), 2, false);
+        QTRY_COMPARE(createFinished.count(), 1);
+        QVERIFY(createFinished.at(0).at(0).toBool());
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(server.layouts.editCalls.size(), 0);
+
+        // Now complete the stale first save. It must not emit layoutCreateFinished
+        // or open the editor, yet the newly saved layout must appear after reload.
+        auto first = std::move(server.layouts.deferredSaves.front());
+        server.layouts.deferredSaves.pop_front();
+        const QJsonValue savedFirst = server.layouts.finishSaveObject(first.payload);
+        const QString firstId = savedFirst.toObject().value(QLatin1StringView("id")).toString();
+        QVERIFY(!firstId.isEmpty());
+        first.reply.finish(savedFirst);
+
+        QTRY_VERIFY(containsId(store.layouts(), firstId));
+        QCOMPARE(createFinished.count(), 1);
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(server.layouts.editCalls.size(), 0);
+    }
+
+    /// Scrolling template CRUD runs over placement IPC (`importFile`, `save`,
+    /// `duplicate`, `remove`) and surfaces refusals cleanly.
+    void scrollingTemplates_ipcCrud()
+    {
         IsolatedConfigGuard guard;
         const QString layoutsDir = guard.dataPath() + QStringLiteral("/layouts");
         QVERIFY(QDir().mkpath(layoutsDir));
 
-        LayoutDaemonThread daemon(QStringLiteral("test-layout-store-daemon"), ConfigDefaults::rulesFilePath(),
-                                  layoutsDir, ConfigDefaults::scrollingTemplatesSubdir());
-        QVERIFY(daemon.startAndWaitReady());
+        TestLayoutIpcServer server(ConfigDefaults::rulesFilePath(), layoutsDir,
+                                   ConfigDefaults::scrollingTemplatesSubdir());
+        QVERIFY(server.start());
 
         Registries reg;
         reg.layouts.setLiveReload(false);
         reg.templates.setLiveReload(false);
 
-        LayoutStore store(reg.layouts, reg.sources, reg.templates);
-        QSignalSpy failed(&store, &LayoutStore::operationFailed);
+        PlacementIpcClient ipc(server.socketPath);
+        LayoutStore store(reg.layouts, reg.sources, reg.templates, nullptr, &ipc);
+        store.subscribeToDaemon();
+        ipc.start();
+        QTRY_VERIFY(ipc.isConnected());
 
+        QSignalSpy failed(&store, &LayoutStore::operationFailed);
         const int initialCount = reg.templates.count();
 
         PhosphorZones::ScrollingTemplate templ;
@@ -925,10 +1399,9 @@ private Q_SLOTS:
         }
 
         store.importTemplate(templatePath);
+        QTRY_COMPARE(reg.templates.count(), initialCount + 1);
         QCOMPARE(failed.count(), 0);
 
-        reg.templates.loadTemplates();
-        QCOMPARE(reg.templates.count(), initialCount + 1);
         QString savedId;
         for (const PhosphorZones::ScrollingTemplate& item : reg.templates.templates()) {
             if (item.name == QStringLiteral("Wide Split")) {
@@ -939,22 +1412,16 @@ private Q_SLOTS:
         QVERIFY(!savedId.isEmpty());
 
         store.duplicateTemplate(savedId);
+        QTRY_COMPARE(reg.templates.count(), initialCount + 2);
         QCOMPARE(failed.count(), 0);
-
-        reg.templates.loadTemplates();
-        QCOMPARE(reg.templates.count(), initialCount + 2);
 
         store.deleteTemplate(savedId);
+        QTRY_VERIFY(!reg.templates.contains(QUuid::fromString(savedId)));
+        QCOMPARE(reg.templates.count(), initialCount + 1);
         QCOMPARE(failed.count(), 0);
 
-        reg.templates.loadTemplates();
-        QVERIFY(!reg.templates.contains(QUuid::fromString(savedId)));
-        QCOMPARE(reg.templates.count(), initialCount + 1);
-
-        // Refusals arrive as valid ReplyMessage answers rather than D-Bus
-        // UnknownMethod errors, proving the wire method names match.
         store.deleteTemplate(QUuid::createUuid().toString());
-        QCOMPARE(failed.count(), 1);
+        QTRY_COMPARE(failed.count(), 1);
         QCOMPARE(failed.at(0).at(0).toString(), PlacementI18n::tr("Could not delete the template."));
 
         const QString namelessPath = guard.dataPath() + QStringLiteral("/nameless.json");
@@ -964,14 +1431,80 @@ private Q_SLOTS:
             out.write("{}");
         }
         store.importTemplate(namelessPath);
-        QCOMPARE(failed.count(), 2);
+        QTRY_COMPARE(failed.count(), 2);
         QCOMPARE(failed.at(1).at(0).toString(),
                  PlacementI18n::tr("Could not save the template: %1")
                      .arg(PlacementI18n::tr("The daemon refused the template. Check that it has a name.")));
 
         store.duplicateTemplate(QUuid::createUuid().toString());
-        QCOMPARE(failed.count(), 3);
+        QTRY_COMPARE(failed.count(), 3);
         QCOMPARE(failed.at(2).at(0).toString(), PlacementI18n::tr("Could not duplicate the template."));
+    }
+
+    /// refreshPrimaryScreenScale queries `screens.list` asynchronously, reacts
+    /// to `screens.changed`, and recalculates device-pixel fixed layouts at the
+    /// reported logical scale.
+    void primaryScreenScale_queriesScreensTargetOverIpc()
+    {
+        QScreen* const primary = PhosphorEngineRuntime::Utils::primaryScreen();
+        if (!primary) {
+            QSKIP("No primary screen");
+        }
+
+        IsolatedConfigGuard guard;
+        const QString layoutsDir = guard.dataPath() + QStringLiteral("/layouts");
+        QVERIFY(QDir().mkpath(layoutsDir));
+        Registries reg;
+        reg.layouts.setLiveReload(false);
+        reg.layouts.setLayoutDirectory(layoutsDir);
+
+        auto* const fixedLayout = new PhosphorZones::Layout(QStringLiteral("DevicePx"));
+        fixedLayout->setFixedGeometryInDevicePixels(true);
+        auto* const zone = new PhosphorZones::Zone(fixedLayout);
+        zone->setZoneNumber(1);
+        zone->setGeometryMode(PhosphorZones::ZoneGeometryMode::Fixed);
+        zone->setFixedGeometry(QRectF(0.0, 0.0, 600.0, 450.0));
+        zone->setRelativeGeometry(QRectF(0.0, 0.0, 1.0, 1.0));
+        fixedLayout->addZone(zone);
+        const QUuid fixedId = fixedLayout->id();
+        reg.layouts.addLayout(fixedLayout);
+
+        TestLayoutIpcServer server(ConfigDefaults::rulesFilePath(), layoutsDir,
+                                   ConfigDefaults::scrollingTemplatesSubdir());
+        const QString primaryId = PhosphorScreens::ScreenIdentity::identifierFor(primary);
+        const QString id = primaryId.isEmpty() ? QStringLiteral("DP-1") : primaryId;
+        PhosphorPlacementIpc::ScreenInfo info;
+        info.screen = id;
+        info.output = primary->name().isEmpty() ? QStringLiteral("DP-1") : primary->name();
+        info.name = info.output;
+        info.geometry = QRect(0, 0, 2560, 1440);
+        info.pixelSize = QSize(3840, 2160); // 1.5x logical scale
+        info.pixelSizeKnown = true;
+        info.primary = true;
+        server.screens.byId.insert(id, info);
+        QVERIFY(server.start());
+
+        PlacementIpcClient ipc(server.socketPath);
+        LayoutStore store(reg.layouts, reg.sources, reg.templates, nullptr, &ipc);
+        store.loadLocal();
+        store.subscribeToDaemon();
+        ipc.start();
+        QTRY_VERIFY(ipc.isConnected());
+
+        QTRY_VERIFY(server.screens.listCalls >= 1);
+        // 600x450 device pixels at 1.5x scale -> 400x300 logical pixels.
+        QTRY_VERIFY(reg.layouts.layoutById(fixedId) != nullptr
+                    && qFuzzyCompare(reg.layouts.layoutById(fixedId)->zone(0)->geometry().width(), 400.0)
+                    && qFuzzyCompare(reg.layouts.layoutById(fixedId)->zone(0)->geometry().height(), 300.0));
+
+        const int before = server.screens.listCalls;
+        server.screens.byId[id].pixelSize = QSize(5120, 2880); // 2.0x logical scale
+        server.screens.emitChanged({id});
+        QTRY_VERIFY(server.screens.listCalls > before);
+        // 600x450 device pixels at 2.0x scale -> 300x225 logical pixels.
+        QTRY_VERIFY(reg.layouts.layoutById(fixedId) != nullptr
+                    && qFuzzyCompare(reg.layouts.layoutById(fixedId)->zone(0)->geometry().width(), 300.0)
+                    && qFuzzyCompare(reg.layouts.layoutById(fixedId)->zone(0)->geometry().height(), 225.0));
     }
 };
 

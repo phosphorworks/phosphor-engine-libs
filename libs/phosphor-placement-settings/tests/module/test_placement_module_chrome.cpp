@@ -263,6 +263,80 @@ private Q_SLOTS:
         const QString text = notified.first().first().toString();
         QVERIFY2(text.startsWith(QLatin1String("Nothing was reset")) && text.contains(rules), qPrintable(text));
     }
+
+    /// Settings apply failures from the placement service format each error
+    /// shape cleanly and ignore empty error lists.
+    void notification_onSettingsApplyFailed()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        QSignalSpy notified(&h.app, &PhosphorControl::ApplicationController::notificationRequested);
+        auto* const edits = h.parts(QStringLiteral("general")).value(QStringLiteral("edits")).value<QObject*>();
+        QVERIFY(edits != nullptr);
+        QVERIFY(edits->parent() != nullptr);
+        QObject* configFile = nullptr;
+        for (QObject* child : edits->parent()->children()) {
+            if (child && child->metaObject()->indexOfSignal("applyFailed(QString,QVariantList)") >= 0) {
+                configFile = child;
+                break;
+            }
+        }
+        QVERIFY(configFile != nullptr);
+
+        const auto emitApplyFailed = [configFile](const QString& file, const QVariantList& errors) {
+            return QMetaObject::invokeMethod(configFile, "applyFailed", Q_ARG(QString, file),
+                                             Q_ARG(QVariantList, errors));
+        };
+
+        // 1. Empty error list produces no notification.
+        QVERIFY(emitApplyFailed(QStringLiteral("config.json"), QVariantList{}));
+        QCOMPARE(notified.count(), 0);
+
+        // 2. Unreadable entry reports file read failure.
+        QVERIFY(emitApplyFailed(QStringLiteral("config.json"),
+                                QVariantList{QVariantMap{{QStringLiteral("key"), QString()},
+                                                         {QStringLiteral("reason"), QStringLiteral("unreadable")}}}));
+        QCOMPARE(notified.count(), 1);
+        QCOMPARE(notified.at(0).at(0).toString(), QStringLiteral("The placement service could not read config.json."));
+
+        // 3. Single keyed error names the key and file.
+        QVERIFY(emitApplyFailed(QStringLiteral("config.json"),
+                                QVariantList{QVariantMap{{QStringLiteral("key"), QStringLiteral("shaderFrameRate")},
+                                                         {QStringLiteral("reason"), QStringLiteral("refused")}}}));
+        QCOMPARE(notified.count(), 2);
+        QCOMPARE(notified.at(1).at(0).toString(),
+                 QStringLiteral("The placement service did not apply shaderFrameRate from config.json."));
+
+        // 4. Single keyless error uses singular phrasing.
+        QVERIFY(emitApplyFailed(QStringLiteral("config.json"),
+                                QVariantList{QVariantMap{{QStringLiteral("key"), QString()},
+                                                         {QStringLiteral("reason"), QStringLiteral("changed")}}}));
+        QCOMPARE(notified.count(), 3);
+        QCOMPARE(notified.at(2).at(0).toString(),
+                 QStringLiteral("The placement service did not apply a setting from config.json."));
+
+        // 5. Mixed keyed + keyless uses total error count.
+        QVERIFY(emitApplyFailed(QStringLiteral("config.json"),
+                                QVariantList{QVariantMap{{QStringLiteral("key"), QStringLiteral("shaderFrameRate")},
+                                                         {QStringLiteral("reason"), QStringLiteral("refused")}},
+                                             QVariantMap{{QStringLiteral("key"), QString()},
+                                                         {QStringLiteral("reason"), QStringLiteral("changed")}}}));
+        QCOMPARE(notified.count(), 4);
+        QCOMPARE(notified.at(3).at(0).toString(),
+                 QStringLiteral("The placement service did not apply 2 settings from config.json."));
+
+        // 6. Multiple keyed errors use distinct key count.
+        QVERIFY(emitApplyFailed(QStringLiteral("config.json"),
+                                QVariantList{QVariantMap{{QStringLiteral("key"), QStringLiteral("shaderFrameRate")},
+                                                         {QStringLiteral("reason"), QStringLiteral("refused")}},
+                                             QVariantMap{{QStringLiteral("key"), QStringLiteral("adjacentThreshold")},
+                                                         {QStringLiteral("reason"), QStringLiteral("changed")}},
+                                             QVariantMap{{QStringLiteral("key"), QStringLiteral("shaderFrameRate")},
+                                                         {QStringLiteral("reason"), QStringLiteral("changed")}}}));
+        QCOMPARE(notified.count(), 5);
+        QCOMPARE(notified.at(4).at(0).toString(),
+                 QStringLiteral("The placement service did not apply 2 settings from config.json."));
+    }
 };
 
 QTEST_MAIN(TestPlacementModuleChrome)

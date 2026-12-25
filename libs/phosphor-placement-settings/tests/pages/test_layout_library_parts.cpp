@@ -163,6 +163,7 @@ private Q_SLOTS:
         LayoutLibrary library(s.store, s.algorithms);
         QSignalSpy imported(&library, &LayoutLibrary::layoutImportFinished);
         QSignalSpy added(&library, &LayoutLibrary::layoutAdded);
+        QSignalSpy createFinished(&library, &LayoutLibrary::layoutCreateFinished);
         QSignalSpy layoutFailed(&library, &LayoutLibrary::layoutOperationFailed);
         QSignalSpy algorithmFailed(&library, &LayoutLibrary::algorithmOperationFailed);
         QSignalSpy created(&library, &LayoutLibrary::algorithmCreated);
@@ -178,9 +179,11 @@ private Q_SLOTS:
         QCOMPARE(algorithmFailed.count(), 2);
 
         Q_EMIT s.store.layoutAdded(QStringLiteral("x"));
+        Q_EMIT s.store.layoutCreateFinished(true, QString());
         Q_EMIT s.store.operationFailed(QStringLiteral("no"));
         Q_EMIT s.algorithms.algorithmCreated(QStringLiteral("spiral"));
         QCOMPARE(added.count(), 1);
+        QCOMPARE(createFinished.count(), 1);
         QCOMPARE(layoutFailed.count(), 1);
         QCOMPARE(created.count(), 1);
     }

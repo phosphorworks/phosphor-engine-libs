@@ -216,7 +216,6 @@ set(phosphorplacementsettings_SRCS
     # Small helpers that several pages share.
     src/utils/animationfileutils.h
     src/utils/animationfileutils.cpp
-    src/utils/dbusutils.h
     src/utils/modifierutils.h
     src/utils/modifierutils.cpp
     src/utils/placementipcclient.h
@@ -231,7 +230,7 @@ set(phosphorplacementsettings_SRCS
     src/utils/virtualscreenutils.cpp
 )
 
-find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core DBus Gui Qml Quick)
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core Gui Qml Quick)
 
 # The phosphor-libs packages: targets of the same build under CPM, else
 # installed packages (the Nix build).
@@ -274,7 +273,7 @@ endif()
 if(NOT TARGET PhosphorPlacementIpc::PhosphorPlacementIpc)
     find_package(PhosphorPlacementIpc CONFIG REQUIRED)
 endif()
-if(NOT TARGET PhosphorProtocol::PhosphorProtocol)
+if(NOT TARGET PhosphorProtocol::Types)
     find_package(PhosphorProtocol CONFIG REQUIRED)
 endif()
 if(NOT TARGET PhosphorRules::PhosphorRules)
@@ -311,7 +310,6 @@ target_compile_features(PhosphorPlacementSettings PUBLIC cxx_std_23)
 target_link_libraries(PhosphorPlacementSettings
     PUBLIC
         Qt6::Core
-        Qt6::DBus
         Qt6::Gui
         Qt6::Qml
         Qt6::Quick
@@ -329,7 +327,7 @@ target_link_libraries(PhosphorPlacementSettings
         PhosphorLayoutApi::PhosphorLayoutApi
         PhosphorPlacementIpc::PhosphorPlacementIpc
         PhosphorPointer::PhosphorPointer
-        PhosphorProtocol::PhosphorProtocol
+        PhosphorProtocol::Types
         PhosphorRendering::PhosphorRendering
         PhosphorRules::PhosphorRules
         PhosphorScreens::PhosphorScreens

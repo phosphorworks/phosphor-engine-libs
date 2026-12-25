@@ -3,7 +3,7 @@
 
 // Per-page dirty tracking of SettingsSession: the value truth of each
 // page and the hooks that turn settings changes into dirty marks.
-//   * onSettings/ExternalSettingsChanged, onExternalEditorSettingsChanged,
+//   * onSettings/ExternalSettingsChanged, onSettingsApplied,
 //     adoptExternalConfigKeepingEdits: NOTIFY → dirty / reload hooks
 //   * maybeDrainPendingExternalReload: adopt a reload deferred while dirty
 //   * setNeedsSave / isPageDirty: the dirty marks and the value truth
@@ -29,19 +29,24 @@
 #include "rules/rulecontroller.h"
 #include "services/pageregistry.h"
 #include "services/stagingservice.h"
+#include "utils/placementipcclient.h"
 
 #include <PhosphorEngineRuntime/ConfigMigrationHost.h>
 
 #include <PhosphorEngineRuntime/Logging.h>
 
 #include <PhosphorAnimation/ShaderProfileTree.h>
+#include <PhosphorPlacementIpc/Names.h>
 #include <PhosphorSurface/DecorationProfileTree.h>
 
 #include <PhosphorEngineRuntime/SettingsSchema.h>
 
 #include <QDebug>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QTimer>
+#include <QVariantMap>
 
 namespace PhosphorPlacementSettings {
 
@@ -114,9 +119,6 @@ void SettingsSession::onExternalSettingsChanged()
     if (m_saving) {
         return;
     }
-    // This path adopts everything the Editor.* one would, so an editor-only
-    // adoption queued by the same daemon reload has nothing left to do.
-    m_editorAdoptionQueued = false;
     // Compare disk against our committed baseline first. With async file
     // watching in the daemon, the daemon's settingsChanged broadcast for our
     // own Save arrives ~100 ms later after m_saving is already false. When
@@ -137,6 +139,68 @@ void SettingsSession::onExternalSettingsChanged()
     reloadCleanExternalState();
 }
 
+void SettingsSession::onSettingsApplied(const QJsonObject& payload, bool fromStatusCatchUp)
+{
+    const QString file = payload.value(QLatin1StringView("file")).toString();
+    if (file.isEmpty()) {
+        return;
+    }
+    const QString hash = payload.value(QLatin1StringView("hash")).toString();
+    const QJsonArray rawErrors = payload.value(QLatin1StringView("errors")).toArray();
+
+    QVariantList errors;
+    bool unreadable = false;
+    for (const QJsonValue& value : rawErrors) {
+        if (!value.isObject()) {
+            continue;
+        }
+        const QJsonObject entry = value.toObject();
+        const QString reason = entry.value(QLatin1StringView("reason")).toString();
+        if (reason != QLatin1StringView("refused") && reason != QLatin1StringView("changed")
+            && reason != QLatin1StringView("unreadable")) {
+            continue;
+        }
+        const QString key = entry.value(QLatin1StringView("key")).toString();
+        if (reason == QLatin1StringView("unreadable")) {
+            unreadable = true;
+        }
+        errors.append(QVariantMap{{QStringLiteral("key"), key}, {QStringLiteral("reason"), reason}});
+    }
+
+    const QString ownConfigName = QFileInfo(m_s.settings->configFilePath()).fileName();
+    if (file == ownConfigName && !unreadable) {
+        // Any readable apply for config.json (even one with refused/changed keys)
+        // clears configUnreadable and detects newly quarantined copies.
+        if (m_s.settings->configUnreadable()) {
+            recoverReadableConfig();
+        }
+        // SettingsTarget::refreshValues() omits Editor.* keys, so settings.changed
+        // never fires for Editor.*-only edits. Live settings.applied carries the
+        // new file hash, so reload untouched keys when disk moved past baseline.
+        if (!fromStatusCatchUp) {
+            onExternalSettingsChanged();
+        }
+    }
+
+    if (errors.isEmpty()) {
+        m_lastAppliedErrorKey.remove(file);
+        return;
+    }
+
+    const QString signature =
+        hash + QLatin1Char('|') + QString::fromUtf8(QJsonDocument(rawErrors).toJson(QJsonDocument::Compact));
+    if (m_lastAppliedErrorKey.value(file) == signature) {
+        return;
+    }
+    m_lastAppliedErrorKey.insert(file, signature);
+
+    qCWarning(lcCore) << "Placement host reported settings.applied errors for" << file << "count:" << errors.size();
+    if (unreadable && file == ownConfigName) {
+        adoptExternalConfigKeepingEdits();
+    }
+    Q_EMIT settingsApplyFailed(file, errors);
+}
+
 void SettingsSession::reloadCleanExternalState()
 {
     // No page of the module owns a key of the host, so an unsaved edit of
@@ -155,30 +219,7 @@ void SettingsSession::reloadCleanExternalState()
     }
 }
 
-void SettingsSession::onExternalEditorSettingsChanged()
-{
-    // Same echo rule as onExternalSettingsChanged: a Save of the Editor page
-    // reloads the daemon, whose answer arrives while m_saving is still held.
-    if (m_saving) {
-        return;
-    }
-    // Queued one turn: a daemon reload that moved other keys as well sends
-    // settingsChanged right after this, and its handler adopts everything, so
-    // reparsing here too would be the same work twice.
-    if (m_editorAdoptionQueued) {
-        return;
-    }
-    m_editorAdoptionQueued = true;
-    QTimer::singleShot(0, this, [this]() {
-        if (!m_editorAdoptionQueued) {
-            return;
-        }
-        m_editorAdoptionQueued = false;
-        adoptExternalConfigKeepingEdits();
-    });
-}
-
-void SettingsSession::onDaemonReady()
+void SettingsSession::recoverReadableConfig()
 {
     if (!m_s.settings->configUnreadable()) {
         return;
@@ -202,6 +243,32 @@ void SettingsSession::onDaemonReady()
             break;
         }
     }
+}
+
+void SettingsSession::fetchSettingsStatus()
+{
+    const quint64 gen = ++m_statusGen;
+    if (!m_ipc || !m_ipc->isConnected()) {
+        return;
+    }
+    m_ipc->call(PhosphorPlacementIpc::Target::Settings, QLatin1StringView("status"), {}, this,
+                [this, gen](const PhosphorIpc::IpcReply& reply) {
+                    if (gen != m_statusGen || reply.isError() || !reply.result.isObject()) {
+                        return;
+                    }
+                    const QJsonArray applied = reply.result.toObject().value(QLatin1StringView("applied")).toArray();
+                    for (const QJsonValue& entry : applied) {
+                        if (entry.isObject()) {
+                            onSettingsApplied(entry.toObject(), /*fromStatusCatchUp=*/true);
+                        }
+                    }
+                });
+}
+
+void SettingsSession::onDaemonReady()
+{
+    recoverReadableConfig();
+    fetchSettingsStatus();
 }
 
 QHash<QString, QDateTime> SettingsSession::quarantineCopyStamps(const QString& configPath)

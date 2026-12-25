@@ -10,11 +10,14 @@
 
 #include <QDateTime>
 #include <QHash>
+#include <QJsonObject>
 #include <QLatin1String>
 #include <QObject>
+#include <QPointer>
 #include <QSet>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 
 namespace PhosphorRules {
 class RuleStore;
@@ -26,6 +29,7 @@ class AnimationsPageController;
 class LayoutStore;
 class NamedWorkspaces;
 class PageRegistry;
+class PlacementIpcClient;
 class PlacementOrder;
 class ProfilePageController;
 class RuleController;
@@ -69,6 +73,7 @@ public:
         AnimationsPageController* animations = nullptr;
         RuleController* rules = nullptr;
         ProfilePageController* profiles = nullptr;
+        PlacementIpcClient* ipc = nullptr;
     };
 
     /// Why a reset or save refused, carried by `pageResetFailed` and
@@ -101,6 +106,7 @@ public:
     /// call, so the root can fill them later. It notes the health of the
     /// config file now.
     explicit SettingsSession(const Services& services, QObject* parent = nullptr);
+    ~SettingsSession() override;
 
     /// True when a Save has something to write: a page is marked dirty.
     bool needsSave() const;
@@ -215,10 +221,9 @@ public:
     /// announces the change, so that the slot cards of every mode refresh.
     void markQuickLayoutSlotsEdited();
 
-    /// Subscribes to the daemon's settings, readiness, rule and quick layout
-    /// slot broadcasts.
-    /// Each failed subscription is appended to @p failed.
-    void subscribeToDaemon(QStringList& failed);
+    /// Subscribes to the placement host's settings, applied-file, rule and
+    /// quick-layout-slot IPC events.
+    void subscribeToDaemon();
 
 public Q_SLOTS:
     void onSettingsPropertyChanged();
@@ -285,6 +290,10 @@ Q_SIGNALS:
     /// and this module now run without it (on defaults, or on what the host
     /// migrated from an older file). @p backupPath is where the old file went.
     void configQuarantined(const QString& backupPath);
+    /// The placement host read @p file and reported one or more settings that
+    /// could not be applied (`refused`, `changed`, or `unreadable`). Each entry
+    /// in @p errors is `{key, reason}`.
+    void settingsApplyFailed(const QString& file, const QVariantList& errors);
     /// A quick layout slot of any mode changed: an edit, a reset, a discard
     /// or a change in the daemon. Each QuickLayoutSlots part follows it.
     void quickLayoutSlotsChanged();
@@ -295,19 +304,12 @@ Q_SIGNALS:
 
 private Q_SLOTS:
     void onExternalSettingsChanged();
-    /// The daemon's editorSettingsChanged: at least one Editor.* key moved.
-    /// They all live in the config store, so the edit-preserving store reload
-    /// adopts them whether or not this process has unsaved edits, without the
-    /// full reload (rules, layouts, screens) onExternalSettingsChanged runs.
-    /// When other keys moved too, settingsChanged follows and its handler
-    /// adopts everything, so this one is queued a turn and skipped then.
-    void onExternalEditorSettingsChanged();
-    /// The daemon's LayoutRegistry.daemonReady: its startup, including the
-    /// config migration that may move an unreadable config.json aside, is
-    /// done. If this app is holding a stand-in for an unreadable file, look
-    /// at it again now.
+    /// The placement host came up on IPC: its startup, including any config
+    /// migration that may move an unreadable config.json aside, is done. If
+    /// this app is holding a stand-in for an unreadable file, look at it again
+    /// now.
     void onDaemonReady();
-    /// Daemon Rules.rulesChanged → reload the local rule store so the
+    /// Daemon rules.changed -> reload the local rule store so the
     /// in-process LayoutRegistry assignment cascade sees rule edits.
     void reloadLocalRuleStore(bool persisted);
     /// Re-read Settings::configUnreadable() into the property, announcing a
@@ -317,6 +319,16 @@ private Q_SLOTS:
     void refreshConfigUnreadable();
 
 private:
+    /// Handles a `settings.applied` IPC event (or an entry returned by
+    /// `settings.status` catch-up) carrying the file name, content hash, and
+    /// any refused/changed/unreadable errors reported by the host.
+    void onSettingsApplied(const QJsonObject& payload, bool fromStatusCatchUp = false);
+    /// Re-reads an unreadable config.json and emits configQuarantined when the
+    /// host moved a broken file aside.
+    void recoverReadableConfig();
+    /// Queries `settings.status` on connect/reconnect to catch up any
+    /// pre-existing `settings.applied` errors.
+    void fetchSettingsStatus();
     /// Adopt whatever is on disk as the session's state: reload settings and the
     /// local rule store, re-fetch the daemon's rules into the rules page, refresh
     /// screens and layouts, and drop every staged edit. Shared by load() (the
@@ -361,6 +373,17 @@ private:
     static QHash<QString, QDateTime> quarantineCopyStamps(const QString& configPath);
 
     const Services& m_s;
+    QPointer<PlacementIpcClient> m_ipc;
+    int m_settingsChangedSub = 0;
+    int m_settingsAppliedSub = 0;
+    int m_rulesChangedSub = 0;
+    int m_slotsChangedSub = 0;
+    bool m_subscribed = false;
+    /// Last reported settings.applied error signature per file, to avoid
+    /// repeating identical error notifications. Cleared on a clean apply for
+    /// that file.
+    QHash<QString, QString> m_lastAppliedErrorKey;
+    quint64 m_statusGen = 0;
     bool m_saving = false;
     bool m_loading = false;
     /// A daemon settingsChanged broadcast arrived while local edits were
@@ -372,9 +395,6 @@ private:
     /// the adoption already took the external keys and per-screen members, and
     /// the save writes only this process's changes.
     bool m_pendingExternalReload = false;
-    /// An editorSettingsChanged adoption is queued for the next event-loop
-    /// turn; onExternalSettingsChanged clears it, since it adopts a superset.
-    bool m_editorAdoptionQueued = false;
     bool m_configUnreadable = false;
     /// The quarantine copies of config.json that existed when it was found
     /// unreadable, so onDaemonReady can tell which one a daemon start made.

@@ -15,7 +15,6 @@
 
 #include "pages/animationpagescope.h"
 #include "pages/decorationpagescope.h"
-#include "utils/dbusutils.h"
 #include "pages/animationspagecontroller.h"
 #include "pages/placementorder.h"
 #include "pages/virtualscreenstaging.h"
@@ -34,7 +33,6 @@
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
-#include <QDBusArgument>
 #include <QDebug>
 #include <QSet>
 #include <QStringList>

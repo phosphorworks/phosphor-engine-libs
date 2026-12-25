@@ -135,6 +135,7 @@ void forwardSessionSignals(SettingsSession& session, EditActions& edits, ConfigF
                      &ConfigFileState::unreadableChanged);
     QObject::connect(&session, &SettingsSession::configWriteFailed, &configFile, &ConfigFileState::writeFailed);
     QObject::connect(&session, &SettingsSession::configQuarantined, &configFile, &ConfigFileState::quarantined);
+    QObject::connect(&session, &SettingsSession::settingsApplyFailed, &configFile, &ConfigFileState::applyFailed);
     if (transfer != nullptr) {
         QObject::connect(transfer, &SettingsTransfer::imported, &session, &SettingsSession::adoptImportedFiles);
     }
