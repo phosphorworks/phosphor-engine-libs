@@ -1229,7 +1229,15 @@ private Q_SLOTS:
         lock.type = QString(PhosphorEngineRules::ActionType::LockContext);
         lock.params.insert(PhosphorEngineRules::ActionParam::Value, true);
         const QUuid id = assignmentId(1);
-        for (Layout* const layout : {m_first, m_second}) {
+        const auto assign = [this](Layout* layout) {
+            m_registry->assignLayout(kScreen, 1, QString(), layout);
+        };
+        const auto save = [this](Layout* layout) {
+            AssignmentEntry entry;
+            entry.snappingLayout = layout->id().toString();
+            QVERIFY(m_registry->saveAssignmentEntries({{kScreen, 1, QString(), entry}}));
+        };
+        const auto check = [&](Layout* layout, bool isOffWithLock, const std::function<void(Layout*)>& write) {
             QVERIFY(m_store->setAllRules({}));
             m_registry->assignLayout(kScreen, 1, QString(), m_first);
             PhosphorRules::Rule mixed = *m_store->ruleSet().ruleById(id);
@@ -1238,18 +1246,30 @@ private Q_SLOTS:
             PhosphorRules::Rule off = mixed;
             off.id = QUuid::createUuid();
             off.enabled = false;
+            if (!isOffWithLock) {
+                off.actions.removeAll(lock);
+            }
             QVERIFY(m_store->addRule(off));
             m_registry->clearAssignment(kScreen, 1, QString());
             QCOMPARE(m_store->ruleSet().ruleById(id)->actions, QList<PhosphorRules::RuleAction>{lock});
             QCOMPARE(m_store->ruleSet().ruleById(off.id)->actions, off.actions);
 
-            m_registry->assignLayout(kScreen, 1, QString(), layout);
+            write(layout);
             QCOMPARE(m_registry->layoutForScreen(kScreen, 1, QString()), layout);
             QCOMPARE(m_store->ruleSet().rules().size(), 2);
             QCOMPARE(m_store->ruleSet().ruleById(id)->actions.size(), 3);
             const PhosphorRules::Rule kept = *m_store->ruleSet().ruleById(off.id);
             QVERIFY(!kept.enabled);
             QCOMPARE(kept.actions, off.actions);
+        };
+        for (Layout* const layout : {m_first, m_second}) {
+            for (const bool isOffWithLock : {true, false}) {
+                check(layout, isOffWithLock, assign);
+                check(layout, isOffWithLock, save);
+                if (QTest::currentTestFailed()) {
+                    return;
+                }
+            }
         }
     }
 };
