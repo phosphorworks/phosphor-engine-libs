@@ -922,9 +922,7 @@ void Settings::reloadMembersKeepingEdits()
     m_memberBase = captureMemberState();
     // Usually no member was changed in memory. The values of the file are
     // then the result.
-    if (base.zoneSelector == now.zoneSelector && base.scrollingZoneSelector == now.scrollingZoneSelector
-        && base.autotile == now.autotile && base.scrolling == now.scrolling
-        && base.virtualScreens == now.virtualScreens) {
+    if (base == now) {
         return;
     }
 
@@ -986,7 +984,7 @@ void Settings::reloadMembersKeepingEdits()
             if (was != base.virtualScreens.constEnd()) {
                 m_virtualScreenConfigs.remove(id);
             }
-        } else if (was == base.virtualScreens.constEnd() || !(*was == *is)) {
+        } else if (was == base.virtualScreens.constEnd() || !was->approxEqual(*is)) {
             m_virtualScreenConfigs.insert(id, *is);
         }
     }

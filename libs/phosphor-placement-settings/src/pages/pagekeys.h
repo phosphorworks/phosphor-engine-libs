@@ -134,6 +134,11 @@ constexpr int QUICK_LAYOUT_SLOT_COUNT = PhosphorProtocol::Service::QuickLayoutSl
 /// notification of the module (module/placementchrome.cpp).
 bool isLibraryPage(const QString& page);
 
+/// The pages whose only dirty state in the session is their mark: they show
+/// no setting that they own. An edit of a setting never marks one of them,
+/// because nothing could take that mark away again.
+bool isMarkOnlyPage(const QString& page);
+
 /// Every animation leaf shares one staging domain and one ShaderProfileTree
 /// key, but Reset/Discard/dirty are scoped per leaf. See animationPageScope.
 bool isAnimationPage(const QString& page);

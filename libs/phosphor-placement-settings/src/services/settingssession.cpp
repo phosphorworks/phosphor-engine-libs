@@ -129,7 +129,7 @@ void SettingsSession::connectSettingsEdits()
         }
     });
 
-    // Per-screen override maps have no Q_PROPERTY, so the meta-object loop
+    // Per-screen override maps and splits have no Q_PROPERTY, so the meta-object loop
     // above never wires their change signals. Connect them explicitly. The
     // Settings layer emits these ONLY when an override actually changes. A
     // no-op write (same value) or a rejected key early-returns without
@@ -146,7 +146,7 @@ void SettingsSession::connectSettingsEdits()
     for (void (Settings::*signal)() :
          {&Settings::perScreenAutotileSettingsChanged, &Settings::perScreenSnappingSettingsChanged,
           &Settings::perScreenZoneSelectorSettingsChanged, &Settings::perScreenScrollingZoneSelectorSettingsChanged,
-          &Settings::perScreenScrollingSettingsChanged}) {
+          &Settings::perScreenScrollingSettingsChanged, &Settings::virtualScreenConfigsChanged}) {
         connect(m_s.settings, signal, this, &SettingsSession::onValueBlindSettingsChanged);
     }
 }
@@ -296,6 +296,8 @@ void SettingsSession::save()
             // in-flight guards and emit their applyResult signals
             // without racing this controller's deferred state reset.
             Q_EMIT savingFinished();
+            // An edit of the event-loop turn after the save has no mark yet.
+            settleUnmarkedEdits();
         });
     });
 

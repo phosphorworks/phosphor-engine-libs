@@ -593,28 +593,33 @@ void Settings::reloadPreservingLocalEdits()
     qCDebug(lcConfig) << "Settings reloaded with unsaved edits kept";
 }
 
+namespace {
+
+/// Whether both have the same splits, with the float tolerance of the setter.
+bool sameSplits(const QHash<QString, PhosphorScreens::VirtualScreenConfig>& a,
+                const QHash<QString, PhosphorScreens::VirtualScreenConfig>& b)
+{
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (auto it = a.constBegin(); it != a.constEnd(); ++it) {
+        const auto other = b.constFind(it.key());
+        if (other == b.constEnd() || !other.value().approxEqual(it.value())) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 bool Settings::adoptExternalChanges()
 {
     const QHash<QString, QVariantMap> baselineBefore = m_baseline;
     const MemberState memberBaseBefore = m_memberBase;
     const bool unreadableBefore = configUnreadable();
     reloadFromDisk(true);
-    const bool virtualBaseMoved = [&] {
-        if (memberBaseBefore.virtualScreens.size() != m_memberBase.virtualScreens.size()) {
-            return true;
-        }
-        for (auto it = m_memberBase.virtualScreens.constBegin(); it != m_memberBase.virtualScreens.constEnd(); ++it) {
-            const auto was = memberBaseBefore.virtualScreens.constFind(it.key());
-            if (was == memberBaseBefore.virtualScreens.constEnd() || !was.value().approxEqual(it.value())) {
-                return true;
-            }
-        }
-        return false;
-    }();
-    return m_baseline != baselineBefore || memberBaseBefore.zoneSelector != m_memberBase.zoneSelector
-        || memberBaseBefore.scrollingZoneSelector != m_memberBase.scrollingZoneSelector
-        || memberBaseBefore.autotile != m_memberBase.autotile || memberBaseBefore.scrolling != m_memberBase.scrolling
-        || virtualBaseMoved || configUnreadable() != unreadableBefore;
+    return m_baseline != baselineBefore || memberBaseBefore != m_memberBase || configUnreadable() != unreadableBefore;
 }
 
 Settings::AnnouncedState Settings::captureAnnouncedState(bool withDisableLists) const
@@ -871,18 +876,7 @@ void Settings::announceMoved(const AnnouncedState& before)
     // The virtual-screen configs reach the screen manager through
     // virtualScreenConfigsChanged. Compared with the float tolerance of the
     // setter, so a value that only went through a JSON round trip is no change.
-    const bool virtualScreensChanged = [&] {
-        if (membersBefore.virtualScreens.size() != m_virtualScreenConfigs.size()) {
-            return true;
-        }
-        for (auto it = m_virtualScreenConfigs.constBegin(); it != m_virtualScreenConfigs.constEnd(); ++it) {
-            const auto was = membersBefore.virtualScreens.constFind(it.key());
-            if (was == membersBefore.virtualScreens.constEnd() || !was.value().approxEqual(it.value())) {
-                return true;
-            }
-        }
-        return false;
-    }();
+    const bool virtualScreensChanged = !sameSplits(membersBefore.virtualScreens, m_virtualScreenConfigs);
 
     // Emit NOTIFY signals for every Q_PROPERTY whose value changed. load()
     // sets members directly (not via setters), so without this loop QML
@@ -1203,11 +1197,26 @@ QList<Settings::LocalEdit> Settings::collectLocalEdits() const
 
 bool Settings::hasModifiedKeys() const
 {
+    return hasModifiedKeyOtherThan({});
+}
+
+bool Settings::hasUnsavedOwnEdits() const
+{
+    return hasModifiedKeyOtherThan(m_hostKeys) || hasUnsavedScreenEdits();
+}
+
+bool Settings::hasUnsavedScreenEdits() const
+{
+    return captureMemberState() != m_memberBase;
+}
+
+bool Settings::hasModifiedKeyOtherThan(const QList<std::pair<QString, QString>>& ignored) const
+{
     const SettingsPreview::Pause pause(*m_preview);
     const auto& schema = m_store->schema();
     for (auto it = schema.groups.constBegin(); it != schema.groups.constEnd(); ++it) {
         for (const auto& def : it.value()) {
-            if (isKeyModified(it.key(), def.key)) {
+            if (isKeyModified(it.key(), def.key) && !ignored.contains(std::pair{it.key(), def.key})) {
                 return true;
             }
         }
@@ -1236,6 +1245,13 @@ void Settings::reapplyLocalEdits(const QList<LocalEdit>& edits, const QVariantLi
             m_store->write(edit.group, edit.key, edit.value);
         }
     }
+}
+
+bool Settings::MemberState::operator==(const MemberState& other) const
+{
+    return zoneSelector == other.zoneSelector && scrollingZoneSelector == other.scrollingZoneSelector
+        && autotile == other.autotile && scrolling == other.scrolling
+        && sameSplits(virtualScreens, other.virtualScreens);
 }
 
 Settings::MemberState Settings::captureMemberState() const

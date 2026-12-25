@@ -2603,6 +2603,13 @@ public:
     bool isKeyModified(const QString& group, const QString& key) const;
     /// True when a key of the schema carries an unsaved edit.
     bool hasModifiedKeys() const;
+    /// True when a save has an edit to write: a key that is not of the host
+    /// (hostSchemaKeys()), which the host stages and saves itself, or an
+    /// override of one screen or a split of a screen, which have no key.
+    bool hasUnsavedOwnEdits() const;
+    /// True when a save has an override of one screen or a split of a screen
+    /// to write.
+    bool hasUnsavedScreenEdits() const;
 
     /// Per-page Discard: revert each key to the committed baseline. Bracketed
     /// by the same re-emit as load() so QML bindings update: the Q_PROPERTY
@@ -2956,6 +2963,9 @@ private:
         QHash<QString, QVariantMap> autotile;
         QHash<QString, QVariantMap> scrolling;
         QHash<QString, PhosphorScreens::VirtualScreenConfig> virtualScreens;
+
+        /// The splits compare with the float tolerance of their setter.
+        bool operator==(const MemberState& other) const;
     };
     MemberState captureMemberState() const;
 
@@ -3194,6 +3204,9 @@ private:
     // groups are spread over settingsschema.cpp and its per-domain
     // settingsschema_*.cpp siblings.
     std::unique_ptr<PhosphorConfig::Store> m_store;
+    /// Whether a declared key that is not in @p ignored is modified.
+    bool hasModifiedKeyOtherThan(const QList<std::pair<QString, QString>>& ignored) const;
+
     /// The keys the host's extension declares (hostSchemaKeys()), fixed for
     /// this instance's life like the schema its store was built from.
     const QList<std::pair<QString, QString>> m_hostKeys = hostSchemaKeys();

@@ -292,7 +292,8 @@ void PageRegistry::setActivePage(const QString& page)
     showPage(target);
 }
 
-void PageRegistry::markEdited(const std::function<bool(const QString&)>& isDirty)
+void PageRegistry::markEdited(const std::function<bool(const QString&)>& isDirty,
+                              const std::function<bool(const QString&)>& canHold)
 {
     // The target is the top of the external-edit stack when it is set: a
     // control outside the page that the user views edits the settings of
@@ -311,6 +312,9 @@ void PageRegistry::markEdited(const std::function<bool(const QString&)>& isDirty
             break;
         }
     }
+    if (!target.isEmpty() && canHold && !canHold(target)) {
+        target.clear();
+    }
     // While the host shows a page of another module, or none, an edit
     // outside an envelope has no target. It is still a staged write of the
     // config, and Apply saves only while a page is dirty, so dropping it
@@ -319,25 +323,11 @@ void PageRegistry::markEdited(const std::function<bool(const QString&)>& isDirty
     // cannot see it, and a later Discard of a marked page must not take it.
     // The reconcile of the session drops it once the store holds no edit.
     if (target.isEmpty()) {
-        bool changed = false;
+        const BatchScope batch(*this);
         if (isDirty) {
-            for (const QString& page : validPageNames()) {
-                if (!isDirty(page)) {
-                    continue;
-                }
-                if (!m_dirtyPages.contains(page)) {
-                    m_dirtyPages.insert(page);
-                    changed = true;
-                }
-            }
+            markDirtyPages(isDirty);
         }
-        if (!m_unattributedEdit) {
-            m_unattributedEdit = true;
-            changed = true;
-        }
-        if (changed) {
-            announceDirtyPages();
-        }
+        keepUnattributedEdit();
         return;
     }
     // A parent category (registered in the page tree but not a navigable
@@ -376,6 +366,11 @@ void PageRegistry::setValueBlindDirty()
     }
 }
 
+void PageRegistry::clearValueBlindDirty()
+{
+    m_valueBlindDirty = false;
+}
+
 void PageRegistry::dropUnattributedEdit(const std::function<bool()>& storeHasEdits)
 {
     if (!m_unattributedEdit || m_valueBlindDirty || !storeHasEdits || storeHasEdits()) {
@@ -383,6 +378,28 @@ void PageRegistry::dropUnattributedEdit(const std::function<bool()>& storeHasEdi
     }
     m_unattributedEdit = false;
     announceDirtyPages();
+}
+
+void PageRegistry::markDirtyPages(const std::function<bool(const QString&)>& isDirty)
+{
+    bool changed = false;
+    for (const QString& page : validPageNames()) {
+        if (!m_dirtyPages.contains(page) && isDirty(page)) {
+            m_dirtyPages.insert(page);
+            changed = true;
+        }
+    }
+    if (changed) {
+        announceDirtyPages();
+    }
+}
+
+void PageRegistry::keepUnattributedEdit()
+{
+    if (!m_unattributedEdit) {
+        m_unattributedEdit = true;
+        announceDirtyPages();
+    }
 }
 
 void PageRegistry::recomputeDirtyPages(const std::function<bool(const QString&)>& isDirty)
@@ -398,10 +415,9 @@ void PageRegistry::recomputeDirtyPages(const std::function<bool(const QString&)>
         if (isDirty(page))
             m_dirtyPages.insert(page);
     }
-    // A recompute is a clean transition unconditionally: any value-blind
-    // (per-screen) edit was reset with everything else, so drop the reconcile
-    // latch even when the recomputed membership happens to match. An edit
-    // with no page was reset the same way.
+    // No page can answer for a value-blind (per-screen) edit or an edit with
+    // no page, so both go. The caller either reset these edits, or looks at
+    // the store after this (keepUnattributedEdit).
     m_valueBlindDirty = false;
     m_unattributedEdit = false;
     if (m_dirtyPages != before || hadUnattributedEdit) {

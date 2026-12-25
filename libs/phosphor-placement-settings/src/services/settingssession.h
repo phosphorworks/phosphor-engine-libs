@@ -228,8 +228,9 @@ public:
 public Q_SLOTS:
     void onSettingsPropertyChanged();
     /// Dirty-marks like onSettingsPropertyChanged but for edits whose value
-    /// no page manifest can see (the per-screen overrides): latches the
-    /// value-based dirty reconcile off until the next clean transition.
+    /// no page manifest can see (the per-screen overrides and the splits):
+    /// latches the value-based dirty reconcile off until the next clean
+    /// transition, or until each such value is back to its saved state.
     void onValueBlindSettingsChanged();
     /// Reload deferred by onExternalSettingsChanged() while edits were
     /// pending. Fire it once the app is fully clean again. Connected to
@@ -366,9 +367,16 @@ private:
     /// (one per event-loop turn) so a value edited back to its committed
     /// state drops its dirty mark instead of stranding needsSave().
     void scheduleDirtyReconcile();
-    /// Drop an edit with no page once the store holds no unsaved edit
-    /// (PageRegistry::dropUnattributedEdit).
-    void dropUnattributedEdit();
+    /// Mark the page of an edit of a setting. A page that shows no setting of
+    /// its own (isMarkOnlyPage) does not get the mark.
+    /// While a page is open and @p canWait is true, the queued reconcile
+    /// finds the page of such an edit, one time for a burst of edits.
+    void markSettingEdited(bool canWait);
+    /// Match the edits that have no mark to the store: drop an edit with no
+    /// page once the store holds no unsaved edit, and mark the page of each
+    /// edit in the store when no mark is left. Runs after each reconcile, in
+    /// its batch.
+    void settleUnmarkedEdits();
     /// The quarantine copies of @p configPath with their change times.
     static QHash<QString, QDateTime> quarantineCopyStamps(const QString& configPath);
 
