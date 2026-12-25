@@ -30,8 +30,9 @@ were split out of phosphor-libs, with their history, in November 2026.
 - Each library is `libs/phosphor-<name>/` with its own `CMakeLists.txt`, `project()`, `include/`, `src/`, `tests/`
   and find_package config, so it also configures alone. The root `CMakeLists.txt` adds them in dependency order (a
   library that `find_package()`s a sibling comes after it).
-- `phosphor-placement-ipc` also builds `PhosphorPlacementIpcHost` (`PHOSPHORPLACEMENTIPCHOST_EXPORT`, a CMake package
-  of its own), with the headers in `<PhosphorPlacementIpc/...>` and the namespace `PhosphorPlacementIpc`.
+- `phosphor-placement-ipc` also builds `PhosphorPlacementIpcHost` (`PHOSPHORPLACEMENTIPCHOST_EXPORT`) and
+  `PhosphorPlacementIpcBridge` (`PHOSPHORPLACEMENTIPCBRIDGE_EXPORT`). Each is a CMake package of its own, with the
+  headers in `<PhosphorPlacementIpc/...>` and the namespace `PhosphorPlacementIpc`.
 - Headers are `<PhosphorX/...>`, the target `PhosphorX::PhosphorX`, the export macro `PHOSPHORX_EXPORT` and the
   namespace `PhosphorX`. `phosphor-context-resolver` uses `<PhosphorContext/...>`, the namespace `PhosphorContext` and
   `PHOSPHORCONTEXTRESOLVER_EXPORT`. `phosphor-workspaces` also builds `PhosphorWorkspacesPlasma`
