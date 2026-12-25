@@ -41,6 +41,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   move to the zones of the new layout. Before, the layout changed and the windows stayed in the old zones. The new signal
   `LayoutRegistry::outsideRuleEdit()` tells of a rule edit that did not come from the registry, and
   `ScreenReshapeTracker::noteEdited()` records the screens that it changes.
+- `phosphor-zones`: a rule edit that moves a saved assignment to another monitor, desktop or activity ends the layout
+  switch for the session in the old place too. Before, the old place kept the switched layout.
 - `phosphor-zones`: an edit of a rule that is off no longer ends a layout switch for the session. Before, the layout
   went back to the saved one, and the snapped windows stayed in the old zones.
 - `phosphor-engine-runtime`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that the engine floats does not

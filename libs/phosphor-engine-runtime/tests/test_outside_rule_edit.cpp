@@ -216,7 +216,7 @@ private Q_SLOTS:
         QTest::addColumn<int>("switchedDesktop");
         QTest::addColumn<QString>("edit");
         for (const int desktop : {-1, 0, 1}) {
-            for (const char* edit : {"other layout", "other layout and gap", "removed"}) {
+            for (const char* edit : {"other layout", "other layout and gap", "removed", "moved"}) {
                 QTest::addRow("switch of desktop %d, %s", desktop, edit) << desktop << QString::fromLatin1(edit);
             }
         }
@@ -253,6 +253,9 @@ private Q_SLOTS:
         QList<Rule> rules;
         if (edit.startsWith(QLatin1String("other layout"))) {
             rules.append(assignment(m_next, 1));
+        }
+        if (edit == QLatin1String("moved")) {
+            rules.append(assignment(m_saved, 2));
         }
         if (edit.endsWith(QLatin1String("gap"))) {
             Rule gap;

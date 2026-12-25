@@ -340,18 +340,26 @@ void LayoutRegistry::onRulesChangedForSession()
     if (m_ownRuleWriteDepth > 0) {
         return;
     }
-    // A rule that is off before and after the edit assigns nothing.
+    // A rule that is off assigns nothing. An edit can move a rule to another
+    // context or turn it off, so the old rule counts too.
     QList<PhosphorRules::Rule> changed;
+    const auto note = [&changed](const PhosphorRules::Rule& rule) {
+        if (rule.enabled) {
+            changed.append(rule);
+        }
+    };
     for (auto it = current.constBegin(); it != current.constEnd(); ++it) {
         const auto before = previous.constFind(it.key());
-        const bool known = before != previous.constEnd();
-        if ((it.value().enabled || (known && before.value().enabled)) && !(known && before.value() == it.value())) {
-            changed.append(it.value());
+        if (before == previous.constEnd()) {
+            note(it.value());
+        } else if (!(before.value() == it.value())) {
+            note(before.value());
+            note(it.value());
         }
     }
     for (auto it = previous.constBegin(); it != previous.constEnd(); ++it) {
-        if (it.value().enabled && !current.contains(it.key())) {
-            changed.append(it.value());
+        if (!current.contains(it.key())) {
+            note(it.value());
         }
     }
     QSet<QPair<QString, int>> affected;

@@ -583,6 +583,22 @@ private Q_SLOTS:
         QCOMPARE(m_registry->layoutForScreen(Screen, Desktop, QString()), m_second);
     }
 
+    void outsideRuleEditThatMovesTheAssignment_dropsSessionSwitch()
+    {
+        namespace Bridge = PhosphorEngineRules::ContextRuleBridge;
+        PhosphorRules::Rule rule =
+            Bridge::makeAssignmentRule(QStringLiteral("Tiles"), Screen, Desktop, QString(), QStringLiteral("autotile"),
+                                       QString(), QStringLiteral("bsp"), 1000, QString());
+        rule.id = QUuid::createUuid();
+        QVERIFY(m_store->addRule(rule));
+        m_registry->cycleToNextLayout(Screen);
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+
+        rule.match = Bridge::makeContextMatch(Screen, Desktop + 1, QString());
+        QVERIFY(m_store->updateRule(rule));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+    }
+
     /// A rule that is off assigns nothing, so only the edit that turns it on or off ends the session switch.
     void outsideRuleEditOfARuleThatIsOff_keepsSessionSwitch()
     {
