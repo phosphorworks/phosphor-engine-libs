@@ -424,7 +424,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   The same happens now when the desktop gets a snapping layout, by an assignment, a switch for the session or a rule.
 - `phosphor-engine-runtime`: a desktop that is not on screen and goes from tiling to scrolling, or back, leaves the
   engine of its old mode, and `windowsReleased` names its windows. Before, the old engine held them, and the new one
-  never got them. The new engine finds their order.
+  never got them. The new engine finds their order, also when the screen scrolls on the desktop in view.
+- `phosphor-engine-runtime`: a desktop that gets another mode while its activity is not on screen leaves the engine of
+  its old mode when the activity is shown. Its windows go to their zones or free positions, or to the new engine.
+  Before, the old engine held them, and they kept their old positions.
+- `phosphor-engine-runtime`: windows that get their places back out of view, or because another activity is shown, go
+  there in a `restate` batch and not in a `resnap` batch. So Snap Assist does not open after it.
 - `phosphor-engine-runtime`: a window on several desktops has a place on each desktop that tiles or scrolls, also when
   another desktop of it has the other mode. Before, only the engine that got the window first had it. Each engine keeps
   its own float of the window, and the window tracker has the one of the desktop on screen.

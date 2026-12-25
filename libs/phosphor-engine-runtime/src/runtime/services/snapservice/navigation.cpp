@@ -252,7 +252,8 @@ void SnapService::reapplySnapZones(const QStringList& screens)
 
 QSet<QString> SnapService::layOutAfterTiling(const QSet<QString>& screens, const QHash<QString, int>& zonePositions,
                                              const LayoutLookup& layoutFor,
-                                             const QList<PhosphorEngine::PlacementStateKey>& hidden)
+                                             const QList<PhosphorEngine::PlacementStateKey>& hidden,
+                                             const QHash<QString, QRect>* stated)
 {
     if (!m_engine || !m_adaptor || !m_adaptor->service()) {
         return {};
@@ -281,17 +282,27 @@ QSet<QString> SnapService::layOutAfterTiling(const QSet<QString>& screens, const
             entry.targetZoneIds.clear();
             entry.targetGeometry = geometry;
         }
+        laidOut.insert(entry.windowId);
+        if (holdsOne && stated && stated->value(entry.windowId) == entry.targetGeometry) {
+            return;
+        }
         // The user did not snap the window: its zone is not the last used one.
         entry.restatement = true;
         entries.append(entry);
-        laidOut.insert(entry.windowId);
     };
+    bool changesView = false;
     for (const QString& screenId : resolveSnapModeScreensForResnap(QString())) {
         if (!screens.contains(screenId)) {
             continue;
         }
         for (const ZoneAssignmentEntry& entry : m_engine->calculateResnapFromCurrentAssignments(screenId)) {
-            layOut(screenId, entry);
+            // A switch leaves the windows of the other desktops where they are.
+            const bool isInView = windows->isOnDesktop(entry.windowId, m_adaptor->currentDesktopForScreen(screenId));
+            const qsizetype before = entries.size();
+            if (isInView || !stated) {
+                layOut(screenId, entry);
+            }
+            changesView = changesView || (isInView && !stated && entries.size() > before);
         }
     }
     for (const PhosphorEngine::PlacementStateKey& context : hidden) {
@@ -302,7 +313,7 @@ QSet<QString> SnapService::layOutAfterTiling(const QSet<QString>& screens, const
             }
         }
     }
-    commitBatch(entries, QStringLiteral("resnap"));
+    commitBatch(entries, changesView ? QStringLiteral("resnap") : QStringLiteral("restate"));
     return laidOut;
 }
 
