@@ -4,13 +4,14 @@
 #pragma once
 
 #include <PhosphorControl/PageController.h>
-#include <QDBusPendingCall>
 #include <QJSValue>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QtTypes>
 
 #include <functional>
 #include <optional>
@@ -27,6 +28,8 @@ class RuleStore;
 
 namespace PhosphorPlacementSettings {
 
+class PlacementIpcClient;
+
 /**
  * @brief Q_PROPERTY surface for the unified "Rules" settings page.
  *
@@ -35,13 +38,14 @@ namespace PhosphorPlacementSettings {
  * (`QAbstractListModel`) and a staging copy of the rule set:
  *
  *   1. On construction (and on an external `rules.json` reload while the page
- *      is clean) it loads the rule set from the injected `RuleStore` (or, in
- *      legacy test harnesses without a store, over D-Bus) into the model.
+ *      is clean) it loads the rule set from the injected `RuleStore` (or, when
+ *      no store is injected, asynchronously over placement IPC or an injected
+ *      `DaemonCalls` seam) into the model.
  *   2. Every QML CRUD call mutates the in-memory model and flips the dirty bit.
  *   3. On `apply()` the staged rule set writes directly to `rules.json`
- *      through the locked, 3-way-merged `RuleStore` (falling back to D-Bus
- *      `setAllRules` only when no `RuleStore` is injected). The daemon watches
- *      `rules.json` and reloads automatically.
+ *      through the locked, 3-way-merged `RuleStore` (falling back to the
+ *      injected async `DaemonCalls::setAllRules` seam only when no `RuleStore`
+ *      is injected). The daemon watches `rules.json` and reloads automatically.
  *   4. On `revert()` the staged set reloads from `RuleStore` (or re-fetches
  *      from the daemon when no store is injected) and drops staged edits.
  *
@@ -52,7 +56,8 @@ namespace PhosphorPlacementSettings {
  * `discard()`, and the load path of `SettingsSession` drives `revert()`.
  *
  * The controller encapsulates both the direct `RuleStore` persistence path and
- * the legacy D-Bus fallback. The model and QML never touch storage or the wire.
+ * the async IPC / daemon-callback fallback. The model and QML never touch
+ * storage or the wire.
  */
 class RuleController : public PhosphorControl::PageController
 {
@@ -100,20 +105,35 @@ public:
     /// module page.
     explicit RuleController(const QString& id, QObject* parent = nullptr);
     /// Direct RuleStore-backed constructor. Reads and writes rules.json through
-    /// @p store (locked + 3-way merged) with no D-Bus push or fetch calls.
+    /// @p store (locked + 3-way merged) with no wire push or fetch calls.
     RuleController(const QString& id, PhosphorRules::RuleStore* store, QObject* parent = nullptr);
-    /// The two asynchronous daemon calls of the controller. The default
-    /// calls org.phosphor_works.Placement.Rules on the session bus. A test
-    /// gives completed calls (QDBusPendingCall::fromCompletedCall) to the
-    /// constructor, so it never reads or writes the rules of a running
-    /// daemon, also not in the first fetch. An empty member keeps the
-    /// default call.
+    /// The asynchronous reply of a daemon rule fetch or push.
+    struct DaemonReply
+    {
+        bool ok = false;
+        /// Serialized RuleSet JSON for getAllRules. Unused for setAllRules.
+        QString payload;
+        /// Whether the daemon accepted every rule in setAllRules.
+        bool accepted = false;
+        QString errorMessage;
+        /// False when the call failed because the operation is unsupported
+        /// rather than a connectivity or transport failure.
+        bool transportFailure = true;
+    };
+    /// Asynchronous daemon calls when no local RuleStore is injected. With an
+    /// injected PlacementIpcClient, an empty @c getAllRules defaults to
+    /// placement IPC (`rules.list`). Rule writes (`setAllRules`) and managed
+    /// resets (`resetManagedDefaults`) are RuleStore-only or injected-seam-only
+    /// because placement IPC exposes rules read-only. Without an IPC client,
+    /// empty members fail asynchronously as disconnected so headless tests
+    /// never touch an ambient socket.
     struct DaemonCalls
     {
-        std::function<QDBusPendingCall()> getAllRules;
-        std::function<QDBusPendingCall(const QString& rulesJson)> setAllRules;
+        std::function<void(std::function<void(DaemonReply)>)> getAllRules;
+        std::function<void(const QString& rulesJson, std::function<void(DaemonReply)>)> setAllRules;
+        std::function<void()> resetManagedDefaults;
     };
-    RuleController(const QString& id, DaemonCalls calls, QObject* parent = nullptr);
+    RuleController(const QString& id, DaemonCalls calls, QObject* parent = nullptr, PlacementIpcClient* ipc = nullptr);
     ~RuleController() override;
 
     /// PhosphorControl::StagingDomain contract. apply() dispatches
@@ -252,10 +272,10 @@ public:
     /// is then left empty and `daemonReachable` is false.
     Q_INVOKABLE void reload();
 
-    /// Push the staged rule set to the daemon via QDBusPendingCallWatcher and
-    /// emit the inherited `applyResult(ok, error)` signal on the reply. UI
-    /// threads never block waiting for the daemon (a stuck/firewalled daemon
-    /// would otherwise freeze the whole Settings window).
+    /// Push the staged rule set asynchronously and emit the inherited
+    /// `applyResult(ok, error)` signal on the reply. UI threads never block
+    /// waiting for the daemon (a stuck daemon would otherwise freeze the
+    /// Settings window).
     ///
     /// This is the live save path: `apply()` (the StagingDomain slot
     /// `SettingsSession::save()` drives) dispatches through
@@ -283,7 +303,7 @@ public:
     /// are discarded when the daemon snapshot lands, because the reply handler
     /// unconditionally replaces the model with the fetched set. Callers
     /// should avoid surfacing edit UI between `revert()` and
-    /// `revertFinished()`. That window is short (a single D-Bus round-trip)
+    /// `revertFinished()`. That window is short (a single IPC round-trip)
     /// and the "Discard" affordance that drives revert is itself a modal
     /// confirmation, so a user editing during the window is not a realistic
     /// path. Documenting the discard semantics rather than blocking edits
@@ -312,14 +332,8 @@ public:
     /// baseline without a live daemon.
     void captureSavedSnapshot();
 
-    /// Fire-and-forget D-Bus call for the GLOBAL Restore Defaults path
-    /// (org.phosphor_works.Placement.Rules.resetManagedDefaults): asks the
-    /// daemon to reload its rule store from disk, so it picks up the
-    /// settings side's reset of rules.json (the dropped per-mode disable
-    /// rules) instead of writing its stale copy back on its next save. It
-    /// creates and removes no rule. The daemon broadcasts rulesChanged only
-    /// when the reloaded set differs; SettingsSession::defaults() pairs
-    /// this with revert() to reload the model.
+    /// Reload the local rule store (or invoke the optional daemon reset hook
+    /// when no store is injected) after a global Restore Defaults reset.
     void resetManagedDefaults();
 
     /// Stage a resolved USER rule subset (non-managed) into the live model,
@@ -327,7 +341,7 @@ public:
     /// renormalizing priorities. Leaves the committed snapshot untouched so the
     /// Rules page reports dirty and the normal Save commits it. Used by the
     /// settings-profiles feature when a profile is activated. The whole-set
-    /// replacement matches the daemon's setAllRules D-Bus contract.
+    /// replacement matches the whole-set rule persistence contract.
     void stageUserRules(const QList<PhosphorRules::Rule>& userRules);
 
     /// Moves the desktops that the staged rules and the saved snapshot name
@@ -589,7 +603,7 @@ Q_SIGNALS:
     void rulesLoaded();
     /// Emitted on the async reply path that resolves a user-driven `revert()`
     /// call (Discard). `success` is true iff the re-fetch landed and the
-    /// staged edits were dropped; false on a D-Bus / daemon error, in which
+    /// staged edits were dropped. It is false on an IPC or host error, in which
     /// case the staged edits are intentionally preserved (the page stays
     /// dirty). The composition root holds a PERMANENT listener (its
     /// constructor) that re-derives the rule-backed pages' dirty state by
@@ -617,52 +631,28 @@ private:
     void setDaemonReachable(bool reachable);
     void setDaemonChangedWhileDirty(bool changed);
 
-    /// Subscribe / unsubscribe the rulesChanged → reload() D-Bus
-    /// pipe. Routed through these private helpers (rather than
-    /// inlining the QDBusConnection calls in the ctor/dtor) so the
-    /// (service, path, interface, signal, slot) tuple is captured in
-    /// exactly one place. Without this, a rename of the signal name
-    /// must touch BOTH ends of the connect+disconnect pair or the
-    /// dtor leaks a dangling slot binding referencing the destroyed
-    /// controller.
-    bool subscribeRulesChanged();
+    /// Subscribe / unsubscribe the `rules.changed` placement IPC event when
+    /// running in IPC-backed mode (no local RuleStore).
+    void subscribeRulesChanged();
     void unsubscribeRulesChanged();
-
-    /// Canonical (service, path, interface, signal) tuple for the
-    /// rulesChanged D-Bus signal. Used by both subscribe / unsubscribe
-    /// helpers so a rename of any field touches exactly one place. The
-    /// dtor's disconnect must spell the same tuple as the ctor's connect
-    /// or the bus keeps a dangling slot reference.
-    struct RulesChangedSubscription
-    {
-        QString service;
-        QString objectPath;
-        QString interface;
-        QString signalName;
-    };
-    static RulesChangedSubscription rulesChangedSubscriptionArgs();
 
     /// Re-fetch the rule set from the daemon and load it into the model. The
     /// fetch is asynchronous. The function returns immediately and the model
-    /// is repopulated on the D-Bus reply. On success the dirty +
+    /// is repopulated on the reply. On success the dirty +
     /// `daemonChangedWhileDirty` bits are cleared in the reply handler and
-    /// `rulesLoaded()` is emitted; on a D-Bus error `daemonReachable` is
+    /// `rulesLoaded()` is emitted. On an error `daemonReachable` is
     /// cleared and the staged model is left untouched. The public `reload()`
     /// slot guards on the dirty bit so a daemon broadcast can't stomp staged
-    /// edits; `revert()` calls this directly to bypass that guard.
+    /// edits. `revert()` calls this directly to bypass that guard.
     /// @p fromRevert tags this fetch as originating from an explicit
     /// revert() (true) vs. ctor/reload() (false). The reply handler
-    /// only emits revertFinished when fromRevert is true. Each
-    /// watcher carries the bool through its lambda capture, so a
-    /// concurrent daemon broadcast (reload path) can't spoof a
-    /// `revertFinished(true)` while a real revert is in flight on a
-    /// sibling watcher.
+    /// only emits revertFinished when fromRevert is true.
     void fetchAndLoad(bool fromRevert = false);
 
-    /// Dispatch `setAllRules` to the daemon via QDBusPendingCallWatcher and
-    /// emit applyResult on the reply. Returns false ONLY for the up-front
-    /// validation failure (a rule was rejected client-side). The async leg
-    /// covers transport errors via the applyResult signal.
+    /// Dispatch `setAllRules` asynchronously and emit applyResult on the
+    /// reply. Returns false ONLY for the up-front validation failure (a rule
+    /// was rejected client-side). The async leg covers transport errors via
+    /// the applyResult signal.
     bool pushToDaemonAsync(const QList<PhosphorRules::Rule>& rules);
     /// The setAllRules payload of @p rules, or std::nullopt when a rule
     /// fails the client-side validation.
@@ -673,7 +663,7 @@ private:
     void sendPush(const QList<PhosphorRules::Rule>& rules, const QString& payload, bool conflictAtDispatch,
                   bool repush);
     /// The reply of a push of @p rules (sendPush).
-    void onPushReply(const QDBusPendingCall& call, const QList<PhosphorRules::Rule>& rules, bool conflictAtDispatch,
+    void onPushReply(const DaemonReply& reply, const QList<PhosphorRules::Rule>& rules, bool conflictAtDispatch,
                      bool repush);
     /// A push that the daemon refused or that failed on the wire. Emits
     /// applyResult(false, @p message), restores the conflict flag, and
@@ -716,7 +706,10 @@ private:
     std::optional<QList<PhosphorRules::Rule>> m_daemonRulesWhileDirty;
     /// See setWindowRulesHeldProvider.
     std::function<bool()> m_windowRulesHeld;
-    static DaemonCalls withDefaults(DaemonCalls calls);
+    DaemonCalls withDefaults(DaemonCalls calls);
+    QPointer<PlacementIpcClient> m_ipc;
+    int m_rulesChangedSub = 0;
+    quint64 m_fetchGen = 0;
     DaemonCalls m_daemonCalls;
     /// The set that the setAllRules push on the wire sends, moved by every
     /// renumber heard since the push went out. std::nullopt while no push
@@ -726,12 +719,6 @@ private:
     bool m_dirty = false;
     bool m_daemonReachable = false;
     bool m_daemonChangedWhileDirty = false;
-    /// Tracks whether the `rulesChanged` D-Bus subscription is currently
-    /// active. Set true on a successful subscribeRulesChanged(), false on
-    /// failure / disconnect. setDaemonReachable() consults this to retry
-    /// the subscription when the daemon comes up after a failed initial
-    /// connect (e.g. the daemon was down when the controller was built).
-    bool m_rulesChangedSubscribed = false;
     /// In-flight guard for the StagingDomain discard() entry point.
     /// Set true on discard() dispatch, cleared in the one-shot
     /// revertFinished handler. A second discard() while the first
@@ -742,7 +729,7 @@ private:
     /// Symmetric guard for the StagingDomain apply() entry point. Set while
     /// a save is on the wire, its second push included, and cleared before
     /// the applyResult emit that ends the save (onPushReply, failPush).
-    /// Refuses re-entrant apply() while a setAllRules D-Bus call is still
+    /// Refuses re-entrant apply() while a setAllRules push is still
     /// outstanding. Without this, a second apply() dispatches a duplicate
     /// setAllRules push, and the reply lambdas race on setDirty(false) +
     /// applyResult emission.
@@ -753,7 +740,7 @@ private:
     /// side, so a skipped signal is a foreign write, or, after a failed
     /// second push, the echo of the first push. failPush re-latches the
     /// conflict from it, and fetches to compare the sets when no conflict
-    /// was latched at dispatch. On a successful push, D-Bus FIFO ordering
+    /// was latched at dispatch. On a successful push, IPC FIFO ordering
     /// makes any signal inside the window our echo or a write that ours
     /// superseded, so it is dropped.
     bool m_reloadSkippedDuringCommit = false;

@@ -20,15 +20,16 @@ LayoutLibrary::LayoutLibrary(LayoutStore& layouts, AlgorithmService& algorithms,
     , m_algorithms(algorithms)
 {
     connect(&m_layouts, &LayoutStore::layoutAdded, this, &LayoutLibrary::layoutAdded);
+    connect(&m_layouts, &LayoutStore::layoutCreateFinished, this, &LayoutLibrary::layoutCreateFinished);
     connect(&m_layouts, &LayoutStore::layoutImportFinished, this, &LayoutLibrary::layoutImportFinished);
     connect(&m_layouts, &LayoutStore::operationFailed, this, &LayoutLibrary::layoutOperationFailed);
     connect(&m_algorithms, &AlgorithmService::algorithmCreated, this, &LayoutLibrary::algorithmCreated);
     connect(&m_algorithms, &AlgorithmService::algorithmOperationFailed, this, &LayoutLibrary::algorithmOperationFailed);
 }
 
-bool LayoutLibrary::createLayout(const QString& name, const QString& type, int aspectRatioClass, bool openInEditor)
+void LayoutLibrary::createLayout(const QString& name, const QString& type, int aspectRatioClass, bool openInEditor)
 {
-    return m_layouts.createLayout(name, type, aspectRatioClass, openInEditor);
+    m_layouts.createLayout(name, type, aspectRatioClass, openInEditor);
 }
 
 void LayoutLibrary::editLayout(const QString& layoutId)

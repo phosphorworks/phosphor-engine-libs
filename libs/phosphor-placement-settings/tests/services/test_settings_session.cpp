@@ -15,32 +15,42 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
 
-#include "placementsettingsnamespace.h"
-#include "helpers/TestHost.h"
 #include "helpers/IsolatedConfigGuard.h"
+#include "helpers/TestHost.h"
 #include "pages/namedworkspaces.h"
 #include "pages/pagekeys.h"
 #include "pages/placementorder.h"
 #include "pages/settingscatalog.h"
 #include "pages/virtualscreenstaging.h"
+#include "placementsettingsnamespace.h"
 #include "services/externaleditscope.h"
 #include "services/layoutstore.h"
 #include "services/pageregistry.h"
 #include "services/settingssession.h"
 #include "services/settingsstagingdomain.h"
 #include "services/stagingservice.h"
+#include "utils/placementipcclient.h"
 #include "utils/screenhelper.h"
 
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/LayoutBundleBuilder.h>
 #include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorIpc/IpcCallContext.h>
+#include <PhosphorIpc/IpcRouter.h>
 #include <PhosphorLayoutApi/LayoutSourceBundle.h>
+#include <PhosphorPlacementIpc/Names.h>
+#include <PhosphorRules/MatchExpression.h>
+#include <PhosphorRules/Rule.h>
+#include <PhosphorRules/RuleAction.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
@@ -126,6 +136,149 @@ void settle()
     QCoreApplication::processEvents();
     QCoreApplication::processEvents();
 }
+
+class FakeSessionSettingsTarget : public QObject, protected PhosphorIpc::IpcCallContext
+{
+    Q_OBJECT
+public:
+    QJsonArray appliedStatus;
+
+    Q_INVOKABLE QJsonValue status()
+    {
+        return QJsonObject{{QStringLiteral("revision"), m_rev}, {QStringLiteral("applied"), appliedStatus}};
+    }
+
+    void emitChanged(const QStringList& keys = {})
+    {
+        Q_EMIT changed(QJsonObject{{QStringLiteral("revision"), ++m_rev},
+                                   {QStringLiteral("keys"), QJsonArray::fromStringList(keys)}});
+    }
+
+    void emitApplied(const QString& file, const QString& hash, const QJsonArray& errors)
+    {
+        const QJsonObject entry{{QStringLiteral("file"), file},
+                                {QStringLiteral("revision"), ++m_fileRev},
+                                {QStringLiteral("hash"), hash},
+                                {QStringLiteral("errors"), errors}};
+        appliedStatus = QJsonArray{entry};
+        Q_EMIT applied(entry);
+    }
+
+Q_SIGNALS:
+    void changed(const QJsonObject& change);
+    void applied(const QJsonObject& file);
+
+private:
+    qint64 m_rev = 0;
+    qint64 m_fileRev = 0;
+};
+
+class FakeSessionRulesTarget : public QObject, protected PhosphorIpc::IpcCallContext
+{
+    Q_OBJECT
+public:
+    void emitChanged(bool persisted = true)
+    {
+        Q_EMIT changed(QJsonObject{{QStringLiteral("revision"), ++m_rev},
+                                   {QStringLiteral("changed"), QJsonArray{}},
+                                   {QStringLiteral("removed"), QJsonArray{}},
+                                   {QStringLiteral("persisted"), persisted}});
+    }
+
+Q_SIGNALS:
+    void changed(const QJsonObject& change);
+
+private:
+    qint64 m_rev = 0;
+};
+
+class FakeSessionAssignmentsTarget : public QObject, protected PhosphorIpc::IpcCallContext
+{
+    Q_OBJECT
+public:
+    void emitSlotsChanged()
+    {
+        Q_EMIT slotsChanged(QJsonObject{{QStringLiteral("revision"), ++m_rev}});
+    }
+
+Q_SIGNALS:
+    void slotsChanged(const QJsonObject& change);
+
+private:
+    qint64 m_rev = 0;
+};
+
+struct SessionIpcServer
+{
+    QTemporaryDir dir;
+    QString socketPath;
+    FakeSessionSettingsTarget settings;
+    FakeSessionRulesTarget rules;
+    FakeSessionAssignmentsTarget assignments;
+    std::unique_ptr<PhosphorIpc::IpcRouter> router;
+
+    SessionIpcServer()
+    {
+        if (dir.isValid()) {
+            socketPath = dir.filePath(QStringLiteral("session.sock"));
+        }
+        QObject::connect(&settings, &FakeSessionSettingsTarget::changed, &settings, [this](const QJsonObject& payload) {
+            if (router) {
+                router->broadcastEvent(QString(PhosphorPlacementIpc::Target::Settings),
+                                       QString(PhosphorPlacementIpc::Event::Changed), {payload});
+            }
+        });
+        QObject::connect(&settings, &FakeSessionSettingsTarget::applied, &settings, [this](const QJsonObject& payload) {
+            if (router) {
+                router->broadcastEvent(QString(PhosphorPlacementIpc::Target::Settings),
+                                       QString(PhosphorPlacementIpc::Event::Applied), {payload});
+            }
+        });
+        QObject::connect(&rules, &FakeSessionRulesTarget::changed, &rules, [this](const QJsonObject& payload) {
+            if (router) {
+                router->broadcastEvent(QString(PhosphorPlacementIpc::Target::Rules),
+                                       QString(PhosphorPlacementIpc::Event::Changed), {payload});
+            }
+        });
+        QObject::connect(&assignments, &FakeSessionAssignmentsTarget::slotsChanged, &assignments,
+                         [this](const QJsonObject& payload) {
+                             if (router) {
+                                 router->broadcastEvent(QString(PhosphorPlacementIpc::Target::Assignments),
+                                                        QString(PhosphorPlacementIpc::Event::SlotsChanged), {payload});
+                             }
+                         });
+    }
+
+    ~SessionIpcServer()
+    {
+        stop();
+    }
+
+    [[nodiscard]] bool start()
+    {
+        if (!dir.isValid() || socketPath.isEmpty()) {
+            return false;
+        }
+        router = std::make_unique<PhosphorIpc::IpcRouter>();
+        const bool ok = router->registerTarget(QString(PhosphorPlacementIpc::Target::Settings), &settings)
+            && router->registerTarget(QString(PhosphorPlacementIpc::Target::Rules), &rules)
+            && router->registerTarget(QString(PhosphorPlacementIpc::Target::Assignments), &assignments)
+            && router->start(socketPath);
+        if (!ok) {
+            router.reset();
+            return false;
+        }
+        return true;
+    }
+
+    void stop()
+    {
+        if (router) {
+            router->stop();
+            router.reset();
+        }
+    }
+};
 
 } // namespace
 
@@ -929,6 +1082,160 @@ private Q_SLOTS:
         QVERIFY(!f.staging.flushAssignments(f.layouts, {}));
         const PhosphorZones::AssignmentEntry entry = f.layouts.exactContextEntry(QStringLiteral("DP-1"), 0, QString());
         QVERIFY(entry.scrollingTemplateLayout != PhosphorZones::NoScrollingTemplate);
+    }
+
+    /// SettingsSession subscribes over PlacementIpcClient to settings.changed,
+    /// rules.changed, assignments.slotsChanged, and settings.applied, surfacing
+    /// refused/changed/unreadable apply errors with deduplication and clean
+    /// disconnect/reconnect recovery.
+    void ipc_eventsAndSettingsAppliedErrorReporting()
+    {
+        SessionIpcServer server;
+        QVERIFY(server.start());
+
+        // Declare ipc before Fixture so ~SettingsSession() unsubscribes while ipc is alive.
+        PlacementIpcClient ipc(server.socketPath);
+        Fixture f;
+        f.services.ipc = &ipc;
+        f.session->subscribeToDaemon();
+
+        const QString cfgName = QFileInfo(f.settings.configFilePath()).fileName();
+        const QJsonArray preExistingErrors{
+            QJsonObject{{QStringLiteral("key"), QStringLiteral("shaderFrameRate")},
+                        {QStringLiteral("reason"), QStringLiteral("refused")}},
+        };
+        server.settings.appliedStatus = QJsonArray{QJsonObject{{QStringLiteral("file"), cfgName},
+                                                               {QStringLiteral("revision"), 1},
+                                                               {QStringLiteral("hash"), QStringLiteral("hash-boot")},
+                                                               {QStringLiteral("errors"), preExistingErrors}}};
+
+        QSignalSpy applyFailed(f.session.get(), &SettingsSession::settingsApplyFailed);
+        ipc.start();
+        QTRY_VERIFY(ipc.isConnected());
+
+        // 0. Pre-existing settings.status error is reported on ready() and deduplicated across reconnect.
+        QTRY_COMPARE(applyFailed.count(), 1);
+        QCOMPARE(applyFailed.at(0).at(0).toString(), cfgName);
+        QCOMPARE(applyFailed.at(0).at(1).toList().size(), 1);
+
+        server.stop();
+        QTRY_VERIFY(!ipc.isConnected());
+        QVERIFY(server.start());
+        QTRY_VERIFY(ipc.isConnected());
+        bool fenced = false;
+        ipc.call(PhosphorPlacementIpc::Target::Settings, QLatin1StringView("status"), {}, this,
+                 [&fenced](const PhosphorIpc::IpcReply&) {
+                     fenced = true;
+                 });
+        QTRY_VERIFY(fenced);
+        QCOMPARE(applyFailed.count(), 1);
+
+        // Clear pre-existing status error before live event checks.
+        server.settings.emitApplied(cfgName, QStringLiteral("hash-init-clean"), QJsonArray{});
+        fenced = false;
+        ipc.call(PhosphorPlacementIpc::Target::Settings, QLatin1StringView("status"), {}, this,
+                 [&fenced](const PhosphorIpc::IpcReply&) {
+                     fenced = true;
+                 });
+        QTRY_VERIFY(fenced);
+
+        // 1. settings.changed triggers external config reload while preserving local edits.
+        const int externalThreshold = (f.settings.adjacentThreshold() == 22) ? 30 : 22;
+        {
+            Settings other;
+            other.setAdjacentThreshold(externalThreshold);
+            QVERIFY(other.save());
+        }
+        server.settings.emitChanged({QStringLiteral("adjacentThreshold")});
+        QTRY_COMPARE(f.settings.adjacentThreshold(), externalThreshold);
+
+        // 1b. Clean settings.applied reloads external Editor.* edits even when settings.changed does not fire.
+        const bool flippedGrid = !f.settings.editorGridSnappingEnabled();
+        {
+            Settings other;
+            other.setEditorGridSnappingEnabled(flippedGrid);
+            QVERIFY(other.save());
+        }
+        server.settings.emitApplied(cfgName, QStringLiteral("hash-editor-edit"), QJsonArray{});
+        QTRY_COMPARE(f.settings.editorGridSnappingEnabled(), flippedGrid);
+
+        // 2. rules.changed reloads localRuleStore from disk.
+        {
+            PhosphorRules::Rule rule;
+            rule.id = QUuid::createUuid();
+            rule.name = QStringLiteral("IPC rule");
+            rule.match = PhosphorRules::MatchExpression::makeLeaf(
+                PhosphorRules::Field::AppId, PhosphorRules::Operator::Equals, QStringLiteral("ipc-app"));
+            PhosphorRules::RuleAction act;
+            act.type = QString(PhosphorEngineRules::ActionType::Float);
+            rule.actions = {act};
+            PhosphorRules::RuleStore other(ConfigDefaults::rulesFilePath());
+            QVERIFY(other.setAllRules({rule}));
+        }
+        server.rules.emitChanged(true);
+        QTRY_COMPARE(f.rules.count(), 1);
+
+        // 3. assignments.slotsChanged forwards quickLayoutSlotsChanged().
+        QSignalSpy slotsSpy(f.session.get(), &SettingsSession::quickLayoutSlotsChanged);
+        server.assignments.emitSlotsChanged();
+        QTRY_COMPARE(slotsSpy.count(), 1);
+
+        // 4. settings.applied with refused/changed errors emits settingsApplyFailed,
+        // deduplicates identical hash+errors, and clears on clean apply.
+        const QJsonArray keyErrors{
+            QJsonObject{{QStringLiteral("key"), QStringLiteral("shaderFrameRate")},
+                        {QStringLiteral("reason"), QStringLiteral("refused")}},
+            QJsonObject{{QStringLiteral("key"), QStringLiteral("adjacentThreshold")},
+                        {QStringLiteral("reason"), QStringLiteral("changed")}},
+        };
+        server.settings.emitApplied(cfgName, QStringLiteral("hash-1"), keyErrors);
+        QTRY_COMPARE(applyFailed.count(), 2);
+        QCOMPARE(applyFailed.at(1).at(0).toString(), cfgName);
+        QCOMPARE(applyFailed.at(1).at(1).toList().size(), 2);
+
+        // Same hash and errors must not duplicate.
+        server.settings.emitApplied(cfgName, QStringLiteral("hash-1"), keyErrors);
+        fenced = false;
+        ipc.call(PhosphorPlacementIpc::Target::Settings, QLatin1StringView("status"), {}, this,
+                 [&fenced](const PhosphorIpc::IpcReply&) {
+                     fenced = true;
+                 });
+        QTRY_VERIFY(fenced);
+        QCOMPARE(applyFailed.count(), 2);
+
+        // Clean apply clears deduplication so a subsequent identical error fires again.
+        server.settings.emitApplied(cfgName, QStringLiteral("hash-clean"), QJsonArray{});
+        fenced = false;
+        ipc.call(PhosphorPlacementIpc::Target::Settings, QLatin1StringView("status"), {}, this,
+                 [&fenced](const PhosphorIpc::IpcReply&) {
+                     fenced = true;
+                 });
+        QTRY_VERIFY(fenced);
+        server.settings.emitApplied(cfgName, QStringLiteral("hash-1"), keyErrors);
+        QTRY_COMPARE(applyFailed.count(), 3);
+
+        // Unreadable settings.applied sets configUnreadable when file is broken.
+        {
+            QFile bad(f.settings.configFilePath());
+            QVERIFY(bad.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(bad.write("{ corrupt json") > 0);
+        }
+        const QJsonArray unreadableErr{
+            QJsonObject{{QStringLiteral("key"), QString()}, {QStringLiteral("reason"), QStringLiteral("unreadable")}}};
+        server.settings.emitApplied(cfgName, QStringLiteral("hash-bad"), unreadableErr);
+        QTRY_COMPARE(applyFailed.count(), 4);
+        QTRY_VERIFY(f.session->configUnreadable());
+
+        // Repairing config.json to valid JSON clears configUnreadable even when
+        // settings.applied reports a refused key.
+        {
+            QFile repaired(f.settings.configFilePath());
+            QVERIFY(repaired.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            QVERIFY(repaired.write("{}") > 0);
+        }
+        server.settings.emitApplied(cfgName, QStringLiteral("hash-repaired-refused"), preExistingErrors);
+        QTRY_COMPARE(applyFailed.count(), 5);
+        QTRY_VERIFY(!f.session->configUnreadable());
     }
 };
 

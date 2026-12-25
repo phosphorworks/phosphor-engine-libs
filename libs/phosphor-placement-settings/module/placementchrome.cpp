@@ -19,6 +19,7 @@
 #include <PhosphorControl/PageToggle.h>
 #include <PhosphorEngineRuntime/Settings.h>
 
+#include <QStringList>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -54,6 +55,7 @@ PlacementChrome::PlacementChrome(const Sources& sources, PhosphorControl::Applic
                                  "%1 and started without it.")
                    .arg(backupPath));
     });
+    connect(&m_sources.configFile, &ConfigFileState::applyFailed, this, &PlacementChrome::onSettingsApplyFailed);
     connect(&m_sources.configFile, &ConfigFileState::unreadableChanged, this, &PlacementChrome::refreshConfigNotice);
     // A Save from any page can fail to apply the staged assignments. A
     // layout library page that is current reports it itself.
@@ -331,6 +333,44 @@ void PlacementChrome::onWriteFailed(const QString& reason)
         return;
     }
     notify(PlacementI18n::tr("Some of your settings could not be saved. Try again."));
+}
+
+void PlacementChrome::onSettingsApplyFailed(const QString& file, const QVariantList& errors)
+{
+    if (errors.isEmpty()) {
+        return;
+    }
+    bool unreadable = false;
+    bool hasKeyless = false;
+    QStringList keys;
+    for (const QVariant& value : errors) {
+        const QVariantMap entry = value.toMap();
+        if (entry.value(QStringLiteral("reason")).toString() == QLatin1StringView("unreadable")) {
+            unreadable = true;
+            break;
+        }
+        const QString key = entry.value(QStringLiteral("key")).toString();
+        if (key.isEmpty()) {
+            hasKeyless = true;
+        } else if (!keys.contains(key)) {
+            keys.append(key);
+        }
+    }
+    if (unreadable) {
+        notify(PlacementI18n::tr("The placement service could not read %1.").arg(file));
+        return;
+    }
+    if (keys.size() == 1 && errors.size() == 1) {
+        notify(PlacementI18n::tr("The placement service did not apply %1 from %2.").arg(keys.first(), file));
+        return;
+    }
+    const int count =
+        (!hasKeyless && !keys.isEmpty()) ? static_cast<int>(keys.size()) : static_cast<int>(errors.size());
+    if (count == 1) {
+        notify(PlacementI18n::tr("The placement service did not apply a setting from %1.").arg(file));
+        return;
+    }
+    notify(PlacementI18n::tr("The placement service did not apply %n settings from %1.", nullptr, count).arg(file));
 }
 
 void PlacementChrome::onLayoutOperationFailed(const QString& reason)

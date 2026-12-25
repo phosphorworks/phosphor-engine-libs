@@ -221,11 +221,17 @@ private Q_SLOTS:
         QSignalSpy unreadable(&configFile, &ConfigFileState::unreadableChanged);
         QSignalSpy writeFailed(&configFile, &ConfigFileState::writeFailed);
         QSignalSpy quarantined(&configFile, &ConfigFileState::quarantined);
+        QSignalSpy applyFailed(&configFile, &ConfigFileState::applyFailed);
         Q_EMIT session.pageResetFailed(QStringLiteral("general"), QStringLiteral("why"));
         Q_EMIT session.pageDiscardFailed(QStringLiteral("general"), QStringLiteral("why"));
         Q_EMIT session.configUnreadableChanged();
         Q_EMIT session.configWriteFailed(QStringLiteral("why"));
         Q_EMIT session.configQuarantined(QStringLiteral("/backup"));
+        const QVariantList applyErrors{QVariantMap{
+            {QStringLiteral("key"), QStringLiteral("shaderFrameRate")},
+            {QStringLiteral("reason"), QStringLiteral("refused")},
+        }};
+        Q_EMIT session.settingsApplyFailed(QStringLiteral("config.json"), applyErrors);
         QCOMPARE(resetFailed.count(), 1);
         QCOMPARE(resetFailed.at(0).at(0).toString(), QStringLiteral("general"));
         QCOMPARE(discardFailed.count(), 1);
@@ -233,6 +239,9 @@ private Q_SLOTS:
         QCOMPARE(writeFailed.count(), 1);
         QCOMPARE(quarantined.count(), 1);
         QCOMPARE(quarantined.at(0).at(0).toString(), QStringLiteral("/backup"));
+        QCOMPARE(applyFailed.count(), 1);
+        QCOMPARE(applyFailed.at(0).at(0).toString(), QStringLiteral("config.json"));
+        QCOMPARE(applyFailed.at(0).at(1).toList(), applyErrors);
 
         // A Reset that a page refuses reaches the same signal, with its own
         // reason.

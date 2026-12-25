@@ -16,6 +16,7 @@ Item {
     required property int currentStep
     required property string createText
     required property bool createEnabled
+    property bool busy: false
     property string errorText: ""
 
     signal backClicked
@@ -55,6 +56,7 @@ Item {
 
             Button {
                 visible: root.currentStep > 0
+                enabled: !root.busy
                 text: PlacementI18n.i18n("Back")
                 icon.name: "go-previous"
                 Accessible.name: text
@@ -63,6 +65,7 @@ Item {
 
             Button {
                 visible: root.currentStep === 0
+                enabled: !root.busy
                 text: PlacementI18n.i18n("Next")
                 icon.name: "go-next"
                 highlighted: true

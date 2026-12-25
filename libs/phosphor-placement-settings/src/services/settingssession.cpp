@@ -37,18 +37,18 @@
 #include "services/layoutstore.h"
 #include "services/pageregistry.h"
 #include "services/stagingservice.h"
-#include "utils/dbusutils.h"
+#include "utils/placementipcclient.h"
 #include "utils/screenhelper.h"
 #include "placementi18n.h"
 
-#include <PhosphorProtocol/ClientHelpers.h>
-#include <PhosphorProtocol/ServiceConstants.h>
+#include <PhosphorPlacementIpc/Names.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
 #include <PhosphorEngineRuntime/Logging.h>
 
-#include <QDBusConnection>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QMetaMethod>
 #include <QScopeGuard>
 #include <QStringList>
@@ -59,6 +59,7 @@ namespace PhosphorPlacementSettings {
 SettingsSession::SettingsSession(const Services& services, QObject* parent)
     : QObject(parent)
     , m_s(services)
+    , m_ipc(services.ipc)
 {
     // Settings loaded config.json in its constructor. Note the quarantine
     // copies now, before anything slower runs: a daemon starting alongside
@@ -70,6 +71,24 @@ SettingsSession::SettingsSession(const Services& services, QObject* parent)
     }
     // From here on Settings announces flips.
     connect(m_s.settings, &Settings::configUnreadableChanged, this, &SettingsSession::refreshConfigUnreadable);
+}
+
+SettingsSession::~SettingsSession()
+{
+    if (m_ipc) {
+        if (m_settingsChangedSub != 0) {
+            m_ipc->unsubscribe(m_settingsChangedSub);
+        }
+        if (m_settingsAppliedSub != 0) {
+            m_ipc->unsubscribe(m_settingsAppliedSub);
+        }
+        if (m_rulesChangedSub != 0) {
+            m_ipc->unsubscribe(m_rulesChangedSub);
+        }
+        if (m_slotsChangedSub != 0) {
+            m_ipc->unsubscribe(m_slotsChangedSub);
+        }
+    }
 }
 
 bool SettingsSession::needsSave() const
@@ -132,19 +151,48 @@ void SettingsSession::connectSettingsEdits()
     }
 }
 
-void SettingsSession::subscribeToDaemon(QStringList& failed)
+void SettingsSession::subscribeToDaemon()
 {
-    const QString settingsIface = QString(PhosphorProtocol::Service::Interface::Settings);
-    DaemonDBus::subscribe(settingsIface, QStringLiteral("settingsChanged"), this, SLOT(onExternalSettingsChanged()),
-                          failed);
-    DaemonDBus::subscribe(settingsIface, QStringLiteral("editorSettingsChanged"), this,
-                          SLOT(onExternalEditorSettingsChanged()), failed);
-    DaemonDBus::subscribe(QString(PhosphorProtocol::Service::Interface::LayoutRegistry), QStringLiteral("daemonReady"),
-                          this, SLOT(onDaemonReady()), failed);
-    DaemonDBus::subscribe(QString(PhosphorProtocol::Service::Interface::Rules), QStringLiteral("rulesChanged"), this,
-                          SLOT(reloadLocalRuleStore(bool)), failed);
-    DaemonDBus::subscribe(QString(PhosphorProtocol::Service::Interface::LayoutRegistry),
-                          QStringLiteral("quickLayoutSlotsChanged"), this, SIGNAL(quickLayoutSlotsChanged()), failed);
+    if (!m_ipc) {
+        m_ipc = m_s.ipc;
+    }
+    if (!m_ipc || m_subscribed) {
+        return;
+    }
+    m_subscribed = true;
+    m_settingsChangedSub =
+        m_ipc->subscribe(PhosphorPlacementIpc::Target::Settings, PhosphorPlacementIpc::Event::Changed);
+    m_settingsAppliedSub =
+        m_ipc->subscribe(PhosphorPlacementIpc::Target::Settings, PhosphorPlacementIpc::Event::Applied);
+    m_rulesChangedSub = m_ipc->subscribe(PhosphorPlacementIpc::Target::Rules, PhosphorPlacementIpc::Event::Changed);
+    m_slotsChangedSub =
+        m_ipc->subscribe(PhosphorPlacementIpc::Target::Assignments, PhosphorPlacementIpc::Event::SlotsChanged);
+
+    connect(m_ipc, &PlacementIpcClient::ready, this, &SettingsSession::onDaemonReady);
+    connect(m_ipc, &PlacementIpcClient::disconnected, this, [this](const QString&) {
+        ++m_statusGen;
+    });
+    connect(m_ipc, &PlacementIpcClient::eventReceived, this,
+            [this](const QString& target, const QString& signalName, const QJsonArray& args) {
+                if (target == PhosphorPlacementIpc::Target::Settings
+                    && signalName == PhosphorPlacementIpc::Event::Changed) {
+                    onExternalSettingsChanged();
+                } else if (target == PhosphorPlacementIpc::Target::Settings
+                           && signalName == PhosphorPlacementIpc::Event::Applied) {
+                    if (!args.isEmpty() && args.at(0).isObject()) {
+                        onSettingsApplied(args.at(0).toObject());
+                    }
+                } else if (target == PhosphorPlacementIpc::Target::Rules
+                           && signalName == PhosphorPlacementIpc::Event::Changed) {
+                    const bool persisted = !args.isEmpty() && args.at(0).isObject()
+                        ? args.at(0).toObject().value(QLatin1StringView("persisted")).toBool(true)
+                        : true;
+                    reloadLocalRuleStore(persisted);
+                } else if (target == PhosphorPlacementIpc::Target::Assignments
+                           && signalName == PhosphorPlacementIpc::Event::SlotsChanged) {
+                    Q_EMIT quickLayoutSlotsChanged();
+                }
+            });
 }
 
 void SettingsSession::markQuickLayoutSlotsEdited()
@@ -232,11 +280,11 @@ void SettingsSession::save()
 {
     m_saving = true;
     // Released on EVERY exit (normal or exceptional) and still deferred by
-    // one event-loop turn (see the comment on the deferral below; the guard
-    // posts the reset rather than performing it). save() raises a suppression
-    // flag and then runs code that can throw (the config write, five D-Bus
-    // round trips, allocations); a stranded m_saving = true makes
-    // onExternalSettingsChanged drop every later daemon broadcast for the
+    // one event-loop turn (see the comment on the deferral below). The guard
+    // posts the reset rather than performing it. save() raises a suppression
+    // flag and then runs code that can throw (the config write, store flushes,
+    // allocations). A stranded m_saving = true makes
+    // onExternalSettingsChanged drop every later host broadcast for the
     // rest of the session and savingFinished never fire, which is the exact
     // hazard defaults() guards its m_loading against with ScopedFlag. A plain
     // ScopedFlag will not do here because the reset must stay deferred.
@@ -274,7 +322,7 @@ void SettingsSession::save()
     // Persistence phase (pre-save): staged VS configs need to be in Settings
     // before the save flushes config.json. Quick-layout slots (all three modes)
     // flush directly to quicklayouts.json through LayoutRegistry below.
-    // Verdict gated like the D-Bus flushes below: a staged split whose defs
+    // Verdict gated like the store flushes below: a staged split whose defs
     // all failed validation is skipped rather than written, and the badge has
     // to stay lit so the user knows the edit did not persist.
     // Kept so a config write that fails can put them back: the staged split
@@ -285,7 +333,7 @@ void SettingsSession::save()
     const bool virtualScreensPersisted = m_s.virtualScreens->flushToSettings(*m_s.settings);
 
     // Save main settings (includes editor settings + VS configs persisted
-    // above). The verdict feeds the same commitOk gate as the D-Bus flushes:
+    // above). The verdict feeds the same commitOk gate as the store flushes:
     // Settings::save() deliberately leaves the committed baseline UNMOVED on
     // a failed disk write so the values stay discardable and the next save
     // retries. Taking the clean transition anyway made the footer report a
@@ -294,7 +342,7 @@ void SettingsSession::save()
     bool commitOk = virtualScreensPersisted;
     // Kept as its own verdict, separate from the aggregate: the ordering
     // staging below depends on whether the FILE was written, and nothing else.
-    // A later D-Bus flush failing does not un-persist an order that reached
+    // A later store flush failing does not un-persist an order that reached
     // disk, so rolling the order back on the aggregate would strand memory
     // disagreeing with a file that is already correct.
     const bool configWritten = m_s.settings->save();
@@ -323,18 +371,15 @@ void SettingsSession::save()
     // ModuleContext::registerPage(...), and AnimationsPageController
     // via an explicit registerDomain(...) call (it is a headless staging
     // controller, distinct from the "animations" nav-parent node).
-    // Their own apply() methods drive the async D-Bus push (rules)
+    // Their own apply() methods drive the rule store commit (rules)
     // and the snapshot clear (animations). Calling commit/commitPending here
-    // would double-dispatch (and for rules, ALSO send a
-    // synchronous setAllRules over D-Bus *before* the async one
-    // returned, hitting the daemon twice in the same save tick). The
-    // framework owns those terminal signals; this save() handles only
-    // the Settings-
-    // backed surface.
+    // would double-dispatch (writing rules twice in the same save tick). The
+    // framework owns those terminal signals. This save() handles only the
+    // Settings-backed surface.
 
     // Settings::save() wrote the virtual screen configs to config.json above.
-    // The daemon config.json watcher reloads them automatically without a D-Bus
-    // push or reloadSettings() call. Clear virtual screen staging once the
+    // The daemon config.json watcher reloads them automatically without an
+    // explicit reload call. Clear virtual screen staging once the
     // config write succeeded and every staged split passed validation.
     if (configWritten && virtualScreensPersisted) {
         m_s.virtualScreens->clear();
@@ -449,7 +494,7 @@ void SettingsSession::defaults()
     // gives us one clean dirtyPagesChanged emit at the end.
     //
     // ScopedFlag, not a bare pair of assignments: anything below can throw
-    // (a D-Bus call, a QString allocation), and a stranded m_loading = true
+    // (a file write or QString allocation), and a stranded m_loading = true
     // swallows every subsequent edit for the rest of the session.
     ScopedFlag loadingScope(m_loading);
 

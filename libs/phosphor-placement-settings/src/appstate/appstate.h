@@ -6,6 +6,7 @@
 #include <QObject>
 #include <QString>
 #include <QStringList>
+#include <QVariantList>
 
 #include "isettingssession.h"
 
@@ -150,6 +151,9 @@ Q_SIGNALS:
     void writeFailed(const QString& reason);
     /// The host moved a config file that it could not read to @p backupPath.
     void quarantined(const QString& backupPath);
+    /// The host read @p file and reported settings that could not be applied
+    /// (`refused`, `changed`, or `unreadable`). Each entry is `{key, reason}`.
+    void applyFailed(const QString& file, const QVariantList& errors);
 
 private:
     const ISettingsSession& m_session;

@@ -321,6 +321,7 @@ void PlacementComposition::build()
     m_services.staging = m_staging.get();
     m_services.screens = m_screenHelper.get();
     m_services.localRuleStore = m_ruleStore.get();
+    m_services.ipc = m_ipc.get();
     m_session = std::make_unique<SettingsSession>(m_services);
 
     // The layout list and the algorithms. Every linked provider library
@@ -343,7 +344,7 @@ void PlacementComposition::build()
     // service running too. load() is idempotent, so an overlap costs nothing.
     m_ruleStoreWatcher->start();
 
-    m_layoutStore = std::make_unique<LayoutStore>(*m_layoutRegistry, m_sources, *m_templateStore);
+    m_layoutStore = std::make_unique<LayoutStore>(*m_layoutRegistry, m_sources, *m_templateStore, nullptr, m_ipc.get());
     m_services.layoutStore = m_layoutStore.get();
     // The zone names of the rule editor come from the registry, so every
     // registry reload refreshes them.
@@ -364,9 +365,8 @@ void PlacementComposition::build()
             &LayoutStore::layoutsChanged);
     m_scriptLoader->scanAndRegister();
 
-    QStringList failedSubscriptions;
-    m_session->subscribeToDaemon(failedSubscriptions);
-    m_layoutStore->subscribeToDaemon(failedSubscriptions);
+    m_session->subscribeToDaemon();
+    m_layoutStore->subscribeToDaemon();
     m_layoutStore->refreshPrimaryScreenScale();
 
     // Every Settings NOTIFY is an edit of the active page. Wired before any
@@ -514,7 +514,7 @@ void PlacementComposition::build()
 
     // The rule controller: stages rules and commits them directly to the
     // locked, 3-way-merged local RuleStore so the daemon's file watcher picks
-    // them up with no D-Bus push.
+    // them up with no wire push.
     m_rulesPage = new RuleController(scopedPageId(QStringLiteral("rules")), m_ruleStore.get(), parts);
     m_services.rules = m_rulesPage;
     // The dirty mark of the Rules page compares the staged model with the
@@ -623,13 +623,6 @@ void PlacementComposition::build()
         }
         m_session->setNeedsSave(true);
     });
-
-    if (!failedSubscriptions.isEmpty()) {
-        qCWarning(lcPlacementModule) << failedSubscriptions.size()
-                                     << "D-Bus subscriptions failed, so these live updates stay off until the next "
-                                        "start:"
-                                     << failedSubscriptions.join(QStringLiteral(", "));
-    }
 
     m_layoutStore->scheduleLoad();
 }

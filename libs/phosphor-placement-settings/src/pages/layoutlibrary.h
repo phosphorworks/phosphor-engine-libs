@@ -31,7 +31,7 @@ public:
     /// this part.
     LayoutLibrary(LayoutStore& layouts, AlgorithmService& algorithms, QObject* parent = nullptr);
 
-    Q_INVOKABLE bool createLayout(const QString& name, const QString& type, int aspectRatioClass, bool openInEditor);
+    Q_INVOKABLE void createLayout(const QString& name, const QString& type, int aspectRatioClass, bool openInEditor);
     Q_INVOKABLE void editLayout(const QString& layoutId);
     Q_INVOKABLE void editLayoutOnScreen(const QString& layoutId, const QString& screenId);
     Q_INVOKABLE void openLayoutFile(const QString& layoutId);
@@ -74,6 +74,8 @@ Q_SIGNALS:
     /// A layout or template with @p layoutId was created, imported or
     /// duplicated.
     void layoutAdded(const QString& layoutId);
+    /// An asynchronous createLayout() call finished.
+    void layoutCreateFinished(bool ok, const QString& error);
     /// An import of a layout import source ended. @p message is the text to
     /// show.
     void layoutImportFinished(int count, const QString& message);
