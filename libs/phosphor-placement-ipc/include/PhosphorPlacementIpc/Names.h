@@ -7,6 +7,7 @@
 
 #include <QLatin1StringView>
 #include <QString>
+#include <QtTypes>
 
 // The names that a placement host and its clients share. A client asks for
 // a capability and never for the name of the host.
@@ -27,6 +28,10 @@ inline constexpr QLatin1StringView SocketRole("phosphor-placement");
 inline constexpr int ApiMajor = 1;
 inline constexpr int ApiMinor = 0;
 
+/// The longest request line of the bridge, with a picture of a window or the list of
+/// all windows in it. IpcPlacementTransport and the host set it.
+inline constexpr qint64 BridgeRequestLineBytes = 8 * 1024 * 1024;
+
 namespace Target {
 inline constexpr QLatin1StringView Placement("placement");
 inline constexpr QLatin1StringView Screens("screens");
@@ -37,6 +42,8 @@ inline constexpr QLatin1StringView Assignments("assignments");
 inline constexpr QLatin1StringView Rules("rules");
 inline constexpr QLatin1StringView Settings("settings");
 inline constexpr QLatin1StringView Overlay("overlay");
+/// Only when the compositor is another process, and only for it
+inline constexpr QLatin1StringView Bridge("bridge");
 /// Only when the host gives one of its functions
 inline constexpr QLatin1StringView Daemon("daemon");
 } // namespace Target
@@ -52,6 +59,8 @@ inline constexpr QLatin1StringView ShortcutsChanged("shortcutsChanged");
 inline constexpr QLatin1StringView SlotsChanged("slotsChanged");
 /// The engine read a file of settings.
 inline constexpr QLatin1StringView Applied("applied");
+/// A signal of the engine for the bridge
+inline constexpr QLatin1StringView Signal("signal");
 } // namespace Event
 
 /// The errors of the targets, beside the ones of PhosphorIpc::ErrorCode.
@@ -79,6 +88,13 @@ inline constexpr QLatin1StringView FileError("FILE_ERROR");
 inline constexpr QLatin1StringView NoEditor("NO_EDITOR");
 /// Nothing is in that direction.
 inline constexpr QLatin1StringView NoTarget("NO_TARGET");
+/// The caller is not the compositor, or another connection of it is the bridge.
+inline constexpr QLatin1StringView NotCompositor("NOT_COMPOSITOR");
+/// The compositor has a version of the bridge that the host does not take.
+inline constexpr QLatin1StringView Version("VERSION");
+/// The member of the detail of an error of bridge.call(), with the name that the
+/// engine gives the error (PhosphorCompositor::TransportReply::errorName)
+inline constexpr QLatin1StringView EngineName("engineName");
 /// The member of the detail of Refused and NoTarget
 inline constexpr QLatin1StringView Reason("reason");
 } // namespace Error
@@ -125,6 +141,8 @@ inline constexpr QLatin1StringView Default("default");
 namespace Capability {
 inline constexpr QLatin1StringView Activities("activities");
 inline constexpr QLatin1StringView VirtualScreens("virtualScreens");
+/// The compositor is another process, and uses the target `bridge`.
+inline constexpr QLatin1StringView Bridge("bridge");
 /// layouts.edit()
 inline constexpr QLatin1StringView Editor("editor");
 /// daemon.report()

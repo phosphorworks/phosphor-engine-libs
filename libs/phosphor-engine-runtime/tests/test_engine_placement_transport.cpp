@@ -345,6 +345,70 @@ private Q_SLOTS:
         QCOMPARE(recorder.events.at(2), QStringLiteral("reply:registerBridge"));
     }
 
+    /// A host that carries the calls of a compositor sees each signal of a call
+    /// before the call returns.
+    void observedSignalsComeInsideTheCall()
+    {
+        auto fixture = createHeadlessRuntime();
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+        EnginePlacementTransport transport(fixture.runtime.get());
+        QList<QVariantList> seen;
+        const auto append = [&seen](const QVariantList& args) {
+            seen.append(args);
+        };
+        const QString bridge(Interface::CompositorBridge);
+        QVERIFY(transport.observeSignal(bridge, QStringLiteral("bridgeRegistered"), append));
+        QVERIFY(!transport.observeSignal(bridge, QStringLiteral("other"), append));
+        QVERIFY(!transport.observeSignal(QStringLiteral("org.example.Other"), QStringLiteral("a"), append));
+        QVERIFY(!transport.observeSignal(bridge, QStringLiteral("bridgeRegistered"), {}));
+
+        const QVariantList args{QStringLiteral("test"), QString::number(PhosphorProtocol::Service::ApiVersion),
+                                QStringList{QStringLiteral("snap")}};
+        QVERIFY(transport.call(bridge, QStringLiteral("registerBridge"), args).ok);
+        QCOMPARE(seen, QList<QVariantList>{args});
+        QVERIFY(transport.call(bridge, QStringLiteral("other"), {}).isUnknownMethod());
+
+        // The handler ends the transport, and its own observer with it.
+        QVERIFY(transport.observeSignal(bridge, QStringLiteral("bridgeRegistered"), [&transport](const QVariantList&) {
+            transport.detach();
+        }));
+        QVERIFY(transport.call(bridge, QStringLiteral("registerBridge"), args).ok);
+        QCOMPARE(seen.size(), 2);
+        QVERIFY(!transport.call(bridge, QStringLiteral("registerBridge"), args).ok);
+        QVERIFY(!transport.observeSignal(bridge, QStringLiteral("bridgeRegistered"), append));
+        QCOMPARE(seen.size(), 2);
+    }
+
+    void compositorThatDisconnects()
+    {
+        auto fixture = createHeadlessRuntime();
+        QVERIFY(fixture.runtime->init());
+        fixture.runtime->start();
+        const auto stopGuard = qScopeGuard([&fixture]() {
+            fixture.runtime->stop();
+        });
+        EnginePlacementTransport transport(fixture.runtime.get());
+        QVERIFY(!fixture.runtime->hasCompositor());
+        QVERIFY(
+            transport
+                .call(QString(Interface::CompositorBridge), QStringLiteral("registerBridge"),
+                      {QStringLiteral("test"), QString::number(PhosphorProtocol::Service::ApiVersion), QStringList()})
+                .ok);
+        QVERIFY(fixture.runtime->hasCompositor());
+        QVERIFY(transport
+                    .call(QString(Interface::WindowDrag), QStringLiteral("beginDrag"),
+                          {QStringLiteral("app|1"), 100, 100, 800, 600, QStringLiteral("Acme:DisplayA:1001"), 1})
+                    .ok);
+        QVERIFY(fixture.runtime->dragResolver()->isDragSessionActive());
+        fixture.runtime->compositorDisconnected();
+        QVERIFY(!fixture.runtime->hasCompositor());
+        QVERIFY(!fixture.runtime->dragResolver()->isDragSessionActive());
+    }
+
     void dragLifecycleAndDestroyedContextSuppression()
     {
         auto fixture = createHeadlessRuntime();

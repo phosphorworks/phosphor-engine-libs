@@ -4,6 +4,7 @@
 #pragma once
 
 #include "phosphorplacementdbus_export.h"
+#include <PhosphorPlacementIpc/CompositorProcess.h>
 #include <PhosphorProtocol/ZoneMarshalling.h>
 #include <QDBusAbstractAdaptor>
 #include <QDBusUnixFileDescriptor>
@@ -56,25 +57,13 @@ public:
     ~OverlayAdaptor() override = default;
 
     /// The process a thumbnail sender is held to (@ref trustIfCompositor).
-    struct Compositor
-    {
-        uint pid = 0; ///< 0 when there is none, which trusts nobody
-        bool trustsChildren = false; ///< a direct child of @c pid passes too
-    };
+    using Compositor = PhosphorPlacementIpc::CompositorProcess;
     /// Replaces the production source, which reads the peer credentials of
     /// this process's own Wayland connection (@ref compositor). A unit test,
     /// which runs on no Wayland display, names the compositor with it.
     /// Everything else in the check runs as it does in the daemon.
     using CompositorResolver = std::function<Compositor()>;
     void setCompositorResolverForTesting(CompositorResolver resolver);
-
-    /// Whether @p executable, the file name of a process's executable, is
-    /// Plasma's @c kwin_wayland_wrapper, the one compositor that trusts its
-    /// children (@ref compositor). Nix's @c wrapProgram, which nixpkgs wraps
-    /// Plasma's binaries with, moves the binary to
-    /// @c .kwin_wayland_wrapper-wrapped beside a script that execs it, so
-    /// that name passes too (#1209). Nothing else does.
-    static bool isKwinWaylandWrapper(QStringView executable);
 
     /// Whether @p uniqueName, a unique name on the session bus, is the
     /// compositor's own connection (@ref trustIfCompositor). A name not
@@ -227,21 +216,7 @@ private:
      */
     bool trustIfCompositor(const QDBusConnection& bus, const QString& uniqueName, uint pid);
 
-    /**
-     * @brief The compositor the thumbnail senders are held to.
-     *
-     * The process at the other end of this daemon's own Wayland socket, from
-     * @c SO_PEERCRED, and whether it trusts its children: only when its
-     * executable is @c kwin_wayland_wrapper (@ref isKwinWaylandWrapper; the
-     * wrapper carries no file capability, so its executable reads). Read once per Wayland
-     * connection: before the platform is up there is none and nothing is
-     * trusted, and when Qt reconnects to a restarted compositor
-     * (@c QT_WAYLAND_RECONNECT, which Plasma sets) the new connection is read
-     * again. Under the wrapper that answers the same process, which holds the
-     * socket across the restart, and the restarted @c kwin_wayland is again
-     * its child. Fails closed: no Wayland connection, or a socket that gives
-     * no peer credentials, answers pid 0.
-     */
+    /// The compositor the thumbnail senders are held to, from the Wayland connection of this program.
     Compositor compositor();
 
     QPointer<PhosphorEngineRuntime::OverlayControlService> m_service;
@@ -266,13 +241,7 @@ private:
     /// connection's peer credentials.
     CompositorResolver m_compositorResolver;
 
-    /// The compositor read from the Wayland connection, and the connection
-    /// it was read from (its wl_display and socket fd). @ref compositor reads
-    /// it again only when the connection changed: once the platform is up,
-    /// and after Qt reconnected to a restarted compositor.
-    Compositor m_compositor;
-    const void* m_compositorDisplay = nullptr;
-    int m_compositorFd = -1;
+    PhosphorPlacementIpc::WaylandCompositor m_compositor;
 
     /// The refusal warnings go out once each, not per call: a bus client
     /// can call as often as it likes, and the AccessDenied it gets back is

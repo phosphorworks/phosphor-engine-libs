@@ -37,6 +37,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   values or none. A preview shows values that are in no file. The event `applied` has the SHA-256 of the file that the engine read,
   and the keys with a value that is not in effect. `Names.h` has the errors `NO_KEY` and `NO_COMPOSITOR`.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-placement-ipc`: the new target `bridge` is for a compositor in another process, when the host has the mode
+  `ExternalBridge`. `IpcPlacementTransport`, in the new library `PhosphorPlacementIpcBridge`, is the
+  `IPlacementTransport` of the compositor. The host gives `HostOptions::isCompositor` and
+  `HostOptions::descriptorSocket`, and `CompositorProcess.h` has the check of the process. `BridgeValues.h` has the JSON
+  form of each type of `phosphor-protocol`. `Names.h` has the errors `NOT_COMPOSITOR` and `VERSION`, and the capability
+  `bridge`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-engine-runtime`: add `EnginePlacementTransport::call()` and `observeSignal()`, and
+  `EngineRuntime::compositorDisconnected()`.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-engine-runtime`: add `Settings::changeTogether()`, `preview()`, `endPreview()`, `hasPreview()`, `readDefaults()`
   and `lastReadFile()`, and the signal `Settings::configFileRead()`. Add `SettingsService::changeSettings()`,
   `previewSettings()`, `endSettingsPreview()`, `hasSettingsPreview()`, `settingInfos()` and `settingsFile()`. Add
@@ -145,6 +155,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- **Breaking.** `phosphor-placement-dbus`: `OverlayAdaptor::isKwinWaylandWrapper()` is now
+  `PhosphorPlacementIpc::isKwinWaylandWrapper()`, and `OverlayAdaptor::Compositor` is
+  `PhosphorPlacementIpc::CompositorProcess`, with a 64-bit `pid`. The library links `phosphor-placement-ipc`, which
+  tells the process of the compositor.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-placement-dbus`: the wrapper of KWin is still known when an update replaced its program.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-placement-dbus`: `LayoutAdaptor::deleteLayout()` returns whether the layout is deleted. A host with an
   interface file adds `<arg name="deleted" type="b" direction="out"/>` to the method.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))

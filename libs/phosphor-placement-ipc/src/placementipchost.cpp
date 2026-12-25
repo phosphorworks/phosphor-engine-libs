@@ -3,6 +3,7 @@
 
 #include <PhosphorPlacementIpc/PlacementIpcHost.h>
 
+#include "bridge/bridgetarget.h"
 #include "targets/assignmentstarget.h"
 #include "targets/daemontarget.h"
 #include "targets/desktopstarget.h"
@@ -94,11 +95,15 @@ struct PlacementIpcHost::Private
                 target->deleteLater();
             }
         }
+        bridge = nullptr;
         placement = nullptr;
         settings = nullptr;
     }
 
     std::vector<Entry> entries;
+    // Null when the host is the compositor.
+    BridgeTarget* bridge = nullptr;
+    decltype(HostOptions::isCompositor) isCompositor;
     PlacementTarget* placement = nullptr;
     SettingsTarget* settings = nullptr;
     QList<QPointer<PhosphorIpc::IpcRouter>> routers;
@@ -110,6 +115,10 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
 {
     // No parent: close() deletes them.
     auto* const daemon = options.quit || options.supportReport ? new DaemonTarget(runtime, options) : nullptr;
+    if (options.mode == HostOptions::Mode::ExternalBridge) {
+        d->bridge = new BridgeTarget(runtime, options);
+        d->isCompositor = options.isCompositor;
+    }
     d->placement = new PlacementTarget(runtime, std::move(options));
     auto* const screens = new ScreensTarget(runtime);
     auto* const desktops = new DesktopsTarget(runtime);
@@ -127,6 +136,20 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     d->add(Target::Rules, rules);
     d->add(Target::Settings, d->settings);
     d->add(Target::Overlay, new OverlayTarget(runtime));
+    if (d->bridge) {
+        d->add(Target::Bridge, d->bridge);
+        // Inside the signal of the engine, so that the events of a call go out
+        // before its answer. Only the router of the connection knows it.
+        connect(d->bridge, &BridgeTarget::signal, d->bridge, [this](const QJsonObject& event) {
+            for (const QPointer<PhosphorIpc::IpcRouter>& router : std::as_const(d->routers)) {
+                if (router
+                    && router->sendEvent(d->bridge->bridge(), QString(Target::Bridge), QString(Event::Signal),
+                                         {event})) {
+                    return;
+                }
+            }
+        });
+    }
     if (daemon) {
         d->add(Target::Daemon, daemon);
     }
@@ -173,6 +196,9 @@ bool PlacementIpcHost::registerOn(PhosphorIpc::IpcRouter& router)
         }
         router.setFunctionInfo(entry.name, entry.functions, entry.target);
         router.setEventInfo(entry.name, entry.events, entry.target);
+    }
+    if (d->bridge && router.maxRequestLineBytes() < BridgeRequestLineBytes) {
+        router.setMaxRequestLineBytes(BridgeRequestLineBytes);
     }
     if (!d->routers.contains(&router)) {
         d->routers.append(&router);
@@ -236,6 +262,14 @@ PhosphorIpc::IpcAccess PlacementIpcHost::checkAccess(const PhosphorIpc::IpcCallI
 {
     using PhosphorIpc::IpcAccess;
     using PhosphorIpc::IpcLockClass;
+    if (d->bridge && call.connectionId != 0 && call.connectionId == d->bridge->bridge()) {
+        return {};
+    }
+    if (call.target == Target::Bridge && !(d->isCompositor && d->isCompositor(call.connectionPid))) {
+        return {.kind = IpcAccess::Kind::Deny,
+                .code = QString::fromLatin1(PhosphorIpc::ErrorCode::AccessDenied),
+                .message = QStringLiteral("only the compositor can call the target 'bridge'")};
+    }
     if (!isSessionLocked()) {
         return {};
     }

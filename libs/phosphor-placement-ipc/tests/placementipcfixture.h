@@ -17,6 +17,7 @@
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
 #include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/ISurfacePresentationHost.h>
 #include <PhosphorEngineRuntime/IWorkspaceHost.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/RuleService.h>
@@ -451,6 +452,7 @@ private Q_SLOTS:
         PhosphorEngineRules::registerPlacementFields(PhosphorRules::FieldRegistry::instance());
     }
 
+protected Q_SLOTS:
     void init()
     {
         m_dir = std::make_unique<QTemporaryDir>();
@@ -484,6 +486,7 @@ private Q_SLOTS:
         m_activities = activities.get();
         platform.activities = std::move(activities);
         platform.useGeometrySensors = false;
+        platform.presentation = presentation();
         m_runtime = std::make_unique<EngineRuntime>(std::move(platform));
         m_workspaceHost = {};
         m_runtime->setWorkspaceHost(&m_workspaceHost);
@@ -525,6 +528,11 @@ protected:
     virtual HostOptions hostOptions()
     {
         return {.hostName = QStringLiteral("test"), .hostVersion = QStringLiteral("1.2")};
+    }
+
+    virtual std::unique_ptr<PhosphorEngineRuntime::ISurfacePresentationHost> presentation()
+    {
+        return {};
     }
 
     IpcReply call(const QString& target, const QString& function, const QJsonArray& args = {})

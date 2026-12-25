@@ -3,8 +3,8 @@
 #
 # PhosphorPlacementDBus — the org.phosphor_works.Placement D-Bus adaptors and
 # host registration helper shared by external-bridge daemons and in-process
-# compositors. Keeps the QDBusAbstractAdaptor server bindings and Wayland peer
-# authentication out of PhosphorEngineRuntime.
+# compositors. Keeps the QDBusAbstractAdaptor server bindings out of
+# PhosphorEngineRuntime.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -24,12 +24,14 @@ endif()
 
 include(GenerateExportHeader)
 
-find_package(Qt6 ${PHOSPHORPLACEMENTDBUS_QT_MIN} REQUIRED COMPONENTS Core DBus Gui)
-find_package(Wayland REQUIRED COMPONENTS Client)
+find_package(Qt6 ${PHOSPHORPLACEMENTDBUS_QT_MIN} REQUIRED COMPONENTS Core DBus)
 set(CMAKE_AUTOMOC ON)
 
 if(NOT TARGET PhosphorEngineRuntime::PhosphorEngineRuntime)
     find_package(PhosphorEngineRuntime CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorPlacementIpcHost::PhosphorPlacementIpcHost)
+    find_package(PhosphorPlacementIpcHost CONFIG REQUIRED)
 endif()
 if(NOT TARGET PhosphorProtocol::PhosphorProtocol)
     find_package(PhosphorProtocol CONFIG REQUIRED)
@@ -113,11 +115,9 @@ target_link_libraries(PhosphorPlacementDBus
         Qt6::Core
         Qt6::DBus
         PhosphorEngineRuntime::PhosphorEngineRuntime
+        PhosphorPlacementIpcHost::PhosphorPlacementIpcHost
         PhosphorProtocol::PhosphorProtocol
         PhosphorScreens::PhosphorScreens
-    PRIVATE
-        Qt6::Gui
-        Wayland::Client
 )
 
 set_target_properties(PhosphorPlacementDBus PROPERTIES

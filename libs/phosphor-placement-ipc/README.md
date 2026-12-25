@@ -12,6 +12,8 @@ The library holds the names of the socket, the targets, the events and the capab
 carry. The host and its clients share one codec for each object. The target `PhosphorPlacementIpc` links no engine, so
 a client stays small.
 
+The target `PhosphorPlacementIpcBridge` has the transport of a compositor whose placement engine is another process.
+
 The target `PhosphorPlacementIpcHost` has `PlacementIpcHost`. It puts the targets on the routers of a program that
 runs the engine. The program makes the routers, opens their sockets, and knows whether the session is locked.
 
@@ -27,6 +29,9 @@ runs the engine. The program makes the routers, opens their sockets, and knows w
 | `ShortcutInfo` | An action that a key can start. |
 | `AssignmentInfo` | The mode and the layout of a screen, and where they come from. |
 | `PlacementIpcHost` | Registers the targets on one router or more, and decides which calls run while the session is locked. |
+| `IpcPlacementTransport` | The `IPlacementTransport` of a compositor whose engine is another process. |
+| `BridgeValues.h`, `BridgeSignals.h` | The JSON form of the arguments and results of the transport, and the signals that it carries. |
+| `CompositorProcess.h` | Which process the compositor is, from the Wayland connection of the host. |
 
 ## Use
 
@@ -53,6 +58,27 @@ if (!m_placement->registerOn(router)) {
     // Another target has one of the names.
 }
 m_placement->setSessionLocked(false);
+```
+
+A host whose compositor is another process sets the mode `ExternalBridge`, the check of the caller, and a socket for
+the pictures of windows:
+
+```cpp
+PhosphorPlacementIpc::HostOptions{
+    .mode = PhosphorPlacementIpc::HostOptions::Mode::ExternalBridge,
+    .hostName = name,
+    .hostVersion = version,
+    .isCompositor = PhosphorPlacementIpc::waylandCompositorCheck(),
+    .descriptorSocket = descriptorSocketPath}
+```
+
+The compositor connects its signals, starts the transport, and registers each time that the host is there:
+
+```cpp
+PhosphorPlacementIpc::IpcPlacementTransport transport;
+connect(&transport, &PhosphorPlacementIpc::IpcPlacementTransport::connected, this, &Effect::registerBridge);
+connect(&transport, &PhosphorPlacementIpc::IpcPlacementTransport::disconnected, this, &Effect::forgetTheHost);
+transport.start();
 ```
 
 - The session is locked until the first `setSessionLocked()`. `setVirtual()` then fails with `SESSION_LOCKED`.
@@ -107,6 +133,9 @@ m_placement->setSessionLocked(false);
 | `strip.link(windowId, delta)`, `strip.unlink(windowId)` | Link a column with the next one (`delta` 1) or the one before (-1), or take it out of its group. |
 | `overlay.show(screen)`, `overlay.hide()` | Show the zones of a screen, and hide them. With the setting for it, each monitor shows its zones. |
 | `overlay.highlight(zones)` | Highlights only these zones, until the connection closes or another client highlights zones. An empty list ends the highlight of this client. |
+| `bridge.open(bridge)` | Makes the connection the bridge, with the `name`, the `apiVersion` and the `capabilities` of the compositor. The result has the `apiVersion` of the host, and the `descriptorSocket` when it has one. A new bridge replaces the one before. |
+| `bridge.call(interface, method, args)` | Runs one method of the placement transport. The `values` of the result have the form of `BridgeValues.h`. |
+| `bridge.signal(event)` | A signal of the engine: `interface`, `name` and `args`. It goes only to the bridge, without a subscription, and before the answer of the call that caused it. |
 | `daemon.quit()` | Ends the program, after the answer. |
 | `daemon.report(sinceMinutes)` | The support report as a text. `sinceMinutes` is the age of the oldest log line, and 0 is the default of the program. `BUSY` while another one runs. |
 | `layouts.list(kind)` | The summary of each layout, with its preview. `kind` is `zones`, `template` or `algorithm`. |
@@ -150,6 +179,8 @@ These errors are in `Names.h`, beside the ones of `phosphor-ipc`:
 | `FILE_ERROR` | The file that the client named cannot be read or written, or it is no layout. |
 | `NO_EDITOR` | The host has no layout editor, or the editor did not start. |
 | `EMPTY_SLOT` | The number key has no layout for the mode. |
+| `NOT_COMPOSITOR` | The caller is not the compositor, or its connection is not the bridge. |
+| `VERSION` | The host does not take the version of the bridge. The detail has the `apiVersion` of the host. |
 | `NO_TARGET` | Nothing more is in that direction, for the focus or for the view of a strip. The detail can have a `reason` too. |
 
 `active` is the window with the focus, for each window of an action. While the session is locked, each
@@ -169,11 +200,18 @@ a subscription can tell of a change that came before it.
 zone. `state` tells them apart: `snapped`, `tiled`, `floating` or `free`. A dialog that the engine does not place is not
 in the list.
 
+The target `bridge` exists only in the mode `ExternalBridge`, with the capability `bridge`. For each caller that is not
+the compositor, it fails with `ACCESS_DENIED`. The bridge can call each function while the session is locked. When its
+connection closes, its drag ends, and `EngineRuntime::hasCompositor()` is false.
+
 The function table of the router has the arguments, the results and the errors, so the `schema` of a target shows them.
 
 ## Dependencies
 
 - `PhosphorPlacementIpc`: `Qt6::Core`, `PhosphorIpc::PhosphorIpcCore`
-- `PhosphorPlacementIpcHost`: `PhosphorPlacementIpc`, `phosphor-engine-runtime`, `phosphor-screens`,
-  `phosphor-workspaces`, `phosphor-zones`, `phosphor-context-resolver`, `phosphor-scroll-engine`,
-  `phosphor-engine`, `phosphor-identity`, `phosphor-layout-api`, `phosphor-rules`, `Qt6::Gui`
+- `PhosphorPlacementIpcBridge`: `PhosphorPlacementIpc`, `phosphor-compositor`, `phosphor-protocol`, and `Qt6::DBus` for
+  the type of a file descriptor
+- `PhosphorPlacementIpcHost`: `PhosphorPlacementIpc`, `PhosphorPlacementIpcBridge`, `phosphor-engine-runtime`,
+  `phosphor-screens`, `phosphor-workspaces`, `phosphor-zones`, `phosphor-context-resolver`, `phosphor-scroll-engine`,
+  `phosphor-engine`, `phosphor-identity`, `phosphor-layout-api`, `phosphor-rules`, `phosphor-protocol`, `Qt6::DBus`,
+  `Qt6::Gui`, `Wayland::Client`

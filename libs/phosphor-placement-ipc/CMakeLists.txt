@@ -3,9 +3,11 @@
 #
 # PhosphorPlacementIpc: the functions of the placement engine on a phosphor-ipc
 # socket. The target PhosphorPlacementIpc has the names and the data types, for
-# a client and for the host. It links no engine. The target
-# PhosphorPlacementIpcHost has the functions, for a program that runs the engine.
-# It has a CMake package of its own, so a client does not need the engine.
+# a client and for the host. It links no engine and no Qt GUI. The target
+# PhosphorPlacementIpcBridge has the transport of a compositor whose engine is in
+# another process, and PhosphorPlacementIpcHost has the functions, for a program
+# that runs the engine. Each one has a CMake package of its own, so a client does
+# not need what the others link.
 
 cmake_minimum_required(VERSION 3.20)
 
@@ -25,10 +27,17 @@ endif()
 
 include(GenerateExportHeader)
 
-find_package(Qt6 ${PHOSPHORPLACEMENTIPC_QT_MIN} REQUIRED COMPONENTS Core Gui)
+find_package(Qt6 ${PHOSPHORPLACEMENTIPC_QT_MIN} REQUIRED COMPONENTS Core DBus Gui)
+find_package(Wayland REQUIRED COMPONENTS Client)
 
 if(NOT TARGET PhosphorIpc::PhosphorIpcCore)
     find_package(PhosphorIpc CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorCompositor::PhosphorCompositor)
+    find_package(PhosphorCompositor CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorProtocol::PhosphorProtocol)
+    find_package(PhosphorProtocol CONFIG REQUIRED)
 endif()
 if(NOT TARGET PhosphorEngineRuntime::PhosphorEngineRuntime)
     find_package(PhosphorEngineRuntime CONFIG REQUIRED)
@@ -107,8 +116,45 @@ set_target_properties(PhosphorPlacementIpc PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 
+add_library(PhosphorPlacementIpcBridge SHARED
+    include/PhosphorPlacementIpc/BridgeSignals.h
+    include/PhosphorPlacementIpc/BridgeValues.h
+    include/PhosphorPlacementIpc/IpcPlacementTransport.h
+    src/bridge/bridgesignals.cpp
+    src/bridge/bridgevalues.cpp
+    src/bridge/ipcplacementtransport.cpp
+)
+add_library(PhosphorPlacementIpcBridge::PhosphorPlacementIpcBridge ALIAS PhosphorPlacementIpcBridge)
+
+generate_export_header(PhosphorPlacementIpcBridge
+    EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/phosphorplacementipcbridge_export.h
+    EXPORT_MACRO_NAME PHOSPHORPLACEMENTIPCBRIDGE_EXPORT
+)
+
+target_link_libraries(PhosphorPlacementIpcBridge
+    PUBLIC
+        PhosphorPlacementIpc::PhosphorPlacementIpc
+        PhosphorCompositor::PhosphorCompositor
+    PRIVATE
+        Qt6::DBus
+        PhosphorProtocol::PhosphorProtocol
+)
+
+set_target_properties(PhosphorPlacementIpcBridge PROPERTIES
+    VERSION ${PHOSPHORPLACEMENTIPC_VERSION}
+    SOVERSION 0
+    AUTOMOC ON
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+
 add_library(PhosphorPlacementIpcHost SHARED
+    include/PhosphorPlacementIpc/CompositorProcess.h
     include/PhosphorPlacementIpc/PlacementIpcHost.h
+    src/bridge/bridgetarget.cpp
+    src/bridge/bridgetarget.h
+    src/bridge/compositorprocess.cpp
+    src/bridge/parentpid.h
     src/placementipchost.cpp
     src/targets/assignmentchanges.cpp
     src/targets/assignmentchanges.h
@@ -157,7 +203,11 @@ target_link_libraries(PhosphorPlacementIpcHost
         PhosphorPlacementIpc::PhosphorPlacementIpc
         PhosphorEngineRuntime::PhosphorEngineRuntime
     PRIVATE
+        Qt6::DBus
         Qt6::Gui
+        Wayland::Client
+        PhosphorPlacementIpcBridge::PhosphorPlacementIpcBridge
+        PhosphorProtocol::PhosphorProtocol
         PhosphorContextResolver::PhosphorContextResolver
         PhosphorEngine::PhosphorEngine
         PhosphorIdentity::PhosphorIdentity
@@ -183,7 +233,7 @@ if(CMAKE_PROJECT_NAME STREQUAL "PhosphorPlacementIpc" OR PHOSPHOR_ENGINE_LIBS_TE
 endif()
 
 include(CMakePackageConfigHelpers)
-foreach(package IN ITEMS PhosphorPlacementIpc PhosphorPlacementIpcHost)
+foreach(package IN ITEMS PhosphorPlacementIpc PhosphorPlacementIpcBridge PhosphorPlacementIpcHost)
     phosphor_install_targets(TARGETS ${package} EXPORT ${package}Targets)
     phosphor_install_devel(EXPORT ${package}Targets
         FILE ${package}Targets.cmake
@@ -214,6 +264,7 @@ phosphor_install_devel(DIRECTORY include/PhosphorPlacementIpc/
 
 phosphor_install_devel(FILES
     ${CMAKE_CURRENT_BINARY_DIR}/phosphorplacementipc_export.h
+    ${CMAKE_CURRENT_BINARY_DIR}/phosphorplacementipcbridge_export.h
     ${CMAKE_CURRENT_BINARY_DIR}/phosphorplacementipchost_export.h
     DESTINATION ${KDE_INSTALL_INCLUDEDIR}/PhosphorPlacementIpc
 )

@@ -159,6 +159,9 @@ PlacementStatus PlacementTarget::currentStatus() const
     if (engine()->layoutService()->isActivitiesAvailable()) {
         status.capabilities.append(QString(Capability::Activities));
     }
+    if (!status.inProcess) {
+        status.capabilities.append(QString(Capability::Bridge));
+    }
     status.capabilities.append(QString(Capability::VirtualScreens));
     if (engine()->layoutService()->hasHostApps()) {
         status.capabilities.append(QString(Capability::Editor));

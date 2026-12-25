@@ -6,6 +6,7 @@
 include(CMakeFindDependencyMacro)
 find_dependency(Qt6 @PHOSPHORPLACEMENTDBUS_QT_MIN@ COMPONENTS Core DBus)
 find_dependency(PhosphorEngineRuntime)
+find_dependency(PhosphorPlacementIpcHost)
 find_dependency(PhosphorProtocol)
 find_dependency(PhosphorScreens)
 

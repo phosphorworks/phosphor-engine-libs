@@ -4,7 +4,6 @@
 #include <PhosphorPlacementDBus/CompositorBridgeAdaptor.h>
 #include <PhosphorPlacementDBus/DBusHelpers.h>
 #include <PhosphorPlacementDBus/DBusVariantUtils.h>
-#include <PhosphorPlacementDBus/OverlayAdaptor.h>
 #include <PhosphorPlacementDBus/PlacementDBusHost.h>
 #include <PhosphorPlacementDBus/WindowTrackingAdaptor.h>
 
@@ -215,7 +214,7 @@ private Q_SLOTS:
         }
     }
 
-    void dbusHelpersGateAndWrapperBurst()
+    void dbusHelpersGateBurst()
     {
         BenchmarkBusHost host;
         for (int i = 0; i < 14; ++i) {
@@ -225,17 +224,13 @@ private Q_SLOTS:
         bridge->setInProcessCompositor(QStringLiteral("bench-comp"), QStringLiteral("1"), {});
 
         const QString caller = QStringLiteral(":1.99");
-        const QString wrapped = QStringLiteral(".kwin_wayland_wrapper-wrapped");
-        const QString plain = QStringLiteral("kwin_wayland");
         QBENCHMARK {
             int hits = 0;
             for (int i = 0; i < 10000; ++i) {
                 hits += DbusHelpers::admitCompositorReport(bridge, QLatin1StringView("reportModifierState")) ? 1 : 0;
                 hits += DbusHelpers::isBridgeCaller(bridge, caller) ? 1 : 0;
-                hits += OverlayAdaptor::isKwinWaylandWrapper(wrapped) ? 1 : 0;
-                hits += OverlayAdaptor::isKwinWaylandWrapper(plain) ? 1 : 0;
             }
-            QCOMPARE(hits, 20000);
+            QCOMPARE(hits, 10000);
         }
     }
 

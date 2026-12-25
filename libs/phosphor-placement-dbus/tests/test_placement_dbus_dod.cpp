@@ -9,8 +9,6 @@
 #include <PhosphorPlacementDBus/PlacementDBusHost.h>
 #include <PhosphorPlacementDBus/WindowTrackingAdaptor.h>
 
-#include "../src/procpid_p.h"
-
 #include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/Settings.h>
@@ -39,7 +37,6 @@
 #include <memory>
 #include <new>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__) || defined(__SANITIZE_LEAK__)                        \
@@ -354,36 +351,6 @@ private Q_SLOTS:
                  plainMap.value(QStringLiteral("tilingDefaults")).toMap());
     }
 
-    void parseParentPidFromStatusEdgeCases()
-    {
-        using detail::parseParentPidFromStatus;
-
-        const std::string_view normal =
-            "Name:\tkwin_wayland\n"
-            "Umask:\t0022\n"
-            "State:\tS (sleeping)\n"
-            "Tgid:\t4321\n"
-            "Ngid:\t0\n"
-            "Pid:\t4321\n"
-            "PPid:\t1234\n"
-            "TracerPid:\t0\n";
-        QCOMPARE(parseParentPidFromStatus(normal), 1234u);
-
-        // Trailing spaces, CRLF, and EOF without newline.
-        QCOMPARE(parseParentPidFromStatus("PPid:  9876  \r\n"), 9876u);
-        QCOMPARE(parseParentPidFromStatus("Pid:\t1\nPPid:\t42"), 42u);
-
-        // Malformed, missing, signed, prefix lookalike, and overflowing values.
-        QCOMPARE(parseParentPidFromStatus(""), 0u);
-        QCOMPARE(parseParentPidFromStatus("Name:\tfoo\nPid:\t1\n"), 0u);
-        QCOMPARE(parseParentPidFromStatus("MyPPid:\t123\n"), 0u);
-        QCOMPARE(parseParentPidFromStatus("PPid:\t\n"), 0u);
-        QCOMPARE(parseParentPidFromStatus("PPid:\t-5\n"), 0u);
-        QCOMPARE(parseParentPidFromStatus("PPid:\t+5\n"), 0u);
-        QCOMPARE(parseParentPidFromStatus("PPid:\t12abc\n"), 0u);
-        QCOMPARE(parseParentPidFromStatus("PPid:\t99999999999999999999\n"), 0u);
-    }
-
     void controlAdaptorReentrantDetachInQuitHandler()
     {
         DodBusHost host;
@@ -503,7 +470,7 @@ private Q_SLOTS:
             QCOMPARE(snap.totalAllocs(), std::uint64_t{0});
         }
 
-        // 3. Generic QDBusContext host fallback, wrapper check, and PPid parser allocate 0 times.
+        // 3. Generic QDBusContext host fallback allocates 0 times.
         {
             DodBusHost host;
             for (int i = 0; i < 14; ++i) {
@@ -512,9 +479,6 @@ private Q_SLOTS:
             auto* bridge = new CompositorBridgeAdaptor(&host);
             bridge->setInProcessCompositor(QStringLiteral("dod-comp"), QStringLiteral("1"), {});
             const QString caller = QStringLiteral(":1.99");
-            const QString wrapped = QStringLiteral(".kwin_wayland_wrapper-wrapped");
-            const std::string_view statusText =
-                "Name:\tkwin_wayland\nState:\tS (sleeping)\nTgid:\t4321\nPid:\t4321\nPPid:\t1234\nTracerPid:\t0\n";
 
             int checksPassed = 0;
             AllocSnapshot snap;
@@ -528,12 +492,10 @@ private Q_SLOTS:
                         (!DbusHelpers::busCallerOf(bridge, QLatin1StringView("reportModifierState")).has_value()) ? 1
                                                                                                                   : 0;
                     checksPassed += (!DbusHelpers::isBridgeCaller(bridge, caller)) ? 1 : 0;
-                    checksPassed += OverlayAdaptor::isKwinWaylandWrapper(wrapped) ? 1 : 0;
-                    checksPassed += (detail::parseParentPidFromStatus(statusText) == 1234u) ? 1 : 0;
                 }
                 snap = scope.snapshot();
             }
-            QCOMPARE(checksPassed, 30000);
+            QCOMPARE(checksPassed, 20000);
             QCOMPARE(snap.totalAllocs(), std::uint64_t{0});
         }
 
