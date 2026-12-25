@@ -5,6 +5,7 @@
 
 #include "assignmentchanges.h"
 #include "placementreads.h"
+#include "placementwrites.h"
 
 #include <PhosphorPlacementIpc/Names.h>
 
@@ -367,6 +368,43 @@ QJsonObject AssignmentsTarget::apply(const QJsonArray& changes, bool sessionOnly
     return {{QStringLiteral("revision"), m_revision}};
 }
 
+QJsonObject AssignmentsTarget::choose(const QString& screen, int desktop, const QString& activity, const QString& mode,
+                                      const QString& layout)
+{
+    const std::optional<QString> id = screenArgument(screen);
+    if (!id) {
+        return {};
+    }
+    const VirtualDesktopManager* const desktops = engine()->virtualDesktopManager();
+    if (desktop < 0 || desktop > (desktops ? std::max(1, desktops->desktopCount()) : 1)) {
+        return failArgument(QStringLiteral("desktop"), QStringLiteral("no desktop %1").arg(desktop));
+    }
+    const PhosphorWorkspaces::ActivityManager* const activities = engine()->activityManager();
+    if (!activity.isEmpty() && !(activities && activities->activities().contains(activity))) {
+        return failArgument(QStringLiteral("activity"), QStringLiteral("no activity '%1'").arg(activity));
+    }
+    const std::optional<AssignmentEntry::Mode> known = modeFromName(mode);
+    if (!known) {
+        return failArgument(QStringLiteral("mode"), QStringLiteral("no mode '%1'").arg(mode));
+    }
+    std::optional<QString> stored = layout;
+    if (!layout.isEmpty() && layout != PhosphorZones::NoSnappingLayout) {
+        stored = knownLayout(*engine(), *known, layout);
+    }
+    if (!stored) {
+        return failArgument(QStringLiteral("layout"),
+                            QStringLiteral("no layout '%1' for the mode '%2'").arg(layout, mode));
+    }
+    const int number = desktop == 0 ? currentDesktop(*engine(), *id) : desktop;
+    if (const auto chosen = engine()->layoutService()->chooseMode(*id, number, activity, int(*known), *stored);
+        !chosen) {
+        return fail(refusalOf(chosen.error(),
+                              QStringLiteral("the desktop %1 of '%2' cannot have the mode '%3'")
+                                  .arg(QString::number(number), *id, mode)));
+    }
+    return resolve(*id, number, activity);
+}
+
 QJsonObject AssignmentsTarget::slots()
 {
     refreshSlots();
@@ -572,6 +610,35 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
          .result = {.description = QStringLiteral("The state after it."),
                     .fields = {field("revision", "integer", "The one of the last event `changed`.")}},
          .errors = {badChange, writeFailed}},
+        {.name = QStringLiteral("choose"),
+         .lockClass = IpcLockClass::Refused,
+         .description = QStringLiteral("Gives a desktop the mode that the user picks, and turns the placement on where "
+                                       "the user turned it off for this desktop. A choice of only the mode goes past a "
+                                       "lock of the layout."),
+         .arguments = {{.name = QStringLiteral("screen"),
+                        .description = QStringLiteral("The ID. Empty is the screen with the focus.")},
+                       {.name = QStringLiteral("desktop"),
+                        .description = QStringLiteral("The number. 0 is the one that the screen shows."),
+                        .minimum = 0},
+                       {.name = QStringLiteral("activity"),
+                        .description = QStringLiteral("The ID. Empty is each one, except where the current one has an "
+                                                      "assignment of its own.")},
+                       {.name = QStringLiteral("mode"),
+                        .description = QStringLiteral("The mode."),
+                        .allowedValues = {Mode::Snapping, Mode::Tiling, Mode::Scrolling}},
+                       {.name = QStringLiteral("layout"),
+                        .description = QStringLiteral("The layout, the algorithm or the template for the mode. `none` "
+                                                      "is none of them. Empty keeps the one that the desktop has.")}},
+         .result = {.description = QStringLiteral("The entry in effect."), .fields = effectFields},
+         .errors = {noScreenInfo(),
+                    {QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
+                     QStringLiteral("There is no such desktop, activity, mode or layout.")},
+                    {QString(Error::Refused),
+                     QStringLiteral("Nothing changed. The `reason` in the detail is `mode_off`, `screen_off`, "
+                                    "`activity_off`, `mode_rule` or `wrong_value`.")},
+                    {QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+                     QStringLiteral("The file was not written. No change was made. The `reason` is `not_saved`.")}},
+         .effect = IpcEffect::Saved},
         {.name = QStringLiteral("slots"),
          .lockClass = IpcLockClass::Allowed,
          .description = QStringLiteral("The layouts of the number keys."),

@@ -158,6 +158,9 @@ private Q_SLOTS:
                             && (value == LayoutKind::Zones || value == LayoutKind::Algorithm)) {
                             args[0] = layoutOfKind(value); // The editor opens no new one of these.
                         }
+                        if (target == Target::Assignments && function.name == QLatin1StringView("choose")) {
+                            args[0] = kScreenB; // The strip of the other screen stays for the tests below.
+                        }
                         args[i] = usual.value(argument.name).isArray() ? QJsonValue(QJsonArray{value}) : value;
                         return call(target, function.name, args);
                     };
@@ -200,12 +203,12 @@ private Q_SLOTS:
         saved.sort();
         temporary.sort();
         QCOMPARE(saved,
-                 QStringList({QStringLiteral("assignments.setSlots"), QStringLiteral("layouts.duplicate"),
-                              QStringLiteral("layouts.importFile"), QStringLiteral("layouts.remove"),
-                              QStringLiteral("layouts.save"), QStringLiteral("layouts.setFlags"),
-                              QStringLiteral("rules.remove"), QStringLiteral("rules.save"),
-                              QStringLiteral("rules.setEnabled"), QStringLiteral("screens.setVirtual"),
-                              QStringLiteral("settings.set")}));
+                 QStringList({QStringLiteral("assignments.choose"), QStringLiteral("assignments.setSlots"),
+                              QStringLiteral("layouts.duplicate"), QStringLiteral("layouts.importFile"),
+                              QStringLiteral("layouts.remove"), QStringLiteral("layouts.save"),
+                              QStringLiteral("layouts.setFlags"), QStringLiteral("rules.remove"),
+                              QStringLiteral("rules.save"), QStringLiteral("rules.setEnabled"),
+                              QStringLiteral("screens.setVirtual"), QStringLiteral("settings.set")}));
         QCOMPARE(temporary,
                  QStringList({QStringLiteral("overlay.hide"), QStringLiteral("overlay.highlight"),
                               QStringLiteral("overlay.show"), QStringLiteral("settings.endPreview"),

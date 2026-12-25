@@ -37,6 +37,11 @@ struct ListFault
 /// The mode with the name of Mode.
 std::optional<PhosphorZones::AssignmentEntry::Mode> modeFromName(const QString& name);
 
+/// The ID of a layout, an algorithm or a template as the engine stores it for the mode, or nothing when no such one
+/// exists.
+std::optional<QString> knownLayout(const PhosphorEngineRuntime::EngineRuntime& engine,
+                                   PhosphorZones::AssignmentEntry::Mode mode, const QString& id);
+
 /// The entries for the engine. Each one keeps what the context has for the other
 /// modes. A context whose assignment exists already can have a screen, a desktop or
 /// an activity that is gone.
