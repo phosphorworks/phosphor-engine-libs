@@ -27,6 +27,7 @@
 #include "helpers/TestHost.h"
 #include "pages/namedworkspaces.h"
 #include "pages/pagekeys.h"
+#include "pages/pagetopology.h"
 #include "pages/placementorder.h"
 #include "pages/settingscatalog.h"
 #include "pages/virtualscreenstaging.h"
@@ -44,6 +45,7 @@
 #include <PhosphorEngineRuntime/LayoutBundleBuilder.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIpc/IpcCallContext.h>
 #include <PhosphorIpc/IpcRouter.h>
 #include <PhosphorLayoutApi/LayoutSourceBundle.h>
@@ -327,6 +329,126 @@ private Q_SLOTS:
         QCOMPARE(again.shaderFrameRate(), edited);
     }
 
+    /// An edit from outside the open page can have a key of another page. The
+    /// page of the key gets the mark, and Apply saves the edit.
+    void edit_ofAKeyOfAnotherPageSurvivesToApply()
+    {
+        Fixture f;
+        f.pages.setActivePage(QStringLiteral("window-appearance"));
+        QCOMPARE(f.pages.activePage(), QStringLiteral("window-appearance"));
+        SettingsStagingDomain domain(f.session.get(), &f.pages);
+        const int saved = f.settings.shaderFrameRate();
+        const int edited = f.editedFrameRate();
+        f.settings.setShaderFrameRate(edited);
+        settle();
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+        QVERIFY(domain.isDirty());
+
+        // The same edit set back leaves nothing unsaved.
+        f.settings.setShaderFrameRate(saved);
+        settle();
+        QVERIFY(!domain.isDirty());
+
+        f.settings.setShaderFrameRate(edited);
+        settle();
+        domain.apply();
+        settle();
+        QVERIFY(!domain.isDirty());
+        Settings again;
+        QCOMPARE(again.shaderFrameRate(), edited);
+    }
+
+    /// A Discard of the open page keeps an edit that came from outside it, also
+    /// when a per-screen edit turned the reconcile off.
+    void discardOfTheOpenPageKeepsAnEditOfAnotherPage_data()
+    {
+        QTest::addColumn<bool>("perScreen");
+        QTest::newRow("own edit") << false;
+        QTest::newRow("own and per-screen edit") << true;
+    }
+
+    void discardOfTheOpenPageKeepsAnEditOfAnotherPage()
+    {
+        QFETCH(bool, perScreen);
+        Fixture f;
+        const QString page = QStringLiteral("window-appearance");
+        f.pages.setActivePage(page);
+        SettingsStagingDomain domain(f.session.get(), &f.pages);
+        const int savedGap = f.settings.innerGap();
+        f.settings.setInnerGap(savedGap + 3);
+        if (perScreen) {
+            f.settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), QStringLiteral("MasterCount"), 3);
+        }
+        const int edited = f.editedFrameRate();
+        f.settings.setShaderFrameRate(edited);
+        settle();
+        QVERIFY(f.pages.isMarked(page));
+
+        QSignalSpy domainDirty(&domain, &PhosphorControl::StagingDomain::dirtyChanged);
+        f.session->discardPage(page);
+        QCOMPARE(f.settings.innerGap(), savedGap);
+        QCOMPARE(f.settings.shaderFrameRate(), edited);
+        QVERIFY(domain.isDirty());
+        QCOMPARE(domainDirty.count(), 0);
+        domain.apply();
+        settle();
+        QVERIFY(!domain.isDirty());
+        Settings again;
+        QCOMPARE(again.shaderFrameRate(), edited);
+        QCOMPARE(again.hasPerScreenAutotileSettings(QStringLiteral("DP-1")), perScreen);
+    }
+
+    /// The same for an override of one screen, which has no key.
+    void discardOfTheOpenPageKeepsAPerScreenEdit()
+    {
+        Fixture f;
+        const QString page = QStringLiteral("window-appearance");
+        f.pages.setActivePage(page);
+        SettingsStagingDomain domain(f.session.get(), &f.pages);
+        f.settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), QStringLiteral("MasterCount"), 3);
+        settle();
+        QVERIFY(f.pages.isMarked(page));
+        f.session->discardPage(page);
+        settle();
+        QVERIFY(domain.isDirty());
+        domain.apply();
+        settle();
+        QVERIFY(!domain.isDirty());
+        Settings again;
+        QVERIFY(again.hasPerScreenAutotileSettings(QStringLiteral("DP-1")));
+    }
+
+    /// The Discard of the splits keeps an edit of another page.
+    void discardOfTheSplitsKeepsAnEditOfAnotherPage()
+    {
+        Fixture f;
+        const QString page = QStringLiteral("virtualscreens");
+        f.pages.setActivePage(page);
+        const int edited = f.editedFrameRate();
+        f.settings.setShaderFrameRate(edited);
+        f.session->discardPage(page);
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+        QCOMPARE(f.settings.shaderFrameRate(), edited);
+    }
+
+    /// The order of the algorithms has a page, but the page shows its staged
+    /// order. An edit of the key from outside is saved too.
+    void edit_ofAKeyThatNoPageShowsSurvivesToApply()
+    {
+        Fixture f;
+        SettingsStagingDomain domain(f.session.get(), &f.pages);
+        const QStringList order{QStringLiteral("bsp"), QStringLiteral("grid")};
+        QVERIFY(f.settings.tilingAlgorithmOrder() != order);
+        f.settings.setTilingAlgorithmOrder(order);
+        settle();
+        QVERIFY(domain.isDirty());
+        domain.apply();
+        settle();
+        QVERIFY(!domain.isDirty());
+        Settings again;
+        QCOMPARE(again.tilingAlgorithmOrder(), order);
+    }
+
     /// A per-screen edit with no active page keeps the session dirty after
     /// another page was marked and unmarked, and a later plain edit ran the
     /// reconcile.
@@ -423,6 +545,184 @@ private Q_SLOTS:
         QVERIFY(!f.session->needsSave());
         settle();
         QVERIFY(f.pages.dirtyPages().isEmpty());
+        QVERIFY(!f.session->needsSave());
+    }
+
+    /// Whichever page is open, an edit of a setting makes the session dirty,
+    /// and the same value set back makes it clean again.
+    void edit_setBackLeavesTheSessionCleanOnEachPage()
+    {
+        for (const QString& page : validPageNames()) {
+            Fixture f;
+            f.pages.setActivePage(page);
+            const int saved = f.settings.shaderFrameRate();
+            f.settings.setShaderFrameRate(f.editedFrameRate());
+            QVERIFY2(f.session->needsSave(), qPrintable(page));
+            settle();
+            QVERIFY2(f.pages.isMarked(QStringLiteral("general")), qPrintable(page));
+            f.settings.setShaderFrameRate(saved);
+            settle();
+            QVERIFY2(!f.session->needsSave(), qPrintable(page));
+        }
+    }
+
+    /// An override of one screen that goes again leaves nothing unsaved. An
+    /// edit of a key beside it stays.
+    void perScreenEdit_setBackLeavesOnlyTheOtherEdit()
+    {
+        Fixture f;
+        const QString screen = QStringLiteral("DP-1");
+        f.settings.setPerScreenAutotileSetting(screen, QStringLiteral("MasterCount"), 3);
+        f.settings.clearPerScreenAutotileSettings(screen);
+        settle();
+        QVERIFY(!f.session->needsSave());
+
+        f.settings.setPerScreenAutotileSetting(screen, QStringLiteral("MasterCount"), 3);
+        f.settings.setShaderFrameRate(f.editedFrameRate());
+        f.settings.clearPerScreenAutotileSettings(screen);
+        settle();
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+    }
+
+    /// Another process saves the same override. Nothing is unsaved then.
+    void perScreenEdit_thatAnotherProcessSavedIsClean()
+    {
+        Fixture f;
+        const QString screen = QStringLiteral("DP-1");
+        const QString key = QStringLiteral("MasterCount");
+        f.settings.setPerScreenAutotileSetting(screen, key, 3);
+        QVERIFY(f.session->needsSave());
+        {
+            Settings other;
+            other.setPerScreenAutotileSetting(screen, key, 3);
+            QVERIFY(other.save());
+        }
+        QVERIFY(QMetaObject::invokeMethod(f.session.get(), "onExternalSettingsChanged"));
+        settle();
+        QVERIFY(!f.session->needsSave());
+        QVERIFY(f.settings.hasPerScreenAutotileSettings(screen));
+
+        // The setter of the animation reads the file before the event of the other process comes.
+        const int saved = f.settings.animationDuration() + 10;
+        f.settings.setAnimationDuration(saved);
+        f.session->save();
+        settle();
+        QVERIFY(!f.session->needsSave());
+        f.settings.setPerScreenAutotileSetting(screen, key, 4);
+        {
+            Settings other;
+            other.setPerScreenAutotileSetting(screen, key, 4);
+            QVERIFY(other.save());
+        }
+        f.settings.setAnimationDuration(saved + 50);
+        QVERIFY(QMetaObject::invokeMethod(f.session.get(), "onExternalSettingsChanged"));
+        settle();
+        QVERIFY(f.session->needsSave());
+        f.settings.setAnimationDuration(saved);
+        settle();
+        QVERIFY(!f.session->needsSave());
+    }
+
+    /// While a page with no setting of its own is open, a burst of edits marks
+    /// the pages of all of them, also when an override of one screen turns the
+    /// reconcile off in the same turn.
+    void burstOfEditsOnAPageWithNoSettingMarksEachPage()
+    {
+        for (const bool perScreen : {false, true}) {
+            Fixture f;
+            f.pages.setActivePage(QStringLiteral("profiles"));
+            f.settings.setShaderFrameRate(f.editedFrameRate());
+            f.settings.setInnerGap(f.settings.innerGap() + 3);
+            if (perScreen) {
+                f.settings.setPerScreenAutotileSetting(QStringLiteral("DP-1"), QStringLiteral("MasterCount"), 3);
+            }
+            QVERIFY(f.session->needsSave());
+            settle();
+            QVERIFY(f.pages.isMarked(QStringLiteral("general")));
+            QVERIFY(f.pages.isMarked(QStringLiteral("window-appearance")));
+            QVERIFY(!f.pages.isMarked(QStringLiteral("profiles")));
+        }
+    }
+
+    /// A split that does not come from its page is saved too.
+    void splitFromOutsideItsPageSurvivesToApply()
+    {
+        Fixture f;
+        SettingsStagingDomain domain(f.session.get(), &f.pages);
+        const QString screen = QStringLiteral("DP-1");
+        PhosphorScreens::VirtualScreenConfig split;
+        split.physicalScreenId = screen;
+        for (int i = 0; i < 2; ++i) {
+            PhosphorScreens::VirtualScreenDef part;
+            part.id = PhosphorIdentity::VirtualScreenId::make(screen, i);
+            part.physicalScreenId = screen;
+            part.displayName = QString::number(i);
+            part.region = QRectF(i * 0.5, 0.0, 0.5, 1.0);
+            part.index = i;
+            split.screens.append(part);
+        }
+        QVERIFY(f.settings.setVirtualScreenConfig(screen, split));
+        settle();
+        QVERIFY(domain.isDirty());
+        domain.apply();
+        settle();
+        QVERIFY(!domain.isDirty());
+
+        // A split that goes back to its place, but for the drift of a float, is no edit.
+        const auto withEdgeAt = [&split](double edge) {
+            PhosphorScreens::VirtualScreenConfig moved = split;
+            moved.screens[0].region.setWidth(edge);
+            moved.screens[1].region = QRectF(edge, 0.0, 1.0 - edge, 1.0);
+            return moved;
+        };
+        QVERIFY(f.settings.setVirtualScreenConfig(screen, withEdgeAt(0.6)));
+        settle();
+        QVERIFY(domain.isDirty());
+        QVERIFY(f.settings.setVirtualScreenConfig(screen, withEdgeAt(0.5 + 1e-9)));
+        settle();
+        QVERIFY(!domain.isDirty());
+        Settings again;
+        QCOMPARE(again.virtualScreenConfigs().value(screen).screens.size(), 2);
+    }
+
+    /// An edit between the end of a save and the next event-loop turn is not
+    /// part of the save, so the session is dirty after it.
+    void editRightAfterASaveIsUnsaved()
+    {
+        Fixture f;
+        const int edited = f.editedFrameRate();
+        f.settings.setShaderFrameRate(edited);
+        f.session->save();
+        f.settings.setShaderFrameRate(edited + 1);
+        settle();
+        QVERIFY(f.session->needsSave());
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+    }
+
+    /// The reset of the splits keeps an edit of another page.
+    void resetOfTheSplitsKeepsAnEditOfAnotherPage()
+    {
+        Fixture f;
+        const QString page = QStringLiteral("virtualscreens");
+        f.pages.setActivePage(page);
+        const int edited = f.editedFrameRate();
+        f.settings.setShaderFrameRate(edited);
+        f.session->resetPage(page);
+        QCOMPARE(f.pages.dirtyPages(), QStringList{QStringLiteral("general")});
+        QCOMPARE(f.settings.shaderFrameRate(), edited);
+    }
+
+    /// A reconcile with an unsaved edit of the host leaves the session clean.
+    /// The host saves its keys itself.
+    void hostEdit_leavesTheSessionCleanAfterAReconcile()
+    {
+        Fixture f;
+        QVERIFY(f.settings.setHostValue(TestHost::renderingGroup(), TestHost::gpuKey(), QStringLiteral("1002:73bf")));
+        const int saved = f.settings.shaderFrameRate();
+        f.settings.setShaderFrameRate(f.editedFrameRate());
+        f.settings.setShaderFrameRate(saved);
+        settle();
+        QVERIFY(f.settings.isKeyModified(TestHost::renderingGroup(), TestHost::gpuKey()));
         QVERIFY(!f.session->needsSave());
     }
 

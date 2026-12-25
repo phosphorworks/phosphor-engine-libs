@@ -127,7 +127,11 @@ public:
     /// the edit is also kept as an edit with no page. hasDirtyPages() then
     /// stays true until a clean transition, or until the reconcile finds no
     /// edit in the store (dropUnattributedEdit), so Apply still saves it.
-    void markEdited(const std::function<bool(const QString&)>& isDirty = {});
+    ///
+    /// A page for which @p canHold is false cannot have the edit. The edit
+    /// then has no target too.
+    void markEdited(const std::function<bool(const QString&)>& isDirty = {},
+                    const std::function<bool(const QString&)>& canHold = {});
     /// Clears every mark, the value-blind latch and an edit with no page:
     /// the clean transition of a Save, a Discard or a load.
     void clearDirty();
@@ -179,11 +183,23 @@ public:
     /// Latch valueBlindDirty, when a page is marked or an edit with no page
     /// is unsaved.
     void setValueBlindDirty();
+    /// Turn the latch off, when no such edit is left.
+    void clearValueBlindDirty();
     /// Drop an edit with no page when the value-blind latch is off and
     /// @p storeHasEdits answers false: the store then holds no unsaved edit.
     /// @p storeHasEdits runs only when there is such an edit. The reconciles
     /// of the session run it.
     void dropUnattributedEdit(const std::function<bool()>& storeHasEdits);
+    /// True while an edit with no page is unsaved.
+    bool hasUnattributedEdit() const
+    {
+        return m_unattributedEdit;
+    }
+    /// Mark each valid page for which @p isDirty is true. No mark goes.
+    void markDirtyPages(const std::function<bool(const QString&)>& isDirty);
+    /// Keep an unsaved edit that no page can take, as markEdited() does while
+    /// no page is active.
+    void keepUnattributedEdit();
 
     // External edits
     /// Override the page that the next markEdited() marks, instead of the

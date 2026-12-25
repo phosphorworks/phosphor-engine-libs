@@ -62,7 +62,11 @@ void SettingsSession::onSettingsPropertyChanged()
     // reload, including one run from inside a composite setter, are someone
     // else's change, not an edit made here.
     if (!m_saving && !loading() && !m_s.settings->isAnnouncingPaletteChange() && !m_s.settings->isAnnouncingReload()) {
-        setNeedsSave(true);
+        // A setter can read the file first and find each screen edit saved there.
+        if (m_s.pages->valueBlindDirty() && !m_s.settings->hasUnsavedScreenEdits()) {
+            m_s.pages->clearValueBlindDirty();
+        }
+        markSettingEdited(/*canWait=*/!m_s.pages->valueBlindDirty());
         // A value edited BACK to its committed state would otherwise strand
         // its page in the dirty marks forever (nothing else reconciles on a
         // plain change), leaving needsSave() true with every badge clean and
@@ -86,14 +90,19 @@ void SettingsSession::onValueBlindSettingsChanged()
     // A per-screen override edit: dirties like any other change, but its
     // value lives outside every page manifest, so value-based reconciliation
     // cannot see it. Latch the reconcile off until the next clean transition
-    // (save / discard / an emptied dirty set clears the latch) rather than
-    // let it clear a page whose edit is real but manifest-invisible. Latched
-    // AFTER the mark and only when something is actually tracked, so
-    // setNeedsSave's virtual-node early return cannot strand the latch with
-    // an empty dirty set.
+    // (save / discard / an emptied dirty set clears the latch), or until the
+    // edit is set back, rather than let it clear a page whose edit is real but
+    // manifest-invisible. Latched AFTER the mark and only when something is
+    // actually tracked, so the virtual-node early return of markEdited()
+    // cannot strand the latch with an empty dirty set.
     if (!m_saving && !loading() && !m_s.settings->isAnnouncingPaletteChange() && !m_s.settings->isAnnouncingReload()) {
-        setNeedsSave(true);
-        m_s.pages->setValueBlindDirty();
+        markSettingEdited(/*canWait=*/false);
+        if (m_s.settings->hasUnsavedScreenEdits()) {
+            m_s.pages->setValueBlindDirty();
+        } else {
+            m_s.pages->clearValueBlindDirty();
+            scheduleDirtyReconcile();
+        }
     }
 }
 
@@ -294,6 +303,9 @@ bool SettingsSession::adoptExternalConfigKeepingEdits()
     // An adopted value can make a local edit equal its new baseline, so let
     // value truth re-decide which pages are still dirty.
     if (moved) {
+        if (!m_s.settings->hasUnsavedScreenEdits()) {
+            m_s.pages->clearValueBlindDirty();
+        }
         scheduleDirtyReconcile();
     }
     return moved;
@@ -565,14 +577,46 @@ void SettingsSession::reconcilePagesDirty(const QSet<QString>& pages)
     // An edit with no page is not unsaved once the store holds no edit: a
     // value set back before the queued reconcile ran, or a Discard, which
     // runs while the session loads, so no queued reconcile follows it.
-    dropUnattributedEdit();
+    settleUnmarkedEdits();
 }
 
-void SettingsSession::dropUnattributedEdit()
+void SettingsSession::markSettingEdited(bool canWait)
 {
-    m_s.pages->dropUnattributedEdit([this]() {
-        return m_s.settings->hasModifiedKeys();
+    std::function<bool(const QString&)> isDirty;
+    if (!canWait || m_s.pages->activePage().isEmpty()) {
+        isDirty = [this](const QString& page) {
+            return isPageDirty(page);
+        };
+    }
+    m_s.pages->markEdited(isDirty, [](const QString& page) {
+        return !isMarkOnlyPage(page);
     });
+}
+
+void SettingsSession::settleUnmarkedEdits()
+{
+    const auto storeHasEdits = [this]() {
+        return m_s.settings->hasUnsavedOwnEdits();
+    };
+    m_s.pages->dropUnattributedEdit(storeHasEdits);
+    if (m_s.pages->hasUnattributedEdit()) {
+        m_s.pages->markDirtyPages([this](const QString& page) {
+            return isPageDirty(page);
+        });
+        return;
+    }
+    // An edit from outside the open page, for example from an extension of the
+    // host, marks the open page, but its key can belong to another page. When
+    // the last mark goes, that edit would be skipped by Apply.
+    if (needsSave() || !storeHasEdits()) {
+        return;
+    }
+    m_s.pages->recomputeDirtyPages([this](const QString& page) {
+        return isPageDirty(page);
+    });
+    if (!needsSave()) {
+        m_s.pages->keepUnattributedEdit(); // No page has the edit.
+    }
 }
 
 void SettingsSession::reconcilePageDirty(const QString& page)
@@ -598,7 +642,7 @@ void SettingsSession::reconcilePageDirty(const QString& page)
     if (changed) {
         m_s.pages->announceDirtyPages();
     }
-    dropUnattributedEdit();
+    settleUnmarkedEdits();
 }
 
 void SettingsSession::reconcileRuleBackedDirty()
@@ -610,8 +654,13 @@ void SettingsSession::reconcileRuleBackedDirty()
     // edit badges Rules even when the shared dirty bit does not transition. (The
     // Windows appearance page is a plain config page now. Its dirtiness comes from
     // the config manifest via isPageDirty, not from the rule model.)
+    const PageRegistry::BatchScope batch(*m_s.pages);
     if (m_s.pages->syncDirtyMembership(QStringLiteral("rules"), m_s.rules->userRulesDirty())) {
         m_s.pages->announceDirtyPages();
+    }
+    // A save or a load changes the rules too, and clears the marks at its end.
+    if (!m_saving && !m_loading) {
+        settleUnmarkedEdits();
     }
 }
 

@@ -83,6 +83,13 @@ bool isLibraryPage(const QString& page)
         || page == QLatin1String("scrolling-templates");
 }
 
+bool isMarkOnlyPage(const QString& page)
+{
+    return page == QLatin1String("overview") || page == QLatin1String("rules") || page == QLatin1String("profiles")
+        || page == QLatin1String("about") || page == QLatin1String("overlays-sets")
+        || page == QLatin1String("overlays-shaders");
+}
+
 // Every animation leaf shares the single AnimationsPageController staging domain
 // AND the single ShaderProfileTree key, but Reset/Discard/dirty are NOT
 // whole-tree: each surface leaf owns one event-path subtree (see

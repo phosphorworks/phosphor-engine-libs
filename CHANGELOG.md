@@ -294,6 +294,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `placement.focusDirection` gives an error when no other window can have the focus, and `strip.focus` when each window
   of the column is minimized.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
+- `phosphor-placement-settings`: a save keeps an edit from outside the open page whose key belongs to another page.
+  Before, that page showed the edit as unsaved, but a save did not write it. The Discard of the open page keeps such an
+  edit too. `Settings::hasUnsavedOwnEdits()` and `hasUnsavedScreenEdits()` of `phosphor-engine-runtime` say whether a
+  save has an edit to write.
+- `phosphor-placement-settings`: a value that goes back to its saved state no longer stays unsaved when a page with no
+  settings of its own is open, or when it is an override of one screen.
 - `phosphor-tile-engine`: a layout of all screens no longer crashes when a screen goes away in the middle of it, for
   example because a monitor is unplugged just after a change of the settings.
   The same is true for the end of a pin of windows on all desktops, when the desktop that comes has windows of its own.

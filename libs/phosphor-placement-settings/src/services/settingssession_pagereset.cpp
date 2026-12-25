@@ -297,7 +297,9 @@ void SettingsSession::resetPage(const QString& page)
         // The Settings map is local, is the same state save() writes back, and
         // has no failure mode to confuse with an empty result.
         m_s.virtualScreens->stageUnsplitAll(m_s.settings->virtualScreenConfigs());
+        const PageRegistry::BatchScope batch(*m_s.pages);
         m_s.pages->syncDirtyMembership(page, m_s.virtualScreens->hasStaged());
+        settleUnmarkedEdits();
         // Unconditional emit, deliberately against the emit-on-change rule (as
         // setPendingAnchor is, for the same kind of reason). The dirty-set
         // membership may well be unchanged, but clearVirtualScreenConfigs() +
@@ -519,7 +521,9 @@ void SettingsSession::discardPage(const QString& page)
     // enabled while staged edits exist, so there is always something to clear.
     if (page == QLatin1String("virtualscreens")) {
         m_s.virtualScreens->clear();
+        const PageRegistry::BatchScope batch(*m_s.pages);
         m_s.pages->syncDirtyMembership(page, false);
+        settleUnmarkedEdits();
         // Always emit so the page's dirtyPagesChanged handler re-reads the
         // reverted config, even if other pages keep the global flag dirty.
         m_s.pages->announceDirtyPages();
