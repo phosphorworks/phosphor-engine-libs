@@ -292,7 +292,11 @@ void LayoutService::setAllCombinedAssignments(const QVariantMap& assignments)
 
 void LayoutService::setSaveBatchMode(bool enabled)
 {
-    m_suppressScreenLayoutSignal = enabled;
+    if (!enabled) {
+        clearSaveBatchMode();
+        return;
+    }
+    m_suppressScreenLayoutSignal = true;
 }
 
 void LayoutService::clearSaveBatchMode()
@@ -305,6 +309,10 @@ void LayoutService::clearSaveBatchMode()
     // the flag there bounds the damage to one batch without changing the
     // behavior of a well-behaved client, which sets it back to false itself.
     m_suppressScreenLayoutSignal = false;
+    // The rule edits from outside that came during the batch.
+    if (!m_editedContexts.isEmpty()) {
+        scheduleScreenStatesCheck();
+    }
 }
 
 void LayoutService::applyAssignmentChanges()

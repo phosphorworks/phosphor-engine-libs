@@ -12,6 +12,7 @@
 #include <PhosphorZones/LayoutUtils.h>
 #include <PhosphorEngineRuntime/LayoutPreviewSerialize.h>
 #include <PhosphorEngineRuntime/UnifiedLayoutList.h>
+#include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/ITileAlgorithmRegistry.h>
@@ -231,8 +232,9 @@ void LayoutService::onLayoutAssigned(const QString& screen, int virtualDesktop, 
     if (m_suppressScreenLayoutSignal)
         return;
 
+    QString layoutId;
     if (layout) {
-        Q_EMIT screenLayoutChanged(screen, layout->id().toString(), virtualDesktop);
+        layoutId = layout->id().toString();
     } else {
         // layout is nullptr for autotile assignments or cleared assignments.
         // Resolve the assignment ID at the EXACT level that changed:
@@ -240,11 +242,20 @@ void LayoutService::onLayoutAssigned(const QString& screen, int virtualDesktop, 
         // - virtualDesktop == 0: base/display-default change → resolve at base (desktop=0)
         // Using currentDesktop() for base changes would leak per-desktop entries
         // into the display-default signal, causing the KCM to show wrong values.
-        int desktop = virtualDesktop;
-        QString activity = (virtualDesktop > 0 && m_activityManager) ? m_activityManager->currentActivity() : QString();
-        QString assignmentId = m_layoutManager->assignmentIdForScreen(screen, desktop, activity);
-        Q_EMIT screenLayoutChanged(screen, assignmentId, virtualDesktop);
+        const QString activity =
+            (virtualDesktop > 0 && m_activityManager) ? m_activityManager->currentActivity() : QString();
+        layoutId = m_layoutManager->assignmentIdForScreen(screen, virtualDesktop, activity);
     }
+
+    // A rule edit of the same pass does not announce the context again. But this layout can be one that does not apply
+    // now, for example one of another activity. Then the signal of the rule edit still has to tell the layout.
+    const auto edited = m_editedContexts.constFind(qMakePair(screen, virtualDesktop));
+    if (edited != m_editedContexts.constEnd()
+        && layoutId
+            == m_layoutManager->assignmentIdForScreen(screen, virtualDesktop, m_layoutManager->currentActivity())) {
+        m_editedContexts.erase(edited);
+    }
+    Q_EMIT screenLayoutChanged(screen, layoutId, virtualDesktop);
 }
 
 void LayoutService::setVirtualDesktopManager(PhosphorWorkspaces::VirtualDesktopManager* vdm)
@@ -961,10 +972,44 @@ void LayoutService::scheduleScreenStatesCheck()
 void LayoutService::cancelScreenStatesCheck()
 {
     m_screenStatesCheck.stop();
+    m_editedContexts.clear();
+}
+
+void LayoutService::announceRuleEdit(const QSet<QPair<QString, int>>& contexts)
+{
+    if (contexts.isEmpty() || !m_screenManager) {
+        return;
+    }
+    const QStringList screenIds = m_screenManager->effectiveScreenIds();
+    for (const auto& [ruleScreenId, desktop] : contexts) {
+        // A rule that turns off a mode can also name the connector. The variants of a virtual screen have its monitor,
+        // and that would also match the other parts of the monitor.
+        const QStringList names = PhosphorIdentity::VirtualScreenId::isVirtual(ruleScreenId)
+            ? QStringList{ruleScreenId}
+            : PhosphorScreens::ScreenIdentity::variantsFor(ruleScreenId);
+        for (const QString& screenId : screenIds) {
+            // A rule of a monitor is also the one of its virtual screens.
+            if (names.isEmpty() || names.contains(screenId)
+                || names.contains(PhosphorIdentity::VirtualScreenId::extractPhysicalId(screenId))) {
+                m_editedContexts.insert(qMakePair(screenId, desktop));
+            }
+        }
+    }
+    scheduleScreenStatesCheck();
 }
 
 void LayoutService::checkScreenStates()
 {
+    // During a save batch these signals wait for its end. Taken first, because a receiver can call back into this
+    // service.
+    if (!m_suppressScreenLayoutSignal) {
+        const QSet<QPair<QString, int>> edited = std::exchange(m_editedContexts, {});
+        for (const auto& [screenId, desktop] : edited) {
+            Q_EMIT screenLayoutChanged(
+                screenId, m_layoutManager->assignmentIdForScreen(screenId, desktop, m_layoutManager->currentActivity()),
+                desktop);
+        }
+    }
     // The whole answer, so a field added to getScreenStates later is covered
     // without touching this. A handful of screens, once per turn at most.
     const QString states = getScreenStates();

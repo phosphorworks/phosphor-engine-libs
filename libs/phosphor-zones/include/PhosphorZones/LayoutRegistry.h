@@ -1515,7 +1515,11 @@ Q_SIGNALS:
     /// reload of the rule file, a client. The writer of such an edit moves no
     /// windows, so the receiver must do it. The session switches that the edit
     /// ends are gone already, and layoutAssigned for them comes after this.
-    void outsideRuleEdit();
+    /// @p contexts has the screen and the desktop of each changed rule that
+    /// can change the mode or the layout, for the current activity. An empty screen
+    /// is each screen, and desktop 0 is each desktop. It also has the contexts of the
+    /// session switches that the edit ends.
+    void outsideRuleEdit(const QSet<QPair<QString, int>>& contexts);
 
 private:
     class LayoutScanStrategy;
@@ -1821,14 +1825,19 @@ private:
     /// Drop each session entry that names @p layoutId as its snapping layout
     /// or scrolling template. Returns the (screen, desktop) pairs dropped.
     QSet<QPair<QString, int>> dropSessionAssignmentsNaming(const QString& layoutId);
-    /// Set the mode of each session entry that @p shouldFlip selects to
-    /// @p target. Returns the (screen, desktop) pairs changed.
-    /// The rules of the set that pin a context and fill an assignment slot.
-    QHash<QUuid, PhosphorRules::Rule> assignmentRulesById() const;
+    /// The rules of the set that can change the mode or the layout of a
+    /// context.
+    QHash<QUuid, PhosphorRules::Rule> placementRulesById() const;
+    /// The ids of the rules of @p rules whose order counts, in the order of
+    /// the set. A rule that is off is not in it, and neither is one that only
+    /// turns off a mode.
+    QList<QUuid> ruleOrder(const QHash<QUuid, PhosphorRules::Rule>& rules) const;
     /// rulesChanged handler: update the snapshot, and when the change is not
     /// the registry's own, drop the session entries that each changed rule
     /// covers.
     void onRulesChangedForSession();
+    /// Set the mode of each session entry that @p shouldFlip selects to
+    /// @p target. Returns the (screen, desktop) pairs changed.
     QSet<QPair<QString, int>> flipSessionAssignmentModes(AssignmentEntry::Mode target,
                                                          const std::function<bool(const AssignmentEntry&)>& shouldFlip);
 
@@ -2062,10 +2071,13 @@ private:
     /// The session layer: the layout switches of this process that were not
     /// saved, keyed by their exact (screen, desktop, activity) tuple.
     QHash<CombinedAssignmentKey, AssignmentEntry> m_sessionAssignments;
-    /// The rules that pin a context and fill an assignment slot, by id, as
-    /// the last rulesChanged left them. The diff against it finds the rules
+    /// The rules of placementRulesById, by id, as the last rulesChanged left
+    /// them. The diff against it finds the rules
     /// that an outside edit changed (see onRulesChangedForSession).
-    QHash<QUuid, PhosphorRules::Rule> m_assignmentRuleSnapshot;
+    QHash<QUuid, PhosphorRules::Rule> m_placementRuleSnapshot;
+    /// The order of these rules in the set. The first of two rules with one
+    /// priority wins.
+    QList<QUuid> m_placementRuleOrder;
     /// The number of registry methods running that write the rule store.
     /// Their writes are not outside edits.
     int m_ownRuleWriteDepth = 0;

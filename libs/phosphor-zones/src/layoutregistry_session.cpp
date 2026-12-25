@@ -14,14 +14,17 @@
 
 #include "layoutregistry_rulehelpers_p.h"
 
+#include <PhosphorEngineRules/ActionTypes.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorRules/MatchExpression.h>
 #include <PhosphorRules/Rule.h>
+#include <PhosphorRules/RuleAction.h>
 #include "zoneslogging.h"
 
 #include <QJsonArray>
 #include <QJsonObject>
 
+#include <algorithm>
 #include <utility>
 
 namespace PhosphorZones {
@@ -385,54 +388,113 @@ AssignmentEntry LayoutRegistry::assignmentWriteSeed(const QString& screenId, int
     return seedEntryForWrite(screenId, virtualDesktop, activity);
 }
 
-QHash<QUuid, PhosphorRules::Rule> LayoutRegistry::assignmentRulesById() const
+/// The rule fills an assignment slot, or decides if the default layout applies. Of two such rules with one priority,
+/// the first one wins.
+static bool isOrderedRule(const PhosphorRules::Rule& rule)
+{
+    return hasAnyAssignmentSlotAction(rule)
+        || std::ranges::any_of(rule.actions, [](const PhosphorRules::RuleAction& action) {
+               return action.type == PhosphorEngineRules::ActionType::DefaultLayoutAssignment;
+           });
+}
+
+/// The rule can change the mode or the layout of a context. A rule that turns off a mode does this too, and its place
+/// in the list has no effect.
+static bool isPlacementRule(const PhosphorRules::Rule& rule)
+{
+    return isOrderedRule(rule) || std::ranges::any_of(rule.actions, [](const PhosphorRules::RuleAction& action) {
+               return action.type == PhosphorEngineRules::ActionType::DisableEngine;
+           });
+}
+
+QHash<QUuid, PhosphorRules::Rule> LayoutRegistry::placementRulesById() const
 {
     QHash<QUuid, PhosphorRules::Rule> rules;
     for (const PhosphorRules::Rule& rule : m_ruleStore->ruleSet().rules()) {
-        if (rule.match.isContextOnly() && hasAnyAssignmentSlotAction(rule)) {
+        if (isPlacementRule(rule)) {
             rules.insert(rule.id, rule);
         }
     }
     return rules;
 }
 
+QList<QUuid> LayoutRegistry::ruleOrder(const QHash<QUuid, PhosphorRules::Rule>& rules) const
+{
+    QList<QUuid> order;
+    order.reserve(rules.size());
+    for (const PhosphorRules::Rule& rule : m_ruleStore->ruleSet().rules()) {
+        if (rule.enabled && rules.contains(rule.id) && isOrderedRule(rule)) {
+            order.append(rule.id);
+        }
+    }
+    return order;
+}
+
 void LayoutRegistry::onRulesChangedForSession()
 {
-    QHash<QUuid, PhosphorRules::Rule> current = assignmentRulesById();
-    const QHash<QUuid, PhosphorRules::Rule> previous = std::exchange(m_assignmentRuleSnapshot, current);
+    QHash<QUuid, PhosphorRules::Rule> current = placementRulesById();
+    const QHash<QUuid, PhosphorRules::Rule> previous = std::exchange(m_placementRuleSnapshot, current);
+    QList<QUuid> order = ruleOrder(current);
+    QList<QUuid> previousOrder = std::exchange(m_placementRuleOrder, order);
     // The registry's own writes keep the session layer as their callers
     // decided: a saved assignment already dropped what covers it, and a
     // delete or an autotile flip treats the session entries itself.
     if (m_ownRuleWriteDepth > 0) {
         return;
     }
-    QList<PhosphorRules::Rule> changed;
-    for (auto it = current.constBegin(); it != current.constEnd(); ++it) {
-        const auto before = previous.constFind(it.key());
-        if (before == previous.constEnd() || !(before.value() == it.value())) {
-            changed.append(it.value());
-        }
-    }
-    for (auto it = previous.constBegin(); it != previous.constEnd(); ++it) {
-        if (!current.contains(it.key())) {
-            changed.append(it.value());
-        }
-    }
+    QSet<QPair<QString, int>> contexts;
     QSet<QPair<QString, int>> affected;
-    for (const PhosphorRules::Rule& rule : std::as_const(changed)) {
-        // A rule with no screen pin covers no session key: every key names
-        // a screen.
+    // A rule that is off changes nothing.
+    const auto noteRule = [this, &contexts, &affected](const PhosphorRules::Rule& rule) {
+        if (!rule.enabled) {
+            return;
+        }
+        // A match with another shape gives each screen and each desktop.
         const ContextDims dims = decodeDims(rule.match);
-        if (dims.screenId.isEmpty()) {
-            continue;
+        if (dims.activity.isEmpty() || dims.activity == m_currentActivity) {
+            contexts.insert(qMakePair(dims.screenId, dims.virtualDesktop));
+        }
+        // Only an assignment of a context replaces a session switch. A rule with no screen pin covers no session key:
+        // every key names a screen.
+        if (dims.screenId.isEmpty() || !rule.match.isContextOnly() || !hasAnyAssignmentSlotAction(rule)) {
+            return;
         }
         const auto dropped = dropSessionAssignmentsCovering(dims.screenId, dims.virtualDesktop, dims.activity);
         if (!dropped.isEmpty()) {
             affected.unite(dropped);
             affected.insert(qMakePair(dims.screenId, dims.virtualDesktop));
         }
+    };
+    // An edit can move a rule to another context, turn it off or take its assignment out, so the old rule counts too.
+    for (auto it = current.constBegin(); it != current.constEnd(); ++it) {
+        const auto before = previous.constFind(it.key());
+        if (before == previous.constEnd()) {
+            noteRule(it.value());
+        } else if (!(before.value() == it.value())) {
+            noteRule(before.value());
+            noteRule(it.value());
+        }
     }
-    Q_EMIT outsideRuleEdit();
+    for (auto it = previous.constBegin(); it != previous.constEnd(); ++it) {
+        if (!current.contains(it.key())) {
+            noteRule(it.value());
+        }
+    }
+    // Rules that only change places can change any context.
+    const QSet<QUuid> now(order.cbegin(), order.cend());
+    const QSet<QUuid> before(previousOrder.cbegin(), previousOrder.cend());
+    order.removeIf([&before](const QUuid& id) {
+        return !before.contains(id);
+    });
+    previousOrder.removeIf([&now](const QUuid& id) {
+        return !now.contains(id);
+    });
+    if (order != previousOrder) {
+        contexts.insert(qMakePair(QString(), 0));
+    }
+    // A session switch that ends can be wider than the rule that ends it.
+    contexts.unite(affected);
+    Q_EMIT outsideRuleEdit(contexts);
     for (const auto& [sid, desk] : std::as_const(affected)) {
         emitLayoutAssigned(sid, desk, assignmentIdForScreen(sid, desk, m_currentActivity));
     }

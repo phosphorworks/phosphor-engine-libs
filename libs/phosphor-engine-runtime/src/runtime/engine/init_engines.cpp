@@ -489,11 +489,16 @@ void EngineRuntime::initEnginesAndWiring()
     // the other receivers of the same rulesChanged. Disconnect-first, because
     // m_layoutManager survives a stop() → init() cycle.
     disconnect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::outsideRuleEdit, this, nullptr);
-    connect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::outsideRuleEdit, this, [this]() {
-        if (!m_shuttingDown) {
-            m_reshapeTracker.noteEdited(m_screenManager->effectiveScreenIds());
-        }
-    });
+    connect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::outsideRuleEdit, this,
+            [this](const QSet<QPair<QString, int>>& contexts) {
+                if (!m_shuttingDown) {
+                    m_reshapeTracker.noteEdited(m_screenManager->effectiveScreenIds());
+                    // The reconcile covers only the desktops in view.
+                    if (m_layoutService) {
+                        m_layoutService->announceRuleEdit(contexts);
+                    }
+                }
+            });
 
     // A system color-scheme flip changes Field::ColorScheme rule verdicts
     // WITHOUT a rule-set revision bump. The registry's cached context

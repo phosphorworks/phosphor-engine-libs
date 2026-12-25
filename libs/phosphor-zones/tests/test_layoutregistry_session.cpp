@@ -12,6 +12,7 @@
 #include <PhosphorZones/Zone.h>
 #include <PhosphorZones/ZoneJsonKeys.h>
 
+#include <PhosphorEngineRules/ContextRuleBridge.h>
 #include <PhosphorRules/RuleStore.h>
 
 #include <QDir>
@@ -1134,6 +1135,199 @@ private Q_SLOTS:
 
         QCOMPARE(m_registry->sessionAssignmentCount(), 1);
         QCOMPARE(m_registry->layoutForScreen(Screen, Desktop, QString()), m_second);
+    }
+
+    /// The signal names the context of each changed rule that places windows, also of one that turns off a mode. A rule
+    /// of another activity changes nothing now.
+    void outsideRuleEdit_namesTheContexts()
+    {
+        namespace Bridge = PhosphorEngineRules::ContextRuleBridge;
+        using Contexts = QSet<QPair<QString, int>>;
+        m_registry->setCurrentActivity(QStringLiteral("work"));
+        QList<Contexts> edits;
+        connect(m_registry.get(), &LayoutRegistry::outsideRuleEdit, m_registry.get(),
+                [&edits](const Contexts& contexts) {
+                    edits.append(contexts);
+                });
+        const auto off = [](const QString& screenId, int desktop, const QString& activity) {
+            return Bridge::makeDisableRule(QStringLiteral("Off"), screenId, desktop, activity,
+                                           QStringLiteral("snapping"), 1000);
+        };
+
+        QVERIFY(m_store->addRule(off(Screen, 2, QString())));
+        QVERIFY(m_store->addRule(off(Screen, 3, QStringLiteral("work"))));
+        QVERIFY(m_store->addRule(off(Screen, 4, QStringLiteral("home"))));
+        QVERIFY(m_store->addRule(off(QString(), 5, QString())));
+        QVERIFY(m_store->removeRule(off(Screen, 2, QString()).id));
+        // A rule that is off changes nothing.
+        PhosphorRules::Rule unused = off(Screen, 6, QString());
+        unused.enabled = false;
+        QVERIFY(m_store->addRule(unused));
+        QCOMPARE(edits, (QList<Contexts>{{{Screen, 2}}, {{Screen, 3}}, {}, {{QString(), 5}}, {{Screen, 2}}, {}}));
+    }
+
+    /// The first of two rules with one priority wins, so a new order can change each context.
+    void outsideRuleEdit_tellsAboutANewOrder()
+    {
+        namespace Bridge = PhosphorEngineRules::ContextRuleBridge;
+        const auto tiles = [](int desktop, const QString& algorithm) {
+            return Bridge::makeAssignmentRule(QStringLiteral("Tiles"), Screen, desktop, QString(),
+                                              QStringLiteral("autotile"), QString(), algorithm, 1000, QString());
+        };
+        const PhosphorRules::Rule all = tiles(0, QStringLiteral("columns"));
+        const PhosphorRules::Rule one = tiles(2, QStringLiteral("bsp"));
+        QVERIFY(m_store->setAllRules({all, one}));
+        const QString before = m_registry->assignmentIdForScreen(Screen, 2, QString());
+
+        QSet<QPair<QString, int>> contexts;
+        connect(m_registry.get(), &LayoutRegistry::outsideRuleEdit, m_registry.get(),
+                [&contexts](const QSet<QPair<QString, int>>& edited) {
+                    contexts = edited;
+                });
+        QVERIFY(m_store->setAllRules({one, all}));
+        QVERIFY(m_registry->assignmentIdForScreen(Screen, 2, QString()) != before);
+        QCOMPARE(contexts, (QSet<QPair<QString, int>>{{QString(), 0}}));
+
+        // The place of a rule that is off has no effect.
+        PhosphorRules::Rule off = one;
+        off.enabled = false;
+        QVERIFY(m_store->setAllRules({all, off}));
+        contexts = {{Screen, 99}};
+        QVERIFY(m_store->setAllRules({off, all}));
+        QVERIFY2(contexts.isEmpty(), "a move of a rule that is off changes no context");
+    }
+
+    /// An edit that makes another rule of an assignment removes the assignment, so the session switch ends too.
+    void outsideRuleEditWithoutTheAssignment_dropsSessionSwitch()
+    {
+        namespace Bridge = PhosphorEngineRules::ContextRuleBridge;
+        PhosphorRules::Rule rule =
+            Bridge::makeAssignmentRule(QStringLiteral("Tiles"), Screen, Desktop, QString(), QStringLiteral("autotile"),
+                                       QString(), QStringLiteral("bsp"), 1000, QString());
+        // The context has the saved assignment of the setup already.
+        rule.id = QUuid::createUuid();
+        QVERIFY(m_store->addRule(rule));
+        m_registry->cycleToNextLayout(Screen);
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+
+        rule.actions =
+            Bridge::makeDisableRule(QStringLiteral("Off"), Screen, Desktop, QString(), QStringLiteral("snapping"), 1000)
+                .actions;
+        QVERIFY(m_store->updateRule(rule));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+    }
+
+    /// A rule that goes to another desktop removes the assignment of the desktop that it had.
+    void outsideRuleEditThatMovesTheAssignment_dropsSessionSwitch()
+    {
+        namespace Bridge = PhosphorEngineRules::ContextRuleBridge;
+        PhosphorRules::Rule rule =
+            Bridge::makeAssignmentRule(QStringLiteral("Tiles"), Screen, Desktop, QString(), QStringLiteral("autotile"),
+                                       QString(), QStringLiteral("bsp"), 1000, QString());
+        rule.id = QUuid::createUuid();
+        QVERIFY(m_store->addRule(rule));
+        m_registry->cycleToNextLayout(Screen);
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+
+        rule.match = Bridge::makeContextMatch(Screen, Desktop + 1, QString());
+        QVERIFY(m_store->updateRule(rule));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+    }
+
+    /// A rule that is off assigns nothing, so only the edit that turns it on or off ends the session switch.
+    void outsideRuleEditOfARuleThatIsOff_keepsSessionSwitch()
+    {
+        namespace Bridge = PhosphorEngineRules::ContextRuleBridge;
+        PhosphorRules::Rule rule =
+            Bridge::makeAssignmentRule(QStringLiteral("Tiles"), Screen, Desktop, QString(), QStringLiteral("autotile"),
+                                       QString(), QStringLiteral("bsp"), 1000, QString());
+        rule.id = QUuid::createUuid();
+        rule.enabled = false;
+        m_registry->cycleToNextLayout(Screen);
+        QVERIFY(m_store->addRule(rule));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+        rule.match = Bridge::makeContextMatch(Screen, Desktop + 1, QString());
+        QVERIFY(m_store->updateRule(rule));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+        QVERIFY(m_store->removeRule(rule.id));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+
+        rule.match = Bridge::makeContextMatch(Screen, Desktop, QString());
+        rule.enabled = true;
+        QVERIFY(m_store->addRule(rule));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+        m_registry->cycleToNextLayout(Screen);
+        QCOMPARE(m_registry->sessionAssignmentCount(), 1);
+        rule.enabled = false;
+        QVERIFY(m_store->updateRule(rule));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+    }
+
+    /// A session switch of all desktops ends with a rule for one of them, so the signal names all desktops too.
+    void outsideRuleEdit_namesTheSessionSwitchThatEnds()
+    {
+        using Contexts = QSet<QPair<QString, int>>;
+        {
+            const LayoutRegistry::LayoutSwitchScope layoutSwitch(m_registry.get());
+            m_registry->assignLayoutById(Screen, 0, QString(), idOf(m_second));
+        }
+        QVERIFY(m_registry->hasSessionAssignment(Screen, 0, QString()));
+        Contexts contexts;
+        connect(m_registry.get(), &LayoutRegistry::outsideRuleEdit, m_registry.get(),
+                [&contexts](const Contexts& edited) {
+                    contexts = edited;
+                });
+        QVERIFY(m_store->addRule(PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QStringLiteral("Tiles"), Screen, Desktop + 1, QString(), QStringLiteral("autotile"), QString(),
+            QStringLiteral("bsp"), 1000, QString())));
+        QCOMPARE(m_registry->sessionAssignmentCount(), 0);
+        QCOMPARE(contexts, (Contexts{{Screen, 0}, {Screen, Desktop + 1}}));
+    }
+
+    /// The settings write the rules that turn off a mode again at the end of the list. Their order has no effect.
+    void outsideRuleEdit_ignoresTheOrderOfDisableRules()
+    {
+        namespace Bridge = PhosphorEngineRules::ContextRuleBridge;
+        using Contexts = QSet<QPair<QString, int>>;
+        const auto off = [](int desktop) {
+            return Bridge::makeDisableRule(QStringLiteral("Off"), Screen, desktop, QString(),
+                                           QStringLiteral("snapping"), 1000);
+        };
+        const PhosphorRules::Rule tiles =
+            Bridge::makeAssignmentRule(QStringLiteral("Tiles"), Screen, 5, QString(), QStringLiteral("autotile"),
+                                       QString(), QStringLiteral("bsp"), 1000, QString());
+        QVERIFY(m_store->setAllRules({off(2), tiles}));
+        Contexts contexts;
+        connect(m_registry.get(), &LayoutRegistry::outsideRuleEdit, m_registry.get(),
+                [&contexts](const Contexts& edited) {
+                    contexts = edited;
+                });
+        QVERIFY(m_store->setAllRules({tiles, off(2), off(3)}));
+        QCOMPARE(contexts, (Contexts{{Screen, 3}}));
+    }
+
+    /// The deletion of a layout reads a repaired rule file. Its rules are the edit of another program.
+    void rulesOfARepairedFile_areAnnounced()
+    {
+        QFile file(rulesPath());
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QVERIFY(file.write("{ broken user edit") > 0);
+        file.close();
+        m_store->load();
+        QVERIFY(m_store->loadFailed());
+        QVERIFY(file.remove());
+        {
+            PhosphorRules::RuleStore other(rulesPath());
+            QVERIFY(other.addRule(PhosphorEngineRules::ContextRuleBridge::makeDisableRule(
+                QStringLiteral("Off"), Screen, 4, QString(), QStringLiteral("snapping"), 1000)));
+        }
+        QSet<QPair<QString, int>> contexts;
+        connect(m_registry.get(), &LayoutRegistry::outsideRuleEdit, m_registry.get(),
+                [&contexts](const QSet<QPair<QString, int>>& edited) {
+                    contexts.unite(edited);
+                });
+        m_registry->purgeLayoutIdFromAssignments(idOf(m_second));
+        QVERIFY(contexts.contains(qMakePair(Screen, 4)));
     }
 
     void ownRuleRewrite_keepsSessionSwitch()

@@ -132,11 +132,12 @@ bool LayoutRegistry::removeAssignmentRule(const QString& screenId, int virtualDe
 
 bool LayoutRegistry::purgeLayoutIdFromAssignments(const QString& layoutId, bool* isWritten)
 {
-    const OwnRuleWrite ownWrite(this);
     if (isWritten) {
         *isWritten = false;
     }
+    // Before the own write, because it can read the rules of another program.
     rereadRulesAfterFailure();
+    const OwnRuleWrite ownWrite(this);
     rereadQuickLayoutsAfterFailure();
     // An id-keyed scrub serving BOTH deletion flows: a deleted manual
     // layout's id is scrubbed from SetSnappingLayout actions, and a deleted
