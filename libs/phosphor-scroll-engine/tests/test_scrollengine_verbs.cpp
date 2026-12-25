@@ -84,6 +84,8 @@ private Q_SLOTS:
     void moveToFloatingAndBackAnswersEveryPress();
     void switchFocusRoundTripsBetweenLayers();
     void registryMinimizedStateGatesTheLayerVerbs();
+    void focusPassesOverMinimizedWindows();
+    void aMinimizedActiveTileGivesTheFocusToItsNeighbour();
     void focusCrossesToTheScrollNeighboursEntryWindow();
     void crossAxisFocusCrossesToTheNeighbourOutput();
     void crossAxisMoveCrossesToTheNeighbourOutput();
@@ -1048,16 +1050,31 @@ void TestScrollEngineVerbs::registryMinimizedStateGatesTheLayerVerbs()
     QVERIFY(state->isFloating(QStringLiteral("app|b")));
 
     // The layer switch's TILED side: with the strip's active window
-    // minimized, the float → tiling switch refuses instead of "activating" a
-    // hidden window.
+    // minimized, the float → tiling switch goes to the nearest shown tile.
     const QString tiledActive = state->strip().activeWindowId();
     QVERIFY(!tiledActive.isEmpty());
+    const QString otherTile = tiledActive == QLatin1String("app|a") ? QStringLiteral("app|c") : QStringLiteral("app|a");
     registry->upsert(inst(tiledActive), minimizedMeta);
+    QSignalSpy activate(engine, &PhosphorEngine::PlacementEngineBase::activateWindowRequested);
+    feedback.clear();
+    engine->switchFocusBetweenFloatingAndTiling(QStringLiteral("S1"));
+    QCOMPARE(activate.count(), 1);
+    QCOMPARE(activate.last().at(0).toString(), otherTile);
+    QCOMPARE(feedback.count(), 1);
+    QCOMPARE(feedback.last().at(0).toBool(), true);
+
+    // With no shown tile the switch refuses instead of "activating" a hidden
+    // window.
+    engine->windowFocused(QStringLiteral("app|b"), QStringLiteral("S1"));
+    QVERIFY(state->floatingHasFocus());
+    registry->upsert(inst(otherTile), minimizedMeta);
+    activate.clear();
     feedback.clear();
     engine->switchFocusBetweenFloatingAndTiling(QStringLiteral("S1"));
     QCOMPARE(feedback.count(), 1);
     QCOMPARE(feedback.last().at(0).toBool(), false);
     QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("no_target"));
+    QCOMPARE(activate.count(), 0);
 
     // The FLOAT side filters both the remembered focus and the fallback
     // pool. Restore the tiled side, hand focus back to a tile, float the
@@ -1065,22 +1082,215 @@ void TestScrollEngineVerbs::registryMinimizedStateGatesTheLayerVerbs()
     // clear b: the switch must skip the minimized memory and activate the
     // eligible fallback.
     registry->upsert(inst(tiledActive), PhosphorEngine::WindowMetadata{});
+    registry->upsert(inst(otherTile), PhosphorEngine::WindowMetadata{});
     engine->windowFocused(tiledActive, QStringLiteral("S1"));
     QVERIFY(!state->floatingHasFocus());
-    const QString otherTile = tiledActive == QLatin1String("app|a") ? QStringLiteral("app|c") : QStringLiteral("app|a");
     engine->setWindowFloat(otherTile, true, QStringLiteral("S1"));
     engine->windowFocused(tiledActive, QStringLiteral("S1"));
     QVERIFY(!state->floatingHasFocus());
     registry->upsert(inst(otherTile), minimizedMeta);
     registry->upsert(inst(QStringLiteral("app|b")), PhosphorEngine::WindowMetadata{});
 
-    QSignalSpy activate(engine, &PhosphorEngine::PlacementEngineBase::activateWindowRequested);
+    activate.clear();
     feedback.clear();
     engine->switchFocusBetweenFloatingAndTiling(QStringLiteral("S1"));
     QCOMPARE(activate.count(), 1);
     QCOMPARE(activate.last().at(0).toString(), QStringLiteral("app|b"));
     QCOMPARE(feedback.last().at(0).toBool(), true);
     QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("floating"));
+}
+
+/// A compositor that floats no minimized window leaves it in the strip. The focus passes over it, and its tile stays.
+void TestScrollEngineVerbs::focusPassesOverMinimizedWindows()
+{
+    TrailNeighbourResolver resolver;
+    QObject owner;
+    ScrollEngine* engine = makeProviderEngine(&owner, {QStringLiteral("S1"), QStringLiteral("S2")});
+    engine->setCrossSurfaceResolver(&resolver);
+    auto* registry = new PhosphorEngine::WindowRegistry(&owner);
+    engine->setWindowRegistry(registry);
+    const auto setMinimized = [registry](const char* instance, bool minimized) {
+        PhosphorEngine::WindowMetadata metadata;
+        metadata.isMinimized = minimized;
+        registry->upsert(QLatin1String(instance), metadata);
+    };
+    const QString s1 = QStringLiteral("S1");
+    for (const char* const window : {"app|a", "app|b", "app|c", "app|d"}) {
+        engine->windowOpened(QLatin1String(window), s1, 0, 0);
+    }
+    engine->windowOpened(QStringLiteral("app|x"), QStringLiteral("S2"), 0, 0);
+    engine->windowOpened(QStringLiteral("app|y"), QStringLiteral("S2"), 0, 0);
+    ScrollStrip& strip = stateFor(engine, s1)->strip();
+    // Three columns: a, then b above c, then d.
+    engine->windowFocused(QStringLiteral("app|b"), s1);
+    engine->consumeWindowIntoColumn(s1);
+    QCOMPARE(strip.columnCount(), 3);
+
+    const auto from = [&](const char* window) {
+        engine->windowFocused(QLatin1String(window), s1);
+    };
+    const auto active = [&]() {
+        return strip.activeWindowId();
+    };
+    PhosphorEngine::NavigationContext ctx;
+    ctx.screenId = s1;
+
+    // The active tile of the column is minimized, so the other one gets the focus.
+    from("app|b");
+    setMinimized("b", true);
+    from("app|a");
+    engine->focusInDirection(Ax::navTrail(), ctx);
+    QCOMPARE(active(), QStringLiteral("app|c"));
+    engine->focusInDirection(Ax::crossLead(), ctx);
+    QCOMPARE(active(), QStringLiteral("app|c"));
+    engine->focusWindowTop(s1);
+    QCOMPARE(active(), QStringLiteral("app|c"));
+    engine->cycleTab(1, s1);
+    QCOMPARE(active(), QStringLiteral("app|c"));
+    engine->focusTab(1, s1);
+    QCOMPARE(active(), QStringLiteral("app|c"));
+    engine->cycleFocus(false, ctx);
+    QCOMPARE(active(), QStringLiteral("app|a"));
+
+    // The whole column is minimized.
+    setMinimized("c", true);
+    engine->focusInDirection(Ax::navTrail(), ctx);
+    QCOMPARE(active(), QStringLiteral("app|d"));
+    engine->focusColumnPlain(-1, s1);
+    QCOMPARE(active(), QStringLiteral("app|a"));
+    engine->cycleFocus(true, ctx);
+    QCOMPARE(active(), QStringLiteral("app|d"));
+    engine->focusColumnAtIndex(1, s1);
+    QCOMPARE(active(), QStringLiteral("app|d"));
+    setMinimized("a", true);
+    engine->focusColumnFirst(s1);
+    QCOMPARE(active(), QStringLiteral("app|d"));
+    engine->focusColumnWrap(1, s1);
+    QCOMPARE(active(), QStringLiteral("app|d"));
+    QCOMPARE(strip.columnCount(), 3);
+
+    // The first window that shows is the one that a focus from the other screen gets.
+    setMinimized("x", true);
+    QSignalSpy activate(engine, &PhosphorEngine::PlacementEngineBase::activateWindowRequested);
+    engine->focusInDirection(Ax::navTrail(), ctx);
+    QCOMPARE(activate.count(), 1);
+    QCOMPARE(activate.last().at(0).toString(), QStringLiteral("app|y"));
+    setMinimized("y", true);
+    from("app|d");
+    activate.clear();
+    engine->focusInDirection(Ax::navTrail(), ctx);
+    QCOMPARE(activate.count(), 0);
+
+    // The one in view is minimized, and another one of the strip is not.
+    setMinimized("x", false);
+    engine->windowFocused(QStringLiteral("app|y"), QStringLiteral("S2"));
+    engine->setColumnWidth(ColumnWidth::makeProportion(1.0), QStringLiteral("S2"));
+    QVERIFY(engine->entryWindowForCrossing(QStringLiteral("S2"), Ax::navTrail()).isEmpty());
+    from("app|d");
+    activate.clear();
+    engine->focusInDirection(Ax::navTrail(), ctx);
+    QCOMPARE(activate.count(), 1);
+    QCOMPARE(activate.last().at(0).toString(), QStringLiteral("app|x"));
+
+    // The same when the window that gets the focus is the active one, but the user moved the view away from it.
+    const QString s2 = QStringLiteral("S2");
+    ScrollStrip& otherStrip = stateFor(engine, s2)->strip();
+    engine->windowFocused(QStringLiteral("app|x"), s2);
+    engine->setColumnWidth(ColumnWidth::makeProportion(1.0), s2);
+    engine->scrollViewByPercent(100, s2);
+    QVERIFY(otherStrip.viewDetached());
+    QCOMPARE(otherStrip.activeWindowId(), QStringLiteral("app|x"));
+    QVERIFY(engine->entryWindowForCrossing(s2, Ax::navTrail()).isEmpty());
+    from("app|d");
+    activate.clear();
+    engine->focusInDirection(Ax::navTrail(), ctx);
+    QCOMPARE(activate.count(), 1);
+    QCOMPARE(activate.last().at(0).toString(), QStringLiteral("app|x"));
+    QVERIFY(!otherStrip.viewDetached());
+    QCOMPARE(engine->entryWindowForCrossing(s2, Ax::navTrail()), QStringLiteral("app|x"));
+    from("app|d");
+
+    // It is a normal tile again when the user shows it.
+    setMinimized("b", false);
+    engine->focusColumnPlain(-1, s1);
+    QCOMPARE(active(), QStringLiteral("app|b"));
+
+    // The ends of a column and of the strip. The window c is below b.
+    engine->focusWindowBottom(s1);
+    QCOMPARE(active(), QStringLiteral("app|b"));
+    setMinimized("d", true);
+    engine->focusColumnLast(s1);
+    QCOMPARE(active(), QStringLiteral("app|b"));
+
+    // A press across the strip enters at the active window of the other strip, or at the first one that shows.
+    CrossTrailNeighbourResolver crossResolver;
+    engine->setCrossSurfaceResolver(&crossResolver);
+    engine->windowFocused(QStringLiteral("app|y"), QStringLiteral("S2"));
+    from("app|b");
+    activate.clear();
+    engine->focusInDirection(Ax::crossTrail(), ctx);
+    QCOMPARE(activate.count(), 1);
+    QCOMPARE(activate.last().at(0).toString(), QStringLiteral("app|x"));
+    engine->setCrossSurfaceResolver(nullptr);
+}
+
+/// The active tile is minimized, and the other tile of its column shows.
+void TestScrollEngineVerbs::aMinimizedActiveTileGivesTheFocusToItsNeighbour()
+{
+    QObject owner;
+    ScrollEngine* engine = providerThreeWindows(&owner);
+    auto* registry = new PhosphorEngine::WindowRegistry(&owner);
+    engine->setWindowRegistry(registry);
+    const QString s1 = QStringLiteral("S1");
+    ScrollStrip& strip = stateFor(engine, s1)->strip();
+    engine->windowFocused(QStringLiteral("app|a"), s1);
+    engine->consumeWindowIntoColumn(s1);
+    QCOMPARE(strip.columnCount(), 2);
+    engine->windowFocused(QStringLiteral("app|a"), s1);
+    PhosphorEngine::WindowMetadata minimized;
+    minimized.isMinimized = true;
+    registry->upsert(QStringLiteral("a"), minimized);
+
+    // The view comes back to the column, and no arrow tells of a way that the focus did not go.
+    strip.setViewDetached(true);
+    QSignalSpy feedback(engine, &PhosphorEngine::PlacementEngineBase::navigationFeedback);
+    engine->focusColumnAtIndex(0, s1);
+    QCOMPARE(strip.activeWindowId(), QStringLiteral("app|b"));
+    QVERIFY(!strip.viewDetached());
+    QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("tab"));
+    engine->windowFocused(QStringLiteral("app|a"), s1);
+    engine->focusColumnFirst(s1);
+    QCOMPARE(strip.activeWindowId(), QStringLiteral("app|b"));
+    QCOMPARE(feedback.last().at(2).toString(), QStringLiteral("tab"));
+    engine->focusColumnLast(s1);
+    QCOMPARE(strip.activeWindowId(), QStringLiteral("app|c"));
+    QCOMPARE(feedback.last().at(2).toString(), Ax::navTrail());
+    engine->focusColumnFirst(s1);
+    QCOMPARE(feedback.last().at(2).toString(), Ax::navLead());
+
+    // The last column is minimized and has the focus, so the last one that shows is on the other side.
+    PhosphorEngine::WindowMetadata shown;
+    shown.isMinimized = false;
+    engine->focusColumnLast(s1);
+    registry->upsert(QStringLiteral("c"), minimized);
+    engine->focusColumnLast(s1);
+    QCOMPARE(strip.activeWindowId(), QStringLiteral("app|b"));
+    QCOMPARE(feedback.last().at(2).toString(), Ax::navLead());
+    registry->upsert(QStringLiteral("c"), shown);
+
+    // The switch from a floating window goes to the tile that shows.
+    engine->windowFocused(QStringLiteral("app|a"), s1);
+    engine->setWindowFloat(QStringLiteral("app|c"), true, s1);
+    engine->windowFocused(QStringLiteral("app|c"), s1);
+    QVERIFY(stateFor(engine, s1)->floatingHasFocus());
+    QCOMPARE(strip.activeWindowId(), QStringLiteral("app|a"));
+    strip.setViewDetached(true);
+    QSignalSpy activate(engine, &PhosphorEngine::PlacementEngineBase::activateWindowRequested);
+    engine->switchFocusBetweenFloatingAndTiling(s1);
+    QVERIFY(!strip.viewDetached());
+    QCOMPARE(activate.count(), 1);
+    QCOMPARE(activate.last().at(0).toString(), QStringLiteral("app|b"));
+    QCOMPARE(strip.activeWindowId(), QStringLiteral("app|b"));
 }
 
 void TestScrollEngineVerbs::focusCrossesToTheScrollNeighboursEntryWindow()

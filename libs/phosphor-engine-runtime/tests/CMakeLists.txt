@@ -86,6 +86,7 @@ target_link_libraries(test_desktop_id_moves PRIVATE PhosphorEngineRules::Phospho
                                                     PhosphorSnapEngine::PhosphorSnapEngine)
 phosphorengineruntime_add_test(test_overflow_move)
 target_link_libraries(test_overflow_move PRIVATE PhosphorEngineRules::PhosphorEngineRules PhosphorRules::PhosphorRules
+                                                 PhosphorScrollEngine::PhosphorScrollEngine
                                                  PhosphorSnapEngine::PhosphorSnapEngine
                                                  PhosphorTileEngine::PhosphorTileEngine PhosphorTiles::PhosphorTiles
                                                  PhosphorZones::PhosphorZones)

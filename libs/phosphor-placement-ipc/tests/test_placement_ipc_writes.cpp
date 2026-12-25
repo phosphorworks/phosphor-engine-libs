@@ -5,6 +5,7 @@
 
 #include "placementipcfixture.h"
 
+#include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngineRuntime/DragResolver.h>
 #include <PhosphorIpc/IpcProtocol.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
@@ -417,6 +418,57 @@ private Q_SLOTS:
         m_runtime->tilingService()->windowClosed(other);
         m_runtime->windowTracker()->windowClosed(other, kScreenB);
         QCOMPARE(codeOf(placement("focusDirection", {QStringLiteral("left"), kScreenB})), QStringLiteral("NO_TARGET"));
+    }
+
+    // A focus that comes from another screen does not show a minimized window again.
+    void focusPassesOverMinimizedWindows()
+    {
+        const auto setMinimized = [this](const QString& window, bool minimized) {
+            m_runtime->windowTracker()->setWindowMetadata(
+                window.section(QLatin1Char('|'), 1), kApp, kApp, QStringLiteral("Text"), QString(), 100, 1, QString(),
+                static_cast<int>(PhosphorProtocol::WindowType::Normal), {{QStringLiteral("isMinimized"), minimized}});
+        };
+        useMode(kScreenA, Mode::Autotile);
+        useMode(kScreenB, Mode::Scrolling);
+        const QString first = addWindow(1, kScreenA);
+        const QString second = addWindow(2, kScreenA);
+        const QString column = addWindow(3, kScreenB);
+        QTRY_COMPARE(m_runtime->autotileEngine()->managedWindowOrder(kScreenA).size(), 2);
+        QTRY_COMPARE(columnCount(kScreenB), 1);
+        auto* const tracker = m_runtime->windowTracker();
+        tracker->windowActivated(first, kScreenA);
+        tracker->windowActivated(column, kScreenB);
+        const auto enter = [this]() {
+            return placement("focusDirection", {QStringLiteral("left"), kScreenA});
+        };
+        QCOMPARE(windowOf(enter()), first);
+        setMinimized(first, true);
+        QCOMPARE(windowOf(enter()), second);
+        setMinimized(second, true);
+        QCOMPARE(codeOf(enter()), QStringLiteral("NO_TARGET"));
+
+        tracker->windowActivated(first, kScreenA);
+        setMinimized(column, true);
+        QSignalSpy spy(tracker, &PhosphorEngineRuntime::WindowTracker::activateWindowRequested);
+        QVERIFY(strip("focus", {0, kScreenB}).isError());
+        QCOMPARE(spy.size(), 0);
+        setMinimized(column, false);
+        QVERIFY(!strip("focus", {0, kScreenB}).isError());
+        QCOMPARE(spy.size(), 1);
+
+        // The active tile of the column is minimized, and the other one is not.
+        const QString below = addWindow(4, kScreenB);
+        QCOMPARE(windowOf(strip("moveToTab", {below, 0})), below);
+        QCOMPARE(columnCount(kScreenB), 1);
+        // The engine asked for the focus of each new window, so the first report of a window is only the answer.
+        for (const QString& window : {column, below, column}) {
+            m_runtime->tilingService()->notifyWindowFocused(window, kScreenB);
+        }
+        setMinimized(column, true);
+        QSignalSpy focusSpy(m_runtime->scrollEngine(), &PhosphorEngine::PlacementEngineBase::activateWindowRequested);
+        QVERIFY(!strip("focus", {0, kScreenB}).isError());
+        QCOMPARE(focusSpy.size(), 1);
+        QCOMPARE(focusSpy.last().first().toString(), below);
     }
 
     void resizeStep()

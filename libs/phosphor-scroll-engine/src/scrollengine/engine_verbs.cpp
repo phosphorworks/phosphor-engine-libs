@@ -114,20 +114,34 @@ namespace PhosphorScrollEngine {
                               changed ? (successReasonExpr) : QStringLiteral("no_target"), sourceWindow,               \
                               changed ? state->strip().activeWindowId() : QString(), screen)
 
+namespace {
+/// The arrow of a focus that went from @p sourceWindow along the strip: the way that it went, or @p pressed when the
+/// caller gives one. A focus on another tile of the same column has no arrow (see focusTab).
+QString columnFocusReason(const ScrollStrip& strip, const QString& sourceWindow, const StripAxis& axis, int pressed = 0)
+{
+    const int travel = strip.activeColumnIndex() - strip.columnOfWindow(sourceWindow);
+    if (travel == 0) {
+        return QStringLiteral("tab");
+    }
+    return Detail::physicalTokenForMain(pressed != 0 ? pressed : (travel > 0 ? 1 : -1), axis);
+}
+} // namespace
+
 void ScrollEngine::focusColumnFirst(const QString& screenId)
 {
     // The reason token feeds the OSD's ARROW, so it has to name the direction
-    // focus actually traveled — which on a vertical strip is up, not left.
+    // focus actually traveled — which on a vertical strip is up, not left. It
+    // can go away from the end, when the active column there is minimized.
     // These verbs are end-relative and their BEHAVIOR needs no axis; only the
     // glyph does. params is in scope via P_SCROLL_RESOLVE inside the macro.
-    P_SCROLL_VERB(screenId, state->strip().focusFirstColumn(params), "focus", true,
-                  Detail::physicalTokenForMain(-1, params.axis));
+    P_SCROLL_VERB(screenId, state->strip().focusFirstColumn(params, minimizedWindows()), "focus", true,
+                  columnFocusReason(state->strip(), sourceWindow, params.axis));
 }
 
 void ScrollEngine::focusColumnLast(const QString& screenId)
 {
-    P_SCROLL_VERB(screenId, state->strip().focusLastColumn(params), "focus", true,
-                  Detail::physicalTokenForMain(1, params.axis));
+    P_SCROLL_VERB(screenId, state->strip().focusLastColumn(params, minimizedWindows()), "focus", true,
+                  columnFocusReason(state->strip(), sourceWindow, params.axis));
 }
 
 void ScrollEngine::moveColumnToFirst(const QString& screenId)
@@ -168,8 +182,7 @@ bool ScrollEngine::refuseUnderFloatFocus(const ScrollState* state, const QString
 // (two ops, one feedback), the two maximize toggles (a bool answer and a
 // window-addressed arm), resetStripToDefaults (the override map resolved once
 // for three defaults), the two scrollView verbs (params needed before the op),
-// focusColumnAtIndex (the arrow needs the previous index), the
-// windowed-fullscreen trio (its own guard, and background-context guards) and
+// the windowed-fullscreen trio (its own guard, and background-context guards) and
 // the float-layer verbs (feedback branches differ per arm, not just per
 // outcome).
 void ScrollEngine::consumeWindowIntoColumn(const QString& screenId)
@@ -801,13 +814,13 @@ void ScrollEngine::focusWindowTop(const QString& screenId)
     // CROSS-axis ends: the stack runs top-to-bottom on a horizontal strip and
     // left-to-right on a vertical one, so these two swap words with the axis
     // just as the main-axis pair above does.
-    P_SCROLL_TILE_FOCUS_VERB(screenId, state->strip().focusTileAtEnd(false),
+    P_SCROLL_TILE_FOCUS_VERB(screenId, state->strip().focusTileAtEnd(false, minimizedWindows()),
                              Detail::physicalTokenForCross(-1, params.axis));
 }
 
 void ScrollEngine::focusWindowBottom(const QString& screenId)
 {
-    P_SCROLL_TILE_FOCUS_VERB(screenId, state->strip().focusTileAtEnd(true),
+    P_SCROLL_TILE_FOCUS_VERB(screenId, state->strip().focusTileAtEnd(true, minimizedWindows()),
                              Detail::physicalTokenForCross(1, params.axis));
 }
 
@@ -821,7 +834,7 @@ void ScrollEngine::focusColumnPlain(int delta, const QString& screenId)
     if (delta != -1 && delta != 1) {
         return;
     }
-    P_SCROLL_VERB(screenId, state->strip().focusAdjacentColumn(delta, params), "focus", true,
+    P_SCROLL_VERB(screenId, state->strip().focusAdjacentColumn(delta, params, minimizedWindows()), "focus", true,
                   Detail::physicalTokenForMain(delta, params.axis));
 }
 
@@ -834,27 +847,8 @@ void ScrollEngine::focusColumnAtIndex(int index, const QString& screenId)
     if (index < 0) {
         return;
     }
-    // Spelled out rather than through P_SCROLL_VERB because the OSD arrow
-    // needs the PREVIOUS active index, which the macro's op expression would
-    // have overwritten by the time the success reason is evaluated.
-    P_SCROLL_RESOLVE(screenId);
-    if (!state || state->strip().isEmpty()) {
-        Q_EMIT navigationFeedback(false, QStringLiteral("focus"), QStringLiteral("no_windows"), QString(), QString(),
-                                  screen);
-        return;
-    }
-    const QString sourceWindow = state->strip().activeWindowId();
-    const int previous = state->strip().activeColumnIndex();
-    const bool changed = state->strip().focusColumn(index, params);
-    if (changed) {
-        applyLayout(screen, true);
-        Q_EMIT placementChanged(screen);
-    }
-    Q_EMIT navigationFeedback(
-        changed, QStringLiteral("focus"),
-        changed ? Detail::physicalTokenForMain(state->strip().activeColumnIndex() > previous ? 1 : -1, params.axis)
-                : QStringLiteral("no_target"),
-        sourceWindow, changed ? state->strip().activeWindowId() : QString(), screen);
+    P_SCROLL_VERB(screenId, state->strip().focusColumn(index, params, minimizedWindows()), "focus", true,
+                  columnFocusReason(state->strip(), sourceWindow, params.axis));
 }
 
 void ScrollEngine::moveColumnToIndex(int from, int to, const QString& screenId)
@@ -941,9 +935,10 @@ void ScrollEngine::focusColumnWrap(int delta, const QString& screenId)
     // far end is the fallback, not a second op — short-circuit keeps a
     // successful adjacent step from also wrapping.
     P_SCROLL_VERB(screenId,
-                  state->strip().focusAdjacentColumn(delta, params)
-                      || (delta < 0 ? state->strip().focusLastColumn(params) : state->strip().focusFirstColumn(params)),
-                  "focus", true, Detail::physicalTokenForMain(delta, params.axis));
+                  state->strip().focusAdjacentColumn(delta, params, minimizedWindows())
+                      || (delta < 0 ? state->strip().focusLastColumn(params, minimizedWindows())
+                                    : state->strip().focusFirstColumn(params, minimizedWindows())),
+                  "focus", true, columnFocusReason(state->strip(), sourceWindow, params.axis, delta));
 }
 
 void ScrollEngine::cycleTab(int delta, const QString& screenId)
@@ -964,7 +959,8 @@ void ScrollEngine::cycleTab(int delta, const QString& screenId)
     // flipped, so a gate would make one chord work or not depending on a
     // display mode this verb does not touch.
     P_SCROLL_TILE_FOCUS_VERB(screenId,
-                             state->strip().focusAdjacentTile(delta) || state->strip().focusTileAtEnd(delta < 0),
+                             state->strip().focusAdjacentTile(delta, minimizedWindows())
+                                 || state->strip().focusTileAtEnd(delta < 0, minimizedWindows()),
                              Detail::physicalTokenForCross(delta, params.axis));
 }
 
@@ -983,7 +979,8 @@ void ScrollEngine::focusTab(int ordinal, const QString& screenId)
     // directionArrow() DEFAULTS to a right arrow, so an empty reason on the
     // "focus" action renders a glyph pointing somewhere the focus did not go.
     // NavigationOsdContent carries a matching arrow-free arm for this token.
-    P_SCROLL_TILE_FOCUS_VERB(screenId, state->strip().focusTileByOrdinal(ordinal), QStringLiteral("tab"));
+    P_SCROLL_TILE_FOCUS_VERB(screenId, state->strip().focusTileByOrdinal(ordinal, minimizedWindows()),
+                             QStringLiteral("tab"));
 }
 
 void ScrollEngine::setColumnWidth(const ColumnWidth& width, const QString& screenId)
@@ -1119,25 +1116,21 @@ void ScrollEngine::switchFocusBetweenFloatingAndTiling(const QString& screenId)
     // engines answer this verb identically; what stays scroll-specific is
     // the activation policy below.
     //
-    // The tiled side is the strip's active window with no fallback scan:
-    // the strip IS the tiled side. The daemon models minimize as a float,
-    // so a strip tile should never be hidden — but the eligibility filter
-    // guards it anyway (same cheap check both siblings apply to their tiled
-    // side), so a seeding path that violates the premise degrades to a
-    // no_target refusal instead of "activating" a hidden window. That
-    // refusal is reachable during the minimize→float conversion's debounce
-    // window plus the D-Bus round trip, where the strip briefly holds a
-    // minimized tile: the press refuses there instead of activate-restoring
-    // the tile. The float side filters minimized windows on both the
+    // The tiled side is the strip's active window: the strip IS the tiled
+    // side. A host that does not float minimized windows leaves them in the
+    // strip, and with a host that does, the strip briefly holds one before
+    // the float. The nearest window that shows stands in for it then. The
+    // float side filters minimized windows on both the
     // remembered focus and the fallback pool. Fallback order is the sorted
     // floating set —
     // ARBITRARY (lowest id first), carrying no recency or position meaning;
     // the strip has no frontmost-float notion to prefer.
     PhosphorEngine::LayerSwitchSide tiledSide;
     tiledSide.candidate = state->strip().activeWindowId();
+    tiledSide.fallbacks = QStringList{state->strip().nearestFocusableWindow(minimizedWindows())};
     tiledSide.focusForFeedback = tiledSide.candidate;
     tiledSide.isEligible = [this](const QString& id) {
-        return !(m_windowRegistry && m_windowRegistry->isMinimized(id));
+        return !id.isEmpty() && !isMinimized(id);
     };
     PhosphorEngine::LayerSwitchSide floatingSide;
     floatingSide.candidate = state->lastFloatingFocus();
@@ -1162,6 +1155,12 @@ void ScrollEngine::switchFocusBetweenFloatingAndTiling(const QString& screenId)
         // report would leave floatingHasFocus false after a switch the
         // compositor honored.
         state->setFloatingHasFocus(false);
+        // The report of a self-activation does not move the strip, so a stand-in becomes the active window here.
+        if (state->strip().focusWindow(result.target, layoutParamsForScreen(screen))) {
+            state->strip().setViewDetached(false);
+            applyLayout(screen, false);
+            Q_EMIT placementChanged(screen);
+        }
         queueSelfActivation(result.target);
     }
     announceLayerSwitch(result, action, screen);

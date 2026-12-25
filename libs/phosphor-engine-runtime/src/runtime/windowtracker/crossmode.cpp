@@ -754,13 +754,14 @@ void WindowTracker::handleCrossModeFocus(const QString& targetScreenId, const QS
         return;
     }
     // The entry-edge window facing the source, per the target's own
-    // vocabulary — the same per-engine resolution handleCrossModeSwap uses
-    // for its partner.
+    // vocabulary. It is the per-engine resolution handleCrossModeSwap uses
+    // for its partner, except that a scroll target can also give a window out
+    // of view, which the focus then scrolls to.
     QString target;
     if (auto* autotileTarget = qobject_cast<PhosphorTileEngine::AutotileEngine*>(targetEngine)) {
         target = autotileTarget->entryWindowForCrossing(targetScreenId, direction);
     } else if (auto* scrollTarget = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(targetEngine)) {
-        target = scrollTarget->entryWindowForCrossing(targetScreenId, direction);
+        target = scrollTarget->focusEntryForCrossing(targetScreenId, direction);
     } else if (auto* snapTarget = qobject_cast<PhosphorSnapEngine::SnapEngine*>(targetEngine)) {
         const QString entryZone = snapTarget->entryZoneForCrossing(direction, targetScreenId);
         if (!entryZone.isEmpty()) {

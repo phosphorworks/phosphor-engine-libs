@@ -121,6 +121,18 @@ QString tradedWindowFor(const ScrollStrip& strip, int mainStep)
 
 } // namespace
 
+bool ScrollEngine::isMinimized(const QString& windowId) const
+{
+    return m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false);
+}
+
+ScrollStrip::TakesNoFocus ScrollEngine::minimizedWindows() const
+{
+    return [this](const QString& windowId) {
+        return isMinimized(windowId);
+    };
+}
+
 void ScrollEngine::focusColumnByDelta(int delta, const QString& screenId)
 {
     if (delta == 0) {
@@ -228,8 +240,9 @@ void ScrollEngine::focusInDirectionResolved(const QString& direction, const Phos
     // can be empty on a screen-hinted press, and the feedback's source slot
     // should name the window focus is leaving, not whatever the caller knew.
     const QString focusedBefore = state->strip().activeWindowId();
-    const bool moved = (mainStep != 0) ? state->strip().focusAdjacentColumn(mainStep, params)
-                                       : (crossStep != 0 && state->strip().focusAdjacentTile(crossStep));
+    const bool moved = (mainStep != 0)
+        ? state->strip().focusAdjacentColumn(mainStep, params, minimizedWindows())
+        : (crossStep != 0 && state->strip().focusAdjacentTile(crossStep, minimizedWindows()));
     if (moved) {
         if (crossStep != 0) {
             // The CROSS leg is a tile-focus move, and the strip's tile-focus
@@ -296,7 +309,7 @@ bool ScrollEngine::focusAcrossBoundary(const QString& screenId, const QString& d
                                   target);
         return true;
     }
-    const QString entry = entryWindowForCrossing(target, direction);
+    const QString entry = focusEntryForCrossing(target, direction);
     if (entry.isEmpty()) {
         return false;
     }
@@ -308,7 +321,12 @@ bool ScrollEngine::focusAcrossBoundary(const QString& screenId, const QString& d
     // window) — the crossing still happens: applyLayout's activation arm
     // activates the target strip's active window either way, with the
     // self-activation echo bookkeeping for free.
+    const bool isInView = !entryWindowForCrossing(target, direction).isEmpty();
     targetState->strip().focusWindow(entry, layoutParamsForScreen(target));
+    if (!isInView) {
+        // focusWindow keeps a panned view for a window of the active column, and the user must see the focus.
+        targetState->strip().setViewDetached(false);
+    }
     m_activeScreen = target;
     clearSourceFloatFocusAfterCrossing(screenId);
     applyLayout(target, true);
@@ -418,10 +436,12 @@ QString ScrollEngine::entryWindowForCrossing(const QString& screenId, const QStr
         // column carries no zone number, and the contract at the tail of this
         // function (the entry slot may never address a tile the zone numbers
         // dropped) binds the perpendicular arm the same as the parallel one.
+        // A minimized stand-in gives its place to the first tile that shows.
         const QString active = state->strip().activeWindowId();
+        const bool isActiveMinimized = isMinimized(active);
         for (const VisibleTile& tile : visibleTiles(screenId, params)) {
-            if (tile.windowId == active) {
-                return active;
+            if (isActiveMinimized ? !isMinimized(tile.windowId) : tile.windowId == active) {
+                return tile.windowId;
             }
         }
         return QString();
@@ -435,6 +455,9 @@ QString ScrollEngine::entryWindowForCrossing(const QString& screenId, const QStr
     QString best;
     int bestEdge = 0;
     for (const VisibleTile& tile : visibleTiles(screenId, params)) {
+        if (isMinimized(tile.windowId)) {
+            continue; // the user does not see it
+        }
         const int edge = (travel > 0) ? params.axis.mainLow(tile.rect) : -params.axis.mainHigh(tile.rect);
         if (best.isEmpty() || edge < bestEdge) {
             best = tile.windowId;
@@ -448,6 +471,21 @@ QString ScrollEngine::entryWindowForCrossing(const QString& screenId, const QStr
     // tile here. Answer empty and let the caller degrade the swap to a move,
     // which is what it already does for an empty strip.
     return best;
+}
+
+QString ScrollEngine::focusEntryForCrossing(const QString& screenId, const QString& direction) const
+{
+    const QString entry = entryWindowForCrossing(screenId, direction);
+    const ScrollState* state = m_states.stateForKey(m_context.currentKeyForScreen(screenId));
+    if (!entry.isEmpty() || !state) {
+        return entry;
+    }
+    // Without a tile in view there is no entry (see above). Only minimized tiles in view are a different case.
+    const QVector<VisibleTile> tiles = visibleTiles(screenId, layoutParamsForScreen(screenId));
+    const bool onlyMinimized = !tiles.isEmpty() && std::ranges::all_of(tiles, [this](const VisibleTile& tile) {
+        return isMinimized(tile.windowId);
+    });
+    return onlyMinimized ? state->strip().nearestFocusableWindow(minimizedWindows()) : QString();
 }
 
 int ScrollEngine::columnIndexForWindow(const QString& screenId, const QString& windowId) const
@@ -1140,7 +1178,8 @@ void ScrollEngine::cycleFocus(bool forward, const PhosphorEngine::NavigationCont
     }
     for (int step = 0; step < order.size(); ++step) {
         idx = (idx + (forward ? 1 : -1) + order.size()) % order.size();
-        if (!state->strip().isWindowMinimized(order.at(idx)) && state->strip().focusWindow(order.at(idx), params)) {
+        if (!state->strip().isWindowMinimized(order.at(idx)) && !isMinimized(order.at(idx))
+            && state->strip().focusWindow(order.at(idx), params)) {
             applyLayout(screen, true);
             // Focus and view anchor are persisted, and placementChanged is this
             // engine's only way to mark DirtyScrollStrips (the tracking service's

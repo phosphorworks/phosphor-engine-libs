@@ -36,6 +36,33 @@ NavigationController::NavigationController(AutotileEngine* engine)
 // Focus/window cycling
 // ═══════════════════════════════════════════════════════════════════════════════
 
+bool NavigationController::isMinimized(const QString& windowId) const
+{
+    const auto* const registry = m_engine->m_windowRegistry;
+    return registry && registry->minimizedState(windowId).value_or(false);
+}
+
+NavigationController::ShownTiles NavigationController::shownTiles(const PhosphorTiles::TilingState* state) const
+{
+    ShownTiles shown;
+    if (!state) {
+        return shown;
+    }
+    const QStringList windows = state->tiledWindows();
+    const QVector<QRect> zones = state->calculatedZones();
+    const bool hasZones = zones.size() == windows.size();
+    for (qsizetype i = 0; i < windows.size(); ++i) {
+        if (isMinimized(windows.at(i))) {
+            continue;
+        }
+        shown.windows.append(windows.at(i));
+        if (hasZones) {
+            shown.zones.append(zones.at(i));
+        }
+    }
+    return shown;
+}
+
 void NavigationController::focusNext()
 {
     emitFocusRequestAtIndex(1);
@@ -50,7 +77,8 @@ void NavigationController::focusMaster()
 {
     QString screenId;
     PhosphorTiles::TilingState* state = nullptr;
-    const QStringList windows = tiledWindowsForFocusedScreen(screenId, state);
+    (void)tiledWindowsForFocusedScreen(screenId, state);
+    const QStringList windows = shownTiles(state).windows;
     if (windows.isEmpty() || !state) {
         // The !state term is defensive symmetry with swapFocusedWithMaster —
         // no path returns a non-empty list with a null out-state today.
@@ -58,10 +86,7 @@ void NavigationController::focusMaster()
                                             QString(), QString(), screenId);
         return;
     }
-    // Reuse the resolution above rather than calling emitFocusRequestAtIndex,
-    // which would run the whole three-tier walk (a tiledWindows() list build
-    // per state in the scan tier) a second time for the same press.
-    activateResolvedWindowAtIndex(windows, state, 0, true);
+    Q_EMIT m_engine->activateWindowRequested(windows.first());
     Q_EMIT m_engine->navigationFeedback(true, QStringLiteral("focus_master"), QStringLiteral("master"), QString(),
                                         QString(), screenId);
 }
@@ -141,17 +166,21 @@ void NavigationController::rotateWindowOrder(bool clockwise)
         const PhosphorTiles::TilingAlgorithm* algo = m_engine->effectiveAlgorithm(screenId);
         if (algo && algo->producesOverlappingZones()) {
             const QStringList rotatedOrder = state->tiledWindows();
-            if (!rotatedOrder.isEmpty()) {
+            const QStringList shown = shownTiles(state).windows;
+            if (!shown.isEmpty()) {
                 const int masterIdx = algo->masterZoneIndex();
                 QString front;
                 if (masterIdx >= 0 && masterIdx < rotatedOrder.size()) {
                     front = rotatedOrder.at(masterIdx);
                 } else if (algo->overlapStacking() == QLatin1String("firstOnTop")) {
-                    front = rotatedOrder.first();
+                    front = shown.first();
                 } else {
-                    front = rotatedOrder.last();
+                    front = shown.last();
                 }
-                m_engine->requestPostRetileFocus(screenId, front);
+                // The master zone can hold a minimized window. The focus stays where it is then.
+                if (!isMinimized(front)) {
+                    m_engine->requestPostRetileFocus(screenId, front);
+                }
             }
         }
     }
@@ -175,7 +204,7 @@ void NavigationController::rotateWindowOrder(bool clockwise)
 
 QString NavigationController::directionalNeighborWindow(PhosphorTiles::TilingState* state, const QStringList& windows,
                                                         const QString& focused, const QString& direction,
-                                                        bool& outHasGeometry) const
+                                                        bool skipMinimized, bool& outHasGeometry) const
 {
     outHasGeometry = false;
 
@@ -203,14 +232,14 @@ QString NavigationController::directionalNeighborWindow(PhosphorTiles::TilingSta
     }
     outHasGeometry = true;
 
-    // Candidate rects for every tiled window except the focused one, with a
-    // parallel map back into `windows`.
+    // Candidate rects for every tiled window except the focused one (and the
+    // minimized ones, when asked), with a parallel map back into `windows`.
     QList<QRectF> candidates;
     QList<int> sourceIndex;
     candidates.reserve(windows.size() - 1);
     sourceIndex.reserve(windows.size() - 1);
     for (int i = 0; i < windows.size(); ++i) {
-        if (i == focusIdx) {
+        if (i == focusIdx || (skipMinimized && isMinimized(windows.at(i)))) {
             continue;
         }
         candidates.append(QRectF(zones.at(i)));
@@ -273,7 +302,8 @@ void NavigationController::swapFocusedInDirection(const QString& direction, cons
     }
 
     bool hasGeometry = false;
-    const QString targetWindow = directionalNeighborWindow(state, windows, focused, direction, hasGeometry);
+    const QString targetWindow =
+        directionalNeighborWindow(state, windows, focused, direction, /*skipMinimized=*/false, hasGeometry);
     if (!targetWindow.isEmpty()) {
         const bool swapped = state->swapWindowsById(focused, targetWindow);
         m_engine->retileAfterOperation(screenId, swapped);
@@ -359,8 +389,10 @@ void NavigationController::focusInDirection(const QString& direction, const QStr
     QString screenId;
     PhosphorTiles::TilingState* state = nullptr;
     const QStringList windows = tiledWindowsForFocusedScreen(screenId, state, explicitWindowId);
+    const QStringList shown = shownTiles(state).windows;
 
-    if (windows.isEmpty() || !state) {
+    // A surface with only minimized windows shows nothing, so it is empty here.
+    if (shown.isEmpty() || !state) {
         // An EMPTY autotile surface still crosses (parity with the scroll
         // engine's empty-screen arm): a directional press with nothing local
         // walks onto the neighbor instead of dead-ending — the boundary is
@@ -426,13 +458,14 @@ void NavigationController::focusInDirection(const QString& direction, const QStr
         // master instead, which is where a directional press from "nowhere"
         // belongs, and report it as a master entry rather than as travel in
         // the pressed direction, which never happened.
-        Q_EMIT m_engine->activateWindowRequested(windows.first());
+        Q_EMIT m_engine->activateWindowRequested(shown.first());
         Q_EMIT m_engine->navigationFeedback(true, action, QStringLiteral("master"), QString(), QString(), screenId);
         return;
     }
 
     bool hasGeometry = false;
-    const QString target = directionalNeighborWindow(state, windows, focused, direction, hasGeometry);
+    const QString target =
+        directionalNeighborWindow(state, windows, focused, direction, /*skipMinimized=*/true, hasGeometry);
     if (!target.isEmpty()) {
         Q_EMIT m_engine->activateWindowRequested(target);
         Q_EMIT m_engine->navigationFeedback(true, action, direction, QString(), QString(), screenId);
@@ -488,9 +521,7 @@ void NavigationController::focusInDirection(const QString& direction, const QStr
     // Geometry not computed yet: fall back to order-based cycling so navigation
     // still works on a surface whose layout has not been calculated.
     const bool forward = isForwardDirection(direction);
-    const int currentIndex = qMax(0, windows.indexOf(focused));
-    const int targetIndex = (currentIndex + (forward ? 1 : -1) + windows.size()) % windows.size();
-    Q_EMIT m_engine->activateWindowRequested(windows.at(targetIndex));
+    activateResolvedWindowAtIndex(windows, qMax(0, windows.indexOf(focused)), forward ? 1 : -1);
     Q_EMIT m_engine->navigationFeedback(true, action, direction, QString(), QString(), screenId);
 }
 
@@ -699,12 +730,12 @@ QString NavigationController::resolveActiveScreen() const
     return QString();
 }
 
-void NavigationController::emitFocusRequestAtIndex(int indexOffset, bool useFirst)
+void NavigationController::emitFocusRequestAtIndex(int step)
 {
     QString screenId;
     PhosphorTiles::TilingState* state = nullptr;
     const QStringList windows = tiledWindowsForFocusedScreen(screenId, state);
-    if (windows.isEmpty()) {
+    if (shownTiles(state).windows.isEmpty()) {
         // Report it. focusNext/focusPrevious used to return in silence here,
         // so a press that did nothing also said nothing and read as a broken
         // shortcut, while every sibling operation surfaced no_windows.
@@ -712,29 +743,24 @@ void NavigationController::emitFocusRequestAtIndex(int indexOffset, bool useFirs
                                             QString(), screenId);
         return;
     }
-    activateResolvedWindowAtIndex(windows, state, indexOffset, useFirst);
+    // An unresolved focus is treated as an implied index 0 (master), so
+    // "next" is the second window and "previous" the last — the pinned
+    // cycling convention (testNavigation_noTrackedFocus_...), distinct
+    // from focusInDirection's enter-at-master rule: a CYCLE press asks
+    // for travel, a DIRECTIONAL press from "nowhere" asks for an entry.
+    activateResolvedWindowAtIndex(windows, qMax(0, windows.indexOf(state->focusedWindow())), step);
 }
 
-void NavigationController::activateResolvedWindowAtIndex(const QStringList& windows, PhosphorTiles::TilingState* state,
-                                                         int indexOffset, bool useFirst)
+void NavigationController::activateResolvedWindowAtIndex(const QStringList& windows, qsizetype from, int step)
 {
-    if (windows.isEmpty()) {
-        return;
+    // The last step comes back to the start, for a lone window.
+    for (qsizetype i = 1; i <= windows.size(); ++i) {
+        const QString& candidate = windows.at((from + step * i + windows.size() * i) % windows.size());
+        if (!isMinimized(candidate)) {
+            Q_EMIT m_engine->activateWindowRequested(candidate);
+            return;
+        }
     }
-
-    int targetIndex = 0;
-    if (!useFirst && state) {
-        const QString focused = state->focusedWindow();
-        // An unresolved focus is treated as an implied index 0 (master), so
-        // "next" is the second window and "previous" the last — the pinned
-        // cycling convention (testNavigation_noTrackedFocus_...), distinct
-        // from focusInDirection's enter-at-master rule: a CYCLE press asks
-        // for travel, a DIRECTIONAL press from "nowhere" asks for an entry.
-        const int currentIndex = qMax(0, windows.indexOf(focused));
-        targetIndex = (currentIndex + indexOffset + windows.size()) % windows.size();
-    }
-
-    Q_EMIT m_engine->activateWindowRequested(windows.at(targetIndex));
 }
 
 QStringList NavigationController::tiledWindowsForFocusedScreen(QString& outScreenId,
