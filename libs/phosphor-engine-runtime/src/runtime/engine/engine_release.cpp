@@ -68,7 +68,10 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
     if (m_windowTracker && m_windowTracker->service()) {
         PhosphorPlacement::WindowTrackingService* wts = m_windowTracker->service();
         // 0: the desktop that the screen shows.
-        const int releasedDesktop = m_releasedHiddenContext ? m_releasedHiddenContext->desktop : 0;
+        const int releasedDesktop = m_releasedContext ? m_releasedContext->desktop : 0;
+        // Not so for the desktop that comes into view with its activity.
+        const bool outOfView =
+            m_releasedContext && releasedDesktop != currentDesktopForScreen(m_releasedContext->screenId);
         for (const QString& windowId : windowIds) {
             // A window parked off an output that went away is not handed back
             // to snapping: it floats where KWin put it, and its parked context
@@ -118,9 +121,10 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     && m_scrollEngine->isActiveOnScreen(windowScreen))
                    || (otherTilingMode == PhosphorZones::AssignmentEntry::Autotile && m_autotileEngine
                        && m_autotileEngine->isActiveOnScreen(windowScreen)));
-            // The claims are those of the desktop in view, so a released desktop out of view answers with its own mode.
-            const bool headedToOtherEngine = m_releasedHiddenContext
-                ? runningModeForContext(m_releasedHiddenContext->screenId, releasedDesktop, currentActivity())
+            // The claims are those of the desktop in view, so a context that is released by itself answers with its own
+            // mode.
+            const bool headedToOtherEngine = m_releasedContext
+                ? runningModeForContext(m_releasedContext->screenId, releasedDesktop, currentActivity())
                     == otherTilingMode
                 : !windowScreen.isEmpty() && otherEngineClaims;
             if (headedToOtherEngine) {
@@ -131,18 +135,17 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
             }
             // The released desktop is out of view. A window that is also on
             // the desktop in view keeps its place there.
-            if (m_releasedHiddenContext
-                && wts->isOnDesktop(windowId, currentDesktopForScreen(m_releasedHiddenContext->screenId))) {
+            if (outOfView && wts->isOnDesktop(windowId, currentDesktopForScreen(m_releasedContext->screenId))) {
                 releasingEngine->clearModeSpecificFloatMarker(windowId);
                 continue;
             }
             // Clear autotile-originated floats (they don't persist into snap mode)
             bool wasAutotileFloated = releasingEngine->isModeSpecificFloated(windowId);
-            if (wasAutotileFloated && !m_releasedHiddenContext) {
+            if (wasAutotileFloated && !m_releasedContext) {
                 m_windowTracker->syncWindowFloating(windowId, false);
             } else if (wasAutotileFloated) {
                 // Only told: the entry below, or the zone that the window gets, writes the state of the desktop.
-                m_windowTracker->relayWindowFloatingChanged(windowId, false, m_releasedHiddenContext->screenId);
+                m_windowTracker->relayWindowFloatingChanged(windowId, false, m_releasedContext->screenId);
             }
             releasingEngine->clearModeSpecificFloatMarker(windowId);
             // Restore the snap-mode float from the SINGLE source of truth — the
@@ -246,9 +249,13 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     entry.virtualDesktop = releasedDesktop;
                     m_pendingSnapFloatRestores.append(entry);
                 }
-                // Out of view the entry sets the float, on its desktop. Without an entry the float is set here.
-                if (!m_releasedHiddenContext || !g.isValid()) {
+                // For a context that is released by itself the entry sets the float, on its desktop. Without an entry
+                // the float is set here, or by layOutEnteredActivity(), because the engine that still runs the screen
+                // can tell after this that the window does not float.
+                if (!m_releasedContext || (outOfView && !g.isValid())) {
                     m_windowTracker->syncWindowFloating(windowId, true);
+                } else if (!g.isValid()) {
+                    m_enteredFloats.append(windowId);
                 }
             } else if (snapSnapped) {
                 const QString screen = wts->screenForWindow(windowId);
@@ -290,7 +297,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                     qCWarning(lcDaemon) << "windowsReleased: snap-zone restore for" << windowId
                                         << "failed — zone geometry unresolved for" << snapSlot.zoneIds;
                 }
-            } else if (!optOut && (releasedFromScroll || m_releasedHiddenContext) && rec
+            } else if (!optOut && (releasedFromScroll || m_releasedContext) && rec
                        && snapSlot.state != PhosphorEngine::WindowPlacement::stateSnapped()) {
                 // Tiled-in-strip window with NO snap state to return to: it was
                 // free (never zone-snapped, never explicitly floated) when the
@@ -298,7 +305,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
                 // the buffer resnap will place it — without this it keeps its
                 // strip rect, which can sit entirely off the viewport (the
                 // strip extends past the screen). The same goes for a tile of a
-                // desktop out of view, which no saved order names. Restore the recorded free
+                // context that is released by itself. Restore the recorded free
                 // geometry, the same source the autotile return trip taps via
                 // buildAutotileRestoreEntries; autotile releases are excluded
                 // here because that path already covers them. Float state is
@@ -352,7 +359,7 @@ void EngineRuntime::handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine
     }
 }
 
-QList<PhosphorEngine::PlacementStateKey> EngineRuntime::releaseHiddenTiles()
+QList<PhosphorEngine::PlacementStateKey> EngineRuntime::releaseOldTiles(TilesOf which)
 {
     QList<PhosphorEngine::PlacementStateKey> released;
     if (!m_screenManager || !m_layoutManager) {
@@ -376,15 +383,17 @@ QList<PhosphorEngine::PlacementStateKey> EngineRuntime::releaseHiddenTiles()
         const QSet<int> desktops = engine->desktopsWithActiveState();
         for (const QString& screenId : screenIds) {
             for (const int desktop : desktops) {
-                if (desktop == currentDesktopForScreen(screenId)
+                const bool shown = desktop == currentDesktopForScreen(screenId);
+                // An engine that runs the screen lets go of the desktop in view by itself.
+                if (shown != (which == TilesOf::EnteredActivity) || (shown && engine->isActiveOnScreen(screenId))
                     || !engine->stateForContext(screenId, desktop, activity)
                     || runningModeForContext(screenId, desktop, activity) == modeOf(engine)) {
                     continue;
                 }
                 const PhosphorEngine::PlacementStateKey key{screenId, desktop, activity};
-                m_releasedHiddenContext = key;
+                m_releasedContext = key;
                 const auto forget = qScopeGuard([this] {
-                    m_releasedHiddenContext.reset();
+                    m_releasedContext.reset();
                 });
                 const QStringList order = engine->managedWindowOrder(key);
                 const bool counted = m_releasedTiledCounts.contains(key);
@@ -419,7 +428,8 @@ QList<PhosphorEngine::PlacementStateKey> EngineRuntime::releaseHiddenTiles()
 }
 
 QSet<QString> EngineRuntime::layOutScreensAfterTiling(const QSet<QString>& leftTiling,
-                                                      const QList<PhosphorEngine::PlacementStateKey>& leftHidden)
+                                                      const QList<PhosphorEngine::PlacementStateKey>& leftHidden,
+                                                      const QHash<QString, QRect>* stated)
 {
     using Mode = PhosphorZones::AssignmentEntry::Mode;
     if (!m_snapService || !m_layoutManager || (leftTiling.isEmpty() && leftHidden.isEmpty())) {
@@ -437,12 +447,19 @@ QSet<QString> EngineRuntime::layOutScreensAfterTiling(const QSet<QString>& leftT
                 ? m_layoutManager->layoutForScreen(screenId, laidOutDesktop, currentActivity())
                 : nullptr;
         },
-        m_settings && m_settings->snappingEnabled() ? leftHidden : QList<PhosphorEngine::PlacementStateKey>{});
+        m_settings && m_settings->snappingEnabled() ? leftHidden : QList<PhosphorEngine::PlacementStateKey>{}, stated);
     // A second restore of a minimized window would forget its free geometry.
     m_pendingSnapFloatRestores.removeIf([&laidOut](const ZoneAssignmentEntry& entry) {
         return laidOut.contains(entry.windowId);
     });
     return laidOut;
+}
+
+void EngineRuntime::restate(QVector<ZoneAssignmentEntry>& entries)
+{
+    for (ZoneAssignmentEntry& entry : entries) {
+        entry.restatement = true;
+    }
 }
 
 void EngineRuntime::layOutHiddenAssignmentChanges()
@@ -459,11 +476,99 @@ void EngineRuntime::layOutHiddenAssignmentChanges()
     });
     // The restores of a screen in view belong to another consumer.
     const QVector<ZoneAssignmentEntry> inView = std::exchange(m_pendingSnapFloatRestores, {});
-    layOutScreensAfterTiling({}, releaseHiddenTiles());
-    const QVector<ZoneAssignmentEntry> hidden = std::exchange(m_pendingSnapFloatRestores, inView);
+    layOutScreensAfterTiling({}, releaseOldTiles(TilesOf::HiddenDesktops));
+    QVector<ZoneAssignmentEntry> hidden = std::exchange(m_pendingSnapFloatRestores, inView);
+    restate(hidden);
     if (!hidden.isEmpty()) {
         snap->emitBatchedResnap(hidden);
     }
+}
+
+EngineRuntime::EnteredTiles EngineRuntime::releaseTilesOfEnteredActivity()
+{
+    EnteredTiles entered;
+    if (!m_screenManager) {
+        return entered;
+    }
+    using Mode = PhosphorZones::AssignmentEntry::Mode;
+    const QString activity = currentActivity();
+    for (const QString& screenId : m_screenManager->effectiveScreenIds()) {
+        const int desktop = currentDesktopForScreen(screenId);
+        const Mode mode = runningModeForContext(screenId, desktop, activity);
+        const auto isLeft = [&](const PhosphorEngine::IPlacementEngine* engine, Mode ownMode) {
+            return engine && mode != ownMode && engine->stateForContext(screenId, desktop, activity);
+        };
+        if (isLeft(m_autotileEngine.get(), Mode::Autotile) || isLeft(m_scrollEngine.get(), Mode::Scrolling)) {
+            entered.screens.insert(screenId);
+        }
+    }
+    const QVector<ZoneAssignmentEntry> before = std::exchange(m_pendingSnapFloatRestores, {});
+    m_enteredFloats.clear();
+    releaseOldTiles(TilesOf::EnteredActivity);
+    entered.floats = std::exchange(m_enteredFloats, {});
+    entered.restores = std::exchange(m_pendingSnapFloatRestores, before);
+    return entered;
+}
+
+void EngineRuntime::layOutEnteredActivity(EnteredTiles entered, const QHash<QString, QRect>& stated)
+{
+    const auto forgetCounts = qScopeGuard([this] {
+        m_releasedTiledCounts.clear();
+    });
+    auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get());
+    if (!snap || entered.screens.isEmpty()) {
+        return;
+    }
+    // Snapping already sent this window there, so the entry would be a second move. The window floats, but the tiling
+    // engine can have told that it does not.
+    entered.restores.removeIf([&](const ZoneAssignmentEntry& entry) {
+        if (entry.targetZoneId != RestoreSentinel || stated.value(entry.windowId) != entry.targetGeometry) {
+            return false;
+        }
+        entered.floats.append(entry.windowId);
+        return true;
+    });
+    for (const QString& windowId : entered.floats) {
+        m_windowTracker->syncWindowFloating(windowId, true);
+    }
+    // updateEngineScreens() sent the floats of the engines that it released.
+    m_pendingSnapFloatRestores.removeIf([](const ZoneAssignmentEntry& entry) {
+        return entry.targetZoneId == RestoreSentinel;
+    });
+    m_pendingSnapFloatRestores.append(entered.restores);
+    const QSet<QString> laidOut = layOutScreensAfterTiling(entered.screens, {}, &stated);
+    QVector<ZoneAssignmentEntry> restores = takeRestoresAfterTiling(entered.screens, laidOut);
+    restate(restores);
+    if (!restores.isEmpty()) {
+        snap->emitBatchedResnap(restores);
+    }
+}
+
+QVector<ZoneAssignmentEntry> EngineRuntime::takeRestoresAfterTiling(const QSet<QString>& leftTiling,
+                                                                    const QSet<QString>& laidOut)
+{
+    // No second entry for a window that is laid out or has a restore.
+    QSet<QString> restoredWindows = laidOut;
+    for (const ZoneAssignmentEntry& e : std::as_const(m_pendingSnapFloatRestores)) {
+        restoredWindows.insert(e.windowId);
+    }
+    // Scope to the desktop in view: releaseOldTiles() takes
+    // care of the others. And to the screens that left tiling: the
+    // orders also hold screens still tiled (autotile when only
+    // scrolling went off, and the reverse) and screens that left
+    // tiling long ago, and a restore entry for a window still
+    // tiled on one of those floated it, dropped its float-back and
+    // moved it to a stale spot.
+    QVector<ZoneAssignmentEntry> entries;
+    for (const QString& screenId : leftTiling) {
+        const int desktop = currentDesktopForScreen(screenId);
+        // The tiling opt-out runs no engine, and gets no restore.
+        if (routedModeForContext(screenId, desktop, currentActivity()) == PhosphorZones::AssignmentEntry::Snapping) {
+            entries.append(buildAutotileRestoreEntries(restoredWindows, desktop, currentActivity(), screenId));
+        }
+    }
+    entries.append(std::exchange(m_pendingSnapFloatRestores, {}));
+    return entries;
 }
 
 } // namespace PhosphorEngineRuntime

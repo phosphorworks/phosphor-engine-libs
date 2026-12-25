@@ -947,22 +947,51 @@ private:
     /// definition in engine_release.cpp.
     void handleEngineWindowsReleased(PhosphorEngine::IPlacementEngine* releasingEngine, const QStringList& windowIds,
                                      const QSet<QString>& releasedScreenIds);
-    /// Release the tiles of each desktop out of view that a tiling engine
-    /// holds and does not run now, in the current activity.
+    /// The desktops that releaseOldTiles looks at, in the current activity.
+    enum class TilesOf {
+        HiddenDesktops, ///< Those out of view.
+        EnteredActivity, ///< Those that come into view with the activity, before the engines go to it.
+    };
+    /// Release the tiles of each desktop of @p which that a tiling engine
+    /// holds and does not run now.
     /// handleEngineWindowsReleased fills m_pendingSnapFloatRestores for them,
     /// and m_lastEngineOrders keeps their order for tiling that comes back.
     /// @return the released contexts, the lowest desktop first.
-    QList<PhosphorEngine::PlacementStateKey> releaseHiddenTiles();
+    QList<PhosphorEngine::PlacementStateKey> releaseOldTiles(TilesOf which);
     /// Put the windows of the screens @p leftTiling, and of the contexts out of
     /// view @p leftHidden, on the layouts that they have now, and take them out
-    /// of m_pendingSnapFloatRestores.
+    /// of m_pendingSnapFloatRestores. @p stated is that of
+    /// SnapService::layOutAfterTiling().
     /// @return the windows that it laid out.
     QSet<QString> layOutScreensAfterTiling(const QSet<QString>& leftTiling,
-                                           const QList<PhosphorEngine::PlacementStateKey>& leftHidden);
+                                           const QList<PhosphorEngine::PlacementStateKey>& leftHidden,
+                                           const QHash<QString, QRect>* stated = nullptr);
     /// Release the desktops out of view whose assignment took them from their
     /// tiling engine. The windows of one that snaps now go to their zones or
     /// free positions. Those of one that another engine runs wait for it.
     void layOutHiddenAssignmentChanges();
+    /// What releaseTilesOfEnteredActivity released.
+    struct EnteredTiles
+    {
+        QSet<QString> screens; ///< Those whose desktop leaves an engine, also by updateEngineScreens().
+        QVector<ZoneAssignmentEntry> restores;
+        QStringList floats; ///< Those that float in snapping and have no usable free position.
+    };
+    /// Release the desktops that come into view with the activity and got
+    /// another mode while it was out of view. Call it before the tiling
+    /// engines go to the activity, and layOutEnteredActivity() after
+    /// updateEngineScreens(), which drops the pending restores.
+    EnteredTiles releaseTilesOfEnteredActivity();
+    /// Mark a batch that does not follow a change of a layout in view, so that no Snap Assist opens after it.
+    static void restate(QVector<ZoneAssignmentEntry>& entries);
+    /// Put the windows of @p entered on their zones or free positions, where
+    /// their desktop snaps now. @p stated has the places that snapping gave
+    /// to windows in this switch already. They get no second move.
+    void layOutEnteredActivity(EnteredTiles entered, const QHash<QString, QRect>& stated);
+    /// Take m_pendingSnapFloatRestores, with the free positions of the tiles
+    /// that the screens @p leftTiling had. @p laidOut are the windows that
+    /// layOutScreensAfterTiling() placed.
+    QVector<ZoneAssignmentEntry> takeRestoresAfterTiling(const QSet<QString>& leftTiling, const QSet<QString>& laidOut);
 
     /**
      * @brief Capture autotile window order for all autotile screens
@@ -2191,10 +2220,16 @@ private:
     // updateEngineScreens recompute; consumed by the toggle handler to
     // batch geometry restores into the resnap signal.
     QVector<ZoneAssignmentEntry> m_pendingSnapFloatRestores;
-    /// The context out of view that releaseHiddenTiles releases now.
-    std::optional<PhosphorEngine::PlacementStateKey> m_releasedHiddenContext;
-    /// The count of tiles that each context had when releaseHiddenTiles released it. A rule on the count can give the
-    /// context its mode, so the count answers until the windows are laid out. The caller of releaseHiddenTiles clears
+    /// The context that each scrolling screen showed at the last updateScrollingScreens.
+    QHash<QString, PhosphorEngine::PlacementStateKey> m_scrolledContexts;
+    /// EnteredTiles::floats, while releaseTilesOfEnteredActivity runs.
+    QStringList m_enteredFloats;
+    /// The engines go to another activity now. The restores that they cause are restate().
+    bool m_entersActivity = false;
+    /// The context that releaseOldTiles releases now.
+    std::optional<PhosphorEngine::PlacementStateKey> m_releasedContext;
+    /// The count of tiles that each context had when releaseOldTiles released it. A rule on the count can give the
+    /// context its mode, so the count answers until the windows are laid out. The caller of releaseOldTiles clears
     /// this after that.
     QHash<PhosphorEngine::PlacementStateKey, int> m_releasedTiledCounts;
 

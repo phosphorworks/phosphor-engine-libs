@@ -12,6 +12,7 @@
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorEngineRuntime/SnapService.h>
 #include <PhosphorEngineRuntime/TilingService.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
 #include <PhosphorLayer/ILayerShellTransport.h>
@@ -27,7 +28,9 @@
 #include <PhosphorWorkspaces/IActivityBackend.h>
 #include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
+#include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/Zone.h>
 
 #include <QCoreApplication>
 #include <QDir>
@@ -257,12 +260,12 @@ struct World
         return runtime->ruleService()->setAllRules(QStringLiteral("{\"rules\":[]}"));
     }
 
-    void assign(int desktop, Mode mode) const
+    void assign(int desktop, Mode mode, const QString& activity = QString()) const
     {
         PhosphorZones::AssignmentEntry entry;
         entry.mode = mode;
         entry.tilingAlgorithm = kFewTiles;
-        runtime->layoutManager()->setAssignmentEntryDirect(kScreen, desktop, QString(), entry);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreen, desktop, activity, entry);
         QCoreApplication::processEvents();
     }
 
@@ -303,6 +306,7 @@ struct World
     {
         const QString appId = QStringLiteral("org.example.app");
         QVariantMap extended;
+        extended.insert(QString(MetaKey::IsMinimized), false);
         extended.insert(QString(MetaKey::Width), 800);
         extended.insert(QString(MetaKey::Height), 600);
         extended.insert(QString(MetaKey::PositionX), 100);
@@ -549,6 +553,136 @@ private Q_SLOTS:
         QCOMPARE(floats.count(), 0);
     }
 
+    // Snap Assist opens after a "resnap", but these windows are out of view.
+    void hiddenDesktopThatSnapsRestatesItsWindows()
+    {
+        World world;
+        QVERIFY(world.start());
+        PhosphorEngineRuntime::WindowTracker* const tracker = world.runtime->windowTracker();
+        world.assign(0, Mode::Snapping);
+        world.show(2);
+        const QString window = world.open(QStringLiteral("w1"), 2);
+        const QRect place(100, 100, 800, 600);
+        tracker->service()->recordFreeGeometry(window, kScreen, place, true);
+        world.assign(2, Mode::Autotile);
+        world.runtime->tilingService()->windowOpened(window, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(world.shownCount(), 1);
+        world.show(1);
+
+        const QSignalSpy batches(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        world.assign(2, Mode::Snapping);
+        QTest::qWait(50);
+        QCOMPARE(batches.count(), 1);
+        const auto placed = batches.first().first().value<PhosphorProtocol::WindowGeometryList>();
+        QCOMPARE(placed.size(), 1);
+        QCOMPARE(placed.first().windowId, window);
+        QCOMPARE(placed.first().toRect(), place);
+        QCOMPARE(batches.first().at(1).toString(), QStringLiteral("restate"));
+    }
+
+    // The user turns tiling off, and only the windows out of view move.
+    void tilingOffRestatesTheWindowsOfAHiddenDesktop_data()
+    {
+        QTest::addColumn<bool>("zoned");
+        QTest::addColumn<int>("shown");
+        QTest::addColumn<bool>("noZoneInView");
+        for (const bool zoned : {false, true}) {
+            for (const Mode shown : {Mode::Snapping, Mode::Autotile}) {
+                QTest::addRow("%s, behind %d", zoned ? "in a zone" : "free", int(shown))
+                    << zoned << int(shown) << false;
+            }
+        }
+        // The window in view was in a zone, and its desktop has a layout with no zones now.
+        QTest::newRow("in a zone, behind a window that gets none") << true << int(Mode::Autotile) << true;
+    }
+
+    void tilingOffRestatesTheWindowsOfAHiddenDesktop()
+    {
+        QFETCH(bool, zoned);
+        QFETCH(int, shown);
+        QFETCH(bool, noZoneInView);
+        World world;
+        QVERIFY(world.start());
+        PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
+        auto* const layout = new PhosphorZones::Layout(QStringLiteral("Half"), layouts);
+        auto* const half = new PhosphorZones::Zone(layout);
+        half->setRelativeGeometry(QRectF(0, 0, 0.5, 1));
+        half->setZoneNumber(1);
+        layout->addZone(half);
+        layouts->addLayout(layout);
+        world.runtime->settings()->setSnappingEnabled(true);
+        world.runtime->settings()->setDefaultLayoutId(layout->id().toString());
+        PhosphorEngineRuntime::WindowTracker* const tracker = world.runtime->windowTracker();
+        world.assign(0, Mode::Snapping);
+        world.show(2);
+        const QString window = world.open(QStringLiteral("w1"), 2);
+        QRect place(100, 100, 800, 600);
+        if (zoned) {
+            world.runtime->snapService()->windowSnapped(window, half->id().toString(), kScreen);
+            place = tracker->service()->resolveZoneGeometry({half->id().toString()}, kScreen);
+        } else {
+            tracker->service()->recordFreeGeometry(window, kScreen, place, true);
+        }
+        world.assign(2, Mode::Autotile);
+        world.runtime->tilingService()->windowOpened(window, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(world.shownCount(), 1);
+        world.show(1);
+        if (noZoneInView) {
+            const QString inView = world.open(QStringLiteral("w2"), 1);
+            world.runtime->snapService()->windowSnapped(inView, half->id().toString(), kScreen);
+            tracker->service()->placementStore().clearFreeGeometry(inView);
+            auto* const empty = new PhosphorZones::Layout(QStringLiteral("Empty"), layouts);
+            layouts->addLayout(empty);
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode = Mode(shown);
+            entry.tilingAlgorithm = kFewTiles;
+            entry.snappingLayout = empty->id().toString();
+            layouts->setAssignmentEntryDirect(kScreen, 1, QString(), entry);
+            world.runtime->tilingService()->windowOpened(inView, kScreen, 0, 0);
+            QCoreApplication::processEvents();
+            QCOMPARE(world.shownCount(), 1);
+            tracker->service()->placementStore().clearFreeGeometry(inView);
+        } else {
+            world.assign(1, Mode(shown));
+        }
+
+        const QSignalSpy batches(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        world.runtime->settings()->setAutotileEnabled(false);
+        QTest::qWait(50);
+        QCOMPARE(batches.count(), 1);
+        const auto placed = batches.first().first().value<PhosphorProtocol::WindowGeometryList>();
+        QCOMPARE(placed.size(), 1);
+        QCOMPARE(placed.first().windowId, window);
+        QCOMPARE(placed.first().toRect(), place);
+        QCOMPARE(batches.first().at(1).toString(), QStringLiteral("restate"));
+    }
+
+    // The user turns tiling off, which changes the desktop in view. So Snap Assist can open.
+    void desktopInViewThatSnapsResnapsItsWindows()
+    {
+        World world;
+        QVERIFY(world.start());
+        PhosphorEngineRuntime::WindowTracker* const tracker = world.runtime->windowTracker();
+        world.runtime->settings()->setSnappingEnabled(true);
+        world.assign(0, Mode::Snapping);
+        const QString window = world.open(QStringLiteral("w1"), 1);
+        const QRect place(100, 100, 800, 600);
+        tracker->service()->recordFreeGeometry(window, kScreen, place, true);
+        world.assign(1, Mode::Autotile);
+        world.runtime->tilingService()->windowOpened(window, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(world.shownCount(), 1);
+
+        const QSignalSpy batches(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        world.runtime->settings()->setAutotileEnabled(false);
+        QTest::qWait(50);
+        QCOMPARE(batches.count(), 1);
+        QCOMPARE(batches.first().first().value<PhosphorProtocol::WindowGeometryList>().first().toRect(), place);
+        QCOMPARE(batches.first().at(1).toString(), QStringLiteral("resnap"));
+    }
+
     // The desktops out of view of another activity leave their engine when that
     // activity comes into view.
     void hiddenDesktopOfAnotherActivityLeavesItsEngine()
@@ -578,6 +712,400 @@ private Q_SLOTS:
         world.activities->setCurrentActivityNow(home);
         QTest::qWait(50);
         QVERIFY(!tiling->stateForContext(kScreen, 2, home));
+    }
+
+    // The desktop comes into view with its activity, and got another mode before that.
+    void desktopOfAnotherActivityLeavesItsEngineWhenItIsShown_data()
+    {
+        QTest::addColumn<int>("shown");
+        QTest::addColumn<int>("before");
+        QTest::addColumn<int>("after");
+        const auto name = [](Mode mode) {
+            return mode == Mode::Snapping ? "snaps" : mode == Mode::Autotile ? "tiles" : "scrolls";
+        };
+        for (const Mode shown : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
+            for (const Mode before : {Mode::Autotile, Mode::Scrolling}) {
+                for (const Mode after : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
+                    if (after != before) {
+                        QTest::addRow("%s, then %s, behind one that %s", name(before), name(after), name(shown))
+                            << int(shown) << int(before) << int(after);
+                    }
+                }
+            }
+        }
+    }
+
+    void desktopOfAnotherActivityLeavesItsEngineWhenItIsShown()
+    {
+        QFETCH(int, shown);
+        QFETCH(int, before);
+        QFETCH(int, after);
+        const QString work = QStringLiteral("work");
+        const QString home = QStringLiteral("home");
+        World world({work, home});
+        QVERIFY(world.start());
+        QCoreApplication::processEvents();
+        world.assign(1, Mode(shown), home);
+        world.assign(1, Mode(before), work);
+        PhosphorEngine::PlacementEngineBase* const tiling = world.runtime->autotileEngine();
+        PhosphorEngine::PlacementEngineBase* const scrolling = world.runtime->scrollEngine();
+        PhosphorEngine::PlacementEngineBase* const old = Mode(before) == Mode::Autotile ? tiling : scrolling;
+        PhosphorEngine::PlacementEngineBase* const other = Mode(before) == Mode::Autotile ? scrolling : tiling;
+        QStringList windows;
+        for (const QString& name : {QStringLiteral("w1"), QStringLiteral("w2"), QStringLiteral("w3")}) {
+            windows.append(world.open(name, 1, work));
+        }
+        const QStringList order = old->managedWindowOrder(kScreen);
+        QCOMPARE(order.size(), 3);
+        world.activities->setCurrentActivityNow(home);
+        QTest::qWait(50);
+        QVERIFY(old->stateForContext(kScreen, 1, work));
+
+        const QSignalSpy released(old, &PhosphorEngine::PlacementEngineBase::windowsReleased);
+        world.assign(1, Mode(after), work);
+        QTest::qWait(50);
+        world.activities->setCurrentActivityNow(work);
+        QTest::qWait(50);
+        QVERIFY(!old->stateForContext(kScreen, 1, work));
+        QCOMPARE(released.count(), 1);
+        if (Mode(after) != Mode::Snapping) {
+            // The compositor announces the released windows again, in an order of its own.
+            for (const QString& windowId : {order.at(2), order.at(0), order.at(1)}) {
+                world.runtime->tilingService()->windowOpened(windowId, kScreen, 0, 0);
+            }
+            QCoreApplication::processEvents();
+            QCOMPARE(other->managedWindowOrder(kScreen), order);
+        }
+    }
+
+    // As above, for a window that had a place of its own before its desktop tiled.
+    void desktopOfAnotherActivityGivesAFreePositionBack_data()
+    {
+        QTest::addColumn<int>("shown");
+        QTest::addColumn<int>("before");
+        QTest::addColumn<bool>("floating");
+        QTest::addColumn<int>("desktop");
+        QTest::addColumn<bool>("everyActivity");
+        for (const bool floating : {true, false}) {
+            const char* const kind = floating ? "floating" : "free";
+            for (const Mode shown : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
+                for (const Mode before : {Mode::Autotile, Mode::Scrolling}) {
+                    QTest::addRow("%s, %d behind %d", kind, int(before), int(shown))
+                        << int(shown) << int(before) << floating << 1 << false;
+                    QTest::addRow("%s, %d behind %d, on every desktop", kind, int(before), int(shown))
+                        << int(shown) << int(before) << floating << 0 << false;
+                    QTest::addRow("%s, %d behind %d, on every activity", kind, int(before), int(shown))
+                        << int(shown) << int(before) << floating << 1 << true;
+                }
+            }
+        }
+    }
+
+    void desktopOfAnotherActivityGivesAFreePositionBack()
+    {
+        QFETCH(int, shown);
+        QFETCH(int, before);
+        QFETCH(bool, floating);
+        QFETCH(int, desktop);
+        QFETCH(bool, everyActivity);
+        const QString work = QStringLiteral("work");
+        const QString home = QStringLiteral("home");
+        World world({work, home});
+        QVERIFY(world.start());
+        QCoreApplication::processEvents();
+        PhosphorEngineRuntime::WindowTracker* const tracker = world.runtime->windowTracker();
+        world.assign(1, Mode(shown), home);
+        world.assign(1, Mode::Snapping, work);
+        world.assign(2, Mode(before), work);
+        const QString window = world.open(QStringLiteral("w1"), desktop, everyActivity ? QString() : work);
+        if (desktop == 0) {
+            tracker->setWindowSticky(window, true);
+        }
+        const QRect place(100, 100, 800, 600);
+        if (floating) {
+            tracker->setWindowFloatingForScreen(window, kScreen, true);
+        }
+        tracker->service()->recordFreeGeometry(window, kScreen, place, true);
+        world.assign(1, Mode(before), work);
+        world.runtime->tilingService()->windowOpened(window, kScreen, 0, 0);
+        if (floating) {
+            tracker->setWindowFloatingForScreen(window, kScreen, false);
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(world.shownCount(), 1);
+        if (desktop == 0) {
+            // The engine has a place for the window on desktop 2 too.
+            world.show(2);
+            // With no window of its own, desktop 2 would only show the tiles of desktop 1.
+            world.open(QStringLiteral("w2"), 2, work);
+            world.runtime->tilingService()->windowOpened(window, kScreen, 0, 0);
+            QCoreApplication::processEvents();
+            QCOMPARE(world.shownCount(), 2);
+            world.show(1);
+            QCOMPARE(world.shownCount(), 1);
+        }
+
+        // The compositor reports the tile, which is not the free position.
+        tracker->setFrameGeometry(window, 0, 0, 2560, 1440);
+        world.activities->setCurrentActivityNow(home);
+        QTest::qWait(50);
+        if (everyActivity && Mode(shown) != Mode::Snapping) {
+            world.runtime->tilingService()->windowOpened(window, kScreen, 0, 0);
+            QCoreApplication::processEvents();
+            QCOMPARE(world.shownCount(), 1);
+        }
+        world.assign(1, Mode::Snapping, work);
+        QTest::qWait(50);
+        const QSignalSpy batches(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        const QSignalSpy moves(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested);
+        world.activities->setCurrentActivityNow(work);
+        QTest::qWait(50);
+        // One move, from snapping itself or in the batch.
+        QCOMPARE(batches.count() + moves.count(), 1);
+        if (moves.isEmpty()) {
+            const auto placed = batches.first().first().value<PhosphorProtocol::WindowGeometryList>();
+            QCOMPARE(placed.size(), 1);
+            QCOMPARE(placed.first().windowId, window);
+            QCOMPARE(placed.first().toRect(), place);
+            QCOMPARE(batches.first().at(1).toString(), QStringLiteral("restate"));
+        } else {
+            const QVariantList move = moves.first();
+            QCOMPARE(move.at(0).toString(), window);
+            QCOMPARE(QRect(move.at(1).toInt(), move.at(2).toInt(), move.at(3).toInt(), move.at(4).toInt()), place);
+        }
+        QVERIFY(!floating || tracker->service()->isWindowFloating(window));
+    }
+
+    // As above, for a window that was in a zone before its desktop tiled.
+    void desktopOfAnotherActivityGivesAZoneBack_data()
+    {
+        QTest::addColumn<int>("shown");
+        QTest::addColumn<int>("before");
+        QTest::addColumn<int>("desktop");
+        QTest::addColumn<bool>("everyActivity");
+        for (const Mode shown : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
+            for (const Mode before : {Mode::Autotile, Mode::Scrolling}) {
+                QTest::addRow("%d behind %d", int(before), int(shown)) << int(shown) << int(before) << 1 << false;
+                QTest::addRow("%d behind %d, on every desktop", int(before), int(shown))
+                    << int(shown) << int(before) << 0 << false;
+                QTest::addRow("%d behind %d, on every activity", int(before), int(shown))
+                    << int(shown) << int(before) << 1 << true;
+            }
+        }
+    }
+
+    void desktopOfAnotherActivityGivesAZoneBack()
+    {
+        QFETCH(int, shown);
+        QFETCH(int, before);
+        QFETCH(int, desktop);
+        QFETCH(bool, everyActivity);
+        const QString work = QStringLiteral("work");
+        const QString home = QStringLiteral("home");
+        World world({work, home});
+        QVERIFY(world.start());
+        QCoreApplication::processEvents();
+        PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
+        auto* const layout = new PhosphorZones::Layout(QStringLiteral("Halves"), layouts);
+        for (int i = 0; i < 2; ++i) {
+            auto* const zone = new PhosphorZones::Zone(layout);
+            zone->setRelativeGeometry(QRectF(0.5 * i, 0, 0.5, 1));
+            zone->setZoneNumber(i + 1);
+            layout->addZone(zone);
+        }
+        layouts->addLayout(layout);
+        world.runtime->settings()->setSnappingEnabled(true);
+        world.runtime->settings()->setDefaultLayoutId(layout->id().toString());
+        PhosphorEngineRuntime::WindowTracker* const tracker = world.runtime->windowTracker();
+        world.assign(1, Mode(shown), home);
+        world.assign(1, Mode::Snapping, work);
+        const QString window = world.open(QStringLiteral("w1"), desktop, everyActivity ? QString() : work);
+        if (desktop == 0) {
+            tracker->setWindowSticky(window, true);
+        }
+        const QString zone = layout->zones().at(1)->id().toString();
+        world.runtime->snapService()->windowSnapped(window, zone, kScreen);
+        const QRect place = tracker->service()->resolveZoneGeometry({zone}, kScreen);
+        QVERIFY(place.width() > 1000);
+        tracker->setFrameGeometry(window, place.x(), place.y(), place.width(), place.height());
+        world.assign(1, Mode(before), work);
+        world.runtime->tilingService()->windowOpened(window, kScreen, 0, 0);
+        QCoreApplication::processEvents();
+        QCOMPARE(world.shownCount(), 1);
+        tracker->setFrameGeometry(window, 0, 0, 2560, 1440);
+
+        world.activities->setCurrentActivityNow(home);
+        QTest::qWait(50);
+        world.assign(1, Mode::Snapping, work);
+        QTest::qWait(50);
+        const QSignalSpy batches(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        world.activities->setCurrentActivityNow(work);
+        QTest::qWait(50);
+        QCOMPARE(batches.count(), 1);
+        const auto placed = batches.first().first().value<PhosphorProtocol::WindowGeometryList>();
+        QCOMPARE(placed.size(), 1);
+        QCOMPARE(placed.first().windowId, window);
+        QCOMPARE(placed.first().toRect(), place);
+        // The user did not change a layout, so no Snap Assist opens.
+        QCOMPARE(batches.first().at(1).toString(), QStringLiteral("restate"));
+    }
+
+    // Two desktops get snapping while their activity is out of view, and a third one snaps always.
+    void eachWindowOfAnotherActivityMovesOneTime()
+    {
+        const QString work = QStringLiteral("work");
+        const QString home = QStringLiteral("home");
+        World world({work, home});
+        QVERIFY(world.start());
+        QCoreApplication::processEvents();
+        PhosphorZones::LayoutRegistry* const layouts = world.runtime->layoutManager();
+        auto* const layout = new PhosphorZones::Layout(QStringLiteral("Whole"), layouts);
+        auto* const whole = new PhosphorZones::Zone(layout);
+        whole->setRelativeGeometry(QRectF(0, 0, 0.5, 1));
+        whole->setZoneNumber(1);
+        layout->addZone(whole);
+        layouts->addLayout(layout);
+        world.runtime->settings()->setSnappingEnabled(true);
+        world.runtime->settings()->setDefaultLayoutId(layout->id().toString());
+        PhosphorEngineRuntime::WindowTracker* const tracker = world.runtime->windowTracker();
+        world.assign(0, Mode::Snapping);
+        QStringList windows;
+        for (const int desktop : {3, 2, 1}) {
+            world.show(desktop);
+            windows.prepend(world.open(QStringLiteral("w%1").arg(desktop), desktop, work));
+            world.runtime->snapService()->windowSnapped(windows.constFirst(), whole->id().toString(), kScreen);
+        }
+        for (const int desktop : {2, 1}) {
+            world.show(desktop);
+            world.assign(desktop, Mode::Autotile, work);
+            world.runtime->tilingService()->windowOpened(windows.at(desktop - 1), kScreen, 0, 0);
+            QCoreApplication::processEvents();
+            QCOMPARE(world.shownCount(), 1);
+        }
+        world.activities->setCurrentActivityNow(home);
+        QTest::qWait(50);
+        world.assign(1, Mode::Snapping, work);
+        world.assign(2, Mode::Snapping, work);
+        QTest::qWait(50);
+
+        const QSignalSpy batches(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        world.activities->setCurrentActivityNow(work);
+        QTest::qWait(50);
+        QStringList moved;
+        for (const QVariantList& batch : batches) {
+            QCOMPARE(batch.at(1).toString(), QStringLiteral("restate"));
+            for (const auto& entry : batch.first().value<PhosphorProtocol::WindowGeometryList>()) {
+                moved.append(entry.windowId);
+            }
+        }
+        moved.sort();
+        QCOMPARE(moved, windows.first(2));
+    }
+
+    // The record says that the window floats in snapping, but not where.
+    void desktopOfAnotherActivityGivesAFloatWithNoPositionBack_data()
+    {
+        QTest::addColumn<int>("shown");
+        QTest::addColumn<int>("before");
+        QTest::addColumn<bool>("everyActivity");
+        for (const Mode shown : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
+            for (const Mode before : {Mode::Autotile, Mode::Scrolling}) {
+                QTest::addRow("%d behind %d", int(before), int(shown)) << int(shown) << int(before) << false;
+                QTest::addRow("%d behind %d, on every activity", int(before), int(shown))
+                    << int(shown) << int(before) << true;
+            }
+        }
+    }
+
+    void desktopOfAnotherActivityGivesAFloatWithNoPositionBack()
+    {
+        QFETCH(int, shown);
+        QFETCH(int, before);
+        QFETCH(bool, everyActivity);
+        const QString work = QStringLiteral("work");
+        const QString home = QStringLiteral("home");
+        World world({work, home});
+        QVERIFY(world.start());
+        QCoreApplication::processEvents();
+        PhosphorEngineRuntime::WindowTracker* const tracker = world.runtime->windowTracker();
+        world.assign(1, Mode(shown), home);
+        world.assign(1, Mode(before), work);
+        const QString window = world.open(QStringLiteral("w1"), 1, everyActivity ? QString() : work);
+        QCOMPARE(world.shownCount(), 1);
+        world.activities->setCurrentActivityNow(home);
+        QTest::qWait(50);
+        if (everyActivity && Mode(shown) != Mode::Snapping) {
+            world.runtime->tilingService()->windowOpened(window, kScreen, 0, 0);
+            QCoreApplication::processEvents();
+        }
+        PhosphorEngine::WindowPlacementStore& records = tracker->service()->placementStore();
+        PhosphorEngine::WindowPlacement record = records.peekExact(window).value_or(PhosphorEngine::WindowPlacement{});
+        record.windowId = window;
+        record.appId = QStringLiteral("org.example.app");
+        record.screenId = kScreen;
+        record.engines[QString(PhosphorEngine::WindowPlacement::snapEngineId())].state =
+            QString(PhosphorEngine::WindowPlacement::stateFloating());
+        records.record(record);
+        records.clearFreeGeometry(window);
+        QVERIFY(!tracker->service()->isWindowFloating(window));
+
+        world.assign(1, Mode::Snapping, work);
+        QTest::qWait(50);
+        const QSignalSpy batches(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        const QSignalSpy moves(tracker, &PhosphorEngineRuntime::WindowTracker::applyGeometryRequested);
+        world.activities->setCurrentActivityNow(work);
+        QTest::qWait(50);
+        QVERIFY(tracker->service()->isWindowFloating(window));
+        QCOMPARE(batches.count() + moves.count(), 0);
+    }
+
+    // More than one pass runs before the compositor announces the windows.
+    void modeChangeToScrollingKeepsTheFocusedColumn()
+    {
+        World world;
+        QVERIFY(world.start());
+        world.assign(1, Mode::Autotile);
+        QStringList windows;
+        for (const QString& name : {QStringLiteral("w1"), QStringLiteral("w2"), QStringLiteral("w3")}) {
+            windows.append(world.open(name, 1));
+        }
+        world.runtime->tilingService()->notifyWindowFocused(windows.at(1), kScreen);
+        QCoreApplication::processEvents();
+        QCOMPARE(world.runtime->autotileEngine()->managedFocusedWindow(kScreen), windows.at(1));
+        world.assign(1, Mode::Scrolling);
+        QTest::qWait(50);
+        PhosphorProtocol::WindowOpenedList announced;
+        for (const QString& windowId : std::as_const(windows)) {
+            announced.append({.windowId = windowId, .screenId = kScreen});
+        }
+        world.runtime->tilingService()->windowsOpenedBatch(announced);
+        QTest::qWait(50);
+        QCOMPARE(world.runtime->scrollEngine()->managedFocusedWindow(kScreen), windows.at(1));
+    }
+
+    // The screen scrolls already when the desktop comes into view.
+    void stripFindsTheOrderOfTheTilesOnAScreenThatScrolls()
+    {
+        World world;
+        QVERIFY(world.start());
+        world.assign(1, Mode::Scrolling);
+        world.assign(2, Mode::Autotile);
+        world.show(2);
+        for (const QString& name : {QStringLiteral("w1"), QStringLiteral("w2"), QStringLiteral("w3")}) {
+            world.open(name, 2);
+        }
+        const QStringList tiles = world.runtime->autotileEngine()->managedWindowOrder(kScreen);
+        QCOMPARE(tiles.size(), 3);
+        world.show(1);
+        world.assign(2, Mode::Scrolling);
+        QTest::qWait(50);
+        world.show(2);
+        // The compositor announces them in an order of its own.
+        for (const QString& windowId : {tiles.at(2), tiles.at(0), tiles.at(1)}) {
+            world.runtime->tilingService()->windowOpened(windowId, kScreen, 0, 0);
+        }
+        QCoreApplication::processEvents();
+        QCOMPARE(world.runtime->scrollEngine()->managedWindowOrder(kScreen), tiles);
     }
 
     void windowsOnEveryDesktopCountOnAHiddenDesktop()

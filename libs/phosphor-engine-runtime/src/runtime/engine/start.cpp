@@ -25,8 +25,10 @@
 #include <PhosphorEngineRuntime/DragResolver.h>
 #include <PhosphorEngineRuntime/TilingService.h>
 #include <PhosphorEngine/DesktopRemap.h>
+#include <PhosphorEngine/GeometryUtils.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowRegistry.h>
+#include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorTiles/TilingAlgorithm.h>
 #include <PhosphorTiles/ScriptedAlgorithmLoader.h>
@@ -35,6 +37,7 @@
 #include <PhosphorZones/ZoneDetector.h>
 #include <QProcess>
 #include <QScopeGuard>
+#include <QScopedValueRollback>
 #include <QSet>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <QGuiApplication>
@@ -43,6 +46,7 @@
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIdentity/WindowId.h>
 #include <algorithm>
+#include <array>
 
 namespace PhosphorEngineRuntime {
 
@@ -874,12 +878,35 @@ void EngineRuntime::connectDesktopActivity()
                     // as it would onto the desktop being left.
                     applyStickyScreenPins(m_windowTracker, m_autotileEngine.get(), m_scrollEngine.get(),
                                           PhosphorEngine::StickyPinPhase::Acquire);
-                    // Set engine's activity context BEFORE updateEngineScreens()
-                    if (m_autotileEngine) {
-                        m_autotileEngine->setCurrentActivity(activityId);
+                    const QScopedValueRollback entersActivity(m_entersActivity, true);
+                    // Snapping sends some windows to their places by itself, in the membership pass below.
+                    QHash<QString, QRect> stated;
+                    std::array<QMetaObject::Connection, 2> watches;
+                    if (auto* const snap = qobject_cast<PhosphorSnapEngine::SnapEngine*>(m_snapEngine.get())) {
+                        watches = {connect(snap, &PhosphorSnapEngine::SnapEngine::restatementGeometryRequested, this,
+                                           [&stated](const QString& windowId, int x, int y, int width, int height) {
+                                               stated.insert(windowId, QRect(x, y, width, height));
+                                           }),
+                                   connect(snap, &PhosphorSnapEngine::SnapEngine::resnapToNewLayoutRequested, this,
+                                           [&stated](const QString& batch) {
+                                               for (const PhosphorEngine::ZoneAssignmentEntry& entry :
+                                                    PhosphorEngine::GeometryUtils::deserializeZoneAssignments(batch)) {
+                                                   stated.insert(entry.windowId, entry.targetGeometry);
+                                               }
+                                           })};
                     }
+                    // Set engine's activity context BEFORE updateEngineScreens()
                     if (m_snapEngine) {
                         m_snapEngine->setCurrentActivity(activityId);
+                    }
+                    // The desktop that comes into view can have got another mode
+                    // while its activity was out of view. A tiling engine that
+                    // does not run the screen now lets go of the desktop only
+                    // before it shows it. Snapping is there already, because
+                    // it gets the floats of the windows.
+                    const EnteredTiles entered = releaseTilesOfEnteredActivity();
+                    if (m_autotileEngine) {
+                        m_autotileEngine->setCurrentActivity(activityId);
                     }
                     if (m_scrollEngine) {
                         m_scrollEngine->setCurrentActivity(activityId);
@@ -893,10 +920,13 @@ void EngineRuntime::connectDesktopActivity()
                     updateEngineScreens();
                     // Activity moves every screen's context at once; same ordering as [SEQ E¼].
                     reconcileMembershipsForScreens(m_tilingService, m_screenManager->effectiveScreenIds());
+                    for (const QMetaObject::Connection& watch : watches) {
+                        disconnect(watch);
+                    }
+                    layOutEnteredActivity(entered, stated);
                     // Same reason as the per-screen desktop switch above: this
-                    // path has no consumer for the preserved snap-ZONE half, so
-                    // windows released by an activity's snapping assignment need
-                    // their zones restored here.
+                    // path has no other consumer for the preserved snap-ZONE
+                    // half, so what is left of it goes out here.
                     flushPendingSnapZoneRestores();
                     // Sync mode, layout filter, and controller state from per-activity assignments.
                     syncModeFromAssignments();

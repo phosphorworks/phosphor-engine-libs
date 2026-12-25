@@ -109,10 +109,17 @@ public:
     /// @p hidden names the contexts out of view that left tiling, on these
     /// screens or on others. Their windows move too, except for one that is
     /// also on the desktop in view.
+    /// @p stated is not null on a switch to another context, which moves only
+    /// the windows of the desktop in view. It has the places that the windows
+    /// got in this switch already. A window that keeps its zones and is there
+    /// already gets no second move, and it counts as laid out.
+    /// The batch is a "restate" on a switch, and when all its windows are out
+    /// of view. The user changed no layout in view, so no Snap Assist opens.
     /// @return the windows that it laid out.
     QSet<QString> layOutAfterTiling(const QSet<QString>& screens, const QHash<QString, int>& zonePositions,
                                     const LayoutLookup& layoutFor,
-                                    const QList<PhosphorEngine::PlacementStateKey>& hidden = {});
+                                    const QList<PhosphorEngine::PlacementStateKey>& hidden = {},
+                                    const QHash<QString, QRect>* stated = nullptr);
 
     /**
      * @brief Set the frozen-snapshot resolver used by snaprestore's disable

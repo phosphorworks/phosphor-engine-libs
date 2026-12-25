@@ -743,6 +743,9 @@ void EngineRuntime::emitPendingSnapFloatRestoresForResnapBuffer(bool preserveZon
     if (floatEntries.isEmpty()) {
         return;
     }
+    if (m_entersActivity) {
+        restate(floatEntries);
+    }
     if (!m_snapEngine) {
         qCWarning(lcDaemon) << "emitPendingSnapFloatRestoresForResnapBuffer: dropping" << floatEntries.size()
                             << "snap-float restores — no snap engine to apply them";
@@ -786,6 +789,9 @@ void EngineRuntime::flushPendingSnapZoneRestores()
     m_pendingSnapFloatRestores.clear();
     if (zoneEntries.isEmpty()) {
         return;
+    }
+    if (m_entersActivity) {
+        restate(zoneEntries);
     }
     if (!m_snapEngine) {
         qCWarning(lcDaemon) << "flushPendingSnapZoneRestores: dropping" << zoneEntries.size()

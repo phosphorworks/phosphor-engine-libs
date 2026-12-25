@@ -543,7 +543,7 @@ void EngineRuntime::initLayoutAndSettingsWiring()
         // A desktop out of view leaves tiling too, also behind one that still
         // tiles. No engine lets go of its windows when its screen stays.
         const QList<PhosphorEngine::PlacementStateKey> leftHidden =
-            tilingSwitchedOff || snappingToggled || !leftTiling.isEmpty() ? releaseHiddenTiles()
+            tilingSwitchedOff || snappingToggled || !leftTiling.isEmpty() ? releaseOldTiles(TilesOf::HiddenDesktops)
                                                                           : QList<PhosphorEngine::PlacementStateKey>{};
         if ((tilingSwitchedOff || !leftTiling.isEmpty() || !leftHidden.isEmpty()) && m_windowTracker && m_snapService
             && m_snapEngine) {
@@ -571,30 +571,18 @@ void EngineRuntime::initLayoutAndSettingsWiring()
                 // emitting a pre-tile rect for a window that has a zone restore
                 // here (its own floating guard covers the float half).
                 // Nor for one that is laid out above.
-                QSet<QString> restoredWindows = laidOut;
-                for (const ZoneAssignmentEntry& e : m_pendingSnapFloatRestores) {
-                    restoredWindows.insert(e.windowId);
-                }
-                // Scope to the desktop in view: releaseHiddenTiles() above took
-                // care of the others. And to the screens that left tiling: the
-                // orders also hold screens still tiled (autotile when only
-                // scrolling went off, and the reverse) and screens that left
-                // tiling long ago, and a restore entry for a window still
-                // tiled on one of those floated it, dropped its float-back and
-                // moved it to a stale spot.
-                QVector<ZoneAssignmentEntry> entries;
-                for (const QString& screenId : std::as_const(leftTiling)) {
-                    const int desktop = currentDesktopForScreen(screenId);
-                    // The tiling opt-out runs no engine, and gets no restore.
-                    if (routedModeForContext(screenId, desktop, currentActivity())
-                        == PhosphorZones::AssignmentEntry::Snapping) {
-                        entries.append(
-                            buildAutotileRestoreEntries(restoredWindows, desktop, currentActivity(), screenId));
-                    }
-                }
-                entries.append(m_pendingSnapFloatRestores);
-                m_pendingSnapFloatRestores.clear();
-                concreteSnap->emitBatchedResnap(entries);
+                QVector<ZoneAssignmentEntry> inView = takeRestoresAfterTiling(leftTiling, laidOut);
+                // The windows out of view go in a batch of their own, which opens no Snap Assist.
+                const auto firstHidden =
+                    std::stable_partition(inView.begin(), inView.end(), [this](const ZoneAssignmentEntry& entry) {
+                        return m_windowTracker->service()->isOnDesktop(entry.windowId,
+                                                                       currentDesktopForScreen(entry.targetScreenId));
+                    });
+                QVector<ZoneAssignmentEntry> hidden(firstHidden, inView.end());
+                inView.erase(firstHidden, inView.end());
+                restate(hidden);
+                concreteSnap->emitBatchedResnap(inView);
+                concreteSnap->emitBatchedResnap(hidden);
             }
         }
         m_releasedTiledCounts.clear();

@@ -142,8 +142,24 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
     }
     // No WTS means no correct seed, so the loop is skipped rather than run
     // unfiltered; everything below it still runs (see the warning above).
-    static const QSet<QString> kNoScreens;
-    for (const QString& screenId : wts ? enteringScreens : kNoScreens) {
+    QSet<QString> seededScreens;
+    if (wts) {
+        seededScreens = enteringScreens;
+        // The same for a desktop that was released out of view and comes into
+        // view on a screen that scrolls already. The engine has no state for it.
+        // Once for each switch: a seed takes the focus seed of the strip away.
+        for (const QString& screenId : scrollingScreens& currentScrollScreens) {
+            const TilingStateKey key{screenId, currentDesktopForScreen(screenId), activity};
+            if (m_scrolledContexts.value(screenId) != key && !m_scrollEngine->stateForScreen(screenId)) {
+                seededScreens.insert(screenId);
+            }
+        }
+    }
+    m_scrolledContexts.clear();
+    for (const QString& screenId : scrollingScreens) {
+        m_scrolledContexts.insert(screenId, {screenId, currentDesktopForScreen(screenId), activity});
+    }
+    for (const QString& screenId : std::as_const(seededScreens)) {
         // (Snap-float presave for screens entering scrolling from snapping
         // runs in updateEngineScreens' derive phase, BEFORE any engine set
         // is applied — by this point snap's capturePlacement would already
