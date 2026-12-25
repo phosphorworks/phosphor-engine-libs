@@ -582,6 +582,9 @@ protected:
                                              QStringLiteral("assignments.resolve.activity"),
                                              QStringLiteral("assignments.resolve.layout"),
                                              QStringLiteral("assignments.resolve.template"),
+                                             QStringLiteral("assignments.choose.activity"),
+                                             QStringLiteral("assignments.choose.layout"),
+                                             QStringLiteral("assignments.choose.template"),
                                              QStringLiteral("assignments.applySlot.layout"),
                                              QStringLiteral("assignments.applySlot.template"),
                                              QStringLiteral("assignments.applySlot.activity"),
@@ -729,6 +732,24 @@ protected:
         other.load();
         QVERIFY(other.addRule(rule));
         m_runtime->ruleService()->reloadRules();
+    }
+    /// A rule of the user that goes before each assignment. Gives its ID.
+    QString saveModeRule(const QString& screen, const QString& mode)
+    {
+        PhosphorRules::Rule rule;
+        rule.id = QUuid::createUuid();
+        rule.name = QStringLiteral("One mode on this screen");
+        rule.enabled = true;
+        rule.priority = 1000000;
+        rule.match = PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::ScreenId,
+                                                              PhosphorRules::Operator::Equals, screen);
+        PhosphorRules::RuleAction setMode;
+        setMode.type = QString(PhosphorEngineRules::ActionType::SetEngineMode);
+        setMode.params = QJsonObject{{QString(PhosphorEngineRules::ActionParam::Mode), mode}};
+        rule.actions.append(setMode);
+        saveRuleOutside(rule);
+        QCoreApplication::processEvents();
+        return rule.id.toString();
     }
     /// The desktop 2 of a monitor that stands upright tiles.
     void saveRuleForAPortrait(const QString& screen)

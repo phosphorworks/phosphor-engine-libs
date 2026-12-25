@@ -507,6 +507,45 @@ private Q_SLOTS:
         m_runtime->settings()->setAutotileEnabled(false);
         QCoreApplication::processEvents();
         QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("mode_disabled"));
+
+        // A desktop that is off comes on, but not without a write.
+        m_runtime->settings()->setAutotileEnabled(true);
+        const QStringList off{kScreenA + QLatin1String("/1")};
+        for (const Mode mode : {Mode::Snapping, Mode::Autotile}) {
+            QVERIFY(m_runtime->settings()->setDisabledDesktops(mode, off));
+        }
+        QCoreApplication::processEvents();
+        {
+            const RefusedWrites refused(PhosphorEngineRuntime::ConfigDefaults::rulesFilePath());
+            QVERIFY(refused.isReady());
+            const IpcReply reply = placement("toggleTiling", {kScreenA});
+            QCOMPARE(reply.errorCode, QStringLiteral("WRITE_FAILED"));
+            QCOMPARE(reply.errorDetail.value(Error::Reason).toString(), QStringLiteral("not_saved"));
+        }
+        QCOMPARE(m_runtime->settings()->disabledDesktops(Mode::Snapping), off);
+        // A screen that is off for one of the two modes stays as it is, with its desktops.
+        for (const Mode mode : {Mode::Snapping, Mode::Autotile}) {
+            QVERIFY(m_runtime->settings()->setDisabledMonitors(mode, {kScreenA}));
+            QCoreApplication::processEvents();
+            QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("screen_off"));
+            QCOMPARE(m_runtime->settings()->disabledDesktops(Mode::Snapping), off);
+            QCOMPARE(m_runtime->settings()->disabledDesktops(Mode::Autotile), off);
+            QVERIFY(m_runtime->settings()->setDisabledMonitors(mode, {}));
+        }
+        const QString activity = m_activities->currentActivity();
+        QVERIFY(m_runtime->settings()->setDisabledActivities(Mode::Snapping, {kScreenA + QLatin1Char('/') + activity}));
+        QCoreApplication::processEvents();
+        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("activity_off"));
+        QVERIFY(m_runtime->settings()->setDisabledActivities(Mode::Snapping, {}));
+        QCoreApplication::processEvents();
+        QVERIFY(!placement("toggleTiling", {kScreenA}).isError());
+        QCOMPARE(m_runtime->settings()->disabledDesktops(Mode::Snapping), QStringList());
+        QCOMPARE(m_runtime->settings()->disabledDesktops(Mode::Autotile), QStringList());
+        QCoreApplication::processEvents();
+
+        const bool isTiling = m_runtime->screenModeRouter()->modeFor(kScreenA) == Mode::Autotile;
+        saveModeRule(kScreenA, isTiling ? QStringLiteral("autotile") : QStringLiteral("snapping"));
+        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("mode_rule"));
     }
 
     void columns()

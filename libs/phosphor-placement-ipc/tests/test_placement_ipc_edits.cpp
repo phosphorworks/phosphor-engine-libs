@@ -527,6 +527,94 @@ private Q_SLOTS:
         QCOMPARE(listed(), before);
     }
 
+    void chooseAMode()
+    {
+        const QString layout = addLayout();
+        useMode(kScreenA, EngineMode::Autotile);
+        const auto choose = [this](int desktop, const QString& mode, const QString& id = {}) {
+            return assignments("choose", {kScreenA, desktop, QString(), mode, id});
+        };
+        QCOMPARE(faultOf(assignments("choose", {QStringLiteral("none"), 1, QString(), kSnapping})),
+                 QStringLiteral("NO_SCREEN"));
+        QCOMPARE(faultOf(assignments("choose", {kScreenA, 1, QStringLiteral("none"), kSnapping})),
+                 QStringLiteral("INVALID_ARG activity"));
+        QCOMPARE(faultOf(choose(-1, kSnapping)), QStringLiteral("INVALID_ARG desktop"));
+        QCOMPARE(faultOf(choose(99, kSnapping)), QStringLiteral("INVALID_ARG desktop"));
+        QCOMPARE(faultOf(choose(1, QStringLiteral("none"))), QStringLiteral("INVALID_ARG mode"));
+        QCOMPARE(faultOf(choose(1, kSnapping, QStringLiteral("autotile:columns"))),
+                 QStringLiteral("INVALID_ARG layout"));
+        QCOMPARE(faultOf(choose(1, kTiling, QStringLiteral("autotile:none-such"))),
+                 QStringLiteral("INVALID_ARG layout"));
+
+        // The desktop comes on with the choice, and the other one stays off.
+        const QStringList off{kScreenA + QLatin1String("/1"), kScreenA + QLatin1String("/2")};
+        QVERIFY(m_runtime->settings()->setDisabledDesktops(EngineMode::Snapping, off));
+        QVERIFY(m_runtime->settings()->setDisabledDesktops(EngineMode::Autotile, off));
+        IpcReply reply = choose(2, kSnapping, layout);
+        QCOMPARE(faultOf(reply), kNoFault);
+        std::optional<AssignmentInfo> now = AssignmentInfo::fromJson(reply.result.toObject());
+        QVERIFY(now);
+        QCOMPARE(now->desktop, 2);
+        QCOMPARE(now->mode, kSnapping);
+        QCOMPARE(now->layout, layout);
+        QCOMPARE(now->source, kSaved);
+        QCOMPARE(now->enabled, std::optional(true));
+        QCOMPARE(effect(kScreenA, 1).enabled, std::optional(false));
+
+        // 0 is the desktop that the screen shows. The ID of an algorithm is the one of `layouts`.
+        now = AssignmentInfo::fromJson(choose(0, kTiling, QStringLiteral("autotile:columns")).result.toObject());
+        QVERIFY(now);
+        QCOMPARE(now->desktop, 1);
+        QCOMPARE(now->layout, QStringLiteral("autotile:columns"));
+        QCOMPARE(now->enabled, std::optional(true));
+        // Without a layout, the desktop keeps the one that it has.
+        QCOMPARE(faultOf(choose(1, kSnapping)), kNoFault);
+        QCOMPARE(AssignmentInfo::fromJson(choose(1, kTiling).result.toObject())->layout,
+                 QStringLiteral("autotile:columns"));
+
+        // A refusal changes nothing and tells the reason.
+        const auto refusal = [&] {
+            const QByteArray file = rulesFile();
+            const IpcReply refused = choose(1, kSnapping, layout);
+            return rulesFile() == file && refused.errorCode == Error::Refused
+                ? refused.errorDetail.value(Error::Reason).toString()
+                : refused.errorCode;
+        };
+        QVERIFY(m_runtime->settings()->setDisabledMonitors(EngineMode::Snapping, {kScreenA}));
+        QCOMPARE(refusal(), QStringLiteral("screen_off"));
+        QVERIFY(m_runtime->settings()->setDisabledMonitors(EngineMode::Snapping, {}));
+        m_runtime->settings()->setSnappingEnabled(false);
+        QCOMPARE(refusal(), QStringLiteral("mode_off"));
+        m_runtime->settings()->setSnappingEnabled(true);
+        const QString activity = QStringLiteral("6e1b1a52-0000-4000-8000-000000000001");
+        m_runtime->layoutManager()->setCurrentActivity(activity);
+        QVERIFY(m_runtime->settings()->setDisabledActivities(EngineMode::Snapping,
+                                                             {kScreenA + QLatin1Char('/') + activity}));
+        QCOMPARE(refusal(), QStringLiteral("activity_off"));
+        QVERIFY(m_runtime->settings()->setDisabledActivities(EngineMode::Snapping, {}));
+        m_runtime->layoutManager()->setCurrentActivity(QString());
+        const QString rule = saveModeRule(kScreenA, QStringLiteral("autotile"));
+        QCOMPARE(refusal(), QStringLiteral("mode_rule"));
+        QVERIFY(m_runtime->ruleService()->removeRule(rule));
+        QCOMPARE(effect(kScreenA, 1).mode, kTiling);
+        QVERIFY(m_runtime->settings()->setDisabledDesktops(EngineMode::Snapping, off));
+        QVERIFY(m_runtime->settings()->setDisabledDesktops(EngineMode::Autotile, off));
+        const QByteArray file = rulesFile();
+        {
+            const RefusedWrites refused(rulesPath());
+            QVERIFY(refused.isReady());
+            const IpcReply reply = choose(1, kSnapping, layout);
+            QCOMPARE(reply.errorCode, QStringLiteral("WRITE_FAILED"));
+            QCOMPARE(reply.errorDetail.value(Error::Reason).toString(), QStringLiteral("not_saved"));
+        }
+        QCOMPARE(rulesFile(), file);
+        QCOMPARE(m_runtime->settings()->disabledDesktops(EngineMode::Snapping), off);
+        QCOMPARE(m_runtime->settings()->disabledDesktops(EngineMode::Autotile), off);
+        QCOMPARE(effect(kScreenA, 1).mode, kTiling);
+        QCOMPARE(effect(kScreenA, 1).enabled, std::optional(false));
+        QCOMPARE(faultOf(choose(1, kSnapping, layout)), kNoFault);
+    }
+
     /// An assignment has its effect, also when the user switched its rule off.
     void switchedOffAssignment()
     {

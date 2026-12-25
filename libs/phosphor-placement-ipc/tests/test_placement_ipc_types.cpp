@@ -119,7 +119,7 @@ private Q_SLOTS:
         status.screens = {QStringLiteral("a"), QStringLiteral("b")};
         status.focusedWindow = QStringLiteral("app|1");
         const QJsonObject object = status.toJson();
-        QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 2},
+        QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 3},
                            "host": {"name": "host", "version": "1.2"}, "inProcess": true,
                            "capabilities": ["virtualScreens"], "revision": 7, "tilingEnabled": true,
                            "managedScreens": ["a"],

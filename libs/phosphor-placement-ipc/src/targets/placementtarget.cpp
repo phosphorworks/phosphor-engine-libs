@@ -856,7 +856,10 @@ QList<PhosphorIpc::IpcFunctionInfo> PlacementTarget::functionInfo()
                screenArguments,
                {.description = QStringLiteral("The new mode."),
                 .fields = {field("screen", "string", "The ID of the screen."), field("mode", "string", "The mode.")}},
-               {noScreenInfo(), refused}),
+               {noScreenInfo(),
+                refused,
+                {QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
+                 QStringLiteral("The file was not written. No change was made. The `reason` is `not_saved`.")}}),
         action("setDropProxy",
                "Registers a picture of the windows on a monitor, which takes the windows that the user drops on it. It "
                "ends when the connection closes.",

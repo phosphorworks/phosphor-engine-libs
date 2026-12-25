@@ -15,6 +15,7 @@
 #include <PhosphorEngineRuntime/AutotileService.h>
 #include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/ScreenModeRouter.h>
 #include <PhosphorEngineRuntime/ScrollingService.h>
 #include <PhosphorEngineRuntime/Settings.h>
@@ -427,35 +428,81 @@ Outcome<void> retileWindows(const EngineRuntime& engine, const QString& screen)
     });
 }
 
-bool isModeOn(const EngineRuntime& engine, const QString& screen, ScreenMode mode)
+namespace {
+
+/// The switch of the mode for all screens.
+bool isMainSwitchOn(const EngineRuntime& engine, ScreenMode mode)
 {
     const PhosphorEngineRuntime::Settings* const settings = engine.settings();
-    const bool isOn = mode == ScreenMode::Autotile ? settings->autotileEnabled()
-        : mode == ScreenMode::Scrolling            ? settings->scrollingEnabled()
-                                                   : settings->snappingEnabled();
+    return mode == ScreenMode::Autotile ? settings->autotileEnabled()
+        : mode == ScreenMode::Scrolling ? settings->scrollingEnabled()
+                                        : settings->snappingEnabled();
+}
+
+} // namespace
+
+bool isModeOn(const EngineRuntime& engine, const QString& screen, ScreenMode mode)
+{
     const PhosphorContext::ContextResolver* const contexts = engine.contextResolver();
-    return isOn && !contexts->isDisabled(contexts->handleForMode(screen, mode));
+    return isMainSwitchOn(engine, mode) && !contexts->isDisabled(contexts->handleForMode(screen, mode));
+}
+
+Refusal refusalOf(PhosphorEngineRuntime::LayoutService::ModeChoiceFault fault, const QString& message)
+{
+    using PhosphorEngineRuntime::LayoutService;
+    return {.code = fault == LayoutService::ModeChoiceFault::NotSaved
+                ? QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed)
+                : QString(Error::Refused),
+            .message = message,
+            .reason = LayoutService::modeChoiceFaultName(fault)};
 }
 
 Outcome<ScreenMode> toggleTiling(const EngineRuntime& engine, const QString& screen)
 {
+    using Fault = PhosphorEngineRuntime::LayoutService::ModeChoiceFault;
     const PhosphorEngineRuntime::ScreenModeRouter* const router = engine.screenModeRouter();
     const ScreenMode before = router->modeFor(screen);
     engine.controlService()->toggleAutotileForScreen(screen);
     const ScreenMode now = router->modeFor(screen);
-    if (now == before) {
-        const bool toSnapping = before == ScreenMode::Autotile;
-        const ScreenMode target = toSnapping ? ScreenMode::Snapping : ScreenMode::Autotile;
-        // The desktop can also be off for the mode that it has.
-        const PhosphorContext::ContextResolver* const contexts = engine.contextResolver();
-        if (!isModeOn(engine, screen, target) || contexts->isDisabled(contexts->handleForMode(screen, before))) {
-            return refused(QStringLiteral("the user turned the other mode or the desktop on '%1' off").arg(screen),
+    if (now != before) {
+        return now;
+    }
+    // The toggle gives no reason. These checks find it, and those of the present mode come first.
+    const ScreenMode target = before == ScreenMode::Autotile ? ScreenMode::Snapping : ScreenMode::Autotile;
+    const PhosphorEngineRuntime::Settings* const settings = engine.settings();
+    const int desktop = currentDesktop(engine, screen);
+    const QString activity = engine.layoutManager()->currentActivity();
+    const QString message = QStringLiteral("the screen '%1' cannot have the other mode").arg(screen);
+    bool isDesktopOff = false;
+    for (const ScreenMode mode : {before, target}) {
+        if (mode == target && !isMainSwitchOn(engine, target)) {
+            return refused(QStringLiteral("the user turned the other mode of '%1' off").arg(screen),
                            QStringLiteral("mode_disabled"));
         }
-        return refused(QStringLiteral("the screen '%1' has no layout for the other mode").arg(screen),
-                       QStringLiteral("no_layout"));
+        if (settings->isMonitorDisabled(mode, screen)) {
+            return std::unexpected(refusalOf(Fault::ScreenOff, message));
+        }
+        if (settings->isActivityDisabled(mode, screen, activity)) {
+            return std::unexpected(refusalOf(Fault::ActivityOff, message));
+        }
+        isDesktopOff = isDesktopOff || settings->isDesktopDisabled(mode, screen, desktop);
     }
-    return now;
+    PhosphorZones::LayoutRegistry::AssignmentUpdate update;
+    update.screenId = screen;
+    update.virtualDesktop = desktop;
+    update.activity = activity;
+    update.entry.mode = target;
+    // A mode for this session goes before each rule. The mode of a desktop that comes on is always saved.
+    if ((isDesktopOff || !settings->sessionOnlyLayoutSwitches())
+        && engine.layoutManager()->modeAfterSaving(update, screen, activity) != target) {
+        return std::unexpected(refusalOf(Fault::ModeRule, message));
+    }
+    // Only a refused write leaves the desktop off.
+    if (isDesktopOff) {
+        return std::unexpected(refusalOf(Fault::NotSaved, message));
+    }
+    return refused(QStringLiteral("the screen '%1' has no layout for the other mode").arg(screen),
+                   QStringLiteral("no_layout"));
 }
 
 namespace {

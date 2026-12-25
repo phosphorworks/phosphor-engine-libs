@@ -88,26 +88,6 @@ std::expected<AssignmentEntry::Mode, ListFault> readMode(const QJsonObject& chan
     return *mode;
 }
 
-/// The ID as the engine stores it for the mode, or nothing when no such layout exists.
-std::optional<QString> knownLayout(const EngineRuntime& engine, AssignmentEntry::Mode mode, const QString& id)
-{
-    if (mode == AssignmentEntry::Autotile) {
-        if (!PhosphorLayout::LayoutId::isAutotile(id)) {
-            return std::nullopt;
-        }
-        const QString algorithm = PhosphorLayout::LayoutId::extractAlgorithmId(id);
-        return engine.autotileService()->availableAlgorithms().contains(algorithm) ? std::optional(algorithm)
-                                                                                   : std::nullopt;
-    }
-    const QUuid uuid = QUuid::fromString(id);
-    const LayoutRegistry* const layouts = engine.layoutManager();
-    const bool exists = !uuid.isNull()
-        && (mode == AssignmentEntry::Scrolling
-                ? layouts->scrollingTemplateStore() && layouts->scrollingTemplateStore()->contains(uuid)
-                : layouts->layoutById(uuid) != nullptr);
-    return exists ? std::optional(uuid.toString()) : std::nullopt;
-}
-
 /// Where the entry has the layout of its mode.
 QString& layoutOf(AssignmentEntry& entry)
 {
@@ -302,6 +282,25 @@ std::optional<AssignmentEntry::Mode> modeFromName(const QString& name)
         }
     }
     return std::nullopt;
+}
+
+std::optional<QString> knownLayout(const EngineRuntime& engine, AssignmentEntry::Mode mode, const QString& id)
+{
+    if (mode == AssignmentEntry::Autotile) {
+        if (!PhosphorLayout::LayoutId::isAutotile(id)) {
+            return std::nullopt;
+        }
+        const QString algorithm = PhosphorLayout::LayoutId::extractAlgorithmId(id);
+        return engine.autotileService()->availableAlgorithms().contains(algorithm) ? std::optional(algorithm)
+                                                                                   : std::nullopt;
+    }
+    const QUuid uuid = QUuid::fromString(id);
+    const LayoutRegistry* const layouts = engine.layoutManager();
+    const bool exists = !uuid.isNull()
+        && (mode == AssignmentEntry::Scrolling
+                ? layouts->scrollingTemplateStore() && layouts->scrollingTemplateStore()->contains(uuid)
+                : layouts->layoutById(uuid) != nullptr);
+    return exists ? std::optional(uuid.toString()) : std::nullopt;
 }
 
 std::expected<QList<AssignmentUpdate>, ListFault> readAssignmentChanges(const EngineRuntime& engine,

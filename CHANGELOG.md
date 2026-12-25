@@ -12,6 +12,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-placement-ipc`: `assignments.choose(screen, desktop, activity, mode, layout)` gives one desktop the mode
+  that the user picks in a shell, as `chooseMode()` does. The detail of a refusal has the same `reason`. The minor
+  version of the interface is 3. `placement.toggleTiling` turns a desktop on that is off. Its error now has
+  the `reason` `screen_off`, `activity_off`, `mode_rule` or `not_saved` for these cases, and `mode_disabled` only when
+  the other mode is off for all screens. ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-engine-runtime`, `phosphor-placement-dbus`: `chooseMode()` gives one desktop the mode that the user picks
   in a shell, and turns the placement on there. It removes the entries of this desktop from the "off" lists of all
   modes. An entry for the whole screen or the activity stays, and the result then names it (`screen_off` or
@@ -36,7 +41,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   and the units of the arguments, and tells which functions save. `assignments.resolve` has `enabled`, which is false
   where nothing places windows because the user turned the placement off for the screen, the desktop or the activity.
   The event `assignments.changed` also comes when the user turns the last mode off, because `layoutsAvailable` changes
-  then. The minor version of the interface is 2.
+  then.
   ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-placement-ipc`: the event `screens.changed` also comes when the compositor tells the scale of a screen and no
   pixel size is known, because `pixelSize` comes from the scale then.

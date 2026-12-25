@@ -6,6 +6,7 @@
 #include "enginetarget.h"
 
 #include <PhosphorEngine/InteractiveResize.h>
+#include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorZones/AssignmentEntry.h>
 
 #include <QList>
@@ -90,6 +91,9 @@ Outcome<void> resnapWindows(const PhosphorEngineRuntime::EngineRuntime& engine, 
 Outcome<void> retileWindows(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& screen);
 /// The new mode of the screen.
 Outcome<ScreenMode> toggleTiling(const PhosphorEngineRuntime::EngineRuntime& engine, const QString& screen);
+
+/// The answer for a choice of a mode that did not work.
+Refusal refusalOf(PhosphorEngineRuntime::LayoutService::ModeChoiceFault fault, const QString& message);
 
 /// A column of a screen, by its place from 0. It is -1 on a screen that does not
 /// scroll.
