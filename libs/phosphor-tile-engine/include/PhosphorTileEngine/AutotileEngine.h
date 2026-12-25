@@ -1477,6 +1477,12 @@ public:
     // ═══════════════════════════════════════════════════════════════════════════
 
     void markAutotileFloated(const QString& rawWindowId);
+    /// Say that the window floats by a verdict of an engine or the host, and
+    /// not by the word of the user (EngineSlot::engineDecided). For a float
+    /// that comes from outside this engine, such as one of a window whose
+    /// output went away. The state of the window's primary context keeps the
+    /// mark, and it ends with the float (TilingState::markEngineFloat).
+    void markEngineFloat(const QString& rawWindowId);
     void clearAutotileFloated(const QString& rawWindowId);
     bool isAutotileFloated(const QString& rawWindowId) const;
 
@@ -1498,6 +1504,9 @@ private Q_SLOTS:
     void onLayoutChanged(PhosphorZones::Layout* layout);
 
 private:
+    /// The user minimized the window, or the float of its minimize still lasts.
+    bool isMinimizedOrSuspended(const QString& windowId) const;
+
     void connectSignals();
     bool insertWindow(const QString& windowId, const QString& screenId);
     /// The sizes a tiled window on @p screenId can have, every context (PlacementEngineBase::isManagedSize).
@@ -2203,10 +2212,10 @@ private:
      */
     void processPendingRetiles();
 
-    /// readoptParked's grant to @p windowId on @p key (window-order index, float bit), taken once; seats its tuning.
-    std::optional<std::pair<int, bool>> takeGrantedParkedPlace(const QString& windowId,
-                                                               const PhosphorEngine::TilingStateKey& key,
-                                                               PhosphorTiles::TilingState* state);
+    /// readoptParked's grant to @p windowId on @p key, taken once; seats its tuning.
+    std::optional<GrantedPlace> takeGrantedParkedPlace(const QString& windowId,
+                                                       const PhosphorEngine::TilingStateKey& key,
+                                                       PhosphorTiles::TilingState* state);
     /// tilingStateForScreen's lookup for any context of a known screen, in view or not, made when missing.
     PhosphorTiles::TilingState* tilingStateForKey(const PhosphorEngine::TilingStateKey& key);
 

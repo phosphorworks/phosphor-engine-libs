@@ -557,6 +557,9 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                             if (rec
                                 && rec->slotFor(engineId()).state == PhosphorEngine::WindowPlacement::stateFloating()) {
                                 ts->setFloating(windowId, true);
+                                if (rec->slotFor(engineId()).engineDecided) {
+                                    ts->markEngineFloat(windowId);
+                                }
                             }
                         }
                         // Same "Float this app" admission insertWindow applies
@@ -566,6 +569,7 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
                         // means nothing later corrects it.
                         if (!ts->isFloating(windowId) && insertShouldFloat(windowId, screenId)) {
                             ts->setFloating(windowId, true);
+                            ts->markEngineFloat(windowId);
                         }
                         // Same lifecycle hook every other insert site runs — a
                         // memory algorithm (dwindle-memory's split tree) must
@@ -603,6 +607,28 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
             }
         }
         scheduleRetileForScreen(screenId);
+    }
+
+    // A desktop out of view keeps its state, but its overflow marks go with
+    // the screen, in the teardown below at the latest. A float past the limit gets the mark of the engine first,
+    // so it does not count as the user's. The overflow mark is one per window,
+    // so with floats on several desktops one of them can be the user's.
+    const auto floatCountOf = [this](const QString& windowId) {
+        const auto keys = m_states.membershipsForWindow(windowId);
+        return std::count_if(keys.cbegin(), keys.cend(), [&](const TilingStateKey& key) {
+            const PhosphorTiles::TilingState* const state = m_states.stateForKey(key);
+            return state && state->isFloating(windowId);
+        });
+    };
+    for (auto it = m_states.states().constBegin(); it != m_states.states().constEnd(); ++it) {
+        if (!it.value() || m_autotileScreens.contains(it.key().screenId)) {
+            continue;
+        }
+        for (const QString& windowId : it.value()->floatingWindows()) {
+            if (m_overflow.isOverflow(windowId) && floatCountOf(windowId) == 1) {
+                it.value()->markEngineFloat(windowId);
+            }
+        }
     }
 
     // Only prune states for the CURRENT desktop/activity. States belonging to
@@ -662,15 +688,6 @@ void AutotileEngine::setAutotileScreens(const QSet<QString>& screens)
         Q_EMIT windowsReleased(releasedWindows, removed);
     }
 
-    // Clean up any remaining overflow entries for removed screens. KNOWN
-    // LIMITATION: the overflow bucket is keyed per-screenId only, while the
-    // prune loop above (by design) tears down current-context states only —
-    // a preserved other-desktop/activity state on a removed screen loses its
-    // overflow markers here, so its save-time capturePlacement records
-    // overflow-floated windows as user floats (they re-float instead of
-    // re-tiling on re-enable). Accepted: fixing it requires re-keying
-    // OverflowManager per (screen, context), and the window is narrow —
-    // toggle-off while another context holds overflow on the same screen.
     m_overflow.clearForRemovedScreens(m_autotileScreens);
 
     // Clear the sticky-pin override for removed screens. The per-output-VD map

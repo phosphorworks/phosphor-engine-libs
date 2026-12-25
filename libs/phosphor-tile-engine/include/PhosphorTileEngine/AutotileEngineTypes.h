@@ -33,6 +33,15 @@ struct MigrationArrival
 {
     QString windowId;
     bool wasFloating = false;
+    bool isEngineFloat = false; ///< With wasFloating: TilingState::isEngineFloat()
+};
+
+/// The place of a window that comes back to an output (readoptParked).
+struct GrantedPlace
+{
+    int index = 0; ///< In the window order
+    bool isFloating = false;
+    bool isEngineFloat = false; ///< With isFloating: TilingState::isEngineFloat()
 };
 
 /**
@@ -145,6 +154,8 @@ struct DragInsertPreview
     /// recoverIfRoom, which walks the overflow set only.
     bool priorOverflow = false;
     bool priorSameScreen = false; // priorKey == currentKeyForScreen(targetScreenId)
+    /// With priorFloating: the user did not make the float. Last of the flags, so that the size of the type stays.
+    bool priorEngineFloat = false;
 
     // Eviction info (used when the target stack is already at maxWindows
     // and the dragged window is a new member). The last tiled neighbor

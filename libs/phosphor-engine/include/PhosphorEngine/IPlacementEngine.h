@@ -955,6 +955,9 @@ public:
                                 ///< focused window KEEPS focus across the
                                 ///< handoff, so no focusChanged report ever
                                 ///< arrives to record the side change.
+        /// With @ref wasFloating: the float is the verdict of an engine or the host, and not the word of the user
+        /// (EngineSlot::engineDecided). Last of the flags, so that the size of the type stays.
+        bool isEngineFloat = false;
         int insertIndex = -1; ///< PER-TARGET unit. Autotile target: raw
                               ///< window-order index (position in windowOrder(),
                               ///< counting floats — NOT the tiled-only index).

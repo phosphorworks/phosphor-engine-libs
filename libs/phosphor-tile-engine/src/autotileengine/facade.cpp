@@ -338,6 +338,12 @@ std::optional<PhosphorEngine::WindowPlacement> AutotileEngine::capturePlacement(
     return capturePlacementForKey(windowId, *primary);
 }
 
+bool AutotileEngine::isMinimizedOrSuspended(const QString& windowId) const
+{
+    return (m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false))
+        || (m_windowTracker && m_windowTracker->isSuspensionFloat(windowId));
+}
+
 std::optional<PhosphorEngine::WindowPlacement>
 AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEngine::TilingStateKey& key) const
 {
@@ -360,12 +366,16 @@ AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEn
     // flips false at the edge while the window is still suspension-floated
     // until the deferred unfloat commits, and a capture in that window must
     // still preserve rather than record the float.
-    const bool minimized = (m_windowRegistry && m_windowRegistry->minimizedState(wid).value_or(false))
-        || (m_windowTracker && m_windowTracker->isSuspensionFloat(wid));
+    // A window has one record for all its desktops, and it can be that of
+    // another one. A float without the mark of the engine is the user's, so the
+    // live state of this desktop answers for it.
+    const bool isUserFloatHere = state->isFloating(wid) && !state->isEngineFloat(wid) && !m_overflow.isOverflow(wid);
+    const bool minimized = !isUserFloatHere && isMinimizedOrSuspended(wid);
     if (minimized && m_windowTracker) {
         const auto existing = m_windowTracker->placementStore().peekExact(wid);
         PhosphorEngine::EngineSlot slot = existing ? existing->slotFor(engineId()) : PhosphorEngine::EngineSlot{};
-        if (existing && !slot.isEmpty()) {
+        // A released slot tells what the window lost, and not what it is here.
+        if (existing && !slot.isEmpty() && slot.state != WindowPlacement::stateReleased()) {
             // A minimized window is temporarily represented as floating so it
             // leaves tiledWindows(). Preserve the durable state, but refresh
             // its order and context from the retained live TilingState so a
@@ -418,35 +428,27 @@ AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEn
     // A float that the engine decided floats only its own window
     // (EngineSlot::engineDecided): the reopen gives it to no other window of
     // the app that no float rule matches. The float is the engine's when a
-    // "Float this app" rule matches the window, or when the window's own
-    // record held an engine float that the open restored. The user-float
+    // "Float this app" rule matches the window, or when the state has its
+    // mark. The open restores the mark from the window's own record. The record
+    // itself cannot tell, since it can be that of another desktop. The user-float
     // marker cannot tell: the daemon's passive float sync sets it for a rule
     // float too. A float that the user made of a window that a float rule
     // matches thus reads as the engine's. That costs nothing, since the
     // reopen gives it to the app's windows that the rule matches.
+    // A float that came from outside this engine has its mark (markEngineFloat).
     const auto engineFloat = [&]() {
-        if (m_windowTracker) {
-            if (const auto own = m_windowTracker->placementStore().peekExact(wid)) {
-                const PhosphorEngine::EngineSlot ownSlot = own->slotFor(engineId());
-                if (ownSlot.state == WindowPlacement::stateFloating() && ownSlot.engineDecided) {
-                    return true;
-                }
-            }
-        }
-        return m_floatPredicate && m_floatPredicate(wid, key.screenId);
+        return state->isEngineFloat(wid) || (m_floatPredicate && m_floatPredicate(wid, key.screenId));
     };
     PhosphorEngine::EngineSlot slot;
     if (minimized) {
         // No prior autotile slot exists yet. The temporary minimize float was
         // entered before the first persistence sweep, so reconstruct the
-        // durable pre-minimize state from the retained window order. The
-        // explicit user-float MARKER survives the suspension (only the float
-        // shortcut paths set it), so an explicitly floated window keeps its
-        // float intent instead of being flattened to tiled; a drag-float
-        // minimized before any sweep is indistinguishable here and
-        // reconstructs as tiled (accepted residual).
-        slot.state =
-            isAutotileFloated(wid) ? QString(WindowPlacement::stateFloating()) : QString(WindowPlacement::stateTiled());
+        // durable pre-minimize state from the retained window order. A float of
+        // the minimize has the mark of the engine (setWindowFloat), so only a
+        // window that floated before counts as a float of the user. A window
+        // past the limit is a tile here too.
+        const bool isFloat = isAutotileFloated(wid) && !m_overflow.isOverflow(wid);
+        slot.state = isFloat ? QString(WindowPlacement::stateFloating()) : QString(WindowPlacement::stateTiled());
         slot.order = state->windowOrder().indexOf(wid);
         slot.engineDecided = slot.state == WindowPlacement::stateFloating() && engineFloat();
     } else if (state->isFloating(wid) && !m_overflow.isOverflow(wid)) {

@@ -241,6 +241,31 @@ private Q_SLOTS:
         QCOMPARE(emptySpy.count(), 0);
     }
 
+    void engineFloatMarkEndsWithTheFloat()
+    {
+        TilingState state(QStringLiteral("DP-1"));
+        const QString window = QStringLiteral("w1");
+        QVERIFY(state.addWindow(window));
+        state.markEngineFloat(window);
+        QVERIFY2(!state.isEngineFloat(window), "a tile takes no mark");
+        state.setFloating(window, true);
+        QVERIFY2(!state.isEngineFloat(window), "a float is the user's until something says otherwise");
+        state.markEngineFloat(window);
+        QVERIFY(state.isEngineFloat(window));
+        state.setFloating(window, true);
+        QVERIFY(state.isEngineFloat(window));
+        state.setFloating(window, false);
+        QVERIFY(!state.isEngineFloat(window));
+        state.setFloating(window, true);
+        QVERIFY(!state.isEngineFloat(window));
+
+        state.markEngineFloat(window);
+        QVERIFY(state.removeWindow(window));
+        QVERIFY(state.addWindow(window));
+        state.setFloating(window, true);
+        QVERIFY(!state.isEngineFloat(window));
+    }
+
     void focusLayerMemoriesAndBuildWindowInfos()
     {
         TilingState state(QStringLiteral("DP-1"));

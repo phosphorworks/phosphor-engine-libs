@@ -94,6 +94,10 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
         if (priorState) {
             preview.priorRawIndex = priorState->windowIndex(windowId);
             preview.priorFloating = priorState->isFloating(windowId);
+            // An overflow float too: a cancel on another screen floats the
+            // window again without its overflow mark.
+            preview.priorEngineFloat =
+                preview.priorFloating && (priorState->isEngineFloat(windowId) || m_overflow.isOverflow(windowId));
         }
     }
 
@@ -204,6 +208,9 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
             // Re-float to restore the original state.
             if (preview.priorFloating) {
                 targetState->setFloating(windowId, true);
+                if (preview.priorEngineFloat) {
+                    targetState->markEngineFloat(windowId);
+                }
                 // Restore the KIND of float too (the cancel path's idiom):
                 // the capture above cleared the overflow mark, and a
                 // floating-but-unmarked window reads as a user float that
@@ -220,6 +227,9 @@ bool AutotileEngine::beginDragInsertPreview(const QString& rawWindowId, const QS
                 priorState->addWindow(windowId, preview.priorRawIndex);
                 if (preview.priorFloating) {
                     priorState->setFloating(windowId, true);
+                    if (preview.priorEngineFloat) {
+                        priorState->markEngineFloat(windowId);
+                    }
                 }
                 m_states.migrate(windowId, targetKey, preview.priorKey);
             } else {
@@ -420,6 +430,9 @@ void AutotileEngine::cancelDragInsertPreview(bool dragStillActive)
             targetState->moveToPosition(p.windowId, p.priorRawIndex);
             if (p.priorFloating) {
                 targetState->setFloating(p.windowId, true);
+                if (p.priorEngineFloat) {
+                    targetState->markEngineFloat(p.windowId);
+                }
                 // Restore the KIND of float, not just the flag. begin cleared
                 // the overflow mark when it unfloated; re-floating without it
                 // would leave the window floating-but-unmarked, which reads as
@@ -456,6 +469,9 @@ void AutotileEngine::cancelDragInsertPreview(bool dragStillActive)
                 priorState->addWindow(p.windowId, p.priorRawIndex);
                 if (p.priorFloating) {
                     priorState->setFloating(p.windowId, true);
+                    if (p.priorEngineFloat) {
+                        priorState->markEngineFloat(p.windowId);
+                    }
                 }
                 // The reverse of begin's move; the window's other desktops'
                 // places were never touched.

@@ -7,7 +7,6 @@
 #include <PhosphorScrollEngine/ScrollStashTypes.h>
 
 #include <QHash>
-#include <QSet>
 #include <QSize>
 #include <QString>
 
@@ -21,16 +20,21 @@ namespace PhosphorScrollEngine {
 /// context still owes, per disconnected physical output.
 struct ScrollEvacueePark
 {
-    QHash<QString, QHash<PhosphorEngine::PlacementStateKey, QSet<QString>>> byOutput;
+    /// How a context held a window when it was parked. A window can float on one desktop and have a column on
+    /// another. The float of an engine (FloatRestore::engineDecided) has its own value, because the release forgets
+    /// that mark, and a return without it records the float as the user's.
+    enum class Seat {
+        Tile,
+        UserFloat,
+        EngineFloat,
+    };
+
+    /// The windows that each parked context still owes, each with its seat there.
+    using Context = QHash<QString, Seat>;
+    QHash<QString, QHash<PhosphorEngine::PlacementStateKey, Context>> byOutput;
     /// The number of the last park of each output. A later park has a higher one.
     QHash<QString, quint64> parkNumbers;
     quint64 lastParkNumber = 0;
-    /// Windows parked floating, which re-enter floating.
-    QSet<QString> floating;
-    /// The windows of `floating` that the engine floated by its own verdict
-    /// (FloatRestore::engineDecided). The release forgot the mark, and a
-    /// re-entry without it records the float as the user's.
-    QSet<QString> engineFloats;
     /// Each parked window's minimum size, which the release forgot.
     QHash<QString, QSize> minSizes;
     /// Each parked window's committed extents (ScrollEngine::m_committedExtents),
@@ -41,12 +45,12 @@ struct ScrollEvacueePark
     /// later (insertOpenedWindow puts the entry back when it takes the grant).
     QHash<QString, CommittedExtent> committed;
     /// Windows KWin returned while their screen was not scrolling yet, per
-    /// context, each with whether it was parked floating. The window's arrival
+    /// context, each with its seat there. The window's arrival
     /// in that context takes its grant (insertOpenedWindow). A float has no
     /// tile in the parked stash, so its grant carries the verdict and the
     /// arrival seats it floating where it stands. A tile's grant keeps the
     /// stash under that key parked until the tile arrives to claim it.
-    QHash<PhosphorEngine::PlacementStateKey, QHash<QString, bool>> grants;
+    QHash<PhosphorEngine::PlacementStateKey, Context> grants;
 
     /// Whether any parked context still owes @p windowId (canonical).
     bool owes(const QString& windowId) const;
@@ -54,9 +58,8 @@ struct ScrollEvacueePark
     bool owesUnder(const PhosphorEngine::PlacementStateKey& key, const QString& windowId) const;
     /// Whether a tile granted under @p key has not arrived yet.
     bool hasTileGrant(const PhosphorEngine::PlacementStateKey& key) const;
-    /// Drop @p windowId's floating and minimum-size entries once no parked
-    /// context owes it, and its committed extents once no grant waits for it
-    /// either.
+    /// Drop @p windowId's minimum size once no parked context owes it, and its
+    /// committed extents once no grant waits for it either.
     void forgetUnowed(const QString& windowId);
     /// Whether a grant under any key waits for @p windowId.
     bool hasGrantFor(const QString& windowId) const;
@@ -67,9 +70,9 @@ struct ScrollEvacueePark
     /// window none still owes, and the grants under a dropped key. The stash
     /// under a dropped key is the caller's.
     void dropContextsWhere(const std::function<bool(const PhosphorEngine::PlacementStateKey&)>& gone);
-    /// Take @p windowId's grant under @p key: whether it was parked floating,
+    /// Take @p windowId's grant under @p key: the seat it was parked with,
     /// or nothing when it holds no grant there.
-    std::optional<bool> takeGrant(const PhosphorEngine::PlacementStateKey& key, const QString& windowId);
+    std::optional<Seat> takeGrant(const PhosphorEngine::PlacementStateKey& key, const QString& windowId);
     /// Drop the grants under every key @p gone accepts: @p windowId's only, or
     /// every window's when it is empty.
     void dropGrantsWhere(const QString& windowId,

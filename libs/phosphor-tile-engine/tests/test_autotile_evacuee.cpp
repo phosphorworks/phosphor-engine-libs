@@ -166,6 +166,51 @@ private Q_SLOTS:
         QVERIFY(isOnSecond());
     }
 
+    /// The window comes back before its screen tiles, and it floats on the desktop in view. The tile that it had on
+    /// another desktop stays a tile.
+    void parkedTileOutranksAFloatElsewhere()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(0);
+        AutotileEngine& engine = fx.engine;
+        const auto showOnSecond = [&engine, wid] {
+            engine.setCurrentDesktop(2);
+            engine.reconcileWindowMemberships(wid, [](const QString&) {
+                PhosphorEngine::DesktopSpan s;
+                s.known = true;
+                s.desktops = {1, 2};
+                return s;
+            });
+        };
+        fx.openTwoWindows();
+        showOnSecond();
+        QVERIFY(fx.state()->containsWindow(wid) && !fx.state()->isFloating(wid));
+        engine.setCurrentDesktop(1);
+        engine.parkOutput(kScreen);
+        engine.pruneStatesForRemovedScreen(kScreen);
+        engine.setAutotileScreens({});
+        QVERIFY(engine.readoptParked(wid, kScreen, kScreen));
+
+        engine.setAutotileScreens(QSet<QString>{kScreen});
+        engine.setCurrentDesktop(1);
+        engine.windowOpened(wid, kScreen, 0, 0);
+        engine.setWindowFloat(wid, true, kScreen);
+        QVERIFY(fx.state()->isFloating(wid));
+        int synced = 0;
+        bool isToldToFloat = true;
+        QObject::connect(&engine, &AutotileEngine::windowFloatingStateSynced, &engine,
+                         [&synced, &isToldToFloat](const QString&, bool isFloating) {
+                             ++synced;
+                             isToldToFloat = isFloating;
+                         });
+        showOnSecond();
+        QVERIFY(synced > 0 && !isToldToFloat);
+        QVERIFY(fx.state()->containsWindow(wid));
+        QVERIFY(!fx.state()->isFloating(wid));
+        engine.setCurrentDesktop(1);
+        QVERIFY(fx.state()->isFloating(wid));
+    }
+
     /// The re-seat of a window tells its float state. A slot of that signal
     /// can change the park: the output goes away again, or another parked
     /// window closes. The newest entry of the output counts.

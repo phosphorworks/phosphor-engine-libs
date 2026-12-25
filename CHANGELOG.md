@@ -37,6 +37,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-engine-runtime`, `phosphor-tile-engine`, `phosphor-scroll-engine`: a window that the engine floats does not
+  count as a float of the user after a restart. The engine floats a tile when its output goes away, and it keeps such a
+  float when the window moves between a screen that tiles and one that scrolls. Before, the saved float made other
+  windows of the same application float. `IPlacementEngine::HandoffContext::isEngineFloat` tells an engine about it.
+  The float of a minimized window does not count either.
+- `phosphor-scroll-engine`, `phosphor-tile-engine`: a window that floats on one desktop and has a place on another gets
+  both back when its output returns.
+- `phosphor-scroll-engine`: a window on several desktops that floats on one of them no longer counts as floating on the
+  next one that comes into view. A minimized window no longer gets an empty column there.
+- `phosphor-engine-runtime`: a window that the user floated on several desktops stays floating when it is minimized,
+  the user visits another desktop and then shows the window.
 - `phosphor-tile-engine`, `phosphor-scroll-engine`: the return of a window to an output no longer crashes when the
   output goes away again during the return. The newest place of the window on that output counts.
 - `phosphor-tile-engine`: a layout of all screens no longer crashes when a screen goes away in the middle of it, for

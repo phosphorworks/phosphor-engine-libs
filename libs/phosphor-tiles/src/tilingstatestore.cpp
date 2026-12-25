@@ -881,7 +881,7 @@ TilingStateStore::FloatResult TilingStateStore::setFloating(const QString& windo
         }
         syncTreeRemove(windowId);
     } else {
-        m_flags[uSlot] &= static_cast<uint8_t>(~FlagFloating);
+        m_flags[uSlot] &= static_cast<uint8_t>(~(FlagFloating | FlagEngineFloat));
         if (m_floatingCount > 0) {
             --m_floatingCount;
         }
@@ -904,6 +904,20 @@ TilingStateStore::FloatResult TilingStateStore::setFloating(const QString& windo
 
     result.changed = true;
     return result;
+}
+
+void TilingStateStore::markEngineFloat(const QString& windowId)
+{
+    const int32_t slot = findSlot(windowId);
+    if (slot >= 0 && (m_flags[static_cast<size_t>(slot)] & FlagFloating) != 0) {
+        m_flags[static_cast<size_t>(slot)] |= FlagEngineFloat;
+    }
+}
+
+bool TilingStateStore::isEngineFloat(const QString& windowId) const noexcept
+{
+    const int32_t slot = findSlot(windowId);
+    return slot >= 0 && (m_flags[static_cast<size_t>(slot)] & FlagEngineFloat) != 0;
 }
 
 // =============================================================================

@@ -172,6 +172,8 @@ public:
         bool focusCleared = false;
     };
     FloatResult setFloating(const QString& windowId, bool floating);
+    void markEngineFloat(const QString& windowId);
+    bool isEngineFloat(const QString& windowId) const noexcept;
 
     // ── Master count & split ratio ──
     int masterCount() const noexcept;
@@ -216,6 +218,8 @@ public:
 private:
     static constexpr uint8_t FlagAlive = 1U << 0;
     static constexpr uint8_t FlagFloating = 1U << 1;
+    /// With FlagFloating: the user did not make the float. It ends with the float.
+    static constexpr uint8_t FlagEngineFloat = 1U << 2;
 
     // ── Hot SoA columns ──
     std::vector<size_t> m_idHashes;

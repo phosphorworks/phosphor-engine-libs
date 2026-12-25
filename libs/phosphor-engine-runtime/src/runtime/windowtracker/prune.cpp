@@ -99,8 +99,12 @@ void WindowTracker::pruneStaleWindows(const QStringList& aliveWindowIds)
     };
     m_openRoutes.removeIf(deadRoute);
     m_openRoutePass.removeIf(deadRoute);
-    m_snapOpenPlacements.removeIf([&aliveInstances](const QString& shadowId) {
+    const auto isDead = [&aliveInstances](const QString& shadowId) {
         return !aliveInstances.contains(PhosphorIdentity::WindowId::extractInstanceId(shadowId));
+    };
+    m_snapOpenPlacements.removeIf(isDead);
+    m_evacuees->releasedFloats.removeIf([&isDead](const auto& entry) {
+        return isDead(entry.key());
     });
     pruneMinimizeFloatState(aliveInstances);
     // The reopen contract at daemon start: a live window whose OWN record

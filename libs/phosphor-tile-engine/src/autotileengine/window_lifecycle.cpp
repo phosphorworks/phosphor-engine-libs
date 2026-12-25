@@ -278,6 +278,7 @@ void AutotileEngine::windowOpened(const QString& rawWindowId, const QString& scr
     // retiles around a window that's no longer there, and zone assignments stay stale.
     bool crossScreenMigration = false;
     bool wasFloating = false;
+    bool isEngineFloat = false;
     if (!screenId.isEmpty()) {
         const TilingStateKey newKey = currentKeyForScreen(screenId);
         // A window already a member HERE resolves its primary to newKey (the
@@ -293,6 +294,8 @@ void AutotileEngine::windowOpened(const QString& rawWindowId, const QString& scr
                 // state before the source drops the window, run the clean
                 // removal hook, and keep the overflow bookkeeping coherent.
                 wasFloating = oldState->isFloating(windowId);
+                // The float of a window past the limit has its mark in the overflow only.
+                isEngineFloat = oldState->isEngineFloat(windowId) || m_overflow.isOverflow(windowId);
                 PhosphorTiles::TilingAlgorithm* oldAlgo = effectiveAlgorithm(oldKey.screenId);
                 if (oldAlgo && oldAlgo->supportsLifecycleHooks()) {
                     const int idx = oldState->tiledWindowIndex(windowId);
@@ -350,7 +353,7 @@ void AutotileEngine::windowOpened(const QString& rawWindowId, const QString& scr
         QScopeGuard clearArrival([this] {
             m_migrationArrival.reset();
         });
-        m_migrationArrival = MigrationArrival{windowId, wasFloating};
+        m_migrationArrival = MigrationArrival{windowId, wasFloating, isEngineFloat};
         onWindowAdded(windowId);
         return;
     }
@@ -706,6 +709,7 @@ void AutotileEngine::migrateWindowBetweenKeys(const QString& windowId, const Til
     // below must carry it across (see MigrationArrival). Reading it after the
     // removal is impossible — no state holds the window in between.
     const bool wasFloating = oldState->isFloating(windowId);
+    const bool isEngineFloat = oldState->isEngineFloat(windowId) || m_overflow.isOverflow(windowId);
     // Use the algorithm's lifecycle hook for clean removal (e.g.
     // dwindle-memory updates its split tree) — mirrors windowOpened's
     // migration path.
@@ -741,7 +745,7 @@ void AutotileEngine::migrateWindowBetweenKeys(const QString& windowId, const Til
         QScopeGuard clearArrival([this] {
             m_migrationArrival.reset();
         });
-        m_migrationArrival = MigrationArrival{windowId, wasFloating};
+        m_migrationArrival = MigrationArrival{windowId, wasFloating, isEngineFloat};
         onWindowAdded(windowId);
     }
     // Re-adding on a non-autotile destination would route through

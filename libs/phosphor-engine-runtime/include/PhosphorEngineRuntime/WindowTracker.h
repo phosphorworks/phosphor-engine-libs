@@ -867,6 +867,11 @@ public:
                             const PhosphorEngine::IPlacementEngine* arrival);
     /// True if it handled a drop with no snap commit: off the screen snap holds it on, or plain on a tiling screen.
     bool dragEndedOnScreen(const QString& windowId, const QString& releaseScreenId, bool floatIfSnapped);
+    /// Read before a tiling engine lets go of a live window: a float that the engine made stays one when the next
+    /// setWindowFloatingForScreen() gives the window to an engine.
+    void noteEngineFloatOnRelease(const QString& windowId);
+    /// The window opens again, so the note of noteEngineFloatOnRelease() ends.
+    void forgetReleasedEngineFloat(const QString& windowId);
     /// The pre-snap size a drag-out restores on @p screenId, the screen it was
     /// released on: the float-back there, else the size of the window's
     /// float-back on another monitor, bounded to this one's available area.
@@ -2473,7 +2478,19 @@ private:
     void noteEvacueeTouched(const QString& windowId, const QString& placedOnScreen);
     void dropEvacueeParks(const QString& windowId);
     bool readoptEvacuee(const QString& windowId, const QString& onScreen, const QString& parkedPhysicalId);
-    void floatEvacuee(const PhosphorProtocol::OutputSettleRow& row, bool snapFloating);
+    /// @p userFloating says that the user floated the window on the output that went away. Every other float here is
+    /// the daemon's verdict, and its record floats no other window of the app.
+    void floatEvacuee(const PhosphorProtocol::OutputSettleRow& row, bool snapFloating, bool userFloating);
+    /// setWindowFloatingForScreen(). @p isVerdict says that the float is not the word of the user.
+    void applyFloatForScreen(const QString& windowId, const QString& screenId, bool floating,
+                             const QString& externalCaller, bool isVerdict);
+    /// Mark the float that a tiling engine holds of the window as one that the user did not make, and capture it.
+    void markHeldFloatAsEngine(const QString& windowId);
+    /// Whether the tiling engine @p engine holds the window as floating by the word of the user.
+    bool holdsUserFloat(const PhosphorEngine::PlacementEngineBase* engine, const QString& windowId) const;
+    /// Whether the float that a tiling engine holds of the window is the engine's (true) or the user's (false).
+    /// Without a value when no tiling engine floats the window.
+    std::optional<bool> isHeldFloatOfEngine(const QString& windowId) const;
     QString reassertEvacuee(const PhosphorProtocol::OutputSettleRow& row, QSet<QString>& reassertedScreens);
     std::unique_ptr<EvacueeLedger> m_evacuees;
     WindowLifecycleRelay* m_lifecycleRelay = nullptr; ///< child; see lifecycleRelay()

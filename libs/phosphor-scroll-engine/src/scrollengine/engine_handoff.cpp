@@ -11,6 +11,7 @@
 
 #include <PhosphorEngine/IWindowTrackingService.h>
 #include <PhosphorEngine/WindowPlacementStore.h>
+#include <PhosphorEngine/WindowRegistry.h>
 
 #include "scrollenginelogging.h"
 
@@ -252,13 +253,14 @@ void ScrollEngine::handoffReceive(const HandoffContext& ctx)
         // this engine answers "unknown" for a window it manages, and a later
         // unfloat re-inserts it unclamped.
         seedFloatRestoreForOpen(windowId, ctx.minSize.width(), ctx.minSize.height());
-        // The context says that the window floats, not why. When this engine's
-        // own open verdict floats it here too, the float is the engine's, and
-        // its record floats no other window of the app (FloatRestore::engineDecided).
-        m_floatRestore[windowId].engineDecided =
-            openFloatVerdict(state, windowId, key.screenId, ctx.minSize.width(), ctx.minSize.height(),
-                             overridesForScreen(key.screenId))
-                .floats();
+        // The context says when the float is the verdict of an engine. When this
+        // engine's own open verdict floats the window here too, the float is
+        // the engine's as well. Its record then floats no other window of the
+        // app (FloatRestore::engineDecided).
+        m_floatRestore[windowId].engineDecided = ctx.isEngineFloat
+            || openFloatVerdict(state, windowId, key.screenId, ctx.minSize.width(), ctx.minSize.height(),
+                                overridesForScreen(key.screenId))
+                   .floats();
         // The float is scroll-managed from here (autotile's receive marks the
         // same way, through the daemon's passive float sync): without the
         // marker a later mode transition treats it as a snap float and
@@ -362,6 +364,12 @@ void ScrollEngine::handoffReceive(const HandoffContext& ctx)
 }
 
 // ── Unified placement capture ───────────────────────────────────────────────
+
+bool ScrollEngine::isMinimizedOrSuspended(const QString& windowId) const
+{
+    return (m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false))
+        || (m_windowTracker && m_windowTracker->isSuspensionFloat(windowId));
+}
 
 std::optional<PhosphorEngine::WindowPlacement> ScrollEngine::capturePlacement(const QString& rawWindowId) const
 {
