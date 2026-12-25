@@ -7,6 +7,8 @@
 // the rest of the daemon's signal wiring stays there.
 
 #include <PhosphorEngineRuntime/EngineRuntime.h>
+#include <PhosphorEngineRuntime/LayoutService.h>
+#include <PhosphorEngineRuntime/RuntimeI18n.h>
 #include "runtime/engine/helpers.h"
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/Logging.h>
@@ -191,6 +193,42 @@ void EngineRuntime::handleTilingModeToggle()
     toggleScreenMode(screenId, false);
 }
 
+void EngineRuntime::chooseModeByKey(const QString& screenId, int desktop, const QString& activity,
+                                    PhosphorZones::AssignmentEntry::Mode mode)
+{
+    using Fault = LayoutService::ModeChoiceFault;
+    if (!m_layoutService) {
+        return;
+    }
+    const auto chosen = m_layoutService->chooseMode(screenId, desktop, activity, static_cast<int>(mode));
+    if (chosen) {
+        return;
+    }
+    switch (chosen.error()) {
+    case Fault::ScreenOff:
+        showContextDisabledOsd(screenId, desktop, activity, DisabledReason::MonitorDisabled);
+        return;
+    case Fault::ActivityOff:
+        showContextDisabledOsd(screenId, desktop, activity, DisabledReason::ActivityDisabled);
+        return;
+    case Fault::ModeOff: // toggleScreenMode() picks no such mode.
+    case Fault::ModeRule:
+    case Fault::NotSaved:
+    case Fault::WrongValue:
+        showModeNotChosenOsd(screenId, chosen.error() == Fault::ModeRule);
+        return;
+    }
+}
+
+void EngineRuntime::showModeNotChosenOsd(const QString& screenId, bool byRule)
+{
+    if (m_overlayService && !shouldSuppressOsd(screenId)) {
+        m_overlayService->showMessageOsd(byRule ? RuntimeI18n::tr("A rule sets the mode")
+                                                : RuntimeI18n::tr("Could not save the mode"),
+                                         QStringLiteral("info"), screenId);
+    }
+}
+
 void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutotilePair)
 {
     if (!m_settings) {
@@ -225,8 +263,66 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
     const auto currentMode = currentModeFor(screenId);
     const DisabledReason why = toDaemonDisabledReason(
         m_contextResolver->disabledReason(m_contextResolver->handleForMode(screenId, currentMode)));
-    if (why != DisabledReason::NotDisabled) {
-        showContextDisabledOsd(screenId, desktop, activity, why);
+    // A desktop that is off hides an activity that is off, and the key does not turn the activity on.
+    const bool isActivityOff = m_settings->isActivityDisabled(currentMode, screenId, activity);
+    if (why == DisabledReason::MonitorDisabled || isActivityOff) {
+        showContextDisabledOsd(screenId, desktop, activity,
+                               isActivityOff && why != DisabledReason::MonitorDisabled
+                                   ? DisabledReason::ActivityDisabled
+                                   : DisabledReason::MonitorDisabled);
+        return;
+    }
+
+    // Three-mode cycle: Snapping → Tiling → Scrolling → Snapping.
+    // currentMode is the router-resolved answer from above, so an
+    // unclaimed/downgraded scrolling context cycles from Snapping,
+    // matching what the user actually sees on screen.
+    using Mode = PhosphorZones::AssignmentEntry::Mode;
+    const auto nextInCycle = [](Mode m) {
+        switch (m) {
+        case Mode::Snapping:
+            return Mode::Autotile;
+        case Mode::Autotile:
+            return Mode::Scrolling;
+        case Mode::Scrolling:
+            return Mode::Snapping;
+        }
+        return Mode::Snapping;
+    };
+    // Feature gate: only cycle INTO a mode whose master switch is
+    // on (EngineRuntime::modeEnabled, shared with the cheatsheet's show gate so the
+    // two cannot disagree about what "enabled" means). Disabled modes are
+    // skipped, so with scrolling off the cycle degrades to the historical
+    // two-state flip; with every other mode off the toggle is a no-op.
+    // The pair (Control.toggleAutotileForScreen) flips snapping and autotile
+    // only, scrolling going to autotile, and does nothing when the target's
+    // master switch is off.
+    Mode target = snappingAutotilePair ? (currentMode == Mode::Autotile ? Mode::Snapping : Mode::Autotile)
+                                       : nextInCycle(currentMode);
+    while (!snappingAutotilePair && target != currentMode && !modeEnabled(target)) {
+        target = nextInCycle(target);
+    }
+    const bool isDesktopOff = why == DisabledReason::DesktopDisabled;
+    if ((target == currentMode && !isDesktopOff) || !modeEnabled(target)) {
+        qCInfo(lcDaemon) << "Mode toggle: ignored — no other enabled mode to switch into";
+        return;
+    }
+    // The key turns a desktop on, as a choice of the mode in a shell does. The end of "off" is saved, so the mode is
+    // saved too, also with "This session only".
+    if (isDesktopOff || m_settings->isDesktopDisabled(target, screenId, desktop)) {
+        chooseModeByKey(screenId, desktop, activity, target);
+        return;
+    }
+
+    // A rule of the user goes before a saved assignment, but not before one for the session.
+    PhosphorZones::LayoutRegistry::AssignmentUpdate update;
+    update.screenId = screenId;
+    update.virtualDesktop = desktop;
+    update.activity = activity;
+    update.entry.mode = target;
+    if (!m_layoutManager->sessionLayoutSwitchActive()
+        && m_layoutManager->modeAfterSaving(update, screenId, activity) != target) {
+        showModeNotChosenOsd(screenId, true);
         return;
     }
 
@@ -258,40 +354,6 @@ void EngineRuntime::toggleScreenMode(const QString& screenId, bool snappingAutot
     QString currentAssignment = m_layoutManager->assignmentIdForScreen(screenId, desktop, activity);
 
     bool applied = false;
-    // Three-mode cycle: Snapping → Tiling → Scrolling → Snapping.
-    // currentMode is the router-resolved answer from above, so an
-    // unclaimed/downgraded scrolling context cycles from Snapping,
-    // matching what the user actually sees on screen.
-    using Mode = PhosphorZones::AssignmentEntry::Mode;
-    const auto nextInCycle = [](Mode m) {
-        switch (m) {
-        case Mode::Snapping:
-            return Mode::Autotile;
-        case Mode::Autotile:
-            return Mode::Scrolling;
-        case Mode::Scrolling:
-            return Mode::Snapping;
-        }
-        return Mode::Snapping;
-    };
-    // Feature gate: only cycle INTO a mode whose master switch is
-    // on (EngineRuntime::modeEnabled, shared with the cheatsheet's show gate so the
-    // two cannot disagree about what "enabled" means). Disabled modes are
-    // skipped, so with scrolling off the cycle degrades to the historical
-    // two-state flip; with every other mode off the toggle is a no-op.
-    // The pair (Control.toggleAutotileForScreen) flips snapping and autotile
-    // only, scrolling going to autotile, and does nothing when the target's
-    // master switch is off.
-    Mode target = snappingAutotilePair ? (currentMode == Mode::Autotile ? Mode::Snapping : Mode::Autotile)
-                                       : nextInCycle(currentMode);
-    while (!snappingAutotilePair && target != currentMode && !modeEnabled(target)) {
-        target = nextInCycle(target);
-    }
-    if (target == currentMode || !modeEnabled(target)) {
-        qCInfo(lcDaemon) << "Mode toggle: ignored — no other enabled mode to switch into";
-        updateLayoutFilter();
-        return;
-    }
     const bool wasAutotile = (currentMode == Mode::Autotile);
     const bool wasScrolling = (currentMode == Mode::Scrolling);
     const bool toSnapping = (target == Mode::Snapping);

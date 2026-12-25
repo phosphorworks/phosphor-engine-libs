@@ -17,9 +17,9 @@
 #include <QTimer>
 #include <QUuid>
 #include <QHash>
+#include <expected>
 #include <functional>
 #include <optional>
-#include <functional>
 #include <utility>
 
 namespace PhosphorScreens {
@@ -612,6 +612,42 @@ private Q_SLOTS:
     void onLayoutAssigned(const QString& screen, int virtualDesktop, PhosphorZones::Layout* layout);
 
 public:
+    /// Why chooseMode() did not give the desktop the mode.
+    enum class ModeChoiceFault {
+        WrongValue, ///< An empty screen, a desktop below 1, or no such mode or layout.
+        ModeOff, ///< The user turned the mode off for all screens.
+        ScreenOff, ///< The user turned the mode off for the whole screen.
+        ActivityOff, ///< The user turned the mode off for the activity on this screen.
+        ModeRule, ///< A rule of the user, or an assignment of each part of a split monitor, goes before the choice.
+        NotSaved, ///< The write was refused. Nothing changed.
+    };
+    /// The name of @p fault for a client: `wrong_value`, `mode_off`, `screen_off`, `activity_off`,
+    /// `mode_rule` or `not_saved`.
+    static QString modeChoiceFaultName(ModeChoiceFault fault);
+
+    /// Give one desktop the mode that the user picks in a shell, and turn the placement on there, also when the
+    /// desktop has the mode already. @p layoutId is the layout, the algorithm or the template that the user picks for
+    /// the mode, or the word for none of them. When it is empty, the desktop keeps the one that it has.
+    /// An empty @p activity is each activity. When the desktop or the screen has an assignment for the current
+    /// activity, the choice is for that activity, because its assignment is the one that runs.
+    /// Only for an explicit choice: a save of the settings writes assignments and leaves the "off" lists alone.
+    /// A mode that is off for all screens stays off, and so does one with an entry for the whole screen or the
+    /// activity. A rule of the user with a higher priority keeps its mode. Nothing changes then.
+    /// The mode and the "off" lists are one write, and @ref screenLayoutChanged goes out once for both. It also goes
+    /// out for each other screen and desktop that changes. A choice that writes nothing sends none.
+    /// A lock belongs to the layout of one mode. A choice of only the mode passes it, as the key for the next mode
+    /// does, and the layouts of all modes stay. A choice with a @p layoutId replaces the layout also when it is locked.
+    std::expected<void, ModeChoiceFault> chooseMode(const QString& screenId, int virtualDesktop,
+                                                    const QString& activity, int mode, const QString& layoutId = {});
+    /// The entry that keeps @p mode off on each desktop of @p screenId, or on each one in @p activity.
+    std::optional<ModeChoiceFault> widerOffEntry(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenId,
+                                                 const QString& activity) const;
+    /// @p isModeEnabled says whether the user has a mode on at all. Without it, chooseMode() takes each mode as on.
+    void setModeEnabledCheck(std::function<bool(PhosphorZones::AssignmentEntry::Mode)> isModeEnabled)
+    {
+        m_isModeEnabled = std::move(isModeEnabled);
+    }
+
     void invalidateCache();
 
     /**
@@ -851,7 +887,16 @@ private:
     bool isPlacementOff(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenId, int virtualDesktop,
                         const QString& activity) const;
 
+    /// @p screenId and its parts that use its assignment, because the windows are on the parts. For the current desktop
+    /// of each part when @p virtualDesktop is 0.
+    QStringList screensOfAssignment(const QString& screenId, int virtualDesktop, const QString& activity) const;
+
+    /// Put the layout, algorithm or template @p layoutId in the slot of the mode of @p entry. False when there is no
+    /// such one.
+    bool setChosenLayout(PhosphorZones::AssignmentEntry& entry, const QString& layoutId) const;
+
     ISettings* m_settings = nullptr;
+    std::function<bool(PhosphorZones::AssignmentEntry::Mode)> m_isModeEnabled;
     RunningModeResolver m_runningModeResolver;
     IHostApps* m_hostApps = nullptr;
     std::function<bool(const QString&)> m_layoutsAvailableResolver;
@@ -870,8 +915,10 @@ private:
     /// before the first).
     QTimer m_screenStatesCheck;
     QString m_lastScreenStatesJson;
-    /// The contexts that announceRuleEdit queued.
+    /// The contexts that announceRuleEdit and chooseMode queued.
     QSet<QPair<QString, int>> m_editedContexts;
+    /// True while chooseMode writes the assignment and the "off" lists. A client gets one signal for both.
+    bool m_choosesMode = false;
 
     // Suppress screenLayoutChanged D-Bus signal while a settings-driven save
     // batch is in flight (armed via the setSaveBatchMode slot around a batch

@@ -234,6 +234,17 @@ void LayoutAdaptor::setAssignmentEntry(const QString& screenId, int virtualDeskt
     }
 }
 
+QString LayoutAdaptor::chooseMode(const QString& screenId, int virtualDesktop, const QString& activity, int mode,
+                                  const QString& layoutId)
+{
+    using Service = PhosphorEngineRuntime::LayoutService;
+    if (!m_service) {
+        return Service::modeChoiceFaultName(Service::ModeChoiceFault::NotSaved);
+    }
+    const auto chosen = m_service->chooseMode(screenId, virtualDesktop, activity, mode, layoutId);
+    return chosen ? QString() : Service::modeChoiceFaultName(chosen.error());
+}
+
 void LayoutAdaptor::setSaveBatchMode(bool enabled)
 {
     if (m_service) {

@@ -226,6 +226,17 @@ void LayoutService::onLayoutsChanged()
 
 void LayoutService::onLayoutAssigned(const QString& screen, int virtualDesktop, PhosphorZones::Layout* layout)
 {
+    // With the change of the "off" lists.
+    if (m_choosesMode) {
+        const QSet<QPair<QString, int>> context{qMakePair(screen, virtualDesktop)};
+        m_editedContexts.unite(context);
+        scheduleScreenStatesCheck();
+        // The end of a switch for all desktops in this session. It also changes the parts of a split monitor.
+        if (virtualDesktop == 0) {
+            announceRuleEdit(context);
+        }
+        return;
+    }
     // Don't echo back to the KCM during setAssignmentEntry — the KCM initiated the
     // change and will reload from KConfig. The daemon's internal layoutAssigned signal
     // still fires for geometry recalc, but the D-Bus screenLayoutChanged is suppressed.

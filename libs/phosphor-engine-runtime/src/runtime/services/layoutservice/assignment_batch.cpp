@@ -6,17 +6,24 @@
 // assignment.cpp by concern when that file crossed the size ceiling; the
 // single-context verbs, readers, and scrolling-template verbs stay there.
 
+#include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/ScrollingTemplateStore.h>
+#include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorEngineRuntime/Logging.h>
 #include <PhosphorEngineRuntime/Utils.h>
 #include <PhosphorLayoutApi/LayoutId.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
+#include <QHash>
+#include <QScopedValueRollback>
 #include <QScreen>
 #include <QSet>
+#include <algorithm>
+#include <array>
 #include <utility>
 
 namespace PhosphorEngineRuntime {
@@ -351,6 +358,26 @@ void LayoutService::applyAssignmentChangesFor(const QSet<QString>& screenIds)
     Q_EMIT assignmentChangesApplied(QStringList(screenIds.begin(), screenIds.end()));
 }
 
+QStringList LayoutService::screensOfAssignment(const QString& screenId, int virtualDesktop,
+                                               const QString& activity) const
+{
+    QStringList screens{screenId};
+    for (const QString& screen : m_screenManager ? m_screenManager->effectiveScreenIds() : QStringList()) {
+        if (screen == screenId || PhosphorIdentity::VirtualScreenId::extractPhysicalId(screen) != screenId) {
+            continue;
+        }
+        // A part with an assignment of its own does not change.
+        QString assigned;
+        const int desktop =
+            virtualDesktop > 0 ? virtualDesktop : m_layoutManager->currentVirtualDesktopForScreen(screen);
+        m_layoutManager->assignmentSource(screen, desktop, activity, &assigned);
+        if (assigned != screen) {
+            screens.append(screen);
+        }
+    }
+    return screens;
+}
+
 bool LayoutService::applyAssignmentUpdates(const QList<PhosphorZones::LayoutRegistry::AssignmentUpdate>& updates,
                                            bool sessionOnly)
 {
@@ -359,27 +386,12 @@ bool LayoutService::applyAssignmentUpdates(const QList<PhosphorZones::LayoutRegi
     } else if (!m_layoutManager->saveAssignmentEntries(updates)) {
         return false;
     }
-    // The parts of a monitor use its assignment when they have none, and the
-    // windows are on the parts.
-    const QStringList effective = m_screenManager ? m_screenManager->effectiveScreenIds() : QStringList();
     QSet<QString> screens;
     bool isWholePrimary = false;
     const QString primary = Utils::primaryScreenId(m_screenManager);
     for (const auto& update : updates) {
-        screens.insert(update.screenId);
-        for (const QString& screen : effective) {
-            if (screen == update.screenId
-                || PhosphorIdentity::VirtualScreenId::extractPhysicalId(screen) != update.screenId) {
-                continue;
-            }
-            // A part with an assignment of its own does not change.
-            QString assigned;
-            m_layoutManager->assignmentSource(screen, m_layoutManager->currentVirtualDesktopForScreen(screen),
-                                              m_layoutManager->currentActivity(), &assigned);
-            if (assigned != screen) {
-                screens.insert(screen);
-            }
-        }
+        const QStringList changed = screensOfAssignment(update.screenId, 0, m_layoutManager->currentActivity());
+        screens.unite(QSet<QString>(changed.cbegin(), changed.cend()));
         isWholePrimary |= update.virtualDesktop == 0 && update.activity.isEmpty()
             && (update.screenId == primary
                 || update.screenId == PhosphorIdentity::VirtualScreenId::extractPhysicalId(primary));
@@ -396,6 +408,186 @@ bool LayoutService::applyAssignmentUpdates(const QList<PhosphorZones::LayoutRegi
         }
     }
     return true;
+}
+
+QString LayoutService::modeChoiceFaultName(ModeChoiceFault fault)
+{
+    switch (fault) {
+    case ModeChoiceFault::WrongValue:
+        return QStringLiteral("wrong_value");
+    case ModeChoiceFault::ModeOff:
+        return QStringLiteral("mode_off");
+    case ModeChoiceFault::ScreenOff:
+        return QStringLiteral("screen_off");
+    case ModeChoiceFault::ActivityOff:
+        return QStringLiteral("activity_off");
+    case ModeChoiceFault::ModeRule:
+        return QStringLiteral("mode_rule");
+    case ModeChoiceFault::NotSaved:
+        return QStringLiteral("not_saved");
+    }
+    return {};
+}
+
+std::optional<LayoutService::ModeChoiceFault> LayoutService::widerOffEntry(PhosphorZones::AssignmentEntry::Mode mode,
+                                                                           const QString& screenId,
+                                                                           const QString& activity) const
+{
+    if (m_settings && m_settings->isMonitorDisabled(mode, screenId)) {
+        return ModeChoiceFault::ScreenOff;
+    }
+    if (m_settings && m_settings->isActivityDisabled(mode, screenId, activity)) {
+        return ModeChoiceFault::ActivityOff;
+    }
+    return std::nullopt;
+}
+
+bool LayoutService::setChosenLayout(PhosphorZones::AssignmentEntry& entry, const QString& layoutId) const
+{
+    const QUuid uuid = QUuid::fromString(layoutId);
+    switch (entry.mode) {
+    case PhosphorZones::AssignmentEntry::Snapping:
+        if (layoutId != PhosphorZones::NoSnappingLayout && !m_layoutManager->layoutById(uuid)) {
+            return false;
+        }
+        entry.snappingLayout = uuid.isNull() ? layoutId : uuid.toString();
+        return true;
+    case PhosphorZones::AssignmentEntry::Autotile:
+        if (layoutId != PhosphorZones::NoTilingAlgorithm
+            && (!m_algorithmRegistry || !m_algorithmRegistry->algorithm(layoutId))) {
+            return false;
+        }
+        entry.tilingAlgorithm = layoutId;
+        return true;
+    case PhosphorZones::AssignmentEntry::Scrolling: {
+        const auto* const store = m_layoutManager->scrollingTemplateStore();
+        if (layoutId != PhosphorZones::NoScrollingTemplate && (uuid.isNull() || !store || !store->contains(uuid))) {
+            return false;
+        }
+        entry.scrollingTemplateLayout = uuid.isNull() ? layoutId : uuid.toString();
+        return true;
+    }
+    }
+    return false;
+}
+
+std::expected<void, LayoutService::ModeChoiceFault> LayoutService::chooseMode(const QString& screenId,
+                                                                              int virtualDesktop,
+                                                                              const QString& activity, int mode,
+                                                                              const QString& layoutId)
+{
+    using Mode = PhosphorZones::AssignmentEntry::Mode;
+    const auto fault = [&](ModeChoiceFault reason) {
+        qCInfo(lcDbusLayout) << "chooseMode: refused" << modeChoiceFaultName(reason) << "screen=" << screenId
+                             << "desktop=" << virtualDesktop << "activity=" << activity << "mode=" << mode;
+        return std::unexpected(reason);
+    };
+    const QString resolvedId = PhosphorScreens::ScreenIdentity::idForName(screenId);
+    if (resolvedId.isEmpty() || mode < 0 || mode > static_cast<int>(Mode::Scrolling)
+        || !validateDesktopNumber(virtualDesktop, QStringLiteral("choose a mode"))) {
+        return fault(ModeChoiceFault::WrongValue);
+    }
+    const auto chosen = static_cast<Mode>(mode);
+    // The user can have repaired the file, and the entry and the lists start from it.
+    m_layoutManager->rereadRulesAfterFailure();
+    const QString shownActivity = activity.isEmpty() ? m_layoutManager->currentActivity() : activity;
+    if (m_isModeEnabled && !m_isModeEnabled(chosen)) {
+        return fault(ModeChoiceFault::ModeOff);
+    }
+    PhosphorZones::LayoutRegistry::AssignmentUpdate update;
+    update.screenId = resolvedId;
+    update.virtualDesktop = virtualDesktop;
+    // An assignment for the current activity, on this desktop or on each one, can go before one for each activity.
+    const bool hasNarrower = std::ranges::any_of(std::array{virtualDesktop, 0}, [&](int desktop) {
+        return m_layoutManager->hasEnabledAssignment(resolvedId, desktop, shownActivity)
+            || m_layoutManager->hasSessionAssignment(resolvedId, desktop, shownActivity);
+    });
+    update.activity = hasNarrower ? shownActivity : activity;
+    // The desktop keeps the layouts that it uses, also those of a wider assignment or of this session only.
+    using Source = PhosphorZones::LayoutRegistry::AssignmentSource;
+    QString matched;
+    const Source source = m_layoutManager->assignmentSource(resolvedId, virtualDesktop, shownActivity, &matched);
+    const bool hasOwn = m_layoutManager->hasEnabledAssignment(resolvedId, virtualDesktop, update.activity);
+    const PhosphorZones::AssignmentEntry own = hasOwn
+        ? m_layoutManager->assignmentWriteSeed(resolvedId, virtualDesktop, update.activity)
+        : PhosphorZones::AssignmentEntry();
+    if (source == Source::Default || (source == Source::Saved && hasOwn && matched == resolvedId)) {
+        update.entry = own;
+    } else {
+        update.entry = m_layoutManager->assignmentEntryForScreen(resolvedId, virtualDesktop, shownActivity);
+        // A part that uses the assignment of its monitor can still have layouts of its own for the other modes.
+        if (matched != resolvedId) {
+            for (const auto slot :
+                 {&PhosphorZones::AssignmentEntry::snappingLayout, &PhosphorZones::AssignmentEntry::tilingAlgorithm,
+                  &PhosphorZones::AssignmentEntry::scrollingTemplateLayout}) {
+                if (!(own.*slot).isEmpty()) {
+                    update.entry.*slot = own.*slot;
+                }
+            }
+        }
+    }
+    update.entry.mode = chosen;
+    if (!layoutId.isEmpty() && !setChosenLayout(update.entry, layoutId)) {
+        return fault(ModeChoiceFault::WrongValue);
+    }
+    // The windows of a split monitor are on its parts, and one part that comes on is enough. When each part has an
+    // assignment of its own, the choice for the monitor changes none of them.
+    const QStringList screens = screensOfAssignment(resolvedId, virtualDesktop, shownActivity);
+    const bool isSplit = m_screenManager && m_screenManager->hasVirtualScreens(resolvedId);
+    QStringList cameOn;
+    std::optional<ModeChoiceFault> reason;
+    for (const QString& screen : isSplit ? screens.sliced(1) : screens) {
+        std::optional<ModeChoiceFault> kept = widerOffEntry(chosen, screen, shownActivity);
+        if (!kept && m_layoutManager->modeAfterSaving(update, screen, shownActivity) != chosen) {
+            kept = ModeChoiceFault::ModeRule;
+        }
+        if (!kept) {
+            cameOn.append(screen);
+        } else if (!reason) {
+            reason = kept;
+        }
+    }
+    if (cameOn.isEmpty()) {
+        return fault(reason.value_or(ModeChoiceFault::ModeRule));
+    }
+    // The entries of other desktops, of whole screens and of activities stay in the lists.
+    QStringList entries;
+    for (const QString& screen : isSplit ? QStringList{resolvedId} + cameOn : cameOn) {
+        // The lists also take the name of the connector for a screen.
+        for (const QString& name : PhosphorScreens::ScreenIdentity::variantsFor(screen)) {
+            entries.append(name + QLatin1Char('/') + QString::number(virtualDesktop));
+        }
+    }
+    // An assignment of the monitor and an entry with its connector also apply to screens that the choice does not name.
+    const auto placementOf = [&](const QString& screen) {
+        const auto isOff = [&](Mode m) {
+            return m_settings && m_settings->isDesktopDisabled(m, screen, virtualDesktop);
+        };
+        return std::pair(m_layoutManager->assignmentEntryForScreen(screen, virtualDesktop, shownActivity),
+                         std::array{isOff(Mode::Snapping), isOff(Mode::Autotile), isOff(Mode::Scrolling)});
+    };
+    QHash<QString, decltype(placementOf(resolvedId))> before{{resolvedId, placementOf(resolvedId)}};
+    for (const QString& screen : m_screenManager ? m_screenManager->effectiveScreenIds() : QStringList()) {
+        before.insert(screen, placementOf(screen));
+    }
+    const auto save = [&](const QList<PhosphorRules::Rule>& rules) {
+        return m_layoutManager->saveAssignmentEntries({update}, rules);
+    };
+    {
+        const QScopedValueRollback<bool> choosing(m_choosesMode, true);
+        if (!(m_settings ? m_settings->removeDisabledDesktops(entries, save)
+                         : m_layoutManager->saveAssignmentEntries({update}))) {
+            return fault(ModeChoiceFault::NotSaved);
+        }
+    }
+    for (const auto& [screen, placement] : before.asKeyValueRange()) {
+        if (placementOf(screen) != placement) {
+            m_editedContexts.insert(qMakePair(screen, virtualDesktop));
+            scheduleScreenStatesCheck();
+        }
+    }
+    applyAssignmentChangesFor(QSet<QString>(screens.cbegin(), screens.cend()));
+    return {};
 }
 
 void LayoutService::setActiveLayoutAtApply(PhosphorZones::Layout* layout)

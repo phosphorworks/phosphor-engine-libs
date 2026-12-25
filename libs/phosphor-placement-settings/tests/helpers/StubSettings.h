@@ -265,6 +265,21 @@ public:
     {
         return m_disabledDesktops.value(static_cast<int>(mode));
     }
+    bool removeDisabledDesktops(const QStringList& entries, const RulesWrite& write = {}) override
+    {
+        if (write) {
+            return false; // The lists of this stub are not rules.
+        }
+        for (const auto mode : {PhosphorZones::AssignmentEntry::Snapping, PhosphorZones::AssignmentEntry::Autotile,
+                                PhosphorZones::AssignmentEntry::Scrolling}) {
+            QStringList left = disabledDesktops(mode);
+            left.removeIf([&entries](const QString& entry) {
+                return entries.contains(entry);
+            });
+            setDisabledDesktops(mode, left);
+        }
+        return true;
+    }
     bool setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override
     {
         if (m_disabledDesktops.value(static_cast<int>(mode)) == entries) {

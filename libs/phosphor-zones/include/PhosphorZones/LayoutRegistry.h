@@ -659,6 +659,19 @@ public:
     /// rules.json or lock failure). Nothing changed then, so the caller can try
     /// the same entries again.
     [[nodiscard]] bool saveAssignmentEntries(const QList<AssignmentUpdate>& updates);
+    /// The same, with another change of the rules in the same write. @p rules are the present rules of the store with
+    /// that change. This registry announces only @p updates.
+    [[nodiscard]] bool saveAssignmentEntries(const QList<AssignmentUpdate>& updates, QList<PhosphorRules::Rule> rules);
+
+    /// The mode that @p screenId would have after @ref saveAssignmentEntries with @p update. Nothing changes. A rule
+    /// with a higher priority than the assignment can give another mode than that of @p update. @p screenId is the
+    /// screen of @p update, or a part of it that has no assignment of its own.
+    AssignmentEntry::Mode modeAfterSaving(const AssignmentUpdate& update, const QString& screenId,
+                                          const QString& activity) const;
+
+    /// True inside a LayoutSwitchScope when the session-only provider
+    /// returns true: the assignment writes then go to the session layer.
+    bool sessionLayoutSwitchActive() const;
 
     /// The same batch for the current session only, as a layout switch with the
     /// session-only provider on makes it. No rule changes. A clear removes the
@@ -1690,6 +1703,12 @@ private:
     std::optional<AssignmentEntry> resolveAssignmentEntry(const QString& screenId, int virtualDesktop,
                                                           const QString& activity, const ScreenShape& shape,
                                                           const std::optional<int>& tiledCount) const;
+    /// The entry that @p slots give: the engine-mode rule or else the default of the context, with the layouts.
+    AssignmentEntry entryFromSlots(const RuleSlotResolution& slots, const QString& screenId, int virtualDesktop,
+                                   const QString& activity, const ScreenShape& shape) const;
+    /// The query with everything that the assignment cascade stamps.
+    PhosphorRules::WindowQuery assignmentQuery(const QString& screenId, int virtualDesktop, const QString& activity,
+                                               const ScreenShape& shape, const std::optional<int>& tiledCount) const;
 
     /// The tiled-window count @ref m_tiledWindowCountProvider reports for
     /// @p screenId in this context, or nullopt when the provider is unset or
@@ -1788,9 +1807,6 @@ private:
 
     // ─── Session layer (layoutregistry_session.cpp) ───────────────────────
 
-    /// True inside a LayoutSwitchScope when the session-only provider
-    /// returns true: the assignment writes then go to the session layer.
-    bool sessionLayoutSwitchActive() const;
     /// The entry an assignment write starts from, so that the fields it
     /// does not name survive: the session entry for exactly this tuple when
     /// the write goes to the session layer and one exists, else the saved

@@ -7,12 +7,15 @@
 #include <PhosphorEngineRuntime/Enums.h>
 #include <PhosphorAnimation/ShaderProfileTree.h>
 #include <PhosphorEngine/IGeometrySettings.h>
+#include <PhosphorRules/Rule.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <QString>
 #include <QStringList>
 #include <QColor>
 #include <QVariantList>
 #include <QVariantMap>
+
+#include <functional>
 
 namespace PhosphorEngineRuntime {
 
@@ -201,6 +204,12 @@ public:
     virtual bool isMonitorDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName) const = 0;
     virtual QStringList disabledDesktops(PhosphorZones::AssignmentEntry::Mode mode) const = 0;
     virtual bool setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) = 0;
+    /// Writes the rules that it gets, together with changes of its own. False when the write was refused.
+    using RulesWrite = std::function<bool(const QList<PhosphorRules::Rule>& rules)>;
+    /// Remove @p entries from the lists of all modes in one write. False, and
+    /// no list changes, when the file cannot be written. @p write does this write in place of the settings. It also
+    /// runs when no list has an entry, and it has to use the rule store of the settings.
+    virtual bool removeDisabledDesktops(const QStringList& entries, const RulesWrite& write = {}) = 0;
     virtual bool isDesktopDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName,
                                    int desktop) const = 0;
     virtual QStringList disabledActivities(PhosphorZones::AssignmentEntry::Mode mode) const = 0;

@@ -383,6 +383,51 @@ bool Settings::setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, co
                                &Settings::disabledDesktopsChanged);
 }
 
+bool Settings::removeDisabledDesktops(const QStringList& entries, const RulesWrite& write)
+{
+    namespace CRB = PhosphorEngineRules::ContextRuleBridge;
+    using Mode = PhosphorZones::AssignmentEntry::Mode;
+    // As disableEntriesFor() reads the lists: a rule that is switched off keeps nothing off, so it stays.
+    QSet<QString> changed;
+    QList<PhosphorRules::Rule> kept = m_ruleStore->ruleSet().rules();
+    kept.removeIf([&](const PhosphorRules::Rule& rule) {
+        const auto token = CRB::disableRuleMode(rule);
+        if (!rule.enabled || !token || axisOf(rule.match) != DisableAxis::Desktop) {
+            return false;
+        }
+        QString screenId;
+        int desktop = 0;
+        QString activity;
+        CRB::contextDimsOf(rule.match, screenId, desktop, activity);
+        if (!entries.contains(disableEntryFor(DisableAxis::Desktop, screenId, desktop, activity))) {
+            return false;
+        }
+        changed.insert(*token);
+        return true;
+    });
+    if (changed.isEmpty() && !write) {
+        return true;
+    }
+    if (!(write ? write(kept) : m_ruleStore->commitAllRules(kept))) {
+        qCWarning(lcConfig) << "removeDisabledDesktops: failed to write the rules file, so the lists stay as they were";
+        return false;
+    }
+    if (changed.isEmpty()) {
+        return true;
+    }
+    // A screen rename says each change at its end (announceDisableListChange).
+    if (m_screenRenameDepth > 0) {
+        return true;
+    }
+    for (const Mode mode : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
+        if (changed.contains(PhosphorZones::modeToWireString(mode))) {
+            Q_EMIT disabledDesktopsChanged(mode);
+        }
+    }
+    Q_EMIT settingsChanged();
+    return true;
+}
+
 bool Settings::isDesktopDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName,
                                  int desktop) const
 {

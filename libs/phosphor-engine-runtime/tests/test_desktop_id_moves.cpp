@@ -62,6 +62,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <array>
 #include <memory>
 #include <optional>
 
@@ -2480,6 +2481,113 @@ private Q_SLOTS:
         };
         QCOMPARE(edit(left, 2), QStringList{left});
         QCOMPARE(edit(connector, 3), (QStringList{left, right}));
+    }
+
+    // A choice of a mode writes the assignment and the "off" lists. A client gets one signal for both, and it reads the
+    // end of them. A choice that writes nothing sends none.
+    void modeChoiceForAHiddenDesktop_isAnnouncedOnce()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        World world;
+        QVERIFY(world.start());
+        PhosphorEngineRuntime::Settings* const settings = world.useAllModes(world.addColumns(2));
+        PhosphorEngineRuntime::LayoutService* const layouts = world.runtime->layoutService();
+        const auto turnOff = [settings] {
+            return std::ranges::all_of(std::array{Mode::Snapping, Mode::Autotile, Mode::Scrolling}, [&](Mode mode) {
+                return settings->setDisabledDesktops(mode, {kScreen + QStringLiteral("/3")});
+            });
+        };
+        QStringList announced;
+        connect(layouts, &PhosphorEngineRuntime::LayoutService::screenLayoutChanged, this,
+                [&](const QString& screenId, const QString& layoutId, int desktop) {
+                    const bool isOff = settings->isDesktopDisabled(Mode::Autotile, kScreen, 3)
+                        || settings->isDesktopDisabled(Mode::Scrolling, kScreen, 3);
+                    announced.append(QStringLiteral("%1/%2 %3%4")
+                                         .arg(screenId)
+                                         .arg(desktop)
+                                         .arg(layoutId)
+                                         .arg(isOff ? QStringLiteral(" off") : QString()));
+                });
+        const auto choose = [&](Mode mode) {
+            QTest::qWait(100);
+            announced.clear();
+            const bool isChosen = layouts->chooseMode(kScreen, 3, QString(), static_cast<int>(mode)).has_value();
+            QTest::qWait(100);
+            return isChosen;
+        };
+        const auto once = [&] {
+            return QStringList{kScreen + QStringLiteral("/3 ")
+                               + world.runtime->layoutManager()->assignmentIdForScreen(kScreen, 3, QString())};
+        };
+
+        QVERIFY(turnOff());
+        QVERIFY(choose(Mode::Autotile));
+        QCOMPARE(world.runtime->layoutManager()->modeForScreen(kScreen, 3, QString()), Mode::Autotile);
+        QCOMPARE(announced, once()); // The assignment and the lists
+        QVERIFY(choose(Mode::Scrolling));
+        QCOMPARE(announced, once()); // The assignment only
+        QVERIFY(turnOff());
+        QVERIFY(choose(Mode::Scrolling));
+        QCOMPARE(announced, once()); // The lists only
+        QVERIFY(choose(Mode::Scrolling));
+        QCOMPARE(announced, QStringList());
+        settings->setAutotileEnabled(false);
+        QVERIFY(!choose(Mode::Autotile));
+        QCOMPARE(announced, QStringList());
+    }
+
+    // An assignment of a monitor and an "off" entry with its connector apply to each part. The choice names each part
+    // that changes, also one that it was not made for.
+    void modeChoiceOnASplitMonitor_namesEachPartThatChanges()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        const QString connector = QStringLiteral("WL-1");
+        World world(connector);
+        QVERIFY(world.start());
+        PhosphorEngineRuntime::Settings* const settings = world.useAllModes(world.addColumns(2));
+        QVERIFY(settings->setVirtualScreenConfig(connector, twoParts(connector)));
+        const QString left = connector + QStringLiteral("/vs:0"), right = connector + QStringLiteral("/vs:1");
+        QTRY_COMPARE(world.runtime->screenManager()->effectiveScreenIds(), (QStringList{left, right}));
+        PhosphorEngineRuntime::LayoutService* const layouts = world.runtime->layoutService();
+        const auto turnOff = [&] {
+            return std::ranges::all_of(std::array{Mode::Snapping, Mode::Autotile, Mode::Scrolling}, [&](Mode mode) {
+                return settings->setDisabledDesktops(mode, {connector + QStringLiteral("/3")})
+                    && settings->isDesktopDisabled(mode, right, 3);
+            });
+        };
+        const QSignalSpy announced(layouts, &PhosphorEngineRuntime::LayoutService::screenLayoutChanged);
+        const auto choose = [&](const QString& screenId, Mode mode) {
+            QTest::qWait(100);
+            const qsizetype first = announced.count();
+            QStringList screens;
+            if (!layouts->chooseMode(screenId, 3, QString(), static_cast<int>(mode))) {
+                screens.append(QStringLiteral("refused"));
+            }
+            QTest::qWait(100);
+            for (const QList<QVariant>& signal : announced.sliced(first)) {
+                screens.append(signal.at(0).toString());
+            }
+            screens.sort();
+            return screens;
+        };
+
+        QCOMPARE(choose(connector, Mode::Autotile), (QStringList{connector, left, right}));
+        QCOMPARE(choose(connector, Mode::Autotile), QStringList());
+        // The choice ends a switch of this session for all desktops, so there is a signal for desktop 0 too.
+        PhosphorZones::LayoutRegistry::AssignmentUpdate session;
+        session.screenId = connector;
+        session.entry.mode = Mode::Scrolling;
+        world.runtime->layoutManager()->setSessionAssignmentEntries({session});
+        QCOMPARE(world.runtime->layoutManager()->modeForScreen(right, 3, QString()), Mode::Scrolling);
+        QCOMPARE(choose(connector, Mode::Autotile), (QStringList{connector, connector, left, left, right, right}));
+        QVERIFY(turnOff());
+        QCOMPARE(choose(left, Mode::Scrolling), (QStringList{left, right}));
+        QVERIFY(!settings->isDesktopDisabled(Mode::Autotile, right, 3));
+        QCOMPARE(choose(left, Mode::Autotile), QStringList{left});
+        // The left part has an assignment of its own now, and it comes on with the monitor.
+        QVERIFY(turnOff());
+        QCOMPARE(choose(connector, Mode::Scrolling), (QStringList{connector, left, right}));
+        QCOMPARE(world.runtime->layoutManager()->modeForScreen(left, 3, QString()), Mode::Autotile);
     }
 
     // The signal names the screens that exist: a rule can have no screen, or the monitor of virtual screens. An edit

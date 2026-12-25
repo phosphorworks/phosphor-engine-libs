@@ -10,9 +10,11 @@
 #include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorEngineRules/ActionParams.h>
 #include <PhosphorEngineRules/ActionTypes.h>
+#include <PhosphorEngineRules/ContextRuleBridge.h>
 #include <PhosphorEngineRules/MatchFields.h>
 #include <PhosphorEngineRules/Registration.h>
 #include <PhosphorEngineRuntime/ConfigDefaults.h>
+#include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/EnginePlacementTransport.h>
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
@@ -21,6 +23,7 @@
 #include <PhosphorEngineRuntime/ShortcutManager.h>
 #include <PhosphorEngineRuntime/SnapService.h>
 #include <PhosphorEngineRuntime/TilingService.h>
+#include <PhosphorEngineRuntime/Utils.h>
 #include <PhosphorEngineRuntime/WindowContextEdge.h>
 #include <PhosphorEngineRuntime/WindowEligibility.h>
 #include <PhosphorEngineRuntime/WindowTracker.h>
@@ -54,6 +57,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -64,8 +68,10 @@
 #include <QUuid>
 #include <QtTest/QtTest>
 
+#include <array>
 #include <memory>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 namespace EnginePolicyTest {
@@ -447,6 +453,22 @@ bool resetRules(EngineRuntime& runtime)
         QCoreApplication::processEvents();
     }
     return runtime.ruleService()->setAllRules(QStringLiteral("{\"rules\":[]}"));
+}
+
+PhosphorScreens::VirtualScreenConfig twoPartsOfScreenA()
+{
+    PhosphorScreens::VirtualScreenConfig split;
+    split.physicalScreenId = kScreenA;
+    for (int i = 0; i < 2; ++i) {
+        split.screens.append(PhosphorScreens::VirtualScreenDef{
+            .id = QStringLiteral("%1/vs:%2").arg(kScreenA).arg(i),
+            .physicalScreenId = kScreenA,
+            .displayName = QString::number(i),
+            .region = QRectF(0.5 * i, 0.0, 0.5, 1.0),
+            .index = i,
+        });
+    }
+    return split;
 }
 
 bool installRules(EngineRuntime& runtime, const QList<PhosphorRules::Rule>& rules)
@@ -2069,6 +2091,718 @@ private Q_SLOTS:
         QVERIFY(settings->setDisabledMonitors(Mode::Snapping, {kScreenB}));
         QCOMPARE(modeOf(kScreenB), -1);
         QCOMPARE(layouts->getModeForScreenDesktop(kScreenB, 2), -1);
+    }
+
+    /// The user picks a mode in a shell. The desktop comes on, also with the mode that it has already.
+    void choiceOfAModeTurnsTheDesktopOn_data()
+    {
+        QTest::addColumn<int>("mode");
+        QTest::newRow("another mode, snapping") << 0;
+        QTest::newRow("another mode, tiling") << 1;
+        QTest::newRow("the mode that it has, scrolling") << 2;
+    }
+
+    void choiceOfAModeTurnsTheDesktopOn()
+    {
+        QFETCH(int, mode);
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        using Fault = PhosphorEngineRuntime::LayoutService::ModeChoiceFault;
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        settings->setScrollingEnabled(true);
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = Mode::Scrolling;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
+        PhosphorEngineRuntime::LayoutService* const layouts = runtime->layoutService();
+        const auto entryOf = [&runtime](int desktop) {
+            return runtime->layoutManager()->exactContextEntry(kScreenA, desktop, QString());
+        };
+
+        const QString own = kScreenA + QStringLiteral("/1");
+        const QString activity = QStringLiteral("6e1b1a52-0000-4000-8000-000000000001");
+        const QStringList others{kScreenA + QStringLiteral("/2"), kScreenB + QStringLiteral("/1")};
+        const QStringList activities{kScreenA + QLatin1Char('/') + activity};
+        const std::array modes{Mode::Snapping, Mode::Autotile, Mode::Scrolling};
+        for (const Mode listed : modes) {
+            QVERIFY(settings->setDisabledDesktops(listed, QStringList{own} + others));
+            QVERIFY(settings->setDisabledMonitors(listed, {kScreenB}));
+            QVERIFY(settings->setDisabledActivities(listed, activities));
+        }
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, 1), -1);
+
+        // A write of the assignment alone leaves the desktop off.
+        for (const int written : {mode, 2}) {
+            layouts->setAssignmentEntry(kScreenA, 1, QString(), written, QString(), QStringLiteral("bsp"));
+            layouts->applyAssignmentChanges();
+            QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, 1), -1);
+        }
+
+        // An entry for the whole screen or the activity stays, and nothing changes.
+        QVERIFY(settings->setDisabledMonitors(Mode(mode), {kScreenA, kScreenB}));
+        auto done = layouts->chooseMode(kScreenA, 1, QString(), mode);
+        QVERIFY(!done);
+        QCOMPARE(done.error(), Fault::ScreenOff);
+        QVERIFY(settings->setDisabledMonitors(Mode(mode), {kScreenB}));
+        done = layouts->chooseMode(kScreenA, 1, activity, mode);
+        QVERIFY(!done);
+        QCOMPARE(done.error(), Fault::ActivityOff);
+        QCOMPARE(entryOf(1), entry);
+        QVERIFY(settings->isDesktopDisabled(Mode(mode), kScreenA, 1));
+
+        // The new mode is there when the lists change.
+        QList<int> assigned;
+        connect(settings, &PhosphorEngineRuntime::Settings::disabledDesktopsChanged, settings, [&] {
+            assigned.append(static_cast<int>(runtime->layoutManager()->modeForScreen(kScreenA, 1, QString())));
+        });
+        const QSignalSpy saves(settings, &PhosphorEngineRuntime::Settings::settingsChanged);
+        QVERIFY(layouts->chooseMode(kScreenA, 1, QString(), mode));
+        QCOMPARE(assigned, QList<int>(3, mode));
+        // One write for the three lists, so the engine places the windows one time.
+        QCOMPARE(saves.count(), 1);
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, 1), mode);
+        QCOMPARE(entryOf(1).tilingAlgorithm, QStringLiteral("bsp"));
+        for (const Mode listed : modes) {
+            const QStringList left = settings->disabledDesktops(listed);
+            QCOMPARE(QSet<QString>(left.cbegin(), left.cend()), QSet<QString>(others.cbegin(), others.cend()));
+            QCOMPARE(settings->disabledMonitors(listed), QStringList{kScreenB});
+            QCOMPARE(settings->disabledActivities(listed), activities);
+        }
+
+        // A desktop with no assignment of its own keeps the layouts of its screen.
+        PhosphorZones::AssignmentEntry whole = entry;
+        whole.tilingAlgorithm = QStringLiteral("master-stack");
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), whole);
+        QVERIFY(layouts->chooseMode(kScreenA, 3, QString(), mode));
+        QCOMPARE(entryOf(3).tilingAlgorithm, whole.tilingAlgorithm);
+        // The user picks an algorithm, which also picks the mode.
+        QVERIFY(layouts->chooseMode(kScreenA, 3, QString(), 1, QStringLiteral("bsp")));
+        QCOMPARE(entryOf(3).tilingAlgorithm, QStringLiteral("bsp"));
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, 3), 1);
+        for (int wrong = 0; wrong < 3; ++wrong) {
+            done = layouts->chooseMode(kScreenA, 3, QString(), wrong, QStringLiteral("no such layout"));
+            QVERIFY(!done);
+            QCOMPARE(done.error(), Fault::WrongValue);
+        }
+
+        // Wrong values change nothing.
+        for (const auto& [screen, desktop, wrong] : {std::tuple(kScreenA, 2, 3), std::tuple(kScreenA, 2, -1),
+                                                     std::tuple(kScreenA, 0, 1), std::tuple(QString(), 2, 1)}) {
+            done = layouts->chooseMode(screen, desktop, QString(), wrong);
+            QVERIFY(!done);
+            QCOMPARE(done.error(), Fault::WrongValue);
+        }
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, 2), -1);
+    }
+
+    /// A choice that cannot be done changes nothing, and the client gets the reason.
+    void choiceOfAModeTellsWhyItIsRefused()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        using Service = PhosphorEngineRuntime::LayoutService;
+        using Fault = Service::ModeChoiceFault;
+        QCOMPARE(Service::modeChoiceFaultName(Fault::WrongValue), QStringLiteral("wrong_value"));
+        QCOMPARE(Service::modeChoiceFaultName(Fault::ModeOff), QStringLiteral("mode_off"));
+        QCOMPARE(Service::modeChoiceFaultName(Fault::ScreenOff), QStringLiteral("screen_off"));
+        QCOMPARE(Service::modeChoiceFaultName(Fault::ActivityOff), QStringLiteral("activity_off"));
+        QCOMPARE(Service::modeChoiceFaultName(Fault::ModeRule), QStringLiteral("mode_rule"));
+        QCOMPARE(Service::modeChoiceFaultName(Fault::NotSaved), QStringLiteral("not_saved"));
+
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        settings->setScrollingEnabled(false);
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        const QStringList off{kScreenA + QStringLiteral("/1")};
+        for (const Mode mode : {Mode::Snapping, Mode::Autotile, Mode::Scrolling}) {
+            QVERIFY(settings->setDisabledDesktops(mode, off));
+        }
+        Service* const layouts = runtime->layoutService();
+        const auto isUnchanged = [&] {
+            return settings->disabledDesktops(Mode::Snapping) == off
+                && settings->disabledDesktops(Mode::Autotile) == off
+                && settings->disabledDesktops(Mode::Scrolling) == off
+                && !runtime->layoutManager()->hasExplicitAssignment(kScreenA, 1, QString());
+        };
+        QVERIFY(isUnchanged());
+        // The user has scrolling off for all screens.
+        auto done = layouts->chooseMode(kScreenA, 1, QString(), int(Mode::Scrolling));
+        QVERIFY(!done);
+        QCOMPARE(done.error(), Fault::ModeOff);
+        QVERIFY(isUnchanged());
+
+        const QString folder = QFileInfo(PhosphorEngineRuntime::ConfigDefaults::rulesFilePath()).absolutePath();
+        const auto writable = qScopeGuard([&folder] {
+            QFile::setPermissions(folder, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        });
+        QVERIFY(QFile::setPermissions(folder, QFile::ReadOwner | QFile::ExeOwner));
+        if (QFileInfo(folder).isWritable()) {
+            QSKIP("this user can write to each folder");
+        }
+        done = layouts->chooseMode(kScreenA, 1, QString(), int(Mode::Autotile));
+        QVERIFY(!done);
+        QCOMPARE(done.error(), Fault::NotSaved);
+        QVERIFY(isUnchanged());
+        QVERIFY(!settings->removeDisabledDesktops(off));
+        QVERIFY(isUnchanged());
+    }
+
+    void choiceOfAModeIsOneWrite_data()
+    {
+        QTest::addColumn<int>("goodWrites");
+        QTest::newRow("no write works") << 0;
+        QTest::newRow("only the first write works") << 1;
+    }
+
+    /// The writes of the file fail at some time. The choice is then in the file and in the memory as a whole, or not at
+    /// all.
+    void choiceOfAModeIsOneWrite()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        using Service = PhosphorEngineRuntime::LayoutService;
+        QFETCH(const int, goodWrites);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        PhosphorZones::LayoutRegistry* const registry = runtime->layoutManager();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        settings->setScrollingEnabled(true);
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        const QStringList off{kScreenA + QStringLiteral("/2")};
+        const std::array modes{Mode::Snapping, Mode::Autotile, Mode::Scrolling};
+        for (const Mode mode : modes) {
+            QVERIFY(settings->setDisabledDesktops(mode, off));
+        }
+        QTest::qWait(50);
+        const QString path = PhosphorEngineRuntime::ConfigDefaults::rulesFilePath();
+        const auto content = [&path] {
+            QFile file(path);
+            return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+        };
+        const auto isOff = [&](const QStringList& entries) {
+            return std::ranges::all_of(modes, [&](Mode mode) {
+                return settings->disabledDesktops(mode) == entries;
+            });
+        };
+        const QByteArray before = content();
+        QVERIFY(!before.isEmpty());
+
+        const QString folder = QFileInfo(path).absolutePath();
+        const auto unlock = [&folder] {
+            return QFile::setPermissions(folder, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        };
+        const auto lock = [&folder] {
+            return QFile::setPermissions(folder, QFile::ReadOwner | QFile::ExeOwner);
+        };
+        const auto writable = qScopeGuard([&unlock] {
+            unlock();
+        });
+        QVERIFY(lock());
+        if (QFileInfo(folder).isWritable()) {
+            QSKIP("this user can write to each folder");
+        }
+        QVERIFY(goodWrites == 0 || unlock());
+        // The registry tells the assignment just after the first write.
+        connect(registry, &PhosphorZones::LayoutRegistry::layoutAssigned, settings, [&lock] {
+            lock();
+        });
+        const QSignalSpy announced(runtime->layoutService(), &Service::screenLayoutChanged);
+        const QSignalSpy lists(settings, &PhosphorEngineRuntime::Settings::disabledDesktopsChanged);
+        const QSignalSpy assigned(registry, &PhosphorZones::LayoutRegistry::layoutAssigned);
+        const auto done = runtime->layoutService()->chooseMode(kScreenA, 2, QString(), int(Mode::Autotile));
+        QTest::qWait(50);
+        QCOMPARE(done.has_value(), goodWrites == 1);
+        if (done) {
+            QCOMPARE(registry->modeForScreen(kScreenA, 2, QString()), Mode::Autotile);
+            QVERIFY(isOff({}));
+            QVERIFY(content() != before);
+            QCOMPARE(announced.count(), 1);
+            return;
+        }
+        QCOMPARE(done.error(), Service::ModeChoiceFault::NotSaved);
+        QVERIFY(!registry->hasExplicitAssignment(kScreenA, 2, QString()));
+        QVERIFY(isOff(off));
+        QCOMPARE(content(), before);
+        QCOMPARE(announced.count(), 0);
+        QCOMPARE(lists.count(), 0);
+        QCOMPARE(assigned.count(), 0);
+        // The same choice works when the file can be written.
+        QVERIFY(unlock());
+        QVERIFY(runtime->layoutService()->chooseMode(kScreenA, 2, QString(), int(Mode::Autotile)));
+        QCOMPARE(registry->modeForScreen(kScreenA, 2, QString()), Mode::Autotile);
+        QVERIFY(isOff({}));
+    }
+
+    /// A lock belongs to the layout of one mode. A choice of only the mode passes it and changes no layout.
+    void choiceOfAModePassesALock()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        namespace Utils = PhosphorEngineRuntime::Utils;
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::Layout* const layout = installTwoZoneLayout(*runtime, kScreenA);
+        PhosphorZones::LayoutRegistry* const registry = runtime->layoutManager();
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = Mode::Snapping;
+        entry.snappingLayout = layout->id().toString();
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        registry->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
+        for (const Mode mode : {Mode::Snapping, Mode::Autotile}) {
+            settings->setScreenLocked(Utils::contextLockKey(int(mode), kScreenA), true);
+        }
+        for (const Mode mode : {Mode::Autotile, Mode::Snapping}) {
+            QVERIFY(runtime->layoutService()->chooseMode(kScreenA, 1, QString(), int(mode)));
+            entry.mode = mode;
+            QCOMPARE(registry->exactContextEntry(kScreenA, 1, QString()), entry);
+            QVERIFY(settings->isScreenLocked(Utils::contextLockKey(int(mode), kScreenA)));
+        }
+    }
+
+    /// The assignment that the desktop uses can be one of this session or of the current activity.
+    void choiceOfAModeChangesTheAssignmentInUse()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        runtime->settings()->setSnappingEnabled(true);
+        runtime->settings()->setAutotileEnabled(true);
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::LayoutRegistry* const registry = runtime->layoutManager();
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = Mode::Snapping;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        registry->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
+        PhosphorZones::LayoutRegistry::AssignmentUpdate session;
+        session.screenId = kScreenA;
+        session.virtualDesktop = 1;
+        session.entry = entry;
+        session.entry.tilingAlgorithm = QStringLiteral("master-stack");
+        registry->setSessionAssignmentEntries({session});
+        QCOMPARE(registry->tilingAlgorithmForScreen(kScreenA, 1, QString()), QStringLiteral("master-stack"));
+        QVERIFY(runtime->layoutService()->chooseMode(kScreenA, 1, QString(), int(Mode::Autotile)));
+        QCOMPARE(registry->modeForScreen(kScreenA, 1, QString()), Mode::Autotile);
+        QCOMPARE(registry->tilingAlgorithmForScreen(kScreenA, 1, QString()), QStringLiteral("master-stack"));
+
+        const QString work = QStringLiteral("6e1b1a52-0000-4000-8000-000000000001");
+        registry->setAssignmentEntryDirect(kScreenA, 1, work, entry);
+        registry->setCurrentActivity(work);
+        QCOMPARE(registry->modeForScreen(kScreenA, 1, work), Mode::Snapping);
+        QVERIFY(runtime->layoutService()->chooseMode(kScreenA, 1, QString(), int(Mode::Autotile)));
+        QCOMPARE(registry->modeForScreen(kScreenA, 1, work), Mode::Autotile);
+    }
+
+    /// The activity has one mode on all desktops of the screen, saved or for this session.
+    void choiceOfAModeGoesBeforeTheModeOfTheActivity_data()
+    {
+        QTest::addColumn<bool>("isSaved");
+        QTest::newRow("saved") << true;
+        QTest::newRow("for this session") << false;
+    }
+
+    void choiceOfAModeGoesBeforeTheModeOfTheActivity()
+    {
+        QFETCH(bool, isSaved);
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        runtime->settings()->setSnappingEnabled(true);
+        runtime->settings()->setAutotileEnabled(true);
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::LayoutRegistry* const registry = runtime->layoutManager();
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = Mode::Snapping;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        registry->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
+        const QString work = QStringLiteral("6e1b1a52-0000-4000-8000-000000000001");
+        PhosphorZones::LayoutRegistry::AssignmentUpdate wide;
+        wide.screenId = kScreenA;
+        wide.activity = work;
+        wide.entry.mode = Mode::Scrolling;
+        if (isSaved) {
+            registry->setAssignmentEntryDirect(kScreenA, 0, work, wide.entry);
+        } else {
+            registry->setSessionAssignmentEntries({wide});
+        }
+        registry->setCurrentActivity(work);
+        QCOMPARE(registry->modeForScreen(kScreenA, 1, work), Mode::Scrolling);
+        QVERIFY(runtime->layoutService()->chooseMode(kScreenA, 1, QString(), int(Mode::Autotile)));
+        QCOMPARE(registry->modeForScreen(kScreenA, 1, work), Mode::Autotile);
+    }
+
+    void choiceOfAModeTakesNoLayoutFromASwitchedOffRule_data()
+    {
+        QTest::addColumn<bool>("hasOneOfTheScreen");
+        QTest::newRow("the screen has an assignment") << true;
+        QTest::newRow("the screen has the default") << false;
+    }
+
+    /// The assignment of the desktop is switched off, so the desktop has the layouts of its screen or the default.
+    void choiceOfAModeTakesNoLayoutFromASwitchedOffRule()
+    {
+        QFETCH(bool, hasOneOfTheScreen);
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        runtime->settings()->setSnappingEnabled(true);
+        runtime->settings()->setAutotileEnabled(true);
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::LayoutRegistry* const registry = runtime->layoutManager();
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = Mode::Snapping;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        registry->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
+        PhosphorZones::AssignmentEntry ofScreen;
+        ofScreen.mode = Mode::Autotile;
+        ofScreen.tilingAlgorithm = QStringLiteral("master-stack");
+        if (hasOneOfTheScreen) {
+            registry->setAssignmentEntryDirect(kScreenA, 0, QString(), ofScreen);
+        }
+        const QUuid ownRule = PhosphorEngineRules::ContextRuleBridge::assignmentRuleIdFor(kScreenA, 1, QString());
+        QVERIFY(runtime->ruleService()->setRuleEnabled(ownRule.toString(), false));
+        QVERIFY(runtime->layoutService()->chooseMode(kScreenA, 1, QString(), int(Mode::Autotile)));
+        QCOMPARE(registry->tilingAlgorithmForScreen(kScreenA, 1, QString()),
+                 hasOneOfTheScreen ? ofScreen.tilingAlgorithm : QString());
+    }
+
+    /// A rule of the user goes before the assignments, so the choice changes nothing. The same choice as the rule does.
+    void choiceOfAModeTellsThatARuleSetsIt()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        settings->setScrollingEnabled(true);
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::LayoutRegistry* const registry = runtime->layoutManager();
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = Mode::Scrolling;
+        registry->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
+        PhosphorRules::Rule rule;
+        rule.id = QUuid::createUuid();
+        rule.name = QStringLiteral("Snapping on this screen");
+        rule.enabled = true;
+        rule.priority = 1000000;
+        rule.match = PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::ScreenId,
+                                                              PhosphorRules::Operator::Equals, kScreenA);
+        PhosphorRules::RuleAction action;
+        action.type = QString(PhosphorEngineRules::ActionType::SetEngineMode);
+        action.params = QJsonObject{{QString(PhosphorEngineRules::ActionParam::Mode), QStringLiteral("snapping")}};
+        rule.actions.append(action);
+        QVERIFY(installRules(*runtime, {rule}));
+        const auto isAssignmentUnchanged = [&] {
+            return registry->exactContextEntry(kScreenA, 1, QString()) == entry;
+        };
+        QVERIFY(isAssignmentUnchanged());
+        QCOMPARE(registry->modeForScreen(kScreenA, 1, QString()), Mode::Snapping);
+        const QStringList off{kScreenA + QStringLiteral("/1")};
+        for (const Mode mode : {Mode::Snapping, Mode::Autotile}) {
+            QVERIFY(settings->setDisabledDesktops(mode, off));
+        }
+
+        const auto done = runtime->layoutService()->chooseMode(kScreenA, 1, QString(), int(Mode::Autotile));
+        QVERIFY(!done);
+        QCOMPARE(done.error(), PhosphorEngineRuntime::LayoutService::ModeChoiceFault::ModeRule);
+        QVERIFY(isAssignmentUnchanged());
+        QCOMPARE(settings->disabledDesktops(Mode::Snapping), off);
+        QCOMPARE(settings->disabledDesktops(Mode::Autotile), off);
+        // The key writes nothing too, with the desktop off and on.
+        runtime->controlService()->toggleAutotileForScreen(kScreenA);
+        QVERIFY(isAssignmentUnchanged());
+        for (const Mode mode : {Mode::Snapping, Mode::Autotile}) {
+            QVERIFY(settings->setDisabledDesktops(mode, {}));
+        }
+        runtime->controlService()->toggleAutotileForScreen(kScreenA);
+        QVERIFY(isAssignmentUnchanged());
+
+        QVERIFY(settings->setDisabledDesktops(Mode::Snapping, off));
+        QVERIFY(runtime->layoutService()->chooseMode(kScreenA, 1, QString(), int(Mode::Snapping)));
+        QVERIFY(settings->disabledDesktops(Mode::Snapping).isEmpty());
+    }
+
+    /// The windows of a split monitor are on its parts, and the parts have their own entries in the lists.
+    void choiceOfAModeTurnsThePartsOfAMonitorOn()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        const PhosphorScreens::VirtualScreenConfig split = twoPartsOfScreenA();
+        settings->setVirtualScreenConfig(kScreenA, split);
+        const auto clearSplit = qScopeGuard([settings] {
+            settings->setVirtualScreenConfigs({});
+            settings->save();
+        });
+        QCoreApplication::processEvents();
+        QVERIFY(runtime->screenManager()->hasVirtualScreens(kScreenA));
+        const QString left = split.screens.at(0).id;
+        const QString right = split.screens.at(1).id;
+        // The right part has an assignment of its own, so the choice for the monitor is not for it.
+        PhosphorZones::AssignmentEntry own;
+        own.mode = Mode::Snapping;
+        runtime->layoutManager()->setAssignmentEntryDirect(right, 1, QString(), own);
+        for (const Mode mode : {Mode::Snapping, Mode::Autotile}) {
+            QVERIFY(settings->setDisabledDesktops(mode, {left + QStringLiteral("/1"), right + QStringLiteral("/1")}));
+        }
+        PhosphorEngineRuntime::LayoutService* const layouts = runtime->layoutService();
+        QVERIFY(layouts->chooseMode(kScreenA, 1, QString(), int(Mode::Autotile)));
+        QCOMPARE(layouts->getModeForScreenDesktop(left, 1), int(Mode::Autotile));
+        QCOMPARE(layouts->getModeForScreenDesktop(right, 1), -1);
+
+        // A rule that sets only a layout for the part gives it no mode, so the part has the mode of the monitor.
+        PhosphorRules::Rule layoutOnly;
+        layoutOnly.id = QUuid::createUuid();
+        layoutOnly.name = QStringLiteral("Tiling layout of the left part");
+        layoutOnly.enabled = true;
+        layoutOnly.priority = 1000000;
+        layoutOnly.match = PhosphorRules::MatchExpression::makeLeaf(PhosphorRules::Field::ScreenId,
+                                                                    PhosphorRules::Operator::Equals, left);
+        PhosphorRules::RuleAction setLayout;
+        setLayout.type = QString(PhosphorEngineRules::ActionType::SetTilingAlgorithm);
+        setLayout.params = QJsonObject{{QString(PhosphorEngineRules::ActionParam::Algorithm), QStringLiteral("bsp")}};
+        layoutOnly.actions.append(setLayout);
+        QVERIFY(installRules(*runtime, {layoutOnly}));
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), own);
+        QCOMPARE(layouts->getModeForScreenDesktop(left, 1), int(Mode::Snapping));
+        QVERIFY(layouts->chooseMode(kScreenA, 1, QString(), int(Mode::Autotile)));
+        QCOMPARE(layouts->getModeForScreenDesktop(left, 1), int(Mode::Autotile));
+        QVERIFY(runtime->ruleService()->setRuleEnabled(layoutOnly.id.toString(), false));
+
+        // Each part that the choice is for is off as a whole.
+        QVERIFY(settings->setDisabledMonitors(Mode::Autotile, {left}));
+        const auto result = layouts->chooseMode(kScreenA, 1, QString(), int(Mode::Autotile));
+        QVERIFY(!result);
+        QCOMPARE(result.error(), PhosphorEngineRuntime::LayoutService::ModeChoiceFault::ScreenOff);
+
+        // Each part has an assignment of its own, so the choice for the monitor changes none.
+        QVERIFY(settings->setDisabledMonitors(Mode::Autotile, {}));
+        runtime->layoutManager()->setAssignmentEntryDirect(left, 1, QString(), own);
+        const auto unused = layouts->chooseMode(kScreenA, 1, QString(), int(Mode::Autotile));
+        QVERIFY(!unused);
+        QCOMPARE(unused.error(), PhosphorEngineRuntime::LayoutService::ModeChoiceFault::ModeRule);
+    }
+
+    void choiceOfAModeForAPartOfAMonitor_data()
+    {
+        QTest::addColumn<bool>("isSaved");
+        QTest::newRow("the monitor has a saved assignment") << true;
+        QTest::newRow("the monitor has one for this session") << false;
+    }
+
+    /// Without a layout, Snapping of each activity does not go before the mode of the monitor.
+    void choiceOfAModeForAPartOfAMonitor()
+    {
+        QFETCH(bool, isSaved);
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        const PhosphorScreens::VirtualScreenConfig split = twoPartsOfScreenA();
+        settings->setVirtualScreenConfig(kScreenA, split);
+        const auto clearSplit = qScopeGuard([settings] {
+            settings->setVirtualScreenConfigs({});
+            settings->save();
+        });
+        QCoreApplication::processEvents();
+        const QString left = split.screens.at(0).id;
+        PhosphorZones::LayoutRegistry* const registry = runtime->layoutManager();
+        PhosphorEngineRuntime::LayoutService* const layouts = runtime->layoutService();
+        const QString work = QStringLiteral("6e1b1a52-0000-4000-8000-000000000001");
+        registry->setCurrentActivity(work);
+        PhosphorZones::LayoutRegistry::AssignmentUpdate ofMonitor;
+        ofMonitor.screenId = kScreenA;
+        ofMonitor.virtualDesktop = 1;
+        ofMonitor.entry.mode = Mode::Autotile;
+        if (isSaved) {
+            QVERIFY(registry->saveAssignmentEntries({ofMonitor}));
+        } else {
+            registry->setSessionAssignmentEntries({ofMonitor});
+        }
+        QCOMPARE(registry->modeForScreen(left, 1, work), Mode::Autotile);
+
+        const auto refused = layouts->chooseMode(left, 1, QString(), int(Mode::Snapping));
+        QCOMPARE(registry->modeForScreen(left, 1, work), Mode::Autotile);
+        QVERIFY(!refused);
+        QCOMPARE(refused.error(), PhosphorEngineRuntime::LayoutService::ModeChoiceFault::ModeRule);
+        QVERIFY(layouts->chooseMode(left, 1, work, int(Mode::Snapping)));
+        QCOMPARE(registry->modeForScreen(left, 1, work), Mode::Snapping);
+    }
+
+    /// A rule of the part has only a tiling layout, so the part uses the zones of its monitor.
+    void choiceOfAModeKeepsTheZonesOfTheMonitor()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        const PhosphorScreens::VirtualScreenConfig split = twoPartsOfScreenA();
+        settings->setVirtualScreenConfig(kScreenA, split);
+        const auto clearSplit = qScopeGuard([settings] {
+            settings->setVirtualScreenConfigs({});
+            settings->save();
+        });
+        QCoreApplication::processEvents();
+        const QString left = split.screens.at(0).id;
+        PhosphorZones::LayoutRegistry* const registry = runtime->layoutManager();
+        auto* const zones = new PhosphorZones::Layout(QStringLiteral("Zones of the monitor"), registry);
+        registry->addLayout(zones);
+        PhosphorRules::Rule ofPart = PhosphorEngineRules::ContextRuleBridge::makeAssignmentRule(
+            QStringLiteral("Tiling layout of the left part"), left, 1, QString(), QStringLiteral("autotile"), QString(),
+            QStringLiteral("bsp"), 1000, QString());
+        ofPart.actions.removeFirst();
+        QVERIFY(installRules(*runtime, {ofPart}));
+        PhosphorZones::AssignmentEntry ofMonitor;
+        ofMonitor.mode = Mode::Snapping;
+        ofMonitor.snappingLayout = zones->id().toString();
+        ofMonitor.tilingAlgorithm = QStringLiteral("master-stack");
+        registry->setAssignmentEntryDirect(kScreenA, 1, QString(), ofMonitor);
+        QCOMPARE(registry->snappingLayoutForScreen(left, 1, QString()), ofMonitor.snappingLayout);
+
+        QVERIFY(runtime->layoutService()->chooseMode(left, 1, QString(), int(Mode::Snapping)));
+        QCOMPARE(registry->snappingLayoutForScreen(left, 1, QString()), ofMonitor.snappingLayout);
+        QCOMPARE(registry->tilingAlgorithmForScreen(left, 1, QString()), QStringLiteral("bsp"));
+    }
+
+    /// The key for the next mode turns the desktop on too. A screen or an activity that is off stays off.
+    void keyForTheModeTurnsTheDesktopOn()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        FakeActivityBackend* activities = nullptr;
+        auto runtime = createHeadlessRuntime(nullptr, 1, nullptr, nullptr, &activities,
+                                             {QStringLiteral("home"), QStringLiteral("work")});
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = Mode::Snapping;
+        entry.tilingAlgorithm = QStringLiteral("bsp");
+        PhosphorZones::LayoutRegistry* const registry = runtime->layoutManager();
+        PhosphorEngineRuntime::LayoutService* const layouts = runtime->layoutService();
+        // Off for the mode that the desktop has, for the next one, or for both.
+        const std::array modes{Mode::Snapping, Mode::Autotile};
+        const QStringList off{kScreenA + QStringLiteral("/1"), kScreenA + QStringLiteral("/2")};
+        const QStringList left{kScreenA + QStringLiteral("/2")};
+        for (const QList<Mode>& listed :
+             {QList<Mode>{Mode::Snapping}, QList<Mode>{Mode::Autotile}, QList<Mode>{Mode::Snapping, Mode::Autotile}}) {
+            QVERIFY(resetRules(*runtime));
+            registry->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
+            for (const Mode mode : modes) {
+                QVERIFY(settings->setDisabledDesktops(mode, listed.contains(mode) ? off : QStringList{}));
+            }
+            QCoreApplication::processEvents();
+
+            // The whole screen is off, so the key changes nothing.
+            QVERIFY(settings->setDisabledMonitors(listed.constFirst(), {kScreenA}));
+            QVERIFY(settings->setDisabledMonitors(Mode::Autotile, {kScreenA}));
+            runtime->controlService()->toggleAutotileForScreen(kScreenA);
+            QCOMPARE(registry->modeForScreen(kScreenA, 1, QString()), Mode::Snapping);
+            for (const Mode mode : modes) {
+                QCOMPARE(settings->disabledDesktops(mode), listed.contains(mode) ? off : QStringList{});
+                QVERIFY(settings->setDisabledMonitors(mode, {}));
+            }
+
+            // Nor when the activity is off, for the mode that the desktop has or for the next one.
+            const QString work = QStringLiteral("work");
+            activities->setCurrentActivityNow(work);
+            QCoreApplication::processEvents();
+            for (const Mode mode : modes) {
+                QVERIFY(settings->setDisabledActivities(mode, {kScreenA + QStringLiteral("/work")}));
+                runtime->controlService()->toggleAutotileForScreen(kScreenA);
+                QCOMPARE(registry->modeForScreen(kScreenA, 1, work), Mode::Snapping);
+                for (const Mode other : modes) {
+                    QCOMPARE(settings->disabledDesktops(other), listed.contains(other) ? off : QStringList{});
+                }
+                QVERIFY(settings->setDisabledActivities(mode, {}));
+            }
+            activities->setCurrentActivityNow(QStringLiteral("home"));
+            QCoreApplication::processEvents();
+
+            runtime->controlService()->toggleAutotileForScreen(kScreenA);
+            QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, 1), int(Mode::Autotile));
+            QCOMPARE(registry->tilingAlgorithmForScreen(kScreenA, 1, QString()), QStringLiteral("bsp"));
+            for (const Mode mode : modes) {
+                QCOMPARE(settings->disabledDesktops(mode), listed.contains(mode) ? left : QStringList{});
+            }
+        }
     }
 
     void snapAssistCandidatesFromEngine()

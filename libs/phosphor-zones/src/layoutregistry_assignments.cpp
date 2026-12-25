@@ -735,10 +735,13 @@ bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& update
     }
 
     rereadRulesAfterFailure();
+    return saveAssignmentEntries(updates, m_ruleStore->ruleSet().rules());
+}
 
+bool LayoutRegistry::saveAssignmentEntries(const QList<AssignmentUpdate>& updates, QList<PWR::Rule> rules)
+{
     const OwnRuleWrite ownWrite(this);
     const auto sessionBefore = m_sessionAssignments;
-    QList<PWR::Rule> rules = m_ruleStore->ruleSet().rules();
     QSet<QPair<QString, int>> affected;
 
     for (const AssignmentUpdate& update : updates) {
