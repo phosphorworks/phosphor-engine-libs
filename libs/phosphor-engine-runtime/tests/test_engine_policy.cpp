@@ -1488,6 +1488,52 @@ private Q_SLOTS:
         QVERIFY(!record->freeGeometryFor(kScreenA).isValid());
     }
 
+    /// A free window that filled its output is back on the zone that it was in,
+    /// and nothing reported the state again. That close is not a free one.
+    void closeOnAZoneAfterAFreeWindowFilledItsOutput()
+    {
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        runtime->settings()->setSnappingEnabled(true);
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::WindowTracker* const tracker = runtime->windowTracker();
+        tracker->seedScreenDesktop(kScreenA, 1);
+        const QString zone = installTwoZoneLayout(*runtime, kScreenA)->zones().at(0)->id().toString();
+        const QRect zoneFrame = tracker->service()->zoneGeometry(zone, kScreenA);
+        const QRect output(0, 0, 2560, 1440);
+        const QString instance = QStringLiteral("back");
+        const QString app = QStringLiteral("org.example.back");
+        const QString id = app + QLatin1Char('|') + instance;
+        const auto record = [tracker, &id]() {
+            const auto placement = std::as_const(*tracker->service()).placementStore().peekExact(id);
+            return placement ? placement->toJson() : QJsonObject();
+        };
+        pushWindow(*runtime, instance, app, instance, zoneFrame, 1, WindowType::Normal, kShown);
+        runtime->snapService()->windowSnapped(id, zone, kScreenA);
+        tracker->setFrameGeometry(id, zoneFrame.x(), zoneFrame.y(), zoneFrame.width(), zoneFrame.height());
+        tracker->captureWindowPlacement(id, kScreenA);
+        runtime->snapService()->windowUnsnapped(id);
+        pushWindow(*runtime, instance, app, instance, output, 1, WindowType::Normal, kMaximized);
+        QVERIFY(!tracker->isSettledManagedFrame(id, output));
+
+        const QJsonObject before = record();
+        QVERIFY(!before.isEmpty());
+        tracker->notifyWindowResized(id, output.x(), output.y(), output.width(), output.height(), zoneFrame.x(),
+                                     zoneFrame.y(), zoneFrame.width(), zoneFrame.height());
+        QVERIFY(tracker->service()->isManagedFrame(id, zoneFrame));
+        // A free close puts the screen of the close into the record.
+        tracker->captureWindowPlacement(id, kScreenB);
+        QCOMPARE(record(), before);
+        // The same window closes free when it fills its output.
+        tracker->setFrameGeometry(id, output.x(), output.y(), output.width(), output.height());
+        tracker->captureWindowPlacement(id, kScreenB);
+        QVERIFY(record() != before);
+    }
+
     /// A free position at the corner of the zone stays one when the window goes
     /// back to it.
     void freePositionAtTheCornerOfAZone_staysFree()
