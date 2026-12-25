@@ -1400,6 +1400,114 @@ private Q_SLOTS:
         QVERIFY2(fx.zones().at(index).width() >= expected, qPrintable(QString::number(fx.zones().at(index).width())));
     }
 
+    /// The output is parked again during a return, with the same desktop out of view. The return must leave the new
+    /// park alone, so the next return finds the window there.
+    void olderReturnLeavesTheNewerPark()
+    {
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(0);
+        AutotileEngine& engine = fx.engine;
+        const auto holdOnBothDesktops = [&engine, wid] {
+            engine.setCurrentDesktop(2);
+            engine.reconcileWindowMemberships(wid, [](const QString&) {
+                PhosphorEngine::DesktopSpan s;
+                s.known = true;
+                s.desktops = {1, 2};
+                return s;
+            });
+            engine.setCurrentDesktop(1);
+        };
+        const auto isOnSecond = [&engine, wid] {
+            const auto* const state = engine.stateForContext(kScreen, 2, QString());
+            return state && state->managedWindows().contains(wid);
+        };
+        const auto comesBack = [&engine] {
+            engine.pruneStatesForRemovedScreen(kScreen);
+            engine.setAutotileScreens(QSet<QString>{kScreen});
+            engine.setCurrentDesktop(1);
+        };
+        fx.openWindows({0, 0});
+        holdOnBothDesktops();
+        QVERIFY(isOnSecond());
+        QCOMPARE(engine.parkOutput(kScreen).size(), 2);
+        comesBack();
+        int calls = 0;
+        bool wasOnSecond = false;
+        QObject::connect(&engine, &AutotileEngine::windowFloatingStateSynced, &engine, [&] {
+            if (++calls == 1) {
+                holdOnBothDesktops();
+                wasOnSecond = isOnSecond();
+                engine.parkOutput(kScreen);
+            }
+        });
+        QVERIFY(engine.readoptParked(wid, kScreen, kScreen));
+        QVERIFY(calls > 0 && wasOnSecond);
+        comesBack();
+        QVERIFY(!isOnSecond());
+        QVERIFY(engine.readoptParked(wid, kScreen, kScreen));
+        QVERIFY(isOnSecond());
+    }
+
+    /// The re-seat of a window tells its float state. A slot of that signal
+    /// can change the park: the output goes away again, or another parked
+    /// window closes. The newest entry of the output counts.
+    void parkChangesWhileAWindowComesBack_data()
+    {
+        QTest::addColumn<bool>("isParkedAgain");
+        QTest::newRow("output parked again") << true;
+        QTest::newRow("last other window of a context dropped") << false;
+    }
+
+    void parkChangesWhileAWindowComesBack()
+    {
+        QFETCH(bool, isParkedAgain);
+        EngineFixture fx;
+        const QString wid = EngineFixture::windowId(0);
+        const QString other = EngineFixture::windowId(1);
+        fx.openWindows({0, 0});
+        for (const int desktop : {2, 3}) {
+            fx.engine.setCurrentDesktop(desktop);
+            fx.engine.reconcileWindowMemberships(wid, [&](const QString& w) {
+                PhosphorEngine::DesktopSpan s;
+                s.known = true;
+                s.desktops = w == wid ? QSet<int>{1, 2, 3} : QSet<int>{1};
+                return s;
+            });
+            fx.engine.retile(kScreen);
+            QCoreApplication::processEvents();
+            QVERIFY(fx.state()->containsWindow(wid));
+        }
+        fx.engine.setCurrentDesktop(1);
+        QCOMPARE(fx.engine.parkOutput(kScreen).size(), 2);
+        fx.engine.pruneStatesForRemovedScreen(kScreen);
+        fx.engine.setAutotileScreens(QSet<QString>{kScreen});
+        fx.engine.setCurrentDesktop(1);
+
+        int calls = 0;
+        // The lambda takes no type of this file, because a unity build warns about one.
+        AutotileEngine& engine = fx.engine;
+        QObject::connect(&engine, &AutotileEngine::windowFloatingStateSynced, &engine,
+                         [&engine, &calls, isParkedAgain, other] {
+                             if (++calls > 1) {
+                                 return;
+                             }
+                             if (isParkedAgain) {
+                                 engine.parkOutput(kScreen);
+                             } else {
+                                 engine.dropParked(other, kScreen, 0, QString());
+                             }
+                         });
+        QVERIFY(fx.engine.readoptParked(wid, kScreen, kScreen));
+        QVERIFY(calls > 0);
+        QVERIFY(fx.state()->containsWindow(wid));
+        // The output parked again holds the window for its one new context.
+        QCOMPARE(fx.engine.hasParked(wid, kScreen), isParkedAgain);
+        for (const int desktop : {2, 3}) {
+            const auto* const state = fx.engine.stateForContext(kScreen, desktop, QString());
+            QCOMPARE(state && state->managedWindows().contains(wid), !isParkedAgain);
+        }
+    }
+
     /// With "respect minimum size" off, the layout ignores the minimums and
     /// nothing overflows.
     void respectMinimumOffDoesNotOverflow()
