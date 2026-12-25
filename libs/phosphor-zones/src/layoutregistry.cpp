@@ -71,7 +71,8 @@ void LayoutRegistry::initCommon()
 
     // An outside edit of an assignment rule replaces the session switches
     // that cover it, as a saved assignment write does.
-    m_assignmentRuleSnapshot = assignmentRulesById();
+    m_placementRuleSnapshot = placementRulesById();
+    m_placementRuleOrder = ruleOrder(m_placementRuleSnapshot);
     connect(m_ruleStore, &PhosphorRules::RuleStore::rulesChanged, this, &LayoutRegistry::onRulesChangedForSession);
 }
 

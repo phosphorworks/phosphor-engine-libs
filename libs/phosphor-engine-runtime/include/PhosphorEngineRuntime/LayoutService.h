@@ -152,6 +152,11 @@ public:
     /// compares once. Not a bus slot.
     void scheduleScreenStatesCheck();
 
+    /// Queue @ref screenLayoutChanged for each screen and desktop of @p contexts, as LayoutRegistry::outsideRuleEdit
+    /// gives them. Nothing else tells about a desktop out of view. The signals go out with the comparison of
+    /// @ref scheduleScreenStatesCheck, except for a context that a new assignment announces before. Not a bus slot.
+    void announceRuleEdit(const QSet<QPair<QString, int>>& contexts);
+
     /// Drop a comparison @ref scheduleScreenStatesCheck queued and has not
     /// run yet. EngineRuntime::stop calls it, so no signal goes out after the
     /// daemon's teardown has begun. Not a bus slot.
@@ -520,6 +525,8 @@ Q_SIGNALS:
      */
     void layoutDeleted(const QString& layoutId);
 
+    /// The assignment of @p virtualDesktop of @p screenId changed. Desktop 0 is each desktop of the screen. A desktop
+    /// can have an assignment of its own, so a client reads the state of the desktops that it shows again.
     void screenLayoutChanged(const QString& screenId, const QString& layoutId, int virtualDesktop);
 
     /**
@@ -863,6 +870,8 @@ private:
     /// before the first).
     QTimer m_screenStatesCheck;
     QString m_lastScreenStatesJson;
+    /// The contexts that announceRuleEdit queued.
+    QSet<QPair<QString, int>> m_editedContexts;
 
     // Suppress screenLayoutChanged D-Bus signal while a settings-driven save
     // batch is in flight (armed via the setSaveBatchMode slot around a batch

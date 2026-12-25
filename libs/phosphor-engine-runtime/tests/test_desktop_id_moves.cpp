@@ -37,24 +37,31 @@
 #include <PhosphorRules/RuleSet.h>
 #include <PhosphorRules/RuleStore.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
+#include <PhosphorScreens/Manager.h>
+#include <PhosphorScreens/ScreenIdentity.h>
+#include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorSnapEngine/PlacementDirective.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorWorkspaces/IVirtualDesktopBackend.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
+#include <PhosphorZones/ScrollingTemplateStore.h>
 #include <PhosphorZones/Zone.h>
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRect>
+#include <QScreen>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QUuid>
 
+#include <algorithm>
 #include <memory>
 #include <optional>
 
@@ -79,6 +86,10 @@ QString desktopId(int n)
 class FakeScreenSource final : public PhosphorScreens::IPhysicalScreenSource
 {
 public:
+    explicit FakeScreenSource(const QString& screenId)
+        : m_screenId(screenId)
+    {
+    }
     QVector<PhysicalScreen> screens() const override
     {
         return {primaryScreen()};
@@ -87,11 +98,14 @@ public:
     {
         return PhysicalScreen{
             .name = QStringLiteral("DP-1"),
-            .identifier = kScreen,
+            .identifier = m_screenId,
             .geometry = QRect(0, 0, 2560, 1440),
             .qscreen = nullptr,
         };
     }
+
+private:
+    QString m_screenId;
 };
 
 class StubLayerShellTransport final : public PhosphorLayer::ILayerShellTransport
@@ -156,6 +170,18 @@ public:
         Q_EMIT desktopRemoved(id);
         Q_EMIT countChanged(int(m_snapshot.desktops.size()));
         return true;
+    }
+
+    /// Add a desktop at the end.
+    void appendDesktopNow()
+    {
+        const int position = int(m_snapshot.desktops.size());
+        const PhosphorWorkspaces::DesktopEntry entry{.position = position,
+                                                     .id = desktopId(position + 1),
+                                                     .name = QStringLiteral("Desktop %1").arg(position + 1)};
+        m_snapshot.desktops.append(entry);
+        Q_EMIT desktopCreated(entry.id, entry.position, entry.name);
+        Q_EMIT countChanged(position + 1);
     }
 
     bool connectToSource() override
@@ -261,6 +287,23 @@ public:
     bool ownDynamicWorkspaces = false;
 };
 
+/// The monitor @p screenId in two parts of the same size.
+PhosphorScreens::VirtualScreenConfig twoParts(const QString& screenId)
+{
+    PhosphorScreens::VirtualScreenConfig split;
+    split.physicalScreenId = screenId;
+    for (int i = 0; i < 2; ++i) {
+        split.screens.append(PhosphorScreens::VirtualScreenDef{
+            .id = screenId + QStringLiteral("/vs:%1").arg(i),
+            .physicalScreenId = screenId,
+            .displayName = QStringLiteral("Part %1").arg(i),
+            .region = QRectF(i * 0.5, 0.0, 0.5, 1.0),
+            .index = i,
+        });
+    }
+    return split;
+}
+
 /// A started headless runtime over three desktops, and the backend it owns.
 struct World
 {
@@ -268,11 +311,11 @@ struct World
     std::unique_ptr<EngineRuntime> runtime;
     bool started = false;
 
-    World()
+    explicit World(const QString& screenId = kScreen)
     {
         EngineRuntime::Platform platform;
         platform.layerShell = std::make_unique<StubLayerShellTransport>();
-        platform.physicalScreens = std::make_unique<FakeScreenSource>();
+        platform.physicalScreens = std::make_unique<FakeScreenSource>(screenId);
         auto backend = std::make_unique<RemovableDesktopBackend>(3);
         desktops = backend.get();
         platform.desktops = std::move(backend);
@@ -2305,6 +2348,250 @@ private Q_SLOTS:
         QVERIFY(world.tracker()->applyOpenDesktopRouting(kWindowId, kScreen));
         QCOMPARE(moves.count(), 0);
         QCOMPARE(world.tracker()->placementZonesByRule(kWindowId, kScreen).targetDesktop, 2);
+    }
+
+    // The rules editor, a client or a new rule file can change the mode of a desktop out of view, or turn it off. A map
+    // of that desktop reads it again only when a signal names the screen, because the states of the screens have only
+    // the desktops in view.
+    void ruleEditForAHiddenDesktop_isAnnounced()
+    {
+        namespace Bridge = PhosphorEngineRules::ContextRuleBridge;
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        PhosphorEngineRuntime::LayoutService* const layouts = world.runtime->layoutService();
+        PhosphorEngineRuntime::RuleService* const rules = world.runtime->ruleService();
+        QTest::qWait(100);
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreen, 2), 0);
+
+        QSignalSpy announced(layouts, &PhosphorEngineRuntime::LayoutService::screenLayoutChanged);
+        const auto add = [rules](const PhosphorRules::Rule& rule) {
+            return rules->addRule(QString::fromUtf8(QJsonDocument(rule.toJson()).toJson(QJsonDocument::Compact)));
+        };
+        const auto announcedDesktops = [&announced] {
+            QTest::qWait(100);
+            QList<int> desktops;
+            for (const QList<QVariant>& signal : std::as_const(announced)) {
+                if (signal.at(0).toString() == kScreen) {
+                    desktops.append(signal.at(2).toInt());
+                }
+            }
+            announced.clear();
+            return desktops;
+        };
+
+        const PhosphorRules::Rule off =
+            Bridge::makeDisableRule(QStringLiteral("Off"), kScreen, 2, QString(), QStringLiteral("snapping"), 1000000);
+        QVERIFY(add(off));
+        QCOMPARE(announcedDesktops(), QList<int>{2});
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreen, 2), -1);
+        QVERIFY(rules->removeRule(off.id.toString()));
+        QCOMPARE(announcedDesktops(), QList<int>{2});
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreen, 2), 0);
+
+        QVERIFY(
+            add(Bridge::makeAssignmentRule(QStringLiteral("Tiles"), kScreen, 3, QString(), QStringLiteral("autotile"),
+                                           QString(), QStringLiteral("bsp"), 1000000, QString())));
+        QCOMPARE(announcedDesktops(), QList<int>{3});
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreen, 3), 1);
+
+        // A desktop in view that goes off keeps its layout, so the signals for the layout in view do not tell it.
+        QVERIFY(add(Bridge::makeDisableRule(QStringLiteral("Off"), kScreen, 1, QString(), QStringLiteral("snapping"),
+                                            1000000)));
+        QCOMPARE(announcedDesktops(), QList<int>{1});
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreen, 1), -1);
+
+        // The template of a strip is its layout.
+        PhosphorZones::ScrollingTemplate strip;
+        strip.id = QUuid::createUuid();
+        strip.name = QStringLiteral("Strip");
+        strip.columns = {{0.6, 0}, {0.4, 1}};
+        const QUuid stripId = world.runtime->layoutManager()->scrollingTemplateStore()->saveTemplate(strip);
+        QVERIFY(!stripId.isNull());
+        const auto scrolls = [](const QString& templateId) {
+            return Bridge::makeAssignmentRule(QStringLiteral("Scrolls"), kScreen, 2, QString(),
+                                              QStringLiteral("scrolling"), QString(), QString(), 1000000, templateId);
+        };
+        QVERIFY(add(scrolls(QString())));
+        QCOMPARE(announcedDesktops(), QList<int>{2});
+        QVERIFY(rules->updateRule(
+            QString::fromUtf8(QJsonDocument(scrolls(stripId.toString()).toJson()).toJson(QJsonDocument::Compact))));
+        QCOMPARE(announcedDesktops(), QList<int>{2});
+
+        // A rule that moves to another desktop changes both.
+        PhosphorRules::Rule moved = scrolls(stripId.toString());
+        moved.match = Bridge::makeContextMatch(kScreen, 3, QString());
+        QVERIFY(rules->updateRule(QString::fromUtf8(QJsonDocument(moved.toJson()).toJson(QJsonDocument::Compact))));
+        QList<int> both = announcedDesktops();
+        std::ranges::sort(both);
+        QCOMPARE(both, (QList<int>{2, 3}));
+
+        // The assignment tells about its own desktop, so an edit at the same time tells only about the other one.
+        QVERIFY(rules->removeRule(Bridge::assignmentRuleIdFor(kScreen, 3, QString()).toString()));
+        world.runtime->layoutManager()->assignLayoutById(kScreen, 2, QString(), QStringLiteral("autotile:bsp"));
+        both = announcedDesktops();
+        std::ranges::sort(both);
+        QCOMPARE(both, (QList<int>{2, 3}));
+        QVERIFY(add(Bridge::makeDisableRule(QStringLiteral("Off"), kScreen, 2, QString(), QStringLiteral("snapping"),
+                                            1000000)));
+        world.runtime->layoutManager()->assignLayoutById(kScreen, 2, QString(), QStringLiteral("autotile:columns"));
+        QCOMPARE(announcedDesktops(), QList<int>{2});
+
+        // A rule for a window changes no desktop, also not one that is new.
+        world.desktops->appendDesktopNow();
+        QTRY_COMPARE(world.runtime->virtualDesktopManager()->desktopCount(), 4);
+        QTest::qWait(100);
+        announced.clear();
+        QVERIFY(world.addRule(PhosphorEngineRules::ActionType::Float, {}));
+        QCOMPARE(announcedDesktops(), QList<int>());
+    }
+
+    // A monitor with no data has the name of its connector as its id. The names of a part of it then have the id of the
+    // monitor too, and a rule for this part still names only this part.
+    void ruleEditForAPartOfAMonitorWithNoData_namesOnlyThisPart()
+    {
+        const QString connector = QStringLiteral("WL-1");
+        QVERIFY(QGuiApplication::primaryScreen());
+        QCOMPARE(QGuiApplication::primaryScreen()->name(), connector);
+        World world(connector);
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        QVERIFY(world.runtime->settings()->setVirtualScreenConfig(connector, twoParts(connector)));
+        const QString left = connector + QStringLiteral("/vs:0"), right = connector + QStringLiteral("/vs:1");
+        QTRY_COMPARE(world.runtime->screenManager()->effectiveScreenIds(), (QStringList{left, right}));
+        QVERIFY(PhosphorScreens::ScreenIdentity::variantsFor(left).contains(connector));
+        QTest::qWait(100);
+
+        QSignalSpy announced(world.runtime->layoutService(),
+                             &PhosphorEngineRuntime::LayoutService::screenLayoutChanged);
+        const auto edit = [&world, &announced](const QString& screenId, int desktop) {
+            announced.clear();
+            const PhosphorRules::Rule off = PhosphorEngineRules::ContextRuleBridge::makeDisableRule(
+                QStringLiteral("Off"), screenId, desktop, QString(), QStringLiteral("snapping"), 1000000);
+            world.runtime->ruleService()->addRule(
+                QString::fromUtf8(QJsonDocument(off.toJson()).toJson(QJsonDocument::Compact)));
+            QTest::qWait(100);
+            QStringList screens;
+            for (const QList<QVariant>& signal : std::as_const(announced)) {
+                screens.append(signal.at(0).toString());
+            }
+            screens.sort();
+            return screens;
+        };
+        QCOMPARE(edit(left, 2), QStringList{left});
+        QCOMPARE(edit(connector, 3), (QStringList{left, right}));
+    }
+
+    // The signal names the screens that exist: a rule can have no screen, or the monitor of virtual screens. An edit
+    // during the save of a client is announced after that save.
+    void ruleEditForAHiddenDesktop_namesEachScreen()
+    {
+        namespace Bridge = PhosphorEngineRules::ContextRuleBridge;
+        using Contexts = QSet<QPair<QString, int>>;
+        World world;
+        QVERIFY(world.start());
+        world.useAllModes(world.addColumns(2));
+        PhosphorEngineRuntime::LayoutService* const layouts = world.runtime->layoutService();
+        PhosphorEngineRuntime::RuleService* const rules = world.runtime->ruleService();
+        QTest::qWait(100);
+
+        QSignalSpy signalsSent(layouts, &PhosphorEngineRuntime::LayoutService::screenLayoutChanged);
+        const auto add = [rules](const PhosphorRules::Rule& rule) {
+            return rules->addRule(QString::fromUtf8(QJsonDocument(rule.toJson()).toJson(QJsonDocument::Compact)));
+        };
+        const auto announced = [&signalsSent] {
+            QTest::qWait(100);
+            Contexts contexts;
+            for (const QList<QVariant>& signal : std::as_const(signalsSent)) {
+                const QPair<QString, int> context(signal.at(0).toString(), signal.at(2).toInt());
+                [&] {
+                    QVERIFY2(!contexts.contains(context), "a context has two signals");
+                }();
+                contexts.insert(context);
+            }
+            signalsSent.clear();
+            return contexts;
+        };
+        const auto off = [](const QString& screenId, int desktop) {
+            return Bridge::makeDisableRule(QStringLiteral("Off"), screenId, desktop, QString(),
+                                           QStringLiteral("snapping"), 1000000);
+        };
+
+        const QStringList screenIds = world.runtime->screenManager()->effectiveScreenIds();
+        QVERIFY(screenIds.contains(kScreen));
+        Contexts everyScreen;
+        for (const QString& screenId : screenIds) {
+            everyScreen.insert({screenId, 2});
+        }
+        QVERIFY(add(off(QString(), 2)));
+        QCOMPARE(announced(), everyScreen);
+
+        // A rule that takes the default layout away also changes the desktop.
+        PhosphorRules::Rule noDefault = off(kScreen, 3);
+        noDefault.id = QUuid::createUuid();
+        PhosphorRules::RuleAction action;
+        action.type = QString(PhosphorEngineRules::ActionType::DefaultLayoutAssignment);
+        action.params.insert(QLatin1String("value"), false);
+        noDefault.actions = {action};
+        QVERIFY(add(noDefault));
+        QCOMPARE(announced(), (Contexts{{kScreen, 3}}));
+
+        layouts->setSaveBatchMode(true);
+        QVERIFY(rules->removeRule(noDefault.id.toString()));
+        QCOMPARE(announced(), Contexts{});
+        layouts->setSaveBatchMode(false);
+        QCOMPARE(announced(), (Contexts{{kScreen, 3}}));
+
+        // An assignment of another activity does not apply now, so the last signal has the layout of the edited rule.
+        PhosphorZones::LayoutRegistry* const registry = world.runtime->layoutManager();
+        const QString here = registry->currentActivity();
+        QVERIFY(add(Bridge::makeAssignmentRule(QStringLiteral("Tiles"), kScreen, 3, here, QStringLiteral("autotile"),
+                                               QString(), QStringLiteral("bsp"), 1000000, QString())));
+        registry->assignLayout(kScreen, 3, QStringLiteral("another-activity"), world.addColumns(3));
+        QTest::qWait(100);
+        QVERIFY(!signalsSent.isEmpty());
+        QCOMPARE(signalsSent.last().at(0).toString(), kScreen);
+        QCOMPARE(signalsSent.last().at(2).toInt(), 3);
+        QCOMPARE(signalsSent.last().at(1).toString(), registry->assignmentIdForScreen(kScreen, 3, here));
+
+        // The end of a session switch of all desktops tells the layout with no activity. The last signal has the one
+        // of the current activity.
+        const QString work = QStringLiteral("work");
+        registry->setCurrentActivity(work);
+        registry->setSessionOnlyLayoutSwitchProvider([] {
+            return true;
+        });
+        {
+            const PhosphorZones::LayoutRegistry::LayoutSwitchScope layoutSwitch(registry);
+            registry->assignLayoutById(kScreen, 0, QString(), QStringLiteral("autotile:columns"));
+        }
+        QVERIFY(registry->hasSessionAssignment(kScreen, 0, QString()));
+        QTest::qWait(100);
+        signalsSent.clear();
+        QVERIFY(add(Bridge::makeAssignmentRule(QStringLiteral("Tiles"), kScreen, 0, work, QStringLiteral("autotile"),
+                                               QString(), QStringLiteral("bsp"), 1000000, QString())));
+        QTest::qWait(100);
+        QVERIFY(!registry->hasSessionAssignment(kScreen, 0, QString()));
+        QVERIFY(registry->assignmentIdForScreen(kScreen, 0, work)
+                != registry->assignmentIdForScreen(kScreen, 0, QString()));
+        QString last;
+        for (const QList<QVariant>& signal : std::as_const(signalsSent)) {
+            if (signal.at(0).toString() == kScreen && signal.at(2).toInt() == 0) {
+                last = signal.at(1).toString();
+            }
+        }
+        QCOMPARE(last, registry->assignmentIdForScreen(kScreen, 0, work));
+        registry->setCurrentActivity(here);
+
+        QVERIFY(world.runtime->settings()->setVirtualScreenConfig(kScreen, twoParts(kScreen)));
+        QTRY_VERIFY(!world.runtime->screenManager()->effectiveScreenIds().contains(kScreen));
+        QTest::qWait(100);
+        signalsSent.clear();
+        QVERIFY(add(off(kScreen, 3)));
+        QCOMPARE(announced(),
+                 (Contexts{{kScreen + QStringLiteral("/vs:0"), 3}, {kScreen + QStringLiteral("/vs:1"), 3}}));
+        QVERIFY(add(off(kScreen + QStringLiteral("/vs:0"), 2)));
+        QCOMPARE(announced(), (Contexts{{kScreen + QStringLiteral("/vs:0"), 2}}));
     }
 };
 

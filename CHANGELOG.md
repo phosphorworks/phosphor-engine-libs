@@ -326,6 +326,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   for it on a hidden desktop of the old screen.
 - `phosphor-tile-engine`, `phosphor-scroll-engine`: the return of a window to an output no longer crashes when the
   output goes away again during the return. The newest place of the window on that output counts.
+- `phosphor-engine-runtime`: a rule edit from outside, such as one of the rules editor, now sends `screenLayoutChanged`
+  for each desktop of a changed rule that sets a layout or a mode, turns a mode off, or decides on the default layout.
+  Desktop 0 is each desktop of the screen. Before, a client did not learn about a desktop out of view.
+  `LayoutRegistry::outsideRuleEdit` has the screens and desktops of the changed rules.
 - `phosphor-tile-engine`: a layout of all screens no longer crashes when a screen goes away in the middle of it, for
   example because a monitor is unplugged just after a change of the settings.
   The same is true for the end of a pin of windows on all desktops, when the desktop that comes has windows of its own.
@@ -443,7 +447,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 - `phosphor-zones`: a saved assignment that ends a session switch of a whole monitor also sends `layoutAssigned` for
   that switch. Before, the layout shortcuts continued from the old layout on the other desktops of the monitor.
   A batch that leaves a saved assignment out ends the session switch that covers it, as a single clear does.
-  The new signal `LayoutRegistry::outsideRuleEdit()` tells of a rule edit that did not come from the registry.
+  The new signal `LayoutRegistry::outsideRuleEdit` tells of a rule edit that did not come from the registry.
 - `phosphor-engine-runtime`, `phosphor-placement-settings`: Restore Defaults changes nothing when `rules.json`
   cannot be written. Before, it reset the other settings and said that nothing was reset. The message now names
   `rules.json`. When `config.json` cannot be written, it puts the lists in `rules.json` back. If that also fails, only
