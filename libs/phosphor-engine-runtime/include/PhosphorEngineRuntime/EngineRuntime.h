@@ -267,8 +267,11 @@ public:
     /// previous bridge is stale, and the session-idle state is pushed again,
     /// since a new bridge starts from its own defaults.
     void compositorConnected(const QString& compositorName);
-    /// A compositor bridge registered since the start. It can be gone again, because
-    /// no transport tells of that.
+    /// The connection of the compositor bridge is gone, and the drag that it
+    /// reported ends. The host calls it when its transport tells of that.
+    void compositorDisconnected();
+    /// A compositor bridge registered, and compositorDisconnected() did not come
+    /// since then. D-Bus does not tell of the end.
     bool hasCompositor() const
     {
         return m_hasCompositor;

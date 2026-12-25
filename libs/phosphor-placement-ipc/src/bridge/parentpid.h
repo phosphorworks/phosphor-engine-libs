@@ -9,10 +9,10 @@
 
 #include <QtGlobal>
 
-namespace PhosphorPlacementDBus::detail {
+namespace PhosphorPlacementIpc {
 
-/// Parse the decimal `PPid:` value from Linux `/proc/<pid>/status` text without
-/// allocating. Returns 0 when the line is missing, malformed, or overflows uint.
+/// Parse the decimal `PPid:` value from Linux `/proc/<pid>/status` text. Returns 0 when the line is missing, malformed,
+/// or overflows uint.
 inline uint parseParentPidFromStatus(std::string_view statusText) noexcept
 {
     constexpr std::string_view kPrefix = "PPid:";
@@ -53,4 +53,4 @@ inline uint parseParentPidFromStatus(std::string_view statusText) noexcept
     return 0;
 }
 
-} // namespace PhosphorPlacementDBus::detail
+} // namespace PhosphorPlacementIpc

@@ -10,6 +10,7 @@
 #include <QFuture>
 #include <QObject>
 #include <QString>
+#include <QtTypes>
 #include <QtCore/qtclasshelpermacros.h>
 
 #include <functional>
@@ -45,6 +46,14 @@ struct HostOptions
     /// at a time. 0 is the default age of the log lines, which the program chooses.
     SupportReport supportReport = {};
     // The target `daemon` exists when one of them is set.
+
+    /// Whether the process is the compositor. The target `bridge` of an
+    /// ExternalBridge host asks it, and without it no process can use the target.
+    /// A host on Wayland takes waylandCompositorCheck() of CompositorProcess.h.
+    std::function<bool(qint64 pid)> isCompositor = {};
+    /// The absolute path of a socket for the pictures of windows that the bridge
+    /// sends as file descriptors. The host makes the socket. Empty is none.
+    QString descriptorSocket = {};
 };
 
 /// The targets of a placement engine, for the routers of its host. The host
@@ -65,7 +74,8 @@ public:
     /// Puts all targets on the router, with their function and event tables.
     /// It can run for more than one router. An event goes to each of them.
     /// False when another object has one of the names, or after the engine
-    /// stopped. The router then has none of the targets.
+    /// stopped. The router then has none of the targets. An ExternalBridge host
+    /// lets the router read lines of BridgeRequestLineBytes.
     [[nodiscard]] bool registerOn(PhosphorIpc::IpcRouter& router);
     /// Takes the targets off each router.
     void unregister();
@@ -80,7 +90,8 @@ public:
     /// of these targets.
     [[nodiscard]] bool hasTarget(const QString& name) const;
     /// While the session is locked, a function runs only when its class allows
-    /// it. A function without a class does not run then.
+    /// it. A function without a class does not run then. The bridge can call each
+    /// function also then. Only the compositor can call the target `bridge`.
     [[nodiscard]] PhosphorIpc::IpcAccess checkAccess(const PhosphorIpc::IpcCallInfo& call) const;
 
 private:

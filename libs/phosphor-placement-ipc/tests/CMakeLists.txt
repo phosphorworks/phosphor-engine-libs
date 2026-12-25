@@ -31,8 +31,22 @@ add_test(NAME PhosphorPlacementIpc::Types COMMAND test_placement_ipc_types)
 phosphor_apply_test_isolation(test_placement_ipc_types PhosphorPlacementIpc::Types)
 set_property(TEST PhosphorPlacementIpc::Types APPEND PROPERTY LABELS "phosphorplacementipc")
 
+# The transport of a compositor and the values on its socket, with no engine.
+add_executable(test_placement_ipc_transport test_placement_ipc_transport.cpp)
+target_link_libraries(test_placement_ipc_transport
+    PRIVATE
+        PhosphorPlacementIpcBridge::PhosphorPlacementIpcBridge
+        PhosphorProtocol::PhosphorProtocol
+        Qt6::DBus
+        Qt6::Test
+)
+set_target_properties(test_placement_ipc_transport PROPERTIES AUTOMOC ON)
+add_test(NAME PhosphorPlacementIpc::Transport COMMAND test_placement_ipc_transport)
+phosphor_apply_test_isolation(test_placement_ipc_transport PhosphorPlacementIpc::Transport)
+set_property(TEST PhosphorPlacementIpc::Transport APPEND PROPERTY LABELS "phosphorplacementipc")
+
 # Each one has an engine without a display.
-foreach(name IN ITEMS Host Writes Edits Layouts Settings)
+foreach(name IN ITEMS Host Writes Edits Layouts Settings Bridge)
     string(TOLOWER ${name} suffix)
     set(test test_placement_ipc_${suffix})
     add_executable(${test} ${test}.cpp placementipcfixture.h)
@@ -59,3 +73,17 @@ foreach(name IN ITEMS Host Writes Edits Layouts Settings)
     phosphor_append_test_environment(PhosphorPlacementIpc::${name} "QT_QPA_PLATFORM=offscreen")
     set_property(TEST PhosphorPlacementIpc::${name} APPEND PROPERTY LABELS "phosphorplacementipc")
 endforeach()
+
+# A program with a child and a grandchild. The test runs it under the names of
+# the wrapper of KWin.
+add_executable(placement_ipc_process_tree processtree.cpp)
+# It has no Qt, and the shared header has.
+set_target_properties(placement_ipc_process_tree PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
+target_link_libraries(test_placement_ipc_bridge
+    PRIVATE
+        PhosphorPlacementIpcBridge::PhosphorPlacementIpcBridge
+        Qt6::DBus
+)
+add_dependencies(test_placement_ipc_bridge placement_ipc_process_tree)
+target_compile_definitions(test_placement_ipc_bridge
+    PRIVATE "PROCESS_TREE_PROGRAM=\"$<TARGET_FILE:placement_ipc_process_tree>\"")

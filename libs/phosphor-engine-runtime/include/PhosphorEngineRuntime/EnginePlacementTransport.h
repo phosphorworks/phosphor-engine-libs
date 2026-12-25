@@ -16,6 +16,8 @@
 #include <QVector>
 
 #include <functional>
+#include <memory>
+#include <vector>
 
 namespace PhosphorEngineRuntime {
 
@@ -70,6 +72,17 @@ public:
         return m_capabilities;
     }
 
+    /// The call of callAsync(), with the reply as its result. A host that
+    /// carries the calls of a compositor in another process uses it.
+    [[nodiscard]] PhosphorCompositor::TransportReply call(const QString& interface, const QString& method,
+                                                          const QVariantList& args);
+
+    using SignalHandler = std::function<void(const QVariantList& args)>;
+    /// Runs @p handler inside each emission of the signal, where connectSignal()
+    /// queues it. So the handler ran for each signal of a call before call()
+    /// returns. False when nothing sends the signal. detach() ends it.
+    bool observeSignal(const QString& interface, const QString& signalName, SignalHandler handler);
+
     // IPlacementTransport
     void callAsync(QObject* context, const QString& interface, const QString& method, const QVariantList& args,
                    ReplyCallback onReply, int timeoutMs = -1) override;
@@ -103,6 +116,7 @@ Q_SIGNALS:
     void virtualScreensChanged(const QString& physicalScreenId);
 
 private:
+    class SignalObserver;
     struct TrackedConnection
     {
         QPointer<QObject> sender;
@@ -148,6 +162,7 @@ private:
     QPointer<QObject> m_relayedScreenManager;
     QVector<QMetaObject::Connection> m_screenRelayConns;
     QVector<TrackedConnection> m_signalConnections;
+    std::vector<std::unique_ptr<SignalObserver>> m_observers;
 
     QString m_bridgeName;
     QString m_bridgeVersion;

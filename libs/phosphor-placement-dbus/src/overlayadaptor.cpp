@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorPlacementDBus/OverlayAdaptor.h>
-#include "procpid_p.h"
 #include <PhosphorEngineRuntime/OverlayControlService.h>
 #include <PhosphorPlacementDBus/DBusHelpers.h>
 #include <PhosphorEngineRuntime/Lookups.h>
@@ -22,107 +21,12 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusServiceWatcher>
-#include <QFile>
-#include <QFileInfo>
-#include <QGuiApplication>
 #include <QTimer>
 #include <QUuid>
-
-#include <array>
-#include <cerrno>
-#include <charconv>
-#include <cstring>
-#include <string_view>
-
-#include <fcntl.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#include <wayland-client-core.h>
 
 namespace PhosphorPlacementDBus {
 
 using namespace PhosphorEngineRuntime;
-
-namespace {
-
-/// This process's own Wayland connection, or null off Wayland (the
-/// offscreen platform, or before the platform is up).
-wl_display* ownWaylandConnection()
-{
-    auto* const app = qobject_cast<QGuiApplication*>(QCoreApplication::instance());
-    auto* const wayland = app ? app->nativeInterface<QNativeInterface::QWaylandApplication>() : nullptr;
-    return wayland ? wayland->display() : nullptr;
-}
-
-/// The pid at the other end of the socket @p fd, from the kernel's peer
-/// credentials, or 0 when it gives none.
-uint peerPid(int fd)
-{
-    ucred credentials{};
-    socklen_t size = sizeof(credentials);
-    if (fd < 0 || getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &credentials, &size) != 0 || size != sizeof(credentials)
-        || credentials.pid <= 0) {
-        return 0;
-    }
-    return static_cast<uint>(credentials.pid);
-}
-
-/// The parent of @p pid, from the PPid line of /proc/<pid>/status, which the
-/// kernel shows for an undumpable process too, or 0. Nothing else of the
-/// process is read. The line is the kernel's "PPid:" and decimal digits, and
-/// anything else in it answers 0.
-uint parentPid(uint pid)
-{
-    // Format "/proc/<pid>/status" into a stack buffer (max 10 digits for uint32
-    // -> 23 bytes including NUL) to avoid QString and QByteArray heap churn.
-    std::array<char, 32> path{};
-    static constexpr std::string_view kProcPrefix = "/proc/";
-    static constexpr std::string_view kStatusSuffix = "/status";
-    std::memcpy(path.data(), kProcPrefix.data(), kProcPrefix.size());
-    char* const numStart = path.data() + kProcPrefix.size();
-    char* const numLimit = path.data() + path.size() - kStatusSuffix.size() - 1;
-    const auto [numEnd, ec] = std::to_chars(numStart, numLimit, pid);
-    if (ec != std::errc{}) {
-        return 0;
-    }
-    std::memcpy(numEnd, kStatusSuffix.data(), kStatusSuffix.size());
-    numEnd[kStatusSuffix.size()] = '\0';
-
-    int fd = -1;
-    do {
-        fd = ::open(path.data(), O_RDONLY | O_CLOEXEC);
-    } while (fd < 0 && errno == EINTR);
-    if (fd < 0) {
-        return 0;
-    }
-
-    // Read up to 4 KiB instead of using stat size. Files in /proc report size
-    // 0, and PPid sits near the top.
-    std::array<char, 4096> buffer{};
-    std::size_t total = 0;
-    while (total < buffer.size()) {
-        const ssize_t n = ::read(fd, buffer.data() + total, buffer.size() - total);
-        if (n > 0) {
-            total += static_cast<std::size_t>(n);
-            continue;
-        }
-        if (n < 0 && errno == EINTR) {
-            continue;
-        }
-        break;
-    }
-    ::close(fd);
-    return detail::parseParentPidFromStatus(std::string_view(buffer.data(), total));
-}
-
-/// The file name of the executable @p pid runs, empty when its
-/// /proc/<pid>/exe does not read (an undumpable process).
-QString executableName(uint pid)
-{
-    return QFileInfo(QFile::symLinkTarget(QStringLiteral("/proc/%1/exe").arg(pid))).fileName();
-}
-
-} // namespace
 
 OverlayAdaptor::OverlayAdaptor(OverlayControlService* service, IOverlayService* overlay, QObject* parent,
                                bool externalCompositorAuth)
@@ -344,37 +248,9 @@ void OverlayAdaptor::setCompositorResolverForTesting(CompositorResolver resolver
     m_compositorResolver = std::move(resolver);
 }
 
-bool OverlayAdaptor::isKwinWaylandWrapper(QStringView executable)
-{
-    static constexpr QLatin1StringView Wrapper("kwin_wayland_wrapper");
-    // wrapProgram's hidden name for the binary is "." + name + "-wrapped".
-    // A second wrap appends "_" to the name it moves the first script to,
-    // but that file is a script, and the binary keeps the first name.
-    static constexpr QLatin1StringView NixPrefix(".");
-    static constexpr QLatin1StringView NixSuffix("-wrapped");
-    if (executable == Wrapper) {
-        return true;
-    }
-    return executable.size() == NixPrefix.size() + Wrapper.size() + NixSuffix.size() && executable.startsWith(NixPrefix)
-        && executable.endsWith(NixSuffix) && executable.sliced(NixPrefix.size(), Wrapper.size()) == Wrapper;
-}
-
 OverlayAdaptor::Compositor OverlayAdaptor::compositor()
 {
-    if (m_compositorResolver) {
-        return m_compositorResolver();
-    }
-    wl_display* const display = ownWaylandConnection();
-    const int fd = display ? wl_display_get_fd(display) : -1;
-    if (display != m_compositorDisplay || fd != m_compositorFd) {
-        m_compositorDisplay = display;
-        m_compositorFd = fd;
-        m_compositor.pid = peerPid(fd);
-        m_compositor.trustsChildren = m_compositor.pid != 0 && isKwinWaylandWrapper(executableName(m_compositor.pid));
-        qCDebug(lcDbus) << "compositor: pid" << m_compositor.pid << "trusts its children"
-                        << m_compositor.trustsChildren;
-    }
-    return m_compositor;
+    return m_compositorResolver ? m_compositorResolver() : m_compositor.current();
 }
 
 bool OverlayAdaptor::authenticateKwinSender(QLatin1StringView member)
@@ -466,19 +342,13 @@ bool OverlayAdaptor::trustIfCompositor(const QDBusConnection& bus, const QString
         return false;
     }
     m_noCompositorLogged = false;
-    // Plasma's kwin_wayland_wrapper holds the socket and runs kwin_wayland,
-    // the process the effect lives in, as its only child. A compositor that
-    // is not the wrapper lends its children nothing: kwin itself starts
-    // Xwayland and the input method. A grandchild never passes.
-    const bool isCompositor = pid == trusted.pid;
-    const uint parent = isCompositor ? 0 : parentPid(pid);
-    if (!isCompositor && !(trusted.trustsChildren && parent != 0 && parent == trusted.pid)) {
+    if (!PhosphorPlacementIpc::isCompositor(trusted, pid)) {
         if (!m_refusalLogged) {
             m_refusalLogged = true;
-            qCWarning(lcDbus) << "trustIfCompositor: rejecting" << uniqueName << "pid=" << pid << "parent=" << parent
+            qCWarning(lcDbus) << "trustIfCompositor: rejecting" << uniqueName << "pid=" << pid
                               << "- the compositor is pid" << trusted.pid << "(further refusals log at debug)";
         } else {
-            qCDebug(lcDbus) << "trustIfCompositor: rejecting" << uniqueName << "pid=" << pid << "parent=" << parent;
+            qCDebug(lcDbus) << "trustIfCompositor: rejecting" << uniqueName << "pid=" << pid;
         }
         return false;
     }

@@ -36,6 +36,7 @@
 #include <QUuid>
 
 #include <algorithm>
+#include <memory>
 #include <utility>
 
 namespace PhosphorEngineRuntime {
@@ -101,6 +102,44 @@ bool isRelayedScreenSignal(const QString& signalName)
 
 } // namespace
 
+/// Takes a signal with any arguments. It has no Q_OBJECT, so the signal arrives
+/// as the first method after the ones of QObject, as in QSignalSpy.
+class EnginePlacementTransport::SignalObserver final : public QObject
+{
+public:
+    SignalObserver(const QMetaMethod& signal, SignalHandler handler)
+        : m_signal(signal)
+        , m_handler(std::move(handler))
+    {
+    }
+
+    int qt_metacall(QMetaObject::Call call, int id, void** arguments) override
+    {
+        id = QObject::qt_metacall(call, id, arguments);
+        if (id < 0 || call != QMetaObject::InvokeMetaMethod) {
+            return id;
+        }
+        if (id == 0) {
+            QVariantList values;
+            values.reserve(m_signal.parameterCount());
+            for (int i = 0; i < m_signal.parameterCount(); ++i) {
+                const QMetaType type = m_signal.parameterMetaType(i);
+                const void* const value = arguments[i + 1];
+                values.append(type == QMetaType::fromType<QVariant>() ? *static_cast<const QVariant*>(value)
+                                                                      : QVariant(type, value));
+            }
+            // The handler can end the engine, and this object with it.
+            const SignalHandler handler = m_handler;
+            handler(values);
+        }
+        return -1;
+    }
+
+private:
+    const QMetaMethod m_signal;
+    const SignalHandler m_handler;
+};
+
 EnginePlacementTransport::EnginePlacementTransport(EngineRuntime* runtime, QObject* parent)
     : QObject(parent)
     , m_runtime(runtime)
@@ -140,6 +179,7 @@ void EnginePlacementTransport::detach()
         }
     }
     m_signalConnections.clear();
+    m_observers.clear();
     m_runtime.clear();
 }
 
@@ -268,6 +308,35 @@ QObject* EnginePlacementTransport::signalSenderForInterface(const QString& inter
         return m_runtime->layoutService();
     }
     return nullptr;
+}
+
+PhosphorCompositor::TransportReply EnginePlacementTransport::call(const QString& interface, const QString& method,
+                                                                  const QVariantList& args)
+{
+    return dispatchCall(interface, method, args);
+}
+
+bool EnginePlacementTransport::observeSignal(const QString& interface, const QString& signalName, SignalHandler handler)
+{
+    QObject* const sender = signalSenderForInterface(interface, signalName);
+    if (!sender || !handler) {
+        return false;
+    }
+    const QMetaObject* const meta = sender->metaObject();
+    for (int i = 0; i < meta->methodCount(); ++i) {
+        const QMetaMethod signal = meta->method(i);
+        if (signal.methodType() != QMetaMethod::Signal || signal.name() != signalName.toUtf8()) {
+            continue;
+        }
+        auto observer = std::make_unique<SignalObserver>(signal, std::move(handler));
+        if (!QMetaObject::connect(sender, i, observer.get(), QObject::staticMetaObject.methodCount(),
+                                  Qt::DirectConnection)) {
+            return false;
+        }
+        m_observers.push_back(std::move(observer));
+        return true;
+    }
+    return false;
 }
 
 void EnginePlacementTransport::callAsync(QObject* context, const QString& interface, const QString& method,

@@ -258,4 +258,12 @@ void EngineRuntime::compositorConnected(const QString& compositorName)
     }
 }
 
+void EngineRuntime::compositorDisconnected()
+{
+    m_hasCompositor = false;
+    if (m_dragResolver) {
+        m_dragResolver->clearForCompositorReconnect();
+    }
+}
+
 } // namespace PhosphorEngineRuntime

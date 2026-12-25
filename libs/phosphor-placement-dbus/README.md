@@ -8,9 +8,10 @@ session bus connection for external-bridge daemons and in-process compositors.
 
 ## Responsibility
 
-`phosphor-placement-dbus` owns the `QDBusAbstractAdaptor` server bindings, bus-caller authorization helpers, Wayland
-peer authentication, and the `PlacementDBusHost` registration wrapper. Keeping these server bindings in this library
-prevents non-server consumers of `phosphor-engine-runtime` from pulling in the D-Bus adaptors and Wayland peer checks.
+`phosphor-placement-dbus` owns the `QDBusAbstractAdaptor` server bindings, bus-caller authorization helpers, and
+the `PlacementDBusHost` registration wrapper. `phosphor-placement-ipc` tells which process the compositor is. Keeping
+these server bindings in this library prevents non-server consumers of `phosphor-engine-runtime` from pulling in the
+D-Bus adaptors.
 
 ## Key types
 
@@ -34,8 +35,8 @@ In `HostMode::InProcessCompositor`, `CompositorBridgeAdaptor` refuses external D
 
 ## Dependencies
 
-- `Qt6::Core`, `Qt6::DBus`, `Qt6::Gui`
+- `Qt6::Core`, `Qt6::DBus`
 - `PhosphorEngineRuntime::PhosphorEngineRuntime`
+- `PhosphorPlacementIpcHost::PhosphorPlacementIpcHost`, which tells the process of the compositor
 - `PhosphorProtocol::PhosphorProtocol`
 - `PhosphorScreens::PhosphorScreens`
-- `Wayland::Client`
