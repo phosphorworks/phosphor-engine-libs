@@ -186,8 +186,11 @@ void AutotileEngine::retile(const QString& screenId)
 
     if (screenId.isEmpty()) {
         // Retile autotile screens only (current desktop/activity)
-        for (const QString& screen : m_autotileScreens) {
-            if (m_states.containsKey(currentKeyForScreen(screen))) {
+        // From a copy: a layout emits signals at once, and a slot that calls
+        // setAutotileScreens replaces the set.
+        const QSet<QString> screens = m_autotileScreens;
+        for (const QString& screen : screens) {
+            if (isAutotileScreen(screen) && m_states.containsKey(currentKeyForScreen(screen))) {
                 retileScreen(screen);
             }
         }
