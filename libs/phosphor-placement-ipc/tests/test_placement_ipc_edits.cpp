@@ -1034,6 +1034,15 @@ private Q_SLOTS:
         QCOMPARE(stateB2->desktop, 2);
         QVERIFY(stateB2->snappingLayoutId.isEmpty());
         QVERIFY(!stateB2->layoutIdExplicit);
+        QCOMPARE(stateB2->mode, kSnapping);
+
+        // The user turns the placement off on that desktop.
+        QVERIFY(m_runtime->settings()->setDisabledDesktops(EngineMode::Snapping, {kScreenB + QLatin1String("/2")}));
+        const QList<ScreenStateInfo> offStates = listFromJson<ScreenStateInfo>(assignments("states").result.toArray());
+        const auto off = std::ranges::find(offStates, kScreenB, &ScreenStateInfo::screen);
+        QVERIFY(off != offStates.end());
+        QCOMPARE(off->mode, QString(Mode::Off));
+        QCOMPARE(off->assignedMode, kSnapping);
     }
 
 private:

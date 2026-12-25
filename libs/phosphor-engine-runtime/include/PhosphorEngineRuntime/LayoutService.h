@@ -127,6 +127,17 @@ public:
     /// never written.
     void setTiledWindowCountProvider(std::function<std::optional<int>(const QString& screenId)> provider);
 
+    /// The mode of getScreenStates() for one context that does not run a mode, because the user turned the placement
+    /// off there.
+    static constexpr int PlacementOffMode = -1;
+
+    using RunningModeResolver = std::function<PhosphorZones::AssignmentEntry::Mode(
+        const QString& screenId, int virtualDesktop, const QString& activity)>;
+    /// Inject the mode that the engine runs in a context, which is snapping where the mode of the assignment cannot
+    /// run. A tiling context whose user chose no algorithm stays a tiling one. The service needs it to tell where the
+    /// placement is off. Unset, the mode of the assignment answers.
+    void setRunningModeResolver(RunningModeResolver resolver);
+
     /// Queue a comparison of the getScreenStates answer for the next
     /// event-loop pass, and emit @ref screenStatesChanged when it differs from
     /// the answer the last comparison saw. The first comparison has nothing
@@ -235,6 +246,7 @@ public Q_SLOTS:
     void assignLayoutToScreenDesktop(const QString& screenId, int virtualDesktop, const QString& layoutId);
     void clearAssignmentForScreenDesktop(const QString& screenId, int virtualDesktop);
     bool hasExplicitAssignmentForScreenDesktop(const QString& screenId, int virtualDesktop);
+    /// The mode of the desktop in the current activity, as getScreenStates() gives it.
     int getModeForScreenDesktop(const QString& screenId, int virtualDesktop);
     QString getSnappingLayoutForScreenDesktop(const QString& screenId, int virtualDesktop);
     QString getTilingAlgorithmForScreenDesktop(const QString& screenId, int virtualDesktop);
@@ -395,9 +407,14 @@ public Q_SLOTS:
      *
      * Returns a JSON array with one object per screen:
      *   screenId, virtualDesktop, activity, mode (0=Snapping, 1=Autotile,
-     *   2=Scrolling), layoutId, layoutName, layoutIdExplicit, algorithmId,
-     *   algorithmName, algorithmIdExplicit, scrollingTemplateId,
-     *   scrollingTemplateName, scrollingTemplateExplicit.
+     *   2=Scrolling, -1=off), assignedMode, layoutId, layoutName,
+     *   layoutIdExplicit, algorithmId, algorithmName, algorithmIdExplicit,
+     *   scrollingTemplateId, scrollingTemplateName, scrollingTemplateExplicit.
+     *
+     * The mode is off (PlacementOffMode) where the user turned the placement
+     * off: the disabled monitors, desktops and activities name the context for
+     * its own mode, and snapping cannot take its place. assignedMode is the
+     * mode of the assignment, which runs again when the user turns it on.
      *
      * layoutId / algorithmId carry the RESOLVED values (cascade and default
      * fallbacks included; layoutId is empty for a Scrolling context — the
@@ -823,7 +840,12 @@ private:
     QStringList m_relayedDesktopIds; ///< the last virtualDesktopIdsChanged payload
     PhosphorWorkspaces::ActivityManager* m_activityManager = nullptr;
     PhosphorScreens::ScreenManager* m_screenManager = nullptr;
+    /// Whether no mode runs in the context of an assignment with @p mode, because the user turned it off there.
+    bool isPlacementOff(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenId, int virtualDesktop,
+                        const QString& activity) const;
+
     ISettings* m_settings = nullptr;
+    RunningModeResolver m_runningModeResolver;
     IHostApps* m_hostApps = nullptr;
     std::function<bool(const QString&)> m_layoutsAvailableResolver;
     PhosphorTiles::ITileAlgorithmRegistry* m_algorithmRegistry = nullptr; ///< Borrowed; outlives adaptor

@@ -226,6 +226,11 @@ QHash<QString, QByteArray> AssignmentsTarget::contents() const
         add(inEffect(screen, currentDesktop(*engine(), screen), activity));
         for (int desktop = 1; desktop <= desktops; ++desktop) {
             add(inEffect(screen, desktop, activity));
+            // states() gives it, and the assignment stays the same.
+            if (engine()->layoutService()->getModeForScreenDesktop(screen, desktop)
+                == LayoutService::PlacementOffMode) {
+                result[screen] += "off";
+            }
         }
     }
     return result;
@@ -300,14 +305,10 @@ QJsonArray AssignmentsTarget::states()
         }
         info.desktop = obj.value(QLatin1StringView("virtualDesktop")).toInt();
         info.activity = obj.value(QLatin1StringView("activity")).toString();
-        const int rawMode = obj.value(QLatin1StringView("mode")).toInt();
-        if (rawMode == static_cast<int>(AssignmentEntry::Autotile)) {
-            info.mode = modeName(AssignmentEntry::Autotile);
-        } else if (rawMode == static_cast<int>(AssignmentEntry::Scrolling)) {
-            info.mode = modeName(AssignmentEntry::Scrolling);
-        } else {
-            info.mode = modeName(AssignmentEntry::Snapping);
-        }
+        info.assignedMode =
+            modeName(static_cast<AssignmentEntry::Mode>(obj.value(QLatin1StringView("assignedMode")).toInt()));
+        info.mode = obj.value(QLatin1StringView("mode")).toInt() == LayoutService::PlacementOffMode ? QString(Mode::Off)
+                                                                                                    : info.assignedMode;
         info.layoutsAvailable = obj.value(QLatin1StringView("layoutsAvailable")).toBool();
         info.layoutId = obj.value(QLatin1StringView("layoutId")).toString();
         info.layoutName = obj.value(QLatin1StringView("layoutName")).toString();
@@ -508,7 +509,10 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
               .fields = {field("screen", "The ID of the screen."),
                          field("desktop", "The active desktop of the screen, or 0 without a desktop manager."),
                          field("activity", "The active activity ID, or empty without activities."),
-                         field("mode", "`snapping`, `tiling` or `scrolling`."),
+                         field("mode",
+                               "`snapping`, `tiling`, `scrolling`, or `off` where the user turned the placement "
+                               "off."),
+                         field("assignedMode", "The mode of the assignment, which runs when the placement is on."),
                          field("layoutsAvailable", "Whether layouts are available on the screen."),
                          field("layoutId", "The resolved snapping layout ID, or empty."),
                          field("layoutName", "The display name of `layoutId`, or empty."),

@@ -67,6 +67,7 @@ constexpr QLatin1StringView kLabel("label");
 constexpr QLatin1StringView kDescription("description");
 constexpr QLatin1StringView kTemplateDescription("templateDescription");
 constexpr QLatin1StringView kMode("mode");
+constexpr QLatin1StringView kAssignedMode("assignedMode");
 constexpr QLatin1StringView kSequences("sequences");
 constexpr QLatin1StringView kActivity("activity");
 constexpr QLatin1StringView kLayout("layout");
@@ -440,6 +441,7 @@ QJsonObject ScreenStateInfo::toJson() const
                        {kDesktop, desktop},
                        {kActivity, activity},
                        {kMode, mode},
+                       {kAssignedMode, assignedMode},
                        {kLayoutsAvailable, layoutsAvailable},
                        {kLayoutId, layoutId},
                        {kLayoutName, layoutName},
@@ -468,6 +470,8 @@ std::optional<ScreenStateInfo> ScreenStateInfo::fromJson(const QJsonObject& obje
     info.desktop = object.value(kDesktop).toInt();
     info.activity = object.value(kActivity).toString();
     info.mode = object.value(kMode).toString();
+    // An older host has no assignedMode, and its mode is the one of the assignment.
+    info.assignedMode = object.value(kAssignedMode).toString(info.mode);
     info.layoutsAvailable = object.value(kLayoutsAvailable).toBool();
     info.layoutId = object.value(kLayoutId).toString();
     info.layoutName = object.value(kLayoutName).toString();

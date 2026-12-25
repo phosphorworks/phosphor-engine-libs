@@ -190,7 +190,8 @@ struct ScreenStateInfo
     QString screen; ///< The ID of the screen
     int desktop = 0; ///< From 1, or 0 without a desktop manager
     QString activity; ///< Empty without activities
-    QString mode; ///< One of Mode
+    QString mode; ///< One of Mode. It is Mode::Off where the user turned the placement off.
+    QString assignedMode; ///< The mode of the assignment, which runs when the placement is on
     bool layoutsAvailable = false;
     QString layoutId; ///< Resolved snapping layout ID, or empty
     QString layoutName; ///< Display name of layoutId, or empty

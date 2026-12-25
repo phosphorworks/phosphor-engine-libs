@@ -1971,6 +1971,106 @@ private Q_SLOTS:
         QCOMPARE(stateOf(kScreenA).value(QLatin1String("activeScrollingTemplateId")).toString(), second.toString());
     }
 
+    /// A context that the user turned off runs no mode, so its mode is -1. The mode of its assignment stays readable,
+    /// because the settings app changes it while the context is off.
+    void placementOffIsAMode()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        settings->setScrollingEnabled(true);
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        runtime->windowTracker()->seedScreenDesktop(kScreenB, 1);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = Mode::Scrolling;
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+
+        PhosphorEngineRuntime::LayoutService* const layouts = runtime->layoutService();
+        const auto stateOf = [layouts](const QString& screenId) {
+            const QJsonArray states = QJsonDocument::fromJson(layouts->getScreenStates().toUtf8()).array();
+            for (const QJsonValue& value : states) {
+                if (value.toObject().value(QLatin1String("screenId")).toString() == screenId) {
+                    return value.toObject();
+                }
+            }
+            return QJsonObject();
+        };
+        const auto modeOf = [&stateOf](const QString& screenId) {
+            return stateOf(screenId).value(QLatin1String("mode")).toInt(-2);
+        };
+        const int desktop = stateOf(kScreenA).value(QLatin1String("virtualDesktop")).toInt();
+        QVERIFY(desktop > 0);
+        const QStringList off{kScreenA + QLatin1Char('/') + QString::number(desktop)};
+        QCOMPARE(modeOf(kScreenA), 2);
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, desktop), 2);
+
+        // Without its own mode the desktop snaps, as the engine does it.
+        QTest::qWait(50);
+        QVERIFY(settings->setDisabledDesktops(Mode::Scrolling, off));
+        QCOMPARE(modeOf(kScreenA), 2);
+        QTest::qWait(50);
+
+        QSignalSpy changed(layouts, &PhosphorEngineRuntime::LayoutService::screenStatesChanged);
+        QVERIFY(settings->setDisabledDesktops(Mode::Snapping, off));
+        QTRY_COMPARE(changed.count(), 1);
+        QCOMPARE(modeOf(kScreenA), -1);
+        QCOMPARE(stateOf(kScreenA).value(QLatin1String("assignedMode")).toInt(-2), 2);
+        QCOMPARE(stateOf(kScreenA).value(QLatin1String("activeScrollingTemplateId")).toString(), QString());
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, desktop), -1);
+        // The other desktop and the other screen keep their modes.
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreenA, desktop + 1), 2);
+        QCOMPARE(modeOf(kScreenB), 0);
+        QCOMPARE(stateOf(kScreenB).value(QLatin1String("assignedMode")).toInt(-2), 0);
+
+        QVERIFY(settings->setDisabledDesktops(Mode::Snapping, {}));
+        QTRY_COMPARE(changed.count(), 2);
+        QCOMPARE(modeOf(kScreenA), 2);
+
+        // A desktop whose mode is off for each screen snaps, so the entry for snapping turns it off.
+        QVERIFY(settings->setDisabledDesktops(Mode::Scrolling, {}));
+        QVERIFY(settings->setDisabledDesktops(Mode::Snapping, off));
+        QCOMPARE(modeOf(kScreenA), 2);
+        settings->setScrollingEnabled(false);
+        QCOMPARE(modeOf(kScreenA), -1);
+        settings->setScrollingEnabled(true);
+        QCOMPARE(modeOf(kScreenA), 2);
+        QVERIFY(settings->setDisabledDesktops(Mode::Snapping, {}));
+        QVERIFY(settings->setDisabledDesktops(Mode::Scrolling, off));
+
+        // A tiling desktop without an algorithm does not snap, so only the entry for tiling turns it off.
+        PhosphorZones::AssignmentEntry noTiles;
+        noTiles.mode = Mode::Autotile;
+        noTiles.tilingAlgorithm = QString(PhosphorZones::NoTilingAlgorithm);
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), noTiles);
+        QVERIFY(settings->setDisabledDesktops(Mode::Snapping, off));
+        QCOMPARE(modeOf(kScreenA), 1);
+        QVERIFY(settings->setDisabledDesktops(Mode::Snapping, {}));
+        QVERIFY(settings->setDisabledDesktops(Mode::Autotile, off));
+        QCOMPARE(modeOf(kScreenA), -1);
+        QVERIFY(settings->setDisabledDesktops(Mode::Autotile, {}));
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+
+        // With snapping off for each screen, no mode is left when the own one is off.
+        settings->setSnappingEnabled(false);
+        QTRY_COMPARE(modeOf(kScreenA), -1);
+        // A screen without an assignment tiles then.
+        QCOMPARE(modeOf(kScreenB), 1);
+
+        // A screen that is off is off on each desktop.
+        settings->setSnappingEnabled(true);
+        QVERIFY(settings->setDisabledMonitors(Mode::Snapping, {kScreenB}));
+        QCOMPARE(modeOf(kScreenB), -1);
+        QCOMPARE(layouts->getModeForScreenDesktop(kScreenB, 2), -1);
+    }
+
     void snapAssistCandidatesFromEngine()
     {
         auto runtime = createHeadlessRuntime();

@@ -59,7 +59,8 @@ QVariantList screenStatesFromIpc(const QJsonArray& array)
         map.insert(QStringLiteral("screenId"), state.screen);
         map.insert(QStringLiteral("virtualDesktop"), state.desktop);
         map.insert(QStringLiteral("activity"), state.activity);
-        map.insert(QStringLiteral("mode"), modeFromIpcString(state.mode));
+        // The pages show and change the assignment, also while the user turned the placement off there.
+        map.insert(QStringLiteral("mode"), modeFromIpcString(state.assignedMode));
         map.insert(QStringLiteral("layoutsAvailable"), state.layoutsAvailable);
         map.insert(QStringLiteral("layoutId"), state.layoutId);
         map.insert(QStringLiteral("layoutName"), state.layoutName);

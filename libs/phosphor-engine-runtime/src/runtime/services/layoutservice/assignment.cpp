@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngineRuntime/LayoutService.h>
+#include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/ScrollingTemplateStore.h>
@@ -355,8 +356,26 @@ int LayoutService::getModeForScreenDesktop(const QString& screenId, int virtualD
         return static_cast<int>(PhosphorZones::AssignmentEntry::Snapping);
     }
     // The current activity, for the reason getLayoutForScreenDesktop gives.
-    return static_cast<int>(m_layoutManager->modeForScreen(PhosphorScreens::ScreenIdentity::idForName(screenId),
-                                                           virtualDesktop, m_layoutManager->currentActivity()));
+    const QString resolvedId = PhosphorScreens::ScreenIdentity::idForName(screenId);
+    const QString activity = m_layoutManager->currentActivity();
+    const PhosphorZones::AssignmentEntry::Mode mode =
+        m_layoutManager->modeForScreen(resolvedId, virtualDesktop, activity);
+    return isPlacementOff(mode, resolvedId, virtualDesktop, activity) ? PlacementOffMode : static_cast<int>(mode);
+}
+
+bool LayoutService::isPlacementOff(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenId,
+                                   int virtualDesktop, const QString& activity) const
+{
+    using Mode = PhosphorZones::AssignmentEntry::Mode;
+    const auto isDisabled = [&](Mode candidate) {
+        return isContextDisabled(m_settings, candidate, screenId, virtualDesktop, activity);
+    };
+    // The engine snaps where the mode of the assignment cannot run, so a tiling mode that runs is not off.
+    const Mode running = m_runningModeResolver ? m_runningModeResolver(screenId, virtualDesktop, activity) : mode;
+    if (running != Mode::Snapping) {
+        return isDisabled(running);
+    }
+    return isDisabled(Mode::Snapping) || (isDisabled(mode) && !m_settings->snappingEnabled());
 }
 
 QString LayoutService::getSnappingLayoutForScreenDesktop(const QString& screenId, int virtualDesktop)
@@ -402,11 +421,13 @@ QString LayoutService::getScreenStates()
         // test-fixture configuration: the daemon always wires a manager.
         const int desktop = m_virtualDesktopManager ? m_virtualDesktopManager->currentDesktopForScreen(screenId) : 0;
         const auto entry = m_layoutManager->assignmentEntryForScreen(screenId, desktop, activity);
+        const bool isOff = isPlacementOff(entry.mode, screenId, desktop, activity);
 
         QJsonObject obj{{QLatin1String("screenId"), screenId},
                         {QLatin1String("virtualDesktop"), desktop},
                         {QLatin1String("activity"), activity},
-                        {QLatin1String("mode"), static_cast<int>(entry.mode)}};
+                        {QLatin1String("mode"), isOff ? PlacementOffMode : static_cast<int>(entry.mode)},
+                        {QLatin1String("assignedMode"), static_cast<int>(entry.mode)}};
         obj[QLatin1String("layoutsAvailable")] = m_layoutsAvailableResolver && m_layoutsAvailableResolver(screenId);
 
         // Snapping layout — use the resolved layout (includes the default
@@ -486,7 +507,8 @@ QString LayoutService::getScreenStates()
         // force when the context names none, and empty when the screen does
         // not scroll or runs no template. The settings app marks the template
         // in use from it, so it needs no copy of the default rule.
-        const PhosphorZones::ScrollingTemplate running = entry.mode == PhosphorZones::AssignmentEntry::Scrolling
+        const PhosphorZones::ScrollingTemplate running =
+            !isOff && entry.mode == PhosphorZones::AssignmentEntry::Scrolling
             ? m_layoutManager->scrollingTemplateForContext(screenId, desktop, activity)
             : PhosphorZones::ScrollingTemplate{};
         obj[QLatin1String("activeScrollingTemplateId")] = running.isValid() ? running.id.toString() : QString();

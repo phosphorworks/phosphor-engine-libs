@@ -945,6 +945,11 @@ void LayoutService::setTiledWindowCountProvider(std::function<std::optional<int>
     m_tiledWindowCountProvider = std::move(provider);
 }
 
+void LayoutService::setRunningModeResolver(RunningModeResolver resolver)
+{
+    m_runningModeResolver = std::move(resolver);
+}
+
 void LayoutService::scheduleScreenStatesCheck()
 {
     // Already queued for this pass: the one comparison covers this call too.
