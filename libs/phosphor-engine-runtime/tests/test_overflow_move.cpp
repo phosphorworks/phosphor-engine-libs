@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Phosphor Works Team
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
+#include <PhosphorEngine/EngineTypes.h>
 #include <PhosphorEngine/OverflowTarget.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowPlacement.h>
@@ -337,6 +338,15 @@ struct World
             runtime->windowTracker()->setWindowSticky(wid, true);
         }
         return wid;
+    }
+
+    /// Say that a window is not minimized. The tracker treats a window with an
+    /// unknown state as minimized and keeps its old record at the close.
+    void showWindow(const QString& instanceId, const QString& appId) const
+    {
+        runtime->windowTracker()->setWindowMetadata(instanceId, appId, appId, instanceId, QString(), 100, 1, QString(),
+                                                    static_cast<int>(WindowType::Normal),
+                                                    {{QStringLiteral("isMinimized"), false}});
     }
 
     void openAutotileWindow(const QString& wid, const QString& screenId) const
@@ -756,6 +766,11 @@ private Q_SLOTS:
         world.screenSource->removeScreen(kScreenB);
         QCoreApplication::processEvents();
         QVERIFY(world.isAutotileFloating(kScreenA, w3));
+        // It floats because it does not fit, so its record is no float of the user.
+        const auto captured = world.autotile()->capturePlacement(w3);
+        QVERIFY(captured);
+        QCOMPARE(captured->slotFor(QString(PhosphorEngine::WindowPlacement::autotileEngineId())).state,
+                 QString(PhosphorEngine::WindowPlacement::stateTiled()));
 
         // Now test desktop removal while pending under NextDesktop.
         moveSpy.clear();
@@ -1206,6 +1221,211 @@ private Q_SLOTS:
         QVERIFY2(!slotOf(moved).engineDecided, "a user float moved from a snapping screen stays the user's");
     }
 
+    // A window that the user floated closes on its tile, because it never
+    // moved. Its float replaces the older float of the app, whether the close
+    // reaches the engine or the window tracker first.
+    void closeOfAnUnmovedFloatFoldsTheOlderFloat_data()
+    {
+        QTest::addColumn<bool>("engineFirst");
+        QTest::newRow("engine first") << true;
+        QTest::newRow("tracker first") << false;
+    }
+
+    void closeOfAnUnmovedFloatFoldsTheOlderFloat()
+    {
+        QFETCH(bool, engineFirst);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        auto* tracker = world.runtime->windowTracker();
+        auto& store = tracker->service()->placementStore();
+        const QString app = QStringLiteral("org.example.app");
+        const QString autotile = QString(PhosphorEngine::WindowPlacement::autotileEngineId());
+
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        world.openAutotileWindow(window, kScreenA);
+        const QRect tile = world.autotile()->lastManagedRect(window);
+        QVERIFY(tile.isValid());
+        tracker->setFrameGeometry(window, tile.x(), tile.y(), tile.width(), tile.height());
+
+        PhosphorEngine::WindowPlacement old;
+        old.windowId = app + QStringLiteral("|old");
+        old.appId = app;
+        old.screenId = kScreenA;
+        PhosphorEngine::EngineSlot slot;
+        slot.state = PhosphorEngine::WindowPlacement::stateFloating();
+        slot.userFloat = true;
+        old.engines.insert(autotile, slot);
+        QVERIFY(store.record(old));
+
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        QVERIFY(world.isAutotileFloating(kScreenA, window));
+        QVERIFY2(store.peekExact(old.windowId), "an open window folds nothing");
+        if (engineFirst) {
+            world.runtime->tilingService()->windowClosed(window);
+        }
+        tracker->windowClosed(window, kScreenA);
+        QCoreApplication::processEvents();
+
+        const auto closed = store.peekExact(window);
+        QVERIFY(closed);
+        QVERIFY(closed->slotFor(autotile).userFloat);
+        QVERIFY2(!store.peekExact(old.windowId), "the older float of the app goes");
+    }
+
+    // A window that closes on its tile after its engine let it go did not
+    // close free, unless the user floated it. The older float of the user stays.
+    void closeOnTheTileKeepsTheOlderFloat_data()
+    {
+        QTest::addColumn<QString>("state");
+        QTest::newRow("record with no slot") << QString();
+        QTest::newRow("released slot") << QString(PhosphorEngine::WindowPlacement::stateReleased());
+    }
+
+    void closeOnTheTileKeepsTheOlderFloat()
+    {
+        QFETCH(QString, state);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        auto* tracker = world.runtime->windowTracker();
+        auto& store = tracker->service()->placementStore();
+        const QString app = QStringLiteral("org.example.app");
+        const QString autotile = QString(PhosphorEngine::WindowPlacement::autotileEngineId());
+        const QRect frame(100, 100, 800, 600);
+
+        const QString window = world.pushWindow(QStringLiteral("now"), app, frame);
+        world.showWindow(QStringLiteral("now"), app);
+        world.openAutotileWindow(window, kScreenA);
+        const QRect tile = world.autotile()->lastManagedRect(window);
+        QVERIFY(tile.isValid());
+        tracker->setFrameGeometry(window, tile.x(), tile.y(), tile.width(), tile.height());
+        world.autotile()->windowClosed(window);
+        QCoreApplication::processEvents();
+
+        const auto record = [&](const QString& windowId, const QString& slotState, bool userFloat) {
+            store.removeIf([&](const PhosphorEngine::WindowPlacement& p) {
+                return p.windowId == windowId;
+            });
+            PhosphorEngine::WindowPlacement p;
+            p.windowId = windowId;
+            p.appId = app;
+            p.screenId = kScreenA;
+            if (!slotState.isEmpty()) {
+                PhosphorEngine::EngineSlot slot;
+                slot.state = slotState;
+                slot.userFloat = userFloat;
+                p.engines.insert(autotile, slot);
+            }
+            p.freeGeometryByScreen.insert(kScreenA, frame);
+            return store.record(p);
+        };
+        const QString old = app + QStringLiteral("|old");
+        QVERIFY(record(old, QString(PhosphorEngine::WindowPlacement::stateFloating()), true));
+        QVERIFY(record(window, state, false));
+
+        tracker->windowClosed(window, kScreenA);
+        QCoreApplication::processEvents();
+        QVERIFY2(store.peekExact(old), "the older float of the user stays");
+    }
+
+    // The target of a pending move goes away after a tile of the source
+    // closed. The window takes the free place and does not stay floating.
+    void cancelledMoveTakesTheRoomThatOpened_data()
+    {
+        QTest::addColumn<bool>("toDesktop");
+        QTest::newRow("screen goes away") << false;
+        QTest::newRow("desktop goes away") << true;
+    }
+
+    void cancelledMoveTakesTheRoomThatOpened()
+    {
+        QFETCH(bool, toDesktop);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        world.assignAutotile(kScreenB);
+        Settings* settings = world.runtime->settings();
+        settings->setAutotileMaxWindows(2);
+        settings->setAutotileOverflowBehavior(toDesktop ? AutotileOverflowBehavior::NextDesktop
+                                                        : AutotileOverflowBehavior::NextScreen);
+        QCoreApplication::processEvents();
+        const QString app = QStringLiteral("org.example.app");
+        QStringList windows;
+        for (const QString& name : {QStringLiteral("w1"), QStringLiteral("w2"), QStringLiteral("w3")}) {
+            windows.append(world.pushWindow(name, app, QRect(100, 100, 800, 600)));
+            world.openAutotileWindow(windows.last(), kScreenA);
+        }
+        world.runtime->tilingService()->windowClosed(windows.first());
+        QCoreApplication::processEvents();
+
+        // A change of the settings lays out all screens a moment later. That
+        // layout must be over, or it gives the window its place.
+        QTest::qWait(300);
+
+        if (toDesktop) {
+            QVERIFY(world.desktops->removeDesktopNow(desktopId(2)));
+        } else {
+            world.screenSource->removeScreen(kScreenB);
+        }
+        QTRY_VERIFY(world.autotile()->isWindowTracked(windows.last()));
+        QTRY_VERIFY(!world.isAutotileFloating(kScreenA, windows.last()));
+    }
+
+    // The user floated a window, the screen changed to snapping, and the
+    // engine starts again. The window's own float keeps it out of the zones.
+    void restartOnASnappingScreenKeepsTheOwnFloat_data()
+    {
+        QTest::addColumn<QString>("engine");
+        QTest::addColumn<int>("order");
+        QTest::newRow("autotile") << QString(PhosphorEngine::WindowPlacement::autotileEngineId()) << 0;
+        QTest::newRow("scrolling") << QString(PhosphorEngine::WindowPlacement::scrollingEngineId()) << -1;
+    }
+
+    void restartOnASnappingScreenKeepsTheOwnFloat()
+    {
+        QFETCH(QString, engine);
+        QFETCH(int, order);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignTwoZoneSnapping(kScreenA);
+        world.runtime->settings()->setAutoAssignAllLayouts(true);
+        QCoreApplication::processEvents();
+
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("own"), app, QRect(100, 100, 800, 600));
+        PhosphorEngine::WindowPlacement p;
+        p.windowId = window;
+        p.appId = app;
+        p.screenId = kScreenA;
+        PhosphorEngine::EngineSlot slot;
+        slot.state = PhosphorEngine::WindowPlacement::stateFloating();
+        slot.userFloat = true;
+        slot.order = order;
+        p.engines.insert(engine, slot);
+        QVERIFY(world.runtime->windowTracker()->service()->placementStore().record(p));
+
+        const auto snaps = [&](const QString& windowId) {
+            int x = 0;
+            int y = 0;
+            int w = 0;
+            int h = 0;
+            bool shouldSnap = false;
+            world.runtime->snapService()->resolveWindowRestore(
+                windowId, kScreenA, false, static_cast<int>(PhosphorEngine::RestoreReason::DaemonRestartSweep), x, y, w,
+                h, shouldSnap);
+            return shouldSnap;
+        };
+        QVERIFY2(!snaps(window), "the own float takes no zone");
+        QVERIFY(world.snap()->zoneForWindow(window).isEmpty());
+        QVERIFY(world.snap()->isFloating(window));
+        // A window with no record takes a zone here, so the float is what keeps the first one out.
+        QVERIFY(snaps(
+            world.pushWindow(QStringLiteral("other"), QStringLiteral("org.example.other"), QRect(120, 120, 800, 600))));
+    }
+
     // A snapping screen takes nothing from another window's record that
     // holds only a tiling engine's float (a pop-out that closed outside
     // autotile, before the screen changed to snapping).
@@ -1234,11 +1454,32 @@ private Q_SLOTS:
         const QString popout = closedFloat(QStringLiteral("popout"), true);
         QVERIFY(!popout.isEmpty());
 
+        // Nor from a user float of the tiling engine that never moved: it says
+        // nothing about a window on a snapping screen.
+        PhosphorEngine::WindowPlacement unmoved;
+        unmoved.windowId = QStringLiteral("org.example.browser|unmoved");
+        unmoved.appId = QStringLiteral("org.example.browser");
+        unmoved.screenId = kScreenA;
+        PhosphorEngine::EngineSlot unmovedSlot;
+        unmovedSlot.state = PhosphorEngine::WindowPlacement::stateFloating();
+        unmovedSlot.userFloat = true;
+        unmoved.engines.insert(QString(PhosphorEngine::WindowPlacement::scrollingEngineId()), unmovedSlot);
+        QVERIFY(store.record(unmoved));
+        // Autotile also records where the tile of the float was.
+        PhosphorEngine::WindowPlacement unmovedTile = unmoved;
+        unmovedTile.windowId = QStringLiteral("org.example.browser|unmovedTile");
+        unmovedTile.engines.clear();
+        unmovedSlot.order = 0;
+        unmovedTile.engines.insert(autotile, unmovedSlot);
+        QVERIFY(store.record(unmovedTile));
+
         const QString main =
             world.pushWindow(QStringLiteral("main"), QStringLiteral("org.example.browser"), QRect(0, 0, 1200, 900));
         QSignalSpy sizeSpy(world.snap(), &PhosphorSnapEngine::SnapEngine::sizeRestoreRequested);
         world.openSnapWindow(main, kScreenA);
         QVERIFY2(store.peekExact(popout), "the main window takes nothing from the pop-out's record");
+        QVERIFY2(store.peekExact(unmoved.windowId), "a snapping open leaves a float of the scrolling engine alone");
+        QVERIFY2(store.peekExact(unmovedTile.windowId), "a snapping open leaves a float of autotile alone");
         for (const QList<QVariant>& args : std::as_const(sizeSpy)) {
             QVERIFY2(args.at(1).toSize() != frame.size(), "the main window does not take the pop-out's size");
         }

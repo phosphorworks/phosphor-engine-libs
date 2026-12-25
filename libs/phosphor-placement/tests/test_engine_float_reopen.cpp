@@ -145,6 +145,78 @@ private Q_SLOTS:
         QVERIFY2(fx.wts->placementStore().contains(popout), "the pop-out keeps its record for its own reopen");
     }
 
+    // A user float that never moved has no position. The app's next window
+    // can claim it and floats.
+    void openClaimTakesAUserFloatWithoutAPosition()
+    {
+        Fixture fx;
+        WindowPlacement old = floatingRecord(QStringLiteral("browser|old"), QRect(), false);
+        old.freeGeometryByScreen.clear();
+        old.engines[autotile()].userFloat = true;
+        QVERIFY(fx.wts->placementStore().record(old));
+
+        const QString main = QStringLiteral("browser|main");
+        const auto claimed = fx.wts->claimPlacementForOpen(main, Screen, autotile());
+        QVERIFY(claimed);
+        QCOMPARE(claimed->windowId, old.windowId);
+        QVERIFY(
+            fx.wts->placementStore().takeForReopen(autotile(), main, AppId, Screen, /*fallbackUserFloatsOnly=*/true));
+    }
+
+    // The claim and the reopen take the same records: a user float with a
+    // position on another screen only floats the app's next window here too.
+    void openClaimTakesAUserFloatWithAPositionElsewhere()
+    {
+        Fixture fx;
+        WindowPlacement old = floatingRecord(QStringLiteral("browser|old"), QRect(), false);
+        old.freeGeometryByScreen.clear();
+        old.freeGeometryByScreen.insert(QStringLiteral("elsewhere"), QRect(3000, 100, 800, 600));
+        old.engines[autotile()].userFloat = true;
+        QVERIFY(fx.wts->placementStore().record(old));
+
+        const auto claimed = fx.wts->claimPlacementForOpen(QStringLiteral("browser|main"), Screen, autotile());
+        QVERIFY(claimed);
+        QCOMPARE(claimed->windowId, old.windowId);
+    }
+
+    // The user floats a window that never moves, and it closes. After a save
+    // and a load, the app's next window floats, and the one after it tiles.
+    void autotileUserFloatWithoutAPositionReopens()
+    {
+        Fixture fx;
+        PhosphorTiles::AlgorithmRegistry registry;
+        AutotileEngine engine(nullptr, fx.wts.get(), nullptr, &registry);
+        engine.setAutotileScreens({Screen});
+        const QString first = QStringLiteral("browser|first");
+        engine.windowOpened(first, Screen);
+        QCoreApplication::processEvents();
+        engine.setWindowFloat(first, true, Screen);
+        QCoreApplication::processEvents();
+        const auto captured = engine.capturePlacement(first);
+        QVERIFY(captured);
+        QVERIFY(!captured->anyFreeGeometry().isValid());
+        QVERIFY(captured->slotFor(autotile()).userFloat);
+
+        auto& store = fx.wts->placementStore();
+        QVERIFY(store.record(WindowPlacement::fromJson(AppId, captured->toJson())));
+        engine.windowClosed(first);
+        QCoreApplication::processEvents();
+
+        const QString second = QStringLiteral("browser|second");
+        const QString third = QStringLiteral("browser|third");
+        store.setLiveInstanceProbe([&](const QString& id) {
+            return id == second || id == third;
+        });
+        engine.windowOpened(second, Screen);
+        engine.windowOpened(third, Screen);
+        QCoreApplication::processEvents();
+        PhosphorTiles::TilingState* state = engine.tilingStateForScreen(Screen);
+        QVERIFY(state);
+        QVERIFY2(state->isFloating(second), "the app's next window floats");
+        QVERIFY(state->containsWindow(third));
+        QVERIFY2(!state->isFloating(third), "one float floats one window");
+    }
+
     // The mark also covers a user float slot when the caller says the float
     // is the engine's now (an exclude rule matches the window at close). The
     // plain close keeps the slot's own mark, so a user float stays the user's.

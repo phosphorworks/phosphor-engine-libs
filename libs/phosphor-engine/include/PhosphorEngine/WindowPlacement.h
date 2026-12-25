@@ -7,6 +7,8 @@
 #include <PhosphorIdentity/VirtualScreenId.h>
 #include <PhosphorIdentity/WindowId.h>
 
+#include <algorithm>
+
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
@@ -74,11 +76,22 @@ struct EngineSlot
     /// but one that a float rule matches. False for the snap engine and every
     /// other state.
     bool engineDecided = false;
+    /// scrolling and autotile slots — the engine held this window as floating,
+    /// and not by its own verdict. Such a float says enough without a
+    /// position: another window of the app floats on it, where the host puts
+    /// it. A float that a close writes for a window outside its engine has no
+    /// such mark, and needs a position to mean anything.
+    bool userFloat = false;
+
+    bool isUserFloat() const
+    {
+        return userFloat && !engineDecided && state == QLatin1String("floating");
+    }
 
     bool operator==(const EngineSlot& o) const
     {
         return state == o.state && zoneIds == o.zoneIds && order == o.order && zonesByDesktop == o.zonesByDesktop
-            && maximizedToEdges == o.maximizedToEdges && engineDecided == o.engineDecided;
+            && maximizedToEdges == o.maximizedToEdges && engineDecided == o.engineDecided && userFloat == o.userFloat;
     }
     bool operator!=(const EngineSlot& o) const
     {
@@ -216,11 +229,20 @@ struct WindowPlacement
         return freeGeometryByScreen.value(anyFreeGeometryScreenId());
     }
 
-    /// Whether this record carries anything worth restoring. True when the window
+    /// Whether the floating slot of @p engineId says enough to float another
+    /// window of the app: it has a position, or the user made the float.
+    bool floatsAnotherWindow(const QString& engineId) const
+    {
+        const EngineSlot s = slotFor(engineId);
+        return s.state == stateFloating() && (s.isUserFloat() || anyFreeGeometry().isValid());
+    }
+
+    /// Whether this record places a window by itself. True when the window
     /// has a captured free/float geometry, OR a MANAGED slot (`snapped`/`tiled`,
     /// which restore by zone/tile reference), OR a slot that still references a zone
     /// (`zoneIds` — a floated-from-snap window's pre-float zones, or a zone on
-    /// another desktop in `zonesByDesktop`) or a tile order.
+    /// another desktop in `zonesByDesktop`) or the tile order of a slot that does
+    /// not float. The order of a float is only where its tile was.
     ///
     /// A bare slot with no geometry, no zone reference, and no tile order — whether
     /// `floating` (a never-snapped floated window captured frame-less) or the retired
@@ -231,7 +253,7 @@ struct WindowPlacement
     /// entries per app, such residue would otherwise starve and even evict the
     /// window's real placement (evictForCapacity prefers a contentless victim
     /// but falls back to the FIFO head), silently breaking geometry restore.
-    bool hasRestorableContent() const
+    bool hasPlacedContent() const
     {
         if (anyFreeGeometry().isValid()) {
             return true;
@@ -241,11 +263,24 @@ struct WindowPlacement
             if (s.state == stateSnapped() || s.state == stateTiled()) {
                 return true;
             }
-            if (!s.zoneIds.isEmpty() || s.order >= 0 || !s.zonesByDesktop.isEmpty()) {
+            if (!s.zoneIds.isEmpty() || !s.zonesByDesktop.isEmpty() || (s.order >= 0 && s.state != stateFloating())) {
                 return true;
             }
         }
         return false;
+    }
+
+    /// Whether the store keeps this record: it places a window
+    /// (hasPlacedContent), or a tiling engine holds the window as a float, of
+    /// the user (EngineSlot::userFloat) or with a tile order. The snap engine
+    /// asks hasPlacedContent() for the record of another window, because the
+    /// float of a tiling engine alone says nothing about a window that opens
+    /// on a snapping screen.
+    bool hasRestorableContent() const
+    {
+        return hasPlacedContent() || std::any_of(engines.cbegin(), engines.cend(), [](const EngineSlot& s) {
+                   return s.isUserFloat() || s.order >= 0;
+               });
     }
 
     /// Content equality IGNORING `sequence` (the store stamps a fresh sequence on
@@ -343,6 +378,9 @@ struct WindowPlacement
             if (s.engineDecided) {
                 so[QLatin1String("engineDecided")] = true;
             }
+            if (s.userFloat) {
+                so[QLatin1String("userFloat")] = true;
+            }
             if (!s.zonesByDesktop.isEmpty()) {
                 // Desktop number as the key, stringified because JSON objects
                 // take no integer keys. Only written when the window actually
@@ -420,6 +458,7 @@ struct WindowPlacement
             s.order = so.value(QLatin1String("order")).toInt(-1);
             s.maximizedToEdges = so.value(QLatin1String("maximizedToEdges")).toBool(false);
             s.engineDecided = so.value(QLatin1String("engineDecided")).toBool(false);
+            s.userFloat = so.value(QLatin1String("userFloat")).toBool(false);
             const QJsonObject byDesktop = so.value(QLatin1String("zonesByDesktop")).toObject();
             for (auto d = byDesktop.constBegin(); d != byDesktop.constEnd(); ++d) {
                 bool ok = false;

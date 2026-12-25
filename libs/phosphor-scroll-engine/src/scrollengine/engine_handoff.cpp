@@ -423,6 +423,7 @@ ScrollEngine::capturePlacementIn(const QString& windowId, const ScrollState* sta
         // the reopen floats no window on it.
         const auto restore = m_floatRestore.constFind(windowId);
         slot.engineDecided = restore != m_floatRestore.cend() && restore->engineDecided;
+        slot.userFloat = !slot.engineDecided;
     } else {
         slot.state = PhosphorEngine::WindowPlacement::stateTiled();
         // The COLUMN index at capture time, recorded as context only. Nothing

@@ -933,6 +933,8 @@ void TestScrollEnginePersistence::engineFloatDoesNotFloatTheNextWindowOfTheApp_d
     // The control row. A float the user made is the window's float, and a
     // reopen of the app keeps it.
     QTest::newRow("user float (control)") << QStringLiteral("user") << true;
+    // It floats the next window also when it never moved, so it has no position.
+    QTest::newRow("user float that never moved") << QStringLiteral("unmoved") << true;
 }
 
 void TestScrollEnginePersistence::engineFloatDoesNotFloatTheNextWindowOfTheApp()
@@ -1001,7 +1003,8 @@ void TestScrollEnginePersistence::engineFloatDoesNotFloatTheNextWindowOfTheApp()
     std::optional<PhosphorEngine::WindowPlacement> captured = engine->capturePlacement(first);
     QVERIFY(captured.has_value());
     const PhosphorEngine::EngineSlot slot = captured->slotFor(engine->engineId());
-    if (slot.state == PhosphorEngine::WindowPlacement::stateFloating()) {
+    const bool hasPosition = cause != QLatin1String("unmoved");
+    if (hasPosition && slot.state == PhosphorEngine::WindowPlacement::stateFloating()) {
         captured->freeGeometryByScreen.insert(kS1, QRect(489, 169, 792, 570));
     }
     QVERIFY(tracker.placementStore().record(*captured));
@@ -1011,15 +1014,15 @@ void TestScrollEnginePersistence::engineFloatDoesNotFloatTheNextWindowOfTheApp()
     const QString reopened = cause == QLatin1String("own") ? first : next;
     engine->windowOpened(reopened, kS1, 0, 0);
     QCOMPARE(engine->isWindowFloatingInScroll(reopened), reopensFloating);
-    QCOMPARE(restoreSpy.isEmpty(), !reopensFloating);
+    QCOMPARE(restoreSpy.isEmpty(), !reopensFloating || !hasPosition);
     if (cause == QLatin1String("own")) {
         const auto again = engine->capturePlacement(first);
         QVERIFY(again.has_value());
         QVERIFY2(again->slotFor(engine->engineId()).engineDecided, "the own record's float keeps its mark");
     }
-    if (reopensFloating) {
+    if (reopensFloating && hasPosition) {
         QCOMPARE(restoreSpy.first().at(1).toRect(), QRect(489, 169, 792, 570));
-    } else {
+    } else if (!reopensFloating) {
         QVERIFY2(engine->columnIndexForWindow(kS1, reopened) >= 0, "the next window of the app takes a column");
     }
 }

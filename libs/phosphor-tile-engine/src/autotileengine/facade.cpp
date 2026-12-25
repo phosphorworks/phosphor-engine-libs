@@ -449,6 +449,7 @@ AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEn
             isAutotileFloated(wid) ? QString(WindowPlacement::stateFloating()) : QString(WindowPlacement::stateTiled());
         slot.order = state->windowOrder().indexOf(wid);
         slot.engineDecided = slot.state == WindowPlacement::stateFloating() && engineFloat();
+        slot.userFloat = slot.state == WindowPlacement::stateFloating() && !slot.engineDecided;
     } else if (state->isFloating(wid) && !m_overflow.isOverflowIn(wid, key)) {
         slot.state = WindowPlacement::stateFloating();
         // Retain the live order as a stable slot reference even when the
@@ -457,6 +458,7 @@ AutotileEngine::capturePlacementForKey(const QString& windowId, const PhosphorEn
         // minimize/teardown without making geometry-less unmanaged residue.
         slot.order = state->windowOrder().indexOf(wid);
         slot.engineDecided = engineFloat();
+        slot.userFloat = !slot.engineDecided;
     } else {
         slot.state = WindowPlacement::stateTiled();
         // The order at capture time, recorded as context only: the reopen

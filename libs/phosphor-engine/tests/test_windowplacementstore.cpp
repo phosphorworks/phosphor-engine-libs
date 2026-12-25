@@ -292,12 +292,88 @@ private Q_SLOTS:
         QVERIFY(!store.takeForReopen(scrolling, second, app, screen, /*fallbackUserFloatsOnly=*/true));
         QVERIFY(store.peekExact(engineFloat.windowId).has_value());
 
+        // A float of the user floats the app's next window without a position
+        // too. A float with no mark and no position is a leftover of a close.
+        {
+            const QString other = QStringLiteral("org.example.other");
+            WindowPlacementStore bare;
+            WindowPlacement leftover;
+            leftover.appId = other;
+            leftover.windowId = QStringLiteral("u-leftover");
+            leftover.screenId = screen;
+            EngineSlot slot;
+            slot.state = WindowPlacement::stateFloating();
+            leftover.engines.insert(scrolling, slot);
+            QVERIFY(!leftover.hasRestorableContent());
+            QVERIFY(bare.record(leftover));
+            QVERIFY(!bare.takeForReopen(scrolling, QStringLiteral("u-next"), other, screen, true));
+
+            leftover.engines[scrolling].userFloat = true;
+            QVERIFY(leftover.hasRestorableContent());
+            QVERIFY2(bare.record(leftover), "a change of the mark alone must reach the store");
+            QVERIFY(WindowPlacement::fromJson(other, leftover.toJson()).slotFor(scrolling).userFloat);
+            QVERIFY(!bare.takeForReopen(scrolling, QStringLiteral("u-next"), other, QStringLiteral("DP-2"), true));
+            QVERIFY(bare.takeForReopen(scrolling, QStringLiteral("u-next"), other, screen, true));
+        }
+
         // The window's own engine-decided record floats it, with the mark.
         const auto own =
             store.takeForReopen(scrolling, engineFloat.windowId, app, screen, /*fallbackUserFloatsOnly=*/true);
         QVERIFY(own.has_value());
         QVERIFY(own->slotFor(scrolling).engineDecided);
         QCOMPARE(own->freeGeometryFor(screen), engineFloat.freeGeometryFor(screen));
+    }
+
+    // A float of the user that never moved has no position. Its record is one
+    // more float of the app on that screen, so a close folds it as the others.
+    // A slot that the engine released is no float any more.
+    void userFloatWithoutAPositionFoldsAndReleases()
+    {
+        const QString app = QStringLiteral("org.example.app");
+        const QString scrolling = QStringLiteral("scrolling");
+        const QString screen = QStringLiteral("DP-1");
+        const QRect frame(30, 30, 640, 480);
+        const auto unmoved = [&](const QString& id, const QString& onScreen) {
+            WindowPlacement p;
+            p.appId = app;
+            p.windowId = id;
+            p.screenId = onScreen;
+            EngineSlot slot;
+            slot.state = WindowPlacement::stateFloating();
+            slot.userFloat = true;
+            p.engines.insert(scrolling, slot);
+            return p;
+        };
+        WindowPlacement moved = makeFloating(app, QStringLiteral("u-moved"), screen, scrolling, frame);
+        moved.engines[scrolling].userFloat = true;
+        WindowPlacement engineFloat = makeFloating(app, QStringLiteral("u-engine"), screen, scrolling, frame);
+        engineFloat.engines[scrolling].engineDecided = true;
+
+        WindowPlacementStore store;
+        QVERIFY(store.record(moved));
+        QVERIFY(store.record(unmoved(QStringLiteral("u-older"), screen)));
+        QVERIFY(store.record(unmoved(QStringLiteral("u-elsewhere"), QStringLiteral("DP-2"))));
+        QVERIFY(store.record(engineFloat));
+        QVERIFY(store.record(unmoved(QStringLiteral("u-closed"), screen)));
+        QVERIFY(store.collapsePureFloatSiblings(app, QStringLiteral("u-closed")));
+        QVERIFY(!store.peekExact(moved.windowId));
+        QVERIFY(!store.peekExact(QStringLiteral("u-older")));
+        QVERIFY2(store.peekExact(QStringLiteral("u-elsewhere")), "a float of another screen stays");
+        QVERIFY2(store.peekExact(engineFloat.windowId), "a float that the engine decided stays");
+        QVERIFY(store.peekExact(QStringLiteral("u-closed")));
+
+        // The other direction: a moved float folds one with no position.
+        QVERIFY(store.record(moved));
+        QVERIFY(store.collapsePureFloatSiblings(app, moved.windowId));
+        QVERIFY(!store.peekExact(QStringLiteral("u-closed")));
+        QCOMPARE(store.peekExact(moved.windowId)->freeGeometryFor(screen), frame);
+
+        QVERIFY(store.record(unmoved(QStringLiteral("u-released"), screen)));
+        QVERIFY(store.releaseEngineSlot(QStringLiteral("u-released"), scrolling));
+        const auto released = store.peekExact(QStringLiteral("u-released"));
+        QVERIFY(released);
+        QVERIFY(!released->slotFor(scrolling).userFloat);
+        QVERIFY2(!released->hasRestorableContent(), "a released float keeps nothing to restore");
     }
 
     void desktopRemapTransformRemoveIfAndSerializeRoundTrip()
