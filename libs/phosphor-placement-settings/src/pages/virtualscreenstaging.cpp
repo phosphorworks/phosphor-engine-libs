@@ -3,35 +3,48 @@
 
 #include "virtualscreenstaging.h"
 
-#include "utils/dbusutils.h"
 #include "utils/virtualscreenutils.h"
 
 #include <PhosphorEngineRuntime/ConfigLogging.h>
+#include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorEngineRuntime/Settings.h>
-
+#include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorScreens/VirtualScreen.h>
 #include <PhosphorZones/ZoneJsonKeys.h>
 
-#include <QDBusMessage>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include <utility>
+
 namespace PhosphorPlacementSettings {
 
-VirtualScreenStaging::VirtualScreenStaging(QObject* parent)
+VirtualScreenStaging::VirtualScreenStaging(const Settings* settings, QObject* parent,
+                                           std::function<QString(const QString&)> screenIdResolver)
     : QObject(parent)
+    , m_settings(settings)
+    , m_screenIdResolver(std::move(screenIdResolver))
 {
+    if (m_settings) {
+        connect(m_settings, &ISettings::virtualScreenConfigsChanged, this, &VirtualScreenStaging::stagingChanged);
+    }
 }
 
 QVariantList VirtualScreenStaging::savedConfig(const QString& physicalScreenId) const
 {
-    const QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::Screen),
-                                                      QStringLiteral("getVirtualScreenConfig"), {physicalScreenId});
-    if (reply.type() != QDBusMessage::ReplyMessage || reply.arguments().isEmpty()) {
+    if (!m_settings || physicalScreenId.isEmpty()) {
         return {};
     }
-    return virtualScreenConfigFromJson(reply.arguments().first().toString());
+    PhosphorScreens::VirtualScreenConfig config = m_settings->virtualScreenConfig(physicalScreenId);
+    if (!config.hasSubdivisions()) {
+        const QString canonical = m_screenIdResolver ? m_screenIdResolver(physicalScreenId)
+                                                     : PhosphorScreens::ScreenIdentity::idForName(physicalScreenId);
+        if (!canonical.isEmpty() && canonical != physicalScreenId) {
+            config = m_settings->virtualScreenConfig(canonical);
+        }
+    }
+    return virtualScreenConfigFromModel(config);
 }
 
 QVariantList VirtualScreenStaging::stagedConfig(const QString& physicalScreenId) const
@@ -93,10 +106,6 @@ bool VirtualScreenStaging::flushToSettings(Settings& settings) const
                 }
                 vsConfig.screens.append(def);
             }
-            // An empty screen list means "no split" on disk, so writing one
-            // built from a non-empty input whose defs all failed validation
-            // would persist the deletion of a split the user still has. Skip
-            // the write and report, leaving the previous config on disk.
             if (vsConfig.screens.isEmpty()) {
                 qCWarning(lcConfig) << "flushVirtualScreensToSettings: every virtual screen def for" << it.key()
                                     << "failed validation, leaving the saved config untouched";
@@ -107,6 +116,26 @@ bool VirtualScreenStaging::flushToSettings(Settings& settings) const
         settings.setVirtualScreenConfig(it.key(), vsConfig);
     }
     return ok;
+}
+
+QVariantList virtualScreenConfigFromModel(const PhosphorScreens::VirtualScreenConfig& config)
+{
+    if (!config.hasSubdivisions()) {
+        return {};
+    }
+    QVariantList result;
+    result.reserve(config.screens.size());
+    for (const PhosphorScreens::VirtualScreenDef& def : config.screens) {
+        QVariantMap screen;
+        screen[QStringLiteral("displayName")] = def.displayName;
+        screen[QStringLiteral("x")] = def.region.x();
+        screen[QStringLiteral("y")] = def.region.y();
+        screen[QStringLiteral("width")] = def.region.width();
+        screen[QStringLiteral("height")] = def.region.height();
+        screen[QStringLiteral("index")] = def.index;
+        result.append(std::move(screen));
+    }
+    return result;
 }
 
 QVariantList virtualScreenConfigFromJson(const QString& json)

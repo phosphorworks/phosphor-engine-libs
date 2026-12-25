@@ -4,24 +4,26 @@
 #pragma once
 
 #include <PhosphorEngine/DesktopRemap.h>
+#include <PhosphorIpc/IpcClient.h>
 
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QStringList>
 #include <QVariantList>
-
-class QDBusMessage;
+#include <QtTypes>
 
 namespace PhosphorPlacementSettings {
 
 class LayoutStore;
+class PlacementIpcClient;
 
-/// The virtual desktops as the daemon last reported them.
+/// The virtual desktops as the placement host last reported them.
 struct DesktopState
 {
     /// 1 when the read failed: a display fallback only.
     int count = 1;
-    /// Whether count came from the daemon. A caller that refuses or deletes
+    /// Whether count came from the host. A caller that refuses or deletes
     /// on the strength of the count reads this, not the count.
     bool countFromDaemon = false;
     QStringList names;
@@ -29,34 +31,35 @@ struct DesktopState
     bool operator==(const DesktopState&) const = default;
 };
 
-/// The activities as the daemon last reported them.
+/// The activities as the placement host last reported them.
 struct ActivityState
 {
     bool available = false;
-    /// One map per activity, with `id` and `name`.
+    /// One map per activity, with `id`, `name`, and `icon`.
     QVariantList activities;
     QString current;
 
     bool operator==(const ActivityState&) const = default;
 };
 
-/// The desktop state from the replies of getVirtualDesktopCount and
-/// getVirtualDesktopNames. A failed or empty reply gives the fallback for its
-/// half. @p ok is set to whether both halves came from the daemon.
-DesktopState desktopStateFromReplies(const QDBusMessage& countReply, const QDBusMessage& namesReply, bool* ok);
-/// The activity state from the replies of isActivitiesAvailable,
-/// getAllActivitiesInfo and getCurrentActivity. A failed reply clears its
-/// part, and no activities are read while the subsystem is not available.
-ActivityState activityStateFromReplies(const QDBusMessage& availableReply, const QDBusMessage& infoReply,
-                                       const QDBusMessage& currentReply);
+/// Builds a DesktopState from a desktops.list() IPC reply. A failed or
+/// malformed reply gives the fallback with countFromDaemon == false. @p ok is
+/// set to whether a valid desktop list arrived. @p ids receives the stable
+/// desktop ids when at least one entry carries a non-empty id.
+[[nodiscard]] DesktopState desktopStateFromIpc(const PhosphorIpc::IpcReply& reply, bool* ok = nullptr,
+                                               QStringList* ids = nullptr);
+
+/// Builds an ActivityState from a desktops.activities() IPC reply. A failed,
+/// malformed, or unavailable reply gives an empty ActivityState.
+[[nodiscard]] ActivityState activityStateFromIpc(const PhosphorIpc::IpcReply& reply);
 
 /// The lists that more than one page shows names from: the layouts (with the
 /// options of the active layout match of a rule), the virtual desktops and the
 /// activities. It is the `catalog` part of each page that needs them.
 ///
-/// It owns the desktops and the activities, which it reads from the daemon
-/// and keeps current through the daemon's signals. The layouts are
-/// LayoutStore's, and it forwards their change signal.
+/// It owns the desktops and the activities, which it reads asynchronously from
+/// the placement host over PlacementIpcClient and keeps current through IPC
+/// events. The layouts are LayoutStore's, and it forwards their change signal.
 class SettingsCatalog : public QObject
 {
     Q_OBJECT
@@ -75,62 +78,58 @@ class SettingsCatalog : public QObject
     Q_PROPERTY(QString currentActivity READ currentActivity NOTIFY activitiesChanged)
 
 public:
-    explicit SettingsCatalog(LayoutStore& layouts, QObject* parent = nullptr);
+    explicit SettingsCatalog(LayoutStore& layouts, QObject* parent = nullptr, PlacementIpcClient* ipc = nullptr);
+    ~SettingsCatalog() override;
 
-    QVariantList layouts() const;
-    QVariantList activeLayoutMatchOptions() const;
-    /// The desktops as the daemon last reported them.
-    DesktopState desktops() const;
-    int virtualDesktopCount() const;
-    /// Whether virtualDesktopCount came from the daemon. See DesktopState.
-    bool virtualDesktopCountFromDaemon() const;
-    QStringList virtualDesktopNames() const;
-    /// The stable ids of the desktops as the daemon last reported them, in
+    [[nodiscard]] QVariantList layouts() const;
+    [[nodiscard]] QVariantList activeLayoutMatchOptions() const;
+    /// The desktops as the placement host last reported them.
+    [[nodiscard]] DesktopState desktops() const;
+    [[nodiscard]] int virtualDesktopCount() const;
+    /// Whether virtualDesktopCount came from the host. See DesktopState.
+    [[nodiscard]] bool virtualDesktopCountFromDaemon() const;
+    [[nodiscard]] QStringList virtualDesktopNames() const;
+    /// The stable ids of the desktops as the host last reported them, in
     /// desktop order. Empty before the first answer.
-    QStringList virtualDesktopIds() const;
-    bool activitiesAvailable() const;
-    QVariantList activities() const;
-    QString currentActivity() const;
+    [[nodiscard]] QStringList virtualDesktopIds() const;
+    [[nodiscard]] bool activitiesAvailable() const;
+    [[nodiscard]] QVariantList activities() const;
+    [[nodiscard]] QString currentActivity() const;
 
-    /// Reads the desktops from the daemon (blocking calls). True when both
-    /// halves came from the daemon. Emits no virtualDesktopsChanged, but
-    /// desktopsRenumbered when the ids show that desktops were renumbered.
-    bool refreshDesktops();
-    /// Reads the activities from the daemon (blocking calls), with no signal.
+    /// Reads the desktops asynchronously over IPC. Emits virtualDesktopsChanged
+    /// when the state changes and desktopsRenumbered when stable ids renumber.
+    void refreshDesktops();
+    /// Reads the activities asynchronously over IPC. Emits activitiesChanged
+    /// when the state changes.
     void refreshActivities();
-    /// Reads both again after the daemon started, and announces each one
-    /// that changed.
+    /// Reads both again asynchronously after the host connects or reconnects,
+    /// announcing each one that changed.
     void refreshAfterDaemonStart();
-    /// Connects the daemon's desktop and activity signals. A failed connect
-    /// is appended to @p failed.
-    void subscribeToDaemon(QStringList& failed);
+    /// Subscribes to desktops.changed and desktops.activitiesChanged on the
+    /// shared IPC client.
+    void subscribeToDaemon();
+
+    /// Takes @p ids as the desktop ids, and emits desktopsRenumbered when
+    /// they renumber the last ids. An empty list changes nothing.
+    void adoptDesktopIds(const QStringList& ids);
 
 Q_SIGNALS:
     void layoutsChanged();
     void virtualDesktopsChanged();
-    /// The daemon's desktops were renumbered since the last read: a desktop
+    /// The host's desktops were renumbered since the last read: a desktop
     /// removed, inserted or moved. @p remap maps each old desktop number to
-    /// its new one, by the stable desktop ids. A part that keeps desktop
-    /// numbers moves them through it.
+    /// its new one, by the stable desktop ids.
     void desktopsRenumbered(const PhosphorEngine::DesktopRemap& remap);
     void activitiesChanged();
 
-private Q_SLOTS:
-    void onDaemonDesktopsChanged();
-    /// The daemon's ids of the desktops, after a desktop was added, removed
-    /// or moved.
-    void onDaemonDesktopIdsChanged(const QStringList& ids);
-    void onDaemonActivitiesChanged();
-
 private:
-    /// Reads the count and the names from the daemon (blocking calls). True
-    /// when both came from the daemon.
-    bool readDesktopState();
-    /// Takes @p ids as the desktop ids, and emits desktopsRenumbered when
-    /// they renumber the last ids. An empty list (no answer) changes nothing.
-    void adoptDesktopIds(const QStringList& ids);
-
     LayoutStore& m_layouts;
+    QPointer<PlacementIpcClient> m_ipc;
+    int m_desktopsSub = 0;
+    int m_activitiesSub = 0;
+    bool m_subscribed = false;
+    quint64 m_desktopGen = 0;
+    quint64 m_activityGen = 0;
     DesktopState m_desktops;
     QStringList m_desktopIds;
     ActivityState m_activities;

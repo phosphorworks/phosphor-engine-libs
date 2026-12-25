@@ -4,56 +4,51 @@
 #pragma once
 
 #include <QObject>
-#include <QString>
-#include <QStringList>
+#include <QPointer>
 #include <QTimer>
 #include <QVariantList>
+#include <QtTypes>
 
 #include <functional>
 
 namespace PhosphorPlacementSettings {
 
-/// The windows that run now, for the window picker of the rule editor. The
-/// daemon answers a request with a signal, so the picker never blocks. It is
-/// the `runningWindows` part of the Rules page.
-///
-/// It owns the last list that the daemon sent and the timeout of a request.
+class PlacementIpcClient;
+
+/// The windows that run now, for the window picker of the rule editor.
+/// Queries placement.windows({}) asynchronously over the shared
+/// PlacementIpcClient so the picker never blocks. It is the `runningWindows`
+/// part of the Rules page.
 class RunningWindows : public QObject
 {
     Q_OBJECT
 
 public:
-    /// How long a request waits for the daemon's answer.
+    /// How long a request waits for the host's answer.
     static constexpr int TimeoutMs = 3000;
 
-    /// @p daemonRunning tells whether the daemon is on the bus. A request
-    /// while it is not fails at once.
-    explicit RunningWindows(std::function<bool()> daemonRunning, QObject* parent = nullptr);
+    /// @p daemonRunning tells whether the placement host is reachable. A
+    /// request while it is not fails at once with timedOut().
+    explicit RunningWindows(std::function<bool()> daemonRunning, QObject* parent = nullptr,
+                            PlacementIpcClient* ipc = nullptr);
 
-    /// The last list that the daemon sent. Empty while a request waits.
+    /// The last list that the host sent. Empty while a request waits.
     Q_INVOKABLE QVariantList cached() const;
-    /// Asks the daemon for the list. It answers with available() or, after
-    /// TimeoutMs, timedOut(). A request while another waits restarts the
-    /// timeout.
+    /// Asks the host for the window list asynchronously. Answers with
+    /// available() or, on error/disconnect/timeout, timedOut().
     Q_INVOKABLE void request();
 
-    /// Connects the daemon's runningWindowsAvailable signal. A failed
-    /// connect is appended to @p failed.
-    void subscribeToDaemon(QStringList& failed);
-
-public Q_SLOTS:
-    /// The daemon's answer: @p json is the window list.
-    void onDaemonAnswer(const QString& json);
-
 Q_SIGNALS:
-    /// The daemon sent @p windows, maps of the window class, title and
+    /// The host sent @p windows, maps of the window class, title and
     /// desktop file.
     void available(const QVariantList& windows);
-    /// No answer came in time, or the daemon does not run.
+    /// No answer came in time, an error occurred, or the host does not run.
     void timedOut();
 
 private:
     std::function<bool()> m_daemonRunning;
+    QPointer<PlacementIpcClient> m_ipc;
+    quint64 m_requestGen = 0;
     QVariantList m_cached;
     QTimer m_timeout;
 };

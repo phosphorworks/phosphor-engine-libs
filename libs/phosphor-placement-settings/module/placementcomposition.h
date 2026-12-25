@@ -69,6 +69,7 @@ class NamedWorkspaces;
 class OverlaysPageController;
 class PageRegistry;
 class PlacementChrome;
+class PlacementIpcClient;
 class PlacementServiceWatcher;
 class ProfilePageController;
 class ProfilesSearchProvider;
@@ -150,6 +151,7 @@ private:
     std::unique_ptr<Settings> m_settings;
     std::unique_ptr<PageRegistry> m_pages;
     std::unique_ptr<StagingService> m_staging;
+    std::unique_ptr<PlacementIpcClient> m_ipc;
     std::unique_ptr<PlacementServiceWatcher> m_service;
     std::unique_ptr<ScreenHelper> m_screenHelper;
     std::unique_ptr<SettingsValueSource> m_settingsValues;

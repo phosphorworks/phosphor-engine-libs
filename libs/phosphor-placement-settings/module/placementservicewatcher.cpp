@@ -3,39 +3,83 @@
 
 #include "placementservicewatcher.h"
 
-#include <PhosphorProtocol/ServiceConstants.h>
+#include "utils/placementipcclient.h"
 
-#include <QDBusConnection>
-#include <QDBusConnectionInterface>
-#include <QDBusServiceWatcher>
+#include <PhosphorPlacementIpc/Names.h>
+#include <PhosphorPlacementIpc/PlacementTypes.h>
+
+#include <QJsonArray>
+#include <QJsonObject>
 
 namespace PhosphorPlacementSettings {
 
-PlacementServiceWatcher::PlacementServiceWatcher(QObject* parent)
+PlacementServiceWatcher::PlacementServiceWatcher(PlacementIpcClient* ipc, QObject* parent)
     : QObject(parent)
+    , m_ipc(ipc)
 {
-    const QDBusConnection bus = QDBusConnection::sessionBus();
-    const QString service(PhosphorProtocol::Service::Name);
-    m_watcher = new QDBusServiceWatcher(
-        service, bus, QDBusServiceWatcher::WatchForRegistration | QDBusServiceWatcher::WatchForUnregistration, this);
-    connect(m_watcher, &QDBusServiceWatcher::serviceRegistered, this, [this] {
-        setRunning(true);
-    });
-    connect(m_watcher, &QDBusServiceWatcher::serviceUnregistered, this, [this] {
+    if (!m_ipc) {
+        return;
+    }
+
+    m_statusSub = m_ipc->subscribe(PhosphorPlacementIpc::Target::Placement, PhosphorPlacementIpc::Event::StatusChanged);
+    connect(m_ipc, &PlacementIpcClient::ready, this, &PlacementServiceWatcher::probeStatus);
+    connect(m_ipc, &PlacementIpcClient::disconnected, this, [this](const QString&) {
+        ++m_statusGen;
         setRunning(false);
     });
-    // Read the state once now. The watcher reports only the changes from
-    // here on.
-    if (bus.isConnected() && bus.interface() != nullptr) {
-        m_running = bus.interface()->isServiceRegistered(service).value();
+    connect(m_ipc, &PlacementIpcClient::eventReceived, this,
+            [this](const QString& target, const QString& signalName, const QJsonArray& args) {
+                if (target != PhosphorPlacementIpc::Target::Placement
+                    || signalName != PhosphorPlacementIpc::Event::StatusChanged || args.isEmpty()
+                    || !args.at(0).isObject()) {
+                    return;
+                }
+                const auto status = PhosphorPlacementIpc::PlacementStatus::fromJson(args.at(0).toObject());
+                if (!status) {
+                    return;
+                }
+                ++m_statusGen;
+                setRunning(status->running);
+            });
+
+    if (m_ipc->isConnected()) {
+        probeStatus();
     }
 }
 
-PlacementServiceWatcher::~PlacementServiceWatcher() = default;
+PlacementServiceWatcher::~PlacementServiceWatcher()
+{
+    if (m_ipc && m_statusSub != 0) {
+        m_ipc->unsubscribe(m_statusSub);
+    }
+}
 
 bool PlacementServiceWatcher::isRunning() const
 {
     return m_running;
+}
+
+void PlacementServiceWatcher::probeStatus()
+{
+    if (!m_ipc || !m_ipc->isConnected()) {
+        ++m_statusGen;
+        setRunning(false);
+        return;
+    }
+
+    const quint64 gen = ++m_statusGen;
+    m_ipc->call(PhosphorPlacementIpc::Target::Placement, QLatin1StringView("status"), {}, this,
+                [this, gen](const PhosphorIpc::IpcReply& reply) {
+                    if (gen != m_statusGen) {
+                        return;
+                    }
+                    if (reply.isError() || !reply.result.isObject()) {
+                        setRunning(false);
+                        return;
+                    }
+                    const auto status = PhosphorPlacementIpc::PlacementStatus::fromJson(reply.result.toObject());
+                    setRunning(status.has_value() && status->running);
+                });
 }
 
 void PlacementServiceWatcher::setRunning(bool running)

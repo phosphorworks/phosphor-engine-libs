@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <tuple>
 #include <utility>
 
 namespace PhosphorPlacementIpc {
@@ -60,6 +61,7 @@ ScreensTarget::ScreensTarget(PhosphorEngineRuntime::EngineRuntime* runtime)
     watch(manager, &ScreenManager::virtualScreensChanged);
     watch(manager, &ScreenManager::virtualScreenRegionsChanged);
     watch(manager, &ScreenManager::screenIdentifierChanged);
+    watch(manager, &ScreenManager::acceptedPixelSizeChanged);
     watch(qGuiApp, &QGuiApplication::primaryScreenChanged);
 }
 
@@ -74,6 +76,13 @@ QList<ScreenInfo> ScreensTarget::screens() const
     const QVector<PhysicalScreen> monitors = manager->screens();
     result.reserve(monitors.size());
     for (const PhysicalScreen& monitor : monitors) {
+        const qreal scale = monitor.qscreen ? manager->logicalScale(monitor.qscreen) : 1.0;
+        const auto resolvePixelSize = [manager, scale](const QString& id, const QRect& geom) {
+            const std::optional<QSize> known = manager->pixelSize(id);
+            const QSize size = known.value_or(QSize(qRound(geom.width() * scale), qRound(geom.height() * scale)));
+            return std::pair<QSize, bool>{size, known.has_value()};
+        };
+
         ScreenInfo info;
         info.screen = screenId(monitor);
         info.output = monitor.name;
@@ -81,16 +90,21 @@ QList<ScreenInfo> ScreensTarget::screens() const
         info.geometry = manager->screenGeometry(info.screen);
         info.availableGeometry = manager->screenAvailableGeometry(info.screen);
         info.primary = info.screen == primary;
+        std::tie(info.pixelSize, info.pixelSizeKnown) = resolvePixelSize(info.screen, info.geometry);
         if (manager->hasVirtualScreens(info.screen)) {
             const VirtualScreenConfig config = manager->virtualScreenConfig(info.screen);
             for (const VirtualScreenDef& def : config.screens) {
+                const QRect partGeom = manager->screenGeometry(def.id);
+                const auto [partPixelSize, partPixelKnown] = resolvePixelSize(def.id, partGeom);
                 info.parts.append(ScreenPart{.screen = def.id,
                                              .index = def.index,
                                              .name = def.displayName,
                                              .region = def.region,
-                                             .geometry = manager->screenGeometry(def.id),
+                                             .geometry = partGeom,
                                              .availableGeometry = manager->screenAvailableGeometry(def.id),
-                                             .primary = info.primary && info.parts.isEmpty()});
+                                             .primary = info.primary && info.parts.isEmpty(),
+                                             .pixelSize = partPixelSize,
+                                             .pixelSizeKnown = partPixelKnown});
             }
         }
         result.append(info);
@@ -121,6 +135,8 @@ QJsonObject ScreensTarget::get(const QString& screen)
                                   .geometry = part.geometry,
                                   .availableGeometry = part.availableGeometry,
                                   .primary = part.primary,
+                                  .pixelSize = part.pixelSize,
+                                  .pixelSizeKnown = part.pixelSizeKnown,
                                   .parts = {},
                                   .monitor = monitor.screen,
                                   .index = part.index,
@@ -237,9 +253,14 @@ QList<PhosphorIpc::IpcFunctionInfo> ScreensTarget::functionInfo()
         {.name = QStringLiteral("geometry"), .description = QStringLiteral("x, y, width and height.")},
         {.name = QStringLiteral("availableGeometry"), .description = QStringLiteral("The area without the panels.")},
         {.name = QStringLiteral("primary"), .description = QStringLiteral("Whether it is the primary screen.")},
+        {.name = QStringLiteral("pixelSize"),
+         .description = QStringLiteral("Width and height in device pixels, when known or estimated.")},
+        {.name = QStringLiteral("pixelSizeKnown"),
+         .description = QStringLiteral("Whether `pixelSize` comes from an accepted report or seed.")},
         {.name = QStringLiteral("parts"),
          .description = QStringLiteral("The parts of a split monitor, each with its ID, index, name, region "
-                                       "from 0 to 1, geometry, availableGeometry and primary.")},
+                                       "from 0 to 1, geometry, availableGeometry, primary, pixelSize and "
+                                       "pixelSizeKnown.")},
     };
     QList<IpcResultField> oneScreen = fields;
     oneScreen += {

@@ -22,6 +22,8 @@ constexpr QLatin1StringView kRegion("region");
 constexpr QLatin1StringView kGeometry("geometry");
 constexpr QLatin1StringView kAvailableGeometry("availableGeometry");
 constexpr QLatin1StringView kPrimary("primary");
+constexpr QLatin1StringView kPixelSize("pixelSize");
+constexpr QLatin1StringView kPixelSizeKnown("pixelSizeKnown");
 constexpr QLatin1StringView kParts("parts");
 constexpr QLatin1StringView kMonitor("monitor");
 constexpr QLatin1StringView kNumber("number");
@@ -70,6 +72,19 @@ constexpr QLatin1StringView kActivity("activity");
 constexpr QLatin1StringView kLayout("layout");
 constexpr QLatin1StringView kTemplate("template");
 constexpr QLatin1StringView kSource("source");
+constexpr QLatin1StringView kLayoutsAvailable("layoutsAvailable");
+constexpr QLatin1StringView kLayoutId("layoutId");
+constexpr QLatin1StringView kLayoutName("layoutName");
+constexpr QLatin1StringView kSnappingLayoutId("snappingLayoutId");
+constexpr QLatin1StringView kLayoutIdExplicit("layoutIdExplicit");
+constexpr QLatin1StringView kAlgorithmId("algorithmId");
+constexpr QLatin1StringView kAlgorithmName("algorithmName");
+constexpr QLatin1StringView kAlgorithmIdExplicit("algorithmIdExplicit");
+constexpr QLatin1StringView kScrollingTemplateId("scrollingTemplateId");
+constexpr QLatin1StringView kScrollingTemplateName("scrollingTemplateName");
+constexpr QLatin1StringView kScrollingTemplateExplicit("scrollingTemplateExplicit");
+constexpr QLatin1StringView kActiveScrollingTemplateId("activeScrollingTemplateId");
+constexpr QLatin1StringView kTiledWindowCount("tiledWindowCount");
 constexpr QLatin1StringView kX("x");
 constexpr QLatin1StringView kY("y");
 constexpr QLatin1StringView kWidth("width");
@@ -80,6 +95,24 @@ QRect pixelRect(const QJsonValue& value)
     // toInt() gives 0 for a number that is not whole.
     const QRectF rect = rectFromJson(value).value_or(QRectF());
     return {qRound(rect.x()), qRound(rect.y()), qRound(rect.width()), qRound(rect.height())};
+}
+
+QJsonObject sizeToJson(const QSize& size)
+{
+    return {{kWidth, size.width()}, {kHeight, size.height()}};
+}
+
+QSize pixelSizeFromJson(const QJsonValue& value)
+{
+    const QJsonObject object = value.toObject();
+    const QJsonValue width = object.value(kWidth);
+    const QJsonValue height = object.value(kHeight);
+    if (!width.isDouble() || !height.isDouble()) {
+        return {};
+    }
+    const int w = qRound(width.toDouble());
+    const int h = qRound(height.toDouble());
+    return (w > 0 && h > 0) ? QSize(w, h) : QSize();
 }
 
 QStringList stringList(const QJsonValue& value)
@@ -127,13 +160,18 @@ std::optional<QRectF> rectFromJson(const QJsonValue& value)
 
 QJsonObject ScreenPart::toJson() const
 {
-    return {{kScreen, screen},
-            {kIndex, index},
-            {kName, name},
-            {kRegion, rectToJson(region)},
-            {kGeometry, rectToJson(geometry)},
-            {kAvailableGeometry, rectToJson(availableGeometry)},
-            {kPrimary, primary}};
+    QJsonObject object{{kScreen, screen},
+                       {kIndex, index},
+                       {kName, name},
+                       {kRegion, rectToJson(region)},
+                       {kGeometry, rectToJson(geometry)},
+                       {kAvailableGeometry, rectToJson(availableGeometry)},
+                       {kPrimary, primary}};
+    if (!pixelSize.isEmpty()) {
+        object.insert(kPixelSize, sizeToJson(pixelSize));
+        object.insert(kPixelSizeKnown, pixelSizeKnown);
+    }
+    return object;
 }
 
 std::optional<ScreenPart> ScreenPart::fromJson(const QJsonObject& object)
@@ -149,6 +187,8 @@ std::optional<ScreenPart> ScreenPart::fromJson(const QJsonObject& object)
     part.geometry = pixelRect(object.value(kGeometry));
     part.availableGeometry = pixelRect(object.value(kAvailableGeometry));
     part.primary = object.value(kPrimary).toBool();
+    part.pixelSize = pixelSizeFromJson(object.value(kPixelSize));
+    part.pixelSizeKnown = !part.pixelSize.isEmpty() && object.value(kPixelSizeKnown).toBool();
     return part;
 }
 
@@ -160,6 +200,10 @@ QJsonObject ScreenInfo::toJson() const
                        {kGeometry, rectToJson(geometry)},
                        {kAvailableGeometry, rectToJson(availableGeometry)},
                        {kPrimary, primary}};
+    if (!pixelSize.isEmpty()) {
+        object.insert(kPixelSize, sizeToJson(pixelSize));
+        object.insert(kPixelSizeKnown, pixelSizeKnown);
+    }
     if (monitor.isEmpty()) {
         object.insert(kParts, listToJson(parts));
     } else {
@@ -182,6 +226,8 @@ std::optional<ScreenInfo> ScreenInfo::fromJson(const QJsonObject& object)
     info.geometry = pixelRect(object.value(kGeometry));
     info.availableGeometry = pixelRect(object.value(kAvailableGeometry));
     info.primary = object.value(kPrimary).toBool();
+    info.pixelSize = pixelSizeFromJson(object.value(kPixelSize));
+    info.pixelSizeKnown = !info.pixelSize.isEmpty() && object.value(kPixelSizeKnown).toBool();
     info.parts = listFromJson<ScreenPart>(object.value(kParts).toArray());
     info.monitor = object.value(kMonitor).toString();
     info.index = object.value(kIndex).toInt();
@@ -385,6 +431,59 @@ std::optional<AssignmentInfo> AssignmentInfo::fromJson(const QJsonObject& object
     info.layout = object.value(kLayout).toString();
     info.templateId = object.value(kTemplate).toString();
     info.source = object.value(kSource).toString();
+    return info;
+}
+
+QJsonObject ScreenStateInfo::toJson() const
+{
+    QJsonObject object{{kScreen, screen},
+                       {kDesktop, desktop},
+                       {kActivity, activity},
+                       {kMode, mode},
+                       {kLayoutsAvailable, layoutsAvailable},
+                       {kLayoutId, layoutId},
+                       {kLayoutName, layoutName},
+                       {kSnappingLayoutId, snappingLayoutId},
+                       {kLayoutIdExplicit, layoutIdExplicit},
+                       {kAlgorithmId, algorithmId},
+                       {kAlgorithmName, algorithmName},
+                       {kAlgorithmIdExplicit, algorithmIdExplicit},
+                       {kScrollingTemplateId, scrollingTemplateId},
+                       {kScrollingTemplateName, scrollingTemplateName},
+                       {kScrollingTemplateExplicit, scrollingTemplateExplicit},
+                       {kActiveScrollingTemplateId, activeScrollingTemplateId}};
+    if (tiledWindowCount.has_value()) {
+        object.insert(kTiledWindowCount, *tiledWindowCount);
+    }
+    return object;
+}
+
+std::optional<ScreenStateInfo> ScreenStateInfo::fromJson(const QJsonObject& object)
+{
+    ScreenStateInfo info;
+    info.screen = object.value(kScreen).toString();
+    if (info.screen.isEmpty()) {
+        return std::nullopt;
+    }
+    info.desktop = object.value(kDesktop).toInt();
+    info.activity = object.value(kActivity).toString();
+    info.mode = object.value(kMode).toString();
+    info.layoutsAvailable = object.value(kLayoutsAvailable).toBool();
+    info.layoutId = object.value(kLayoutId).toString();
+    info.layoutName = object.value(kLayoutName).toString();
+    info.snappingLayoutId = object.value(kSnappingLayoutId).toString();
+    info.layoutIdExplicit = object.value(kLayoutIdExplicit).toBool();
+    info.algorithmId = object.value(kAlgorithmId).toString();
+    info.algorithmName = object.value(kAlgorithmName).toString();
+    info.algorithmIdExplicit = object.value(kAlgorithmIdExplicit).toBool();
+    info.scrollingTemplateId = object.value(kScrollingTemplateId).toString();
+    info.scrollingTemplateName = object.value(kScrollingTemplateName).toString();
+    info.scrollingTemplateExplicit = object.value(kScrollingTemplateExplicit).toBool();
+    info.activeScrollingTemplateId = object.value(kActiveScrollingTemplateId).toString();
+    const QJsonValue count = object.value(kTiledWindowCount);
+    if (count.isDouble()) {
+        info.tiledWindowCount = count.toInt();
+    }
     return info;
 }
 

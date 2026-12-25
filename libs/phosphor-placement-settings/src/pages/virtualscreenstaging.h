@@ -5,8 +5,11 @@
 
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVariantList>
+
+#include <functional>
 
 #include "placementsettingsnamespace.h"
 
@@ -20,25 +23,25 @@ struct VirtualScreenConfig;
 
 namespace PhosphorPlacementSettings {
 
-/// The virtual screen splits of the Virtual Screens page: the configuration
-/// that the daemon has, and the edits that are staged until Apply. It owns the
-/// staged edits, one list of screen maps for each physical screen id, where an
-/// empty list is a staged removal. It is the `virtualScreens` part of the page.
+/// The virtual screen splits of the Virtual Screens page: the saved
+/// configuration in Settings, and the edits that are staged until Apply. It
+/// owns the staged edits, one list of screen maps for each physical screen id,
+/// where an empty list is a staged removal. It is the `virtualScreens` part of
+/// the page.
 ///
-/// Save writes the staged edits into Settings (flushToSettings) before
-/// Settings writes config.json. The daemon picks up the updated config.json
-/// via its file watcher. The page registry reads hasStaged() for the dirty
-/// mark, and Reset and Discard call stageUnsplitAll() and clear().
+/// The saved configuration is read directly from Settings (kept live by the
+/// config file watcher and updated synchronously by Apply), so it stays
+/// available while the placement host is offline and never lags after Apply.
 class VirtualScreenStaging : public QObject
 {
     Q_OBJECT
 
 public:
-    explicit VirtualScreenStaging(QObject* parent = nullptr);
+    explicit VirtualScreenStaging(const Settings* settings = nullptr, QObject* parent = nullptr,
+                                  std::function<QString(const QString&)> screenIdResolver = {});
 
-    /// The configuration of the daemon for @p physicalScreenId, read over
-    /// D-Bus. Empty when the screen is not split or the daemon does not
-    /// answer.
+    /// The saved configuration in Settings for @p physicalScreenId. Empty when
+    /// the screen is not split or no settings instance is attached.
     Q_INVOKABLE QVariantList savedConfig(const QString& physicalScreenId) const;
     /// The staged configuration for @p physicalScreenId.
     Q_INVOKABLE QVariantList stagedConfig(const QString& physicalScreenId) const;
@@ -64,19 +67,25 @@ public:
     [[nodiscard]] bool flushToSettings(Settings& settings) const;
 
 Q_SIGNALS:
-    /// The page reads its configuration again: an edit, an Apply, a Discard
-    /// or a Reset changed what it shows.
+    /// The page reads its configuration again: an edit, an Apply, a Discard,
+    /// a Reset, or a settings reload changed what it shows.
     void stagingChanged();
     /// The user staged an edit. The page registry marks the page dirty.
     void edited();
 
 private:
+    QPointer<const Settings> m_settings;
+    std::function<QString(const QString&)> m_screenIdResolver;
     QHash<QString, QVariantList> m_staged;
 };
 
-/// The screen maps (displayName, x, y, width, height, index) of the
-/// getVirtualScreenConfig answer @p json of the daemon. Empty for a JSON
-/// document that is not an object.
-QVariantList virtualScreenConfigFromJson(const QString& json);
+/// The screen maps (displayName, x, y, width, height, index) of a saved
+/// VirtualScreenConfig. Empty when @p config has no subdivisions.
+[[nodiscard]] QVariantList virtualScreenConfigFromModel(const PhosphorScreens::VirtualScreenConfig& config);
+
+/// The screen maps (displayName, x, y, width, height, index) of a virtual
+/// screen JSON document with a `screens` array. Empty for a JSON document that
+/// is not an object.
+[[nodiscard]] QVariantList virtualScreenConfigFromJson(const QString& json);
 
 } // namespace PhosphorPlacementSettings

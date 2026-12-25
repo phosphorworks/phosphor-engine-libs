@@ -25,7 +25,7 @@ inline constexpr QLatin1StringView SocketRole("phosphor-placement");
 /// The version of the functions and events. A break raises the major number,
 /// and a new function or field raises the minor number.
 inline constexpr int ApiMajor = 1;
-inline constexpr int ApiMinor = 0;
+inline constexpr int ApiMinor = 1;
 
 namespace Target {
 inline constexpr QLatin1StringView Placement("placement");

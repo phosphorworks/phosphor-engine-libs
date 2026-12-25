@@ -219,6 +219,8 @@ set(phosphorplacementsettings_SRCS
     src/utils/dbusutils.h
     src/utils/modifierutils.h
     src/utils/modifierutils.cpp
+    src/utils/placementipcclient.h
+    src/utils/placementipcclient.cpp
     src/utils/screenhelper.h
     src/utils/screenhelper.cpp
     src/utils/screenprovider.h
@@ -265,6 +267,12 @@ if(NOT TARGET PhosphorAudio::PhosphorAudio)
 endif()
 if(NOT TARGET PhosphorIdentity::PhosphorIdentity)
     find_package(PhosphorIdentity CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorIpc::PhosphorIpcCore)
+    find_package(PhosphorIpc CONFIG REQUIRED)
+endif()
+if(NOT TARGET PhosphorPlacementIpc::PhosphorPlacementIpc)
+    find_package(PhosphorPlacementIpc CONFIG REQUIRED)
 endif()
 if(NOT TARGET PhosphorProtocol::PhosphorProtocol)
     find_package(PhosphorProtocol CONFIG REQUIRED)
@@ -317,7 +325,9 @@ target_link_libraries(PhosphorPlacementSettings
         PhosphorEngineRuntime::PhosphorEngineRuntime
         PhosphorFsLoader::PhosphorFsLoader
         PhosphorIdentity::PhosphorIdentity
+        PhosphorIpc::PhosphorIpcCore
         PhosphorLayoutApi::PhosphorLayoutApi
+        PhosphorPlacementIpc::PhosphorPlacementIpc
         PhosphorPointer::PhosphorPointer
         PhosphorProtocol::PhosphorProtocol
         PhosphorRendering::PhosphorRendering

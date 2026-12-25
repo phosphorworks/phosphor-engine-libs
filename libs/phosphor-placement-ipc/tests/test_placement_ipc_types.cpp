@@ -119,7 +119,7 @@ private Q_SLOTS:
         status.screens = {QStringLiteral("a"), QStringLiteral("b")};
         status.focusedWindow = QStringLiteral("app|1");
         const QJsonObject object = status.toJson();
-        QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 0},
+        QCOMPARE(object, parse(R"({"running": true, "locked": false, "api": {"major": 1, "minor": 1},
                            "host": {"name": "host", "version": "1.2"}, "inProcess": true,
                            "capabilities": ["virtualScreens"], "revision": 7, "tilingEnabled": true,
                            "managedScreens": ["a"],
@@ -216,6 +216,63 @@ private Q_SLOTS:
                  parse(R"({"screen": "a", "mode": "scrolling", "template": "none", "source": "saved"})"));
         QCOMPARE(AssignmentInfo::fromJson(whole.toJson()), whole);
         QVERIFY(!AssignmentInfo::fromJson({}));
+    }
+
+    void screenPixelSize()
+    {
+        ScreenInfo info = splitMonitor();
+        info.pixelSize = QSize(3840, 2160);
+        info.pixelSizeKnown = true;
+        info.parts[0].pixelSize = QSize(1920, 2160);
+        info.parts[0].pixelSizeKnown = false;
+        const QJsonObject object = info.toJson();
+        QCOMPARE(object.value(QLatin1StringView("pixelSize")).toObject(), parse(R"({"width": 3840, "height": 2160})"));
+        QCOMPARE(object.value(QLatin1StringView("pixelSizeKnown")).toBool(), true);
+        const QJsonObject partObj = object.value(QLatin1StringView("parts")).toArray().at(0).toObject();
+        QCOMPARE(partObj.value(QLatin1StringView("pixelSize")).toObject(), parse(R"({"width": 1920, "height": 2160})"));
+        QCOMPARE(partObj.value(QLatin1StringView("pixelSizeKnown")).toBool(), false);
+        QCOMPARE(ScreenInfo::fromJson(object), info);
+        // Empty pixelSize omits the members and keeps pixelSizeKnown false on decode.
+        const auto noPixel = ScreenInfo::fromJson(
+            parse(R"({"screen": "a", "pixelSizeKnown": true, "pixelSize": {"width": 0, "height": 100}})"));
+        QVERIFY(noPixel);
+        QVERIFY(noPixel->pixelSize.isEmpty());
+        QVERIFY(!noPixel->pixelSizeKnown);
+    }
+
+    void screenStates()
+    {
+        ScreenStateInfo state{.screen = QStringLiteral("LG:27:1"),
+                              .desktop = 2,
+                              .activity = QStringLiteral("work"),
+                              .mode = QString(Mode::Tiling),
+                              .layoutsAvailable = true,
+                              .layoutId = QStringLiteral("{snap-1}"),
+                              .layoutName = QStringLiteral("Halves"),
+                              .snappingLayoutId = QStringLiteral("{snap-1}"),
+                              .layoutIdExplicit = true,
+                              .algorithmId = QStringLiteral("bsp"),
+                              .algorithmName = QStringLiteral("BSP"),
+                              .algorithmIdExplicit = true,
+                              .scrollingTemplateId = QStringLiteral("{tpl-1}"),
+                              .scrollingTemplateName = QStringLiteral("Cols"),
+                              .scrollingTemplateExplicit = false,
+                              .activeScrollingTemplateId = {},
+                              .tiledWindowCount = 3};
+        const QJsonObject object = state.toJson();
+        QCOMPARE(object, parse(R"({"screen": "LG:27:1", "desktop": 2, "activity": "work", "mode": "tiling",
+                                   "layoutsAvailable": true, "layoutId": "{snap-1}", "layoutName": "Halves",
+                                   "snappingLayoutId": "{snap-1}", "layoutIdExplicit": true,
+                                   "algorithmId": "bsp", "algorithmName": "BSP", "algorithmIdExplicit": true,
+                                   "scrollingTemplateId": "{tpl-1}", "scrollingTemplateName": "Cols",
+                                   "scrollingTemplateExplicit": false, "activeScrollingTemplateId": "",
+                                   "tiledWindowCount": 3})"));
+        QCOMPARE(ScreenStateInfo::fromJson(object), state);
+        ScreenStateInfo noCount = state;
+        noCount.tiledWindowCount = std::nullopt;
+        QVERIFY(!noCount.toJson().contains(QLatin1StringView("tiledWindowCount")));
+        QCOMPARE(ScreenStateInfo::fromJson(noCount.toJson()), noCount);
+        QVERIFY(!ScreenStateInfo::fromJson({}));
     }
 
     void otherVersions()

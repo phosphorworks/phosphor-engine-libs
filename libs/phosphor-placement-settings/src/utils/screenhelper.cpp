@@ -2,15 +2,19 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include "screenhelper.h"
-#include <PhosphorEngineRuntime/ConfigLogging.h>
+
 #include "placementsettingsnamespace.h"
+#include "screenprovider.h"
+#include "utils/placementipcclient.h"
+
+#include <PhosphorEngineRuntime/ConfigLogging.h>
 #include <PhosphorEngineRuntime/ISettings.h>
 #include <PhosphorEngineRuntime/Logging.h>
-#include "screenprovider.h"
+#include <PhosphorPlacementIpc/Names.h>
 
-#include <PhosphorProtocol/ServiceConstants.h>
+#include <QJsonArray>
 
-#include <QDBusConnection>
+#include <utility>
 
 namespace PhosphorPlacementSettings {
 
@@ -21,10 +25,7 @@ namespace {
 /// the list still reads as live.
 constexpr int ScreenRefreshCoalesceMs = 50;
 
-/// screenInfoListToVariantList's maps with the device-pixel size added. The
-/// library serializer leaves the size out because every label it builds is
-/// logical, so it is added here, beside the entry it belongs to. The
-/// serializer emits exactly one map per entry, in order.
+/// screenInfoListToVariantList's maps with the device-pixel size added.
 QVariantList screenMaps(const QList<PhosphorScreens::ScreenInfo>& infos)
 {
     QVariantList maps = PhosphorScreens::screenInfoListToVariantList(infos);
@@ -44,13 +45,22 @@ QVariantList screenMaps(const QList<PhosphorScreens::ScreenInfo>& infos)
 
 } // namespace
 
-ScreenHelper::ScreenHelper(ISettings* settings, QObject* parent)
+ScreenHelper::ScreenHelper(ISettings* settings, QObject* parent, PlacementIpcClient* ipc)
     : QObject(parent)
     , m_settings(settings)
+    , m_ipc(ipc)
+    , m_screens(screenMaps(qtFallbackScreens()))
 {
     m_refreshTimer.setSingleShot(true);
     m_refreshTimer.setInterval(ScreenRefreshCoalesceMs);
     connect(&m_refreshTimer, &QTimer::timeout, this, &ScreenHelper::refreshScreens);
+}
+
+ScreenHelper::~ScreenHelper()
+{
+    if (m_ipc && m_screensSub != 0) {
+        m_ipc->unsubscribe(m_screensSub);
+    }
 }
 
 QVariantList ScreenHelper::screens() const
@@ -67,21 +77,29 @@ void ScreenHelper::refreshScreens()
 {
     // A direct refresh supersedes one still waiting to coalesce.
     m_refreshTimer.stop();
-    bool fallback = false;
-    QVariantList fresh = screenMaps(fetchScreens(&fallback));
-    // Emit the fallback-state transition independently of the list-changed
-    // gate below. A repeated `screenAdded` for an already-known screen
-    // shouldn't rebuild the QML model, but a daemon recovery (fallback
-    // true → false) MUST still propagate so the banner clears even when
-    // the list payload is identical.
+    const quint64 gen = ++m_requestGen;
+
+    if (!m_ipc || !m_ipc->isConnected()) {
+        applyScreens(qtFallbackScreens(), true);
+        return;
+    }
+
+    fetchScreensAsync(m_ipc, this, [this, gen](QList<PhosphorScreens::ScreenInfo> infos, bool fallback) {
+        if (gen != m_requestGen) {
+            return;
+        }
+        applyScreens(infos, fallback);
+    });
+}
+
+void ScreenHelper::applyScreens(const QList<PhosphorScreens::ScreenInfo>& infos, bool fallback)
+{
+    QVariantList fresh = screenMaps(infos);
     if (fallback != m_daemonUnavailable) {
         m_daemonUnavailable = fallback;
         Q_EMIT daemonUnavailableChanged();
     }
     if (fresh == m_screens) {
-        // Hot-plug events that don't actually change the list (e.g. a
-        // repeated `screenAdded` for an already-known screen) shouldn't
-        // fan out to a full QML model rebuild.
         return;
     }
     m_screens = std::move(fresh);
@@ -96,35 +114,32 @@ bool ScreenHelper::isMonitorDisabled(PhosphorZones::AssignmentEntry::Mode mode, 
 void ScreenHelper::setMonitorDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenName,
                                       bool disabled)
 {
-    // Settings::setDisabledMonitors fires ISettings::disabledMonitorsChanged(mode)
-    // when the canonicalized list actually changes. The pages read
-    // that signal from Settings, so ScreenHelper only needs to mark the page dirty.
     const bool ok = setMonitorDisabledFor(m_settings, mode, screenName, disabled, [this]() {
         Q_EMIT needsSave();
     });
     if (!ok) {
-        // The free function already logged the precise reason at warning
-        // level. Surface it to QML so the toggle can revert visual state
-        // rather than silently lying about the persisted value.
         Q_EMIT monitorDisableFailed(screenName);
     }
 }
 
 void ScreenHelper::connectToDaemonSignals()
 {
-    connectScreenChangeSignals(this);
-    // A mode change, a rotation, a scale settling and a new device-pixel size
-    // from the compositor all arrive as screenGeometryChanged, once per
-    // affected screen, and each one changes what the list shows. Coalesced
-    // because the refresh is a blocking round trip per screen.
-    const bool ok = QDBusConnection::sessionBus().connect(
-        QString(PhosphorProtocol::Service::Name), QString(PhosphorProtocol::Service::ObjectPath),
-        QString(PhosphorProtocol::Service::Interface::Screen), QStringLiteral("screenGeometryChanged"), this,
-        SLOT(scheduleRefreshScreens()));
-    if (!ok) {
-        qCWarning(lcConfig) << "ScreenHelper: failed to subscribe to screenGeometryChanged; the screen list will not"
-                            << "follow a mode change or rotation";
+    if (!m_ipc || m_connectedToIpc) {
+        return;
     }
+    m_connectedToIpc = true;
+    m_screensSub = m_ipc->subscribe(PhosphorPlacementIpc::Target::Screens, PhosphorPlacementIpc::Event::Changed);
+    connect(m_ipc, &PlacementIpcClient::ready, this, &ScreenHelper::refreshScreens);
+    connect(m_ipc, &PlacementIpcClient::disconnected, this, [this](const QString&) {
+        refreshScreens();
+    });
+    connect(m_ipc, &PlacementIpcClient::eventReceived, this,
+            [this](const QString& target, const QString& signalName, const QJsonArray&) {
+                if (target == PhosphorPlacementIpc::Target::Screens
+                    && signalName == PhosphorPlacementIpc::Event::Changed) {
+                    scheduleRefreshScreens();
+                }
+            });
 }
 
 } // namespace PhosphorPlacementSettings

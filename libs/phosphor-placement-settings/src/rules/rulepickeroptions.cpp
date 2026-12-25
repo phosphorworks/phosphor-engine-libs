@@ -2,38 +2,28 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include "rulepickeroptions.h"
+
+#include "placementi18n.h"
 #include "placementsettingsnamespace.h"
 
 #include <PhosphorEngineRuntime/Logging.h>
-#include "placementi18n.h"
-
+#include <PhosphorIdentity/WindowId.h>
 #include <PhosphorZones/Layout.h>
 #include <PhosphorZones/Zone.h>
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonParseError>
 #include <QSet>
 #include <QStringList>
 #include <QVariantMap>
 
 #include <algorithm>
+#include <utility>
 
 namespace PhosphorPlacementSettings::RulePickerOptions {
 
 namespace {
 
-/// Hands out the labels of one list (the layouts, or the zones of one layout)
-/// so no two read alike. Labels are compared ignoring case and with "/" read
-/// as U+2215, the slash the zone picker substitutes so a name cannot split its
-/// submenu.
-///
-/// A name the user typed keeps its plain label: every typed name in the list
-/// is reserved before any label is handed out, so neither a fallback ("Zone 3"
-/// for an unnamed zone) nor a suffix ever takes one, whichever item comes
-/// first. Only a repeat of a typed name, or a fallback a typed name already
-/// holds, gets a "(N)" suffix, the first N from 2 up that is free.
 class LabelSet
 {
 public:
@@ -46,18 +36,13 @@ public:
         }
     }
 
-    /// The label of an item named @p typedName, or, when that is empty,
-    /// labeled @p fallback.
     QString take(const QString& typedName, const QString& fallback)
     {
         const bool typed = !typedName.isEmpty();
         const QString base = typed ? typedName : fallback;
-        // A typed name's first holder takes it as is; a fallback, and any
-        // suffixed label, must also stay clear of every typed name.
         bool free = typed ? !m_used.contains(keyOf(base)) : !isTaken(base);
         QString label = base;
         for (int n = 2; !free; ++n) {
-            // Single-pass arg: a name holding "%2" must not be substituted again.
             label = PlacementI18n::tr("%1 (%2)", "a name, then a number telling it apart from others of the same name")
                         .arg(base, QString::number(n));
             free = !isTaken(label);
@@ -93,8 +78,6 @@ QVariantList zoneMatchOptions(const QVector<PhosphorZones::Layout*>& layouts)
             ordered.append(layout);
         }
     }
-    // The layout pickers' order (lowercased name), stable so same-named
-    // layouts keep the registry's order and with it their "(2)" suffixes.
     std::stable_sort(ordered.begin(), ordered.end(),
                      [](const PhosphorZones::Layout* a, const PhosphorZones::Layout* b) {
                          return a->name().trimmed().toLower() < b->name().trimmed().toLower();
@@ -139,45 +122,34 @@ QVariantList zoneMatchOptions(const QVector<PhosphorZones::Layout*>& layouts)
     return options;
 }
 
-QVariantList runningWindows(const QString& json)
+QVariantList runningWindows(const QJsonValue& payload)
 {
-    if (json.isEmpty()) {
-        return {};
-    }
-    // A signal payload rather than a method reply, so DaemonDBus::replyJsonArray
-    // does not fit, but it warns for the same reason: the caller sees an empty
-    // list either way, and without a log line "no windows are open" and "the
-    // effect sent something unreadable" are the same state.
-    QJsonParseError parseError;
-    const QJsonDocument doc = QJsonDocument::fromJson(json.toUtf8(), &parseError);
-    if (parseError.error != QJsonParseError::NoError) {
-        qCWarning(lcCore) << "RulePickerOptions::runningWindows: payload is not valid JSON:"
-                          << parseError.errorString();
-        return {};
-    }
-    if (!doc.isArray()) {
+    if (!payload.isArray()) {
         qCWarning(lcCore) << "RulePickerOptions::runningWindows: payload JSON is not an array";
         return {};
     }
 
+    const QJsonArray array = payload.toArray();
     QVariantList result;
-    const QJsonArray array = doc.array();
     result.reserve(array.size());
     for (const QJsonValue& value : array) {
         if (!value.isObject()) {
             continue;
         }
         const QJsonObject obj = value.toObject();
-        const QString windowClass = obj[QLatin1String("windowClass")].toString();
+        const QString desktopFile = obj.value(QLatin1StringView("appId")).toString();
+        const QString rawWindowClass = obj.value(QLatin1StringView("windowClass")).toString();
+        const QString caption = obj.value(QLatin1StringView("title")).toString();
+        const QString normalizedClass = PhosphorIdentity::WindowId::normalizeAppId(desktopFile, rawWindowClass);
+        const QString appName = PhosphorIdentity::WindowId::deriveShortName(normalizedClass);
+
         QVariantMap item;
-        item[QStringLiteral("windowClass")] = windowClass;
-        item[QStringLiteral("rawWindowClass")] = obj[QLatin1String("rawWindowClass")].toString();
-        item[QStringLiteral("appName")] = obj[QLatin1String("appName")].toString();
-        item[QStringLiteral("caption")] = obj[QLatin1String("caption")].toString();
-        // An effect that sends no desktopFile leaves it empty, and the picker's
-        // DesktopFile mode grays the row out.
-        item[QStringLiteral("desktopFile")] = obj[QLatin1String("desktopFile")].toString();
-        result.append(item);
+        item[QStringLiteral("windowClass")] = normalizedClass;
+        item[QStringLiteral("rawWindowClass")] = rawWindowClass;
+        item[QStringLiteral("appName")] = appName;
+        item[QStringLiteral("caption")] = caption;
+        item[QStringLiteral("desktopFile")] = desktopFile;
+        result.append(std::move(item));
     }
     return result;
 }

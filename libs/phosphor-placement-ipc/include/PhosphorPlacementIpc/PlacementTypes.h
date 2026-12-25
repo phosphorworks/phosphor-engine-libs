@@ -10,6 +10,7 @@
 #include <QList>
 #include <QRect>
 #include <QRectF>
+#include <QSize>
 #include <QString>
 #include <QStringList>
 
@@ -31,6 +32,8 @@ struct ScreenPart
     QRect geometry;
     QRect availableGeometry;
     bool primary = false;
+    QSize pixelSize; ///< Device pixels when known or estimated. Empty when unknown.
+    bool pixelSizeKnown = false; ///< True when from an accepted report or seed.
 
     bool operator==(const ScreenPart&) const = default;
 
@@ -48,6 +51,8 @@ struct ScreenInfo
     QRect geometry;
     QRect availableGeometry; ///< Without the panels
     bool primary = false;
+    QSize pixelSize; ///< Device pixels when known or estimated. Empty when unknown.
+    bool pixelSizeKnown = false; ///< True when from an accepted report or seed.
     QList<ScreenPart> parts;
     // Only for a part
     QString monitor; ///< The ID of its monitor, and empty for a monitor
@@ -177,6 +182,33 @@ struct AssignmentInfo
 
     [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
     [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<AssignmentInfo> fromJson(const QJsonObject& object);
+};
+
+/// The live assignment state of one effective screen on its active desktop.
+struct ScreenStateInfo
+{
+    QString screen; ///< The ID of the screen
+    int desktop = 0; ///< From 1, or 0 without a desktop manager
+    QString activity; ///< Empty without activities
+    QString mode; ///< One of Mode
+    bool layoutsAvailable = false;
+    QString layoutId; ///< Resolved snapping layout ID, or empty
+    QString layoutName; ///< Display name of layoutId, or empty
+    QString snappingLayoutId; ///< Raw cascade snapping layout ID (`none`, ID, or empty)
+    bool layoutIdExplicit = false; ///< True when the saved exact context pins the snapping layout
+    QString algorithmId; ///< Resolved tiling algorithm ID (`none`, ID, or empty)
+    QString algorithmName; ///< Display name of algorithmId, or empty
+    bool algorithmIdExplicit = false; ///< True when the saved exact context pins the algorithm
+    QString scrollingTemplateId; ///< Raw cascade scrolling template ID (`none`, ID, or empty)
+    QString scrollingTemplateName; ///< Display name of scrollingTemplateId, or empty
+    bool scrollingTemplateExplicit = false; ///< True when the saved exact context pins the template
+    QString activeScrollingTemplateId; ///< Resolved scrolling template ID in use, or empty
+    std::optional<int> tiledWindowCount; ///< Live tiled window count, absent when no tiling engine runs
+
+    bool operator==(const ScreenStateInfo&) const = default;
+
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT QJsonObject toJson() const;
+    [[nodiscard]] PHOSPHORPLACEMENTIPC_EXPORT static std::optional<ScreenStateInfo> fromJson(const QJsonObject& object);
 };
 
 struct PlacementStatus

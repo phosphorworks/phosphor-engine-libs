@@ -25,7 +25,7 @@ runs the engine. The program makes the routers, opens their sockets, and knows w
 | `DesktopInfo`, `ActivityList` | The virtual desktops and the activities. |
 | `WindowInfo`, `ZoneInfo`, `TileInfo` | A window, a zone with its windows, and a window of a screen that tiles or scrolls. |
 | `ShortcutInfo` | An action that a key can start. |
-| `AssignmentInfo` | The mode and the layout of a screen, and where they come from. |
+| `AssignmentInfo`, `ScreenStateInfo` | The mode and the layout of a screen, where they come from, and the live state per screen. |
 | `PlacementIpcHost` | Registers the targets on one router or more, and decides which calls run while the session is locked. |
 
 ## Use
@@ -89,7 +89,7 @@ m_placement->setSessionLocked(false);
 | `placement.snapAll(screen)`, `placement.resnap(screen)`, `placement.retile(screen)` | Place the windows of a screen. |
 | `placement.toggleTiling(screen)` | Changes between `snapping` and `tiling`, and gives the new `mode`. A screen that scrolls changes to `tiling`. |
 | `placement.setDropProxy(screen, proxy)`, `placement.clearDropProxy(screen)` | Registers a picture of the windows on a monitor, which takes the windows that the user drops on it. `screen` is the ID of a monitor. The proxy ends when its connection closes. |
-| `screens.list()` | One `ScreenInfo` for each monitor, with its parts. |
+| `screens.list()` | One `ScreenInfo` for each monitor, with its parts and device-pixel size (`pixelSize`, `pixelSizeKnown`). |
 | `screens.get(screen)` | One `ScreenInfo`, also for a part, which has a `monitor`. An empty `screen` is the screen with the focus. |
 | `screens.setVirtual(screen, parts)` | Splits the monitor and saves it, or removes the split with an empty list. The position of a part in the list is the number in its ID. A part without a `name` gets a default one. The result is the monitor. |
 | `screens.changed(change)` | `revision`, and the IDs of the monitors in `changed` and `removed`. |
@@ -118,6 +118,7 @@ m_placement->setSessionLocked(false);
 | `layouts.edit(id, screen, kind)` | Starts the layout editor of the host, when it has the capability `editor`. The host gives the editor with `EngineRuntime::setHostApps()`. The `kind` `template` without an `id` opens a new template. |
 | `layouts.changed(change)` | `revision`, and the IDs of the layouts in `changed` and `removed`. |
 | `assignments.list()` | One `AssignmentInfo` for each saved assignment and each one of this session. |
+| `assignments.states()` | One `ScreenStateInfo` for each effective screen on its active desktop, with resolved and raw cascade slots, explicit flags and optional `tiledWindowCount`. |
 | `assignments.resolve(screen, desktop, activity)` | The `AssignmentInfo` in effect, with the defaults filled in. |
 | `assignments.changed(change)` | `revision`, and the IDs of the `screens`. A saved or session assignment changed, or another one is in effect on a desktop in the current activity. |
 | `assignments.apply(changes, sessionOnly)` | Changes assignments, all of them or none, and then moves the windows. A change is `{screen, desktop, activity, mode, layout}`, with `template` in place of `layout` for `scrolling`, or `{screen, desktop, activity, clear: true}`. `sessionOnly` saves nothing. A saved assignment takes effect also when the user switched its rule off. It switches the rule on, and the Rules page shows that. `clear` and `sessionOnly` switch no rule on. The result is the `revision` after it. |

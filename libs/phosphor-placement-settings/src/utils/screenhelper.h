@@ -5,10 +5,15 @@
 
 #include "placementsettingsnamespace.h"
 
+#include <PhosphorScreens/ScreenInfo.h>
 #include <PhosphorZones/AssignmentEntry.h>
+
+#include <QList>
 #include <QObject>
+#include <QPointer>
 #include <QTimer>
 #include <QVariantList>
+#include <QtTypes>
 
 namespace PhosphorEngineRuntime {
 class ISettings;
@@ -16,56 +21,47 @@ class ISettings;
 
 namespace PhosphorPlacementSettings {
 
+class PlacementIpcClient;
+
 /**
- * @brief Helper that manages screen list, monitor disable, and D-Bus signal connections.
+ * @brief Helper that manages screen list, monitor disable, and IPC screen change signals.
  *
- * Own one of these (via composition) in each KCM that needs screen awareness.
- * The KCM keeps its Q_PROPERTY and Q_INVOKABLE declarations for QML but
- * delegates the actual work here, eliminating duplicated implementations
- * across snapping, autotiling, layouts, and assignments KCMs.
+ * Own one of these (via composition) in each module that needs screen awareness.
  */
 class ScreenHelper : public QObject
 {
     Q_OBJECT
     Q_PROPERTY(bool daemonUnavailable READ daemonUnavailable NOTIFY daemonUnavailableChanged)
 public:
-    explicit ScreenHelper(ISettings* settings, QObject* parent = nullptr);
+    explicit ScreenHelper(ISettings* settings, QObject* parent = nullptr, PlacementIpcClient* ipc = nullptr);
+    ~ScreenHelper() override;
 
     /// One map per screen, as PhosphorScreens::screenInfoListToVariantList
-    /// builds it, plus `pixelWidth` / `pixelHeight` (the size in device
-    /// pixels, present only when the daemon answered one) and
-    /// `pixelSizeKnown` (true when that size is the compositor's report or
-    /// the seeded one, the size last accepted for that monitor in this
-    /// session or an earlier one, which is when the daemon's rules see it,
-    /// and false for an estimate). `width` / `height` and `displayLabel` stay
-    /// logical.
-    QVariantList screens() const;
+    /// builds it, plus `pixelWidth` / `pixelHeight` and `pixelSizeKnown` when
+    /// device-pixel size is reported. `width` / `height` and `displayLabel`
+    /// stay logical.
+    [[nodiscard]] QVariantList screens() const;
 
     /**
      * @brief Whether the most recent screen-list refresh fell back to Qt.
      *
-     * `true` when the daemon's `getScreens` / `getScreenInfo` D-Bus path
-     * failed and the Qt-fallback ran. QML chrome can subscribe to the
-     * NOTIFY signal and render a banner explaining the degraded view.
-     * Without this, the picker silently shows fewer columns and the user
-     * has no way to tell apart "daemon hasn't started yet" from "this
-     * screen genuinely has no EDID".
+     * `true` when the IPC screens.list() path was unavailable or failed and
+     * the Qt-fallback ran.
      */
-    bool daemonUnavailable() const
+    [[nodiscard]] bool daemonUnavailable() const
     {
         return m_daemonUnavailable;
     }
 
-    bool isMonitorDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenName) const;
+    [[nodiscard]] bool isMonitorDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenName) const;
     void setMonitorDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenName, bool disabled);
 
-    /// Call in KCM constructor to connect D-Bus screen change signals
+    /// Subscribe to screens.changed and reconnect notifications on the IPC client.
     void connectToDaemonSignals();
 
 public Q_SLOTS:
     void refreshScreens();
-    /// Coalesce a burst of daemon screen notifications into one
-    /// refreshScreens(), which is a blocking round trip per screen.
+    /// Coalesce a burst of screen change notifications into one async refresh.
     void scheduleRefreshScreens();
 
 Q_SIGNALS:
@@ -73,17 +69,21 @@ Q_SIGNALS:
     // Disabled-monitor changes route via ISettings::disabledMonitorsChanged(Mode);
     // ScreenHelper only marks dirty via needsSave().
     void needsSave();
-    /// Emitted when the screen list refresh transitions between daemon-served
-    /// and Qt-fallback states. QML chrome should re-read daemonUnavailable.
+    /// Emitted when the screen list refresh transitions between host-served
+    /// and Qt-fallback states.
     void daemonUnavailableChanged();
     /// Emitted when setMonitorDisabled() couldn't resolve the connector name
-    /// to a canonical screen id, or could not write the list, and the toggle
-    /// was rejected. QML toggle
-    /// handlers should listen on this and revert their visual state.
+    /// to a canonical screen id, or could not write the list.
     void monitorDisableFailed(const QString& screenName);
 
 private:
+    void applyScreens(const QList<PhosphorScreens::ScreenInfo>& infos, bool fallback);
+
     ISettings* m_settings = nullptr;
+    QPointer<PlacementIpcClient> m_ipc;
+    int m_screensSub = 0;
+    bool m_connectedToIpc = false;
+    quint64 m_requestGen = 0;
     QVariantList m_screens;
     bool m_daemonUnavailable = false;
     QTimer m_refreshTimer;

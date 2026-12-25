@@ -10,7 +10,6 @@
 
 #include <QHash>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QObject>
 #include <QRegularExpression>
@@ -147,50 +146,55 @@ private Q_SLOTS:
         QVERIFY(RulePickerOptions::zoneMatchOptions({nullptr}).isEmpty());
     }
 
-    // Every field is carried through, and a row that is not an object is
-    // skipped.
+    // Every settings.runningWindows() entry is mapped to the picker row shape,
+    // preserving rawWindowClass while normalizing windowClass and deriving
+    // appName, and non-object entries are skipped.
     void runningWindows_parsesRows()
     {
-        QJsonObject current;
-        current[QStringLiteral("windowClass")] = QStringLiteral("org.kde.konsole");
-        current[QStringLiteral("rawWindowClass")] = QStringLiteral("konsole org.kde.konsole");
-        current[QStringLiteral("appName")] = QStringLiteral("konsole");
-        current[QStringLiteral("caption")] = QStringLiteral("Shell");
-        current[QStringLiteral("desktopFile")] = QStringLiteral("org.kde.konsole");
-        QJsonObject classless;
-        classless[QStringLiteral("windowClass")] = QString();
-        classless[QStringLiteral("rawWindowClass")] = QString();
-        classless[QStringLiteral("appName")] = QString();
-        classless[QStringLiteral("caption")] = QStringLiteral("Gamescope");
-        classless[QStringLiteral("desktopFile")] = QString();
-        const QJsonArray rows{current, QJsonValue(42), classless};
-        const QVariantList parsed =
-            RulePickerOptions::runningWindows(QString::fromUtf8(QJsonDocument(rows).toJson(QJsonDocument::Compact)));
+        const QJsonObject current{{QStringLiteral("appId"), QStringLiteral("org.kde.konsole")},
+                                  {QStringLiteral("title"), QStringLiteral("Shell")},
+                                  {QStringLiteral("windowClass"), QStringLiteral("Konsole")}};
+        const QJsonObject classless{{QStringLiteral("appId"), QString()},
+                                    {QStringLiteral("title"), QStringLiteral("Gamescope")},
+                                    {QStringLiteral("windowClass"), QString()}};
+        const QJsonObject x11Multi{{QStringLiteral("appId"), QString()},
+                                   {QStringLiteral("title"), QStringLiteral("Browser")},
+                                   {QStringLiteral("windowClass"), QStringLiteral("Navigator Firefox")}};
 
-        QCOMPARE(parsed.size(), 2); // the non-object row is skipped
+        const QJsonArray rows{current, QJsonValue(42), classless, x11Multi};
+        const QVariantList parsed = RulePickerOptions::runningWindows(rows);
+
+        QCOMPARE(parsed.size(), 3); // non-object row skipped
         const QVariantMap first = parsed.at(0).toMap();
-        QCOMPARE(first.value(QStringLiteral("rawWindowClass")).toString(), QStringLiteral("konsole org.kde.konsole"));
+        QCOMPARE(first.value(QStringLiteral("rawWindowClass")).toString(), QStringLiteral("Konsole"));
         QCOMPARE(first.value(QStringLiteral("windowClass")).toString(), QStringLiteral("org.kde.konsole"));
         QCOMPARE(first.value(QStringLiteral("desktopFile")).toString(), QStringLiteral("org.kde.konsole"));
         QCOMPARE(first.value(QStringLiteral("appName")).toString(), QStringLiteral("konsole"));
         QCOMPARE(first.value(QStringLiteral("caption")).toString(), QStringLiteral("Shell"));
+
         const QVariantMap second = parsed.at(1).toMap();
         QCOMPARE(second.value(QStringLiteral("rawWindowClass")).toString(), QString());
+        QCOMPARE(second.value(QStringLiteral("windowClass")).toString(), QString());
+        QCOMPARE(second.value(QStringLiteral("appName")).toString(), QString());
         QCOMPARE(second.value(QStringLiteral("caption")).toString(), QStringLiteral("Gamescope"));
+
+        const QVariantMap third = parsed.at(2).toMap();
+        QCOMPARE(third.value(QStringLiteral("rawWindowClass")).toString(), QStringLiteral("Navigator Firefox"));
+        QCOMPARE(third.value(QStringLiteral("windowClass")).toString(), QStringLiteral("firefox"));
+        QCOMPARE(third.value(QStringLiteral("appName")).toString(), QStringLiteral("firefox"));
+        QCOMPARE(third.value(QStringLiteral("caption")).toString(), QStringLiteral("Browser"));
     }
 
-    // A payload that is not a JSON array gives an empty list and says why:
-    // the caller sees an empty list either way, so the warning is what tells
-    // "no windows are open" from "the effect sent something unreadable".
-    // FAILS if either guard or its warning is dropped (an unmatched
-    // ignoreMessage fails the test).
+    // A payload that is not a JSON array gives an empty list and logs a
+    // warning so "no windows are open" and "malformed reply" stay distinct.
     void runningWindows_rejectsMalformedPayloads()
     {
-        QVERIFY(RulePickerOptions::runningWindows(QString()).isEmpty());
-        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("not valid JSON")));
-        QVERIFY(RulePickerOptions::runningWindows(QStringLiteral("not json")).isEmpty());
+        QVERIFY(RulePickerOptions::runningWindows(QJsonArray{}).isEmpty());
         QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("not an array")));
-        QVERIFY(RulePickerOptions::runningWindows(QStringLiteral("{\"windowClass\":\"x\"}")).isEmpty());
+        QVERIFY(RulePickerOptions::runningWindows(QJsonValue()).isEmpty());
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(QStringLiteral("not an array")));
+        QVERIFY(
+            RulePickerOptions::runningWindows(QJsonObject{{QStringLiteral("appId"), QStringLiteral("x")}}).isEmpty());
     }
 };
 

@@ -13,15 +13,214 @@
 #include "pages/settingscatalog.h"
 #include "rules/rulecontroller.h"
 #include "rules/rulepickeroptions.h"
-#include "utils/dbusutils.h"
+#include "utils/placementipcclient.h"
 
 #include <PhosphorAnimation/AnimationShaderRegistry.h>
+#include <PhosphorEngine/DesktopRemap.h>
 #include <PhosphorEngineRuntime/Settings.h>
+#include <PhosphorPlacementIpc/Names.h>
 #include <PhosphorShaders/ShaderRegistry.h>
 #include <PhosphorSurface/SurfaceShaderRegistry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QPointer>
+#include <QtTypes>
+
+#include <deque>
+#include <utility>
+
 namespace PhosphorPlacementSettings::RuleLookups {
+
+namespace {
+
+constexpr QLatin1StringView kMirrorObjectName("phosphor_window_rules_held_mirror");
+
+/// Keeps an asynchronous mirror of rules.status().windowRulesHeldOnRenumber
+/// over the shared PlacementIpcClient and serializes desktop-renumber events
+/// behind a fresh async rules.status() read so RuleController::renumberDesktops
+/// never races against a simultaneous held-state flip and never blocks the GUI.
+class WindowRulesHeldMirror : public QObject
+{
+public:
+    WindowRulesHeldMirror(PlacementIpcClient* ipc, RuleController* controller)
+        : QObject(controller)
+        , m_ipc(ipc)
+        , m_controller(controller)
+    {
+        setObjectName(QString(kMirrorObjectName));
+        if (!m_ipc) {
+            return;
+        }
+        m_rulesSub = m_ipc->subscribe(PhosphorPlacementIpc::Target::Rules, PhosphorPlacementIpc::Event::Changed);
+        connect(m_ipc, &PlacementIpcClient::ready, this, [this] {
+            refresh();
+        });
+        connect(m_ipc, &PlacementIpcClient::disconnected, this, [this](const QString&) {
+            ++m_requestGen;
+            flushPendingRemapsWithCachedState();
+            m_held = false;
+        });
+        connect(m_ipc, &PlacementIpcClient::eventReceived, this,
+                [this](const QString& target, const QString& signalName, const QJsonArray&) {
+                    if (target == PhosphorPlacementIpc::Target::Rules
+                        && signalName == PhosphorPlacementIpc::Event::Changed) {
+                        refresh();
+                    }
+                });
+        if (m_ipc->isConnected()) {
+            refresh();
+        }
+    }
+
+    ~WindowRulesHeldMirror() override
+    {
+        stop();
+    }
+
+    [[nodiscard]] bool isHeld() const
+    {
+        return m_held;
+    }
+
+    void handleDesktopsRenumbered(const PhosphorEngine::DesktopRemap& remap)
+    {
+        if (!m_controller) {
+            return;
+        }
+        if (!m_ipc || !m_ipc->isConnected()) {
+            m_controller->renumberDesktops(remap);
+            return;
+        }
+        m_pendingRemaps.push_back(remap);
+        if (!m_remapInFlight) {
+            dispatchNextRemap();
+        }
+    }
+
+    void stop()
+    {
+        ++m_requestGen;
+        m_held = false;
+        m_remapInFlight = false;
+        m_pendingRemaps.clear();
+        m_controller.clear();
+        if (m_ipc) {
+            if (m_rulesSub != 0) {
+                m_ipc->unsubscribe(m_rulesSub);
+                m_rulesSub = 0;
+            }
+            m_ipc->disconnect(this);
+            m_ipc.clear();
+        }
+    }
+
+private:
+    void flushPendingRemapsWithCachedState()
+    {
+        m_remapInFlight = false;
+        if (!m_controller) {
+            m_pendingRemaps.clear();
+            return;
+        }
+        auto pending = std::move(m_pendingRemaps);
+        m_pendingRemaps.clear();
+        QPointer<RuleController> controller(m_controller);
+        for (const PhosphorEngine::DesktopRemap& remap : pending) {
+            if (!controller) {
+                return;
+            }
+            controller->renumberDesktops(remap);
+        }
+    }
+
+    void dispatchNextRemap()
+    {
+        if (m_pendingRemaps.empty() || !m_controller) {
+            m_remapInFlight = false;
+            m_pendingRemaps.clear();
+            return;
+        }
+        if (!m_ipc || !m_ipc->isConnected()) {
+            flushPendingRemapsWithCachedState();
+            return;
+        }
+        m_remapInFlight = true;
+        const quint64 gen = ++m_requestGen;
+        QPointer<WindowRulesHeldMirror> self(this);
+        QPointer<RuleController> controller(m_controller);
+        m_ipc->call(
+            PhosphorPlacementIpc::Target::Rules, QLatin1StringView("status"), {}, this,
+            [self, controller, gen](const PhosphorIpc::IpcReply& reply) {
+                if (!self || !controller || gen != self->m_requestGen) {
+                    return;
+                }
+                if (!reply.isError() && reply.result.isObject()) {
+                    self->m_held =
+                        reply.result.toObject().value(QLatin1StringView("windowRulesHeldOnRenumber")).toBool(false);
+                }
+                self->m_remapInFlight = false;
+                if (self->m_pendingRemaps.empty()) {
+                    return;
+                }
+                const PhosphorEngine::DesktopRemap next = std::move(self->m_pendingRemaps.front());
+                self->m_pendingRemaps.pop_front();
+                controller->renumberDesktops(next);
+                if (self && !self->m_remapInFlight && !self->m_pendingRemaps.empty()) {
+                    self->dispatchNextRemap();
+                }
+            });
+    }
+
+    void refresh()
+    {
+        if (m_remapInFlight) {
+            return;
+        }
+        const quint64 gen = ++m_requestGen;
+        if (!m_ipc || !m_ipc->isConnected()) {
+            m_held = false;
+            return;
+        }
+        m_ipc->call(PhosphorPlacementIpc::Target::Rules, QLatin1StringView("status"), {}, this,
+                    [this, gen](const PhosphorIpc::IpcReply& reply) {
+                        if (gen != m_requestGen) {
+                            return;
+                        }
+                        if (reply.isError() || !reply.result.isObject()) {
+                            m_held = false;
+                            return;
+                        }
+                        m_held =
+                            reply.result.toObject().value(QLatin1StringView("windowRulesHeldOnRenumber")).toBool(false);
+                    });
+    }
+
+    QPointer<PlacementIpcClient> m_ipc;
+    QPointer<RuleController> m_controller;
+    int m_rulesSub = 0;
+    quint64 m_requestGen = 0;
+    bool m_held = false;
+    bool m_remapInFlight = false;
+    std::deque<PhosphorEngine::DesktopRemap> m_pendingRemaps;
+};
+
+void detachMirror(RuleController& rules)
+{
+    const QList<QObject*> children = rules.children();
+    for (QObject* child : children) {
+        if (child && child->objectName() == kMirrorObjectName) {
+            if (auto* mirror = static_cast<WindowRulesHeldMirror*>(child)) {
+                mirror->stop();
+                mirror->setObjectName(QString());
+                mirror->deleteLater();
+            }
+        }
+    }
+}
+
+} // namespace
 
 void install(RuleController& rules, const Sources& sources)
 {
@@ -165,23 +364,33 @@ void install(RuleController& rules, const Sources& sources)
     QObject::connect(surfaceShaders, &PhosphorSurfaceShaders::SurfaceShaderRegistry::effectsChanged, controller,
                      refresh);
     QObject::connect(overlayShaders, &PhosphorShaders::ShaderRegistry::shadersChanged, controller, refresh);
-    // The daemon's own record of its last renumber, not the enable key:
-    // dynamic workspaces can be enabled and still not run. One blocking call
-    // for each renumber. When the daemon does not answer, the provider
-    // returns false and renumberDesktops moves every rule. The answer is the
-    // daemon's LAST renumber: when a second renumber follows before this
-    // call and the workspace controller started or stopped between the two,
-    // the page moves the first one's rules by the second one's filter.
-    rules.setWindowRulesHeldProvider([] {
-        const QDBusMessage reply = DaemonDBus::callDaemon(QString(PhosphorProtocol::Service::Interface::Rules),
-                                                          QStringLiteral("windowRulesHeldOnRenumber"));
-        return reply.type() == QDBusMessage::ReplyMessage && !reply.arguments().isEmpty()
-            && reply.arguments().constFirst().toBool();
-    });
-    // Not a label: the staged rules follow their desktops through a
-    // renumber, as the daemon's saved rules do. The catalog is the source
-    // of the desktop ids that this file reads already.
-    QObject::connect(catalog, &SettingsCatalog::desktopsRenumbered, controller, &RuleController::renumberDesktops);
+    // Cached asynchronously from rules.status() and refreshed before applying
+    // desktop-renumber events, so renumbering observes live held state without
+    // blocking the GUI thread.
+    detachMirror(rules);
+    if (sources.ipc != nullptr) {
+        QObject::disconnect(catalog, &SettingsCatalog::desktopsRenumbered, controller,
+                            &RuleController::renumberDesktops);
+        QPointer<WindowRulesHeldMirror> mirror(new WindowRulesHeldMirror(sources.ipc, &rules));
+        rules.setWindowRulesHeldProvider([mirror] {
+            return mirror && mirror->isHeld();
+        });
+        QObject::connect(catalog, &SettingsCatalog::desktopsRenumbered, mirror,
+                         [mirror](const PhosphorEngine::DesktopRemap& remap) {
+                             if (mirror) {
+                                 mirror->handleDesktopsRenumbered(remap);
+                             }
+                         });
+    } else {
+        rules.setWindowRulesHeldProvider([] {
+            return false;
+        });
+        // Not a label: the staged rules follow their desktops through a
+        // renumber, as the daemon's saved rules do. The catalog is the source
+        // of the desktop ids that this file reads already.
+        QObject::connect(catalog, &SettingsCatalog::desktopsRenumbered, controller, &RuleController::renumberDesktops,
+                         Qt::UniqueConnection);
+    }
 }
 
 void clear(RuleController& rules)
@@ -190,6 +399,7 @@ void clear(RuleController& rules)
     // in rulemodel_labels.cpp) treat empty lookups as identity, so clearing
     // is the safe contract. The curve resolver is QML-installed and captures
     // only RuleController-owned state, so it is left alone.
+    detachMirror(rules);
     rules.setScreenLookup({});
     rules.setActivityLookup({});
     rules.setZoneLookup({});

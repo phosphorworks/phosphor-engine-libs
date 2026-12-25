@@ -168,6 +168,55 @@ private Q_SLOTS:
         QCOMPARE(map.value(QStringLiteral("index")).toInt(), 1);
         QVERIFY(virtualScreenConfigFromJson(QStringLiteral("[]")).isEmpty());
         QVERIFY(virtualScreenConfigFromJson(QStringLiteral("not json")).isEmpty());
+
+        PhosphorScreens::VirtualScreenConfig saved = configOf(QStringLiteral("DP-1"), 2);
+        saved.screens[0].id = QStringLiteral("DP-1/vs:0");
+        saved.screens[0].displayName = QStringLiteral("Left");
+        saved.screens[0].region = QRectF(0.0, 0.0, 0.5, 1.0);
+        saved.screens[1].id = QStringLiteral("DP-1/vs:1");
+        saved.screens[1].displayName = QStringLiteral("Right");
+        saved.screens[1].region = QRectF(0.5, 0.0, 0.5, 1.0);
+        const QVariantList fromModel = virtualScreenConfigFromModel(saved);
+        QCOMPARE(fromModel.size(), 2);
+        QCOMPARE(fromModel.at(1).toMap().value(QStringLiteral("displayName")).toString(), QStringLiteral("Right"));
+        QCOMPARE(fromModel.at(1).toMap().value(QStringLiteral("x")).toDouble(), 0.5);
+        QCOMPARE(fromModel.at(1).toMap().value(QStringLiteral("index")).toInt(), 1);
+        QVERIFY(virtualScreenConfigFromModel(configOf(QStringLiteral("DP-1"), 1)).isEmpty());
+
+        // savedConfig() reads Settings directly and emits stagingChanged() when
+        // Settings updates (such as after Apply or external config reload).
+        Settings settings;
+        VirtualScreenStaging part(&settings);
+        QSignalSpy stagingChanged(&part, &VirtualScreenStaging::stagingChanged);
+        QVERIFY(part.savedConfig(QStringLiteral("DP-1")).isEmpty());
+
+        settings.setVirtualScreenConfig(QStringLiteral("DP-1"), saved);
+        QCOMPARE(stagingChanged.count(), 1);
+        const QVariantList liveSaved = part.savedConfig(QStringLiteral("DP-1"));
+        QCOMPARE(liveSaved.size(), 2);
+        QCOMPARE(liveSaved.at(0).toMap().value(QStringLiteral("x")).toDouble(), 0.0);
+        QCOMPARE(liveSaved.at(1).toMap().value(QStringLiteral("x")).toDouble(), 0.5);
+
+        // Connector-name -> canonical-ID fallback: when Settings keys splits by
+        // canonical EDID screen ID and QML passes the connector name (such as
+        // while offline), savedConfig() resolves to the canonical entry.
+        PhosphorScreens::VirtualScreenConfig canonicalSaved = configOf(QStringLiteral("Dell:U27:1"), 2);
+        canonicalSaved.screens[0].id = QStringLiteral("Dell:U27:1/vs:0");
+        canonicalSaved.screens[0].displayName = QStringLiteral("Top");
+        canonicalSaved.screens[0].region = QRectF(0.0, 0.0, 1.0, 0.5);
+        canonicalSaved.screens[1].id = QStringLiteral("Dell:U27:1/vs:1");
+        canonicalSaved.screens[1].displayName = QStringLiteral("Bottom");
+        canonicalSaved.screens[1].region = QRectF(0.0, 0.5, 1.0, 0.5);
+        settings.setVirtualScreenConfig(QStringLiteral("Dell:U27:1"), canonicalSaved);
+
+        VirtualScreenStaging resolvedPart(&settings, nullptr, [](const QString& name) {
+            return name == QStringLiteral("DP-2") ? QStringLiteral("Dell:U27:1") : name;
+        });
+        const QVariantList byConnector = resolvedPart.savedConfig(QStringLiteral("DP-2"));
+        QCOMPARE(byConnector.size(), 2);
+        QCOMPARE(byConnector.at(0).toMap().value(QStringLiteral("displayName")).toString(), QStringLiteral("Top"));
+        QCOMPARE(byConnector.at(1).toMap().value(QStringLiteral("displayName")).toString(), QStringLiteral("Bottom"));
+        QCOMPARE(byConnector.at(1).toMap().value(QStringLiteral("y")).toDouble(), 0.5);
     }
 
     /// The page reads its parts from `controller`, follows stagingChanged,

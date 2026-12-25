@@ -1213,6 +1213,8 @@ private Q_SLOTS:
         QCOMPARE(list.at(0).name, QStringLiteral("DP-1"));
         QCOMPARE(list.at(0).geometry, QRect(0, 0, 2560, 1440));
         QCOMPARE(list.at(1).geometry, QRect(2560, 0, 1920, 1080));
+        QCOMPARE(list.at(0).pixelSize, QSize(2560, 1440));
+        QVERIFY(!list.at(0).pixelSizeKnown);
         QVERIFY(list.at(0).primary && !list.at(1).primary);
         QVERIFY(list.at(0).parts.isEmpty());
 
@@ -1238,6 +1240,19 @@ private Q_SLOTS:
         QCOMPARE(currentStatus()->screens, QStringList{kScreenA});
         // The focus was on the monitor that went away.
         QCOMPARE(get(QString())->screen, kScreenA);
+
+        // Seeding a known device-pixel size reports pixelSizeKnown = true and triggers screens.changed.
+        m_events.clear();
+        m_runtime->screenManager()->seedPixelSize(kScreenA, QSize(3840, 2160));
+        QTRY_COMPARE(m_events.size(), 1);
+        QCOMPARE(m_events.at(0).second,
+                 QJsonObject({{QStringLiteral("revision"), 2},
+                              {QStringLiteral("changed"), QJsonArray{kScreenA}},
+                              {QStringLiteral("removed"), QJsonArray()}}));
+        const QList<ScreenInfo> seeded = listScreens();
+        QCOMPARE(seeded.size(), 1);
+        QCOMPARE(seeded.at(0).pixelSize, QSize(3840, 2160));
+        QVERIFY(seeded.at(0).pixelSizeKnown);
     }
 
     void splitAMonitor()

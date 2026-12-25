@@ -23,10 +23,6 @@
 
 using namespace PhosphorPlacementSettings;
 
-namespace {
-
-} // namespace
-
 QString readSource(const char* relativePath)
 {
     return PlacementTest::readModuleFile(QString(QLatin1String(relativePath)));
@@ -51,40 +47,26 @@ class TestRulesPageParts : public QObject
     Q_OBJECT
 
 private Q_SLOTS:
-    /// With the daemon down, a request fails at once and leaves no list.
+    /// With the host down or no IPC client, a request fails at once and leaves
+    /// no list.
     void runningWindows_requestWithNoDaemonTimesOutAtOnce()
     {
         RunningWindows part([] {
             return false;
         });
         QSignalSpy timedOut(&part, &RunningWindows::timedOut);
-        part.onDaemonAnswer(QStringLiteral(R"([{"windowClass":"org.kde.dolphin"}])"));
-        QCOMPARE(part.cached().size(), 1);
         part.request();
         QCOMPARE(timedOut.count(), 1);
         QVERIFY(part.cached().isEmpty());
-    }
 
-    /// The daemon's answer becomes the cached list and is announced. No
-    /// case here sends a request with the daemon up: outside ctest's private
-    /// bus, that would reach the user's own daemon.
-    void runningWindows_answerIsCached()
-    {
-        RunningWindows part([] {
+        // Even when daemonRunning() claims true, no IPC client fails at once.
+        RunningWindows withoutIpc([] {
             return true;
         });
-        QSignalSpy available(&part, &RunningWindows::available);
-        part.onDaemonAnswer(QStringLiteral(R"([{"windowClass":"org.kde.dolphin","caption":"Home"}])"));
-        QCOMPARE(available.count(), 1);
-        const QVariantList windows = available.at(0).at(0).toList();
-        QCOMPARE(windows.size(), 1);
-        QCOMPARE(windows.at(0).toMap().value(QStringLiteral("windowClass")).toString(),
-                 QStringLiteral("org.kde.dolphin"));
-        QCOMPARE(part.cached(), windows);
-        // An unreadable answer gives an empty list, announced the same way.
-        part.onDaemonAnswer(QStringLiteral("not json"));
-        QCOMPARE(available.count(), 2);
-        QVERIFY(part.cached().isEmpty());
+        QSignalSpy timedOutNoIpc(&withoutIpc, &RunningWindows::timedOut);
+        withoutIpc.request();
+        QCOMPARE(timedOutNoIpc.count(), 1);
+        QVERIFY(withoutIpc.cached().isEmpty());
     }
 
     /// The window picker listens to the two signals of the part.
