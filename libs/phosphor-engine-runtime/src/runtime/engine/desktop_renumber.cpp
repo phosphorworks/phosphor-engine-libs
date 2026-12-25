@@ -239,6 +239,9 @@ void EngineRuntime::onDesktopsRenumbered(const PhosphorEngine::DesktopRemap& rem
             engine->remapDesktops(remap);
         }
     }
+    if (m_windowTracker) {
+        m_windowTracker->remapSuspendedPlaces(remap);
+    }
     // The daemon's own desktop-keyed memo moves with them. It is the window
     // order a mode toggle re-seeds from, so leaving it on the old numbering
     // would hand a desktop the order of the one that had its number. Built

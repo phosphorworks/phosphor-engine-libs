@@ -192,17 +192,52 @@ void ScrollEngine::announceFloat(FloatAnnounce announce, const QString& windowId
 {
     if (announce == FloatAnnounce::Active) {
         Q_EMIT windowFloatingChanged(windowId, floating, screenId);
-    } else {
+    } else if (announce == FloatAnnounce::Passive) {
         Q_EMIT windowFloatingStateSynced(windowId, floating, screenId);
     }
 }
 
+void ScrollEngine::liftFloatInHiddenContext(const QString& rawWindowId, const PhosphorEngine::PlacementStateKey& key)
+{
+    const QString windowId = canonicalizeForLookup(rawWindowId);
+    ScrollState* const state = m_states.stateForKey(key);
+    if (!state || key == currentKeyForScreen(key.screenId) || !state->isFloating(windowId)) {
+        return;
+    }
+    // The window has one record of each kind for all its desktops. They stay
+    // as they are for a float on another desktop, and for the rect in view.
+    const bool floatsElsewhere = std::ranges::any_of(
+        m_states.membershipsForWindow(windowId), [&](const PhosphorEngine::PlacementStateKey& other) {
+            const ScrollState* const held = other == key ? nullptr : m_states.stateForKey(other);
+            return held && held->isFloating(windowId);
+        });
+    const bool hasMarker = m_scrollFloatedWindows.contains(windowId);
+    const bool hasSlot = m_floatRestore.contains(windowId);
+    const FloatRestore slot = m_floatRestore.value(windowId);
+    const bool hasRect = m_lastAppliedRect.contains(windowId);
+    const QRect rect = m_lastAppliedRect.value(windowId);
+    if (!unfloatWindowInternal(state, windowId, key.screenId, /*applyAfter=*/false, FloatAnnounce::None, key)) {
+        return;
+    }
+    if (floatsElsewhere && hasMarker) {
+        m_scrollFloatedWindows.insert(windowId);
+    }
+    if (floatsElsewhere && hasSlot) {
+        m_floatRestore.insert(windowId, slot);
+    }
+    if (hasRect) {
+        m_lastAppliedRect.insert(windowId, rect);
+    }
+    Q_EMIT placementChanged(key.screenId);
+}
+
 bool ScrollEngine::unfloatWindowInternal(ScrollState* state, const QString& windowId, const QString& screenId,
-                                         bool applyAfter, FloatAnnounce announce)
+                                         bool applyAfter, FloatAnnounce announce,
+                                         const std::optional<PhosphorEngine::PlacementStateKey>& context)
 {
     // Captured before any mutation so the heal arm below and the guard at
     // the tail both read the context the window actually belongs to.
-    const PhosphorEngine::PlacementStateKey key = m_states.keyForWindow(windowId);
+    const PhosphorEngine::PlacementStateKey key = context.value_or(m_states.keyForWindow(windowId));
     // The window's OWN context screen, the way floatWindowInternal reads
     // key.screenId throughout: a caller that passes the operation screen
     // instead would resolve the params and the background guard against a

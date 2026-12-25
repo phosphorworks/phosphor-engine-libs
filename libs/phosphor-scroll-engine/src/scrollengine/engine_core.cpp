@@ -231,7 +231,12 @@ void ScrollEngine::setActiveScreens(const QSet<QString>& screens)
         // back. Only a genuine mode reassignment of the current context
         // matches and tears down. Sibling contexts are reaped by
         // pruneStatesForDesktop / pruneStatesForActivities /
-        // pruneStatesForRemovedScreen when their context or output dies.
+        // pruneStatesForRemovedScreen when their context or output dies,
+        // and released by releaseHiddenContext when they get another mode.
+        // A pinned key does not follow the switch, so the pin ends first.
+        if (wasDesktopSwitch) {
+            m_context.releaseScreenOwnership(screenId);
+        }
         const PhosphorEngine::PlacementStateKey currentKey = currentKeyForScreen(screenId);
         // Resolved BEFORE the prune walk: the stash's never-relaid fallback
         // otherwise called layoutParamsForScreen — and through it the

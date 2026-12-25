@@ -418,6 +418,7 @@ void WindowTracker::setWindowRegistry(PhosphorEngine::WindowRegistry* registry)
     }
     m_registryConnections.clear();
     m_shellWindowFacts.clear();
+    m_suspendedPlaces.clear();
     m_freeWindowNotices.clear();
     m_urgentWindowIds.clear();
     clearAllMinimizeFloatState();
@@ -451,6 +452,10 @@ void WindowTracker::setWindowRegistry(PhosphorEngine::WindowRegistry* registry)
         [this](const QString& instanceId, const PhosphorEngine::WindowMetadata& oldMeta,
                const PhosphorEngine::WindowMetadata& newMeta) {
             onShellRegistryMetadata(instanceId, &oldMeta, newMeta);
+            // Before the policy below ends the float in view, which can use up what the engine remembers of the place.
+            if (m_windowRegistry && oldMeta.isMinimized.value_or(false) && !newMeta.isMinimized.value_or(false)) {
+                liftSuspensionFloatsOutOfView(m_windowRegistry->canonicalizeForLookup(instanceId));
+            }
             if (!m_minimizeFloatPolicyEnabled || !m_windowRegistry || !newMeta.isMinimized.has_value()) {
                 return;
             }

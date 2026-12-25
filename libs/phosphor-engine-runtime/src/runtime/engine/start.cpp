@@ -706,6 +706,9 @@ void EngineRuntime::connectDesktopActivity()
                 // windows back on their recorded zones instead of leaving them
                 // sitting at their tile rects.
                 flushPendingSnapZoneRestores();
+                // An engine keeps the desktop that it pinned, whatever mode the
+                // desktop got since. The pin can have ended with this switch.
+                layOutHiddenAssignmentChanges();
                 syncModeFromAssignments();
                 // Re-evaluate the context gates for the new (screen, desktop)
                 // pair: the overlay service keeps no desktop of its own, so
@@ -914,6 +917,8 @@ void EngineRuntime::connectDesktopActivity()
                     // reshape records included, for every screen at once.
                     m_reshapeTracker.clearRecords();
                     diffActiveAssignments();
+                    // The desktops out of view of an activity keep their tiles until the activity is in view.
+                    scheduleReconcileActiveAssignments();
                 });
     }
 

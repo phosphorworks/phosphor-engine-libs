@@ -864,6 +864,8 @@ void EngineRuntime::reconcileActiveAssignments()
     // preserved snap-ZONE half (the KCM apply below drains it without
     // applying). Put those windows back on their recorded zones.
     flushPendingSnapZoneRestores();
+    // A desktop out of view can have left its tiling engine too.
+    layOutHiddenAssignmentChanges();
     // A screen that is back on the zones of before, after tiling in between, is
     // not in `changed`, and its windows sit where the tiling put them.
     putBackOnZones(tiledBefore - changed);
@@ -1026,6 +1028,10 @@ std::optional<int> EngineRuntime::tiledWindowCountForContext(const QString& scre
     const QString shownActivity = currentActivity();
     const int contextDesktop = desktop > 0 ? desktop : shownDesktop;
     const QString contextActivity = activity.isEmpty() ? shownActivity : activity;
+    if (const auto released = m_releasedTiledCounts.constFind({screenId, contextDesktop, contextActivity});
+        released != m_releasedTiledCounts.constEnd()) {
+        return *released;
+    }
     // The states come first, because most screens that do not tile have none and
     // the registry asks on every pointer motion of a drag.
     const auto stateOf = [&](const PhosphorEngine::PlacementEngineBase* engine) {

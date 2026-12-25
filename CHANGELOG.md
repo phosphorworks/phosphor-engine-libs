@@ -374,6 +374,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   The new functions `IPlacementEngine::releaseHiddenContext()`, `SnapEngine::calculateResnapForContext()` and
   `WindowTrackingService::isOnDesktop()` do this, and `SnapService::layOutAfterTiling()` takes the hidden desktops.
   `IPlacementEngine::managedWindowOrder()` also takes a context.
+  The same happens now when the desktop gets a snapping layout, by an assignment, a switch for the session or a rule.
+- `phosphor-engine-runtime`: a desktop that is not on screen and goes from tiling to scrolling, or back, leaves the
+  engine of its old mode, and `windowsReleased` names its windows. Before, the old engine held them, and the new one
+  never got them. The new engine finds their order.
+- `phosphor-engine-runtime`: a window on several desktops has a place on each desktop that tiles or scrolls, also when
+  another desktop of it has the other mode. Before, only the engine that got the window first had it. Each engine keeps
+  its own float of the window, and the window tracker has the one of the desktop on screen.
+- `phosphor-engine-runtime`: a window on several desktops that is minimized on one desktop and restored on another one is
+  a tile again on the first one. Before, it floated there. The new function
+  `IPlacementEngine::liftFloatInHiddenContext()` does this.
+- `phosphor-tile-engine`, `phosphor-scroll-engine`: a screen with only windows that are on all desktops keeps their
+  places when it switches to a desktop with another mode. Before, the engine released them there.
 - `phosphor-zones`: a saved assignment that ends a session switch of a whole monitor also sends `layoutAssigned` for
   that switch. Before, the layout shortcuts continued from the old layout on the other desktops of the monitor.
   A batch that leaves a saved assignment out ends the session switch that covers it, as a single clear does.

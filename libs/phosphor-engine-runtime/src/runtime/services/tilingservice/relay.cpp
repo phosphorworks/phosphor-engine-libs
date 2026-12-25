@@ -291,10 +291,9 @@ void TilingService::runBehindScreensAnnounce(std::function<void()> work)
 
 void TilingService::relayWindowsReleased(const QStringList& windowIds)
 {
-    // The one relay with no change gate — every in-tree producer already
-    // gates on a non-empty list, so this belt only keeps a future producer
-    // from putting pure noise on the bus (the XML documents that no
-    // effect-side subscriber exists today).
+    // The one relay with no change gate. Every producer in this repository
+    // sends a list with windows, so this check only keeps an empty one of
+    // another producer off the bus.
     if (windowIds.isEmpty()) {
         return;
     }
