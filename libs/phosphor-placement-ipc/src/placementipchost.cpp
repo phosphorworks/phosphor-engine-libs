@@ -80,24 +80,40 @@ struct PlacementIpcHost::Private
 
     void removeFrom(PhosphorIpc::IpcRouter& router)
     {
+        std::vector<std::pair<QString, EngineTarget*>> targets;
+        targets.reserve(entries.size());
         for (const Entry& entry : entries) {
-            router.unregisterTarget(entry.name, entry.target);
+            targets.emplace_back(entry.name, entry.target);
+        }
+        for (const auto& [name, target] : targets) {
+            router.unregisterTarget(name, target);
         }
     }
 
     // The targets hold pointers into the engine. A call can run now, so they
-    // are deleted later.
+    // are deleted later. Entry names stay so hasTarget() still answers after close().
     void close()
     {
-        for (Entry& entry : entries) {
-            if (EngineTarget* const target = std::exchange(entry.target, nullptr)) {
-                target->close();
-                target->deleteLater();
-            }
+        if (bridge) {
+            bridge->setRegisteredCallback({});
+            bridge->setDisconnectedCallback({});
         }
         bridge = nullptr;
         placement = nullptr;
         settings = nullptr;
+
+        std::vector<EngineTarget*> targets;
+        targets.reserve(entries.size());
+        for (Entry& entry : entries) {
+            if (EngineTarget* const target = std::exchange(entry.target, nullptr)) {
+                targets.push_back(target);
+            }
+        }
+        for (EngineTarget* const target : targets) {
+            target->releaseAll();
+            target->close();
+            target->deleteLater();
+        }
     }
 
     std::vector<Entry> entries;
@@ -149,6 +165,13 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
                 }
             }
         });
+        d->bridge->setRegisteredCallback(
+            [this](const QString& name, const QString& version, const QStringList& capabilities) {
+                Q_EMIT compositorBridgeRegistered(name, version, capabilities);
+            });
+        d->bridge->setDisconnectedCallback([this] {
+            Q_EMIT compositorBridgeDisconnected();
+        });
     }
     if (daemon) {
         d->add(Target::Daemon, daemon);
@@ -171,7 +194,11 @@ PlacementIpcHost::PlacementIpcHost(PhosphorEngineRuntime::EngineRuntime* runtime
     connect(
         runtime, &PhosphorEngineRuntime::EngineRuntime::servicesClosing, this,
         [this] {
+            const QPointer<PlacementIpcHost> self(this);
             unregister();
+            if (!self) {
+                return;
+            }
             d->close();
         },
         Qt::DirectConnection);
@@ -211,9 +238,13 @@ bool PlacementIpcHost::registerOn(PhosphorIpc::IpcRouter& router)
                     }
                 });
         connect(&router, &PhosphorIpc::IpcRouter::connectionClosed, this, [this](quint64 connection) {
-            for (const Private::Entry& entry : d->entries) {
-                if (entry.target) {
-                    entry.target->connectionClosed(connection);
+            const QPointer<PlacementIpcHost> self(this);
+            for (std::size_t i = 0; i < d->entries.size(); ++i) {
+                if (EngineTarget* const target = d->entries[i].target) {
+                    target->connectionClosed(connection);
+                    if (!self) {
+                        return;
+                    }
                 }
             }
         });
@@ -223,17 +254,24 @@ bool PlacementIpcHost::registerOn(PhosphorIpc::IpcRouter& router)
 
 void PlacementIpcHost::unregister()
 {
-    // No connectionClosed() comes after this.
-    for (const Private::Entry& entry : d->entries) {
-        if (entry.target) {
-            entry.target->releaseAll();
-        }
-    }
+    const QPointer<PlacementIpcHost> self(this);
     const QList<QPointer<PhosphorIpc::IpcRouter>> routers = std::exchange(d->routers, {});
     for (const QPointer<PhosphorIpc::IpcRouter>& router : routers) {
         if (router) {
             disconnect(router.data(), nullptr, this, nullptr);
             d->removeFrom(*router);
+            if (!self) {
+                return;
+            }
+        }
+    }
+    // No connectionClosed() comes after this.
+    for (std::size_t i = 0; i < d->entries.size(); ++i) {
+        if (EngineTarget* const target = d->entries[i].target) {
+            target->releaseAll();
+            if (!self) {
+                return;
+            }
         }
     }
 }
@@ -284,6 +322,11 @@ PhosphorIpc::IpcAccess PlacementIpcHost::checkAccess(const PhosphorIpc::IpcCallI
     return {.kind = IpcAccess::Kind::Deny,
             .code = QString::fromLatin1(PhosphorIpc::ErrorCode::SessionLocked),
             .message = QStringLiteral("the session is locked")};
+}
+
+CompositorBridgeInfo PlacementIpcHost::compositorBridge() const
+{
+    return d->bridge ? d->bridge->bridgeInfo() : CompositorBridgeInfo{};
 }
 
 } // namespace PhosphorPlacementIpc

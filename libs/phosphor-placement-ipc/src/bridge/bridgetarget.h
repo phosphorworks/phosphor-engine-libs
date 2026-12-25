@@ -13,8 +13,11 @@
 #include <QList>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
+#include <functional>
 #include <memory>
+#include <utility>
 
 namespace PhosphorEngineRuntime {
 class EnginePlacementTransport;
@@ -36,10 +39,29 @@ public:
     Q_INVOKABLE QJsonObject open(const QJsonObject& bridge);
     Q_INVOKABLE QJsonObject call(const QString& interface, const QString& method, const QJsonArray& args = {});
 
+    using RegisteredCallback =
+        std::function<void(const QString& name, const QString& version, const QStringList& capabilities)>;
+    using DisconnectedCallback = std::function<void()>;
+
     /// The connection that open() made the bridge, or 0
     [[nodiscard]] quint64 bridge() const
     {
         return m_connection;
+    }
+
+    /// Metadata of the currently registered bridge, or an unregistered value.
+    [[nodiscard]] const CompositorBridgeInfo& bridgeInfo() const
+    {
+        return m_bridgeInfo;
+    }
+
+    void setRegisteredCallback(RegisteredCallback callback)
+    {
+        m_onRegistered = std::move(callback);
+    }
+    void setDisconnectedCallback(DisconnectedCallback callback)
+    {
+        m_onDisconnected = std::move(callback);
     }
 
     void connectionClosed(quint64 connection) override;
@@ -64,6 +86,9 @@ private:
     std::unique_ptr<PhosphorEngineRuntime::EnginePlacementTransport> m_transport;
     std::unique_ptr<PhosphorIpc::IpcDescriptorServer> m_descriptors;
     quint64 m_connection = 0;
+    CompositorBridgeInfo m_bridgeInfo;
+    RegisteredCallback m_onRegistered;
+    DisconnectedCallback m_onDisconnected;
 };
 
 } // namespace PhosphorPlacementIpc

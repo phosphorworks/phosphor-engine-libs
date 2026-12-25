@@ -24,6 +24,7 @@
 #include <PhosphorProtocol/DragTypes.h>
 
 #include <QDBusUnixFileDescriptor>
+#include <QFileInfo>
 #include <QProcess>
 
 #include <array>
@@ -31,6 +32,7 @@
 #include <functional>
 
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -496,6 +498,451 @@ private Q_SLOTS:
                                QJsonArray{sent, sent}})),
                  QStringLiteral("INVALID_ARG args 1"));
         QCOMPARE(m_picture.count, 2);
+    }
+
+    void descriptorSocketCleanupAndRebindWithoutDeferredDelete()
+    {
+        const QString descriptorSocket = m_dir->filePath(QStringLiteral("d.sock"));
+        QVERIFY(QFile::encodeName(descriptorSocket).size() < static_cast<qsizetype>(sizeof(sockaddr_un::sun_path)));
+
+        connectCompositor();
+        QVERIFY(QFileInfo::exists(descriptorSocket));
+        QVERIFY(m_host->compositorBridge().registered);
+
+        // Unregister removes the descriptor socket immediately without DeferredDelete.
+        m_host->unregister();
+        QVERIFY(!QFileInfo::exists(descriptorSocket));
+        QVERIFY(!m_host->compositorBridge().registered);
+
+        // Keep m_host alive while a successor host binds the exact same descriptor socket.
+        auto successorHost = std::make_unique<PlacementIpcHost>(m_runtime.get(), hostOptions());
+        IpcRouter successorRouter;
+        successorRouter.setAccessCheck([&successorHost](const IpcCallInfo& info) {
+            return successorHost && successorHost->hasTarget(info.target) ? successorHost->checkAccess(info)
+                                                                          : IpcAccess{};
+        });
+        QVERIFY(successorHost->registerOn(successorRouter));
+        QVERIFY(successorRouter.start(m_dir->filePath(QStringLiteral("b.sock"))));
+        successorHost->setSessionLocked(false);
+
+        std::unique_ptr<IpcPlacementTransport> successorTransport;
+        Compositor successorCompositor;
+        makeTransport(successorTransport, successorCompositor, QStringLiteral("b.sock"));
+        successorTransport->start();
+        QTRY_VERIFY(successorTransport->isConnected());
+        QVERIFY(registerBridge(*successorTransport).ok);
+        QVERIFY(QFileInfo::exists(descriptorSocket));
+
+        const UniqueFd memfd(::memfd_create("bridge-rebind", MFD_CLOEXEC));
+        QVERIFY(memfd.isValid());
+        struct stat memfdStat{};
+        QCOMPARE(::fstat(memfd.get(), &memfdStat), 0);
+
+        const TransportReply thumbReply =
+            ask(*successorTransport, Interface::Overlay, QStringLiteral("setWindowThumbnailDmabuf"),
+                {QStringLiteral("{44444444-4444-4444-4444-444444444444}"), 64, 32, uint{0x34325241}, qulonglong{0},
+                 uint{256}, uint{0}, QVariant::fromValue(QDBusUnixFileDescriptor(memfd.get())),
+                 QVariant::fromValue(QDBusUnixFileDescriptor())});
+        QVERIFY2(thumbReply.ok, qPrintable(thumbReply.errorMessage));
+        QCOMPARE(m_picture.count, 1);
+        QCOMPARE(m_picture.picture, memfdStat.st_ino);
+
+        // Destroying the host also unlinks the descriptor socket immediately without DeferredDelete.
+        successorHost.reset();
+        QVERIFY(!QFileInfo::exists(descriptorSocket));
+        PhosphorIpc::IpcDescriptorServer probe;
+        QVERIFY(probe.listen(descriptorSocket));
+
+        successorTransport.reset();
+    }
+
+    void compositorBridgeMetadataAndSignals()
+    {
+        QCOMPARE(m_host->compositorBridge(), CompositorBridgeInfo{});
+
+        QSignalSpy registeredSpy(m_host.get(), &PlacementIpcHost::compositorBridgeRegistered);
+        QSignalSpy disconnectedSpy(m_host.get(), &PlacementIpcHost::compositorBridgeDisconnected);
+        CompositorBridgeInfo observedOnRegister;
+        bool observedRegisteredOnDisconnect = true;
+        QObject scope;
+        connect(m_host.get(), &PlacementIpcHost::compositorBridgeRegistered, &scope, [this, &observedOnRegister] {
+            observedOnRegister = m_host->compositorBridge();
+        });
+        connect(m_host.get(), &PlacementIpcHost::compositorBridgeDisconnected, &scope,
+                [this, &observedRegisteredOnDisconnect] {
+                    observedRegisteredOnDisconnect = m_host->compositorBridge().registered;
+                });
+
+        makeTransport(m_transport, m_compositor);
+        m_transport->start();
+        QTRY_VERIFY(m_transport->isConnected());
+        const QStringList capabilities{QStringLiteral("borderless"), QStringLiteral("thumbnails")};
+        const QString expectedVersion = QString::number(kVersion);
+        const TransportReply reply = ask(Interface::CompositorBridge, QStringLiteral("registerBridge"),
+                                         {QStringLiteral("kwin"), expectedVersion, capabilities});
+        QVERIFY(reply.ok);
+
+        const CompositorBridgeInfo expected{.registered = true,
+                                            .name = QStringLiteral("kwin"),
+                                            .version = expectedVersion,
+                                            .capabilities = capabilities};
+        QCOMPARE(registeredSpy.count(), 1);
+        QCOMPARE(registeredSpy.at(0).at(0).toString(), expected.name);
+        QCOMPARE(registeredSpy.at(0).at(1).toString(), expected.version);
+        QCOMPARE(registeredSpy.at(0).at(2).toStringList(), expected.capabilities);
+        QCOMPARE(disconnectedSpy.count(), 0);
+        QCOMPARE(m_host->compositorBridge(), expected);
+        QCOMPARE(observedOnRegister, expected);
+
+        // A rejected registration leaves the existing bridge metadata intact.
+        QCOMPARE(faultOf(call(Target::Bridge, QStringLiteral("open"), {bridgeOf(0)})), QStringLiteral("VERSION"));
+        QCOMPARE(registeredSpy.count(), 1);
+        QCOMPARE(disconnectedSpy.count(), 0);
+        QCOMPARE(m_host->compositorBridge(), expected);
+
+        // Closing the bridge connection clears metadata and emits disconnected.
+        m_transport->stop();
+        QTRY_COMPARE(disconnectedSpy.count(), 1);
+        QCOMPARE(m_host->compositorBridge(), CompositorBridgeInfo{});
+        QVERIFY(!observedRegisteredOnDisconnect);
+
+        // Re-registering and calling unregister() clears metadata synchronously.
+        m_transport->start();
+        QTRY_VERIFY(m_transport->isConnected());
+        QVERIFY(registerBridge(*m_transport).ok);
+        QCOMPARE(registeredSpy.count(), 2);
+        QVERIFY(m_host->compositorBridge().registered);
+
+        observedRegisteredOnDisconnect = true;
+        m_host->unregister();
+        QCOMPARE(disconnectedSpy.count(), 2);
+        QCOMPARE(m_host->compositorBridge(), CompositorBridgeInfo{});
+        QVERIFY(!observedRegisteredOnDisconnect);
+
+        // A second unregister() is a no-op.
+        m_host->unregister();
+        QCOMPARE(disconnectedSpy.count(), 2);
+
+        // An in-process host has no external bridge.
+        const PlacementIpcHost inProcess(m_runtime.get(), HostOptions{.mode = HostOptions::Mode::InProcessCompositor});
+        QCOMPARE(inProcess.compositorBridge(), CompositorBridgeInfo{});
+    }
+
+    void compositorBridgeReplacement()
+    {
+        const QString descriptorSocket = m_dir->filePath(QStringLiteral("d.sock"));
+        QSignalSpy registeredSpy(m_host.get(), &PlacementIpcHost::compositorBridgeRegistered);
+        QSignalSpy disconnectedSpy(m_host.get(), &PlacementIpcHost::compositorBridgeDisconnected);
+
+        makeTransport(m_transport, m_compositor);
+        m_transport->start();
+        QTRY_VERIFY(m_transport->isConnected());
+        const QString expectedVersion = QString::number(kVersion);
+        const QStringList firstCaps{QStringLiteral("cap-a")};
+        QVERIFY(ask(*m_transport, Interface::CompositorBridge, QStringLiteral("registerBridge"),
+                    {QStringLiteral("first"), expectedVersion, firstCaps})
+                    .ok);
+
+        const CompositorBridgeInfo firstInfo{.registered = true,
+                                             .name = QStringLiteral("first"),
+                                             .version = expectedVersion,
+                                             .capabilities = firstCaps};
+        QCOMPARE(registeredSpy.count(), 1);
+        QCOMPARE(disconnectedSpy.count(), 0);
+        QCOMPARE(m_host->compositorBridge(), firstInfo);
+        QVERIFY(QFileInfo::exists(descriptorSocket));
+
+        // A second bridge connection replaces the first without disconnecting.
+        std::unique_ptr<IpcPlacementTransport> secondTransport;
+        Compositor secondCompositor;
+        makeTransport(secondTransport, secondCompositor);
+        secondTransport->start();
+        QTRY_VERIFY(secondTransport->isConnected());
+        const QStringList secondCaps{QStringLiteral("cap-b"), QStringLiteral("cap-c")};
+        QVERIFY(ask(*secondTransport, Interface::CompositorBridge, QStringLiteral("registerBridge"),
+                    {QStringLiteral("second"), expectedVersion, secondCaps})
+                    .ok);
+
+        const CompositorBridgeInfo secondInfo{.registered = true,
+                                              .name = QStringLiteral("second"),
+                                              .version = expectedVersion,
+                                              .capabilities = secondCaps};
+        QCOMPARE(registeredSpy.count(), 2);
+        QCOMPARE(registeredSpy.at(1).at(0).toString(), secondInfo.name);
+        QCOMPARE(registeredSpy.at(1).at(1).toString(), secondInfo.version);
+        QCOMPARE(registeredSpy.at(1).at(2).toStringList(), secondInfo.capabilities);
+        QCOMPARE(disconnectedSpy.count(), 0);
+        QCOMPARE(m_host->compositorBridge(), secondInfo);
+        QVERIFY(QFileInfo::exists(descriptorSocket));
+
+        // Closing the superseded first connection leaves the second bridge and descriptors intact.
+        QSignalSpy closedSpy(m_router.get(), &IpcRouter::connectionClosed);
+        m_transport.reset();
+        QTRY_COMPARE(closedSpy.count(), 1);
+        QCOMPARE(disconnectedSpy.count(), 0);
+        QCOMPARE(m_host->compositorBridge(), secondInfo);
+        QVERIFY(QFileInfo::exists(descriptorSocket));
+
+        const UniqueFd memfd(::memfd_create("bridge-replace", MFD_CLOEXEC));
+        QVERIFY(memfd.isValid());
+        struct stat memfdStat{};
+        QCOMPARE(::fstat(memfd.get(), &memfdStat), 0);
+        const TransportReply thumbReply =
+            ask(*secondTransport, Interface::Overlay, QStringLiteral("setWindowThumbnailDmabuf"),
+                {QStringLiteral("{55555555-5555-5555-5555-555555555555}"), 64, 32, uint{0x34325241}, qulonglong{0},
+                 uint{256}, uint{0}, QVariant::fromValue(QDBusUnixFileDescriptor(memfd.get())),
+                 QVariant::fromValue(QDBusUnixFileDescriptor())});
+        QVERIFY2(thumbReply.ok, qPrintable(thumbReply.errorMessage));
+        QCOMPARE(m_picture.count, 1);
+        QCOMPARE(m_picture.picture, memfdStat.st_ino);
+
+        // Closing the active second connection clears metadata, emits disconnected, and unlinks the socket.
+        secondTransport.reset();
+        QTRY_COMPARE(disconnectedSpy.count(), 1);
+        QCOMPARE(m_host->compositorBridge(), CompositorBridgeInfo{});
+        QVERIFY(!QFileInfo::exists(descriptorSocket));
+    }
+
+    void compositorBridgeTeardownSignalsAndCleanup()
+    {
+        const QString descriptorSocket = m_dir->filePath(QStringLiteral("d.sock"));
+
+        // Destroying an unregistered host stays silent.
+        {
+            auto silentHost = std::make_unique<PlacementIpcHost>(m_runtime.get(), hostOptions());
+            QSignalSpy silentSpy(silentHost.get(), &PlacementIpcHost::compositorBridgeDisconnected);
+            silentHost.reset();
+            QCOMPARE(silentSpy.count(), 0);
+        }
+
+        // Destroying a registered host emits disconnected and unlinks the descriptor socket synchronously.
+        {
+            auto doomedHost = std::make_unique<PlacementIpcHost>(m_runtime.get(), hostOptions());
+            IpcRouter doomedRouter;
+            doomedRouter.setAccessCheck([&doomedHost](const IpcCallInfo& info) {
+                return doomedHost && doomedHost->hasTarget(info.target) ? doomedHost->checkAccess(info) : IpcAccess{};
+            });
+            QVERIFY(doomedHost->registerOn(doomedRouter));
+            QVERIFY(doomedRouter.start(m_dir->filePath(QStringLiteral("b.sock"))));
+            doomedHost->setSessionLocked(false);
+
+            std::unique_ptr<IpcPlacementTransport> doomedTransport;
+            Compositor doomedCompositor;
+            makeTransport(doomedTransport, doomedCompositor, QStringLiteral("b.sock"));
+            doomedTransport->start();
+            QTRY_VERIFY(doomedTransport->isConnected());
+            QVERIFY(registerBridge(*doomedTransport).ok);
+            QVERIFY(QFileInfo::exists(descriptorSocket));
+
+            QSignalSpy doomedSpy(doomedHost.get(), &PlacementIpcHost::compositorBridgeDisconnected);
+            doomedHost.reset();
+            QCOMPARE(doomedSpy.count(), 1);
+            QVERIFY(!QFileInfo::exists(descriptorSocket));
+            doomedTransport.reset();
+        }
+
+        // servicesClosing (runtime stop) emits disconnected only for hosts with a registered bridge
+        // and synchronously unlinks the descriptor socket.
+        PlacementIpcHost unregisteredHost(m_runtime.get(), hostOptions());
+        QSignalSpy unregisteredStopSpy(&unregisteredHost, &PlacementIpcHost::compositorBridgeDisconnected);
+
+        connectCompositor();
+        QVERIFY(QFileInfo::exists(descriptorSocket));
+        QSignalSpy registeredStopSpy(m_host.get(), &PlacementIpcHost::compositorBridgeDisconnected);
+
+        m_runtime->stop();
+        QCOMPARE(registeredStopSpy.count(), 1);
+        QCOMPARE(unregisteredStopSpy.count(), 0);
+        QCOMPARE(m_host->compositorBridge(), CompositorBridgeInfo{});
+        QVERIFY(!QFileInfo::exists(descriptorSocket));
+    }
+
+    void descriptorSocketRebindsAfterConnectionClosed()
+    {
+        const QString descriptorSocket = m_dir->filePath(QStringLiteral("d.sock"));
+        connectCompositor();
+        QVERIFY(QFileInfo::exists(descriptorSocket));
+
+        const UniqueFd firstFd(::memfd_create("bridge-fd-1", MFD_CLOEXEC));
+        QVERIFY(firstFd.isValid());
+        struct stat firstStat{};
+        QCOMPARE(::fstat(firstFd.get(), &firstStat), 0);
+        const TransportReply firstReply =
+            ask(Interface::Overlay, QStringLiteral("setWindowThumbnailDmabuf"),
+                {QStringLiteral("{66666666-6666-6666-6666-666666666666}"), 64, 32, uint{0x34325241}, qulonglong{0},
+                 uint{256}, uint{0}, QVariant::fromValue(QDBusUnixFileDescriptor(firstFd.get())),
+                 QVariant::fromValue(QDBusUnixFileDescriptor())});
+        QVERIFY2(firstReply.ok, qPrintable(firstReply.errorMessage));
+        QCOMPARE(m_picture.count, 1);
+        QCOMPARE(m_picture.picture, firstStat.st_ino);
+
+        // Disconnecting closes and unlinks the descriptor socket via releaseAll().
+        m_transport->stop();
+        QTRY_VERIFY(!m_runtime->hasCompositor());
+        QVERIFY(!QFileInfo::exists(descriptorSocket));
+
+        // Reconnecting rebinds listenForDescriptors() cleanly and transfers a new FD.
+        m_transport->start();
+        QTRY_VERIFY(m_transport->isConnected());
+        QVERIFY(registerBridge(*m_transport).ok);
+        QVERIFY(QFileInfo::exists(descriptorSocket));
+
+        const UniqueFd secondFd(::memfd_create("bridge-fd-2", MFD_CLOEXEC));
+        QVERIFY(secondFd.isValid());
+        struct stat secondStat{};
+        QCOMPARE(::fstat(secondFd.get(), &secondStat), 0);
+        const TransportReply secondReply =
+            ask(Interface::Overlay, QStringLiteral("setWindowThumbnailDmabuf"),
+                {QStringLiteral("{77777777-7777-7777-7777-777777777777}"), 64, 32, uint{0x34325241}, qulonglong{0},
+                 uint{256}, uint{0}, QVariant::fromValue(QDBusUnixFileDescriptor(secondFd.get())),
+                 QVariant::fromValue(QDBusUnixFileDescriptor())});
+        QVERIFY2(secondReply.ok, qPrintable(secondReply.errorMessage));
+        QCOMPARE(m_picture.count, 2);
+        QCOMPARE(m_picture.picture, secondStat.st_ino);
+    }
+
+    void reentrantBridgeCallbacks()
+    {
+        const QString descriptorSocket = m_dir->filePath(QStringLiteral("d.sock"));
+
+        // 1. compositorBridgeRegistered slot calling unregister() fails open() cleanly and cleans up.
+        {
+            auto host = std::make_unique<PlacementIpcHost>(m_runtime.get(), hostOptions());
+            IpcRouter router;
+            router.setAccessCheck([&host](const IpcCallInfo& info) {
+                return host && host->hasTarget(info.target) ? host->checkAccess(info) : IpcAccess{};
+            });
+            QVERIFY(host->registerOn(router));
+            QVERIFY(router.start(m_dir->filePath(QStringLiteral("r1.sock"))));
+            host->setSessionLocked(false);
+
+            QSignalSpy disconnectedSpy(host.get(), &PlacementIpcHost::compositorBridgeDisconnected);
+            QObject scope;
+            connect(host.get(), &PlacementIpcHost::compositorBridgeRegistered, &scope, [&host] {
+                host->unregister();
+            });
+
+            std::unique_ptr<IpcPlacementTransport> transport;
+            Compositor compositor;
+            makeTransport(transport, compositor, QStringLiteral("r1.sock"));
+            transport->start();
+            QTRY_VERIFY(transport->isConnected());
+            const TransportReply reply = registerBridge(*transport);
+            QVERIFY(!reply.ok);
+            QCOMPARE(reply.errorName, QStringLiteral("org.freedesktop.DBus.Error.ServiceUnknown"));
+            QCOMPARE(disconnectedSpy.count(), 1);
+            QCOMPARE(host->compositorBridge(), CompositorBridgeInfo{});
+            QVERIFY(!QFileInfo::exists(descriptorSocket));
+            QVERIFY(!m_runtime->hasCompositor());
+            transport.reset();
+        }
+
+        // 2. compositorBridgeRegistered slot destroying host fails open() cleanly without UAF.
+        {
+            auto host = std::make_unique<PlacementIpcHost>(m_runtime.get(), hostOptions());
+            IpcRouter router;
+            router.setAccessCheck([&host](const IpcCallInfo& info) {
+                return host && host->hasTarget(info.target) ? host->checkAccess(info) : IpcAccess{};
+            });
+            QVERIFY(host->registerOn(router));
+            QVERIFY(router.start(m_dir->filePath(QStringLiteral("r2.sock"))));
+            host->setSessionLocked(false);
+
+            QObject scope;
+            connect(host.get(), &PlacementIpcHost::compositorBridgeRegistered, &scope, [&host] {
+                host.reset();
+            });
+
+            std::unique_ptr<IpcPlacementTransport> transport;
+            Compositor compositor;
+            makeTransport(transport, compositor, QStringLiteral("r2.sock"));
+            transport->start();
+            QTRY_VERIFY(transport->isConnected());
+            const TransportReply reply = registerBridge(*transport);
+            QVERIFY(!reply.ok);
+            QCOMPARE(reply.errorName, QStringLiteral("org.freedesktop.DBus.Error.ServiceUnknown"));
+            QVERIFY(host == nullptr);
+            QVERIFY(!QFileInfo::exists(descriptorSocket));
+            QVERIFY(!m_runtime->hasCompositor());
+            transport.reset();
+        }
+
+        // 3. compositorBridgeDisconnected slot calling unregister() during connectionClosed.
+        {
+            auto host = std::make_unique<PlacementIpcHost>(m_runtime.get(), hostOptions());
+            IpcRouter router;
+            router.setAccessCheck([&host](const IpcCallInfo& info) {
+                return host && host->hasTarget(info.target) ? host->checkAccess(info) : IpcAccess{};
+            });
+            QVERIFY(host->registerOn(router));
+            QVERIFY(router.start(m_dir->filePath(QStringLiteral("r3.sock"))));
+            host->setSessionLocked(false);
+
+            std::unique_ptr<IpcPlacementTransport> transport;
+            Compositor compositor;
+            makeTransport(transport, compositor, QStringLiteral("r3.sock"));
+            transport->start();
+            QTRY_VERIFY(transport->isConnected());
+            QVERIFY(registerBridge(*transport).ok);
+
+            int disconnectedCount = 0;
+            QObject scope;
+            connect(host.get(), &PlacementIpcHost::compositorBridgeDisconnected, &scope, [&host, &disconnectedCount] {
+                ++disconnectedCount;
+                host->unregister();
+            });
+
+            transport->stop();
+            QTRY_COMPARE(disconnectedCount, 1);
+            QCOMPARE(host->compositorBridge(), CompositorBridgeInfo{});
+            QVERIFY(!QFileInfo::exists(descriptorSocket));
+            QVERIFY(router.listTargets().isEmpty());
+            transport.reset();
+        }
+
+        // 4. compositorBridgeDisconnected slot destroying host during connectionClosed.
+        {
+            auto host = std::make_unique<PlacementIpcHost>(m_runtime.get(), hostOptions());
+            IpcRouter router;
+            router.setAccessCheck([&host](const IpcCallInfo& info) {
+                return host && host->hasTarget(info.target) ? host->checkAccess(info) : IpcAccess{};
+            });
+            QVERIFY(host->registerOn(router));
+            QVERIFY(router.start(m_dir->filePath(QStringLiteral("r4.sock"))));
+            host->setSessionLocked(false);
+
+            std::unique_ptr<IpcPlacementTransport> transport;
+            Compositor compositor;
+            makeTransport(transport, compositor, QStringLiteral("r4.sock"));
+            transport->start();
+            QTRY_VERIFY(transport->isConnected());
+            QVERIFY(registerBridge(*transport).ok);
+
+            QObject scope;
+            connect(host.get(), &PlacementIpcHost::compositorBridgeDisconnected, &scope, [&host] {
+                host.reset();
+            });
+
+            transport->stop();
+            QTRY_VERIFY(host == nullptr);
+            QVERIFY(!QFileInfo::exists(descriptorSocket));
+            QVERIFY(!m_runtime->hasCompositor());
+            transport.reset();
+        }
+
+        // 5. compositorBridgeDisconnected slot destroying host during servicesClosing.
+        {
+            connectCompositor();
+            QVERIFY(QFileInfo::exists(descriptorSocket));
+            QObject scope;
+            connect(m_host.get(), &PlacementIpcHost::compositorBridgeDisconnected, &scope, [this] {
+                m_host.reset();
+            });
+            m_runtime->stop();
+            QVERIFY(m_host == nullptr);
+            QVERIFY(!QFileInfo::exists(descriptorSocket));
+            QVERIFY(!m_runtime->hasCompositor());
+        }
     }
 
     void processOfTheCompositor_data()

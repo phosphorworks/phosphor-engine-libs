@@ -21,6 +21,7 @@
 #include <QJsonValue>
 #include <QLatin1StringView>
 #include <QLoggingCategory>
+#include <QPointer>
 #include <QStringList>
 #include <QVariant>
 #include <QVariantList>
@@ -95,7 +96,7 @@ BridgeTarget::~BridgeTarget() = default;
 QJsonObject BridgeTarget::open(const QJsonObject& bridge)
 {
     // The access check of the host says so too. A router can be without it.
-    if (!m_isCompositor || !m_isCompositor(connectionPid())) {
+    if (connectionId() == 0 || !m_isCompositor || !m_isCompositor(connectionPid())) {
         return fail(Error::NotCompositor.data(), QStringLiteral("only the compositor can be the bridge"));
     }
     const QString argument = QStringLiteral("bridge");
@@ -122,9 +123,9 @@ QJsonObject BridgeTarget::open(const QJsonObject& bridge)
 
     // The engine sends its first signals to the new bridge inside this call.
     const quint64 before = std::exchange(m_connection, connectionId());
-    const TransportReply reply =
-        m_transport->call(QString(Interface::CompositorBridge), QStringLiteral("registerBridge"),
-                          {name, QString::number(version->toInt()), capabilities});
+    const QString versionString = QString::number(version->toInt());
+    const TransportReply reply = m_transport->call(
+        QString(Interface::CompositorBridge), QStringLiteral("registerBridge"), {name, versionString, capabilities});
     const auto result = reply.argAt<PhosphorProtocol::BridgeRegistrationResult>(0);
     if (!reply.ok || result.sessionId == QLatin1StringView("REJECTED")) {
         m_connection = before;
@@ -135,9 +136,20 @@ QJsonObject BridgeTarget::open(const QJsonObject& bridge)
                     {{kApiVersion, PhosphorProtocol::Service::ApiVersion}});
     }
     qCInfo(lcBridge) << "the compositor is" << name << "with version" << version->toInt() << "of the bridge";
+    m_bridgeInfo = {.registered = true, .name = name, .version = versionString, .capabilities = capabilities};
     QJsonObject answer{{kApiVersion, PhosphorProtocol::Service::ApiVersion}};
     if (const QString socket = listenForDescriptors(); !socket.isEmpty()) {
         answer.insert(QStringLiteral("descriptorSocket"), socket);
+    }
+    if (const RegisteredCallback callback = m_onRegistered) {
+        const QPointer<BridgeTarget> self(this);
+        callback(name, versionString, capabilities);
+        if (!self) {
+            return {};
+        }
+        if (m_connection != connectionId()) {
+            return fail(ErrorCode::Unavailable, QStringLiteral("the bridge closed during registration"));
+        }
     }
     return answer;
 }
@@ -212,16 +224,28 @@ QJsonObject BridgeTarget::call(const QString& interface, const QString& method, 
 
 void BridgeTarget::connectionClosed(quint64 connection)
 {
-    if (m_connection == connection) {
+    if (connection != 0 && m_connection == connection) {
         releaseAll();
     }
 }
 
 void BridgeTarget::releaseAll()
 {
-    if (std::exchange(m_connection, 0) != 0 && engine()) {
-        qCInfo(lcBridge) << "the compositor is gone";
-        engine()->compositorDisconnected();
+    // Close and unlink the descriptor socket synchronously instead of waiting for deleteLater().
+    m_descriptors.reset();
+    m_bridgeInfo = {};
+    if (std::exchange(m_connection, 0) != 0) {
+        const QPointer<BridgeTarget> self(this);
+        if (engine()) {
+            qCInfo(lcBridge) << "the compositor is gone";
+            engine()->compositorDisconnected();
+        }
+        if (!self) {
+            return;
+        }
+        if (const DisconnectedCallback callback = m_onDisconnected) {
+            callback();
+        }
     }
 }
 
