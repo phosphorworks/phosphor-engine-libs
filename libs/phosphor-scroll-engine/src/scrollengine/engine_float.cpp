@@ -525,7 +525,10 @@ void ScrollEngine::setWindowFloatAnnounced(const QString& rawWindowId, bool shou
     }
 
     if (shouldFloat) {
-        floatWindowInternal(state, key, windowId, screenId, announce);
+        // The float of a minimize lasts until the window shows again, so it is
+        // not a float of the user.
+        floatWindowInternal(state, key, windowId, screenId, announce, /*applyAfter=*/true,
+                            /*engineDecided=*/isMinimizedOrSuspended(windowId));
     } else {
         unfloatWindowInternal(state, windowId, key.screenId, true, announce);
     }

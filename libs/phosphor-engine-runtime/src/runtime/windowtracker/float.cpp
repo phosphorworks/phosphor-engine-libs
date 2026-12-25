@@ -11,6 +11,7 @@
 //   applyGeometryForFloat, setWindowFloatingForScreen.
 
 #include <PhosphorEngineRuntime/WindowTracker.h>
+#include "runtime/windowtracker/evacueeledger.h"
 #include <PhosphorEngineRuntime/WindowTrackerInternal.h>
 #include <PhosphorEngineRuntime/Interfaces.h>
 #include <PhosphorEngineRuntime/Logging.h>
@@ -20,8 +21,10 @@
 #include <PhosphorEngine/IPlacementEngine.h>
 #include <PhosphorEngine/PlacementEngineBase.h>
 #include <PhosphorEngine/WindowPlacement.h>
+#include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorSnapEngine/SnapState.h>
+#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorZones/AssignmentEntry.h>
 #include <PhosphorZones/LayoutRegistry.h>
 namespace PhosphorEngineRuntime {
@@ -374,7 +377,11 @@ void WindowTracker::syncWindowFloating(const QString& windowId, bool floating)
     // would strand the bit on any window the registry still reports minimized
     // at the moment of a genuine user unfloat (the registry lags the
     // unminimize edge by design).
-    if (floating && m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false)) {
+    // An engine repeats the state of a desktop that comes into view. A float of
+    // the user there is no suspension, also while the window is minimized: the
+    // end of the minimize would end that float.
+    if (floating && m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false)
+        && !holdsUserFloat(m_cachedAutotileEngine, windowId) && !holdsUserFloat(m_cachedScrollEngine, windowId)) {
         m_service->markSuspensionFloat(windowId);
     } else if (!floating) {
         m_service->clearSuspensionFloat(windowId);
@@ -498,6 +505,12 @@ bool WindowTracker::relayWindowFloatingChanged(const QString& windowId, bool flo
 
 void WindowTracker::setWindowFloatingForScreen(const QString& windowId, const QString& screenId, bool floating,
                                                const QString& externalCaller)
+{
+    applyFloatForScreen(windowId, screenId, floating, externalCaller, /*isVerdict=*/false);
+}
+
+void WindowTracker::applyFloatForScreen(const QString& windowId, const QString& screenId, bool floating,
+                                        const QString& externalCaller, bool isVerdict)
 {
     if (!validateWindowId(windowId, QStringLiteral("set float for screen"))) {
         return;
@@ -625,6 +638,34 @@ void WindowTracker::setWindowFloatingForScreen(const QString& windowId, const QS
     //     rule/pre-float re-snap chance, and a window it cannot re-snap
     //     stays a free (unmanaged) window, which is what unfloating a
     //     window snap never tracked means.
+    // A float keeps its mark when it crosses with the window. The compositor bridge can release the window from the
+    // other engine before this call.
+    const QString shadowId = shadowWindowId(windowId);
+    std::optional<bool> isCrossingFloatOfEngine;
+    if (const auto released = m_evacuees->releasedFloats.constFind(shadowId);
+        released != m_evacuees->releasedFloats.cend()) {
+        isCrossingFloatOfEngine = *released;
+        m_evacuees->releasedFloats.erase(released);
+    }
+    // A window that the engine holds here already does not cross, although another engine can hold it on another
+    // desktop.
+    const bool isCrossing = source && dest && !dest->isWindowTracked(windowId);
+    if (isCrossing && !isCrossingFloatOfEngine) {
+        // Snapping has no float of its own verdict.
+        isCrossingFloatOfEngine = source == m_snapEngine.data() && m_service->isWindowFloating(windowId)
+            ? std::optional<bool>(false)
+            : isHeldFloatOfEngine(windowId);
+    }
+    const bool isMinimized = m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false);
+    const auto isMinimizeFloat = [&] {
+        const auto record = m_service->placementStore().peekExact(shadowId);
+        const PhosphorEngine::EngineSlot slot =
+            record ? record->slotFor(dest->engineId()) : PhosphorEngine::EngineSlot();
+        return isMinimized && !(slot.state == PhosphorEngine::WindowPlacement::stateFloating() && !slot.engineDecided);
+    };
+    // A float of the user that the engine holds already stays one.
+    const bool isEngineFloat = floating && dest != m_snapEngine.data() && !holdsUserFloat(dest, windowId)
+        && (isVerdict || (isCrossingFloatOfEngine ? *isCrossingFloatOfEngine : isMinimizeFloat()));
     bool recaptureAfterFloatWrite = false;
     bool skipDestFloatCall = false;
     if (dest && !dest->isWindowTracked(windowId)) {
@@ -639,6 +680,7 @@ void WindowTracker::setWindowFloatingForScreen(const QString& windowId, const QS
             ctx.windowId = windowId;
             ctx.toScreenId = effectiveScreenId;
             ctx.wasFloating = floating;
+            ctx.isEngineFloat = isEngineFloat;
             // Canonical-vs-canonical (windowActivated stores the shadow id):
             // a floating arrival's receive seeds its focus memory from this,
             // since a focus-keeping handoff produces no report.
@@ -702,6 +744,9 @@ void WindowTracker::setWindowFloatingForScreen(const QString& windowId, const QS
     // teleports it back to its source-monitor zone (Discussion #724).
     if (!skipDestFloatCall) {
         dest->setWindowFloat(windowId, floating, effectiveScreenId);
+    }
+    if (isEngineFloat) {
+        markHeldFloatAsEngine(windowId);
     }
 
     // Declassify only after the routed engine call above has consumed the

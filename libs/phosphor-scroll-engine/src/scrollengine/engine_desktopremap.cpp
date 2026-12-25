@@ -216,7 +216,7 @@ void ScrollEngine::applyDesktopRemap(const DesktopRemap& remap)
     }
     // A parked strip's contexts name desktops too; the stash under them moved
     // above. One on a removed desktop has nothing left to re-seat, and its
-    // windows' float and clamp entries go with it unless another context still
+    // windows' clamp entries go with it unless another context still
     // owes them. A number outside the old list (0 included) is not the map's
     // to move: map() hands it back, and the context keeps it.
     if (m_evacueePark) {
@@ -224,7 +224,7 @@ void ScrollEngine::applyDesktopRemap(const DesktopRemap& remap)
             return key.desktop >= 1 && remap.map(key.desktop) == 0;
         });
         for (auto& contexts : m_evacueePark->byOutput) {
-            QHash<PlacementStateKey, QSet<QString>> remapped;
+            QHash<PlacementStateKey, ScrollEvacueePark::Context> remapped;
             for (auto it = contexts.cbegin(); it != contexts.cend(); ++it) {
                 remapped.insert(mapped(it.key()), it.value());
             }
@@ -232,7 +232,7 @@ void ScrollEngine::applyDesktopRemap(const DesktopRemap& remap)
         }
         // The grants name contexts the same way (the drop above took those on
         // a removed desktop).
-        QHash<PlacementStateKey, QHash<QString, bool>> grants;
+        QHash<PlacementStateKey, ScrollEvacueePark::Context> grants;
         for (auto it = m_evacueePark->grants.cbegin(); it != m_evacueePark->grants.cend(); ++it) {
             grants[mapped(it.key())].insert(it.value());
         }

@@ -538,6 +538,7 @@ void WindowTracker::windowClosed(const QString& windowId, const QString& screenI
     if (m_autotileEngine) {
         m_autotileEngine->clearOverflowTracking(windowId);
     }
+    forgetReleasedEngineFloat(windowId);
     // A closed window has nothing left to return to an output.
     dropEvacueeParks(windowId);
 

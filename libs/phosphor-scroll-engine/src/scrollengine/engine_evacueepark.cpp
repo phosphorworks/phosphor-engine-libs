@@ -48,7 +48,7 @@ bool stashHoldsTile(const StashedStrip& stash, const QString& windowId)
 bool ScrollEvacueePark::owes(const QString& windowId) const
 {
     for (const auto& contexts : byOutput) {
-        for (const QSet<QString>& windows : contexts) {
+        for (const Context& windows : contexts) {
             if (windows.contains(windowId)) {
                 return true;
             }
@@ -60,8 +60,6 @@ bool ScrollEvacueePark::owes(const QString& windowId) const
 void ScrollEvacueePark::forgetUnowed(const QString& windowId)
 {
     if (!owes(windowId)) {
-        floating.remove(windowId);
-        engineFloats.remove(windowId);
         minSizes.remove(windowId);
     }
     forgetCommittedIfUnheld(windowId);
@@ -69,7 +67,7 @@ void ScrollEvacueePark::forgetUnowed(const QString& windowId)
 
 bool ScrollEvacueePark::hasGrantFor(const QString& windowId) const
 {
-    return std::any_of(grants.cbegin(), grants.cend(), [&windowId](const QHash<QString, bool>& windows) {
+    return std::any_of(grants.cbegin(), grants.cend(), [&windowId](const Context& windows) {
         return windows.contains(windowId);
     });
 }
@@ -87,7 +85,9 @@ void ScrollEvacueePark::dropContextsWhere(const std::function<bool(const Phospho
     for (auto outIt = byOutput.begin(); outIt != byOutput.end();) {
         for (auto ctxIt = outIt->begin(); ctxIt != outIt->end();) {
             if (gone(ctxIt.key())) {
-                released.unite(ctxIt.value());
+                for (auto it = ctxIt->cbegin(); it != ctxIt->cend(); ++it) {
+                    released.insert(it.key());
+                }
                 ctxIt = outIt->erase(ctxIt);
             } else {
                 ++ctxIt;
@@ -95,8 +95,8 @@ void ScrollEvacueePark::dropContextsWhere(const std::function<bool(const Phospho
         }
         outIt = outIt->isEmpty() ? byOutput.erase(outIt) : std::next(outIt);
     }
-    // A window still owed elsewhere keeps them: another of its contexts
-    // re-seats it with the same float verdict and clamp.
+    // A window still owed elsewhere keeps its minimum size: another of its
+    // contexts re-seats it with the same clamp.
     for (const QString& windowId : std::as_const(released)) {
         forgetUnowed(windowId);
     }
@@ -119,26 +119,24 @@ bool ScrollEvacueePark::hasTileGrant(const PhosphorEngine::PlacementStateKey& ke
     if (it == grants.cend()) {
         return false;
     }
-    for (const bool parkedFloating : *it) {
-        if (!parkedFloating) {
-            return true;
-        }
-    }
-    return false;
+    return std::ranges::any_of(*it, [](Seat seat) {
+        return seat == Seat::Tile;
+    });
 }
 
-std::optional<bool> ScrollEvacueePark::takeGrant(const PhosphorEngine::PlacementStateKey& key, const QString& windowId)
+std::optional<ScrollEvacueePark::Seat> ScrollEvacueePark::takeGrant(const PhosphorEngine::PlacementStateKey& key,
+                                                                    const QString& windowId)
 {
     const auto it = grants.find(key);
     if (it == grants.end() || !it->contains(windowId)) {
         return std::nullopt;
     }
-    const bool parkedFloating = it->take(windowId);
+    const Seat seat = it->take(windowId);
     if (it->isEmpty()) {
         grants.erase(it);
     }
     forgetCommittedIfUnheld(windowId);
-    return parkedFloating;
+    return seat;
 }
 
 void ScrollEvacueePark::dropGrantsWhere(const QString& windowId,
@@ -182,7 +180,8 @@ QStringList ScrollEngine::parkOutput(const QString& physicalScreenId)
             matching.append({it.key(), it.value()});
         }
     }
-    QHash<PhosphorEngine::PlacementStateKey, QSet<QString>> parked;
+    using Seat = ScrollEvacueePark::Seat;
+    QHash<PhosphorEngine::PlacementStateKey, ScrollEvacueePark::Context> parked;
     QStringList windows;
     for (const auto& [key, state] : std::as_const(matching)) {
         const QStringList held = state->managedWindows();
@@ -190,17 +189,12 @@ QStringList ScrollEngine::parkOutput(const QString& physicalScreenId)
             continue;
         }
         stashStripStructure(key, state, stripAxisForScreen(key.screenId).axis());
-        parked.insert(key, QSet<QString>(held.begin(), held.end()));
+        ScrollEvacueePark::Context& context = parked[key];
         for (const QString& windowId : held) {
-            if (state->isFloating(windowId)) {
-                m_evacueePark->floating.insert(windowId);
-            }
-            // Written on every park, so a later park of the window replaces the mark of an earlier one.
-            if (state->isFloating(windowId) && m_floatRestore.value(windowId).engineDecided) {
-                m_evacueePark->engineFloats.insert(windowId);
-            } else {
-                m_evacueePark->engineFloats.remove(windowId);
-            }
+            context.insert(windowId,
+                           !state->isFloating(windowId)                       ? Seat::Tile
+                               : m_floatRestore.value(windowId).engineDecided ? Seat::EngineFloat
+                                                                              : Seat::UserFloat);
             m_evacueePark->minSizes.insert(windowId, windowMinimumSize(windowId));
             // The release below forgets the window's committed extents with
             // the rest of its engine state; the park carries them back.
@@ -246,7 +240,8 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
             parkedKeys.append(it.key());
         }
     }
-    const auto owingContext = [&](const PhosphorEngine::PlacementStateKey& key) -> QSet<QString>* {
+    using Seat = ScrollEvacueePark::Seat;
+    const auto owingContext = [&](const PhosphorEngine::PlacementStateKey& key) -> ScrollEvacueePark::Context* {
         const auto output = m_evacueePark->byOutput.find(parkedPhysicalId);
         if (output == m_evacueePark->byOutput.end()
             || m_evacueePark->parkNumbers.value(parkedPhysicalId) != parkNumber) {
@@ -268,8 +263,6 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
         }
     };
     const QSize minSize = m_evacueePark->minSizes.value(canonical);
-    const bool parkedFloating = m_evacueePark->floating.contains(canonical);
-    const bool parkedEngineFloat = m_evacueePark->engineFloats.contains(canonical);
     bool seated = false;
     // The committed extents the park carried go back BEFORE any seat below:
     // the in-view open path lays the column out at once, and it has to read
@@ -286,9 +279,11 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
     // key they are parked under, and the one they return under.
     QList<QPair<PhosphorEngine::PlacementStateKey, PhosphorEngine::PlacementStateKey>> outOfView;
     for (const PhosphorEngine::PlacementStateKey& oldKey : std::as_const(parkedKeys)) {
-        if (!owingContext(oldKey)) {
+        const ScrollEvacueePark::Context* const owing = owingContext(oldKey);
+        if (!owing) {
             continue;
         }
+        const Seat seat = owing->value(canonical);
         const QString screen = translateOntoOutput(oldKey.screenId, returnedPhysicalId, m_screenManager);
         const PhosphorEngine::PlacementStateKey key{screen, oldKey.desktop, oldKey.activity};
         // The stash follows the context onto the key it returns under, unless
@@ -303,8 +298,8 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
             }
             // The output is there: owingContext() just found it.
             auto& contexts = m_evacueePark->byOutput[parkedPhysicalId];
-            const QSet<QString> owed = contexts.take(oldKey);
-            contexts[key].unite(owed);
+            const ScrollEvacueePark::Context owed = contexts.take(oldKey);
+            contexts[key].insert(owed);
             parkedKey = key;
         }
         const bool inView = key == currentKeyForScreen(screen);
@@ -324,11 +319,11 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
                 continue;
             }
         }
-        if (QSet<QString>* const context = owingContext(parkedKey)) {
+        if (ScrollEvacueePark::Context* const context = owingContext(parkedKey)) {
             context->remove(canonical);
         }
         if (inView && m_scrollingScreens.contains(screen)) {
-            if (parkedFloating) {
+            if (seat != Seat::Tile) {
                 // A window parked floating is seated floating where KWin put it
                 // back, like handoffReceive's floating arm. The open path would
                 // give it a column first, and that column's apply moves it onto
@@ -340,7 +335,7 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
                     m_parkedScrollEdge.remove(canonical);
                     state->addFloating(canonical);
                     seedFloatRestoreForOpen(canonical, minSize.width(), minSize.height());
-                    m_floatRestore[canonical].engineDecided = parkedEngineFloat;
+                    m_floatRestore[canonical].engineDecided = seat == Seat::EngineFloat;
                     m_scrollFloatedWindows.insert(canonical);
                     m_states.setKeyForWindow(canonical, key);
                     consumePendingInitialOrder(screen, canonical);
@@ -375,8 +370,8 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
             // arrives: the context entry may go below once every window is
             // granted (F1097).
             const auto stashIt = m_stripStash.constFind(key);
-            if (parkedFloating || (stashIt != m_stripStash.cend() && stashHoldsTile(*stashIt, canonical))) {
-                m_evacueePark->grants[key].insert(canonical, parkedFloating);
+            if (seat != Seat::Tile || (stashIt != m_stripStash.cend() && stashHoldsTile(*stashIt, canonical))) {
+                m_evacueePark->grants[key].insert(canonical, seat);
             }
             seated = true;
         }
@@ -384,21 +379,21 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
     }
     // After the walk, so an in-view re-seat (whose open path makes its context
     // the window's only membership) has run first, and before forgetUnowed
-    // takes the float verdict and the clamp. A background context: no apply
+    // takes the clamp. A background context: no apply
     // and no focus, the desktop switch lays the strip out.
     for (const auto& [parkedKey, key] : std::as_const(outOfView)) {
-        QSet<QString>* const context = owingContext(parkedKey);
+        ScrollEvacueePark::Context* const context = owingContext(parkedKey);
         if (!context) {
             continue;
         }
-        context->remove(canonical);
+        const Seat seat = context->take(canonical);
         dropIfEmpty(parkedKey);
         ScrollState* state = stateForKey(key, true);
         if (!state) {
             continue;
         }
         // Seated counts only a context that holds the window: forgetUnowed below
-        // takes the float verdict and the clamp either way (F1104).
+        // takes the clamp either way (F1104).
         if (state->containsWindow(canonical)) {
             seated = true;
             continue;
@@ -410,10 +405,10 @@ bool ScrollEngine::readoptParked(const QString& windowId, const QString& parkedP
             m_parkedScrollEdge.remove(canonical);
         }
         m_states.addMembership(canonical, key);
-        if (parkedFloating) {
+        if (seat != Seat::Tile) {
             state->addFloating(canonical);
             seedFloatRestoreForOpen(canonical, minSize.width(), minSize.height());
-            m_floatRestore[canonical].engineDecided = parkedEngineFloat;
+            m_floatRestore[canonical].engineDecided = seat == Seat::EngineFloat;
             m_scrollFloatedWindows.insert(canonical);
             announceFloat(FloatAnnounce::Passive, canonical, true, key.screenId);
         } else {
@@ -473,7 +468,7 @@ void ScrollEngine::dropParked(const QString& windowId, const QString& physicalSc
         const bool matches =
             (physicalScreenId.isEmpty() || VirtualScreenId::samePhysical(key.screenId, physicalScreenId))
             && (desktop == 0 || key.desktop == desktop) && (activity.isEmpty() || key.activity == activity);
-        if (matches && it->contains(canonical) && !it->take(canonical)) {
+        if (matches && it->contains(canonical) && it->take(canonical) == ScrollEvacueePark::Seat::Tile) {
             markConsumed(key);
             ungranted.append(key);
         }
@@ -525,7 +520,7 @@ bool ScrollEngine::hasParked(const QString& windowId, const QString& physicalScr
         if (!physicalScreenId.isEmpty() && outIt.key() != physicalScreenId) {
             continue;
         }
-        for (const QSet<QString>& windows : outIt.value()) {
+        for (const ScrollEvacueePark::Context& windows : outIt.value()) {
             if (windows.contains(canonical)) {
                 return true;
             }

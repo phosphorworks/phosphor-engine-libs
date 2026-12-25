@@ -20,6 +20,7 @@
 #include <PhosphorPaths/SuiteDirectories.h>
 #include <PhosphorProtocol/ServiceConstants.h>
 #include <PhosphorProtocol/WindowTypeEnum.h>
+#include <PhosphorProtocol/WindowTypes.h>
 #include <PhosphorRules/FieldRegistry.h>
 #include <PhosphorRules/MatchExpression.h>
 #include <PhosphorRules/Rule.h>
@@ -89,6 +90,12 @@ public:
     PhysicalScreen primaryScreen() const override
     {
         return m_screens.isEmpty() ? PhysicalScreen{} : m_screens.first();
+    }
+
+    void addScreen(const PhysicalScreen& screen)
+    {
+        m_screens.append(screen);
+        Q_EMIT screenAdded(screen);
     }
 
     void removeScreen(const QString& identifier)
@@ -297,6 +304,18 @@ struct World
         QCoreApplication::processEvents();
     }
 
+    void assignTiling(const QString& screenId, bool isScrolling) const
+    {
+        if (!isScrolling) {
+            assignAutotile(screenId);
+            return;
+        }
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Scrolling;
+        runtime->layoutManager()->setAssignmentEntryDirect(screenId, 0, QString(), entry);
+        QCoreApplication::processEvents();
+    }
+
     PhosphorZones::Layout* assignTwoZoneSnapping(const QString& screenId, bool layoutAutoAssign = false) const
     {
         auto* registry = runtime->layoutManager();
@@ -339,6 +358,24 @@ struct World
         return wid;
     }
 
+    /// Say that a window is not minimized. The tracker treats a window with an
+    /// unknown state as minimized and keeps its old record at the close.
+    void showWindow(const QString& instanceId, const QString& appId, bool isMinimized = false) const
+    {
+        runtime->windowTracker()->setWindowMetadata(instanceId, appId, appId, instanceId, QString(), 100, 1, QString(),
+                                                    static_cast<int>(WindowType::Normal),
+                                                    {{QStringLiteral("isMinimized"), isMinimized}});
+    }
+
+    void showOnDesktops(const QString& instanceId, const QString& appId, const QVariantList& numbers,
+                        bool isMinimized = false) const
+    {
+        const QVariantMap extended{{QStringLiteral("isMinimized"), isMinimized},
+                                   {QString(MetaKey::VirtualDesktops), numbers}};
+        runtime->windowTracker()->setWindowMetadata(instanceId, appId, appId, instanceId, QString(), 100, 1, QString(),
+                                                    static_cast<int>(WindowType::Normal), extended);
+    }
+
     void openAutotileWindow(const QString& wid, const QString& screenId) const
     {
         runtime->tilingService()->windowOpened(wid, screenId, 0, 0);
@@ -362,6 +399,12 @@ struct World
         QCoreApplication::processEvents();
     }
 };
+
+/// Whether the record @p slot holds a float that no engine made.
+bool isUserFloat(const PhosphorEngine::EngineSlot& slot)
+{
+    return slot.state == PhosphorEngine::WindowPlacement::stateFloating() && !slot.engineDecided;
+}
 
 } // namespace OverflowMoveTest
 
@@ -1253,6 +1296,858 @@ private Q_SLOTS:
             world.pushWindow(QStringLiteral("next"), QStringLiteral("org.example.browser"), QRect(0, 0, 1200, 900));
         world.openSnapWindow(next, kScreenA);
         QVERIFY2(!store.peekExact(user), "a user float of the app still restores the next window");
+    }
+
+    // The engines float the windows of an output that went away. Such a float
+    // is not the word of the user, unless the user floated the window there.
+    void floatOfAnEvacueeIsNotTheUsers_data()
+    {
+        QTest::addColumn<bool>("scrollingSource");
+        QTest::addColumn<bool>("scrollingTarget");
+        QTest::addColumn<bool>("userFloated");
+        QTest::addColumn<bool>("isMinimized");
+        QTest::addColumn<bool>("isFrameOnTarget");
+        for (const bool from : {false, true}) {
+            for (const bool to : {false, true}) {
+                for (const bool user : {false, true}) {
+                    for (const bool minimized : {false, true}) {
+                        for (const bool frame : {false, true}) {
+                            QTest::addRow("%s to %s, %s, %s, %s", from ? "scrolling" : "autotile",
+                                          to ? "scrolling" : "autotile", user ? "user float" : "tile",
+                                          minimized ? "minimized" : "visible", frame ? "new frame" : "old frame")
+                                << from << to << user << minimized << frame;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    void floatOfAnEvacueeIsNotTheUsers()
+    {
+        QFETCH(bool, scrollingSource);
+        QFETCH(bool, scrollingTarget);
+        QFETCH(bool, userFloated);
+        QFETCH(bool, isMinimized);
+        QFETCH(bool, isFrameOnTarget);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, scrollingSource);
+        world.assignTiling(kScreenB, scrollingTarget);
+        auto* tracker = world.runtime->windowTracker();
+        auto& store = tracker->service()->placementStore();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        world.openAutotileWindow(window, kScreenA);
+        if (userFloated) {
+            tracker->setWindowFloatingForScreen(window, kScreenA, true);
+            QCoreApplication::processEvents();
+        }
+
+        if (isMinimized) {
+            // The record of the open window is written before, as the periodic save does it.
+            tracker->refreshOpenWindowPlacements();
+            world.showWindow(QStringLiteral("now"), app, /*isMinimized=*/true);
+            tracker->setWindowFloatingForScreen(window, kScreenA, true);
+            QCoreApplication::processEvents();
+        }
+
+        world.screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        if (isFrameOnTarget) {
+            tracker->setFrameGeometry(window, 2700, 100, 800, 600);
+        }
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = window;
+        row.screenId = kScreenB;
+        row.sourceScreenId = kScreenA;
+        row.sourceConnected = false;
+        row.placeableNow = !isMinimized;
+        const auto verdicts = tracker->reportOutputSettle({row});
+        QCOMPARE(verdicts.size(), 1);
+        QCOMPARE(verdicts.first().verdict, PhosphorProtocol::OutputSettleVerdict::EvacueeFloat);
+        if (isMinimized) {
+            world.showWindow(QStringLiteral("now"), app);
+            QVERIFY(tracker->adoptPendingEvacueeFloat(window, kScreenB));
+        }
+        QCoreApplication::processEvents();
+
+        const QString engine = scrollingTarget ? QString(PhosphorEngine::WindowPlacement::scrollingEngineId())
+                                               : QString(PhosphorEngine::WindowPlacement::autotileEngineId());
+        const auto rec = store.peekExact(window);
+        if (isFrameOnTarget) {
+            QCOMPARE(rec && isUserFloat(rec->slotFor(engine)), userFloated);
+        } else {
+            QVERIFY(!rec || userFloated || !isUserFloat(rec->slotFor(engine)));
+            tracker->setFrameGeometry(window, 2700, 100, 800, 600);
+        }
+        // Without a frame on the new screen, a float of the engine can have nothing to record.
+        if (isFrameOnTarget) {
+            QVERIFY(rec);
+            QCOMPARE(rec->slotFor(engine).state, QString(PhosphorEngine::WindowPlacement::stateFloating()));
+            QCOMPARE(rec->slotFor(engine).engineDecided, !userFloated);
+        }
+
+        // The word of the user replaces the verdict of the engine.
+        tracker->setWindowFloatingForScreen(window, kScreenB, false);
+        QCoreApplication::processEvents();
+        tracker->setWindowFloatingForScreen(window, kScreenB, true);
+        QCoreApplication::processEvents();
+        const auto again = store.peekExact(window);
+        QVERIFY(again);
+        QVERIFY2(isUserFloat(again->slotFor(engine)), "a later float by the user is the user's");
+
+        // The compositor can report the window again, for example when the first output is back without it.
+        row.placeableNow = true;
+        tracker->reportOutputSettle({row});
+        QCoreApplication::processEvents();
+        const auto settled = store.peekExact(window);
+        QVERIFY(settled);
+        QVERIFY2(isUserFloat(settled->slotFor(engine)), "a second report does not take the float from the user");
+    }
+
+    // Snapping keeps the float of a window while its screen tiles. That float says nothing about the tile.
+    void frozenSnapFloatOfATileIsNotTheUsers()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignTwoZoneSnapping(kScreenA);
+        world.assignTiling(kScreenB, false);
+        auto* tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        world.assignTiling(kScreenA, false);
+        world.openAutotileWindow(window, kScreenA);
+        auto* tiles = world.autotile();
+        if (tiles->isWindowFloatingInAutotile(window)) {
+            tiles->setWindowFloat(window, false, kScreenA);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY(tiles->isWindowTracked(window) && !tiles->isWindowFloatingInAutotile(window));
+        QVERIFY2(world.snap()->isFloating(window), "snapping keeps its float");
+
+        world.screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        tracker->setFrameGeometry(window, 2700, 100, 800, 600);
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = window;
+        row.screenId = kScreenB;
+        row.sourceScreenId = kScreenA;
+        row.sourceConnected = false;
+        row.placeableNow = true;
+        QCOMPARE(tracker->reportOutputSettle({row}).size(), 1);
+        QCoreApplication::processEvents();
+        const auto rec = tracker->service()->placementStore().peekExact(window);
+        QVERIFY(rec);
+        const auto slot = rec->slotFor(QString(PhosphorEngine::WindowPlacement::autotileEngineId()));
+        QCOMPARE(slot.state, QString(PhosphorEngine::WindowPlacement::stateFloating()));
+        QVERIFY(!isUserFloat(slot));
+    }
+
+    // A float that an engine made stays one when the window crosses to a
+    // screen of the other tiling engine, or to another screen of the same one.
+    void engineFloatCrossesAsAnEngineFloat_data()
+    {
+        QTest::addColumn<bool>("scrollingSource");
+        QTest::addColumn<bool>("scrollingTarget");
+        QTest::addColumn<bool>("isReleasedFirst");
+        for (const bool from : {false, true}) {
+            for (const bool to : {false, true}) {
+                for (const bool released : {false, true}) {
+                    if (from == to && !released) {
+                        continue; // An engine that holds the window does not take it again.
+                    }
+                    QTest::addRow("%s to %s, %s", from ? "scrolling" : "autotile", to ? "scrolling" : "autotile",
+                                  released ? "released first" : "still held")
+                        << from << to << released;
+                }
+            }
+        }
+    }
+
+    void engineFloatCrossesAsAnEngineFloat()
+    {
+        QFETCH(bool, scrollingSource);
+        QFETCH(bool, scrollingTarget);
+        QFETCH(bool, isReleasedFirst);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.runtime->settings()->setAutotileMaxWindows(1);
+        world.assignTiling(kScreenA, scrollingSource);
+        world.assignTiling(kScreenB, scrollingTarget);
+        auto* tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString first = world.pushWindow(QStringLiteral("first"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("first"), app);
+        world.openAutotileWindow(first, kScreenA);
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        // Scrolling floats a window that no column can hold. Autotile floats the one past the limit.
+        world.runtime->tilingService()->windowOpened(window, kScreenA, scrollingSource ? 4000 : 0, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(tracker->service()->isWindowFloating(window));
+
+        tracker->setFrameGeometry(window, 2700, 100, 800, 600);
+        if (isReleasedFirst) {
+            world.runtime->tilingService()->releaseWindowTracking(window);
+        }
+        tracker->setWindowFloatingForScreen(window, kScreenB, true);
+        QCoreApplication::processEvents();
+
+        const QString engine = scrollingTarget ? QString(PhosphorEngine::WindowPlacement::scrollingEngineId())
+                                               : QString(PhosphorEngine::WindowPlacement::autotileEngineId());
+        const auto rec = tracker->service()->placementStore().peekExact(window);
+        QVERIFY(rec);
+        QCOMPARE(rec->screenId, kScreenB);
+        QCOMPARE(rec->slotFor(engine).state, QString(PhosphorEngine::WindowPlacement::stateFloating()));
+        QVERIFY(!isUserFloat(rec->slotFor(engine)));
+        QVERIFY(rec->slotFor(engine).engineDecided);
+    }
+
+    // Autotile moves a window past the limit to its other screen by itself. The float there is still the engine's.
+    void overflowFloatThatAutotileMovesIsTheEngines_data()
+    {
+        QTest::addColumn<bool>("isFocus");
+        QTest::newRow("open") << false;
+        QTest::newRow("focus") << true;
+    }
+    void overflowFloatThatAutotileMovesIsTheEngines()
+    {
+        QFETCH(bool, isFocus);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.runtime->settings()->setAutotileMaxWindows(1);
+        world.assignTiling(kScreenA, false);
+        world.assignTiling(kScreenB, false);
+        const QString app = QStringLiteral("org.example.app");
+        QString window;
+        for (const QString& name : {QStringLiteral("first"), QStringLiteral("now")}) {
+            window = world.pushWindow(name, app, QRect(100, 100, 800, 600));
+            world.showWindow(name, app);
+            world.openAutotileWindow(window, kScreenA);
+        }
+        auto* tiles = world.autotile();
+        QVERIFY(tiles->isWindowFloatingInAutotile(window));
+        QVERIFY(!tiles->tilingStateForScreen(kScreenA)->isEngineFloat(window));
+
+        world.runtime->windowTracker()->setFrameGeometry(window, 2700, 100, 800, 600);
+        if (isFocus) {
+            world.runtime->tilingService()->notifyWindowFocused(window, kScreenB);
+        } else {
+            // The service passes an open of a held window on only when a rule sends it there.
+            tiles->windowOpened(window, kScreenB, 0, 0);
+        }
+        QCoreApplication::processEvents();
+        const auto* state = tiles->tilingStateForScreen(kScreenB);
+        QVERIFY(state && state->containsWindow(window));
+        QVERIFY(!state->isFloating(window) || state->isEngineFloat(window));
+        QVERIFY(state->isFloating(window));
+    }
+
+    // A window over the limit of one desktop gets a tile on another desktop that has room. Its float on the first
+    // desktop is still the engine's.
+    void overflowFloatStaysTheEnginesWithATileElsewhere()
+    {
+        World world(1, 2);
+        QVERIFY(world.start());
+        world.runtime->settings()->setAutotileMaxWindows(1);
+        world.assignTiling(kScreenA, false);
+        auto* tracker = world.runtime->windowTracker();
+        auto* tiles = world.autotile();
+        const QString app = QStringLiteral("org.example.app");
+        const QString first = world.pushWindow(QStringLiteral("first"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("first"), app);
+        world.openAutotileWindow(first, kScreenA);
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2});
+        world.openAutotileWindow(window, kScreenA);
+        QVERIFY(tiles->isWindowFloatingInAutotile(window));
+
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        world.runtime->tilingService()->reconcileDesktopMemberships(kScreenA);
+        QCoreApplication::processEvents();
+        QVERIFY(tiles->isWindowTiled(window));
+
+        tracker->screenDesktopChanged(kScreenA, 1);
+        QCoreApplication::processEvents();
+        QVERIFY(tiles->isWindowFloatingInAutotile(window));
+        const auto placement = tiles->capturePlacement(window);
+        QVERIFY(placement);
+        QVERIFY(!isUserFloat(placement->slotFor(tiles->engineId())));
+    }
+
+    // The record of a window says that the engine floated it, and the mark comes back with the float.
+    void restoredEngineFloatIsTheEngines_data()
+    {
+        QTest::addColumn<bool>("isSeeded");
+        QTest::addColumn<bool>("engineDecided");
+        for (const bool seeded : {false, true}) {
+            for (const bool engine : {false, true}) {
+                QTest::addRow("%s, %s float", seeded ? "in the first order" : "opens", engine ? "engine" : "user")
+                    << seeded << engine;
+            }
+        }
+    }
+    void restoredEngineFloatIsTheEngines()
+    {
+        QFETCH(bool, isSeeded);
+        QFETCH(bool, engineDecided);
+        World world(2, 2);
+        QVERIFY(world.start());
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        PhosphorEngine::WindowPlacement placement;
+        placement.windowId = window;
+        placement.appId = app;
+        placement.screenId = kScreenA;
+        PhosphorEngine::EngineSlot slot;
+        slot.state = PhosphorEngine::WindowPlacement::stateFloating();
+        slot.engineDecided = engineDecided;
+        placement.engines.insert(QString(PhosphorEngine::WindowPlacement::autotileEngineId()), slot);
+        placement.freeGeometryByScreen.insert(kScreenA, QRect(100, 100, 800, 600));
+        QVERIFY(world.runtime->windowTracker()->service()->placementStore().record(placement));
+        auto* tiles = world.autotile();
+        if (isSeeded) {
+            tiles->setInitialWindowOrder(kScreenA, {window});
+        }
+        world.assignTiling(kScreenA, false);
+        if (!isSeeded) {
+            world.openAutotileWindow(window, kScreenA);
+        }
+        const auto* state = tiles->tilingStateForScreen(kScreenA);
+        QVERIFY(state && state->isFloating(window));
+        QCOMPARE(state->isEngineFloat(window), engineDecided);
+    }
+
+    // Scrolling floats the window on the second desktop. The float by the user on the first one is still the user's.
+    void userFloatWithAnEngineFloatOnAnotherDesktop()
+    {
+        World world(1, 2);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, false);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Scrolling;
+        world.runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), entry);
+        auto* tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2});
+        world.openAutotileWindow(window, kScreenA);
+        QVERIFY(world.autotile()->isWindowTiled(window));
+        auto* scrolling = world.runtime->scrollEngine();
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        world.runtime->tilingService()->windowOpened(window, kScreenA, 4000, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(scrolling->isWindowTracked(window) && !scrolling->isWindowTiled(window));
+        const auto elsewhere = scrolling->capturePlacement(window);
+        QVERIFY(elsewhere);
+        QVERIFY(elsewhere->slotFor(scrolling->engineId()).engineDecided);
+        tracker->screenDesktopChanged(kScreenA, 1);
+        QCoreApplication::processEvents();
+        QVERIFY(scrolling->isWindowTracked(window));
+        QVERIFY(world.autotile()->isWindowTiled(window));
+
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        QVERIFY(world.autotile()->isWindowFloatingInAutotile(window));
+        // The next save writes the record.
+        tracker->refreshOpenWindowPlacements();
+        const auto rec = tracker->service()->placementStore().peekExact(window);
+        QVERIFY(rec);
+        QVERIFY(isUserFloat(rec->slotFor(QString(PhosphorEngine::WindowPlacement::autotileEngineId()))));
+    }
+
+    // The daemon remembers for each window that an engine floated it. A window that becomes a tile on one desktop and
+    // still floats on another keeps that note, because a change of the other desktop to snapping reads it.
+    void floatMarkerLastsWhileAnotherDesktopFloatsTheWindow_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::newRow("tiling") << false;
+        QTest::newRow("scrolling") << true;
+    }
+    void floatMarkerLastsWhileAnotherDesktopFloatsTheWindow()
+    {
+        QFETCH(bool, isScrolling);
+        World world(1, 2);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, isScrolling);
+        auto* tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2});
+        world.runtime->tilingService()->windowOpened(window, kScreenA, 0, 0);
+        QCoreApplication::processEvents();
+        PhosphorEngine::IPlacementEngine* engine = world.autotile();
+        if (isScrolling) {
+            engine = world.runtime->scrollEngine();
+        }
+        QVERIFY(engine->isWindowTiled(window));
+        // A tile on each desktop first. The float on desktop 1 then leaves the tile on desktop 2.
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        world.runtime->tilingService()->reconcileDesktopMemberships(kScreenA);
+        QCoreApplication::processEvents();
+        QVERIFY(engine->isWindowTiled(window));
+        tracker->screenDesktopChanged(kScreenA, 1);
+        QCoreApplication::processEvents();
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        QVERIFY(!engine->isWindowTiled(window));
+        QVERIFY(engine->isModeSpecificFloated(window));
+
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        world.runtime->tilingService()->reconcileDesktopMemberships(kScreenA);
+        QCoreApplication::processEvents();
+        QVERIFY(engine->isWindowTiled(window));
+        QVERIFY(engine->isModeSpecificFloated(window));
+
+        // An unfloat of the user ends the float on each desktop, and the note with it.
+        tracker->screenDesktopChanged(kScreenA, 1);
+        QCoreApplication::processEvents();
+        QVERIFY(!engine->isWindowTiled(window));
+        tracker->setWindowFloatingForScreen(window, kScreenA, false);
+        QCoreApplication::processEvents();
+        QVERIFY(engine->isWindowTiled(window));
+        QVERIFY(!engine->isModeSpecificFloated(window));
+    }
+
+    // The float of a minimize is the engine's. It stays the engine's when the output goes away and comes back.
+    void minimizedTileComesBackAsTheEnginesFloat_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::addColumn<bool>("isSaved");
+        for (const bool scrolling : {false, true}) {
+            for (const bool saved : {false, true}) {
+                QTest::addRow("%s, %s", scrolling ? "scrolling" : "tiling", saved ? "saved before" : "not saved")
+                    << scrolling << saved;
+            }
+        }
+    }
+    void minimizedTileComesBackAsTheEnginesFloat()
+    {
+        QFETCH(bool, isScrolling);
+        QFETCH(bool, isSaved);
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, isScrolling);
+        world.assignTiling(kScreenB, isScrolling);
+        auto* tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        world.openAutotileWindow(window, kScreenA);
+        PhosphorEngine::PlacementEngineBase* engine = world.autotile();
+        if (isScrolling) {
+            engine = world.runtime->scrollEngine();
+        }
+        QVERIFY(engine->isWindowTiled(window));
+        if (isSaved) {
+            tracker->refreshOpenWindowPlacements();
+        }
+        const auto isUsers = [&] {
+            const auto placement = engine->capturePlacement(window);
+            return placement && isUserFloat(placement->slotFor(engine->engineId()));
+        };
+        const auto isSavedAsUsers = [&] {
+            const auto rec = tracker->service()->placementStore().peekExact(window);
+            return rec && isUserFloat(rec->slotFor(engine->engineId()));
+        };
+        world.showWindow(QStringLiteral("now"), app, /*isMinimized=*/true);
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        QVERIFY(!engine->isWindowTiled(window));
+        QVERIFY(!isUsers());
+
+        const PhysicalScreen screen = world.screenSource->primaryScreen();
+        QCOMPARE(screen.identifier, kScreenA);
+        world.screenSource->removeScreen(kScreenA);
+        QCoreApplication::processEvents();
+        PhosphorProtocol::OutputSettleRow row;
+        row.windowId = window;
+        row.screenId = kScreenB;
+        row.sourceScreenId = kScreenA;
+        row.sourceConnected = false;
+        row.placeableNow = false;
+        QCOMPARE(tracker->reportOutputSettle({row}).size(), 1);
+        world.screenSource->addScreen(screen);
+        QCoreApplication::processEvents();
+        row.screenId = kScreenA;
+        row.sourceScreenId = kScreenB;
+        row.sourceConnected = true;
+        const auto verdicts = tracker->reportOutputSettle({row});
+        QCOMPARE(verdicts.size(), 1);
+        QCOMPARE(verdicts.first().verdict, PhosphorProtocol::OutputSettleVerdict::Readopt);
+        QCoreApplication::processEvents();
+        QVERIFY(engine->isWindowTracked(window));
+        QVERIFY(!isUsers());
+        QVERIFY(!isSavedAsUsers());
+        tracker->refreshOpenWindowPlacements();
+        QVERIFY(!isSavedAsUsers());
+    }
+
+    // No engine has the window yet, for example because it is minimized when the daemon starts.
+    void minimizeFloatOfANewWindowIsTheEngines_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::newRow("tiling") << false;
+        QTest::newRow("scrolling") << true;
+    }
+    void minimizeFloatOfANewWindowIsTheEngines()
+    {
+        QFETCH(bool, isScrolling);
+        World world(1, 1);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, isScrolling);
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app, /*isMinimized=*/true);
+        PhosphorEngine::PlacementEngineBase* engine = world.autotile();
+        if (isScrolling) {
+            engine = world.runtime->scrollEngine();
+        }
+        QVERIFY(!engine->isWindowTracked(window));
+        world.runtime->windowTracker()->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        const auto placement = engine->capturePlacement(window);
+        QVERIFY(placement);
+        const PhosphorEngine::EngineSlot slot = placement->slotFor(engine->engineId());
+        QCOMPARE(slot.state, PhosphorEngine::WindowPlacement::stateFloating());
+        QVERIFY(!isUserFloat(slot));
+    }
+
+    // The bridge releases a window that the user floated and that is minimized. The float on the other screen is still
+    // the user's.
+    void minimizedUserFloatCrossesAsTheUsers_data()
+    {
+        QTest::addColumn<bool>("isReleasedFirst");
+        QTest::newRow("released first") << true;
+        QTest::newRow("still held") << false;
+    }
+    void minimizedUserFloatCrossesAsTheUsers()
+    {
+        QFETCH(bool, isReleasedFirst);
+        World world(2, 1);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, /*isScrolling=*/true);
+        world.assignTiling(kScreenB, /*isScrolling=*/false);
+        auto* tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        world.openAutotileWindow(window, kScreenA);
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        world.showWindow(QStringLiteral("now"), app, /*isMinimized=*/true);
+        if (isReleasedFirst) {
+            world.runtime->tilingService()->releaseWindowTracking(window);
+        }
+        tracker->setWindowFloatingForScreen(window, kScreenB, true);
+        QCoreApplication::processEvents();
+        const auto* const state = world.autotile()->tilingStateForScreen(kScreenB);
+        QVERIFY(state && state->isFloating(window));
+        QVERIFY(!state->isEngineFloat(window));
+    }
+
+    // Desktop 1 has a float of the engine, and desktop 2 one of the user. The record of the window is that of the last
+    // capture, so the engine answers from the state of the desktop in view.
+    void userFloatOutlastsTheRecordOfAnotherDesktop()
+    {
+        World world(1, 2);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, false);
+        auto* tracker = world.runtime->windowTracker();
+        auto* tiles = world.autotile();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2});
+        world.openAutotileWindow(window, kScreenA);
+        const auto show = [&](int desktop) {
+            tracker->screenDesktopChanged(kScreenA, desktop);
+            QCoreApplication::processEvents();
+            world.runtime->tilingService()->reconcileDesktopMemberships(kScreenA);
+            QCoreApplication::processEvents();
+        };
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        tiles->markEngineFloat(window);
+        show(2);
+        tracker->setWindowFloatingForScreen(window, kScreenA, false);
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        QVERIFY(tiles->tilingStateForScreen(kScreenA)->isFloating(window));
+        QVERIFY(!tiles->tilingStateForScreen(kScreenA)->isEngineFloat(window));
+        show(1);
+        tracker->captureWindowPlacement(window, QString(), /*fromStateChange=*/true);
+        const auto record = tracker->service()->placementStore().peekExact(window);
+        QVERIFY(record && record->slotFor(tiles->engineId()).engineDecided);
+        show(2);
+        const auto placement = tiles->capturePlacement(window);
+        QVERIFY(placement && isUserFloat(placement->slotFor(tiles->engineId())));
+    }
+
+    // A window past the limit is minimized before it has a record. It is no float of the user.
+    void minimizedOverflowFloatIsNotTheUsers()
+    {
+        World world(1, 1);
+        QVERIFY(world.start());
+        world.runtime->settings()->setAutotileMaxWindows(1);
+        world.assignTiling(kScreenA, false);
+        auto* tiles = world.autotile();
+        const QString app = QStringLiteral("org.example.app");
+        const QString first = world.pushWindow(QStringLiteral("first"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("first"), app);
+        world.openAutotileWindow(first, kScreenA);
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        world.openAutotileWindow(window, kScreenA);
+        QVERIFY(tiles->isWindowFloatingInAutotile(window));
+        world.showWindow(QStringLiteral("now"), app, /*isMinimized=*/true);
+        world.runtime->windowTracker()->service()->placementStore().removeIf(
+            [&window](const PhosphorEngine::WindowPlacement& placement) {
+                return placement.windowId == window;
+            });
+        const auto placement = tiles->capturePlacement(window);
+        QVERIFY(placement);
+        QCOMPARE(placement->slotFor(tiles->engineId()).state, PhosphorEngine::WindowPlacement::stateTiled());
+    }
+
+    // A rule floats a window at its open. The float stays the one of the engine when the rule stops to match.
+    void ruleFloatOutlastsItsRule()
+    {
+        World world(1, 1);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, false);
+        auto* tiles = world.autotile();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        tiles->setFloatPredicate([](const QString&, const QString&) {
+            return true;
+        });
+        world.openAutotileWindow(window, kScreenA);
+        QVERIFY(tiles->isWindowFloatingInAutotile(window));
+        tiles->setFloatPredicate({});
+        const auto placement = tiles->capturePlacement(window);
+        QVERIFY(placement && !isUserFloat(placement->slotFor(tiles->engineId())));
+        QVERIFY(placement->slotFor(tiles->engineId()).engineDecided);
+    }
+
+    // A window floats past the limit on desktop 1. Desktop 2 snaps, so the screen leaves tiling. The float stays the
+    // one of the engine.
+    void overflowFloatStaysTheEnginesWhileItsDesktopIsHidden_data()
+    {
+        QTest::addColumn<bool>("tilesFirst");
+        QTest::newRow("desktop 2 snaps") << false;
+        QTest::newRow("desktop 2 tiles, then snaps") << true;
+    }
+    void overflowFloatStaysTheEnginesWhileItsDesktopIsHidden()
+    {
+        QFETCH(bool, tilesFirst);
+        World world(1, 2);
+        QVERIFY(world.start());
+        world.runtime->settings()->setAutotileMaxWindows(1);
+        world.assignTiling(kScreenA, false);
+        const auto snapOnDesktop2 = [&world] {
+            PhosphorZones::AssignmentEntry entry;
+            entry.mode = PhosphorZones::AssignmentEntry::Snapping;
+            world.runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 2, QString(), entry);
+            QCoreApplication::processEvents();
+        };
+        if (!tilesFirst) {
+            snapOnDesktop2();
+        }
+        auto* tracker = world.runtime->windowTracker();
+        auto* tiles = world.autotile();
+        const QString app = QStringLiteral("org.example.app");
+        const QString first = world.pushWindow(QStringLiteral("first"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("first"), app, {1});
+        world.openAutotileWindow(first, kScreenA);
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("now"), app, {1});
+        world.openAutotileWindow(window, kScreenA);
+        QVERIFY(tiles->isWindowFloatingInAutotile(window));
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        if (tilesFirst) {
+            QVERIFY(tiles->isActiveOnScreen(kScreenA));
+            const QString other = world.pushWindow(QStringLiteral("other"), app, QRect(100, 100, 800, 600));
+            world.showOnDesktops(QStringLiteral("other"), app, {2});
+            world.openAutotileWindow(other, kScreenA);
+            snapOnDesktop2();
+        }
+        QVERIFY(!tiles->isActiveOnScreen(kScreenA));
+        QVERIFY(tiles->isWindowFloatingInAutotile(window));
+        const auto placement = tiles->capturePlacement(window);
+        QVERIFY(placement && !isUserFloat(placement->slotFor(tiles->engineId())));
+    }
+
+    // The user floats a window that two desktops show, and minimizes it. A visit to the other desktop does not make the
+    // float one of the minimize, which would end when the window shows again.
+    void minimizedUserFloatIsNoSuspension_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::newRow("tiling") << false;
+        QTest::newRow("scrolling") << true;
+    }
+    void minimizedUserFloatIsNoSuspension()
+    {
+        QFETCH(bool, isScrolling);
+        World world(1, 2);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, isScrolling);
+        auto* tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2});
+        world.openAutotileWindow(window, kScreenA);
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        const auto show = [&](int desktop) {
+            tracker->screenDesktopChanged(kScreenA, desktop);
+            QCoreApplication::processEvents();
+            world.runtime->tilingService()->reconcileDesktopMemberships(kScreenA);
+            QCoreApplication::processEvents();
+        };
+        show(2);
+        show(1);
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2}, /*isMinimized=*/true);
+        QVERIFY(!tracker->service()->isSuspensionFloat(window));
+        show(2);
+        QVERIFY(tracker->service()->isWindowFloating(window));
+        QVERIFY(!tracker->service()->isSuspensionFloat(window));
+        // The record can be that of the other desktop, so the engine answers for the one in view.
+        const PhosphorEngine::PlacementEngineBase* const engine = isScrolling
+            ? static_cast<PhosphorEngine::PlacementEngineBase*>(world.runtime->scrollEngine())
+            : world.autotile();
+        const auto placement = engine->capturePlacement(window);
+        QVERIFY(placement && isUserFloat(placement->slotFor(engine->engineId())));
+    }
+
+    // The user floats a window on desktop 2 and minimizes it on desktop 1. The record of the window is one for both
+    // desktops, so the engine answers for each desktop from its own state.
+    void minimizeOnAnotherDesktopLeavesTheUserFloat_data()
+    {
+        QTest::addColumn<bool>("isScrolling");
+        QTest::newRow("tiling") << false;
+        QTest::newRow("scrolling") << true;
+    }
+    void minimizeOnAnotherDesktopLeavesTheUserFloat()
+    {
+        QFETCH(bool, isScrolling);
+        World world(1, 2);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, isScrolling);
+        auto* tracker = world.runtime->windowTracker();
+        const PhosphorEngine::PlacementEngineBase* const engine = isScrolling
+            ? static_cast<PhosphorEngine::PlacementEngineBase*>(world.runtime->scrollEngine())
+            : world.autotile();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2});
+        world.openAutotileWindow(window, kScreenA);
+        const auto show = [&](int desktop) {
+            tracker->screenDesktopChanged(kScreenA, desktop);
+            QCoreApplication::processEvents();
+            world.runtime->tilingService()->reconcileDesktopMemberships(kScreenA);
+            QCoreApplication::processEvents();
+        };
+        const auto isUserFloatHere = [&] {
+            const auto placement = engine->capturePlacement(window);
+            return placement && isUserFloat(placement->slotFor(engine->engineId()));
+        };
+        show(2);
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        QVERIFY(isUserFloatHere());
+        show(1);
+        if (tracker->service()->isWindowFloating(window)) {
+            tracker->setWindowFloatingForScreen(window, kScreenA, false);
+            QCoreApplication::processEvents();
+        }
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2}, /*isMinimized=*/true);
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        QVERIFY(!isUserFloatHere());
+        show(2);
+        if (!isScrolling) {
+            // The scrolling engine has one mark for all desktops of a window.
+            QVERIFY(isUserFloatHere());
+        }
+    }
+
+    // The user floats a window on desktop 2. On desktop 1 it goes over the limit. On desktop 3 it floats as the user's.
+    void overflowLeavesTheUserFloatOfAnotherDesktop()
+    {
+        World world(1, 3);
+        QVERIFY(world.start());
+        world.runtime->settings()->setAutotileMaxWindows(2);
+        world.assignTiling(kScreenA, false);
+        auto* tracker = world.runtime->windowTracker();
+        auto* tiles = world.autotile();
+        const QString app = QStringLiteral("org.example.app");
+        const QString first = world.pushWindow(QStringLiteral("first"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("first"), app);
+        world.openAutotileWindow(first, kScreenA);
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2});
+        world.openAutotileWindow(window, kScreenA);
+        const auto show = [&](int desktop) {
+            tracker->screenDesktopChanged(kScreenA, desktop);
+            QCoreApplication::processEvents();
+            world.runtime->tilingService()->reconcileDesktopMemberships(kScreenA);
+            QCoreApplication::processEvents();
+        };
+        show(2);
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        show(1);
+        QVERIFY(tiles->isWindowTiled(window));
+        world.runtime->settings()->setAutotileMaxWindows(1);
+        QCoreApplication::processEvents();
+        QTRY_VERIFY(tiles->isWindowFloatingInAutotile(window));
+        // Desktop 3 has no room, so the overflow does not end there.
+        show(3);
+        const QString third = world.pushWindow(QStringLiteral("third"), app, QRect(100, 100, 800, 600), 3);
+        world.openAutotileWindow(third, kScreenA);
+        QVERIFY(tiles->isWindowTiled(third));
+        world.showOnDesktops(QStringLiteral("now"), app, {1, 2, 3});
+        QCoreApplication::processEvents();
+        QVERIFY(tiles->isWindowFloatingInAutotile(window));
+        // A window over a limit is saved as a tile, so only the state here tells whose float it is.
+        QVERIFY(!tiles->tilingStateForScreen(kScreenA)->isEngineFloat(window));
+    }
+
+    // A visit to a screen that snaps ends the verdict of the engine that the window left.
+    void engineFloatEndsOnASnappingScreen()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignTiling(kScreenA, true);
+        world.assignTwoZoneSnapping(kScreenB);
+        auto* tracker = world.runtime->windowTracker();
+        const QString app = QStringLiteral("org.example.app");
+        const QString window = world.pushWindow(QStringLiteral("now"), app, QRect(100, 100, 800, 600));
+        world.showWindow(QStringLiteral("now"), app);
+        world.runtime->tilingService()->windowOpened(window, kScreenA, 4000, 0);
+        QCoreApplication::processEvents();
+        QVERIFY(tracker->service()->isWindowFloating(window));
+
+        world.runtime->tilingService()->releaseWindowTracking(window);
+        tracker->windowCrossedScreens(window, kScreenA, kScreenB);
+        QCoreApplication::processEvents();
+        tracker->setFrameGeometry(window, 100, 100, 800, 600);
+        // The host floats the window on the tiling screen without an open there.
+        world.assignTiling(kScreenA, false);
+        tracker->setWindowFloatingForScreen(window, kScreenA, true);
+        QCoreApplication::processEvents();
+        const auto rec = tracker->service()->placementStore().peekExact(window);
+        QVERIFY(rec);
+        QVERIFY(isUserFloat(rec->slotFor(QString(PhosphorEngine::WindowPlacement::autotileEngineId()))));
     }
 };
 

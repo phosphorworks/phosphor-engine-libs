@@ -57,15 +57,15 @@ bool ScrollEngine::insertOpenedWindow(ScrollState* state, const QString& windowI
     // once no other grant or parked context waits for the window).
     const CommittedExtent parkedCommitted =
         m_evacueePark ? m_evacueePark->committed.value(windowId) : CommittedExtent{};
-    const bool parkedEngineFloat = m_evacueePark && m_evacueePark->engineFloats.contains(windowId);
-    const std::optional<bool> grant =
+    using Seat = ScrollEvacueePark::Seat;
+    const std::optional<Seat> grant =
         m_evacueePark ? m_evacueePark->takeGrant(currentKeyForScreen(screenId), windowId) : std::nullopt;
     if (grant && !parkedCommitted.isEmpty() && !m_committedExtents.contains(windowId)) {
         m_committedExtents.insert(windowId, parkedCommitted);
     }
-    if (grant && *grant) {
+    if (grant && *grant != Seat::Tile) {
         finishFloatedOpen(state, windowId, screenId, minWidth, minHeight, /*migration=*/true, /*oversized=*/false,
-                          placedBefore, nullptr, parkedEngineFloat);
+                          placedBefore, nullptr, *grant == Seat::EngineFloat);
         return true;
     }
     // Never on an ADOPTION: the same float verdicts (oversized, rule float,

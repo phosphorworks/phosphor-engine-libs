@@ -222,6 +222,11 @@ public:
     void setWindowFloat(const QString& windowId, bool shouldFloat, const QString& screenId = QString()) override;
     /// Authoritative scroll float state (the scroll half of the per-engine float contract the WTS resolver reads).
     bool isWindowFloatingInScroll(const QString& windowId) const;
+    /// Say that the window floats by a verdict of an engine or the host, and
+    /// not by the word of the user (FloatRestore::engineDecided). For a float
+    /// that comes from outside this engine, such as one of a window whose
+    /// output went away.
+    void markEngineFloat(const QString& windowId);
     QStringList allFloatingWindows() const;
     bool isModeSpecificFloated(const QString& windowId) const override;
     void markModeSpecificFloated(const QString& windowId) override;
@@ -1464,6 +1469,8 @@ private:
     std::optional<PhosphorEngine::WindowPlacement>
     capturePlacementIn(const QString& windowId, const ScrollState* state,
                        const PhosphorEngine::PlacementStateKey& key) const;
+    /// Whether @p windowId is minimized, or still floats because it was minimized a moment ago.
+    bool isMinimizedOrSuspended(const QString& windowId) const;
     /// Shared per-window side-map sweep for the SILENT prune paths (desktop and activity teardown),
     /// which emit no windowsReleased. A fullscreen hold found here ends. Nothing else reads the float
     /// marker or the last-applied rect. The closed-hold memory is not seeded here, so
@@ -1721,6 +1728,8 @@ private:
     PhosphorEngine::MembershipReconcileResult applyMembershipWork(const QString& screenId,
                                                                   const PhosphorEngine::PlacementStateKey& currentKey,
                                                                   const QList<PendingMembership>& pending);
+    /// Tell the float state that each window of several desktops has on the context @p screenId just entered.
+    void syncFloatMirrorForContext(const QString& screenId, const PhosphorEngine::PlacementStateKey& currentKey);
     /// Add a column for @p windowId at @p key, keeping its other memberships.
     /// The additive twin of the windowOpened migration, which moves instead.
     bool adoptIntoContext(const QString& windowId, const PhosphorEngine::PlacementStateKey& key);

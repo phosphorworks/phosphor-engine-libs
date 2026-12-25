@@ -278,11 +278,16 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
     // An evacuee granted its parked place in this context while the context
     // was out of view takes that place now, with its float bit and, for the
     // first one back, the context's tuning.
+    bool cameBackAsTile = false;
     if (!inserted) {
         if (const auto place = takeGrantedParkedPlace(windowId, currentKeyForScreen(screenId), state)) {
-            inserted = state->addWindow(windowId, place->first);
-            if (inserted && place->second) {
+            inserted = state->addWindow(windowId, place->index);
+            cameBackAsTile = inserted && !place->isFloating;
+            if (inserted && place->isFloating) {
                 state->setFloating(windowId, true);
+                if (place->isEngineFloat) {
+                    state->markEngineFloat(windowId);
+                }
             }
         }
     }
@@ -355,6 +360,9 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
                 inserted = state->addWindow(windowId);
                 if (inserted) {
                     state->setFloating(windowId, true);
+                    if (slot.engineDecided) {
+                        state->markEngineFloat(windowId);
+                    }
                     // SCREEN-LOCAL recorded position only — deliberately NOT the
                     // anyFreeGeometry() cross-screen fallback (mirroring snap's
                     // resolveWindowRestore). The free geometry is in global compositor
@@ -419,8 +427,16 @@ bool AutotileEngine::insertWindow(const QString& windowId, const QString& screen
     // a manual float toggle. Guarded on not-already-floating so the
     // placement-record float-restore branch above is not re-applied. onWindowAdded
     // then emits windowFloatingStateSynced so the daemon mirrors the state.
-    if (!state->isFloating(windowId) && insertShouldFloat(windowId, screenId)) {
+    // A window that took its parked tile keeps it: that place says more than
+    // the window's float on another desktop.
+    if (!cameBackAsTile && !state->isFloating(windowId) && insertShouldFloat(windowId, screenId)) {
         state->setFloating(windowId, true);
+        // A float rule can change or stop to match, so its float has the mark of
+        // the engine. A float that the window brings along keeps its own verdict.
+        const bool isArrival = m_migrationArrival && m_migrationArrival->windowId == windowId;
+        if (!isArrival || m_migrationArrival->isEngineFloat) {
+            state->markEngineFloat(windowId);
+        }
     }
 
     // A window this engine leaves floating at open, and did not move to its

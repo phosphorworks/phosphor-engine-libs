@@ -7,6 +7,7 @@
 // exact-id claim, and a window touched while away never claims it.
 
 #include <PhosphorEngine/DesktopRemap.h>
+#include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorScrollEngine/ScrollState.h>
 
@@ -324,8 +325,15 @@ private Q_SLOTS:
     // A window parked floating that KWin returns before its screen scrolls
     // again is granted with its float verdict: announced once the screen
     // scrolls, it seats floating and takes no column (F1095).
+    void floatReturnedBeforeTheScreenScrollsArrivesFloating_data()
+    {
+        QTest::addColumn<bool>("isEngineFloat");
+        QTest::newRow("user float") << false;
+        QTest::newRow("engine float") << true;
+    }
     void floatReturnedBeforeTheScreenScrollsArrivesFloating()
     {
+        QFETCH(bool, isEngineFloat);
         QObject owner;
         ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
         engine->setCurrentDesktopForScreen(kS1, 1);
@@ -334,6 +342,9 @@ private Q_SLOTS:
         engine->windowOpened(tile, kS1, 0, 0);
         engine->windowOpened(floater, kS1, 0, 0);
         engine->setWindowFloat(floater, true, kS1);
+        if (isEngineFloat) {
+            engine->markEngineFloat(floater);
+        }
         QCoreApplication::processEvents();
         engine->parkOutput(kS1);
         engine->pruneStatesForRemovedScreen(kS1);
@@ -348,6 +359,9 @@ private Q_SLOTS:
         engine->windowOpened(floater, kS1, 0, 0);
         QCoreApplication::processEvents();
         QVERIFY(engine->isWindowFloatingInScroll(floater));
+        const auto placement = engine->capturePlacement(floater);
+        QVERIFY(placement);
+        QCOMPARE(placement->slotFor(engine->engineId()).engineDecided, isEngineFloat);
         QCOMPARE(columnsOf(engine, kS1), QList<QStringList>{QStringList{tile}});
         for (const auto& emission : std::as_const(tiled)) {
             const QJsonArray batch = QJsonDocument::fromJson(emission.at(0).toString().toUtf8()).array();
@@ -356,6 +370,230 @@ private Q_SLOTS:
                          "the float is never laid out as a tile");
             }
         }
+    }
+
+    // A window can float on one desktop and have a column on another. Each desktop gets its own seat back, and the
+    // float stays the engine's.
+    void windowWithTwoSeatsGetsEachBack_data()
+    {
+        QTest::addColumn<int>("floatDesktop");
+        QTest::addColumn<bool>("isEngineFloat");
+        QTest::addColumn<bool>("isBackBeforeItsScreen");
+        for (const int desktop : {1, 2}) {
+            for (const bool isEarly : {false, true}) {
+                const char* const when = isEarly ? "before its screen scrolls" : "on a scrolling screen";
+                QTest::addRow("engine float on desktop %d, back %s", desktop, when) << desktop << true << isEarly;
+                QTest::addRow("user float on desktop %d, back %s", desktop, when) << desktop << false << isEarly;
+            }
+        }
+    }
+    void windowWithTwoSeatsGetsEachBack()
+    {
+        QFETCH(int, floatDesktop);
+        QFETCH(bool, isEngineFloat);
+        QFETCH(bool, isBackBeforeItsScreen);
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        const QString window = QStringLiteral("app|sticky");
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->windowOpened(window, kS1, 0, 0);
+        const auto onAllDesktops = [](const QString&) {
+            PhosphorEngine::DesktopSpan span;
+            span.known = true;
+            span.sticky = true;
+            return span;
+        };
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->reconcileDesktopMemberships(kS1, onAllDesktops);
+        engine->setCurrentDesktopForScreen(kS1, floatDesktop);
+        engine->setWindowFloat(window, true, kS1);
+        if (isEngineFloat) {
+            engine->markEngineFloat(window);
+        }
+        QCoreApplication::processEvents();
+        const auto floatsOn = [&](int desktop) {
+            engine->setCurrentDesktopForScreen(kS1, desktop);
+            const ScrollState* state = stateFor(engine, kS1);
+            return state && state->containsWindow(window) && state->isFloating(window);
+        };
+        const auto isTileOn = [&](int desktop) {
+            engine->setCurrentDesktopForScreen(kS1, desktop);
+            return columnsOf(engine, kS1) == QList<QStringList>{QStringList{window}};
+        };
+        const int tileDesktop = 3 - floatDesktop;
+        QVERIFY(floatsOn(floatDesktop));
+        QVERIFY(isTileOn(tileDesktop));
+
+        engine->parkOutput(kS1);
+        engine->pruneStatesForRemovedScreen(kS1);
+        if (isBackBeforeItsScreen) {
+            QVERIFY(engine->readoptParked(window, kS1, kS1));
+            QVERIFY(!engine->isWindowTracked(window));
+            returnOutput(engine);
+            engine->windowOpened(window, kS1, 0, 0);
+            QSignalSpy synced(engine, &ScrollEngine::windowFloatingStateSynced);
+            engine->setCurrentDesktopForScreen(kS1, 2);
+            engine->reconcileDesktopMemberships(kS1, onAllDesktops);
+            // The mirror of the daemon knows one state for each window.
+            QVERIFY(!synced.isEmpty());
+            QCOMPARE(synced.last().at(1).toBool(), floatDesktop == 2);
+        } else {
+            returnOutput(engine);
+            QVERIFY(engine->readoptParked(window, kS1, kS1));
+        }
+        QCoreApplication::processEvents();
+
+        QVERIFY(isTileOn(tileDesktop));
+        QVERIFY(floatsOn(floatDesktop));
+        const auto placement = engine->capturePlacement(window);
+        QVERIFY(placement);
+        const auto slot = placement->slotFor(engine->engineId());
+        QCOMPARE(slot.state, PhosphorEngine::WindowPlacement::stateFloating());
+        QCOMPARE(slot.engineDecided, isEngineFloat);
+
+        // The daemon knows one float state for each window, so each desktop tells its own.
+        for (const int desktop : {1, 2}) {
+            engine->setCurrentDesktopForScreen(kS1, desktop);
+            QSignalSpy synced(engine, &ScrollEngine::windowFloatingStateSynced);
+            engine->reconcileDesktopMemberships(kS1, onAllDesktops);
+            QCOMPARE(synced.size(), 1);
+            QCOMPARE(synced.first().at(1).toBool(), desktop == floatDesktop);
+        }
+    }
+
+    // A minimized window takes no column on a desktop that comes into view, also when a column waits for it there. The
+    // stash does not wait for it either, so a later window of the application cannot take that place.
+    void minimizedWindowGivesItsParkedColumnUp_data()
+    {
+        QTest::addColumn<bool>("isTileElsewhere");
+        QTest::newRow("a tile on the other desktop") << true;
+        QTest::newRow("a float on the other desktop") << false;
+    }
+    void minimizedWindowGivesItsParkedColumnUp()
+    {
+        QFETCH(bool, isTileElsewhere);
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        auto* registry = new PhosphorEngine::WindowRegistry(&owner);
+        engine->setWindowRegistry(registry);
+        const QString window = QStringLiteral("app|sticky");
+        constexpr int minWidth = 640;
+        const auto onAllDesktops = [](const QString&) {
+            PhosphorEngine::DesktopSpan span;
+            span.known = true;
+            span.sticky = true;
+            return span;
+        };
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->windowOpened(window, kS1, minWidth, 0);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->reconcileDesktopMemberships(kS1, onAllDesktops);
+        QCoreApplication::processEvents();
+        QCOMPARE(columnsOf(engine, kS1), QList<QStringList>{QStringList{window}});
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->parkOutput(kS1);
+        engine->pruneStatesForRemovedScreen(kS1);
+        QVERIFY(engine->readoptParked(window, kS1, kS1));
+        returnOutput(engine);
+        engine->windowOpened(window, kS1, minWidth, 0);
+        if (!isTileElsewhere) {
+            engine->setWindowFloat(window, true, kS1);
+        }
+        PhosphorEngine::WindowMetadata metadata;
+        metadata.appId = QStringLiteral("app");
+        metadata.isMinimized = true;
+        registry->upsert(QStringLiteral("sticky"), metadata);
+        QVERIFY(registry->isMinimized(window));
+
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->reconcileDesktopMemberships(kS1, onAllDesktops);
+        QVERIFY(columnsOf(engine, kS1).isEmpty());
+        QVERIFY(stateFor(engine, kS1)->isFloating(window));
+
+        // The strip does not wait for the minimized window: another window that comes back from a workspace of its own
+        // gets its place with the switch, before the compositor announces it.
+        const QString other = QStringLiteral("other|1");
+        engine->windowOpened(other, kS1, 0, 0);
+        engine->holdForOwnWorkspace(other);
+        engine->handoffRelease(other);
+        engine->setCurrentDesktopForScreen(kS1, 3);
+        engine->windowOpened(other, kS1, 0, 0);
+        engine->returnFromOwnWorkspace(other);
+        engine->handoffRelease(other);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        QCOMPARE(columnsOf(engine, kS1), QList<QStringList>{QStringList{other}});
+        engine->windowClosed(other);
+
+        metadata.isMinimized = false;
+        registry->upsert(QStringLiteral("sticky"), metadata);
+        engine->setWindowFloat(window, false, kS1);
+        QCOMPARE(columnsOf(engine, kS1), QList<QStringList>{QStringList{window}});
+        QCOMPARE(stateFor(engine, kS1)->strip().columns().first().tiles.first().minWidth, minWidth);
+        engine->windowClosed(window);
+        // The place that the stash held for the window is gone, so the new window is only a new window.
+        engine->windowOpened(QStringLiteral("app|new"), kS1, 0, 0);
+        QCOMPARE(columnsOf(engine, kS1), QList<QStringList>{QStringList{QStringLiteral("app|new")}});
+    }
+
+    // A minimized window gets a second desktop while that one shows. It floats there as the engine's, and the daemon
+    // hears of the float, because it ends it when the window shows again.
+    void minimizedWindowOnANewDesktopTellsItsFloat()
+    {
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        auto* registry = new PhosphorEngine::WindowRegistry(&owner);
+        engine->setWindowRegistry(registry);
+        const QString window = QStringLiteral("app|both");
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->windowOpened(window, kS1, 0, 0);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        PhosphorEngine::WindowMetadata metadata;
+        metadata.appId = QStringLiteral("app");
+        metadata.isMinimized = true;
+        registry->upsert(QStringLiteral("both"), metadata);
+        QSignalSpy synced(engine, &ScrollEngine::windowFloatingStateSynced);
+        engine->reconcileWindowMemberships(window, [](const QString&) {
+            PhosphorEngine::DesktopSpan span;
+            span.known = true;
+            span.desktops = {1, 2};
+            return span;
+        });
+        QVERIFY(stateFor(engine, kS1)->isFloating(window));
+        QCOMPARE(synced.count(), 1);
+        QCOMPARE(synced.first().at(1).toBool(), true);
+        QVERIFY(engine->isModeSpecificFloated(window));
+        const auto placement = engine->capturePlacement(window);
+        QVERIFY(placement);
+        QVERIFY(placement->slotFor(engine->engineId()).engineDecided);
+    }
+
+    // A window has a column on one desktop and floats on the next one. When it gets a column on a third desktop, the
+    // daemon hears that it does not float there, also when the first desktop is not the one that floats it.
+    void columnOnAThirdDesktopTellsTheFloatState()
+    {
+        QObject owner;
+        ScrollEngine* engine = makeProviderEngine(&owner, {kS1});
+        const QString window = QStringLiteral("app|w");
+        const auto onAllDesktops = [](const QString&) {
+            PhosphorEngine::DesktopSpan span;
+            span.known = true;
+            span.sticky = true;
+            return span;
+        };
+        engine->setCurrentDesktopForScreen(kS1, 1);
+        engine->windowOpened(window, kS1, 0, 0);
+        engine->setCurrentDesktopForScreen(kS1, 2);
+        engine->reconcileDesktopMemberships(kS1, onAllDesktops);
+        QCoreApplication::processEvents();
+        engine->setWindowFloat(window, true, kS1);
+        QVERIFY(stateFor(engine, kS1)->isFloating(window));
+
+        engine->setCurrentDesktopForScreen(kS1, 3);
+        QSignalSpy synced(engine, &ScrollEngine::windowFloatingStateSynced);
+        engine->reconcileWindowMemberships(window, onAllDesktops);
+        QCOMPARE(columnsOf(engine, kS1), QList<QStringList>{QStringList{window}});
+        QVERIFY(!synced.isEmpty());
+        QVERIFY(!synced.last().at(1).toBool());
     }
 
     // Once every window of a parked context is granted (returned before its

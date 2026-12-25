@@ -26,7 +26,9 @@
 #include <PhosphorPlacement/WindowTrackingService.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/PhysicalScreen.h>
+#include <PhosphorScrollEngine/ScrollEngine.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
+#include <PhosphorTileEngine/AutotileEngine.h>
 #include <PhosphorTiles/AlgorithmRegistry.h>
 #include <PhosphorWorkspaces/ActivityManager.h>
 #include <PhosphorWorkspaces/VirtualDesktopManager.h>
@@ -758,7 +760,11 @@ void EngineRuntime::syncAutotileFloatStatePassive(const QString& windowId, bool 
         // Snap-mode float persists in the placement record's snap slot (single
         // source of truth); nothing to save into a parallel set here.
         m_windowTracker->syncWindowFloating(windowId, false);
-        m_autotileEngine->clearModeSpecificFloatMarker(windowId);
+        // The marker is per window. It stays while the window floats on another desktop.
+        const auto* const tile = qobject_cast<const PhosphorTileEngine::AutotileEngine*>(m_autotileEngine.get());
+        if (!tile || !tile->allFloatingWindows().contains(windowId)) {
+            m_autotileEngine->clearModeSpecificFloatMarker(windowId);
+        }
     }
     // What the other engines hold of the window off the screen autotile has it on
     // is stale memory (memory_clears_on_move). What they hold on that screen's
@@ -804,8 +810,10 @@ void EngineRuntime::syncScrollFloatStatePassive(const QString& windowId, bool fl
         // A release-time hold clear (announceReleasedFullscreenHolds) arrives
         // for a window the engine no longer tracks. Its mode-specific marker
         // is an INPUT to handleEngineWindowsReleased, which runs right after,
-        // so only a still-tracked window's marker is cleared here.
-        if (m_scrollEngine->isWindowTracked(windowId)) {
+        // so only a still-tracked window's marker is cleared here. The marker
+        // is per window, so it stays while the window floats on another desktop.
+        const auto* const scroll = qobject_cast<const PhosphorScrollEngine::ScrollEngine*>(m_scrollEngine.get());
+        if (m_scrollEngine->isWindowTracked(windowId) && !(scroll && scroll->allFloatingWindows().contains(windowId))) {
             m_scrollEngine->clearModeSpecificFloatMarker(windowId);
         }
     }

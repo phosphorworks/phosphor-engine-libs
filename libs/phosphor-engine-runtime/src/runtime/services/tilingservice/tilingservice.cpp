@@ -421,6 +421,9 @@ void TilingService::dispatchWindowOpened(const PhosphorProtocol::WindowOpenedEnt
     }
     removeOffContextOpen(entry.windowId);
     forgetFloatBroadcast(entry.windowId);
+    if (m_windowTracker) {
+        m_windowTracker->forgetReleasedEngineFloat(entry.windowId);
+    }
     // Whether this announce is the window's first placement, the only kind its
     // open routing runs for. Read before the claim below, which writes this
     // window's placement record.
@@ -1130,6 +1133,9 @@ void TilingService::releaseWindowTrackingVia(const QString& windowId, PhosphorEn
         return;
     }
     qCDebug(lcDbusTiling) << "releaseWindowTracking: windowId=" << windowId;
+    if (!owner && m_windowTracker) {
+        m_windowTracker->noteEngineFloatOnRelease(windowId);
+    }
     // Same pre-untrack read as windowClosed, for the same focus re-read. Both
     // this and the untrack below go to the NAMED engine when the caller
     // supplied one — see releaseWindowTrackingVia's doc for why re-deriving

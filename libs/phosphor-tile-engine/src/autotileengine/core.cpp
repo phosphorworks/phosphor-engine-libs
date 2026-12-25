@@ -51,6 +51,14 @@ void AutotileEngine::markAutotileFloated(const QString& rawWindowId)
     m_autotileFloatedWindows.insert(canonicalizeForLookup(rawWindowId));
 }
 
+void AutotileEngine::markEngineFloat(const QString& rawWindowId)
+{
+    const QString windowId = canonicalizeForLookup(rawWindowId);
+    if (PhosphorTiles::TilingState* const state = m_states.stateForKey(m_states.keyForWindow(windowId))) {
+        state->markEngineFloat(windowId);
+    }
+}
+
 void AutotileEngine::clearAutotileFloated(const QString& rawWindowId)
 {
     m_autotileFloatedWindows.remove(canonicalizeForLookup(rawWindowId));

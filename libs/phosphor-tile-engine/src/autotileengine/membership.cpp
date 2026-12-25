@@ -90,8 +90,7 @@ void AutotileEngine::collectMembershipWork(const QString& windowId, const QStrin
     // strict seed and the effect's catch-scan both defer a hidden window, and
     // a tile granted here would hold a layout slot for something the user
     // cannot see. Its unminimize re-announces it, which adopts it then.
-    const bool minimized = (m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false))
-        || (m_windowTracker && m_windowTracker->isSuspensionFloat(windowId));
+    const bool minimized = isMinimizedOrSuspended(windowId);
     entry.adopt = adoptAllowed && span.coversKey(currentKey) && !m_states.hasMembership(windowId, currentKey)
         && !minimized && shouldTileWindow(windowId);
     if (entry.adopt || !entry.stale.isEmpty()) {
@@ -234,17 +233,33 @@ bool AutotileEngine::adoptIntoContext(const QString& windowId, const TilingState
     // releases, so the context the window is leaving is still among them. A
     // float the user made anywhere is the float they last saw.
     bool wasFloating = false;
+    bool isEngineFloat = false;
+    const auto floatCount =
+        std::ranges::count_if(m_states.membershipsForWindow(windowId), [&](const TilingStateKey& held) {
+            const PhosphorTiles::TilingState* heldState = m_states.stateForKey(held);
+            return heldState && heldState->isFloating(windowId);
+        });
+    const bool floatsElsewhere = floatCount > 0;
     for (const TilingStateKey& held : m_states.membershipsForWindow(windowId)) {
-        if (const PhosphorTiles::TilingState* heldState = m_states.stateForKey(held);
+        if (PhosphorTiles::TilingState* heldState = m_states.stateForKey(held);
             heldState && heldState->isFloating(windowId)) {
             wasFloating = true;
-            break;
+            // The overflow mark is one per window, and it goes when a desktop
+            // with room tiles the window. The float here keeps a mark of its own.
+            // With a float on a second desktop, one of them can be the user's.
+            if (floatCount == 1 && m_overflow.isOverflow(windowId)) {
+                heldState->markEngineFloat(windowId);
+            }
+            isEngineFloat = heldState->isEngineFloat(windowId);
+            if (!isEngineFloat) {
+                break;
+            }
         }
     }
     QScopeGuard clearArrival([this] {
         m_migrationArrival.reset();
     });
-    m_migrationArrival = MigrationArrival{windowId, wasFloating};
+    m_migrationArrival = MigrationArrival{windowId, wasFloating, isEngineFloat};
     // insertWindow ADDS the current key (its tail is an addMembership), so
     // the window's other contexts survive; on a refusal it drops only that
     // key and sweeps the per-window caches only when no context is left.
@@ -261,10 +276,16 @@ bool AutotileEngine::adoptIntoContext(const QString& windowId, const TilingState
     // Same passive float-state sync the other insert callers perform, so a
     // window this insert floated does not desync from the daemon until its
     // next add.
-    emitInsertFloatStateSync(windowId, key.screenId);
+    const bool isTile = state && state->containsWindow(windowId) && !state->isFloating(windowId);
+    if (floatsElsewhere && isTile) {
+        // The daemon's mirror is per window and still says floating.
+        Q_EMIT windowFloatingStateSynced(windowId, false, key.screenId);
+    } else {
+        emitInsertFloatStateSync(windowId, key.screenId);
+    }
     qCInfo(PhosphorTileEngine::lcTileEngine)
         << "reconcileDesktopMemberships: adopted" << windowId << "into desktop" << key.desktop << "of" << key.screenId
-        << (wasFloating ? "as floating" : "as a tile");
+        << (isTile ? "as a tile" : "as floating");
     return true;
 }
 
