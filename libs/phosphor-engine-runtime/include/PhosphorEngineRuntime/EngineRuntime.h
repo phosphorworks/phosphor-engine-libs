@@ -1027,10 +1027,9 @@ private:
      * A screen whose shape changed also counts when its verdict differs from
      * the one recorded before the change (@ref m_reshapeTracker's reshape
      * records), even if an earlier diff already folded the new verdict into
-     * the snapshot. updateEngineScreens() runs on EVERY call regardless: gap and
-     * tiling-parameter rules move tiled geometry without moving any assignment
-     * id, and it force-retiles the already-active autotile screens for exactly
-     * that case. Only the resnap / OSD apply, and the controller and layout
+     * the snapshot. The same goes for a rule edit from outside. updateEngineScreens() runs on EVERY call regardless:
+     * gap and tiling-parameter rules move tiled geometry without moving any assignment id, and it force-retiles the
+     * already-active autotile screens for exactly that case. Only the resnap / OSD apply, and the controller and layout
      * filter sync after it (@ref applyChangedAssignments), are gated on the
      * result. A snapping gap-rule verdict moves snapped windows with no
      * assignment change, so every call ends in @ref restateSnapGapChanges,
@@ -2044,7 +2043,8 @@ private:
 
     // The reshape and pixel-size report bookkeeping (see ScreenReshapeTracker), over
     // m_activeAssignmentByScreen and screenShapeToken. Its reshape records are noted
-    // by the shape handlers, consumed by reconcileActiveAssignments and
+    // by the shape handlers and for a rule edit from outside
+    // (LayoutRegistry::outsideRuleEdit), consumed by reconcileActiveAssignments and
     // diffSurvivingAssignments, dropped for the screens an assignment apply or a
     // desktop or activity switch has laid out, and for a removed output. Its silent
     // set is filled by onCompositorPixelSizeChanged and read by

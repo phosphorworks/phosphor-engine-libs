@@ -192,7 +192,9 @@ void EngineRuntime::connectLayoutSignals()
             // was stored before the emit. Capturing the post-write ids here
             // makes the deferred rulesChanged reconcile diff empty for
             // self-inflicted writes — its apply pass is reserved for external
-            // rule edits, which never pass through here.
+            // rule edits. Such an edit comes here too when it ends a session
+            // layout switch, but outsideRuleEdit has recorded its changes by
+            // then.
             diffActiveAssignments();
 
             // Sync unified controller cycling index when assignment affects current desktop.

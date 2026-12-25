@@ -34,6 +34,16 @@ QStringList ScreenReshapeTracker::noteReshaped(const QStringList& screenIds)
     return reshaped;
 }
 
+void ScreenReshapeTracker::noteEdited(const QStringList& screenIds)
+{
+    for (const QString& screenId : screenIds) {
+        const std::optional<SnapshotEntry> snapshot = m_lookups.snapshot(screenId);
+        if (snapshot && !m_preChangeAssignmentIds.contains(screenId)) {
+            m_preChangeAssignmentIds.insert(screenId, snapshot->assignmentId);
+        }
+    }
+}
+
 QSet<QString> ScreenReshapeTracker::takeVerdictChanges()
 {
     QSet<QString> moved;

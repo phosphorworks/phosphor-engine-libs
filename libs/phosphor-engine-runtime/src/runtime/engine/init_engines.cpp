@@ -478,6 +478,30 @@ void EngineRuntime::initEnginesAndWiring()
     connect(m_ruleStore.get(), &PhosphorRules::RuleStore::rulesChanged, this, [this](bool /*persisted*/) {
         scheduleReconcileActiveAssignments();
     });
+    // The reconcile above is queued, and a diff that runs before it takes the
+    // change out of the snapshot without moving a window: the layoutAssigned of
+    // a session switch that the edit ends does so. So the layout that each
+    // changed screen had is recorded here, before that. The registry connects to
+    // the store first, so this comes ahead of the other receivers of the same
+    // rulesChanged. Disconnect-first, because m_layoutManager survives a
+    // stop() → init() cycle.
+    disconnect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::outsideRuleEdit, this, nullptr);
+    connect(m_layoutManager.get(), &PhosphorZones::LayoutRegistry::outsideRuleEdit, this, [this]() {
+        if (m_shuttingDown || !m_screenManager) {
+            return;
+        }
+        // A screen that the edit leaves alone gets no record: when a settings
+        // save moves it before the reconcile, that save lays it out.
+        QStringList edited;
+        for (const QString& screenId : m_screenManager->effectiveScreenIds()) {
+            const QString now =
+                m_layoutManager->assignmentIdForScreen(screenId, currentDesktopForScreen(screenId), currentActivity());
+            if (m_activeAssignmentByScreen.value(screenId).assignmentId != now) {
+                edited.append(screenId);
+            }
+        }
+        m_reshapeTracker.noteEdited(edited);
+    });
 
     // A system color-scheme flip changes Field::ColorScheme rule verdicts
     // WITHOUT a rule-set revision bump. The registry's cached context
@@ -545,7 +569,9 @@ void EngineRuntime::initEnginesAndWiring()
     });
 
     // Prime the snapshot from the initial rule set so the first real rule edit
-    // diffs against the live assignments rather than an empty baseline.
+    // diffs against the live assignments rather than an empty baseline. A
+    // record from before it compares with nothing that is laid out now.
+    m_reshapeTracker.clearRecords();
     diffActiveAssignments();
 
     // SnapEngine saves and loads through the WTA's session store. The QPointer is a belt: stop()

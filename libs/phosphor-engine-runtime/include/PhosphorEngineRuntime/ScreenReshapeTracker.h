@@ -36,7 +36,8 @@ namespace PhosphorEngineRuntime {
  * A diff that runs between the change and the reconcile without applying (a
  * screen add, a layout list change) folds the new verdict into the snapshot,
  * after which the reconcile's own diff comes back empty for that screen. The
- * recorded id is what still tells it the verdict moved.
+ * recorded id is what still tells it the verdict moved. A rule edit from
+ * outside the daemon records a screen for the same reason (noteEdited).
  *
  * Compositor pixel-size reports, keyed by connector name. ScreenManager holds
  * each report PENDING, and no reader sees it until the daemon accepts it. A
@@ -130,6 +131,11 @@ public:
     /// second reshape in between still compares against the verdict the
     /// windows were laid out under.
     QStringList noteReshaped(const QStringList& screenIds);
+
+    /// Record the screens among @p screenIds that the snapshot holds, before
+    /// anything reacts to an edit that gave them another layout. A record that
+    /// a screen has already stands, as in @ref noteReshaped.
+    void noteEdited(const QStringList& screenIds);
 
     /// Consume every record and return the recorded screens still in the
     /// snapshot whose assignment id now differs from the recorded one.

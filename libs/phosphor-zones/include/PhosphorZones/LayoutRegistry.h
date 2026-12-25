@@ -1324,6 +1324,11 @@ Q_SIGNALS:
     void layoutDirectoryChanged();
     void layoutsLoaded();
     void layoutsSaved();
+    /// The rules changed, and not through this registry: the rules editor, a
+    /// reload of the rule file, a client. The writer of such an edit moves no
+    /// windows, so the receiver must do it. The session switches that the edit
+    /// ends are gone already, and layoutAssigned for them comes after this.
+    void outsideRuleEdit();
 
 private:
     /// Post-construction setup: path validation, evaluator binding, signal

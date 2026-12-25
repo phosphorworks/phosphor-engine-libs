@@ -337,7 +337,7 @@ void LayoutRegistry::onRulesChangedForSession()
     // The registry's own writes keep the session layer as their callers
     // decided: a saved assignment already dropped what covers it, and a
     // delete or an autotile flip treats the session entries itself.
-    if (m_ownRuleWriteDepth > 0 || m_sessionAssignments.isEmpty()) {
+    if (m_ownRuleWriteDepth > 0) {
         return;
     }
     // A rule that is off before and after the edit assigns nothing.
@@ -368,6 +368,7 @@ void LayoutRegistry::onRulesChangedForSession()
             affected.insert(qMakePair(dims.screenId, dims.virtualDesktop));
         }
     }
+    Q_EMIT outsideRuleEdit();
     for (const auto& [sid, desk] : std::as_const(affected)) {
         emitLayoutAssigned(sid, desk, assignmentIdForScreen(sid, desk, m_currentActivity));
     }
