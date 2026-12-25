@@ -163,6 +163,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
+- `phosphor-engine-runtime`: `getScreenStates` and `getModeForScreenDesktop` give the mode -1, off, where the user turned
+  the placement off for a monitor, a desktop or an activity, and no mode runs there. Before, they gave the mode of the
+  assignment, so a shell showed the wrong mode. `getScreenStates` gives that one as `assignedMode`.
+- `phosphor-placement-ipc`: the `mode` of `assignments.states()` is `off` (`Mode::Off`) in that case, and
+  `ScreenStateInfo::assignedMode` is the mode of the assignment.
 - **Breaking.** `phosphor-placement-dbus`: `OverlayAdaptor::isKwinWaylandWrapper()` is now
   `PhosphorPlacementIpc::isKwinWaylandWrapper()`, and `OverlayAdaptor::Compositor` is
   `PhosphorPlacementIpc::CompositorProcess`, with a 64-bit `pid`. The library links `phosphor-placement-ipc`, which

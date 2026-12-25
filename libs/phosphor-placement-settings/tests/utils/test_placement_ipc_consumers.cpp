@@ -853,6 +853,7 @@ private Q_SLOTS:
                 .desktop = 1,
                 .activity = QStringLiteral("act-1"),
                 .mode = QString(PhosphorPlacementIpc::Mode::Snapping),
+                .assignedMode = QString(PhosphorPlacementIpc::Mode::Snapping),
                 .layoutsAvailable = true,
                 .layoutId = snapId,
                 .layoutName = QStringLiteral("Columns"),
@@ -872,6 +873,7 @@ private Q_SLOTS:
                 .desktop = 2,
                 .activity = QStringLiteral("act-1"),
                 .mode = QString(PhosphorPlacementIpc::Mode::Tiling),
+                .assignedMode = QString(PhosphorPlacementIpc::Mode::Tiling),
                 .layoutsAvailable = true,
                 .layoutId = snapId,
                 .layoutName = QStringLiteral("Columns"),
@@ -891,6 +893,7 @@ private Q_SLOTS:
                 .desktop = 1,
                 .activity = QStringLiteral("act-1"),
                 .mode = QString(PhosphorPlacementIpc::Mode::Scrolling),
+                .assignedMode = QString(PhosphorPlacementIpc::Mode::Scrolling),
                 .layoutsAvailable = true,
                 .layoutId = {},
                 .layoutName = {},
@@ -967,6 +970,15 @@ private Q_SLOTS:
         QCOMPARE(dp2.value(QStringLiteral("snappingLayoutId")).toString(), QString());
         QCOMPARE(dp2.value(QStringLiteral("activeScrollingTemplateId")).toString(), tmplId);
         QCOMPARE(dp2.value(QStringLiteral("scrollingTemplateExplicit")).toBool(), true);
+
+        // The pages change the mode of the assignment, also while the user turned the placement off there.
+        server.assignments.statesData[1].mode = QString(PhosphorPlacementIpc::Mode::Off);
+        server.assignments.statesData[1].assignedMode = QString(PhosphorPlacementIpc::Mode::Tiling);
+        server.assignments.statesData[1].tiledWindowCount = std::nullopt;
+        assignments.scheduleRefresh();
+        QTRY_VERIFY(!assignments.screenStates().at(1).toMap().contains(QStringLiteral("tiledWindowCount")));
+        QCOMPARE(assignments.screenStates().at(1).toMap().value(QStringLiteral("mode")).toInt(), 1);
+        layoutSpy.clear();
 
         // assignments.changed emits screenLayoutChanged and refreshes state.
         server.assignments.statesData[1].algorithmId = QStringLiteral("master");

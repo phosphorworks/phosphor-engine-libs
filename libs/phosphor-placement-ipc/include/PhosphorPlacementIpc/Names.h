@@ -116,6 +116,8 @@ namespace Mode {
 inline constexpr QLatin1StringView Snapping("snapping");
 inline constexpr QLatin1StringView Tiling("tiling");
 inline constexpr QLatin1StringView Scrolling("scrolling");
+/// The user turned the placement off. Only a live state has it, and never an assignment.
+inline constexpr QLatin1StringView Off("off");
 } // namespace Mode
 
 /// The member `kind` of a layout.

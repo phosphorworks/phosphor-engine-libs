@@ -524,6 +524,7 @@ void EngineRuntime::stop()
     // engines the same way, and the adaptor is a Qt child that outlives them.
     if (m_layoutService) {
         m_layoutService->setTiledWindowCountProvider({});
+        m_layoutService->setRunningModeResolver({});
         // A screen-states comparison queued before stop() would run after it
         // and announce a teardown's half-state. m_shuttingDown keeps any new
         // one from being queued.

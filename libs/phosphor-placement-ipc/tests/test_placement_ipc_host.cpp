@@ -968,6 +968,24 @@ private Q_SLOTS:
         QVERIFY(!call(Target::Assignments, QStringLiteral("slots")).isError());
     }
 
+    // The assignment stays, but the state of the screen is another one. The second desktop is out of view.
+    void placementOffIsAChange()
+    {
+        useZones(kScreenA);
+        subscribe(Target::Assignments, Event::Changed);
+        QTest::qWait(50);
+        m_events.clear();
+        using EngineMode = PhosphorZones::AssignmentEntry::Mode;
+        for (const QString& desktop : {QStringLiteral("/1"), QStringLiteral("/2")}) {
+            for (const QStringList& off : {QStringList{kScreenA + desktop}, QStringList{}}) {
+                QVERIFY(m_runtime->settings()->setDisabledDesktops(EngineMode::Snapping, off));
+                QTRY_COMPARE(m_events.size(), 1);
+                QCOMPARE(m_events.at(0).second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenA});
+                m_events.clear();
+            }
+        }
+    }
+
     // The monitor turns, and a desktop that no screen shows tiles then.
     void assignmentForAnotherShape()
     {

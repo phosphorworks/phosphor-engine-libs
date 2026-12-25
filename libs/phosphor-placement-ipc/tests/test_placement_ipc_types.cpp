@@ -245,7 +245,8 @@ private Q_SLOTS:
         ScreenStateInfo state{.screen = QStringLiteral("LG:27:1"),
                               .desktop = 2,
                               .activity = QStringLiteral("work"),
-                              .mode = QString(Mode::Tiling),
+                              .mode = QString(Mode::Off),
+                              .assignedMode = QString(Mode::Tiling),
                               .layoutsAvailable = true,
                               .layoutId = QStringLiteral("{snap-1}"),
                               .layoutName = QStringLiteral("Halves"),
@@ -260,8 +261,8 @@ private Q_SLOTS:
                               .activeScrollingTemplateId = {},
                               .tiledWindowCount = 3};
         const QJsonObject object = state.toJson();
-        QCOMPARE(object, parse(R"({"screen": "LG:27:1", "desktop": 2, "activity": "work", "mode": "tiling",
-                                   "layoutsAvailable": true, "layoutId": "{snap-1}", "layoutName": "Halves",
+        QCOMPARE(object, parse(R"({"screen": "LG:27:1", "desktop": 2, "activity": "work", "mode": "off",
+                                   "assignedMode": "tiling", "layoutsAvailable": true, "layoutId": "{snap-1}", "layoutName": "Halves",
                                    "snappingLayoutId": "{snap-1}", "layoutIdExplicit": true,
                                    "algorithmId": "bsp", "algorithmName": "BSP", "algorithmIdExplicit": true,
                                    "scrollingTemplateId": "{tpl-1}", "scrollingTemplateName": "Cols",

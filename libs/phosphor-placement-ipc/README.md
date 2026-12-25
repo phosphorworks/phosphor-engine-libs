@@ -147,7 +147,7 @@ transport.start();
 | `layouts.edit(id, screen, kind)` | Starts the layout editor of the host, when it has the capability `editor`. The host gives the editor with `EngineRuntime::setHostApps()`. The `kind` `template` without an `id` opens a new template. |
 | `layouts.changed(change)` | `revision`, and the IDs of the layouts in `changed` and `removed`. |
 | `assignments.list()` | One `AssignmentInfo` for each saved assignment and each one of this session. |
-| `assignments.states()` | One `ScreenStateInfo` for each effective screen on its active desktop, with resolved and raw cascade slots, explicit flags and optional `tiledWindowCount`. |
+| `assignments.states()` | One `ScreenStateInfo` for each effective screen on its active desktop, with resolved and raw cascade slots, explicit flags and optional `tiledWindowCount`. `mode` is `off` where the user turned the placement off, and `assignedMode` is the mode that runs when it is on. |
 | `assignments.resolve(screen, desktop, activity)` | The `AssignmentInfo` in effect, with the defaults filled in. |
 | `assignments.changed(change)` | `revision`, and the IDs of the `screens`. A saved or session assignment changed, or another one is in effect on a desktop in the current activity. |
 | `assignments.apply(changes, sessionOnly)` | Changes assignments, all of them or none, and then moves the windows. A change is `{screen, desktop, activity, mode, layout}`, with `template` in place of `layout` for `scrolling`, or `{screen, desktop, activity, clear: true}`. `sessionOnly` saves nothing. A saved assignment takes effect also when the user switched its rule off. It switches the rule on, and the Rules page shows that. `clear` and `sessionOnly` switch no rule on. The result is the `revision` after it. |
