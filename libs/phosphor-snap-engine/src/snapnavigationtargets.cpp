@@ -6,6 +6,7 @@
 #include "snapenginelogging.h"
 #include <PhosphorEngine/ICrossSurfaceResolver.h>
 #include <PhosphorIdentity/VirtualScreenId.h>
+#include <PhosphorIdentity/WindowId.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorScreens/ScreenIdentity.h>
 #include <PhosphorSnapEngine/IZoneAdjacencyResolver.h>
@@ -16,6 +17,8 @@
 #include <QRect>
 #include <QStringList>
 #include <QVarLengthArray>
+
+#include <algorithm>
 
 namespace PhosphorSnapEngine {
 
@@ -907,11 +910,23 @@ SnapNavigationTargetResolver::getCycleTargetForWindow(const QString& windowId, b
         // EMPTY filtered result): an empty filtered ring means even the calling
         // window's own stored screen-id form didn't match effectiveScreenId
         // (virtual vs bare physical), so fall back to the unfiltered ring. When
-        // the filtered ring is non-empty it already contains the calling window,
+        // the filtered ring is non-empty it already contains the calling window
+        // (only the provider can leave it out, see below),
         // so a size-1 filtered ring is a genuine single-occupant-on-this-output
         // zone — NOT a reason to pull in sibling-monitor windows (doing so would
         // jump cycle focus to another output, the bug this filter prevents).
         windowsInZone = m_service->windowsInZone(currentZoneId);
+    }
+    // The provider leaves out a minimized window, also when it is the calling one. Then the ring has no place to
+    // step from, and the first or the last window of the zone gets the focus.
+    const QString callingInstance = ::PhosphorIdentity::WindowId::extractInstanceId(windowId);
+    const bool isInRing = std::ranges::any_of(windowsInZone, [&callingInstance](const QString& id) {
+        return ::PhosphorIdentity::WindowId::extractInstanceId(id) == callingInstance;
+    });
+    if (m_zoneOccupants && !windowsInZone.isEmpty() && !isInRing) {
+        emitFeedback(true, QStringLiteral("cycle"), QString(), currentZoneId, currentZoneId, effectiveScreenId);
+        return cycleResult(true, QString(), forward ? windowsInZone.first() : windowsInZone.last(), currentZoneId,
+                           effectiveScreenId);
     }
     if (windowsInZone.size() < 2) {
         emitFeedback(false, QStringLiteral("cycle"), QStringLiteral("single_window"), currentZoneId, currentZoneId,

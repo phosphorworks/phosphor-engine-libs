@@ -281,9 +281,19 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   `SettingsTransfer::importAll()`, `RuleController::apply()`, and `LayoutStore` flag updates write directly through
   locked, merged stores instead of post-save D-Bus calls. `VirtualScreenStaging::flushToDaemon()`,
   `DaemonDBus::notifyReload()`, and `DaemonDBus::notifyRulesReload()` are gone.
+- **Breaking.** `phosphor-scroll-engine`: the focus functions of `ScrollStrip` have the optional parameter `TakesNoFocus`,
+  which names the windows that get no focus. This breaks the ABI, so build the users of the library again.
 
 ### Fixed
 
+- `phosphor-snap-engine`, `phosphor-tile-engine`, `phosphor-scroll-engine`: the actions that focus and cycle windows
+  pass over minimized windows. So do a swap of zones and a swap with a screen of another mode. Before, these shortcuts
+  chose such a window in a compositor that does not float minimized windows. `ScrollStrip::TakesNoFocus` tells the
+  focus functions of a strip about these windows.
+- `phosphor-placement-ipc`: `placement.focusDirection` and `strip.focus` do not choose a minimized window.
+  `placement.focusDirection` gives an error when no other window can have the focus, and `strip.focus` when each window
+  of the column is minimized.
+  ([workspace#200](https://github.com/phosphorworks/workspace/issues/200))
 - `phosphor-tile-engine`: a layout of all screens no longer crashes when a screen goes away in the middle of it, for
   example because a monitor is unplugged just after a change of the settings.
   The same is true for the end of a pin of windows on all desktops, when the desktop that comes has windows of its own.

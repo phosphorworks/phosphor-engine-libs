@@ -282,6 +282,8 @@ public Q_SLOTS:
      * to it, the strip's own rule. Like the sibling focus verbs, a focus move
      * raises the navigation OSD, the already-active column answers with the
      * no-target one, and an owned screen with an empty strip with no_windows.
+     * An already-active column whose active tile is minimized gives the focus
+     * to another tile that shows, if it has one.
      *
      * @param screenId Screen whose strip should move. An empty string is
      *                 ignored.

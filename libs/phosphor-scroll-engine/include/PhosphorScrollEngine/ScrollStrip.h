@@ -12,6 +12,7 @@
 #include <QStringList>
 #include <QVector>
 
+#include <functional>
 #include <optional>
 
 namespace PhosphorScrollEngine {
@@ -71,10 +72,13 @@ struct ScrollInteractiveResizeTable;
 /// reconcileWindowSize, whose resize the user released exactly where they
 /// wanted it.
 ///
-/// The TILE-focus ops here never re-anchor, so ScrollEngine clears the latch
-/// through `setViewDetached` on their behalf: the tile-focus verb macro
-/// behind cycleTab, focusTab, focusWindowTop and focusWindowBottom; the
-/// cross-axis leg of a directional focus press; and ScrollEngine::windowFocused,
+/// focusColumn clears the latch when it moves to another tile of the active
+/// column. The other TILE-focus ops here never re-anchor, so ScrollEngine
+/// clears the latch through `setViewDetached` on their behalf: the tile-focus
+/// verb macro behind cycleTab, focusTab, focusWindowTop and focusWindowBottom; the
+/// cross-axis leg of a directional focus press; a focus that comes from
+/// another output (focusAcrossBoundary) and finds only minimized windows in
+/// view; switchFocusBetweenFloatingAndTiling; and ScrollEngine::windowFocused,
 /// when a compositor report names the window the strip already calls active
 /// (it is refused here, or moves a tile inside the active column, so it
 /// reaches no re-anchor). The next layout pass then lets the policy answer.
@@ -248,25 +252,34 @@ public:
     QSize windowMinimumSize(const QString& windowId) const;
 
     // ── Focus ────────────────────────────────────────────────────────────────
+    /// Tells the windows that take no focus although they keep their tile: a compositor can leave a window that the
+    /// user minimized in the layout. Without one, only the tiles with the minimized flag of the strip take none.
+    using TakesNoFocus = std::function<bool(const QString& windowId)>;
     /// Focus a column by index (clamped; active tile within it unchanged).
-    bool focusColumn(int columnIndex, const ScrollLayoutParams& params);
-    /// Focus the adjacent non-fully-minimized column. @p delta is -1/+1.
-    bool focusAdjacentColumn(int delta, const ScrollLayoutParams& params);
-    bool focusFirstColumn(const ScrollLayoutParams& params);
-    bool focusLastColumn(const ScrollLayoutParams& params);
+    /// With @p takesNoFocus, the nearest tile that takes the focus becomes the
+    /// active one, and a column without such a tile is refused.
+    bool focusColumn(int columnIndex, const ScrollLayoutParams& params, const TakesNoFocus& takesNoFocus = {});
+    /// Focus the adjacent column with a tile that takes the focus. @p delta is -1/+1.
+    bool focusAdjacentColumn(int delta, const ScrollLayoutParams& params, const TakesNoFocus& takesNoFocus = {});
+    bool focusFirstColumn(const ScrollLayoutParams& params, const TakesNoFocus& takesNoFocus = {});
+    bool focusLastColumn(const ScrollLayoutParams& params, const TakesNoFocus& takesNoFocus = {});
+    /// The window that takes the focus nearest to the active tile: in the
+    /// active column first, then outwards. Empty when no window takes it.
+    QString nearestFocusableWindow(const TakesNoFocus& takesNoFocus) const;
     /// Focus the previous/next non-minimized tile within the active column,
     /// stopping at either end (ScrollEngine::cycleTab wraps instead, by
     /// falling back to focusTileAtEnd when this refuses). @p delta -1/+1.
-    bool focusAdjacentTile(int delta);
+    bool focusAdjacentTile(int delta, const TakesNoFocus& takesNoFocus = {});
     /// Focus the first (@p last false) or last non-minimized tile of the
     /// active column (niri focus-window-top/bottom). False when already there.
-    bool focusTileAtEnd(bool last);
+    bool focusTileAtEnd(bool last, const TakesNoFocus& takesNoFocus = {});
     /// Focus the @p ordinal'th (1-based) non-minimized tile of the active
     /// column, which is that ordinal's tab when the column is tabbed. Like
     /// the sibling tile-focus verbs it is NOT gated on the display mode, so
     /// it addresses the stack the same way. False when the column has no
-    /// such tile or it is already the active one.
-    bool focusTileByOrdinal(int ordinal);
+    /// such tile or it is already the active one. A tile of @p takesNoFocus
+    /// has a tab, so it counts, but the focus does not go to it.
+    bool focusTileByOrdinal(int ordinal, const TakesNoFocus& takesNoFocus = {});
     /// Make @p windowId the active tile of its (newly active) column.
     /// Externally-driven focus (compositor activation). Returns false when
     /// untracked or already the focused window.

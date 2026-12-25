@@ -519,7 +519,9 @@ public:
     /// index past the last column clamps to it, the strip's own rule; a
     /// negative index is out of contract and is refused silently, the way
     /// focusColumnPlain refuses a bad delta. The already-active column
-    /// answers no_target like the other focus verbs.
+    /// answers no_target like the other focus verbs, unless its active tile
+    /// is minimized and another tile of it shows. That tile then gets the
+    /// focus.
     void focusColumnAtIndex(int index, const QString& screenId);
     /// Move the column at strip index @p from to strip index @p to
     /// (ScrollStrip::moveColumnTo), leaving the moved column active and
@@ -914,9 +916,13 @@ public:
     /// enters the viewport's left edge. Ranked over visibleTiles, so the
     /// answer is always a tile that carries a zone number. Empty when the
     /// strip is empty, and equally when nothing on it is currently visible
-    /// (every column parked, or no valid work area) — the caller degrades a
-    /// swap to a plain move on both.
+    /// (every column parked, or no valid work area) or each visible tile is
+    /// minimized — the caller degrades a swap to a plain move on all of them.
     QString entryWindowForCrossing(const QString& screenId, const QString& direction) const;
+    /// The window that gets a focus which arrives in @p direction. It is
+    /// entryWindowForCrossing, but when each tile in view is minimized, it is
+    /// the nearest window of the strip that is not. The focus scrolls to it.
+    QString focusEntryForCrossing(const QString& screenId, const QString& direction) const;
     /// The column index @p windowId's column holds on @p screenId (current
     /// context), or -1 — the landing-slot reference a swap counterpart uses
     /// via HandoffContext.insertIndex.
@@ -1587,6 +1593,10 @@ private:
     /// column is the one behind it, so a verb that acts on that column refuses with no_target (naming the float
     /// as the source) instead of restructuring a column the user is not looking at. True when it refused.
     bool refuseUnderFloatFocus(const ScrollState* state, const QString& action, const QString& screenId);
+    /// The compositor reports the window as minimized. It can keep its tile, but no focus goes to it.
+    bool isMinimized(const QString& windowId) const;
+    /// isMinimized() for the focus functions of the strip
+    ScrollStrip::TakesNoFocus minimizedWindows() const;
     /// Drop stash entries whose key @p stale answers true for — called by
     /// the same prunes that reap context states.
     void sweepStripStash(const std::function<bool(const PhosphorEngine::PlacementStateKey&)>& stale);

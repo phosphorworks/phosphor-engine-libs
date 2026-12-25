@@ -7,6 +7,7 @@
 #include <QRect>
 #include <QString>
 #include <QStringList>
+#include <QVector>
 #include <functional>
 
 namespace PhosphorTiles {
@@ -82,8 +83,8 @@ public:
      * @brief The tiled window at @p screenId's entry edge facing the source when
      *        a crossing arrives in @p direction (crossing "right" enters the
      *        target's LEFT edge → the leftmost tile, etc.). Empty when the screen
-     *        has no tiling state or no tiled windows. Used by the daemon to pick
-     *        the cross-mode swap partner on an autotile target.
+     *        has no tiling state or no tiled window that is not minimized. Used by
+     *        the daemon to pick the cross-mode swap partner on an autotile target.
      * @note When geometry isn't computed yet OR the screen is over its maxWindows
      *       cap (calculatedZones covers only the capped subset, so it can't align
      *       1:1 with tiledWindows), this degrades to the first tiled window (the
@@ -166,16 +167,24 @@ private:
      */
     PhosphorTiles::TilingState* resolveActiveState(QString& outScreenId) const;
 
-    /**
-     * @brief Helper to emit focus request for a window at calculated index
-     */
-    void emitFocusRequestAtIndex(int indexOffset, bool useFirst = false);
+    /// Whether the window is minimized. A minimized window can keep its tile, but no focus goes to it.
+    bool isMinimized(const QString& windowId) const;
 
-    /// The activation half of emitFocusRequestAtIndex, for callers that have
-    /// already resolved the screen and want to reuse that work instead of
-    /// paying for a second three-tier walk.
-    void activateResolvedWindowAtIndex(const QStringList& windows, PhosphorTiles::TilingState* state, int indexOffset,
-                                       bool useFirst);
+    /// The tiled windows of a state that are not minimized, and their zones.
+    struct ShownTiles
+    {
+        QStringList windows;
+        /// In the order of @ref windows, or empty when the state has no computed layout.
+        QVector<QRect> zones;
+    };
+    ShownTiles shownTiles(const PhosphorTiles::TilingState* state) const;
+
+    /// Focus the next (@p step 1) or previous (-1) tiled window of the focused screen.
+    void emitFocusRequestAtIndex(int step);
+
+    /// Activate the first window of @p windows after index @p from, in steps of
+    /// @p step (1 or -1) and with a wrap, that is not minimized.
+    void activateResolvedWindowAtIndex(const QStringList& windows, qsizetype from, int step);
 
     /**
      * @brief Pick the tiled window spatially adjacent to @p focused in
@@ -187,6 +196,7 @@ private:
      * one below.
      *
      * @param windows the state's tiledWindows() list.
+     * @param skipMinimized pass over the minimized windows, for a focus.
      * @param outHasGeometry set true when the surface has a computed layout
      *        (zones align 1:1 with @p windows and the focused window has a
      *        valid rect); false when geometry is not yet available, so callers
@@ -196,7 +206,8 @@ private:
      *         cross-surface navigation takes over) or geometry is unavailable.
      */
     QString directionalNeighborWindow(PhosphorTiles::TilingState* state, const QStringList& windows,
-                                      const QString& focused, const QString& direction, bool& outHasGeometry) const;
+                                      const QString& focused, const QString& direction, bool skipMinimized,
+                                      bool& outHasGeometry) const;
 
     /**
      * @brief The window to focus when directional navigation crosses from

@@ -24,11 +24,11 @@ QString NavigationController::entryWindowOnScreen(const QString& screenId, const
     if (!state) {
         return QString();
     }
-    const QStringList windows = state->tiledWindows();
+    // Neither a focus nor a swap goes to a window that nobody sees.
+    const auto [windows, zones] = shownTiles(state);
     if (windows.isEmpty()) {
         return QString();
     }
-    const QVector<QRect> zones = state->calculatedZones();
     if (zones.size() != windows.size()) {
         // Geometry not computed — first tiled window (the master) is the best
         // available entry approximation.
@@ -83,7 +83,7 @@ QString NavigationController::crossOutputFocusTarget(const QString& sourceScreen
     if (!neighborState) {
         return QString();
     }
-    const QStringList neighborWindows = neighborState->tiledWindows();
+    const auto [neighborWindows, neighborZones] = shownTiles(neighborState);
     if (neighborWindows.isEmpty()) {
         return QString();
     }
@@ -103,7 +103,6 @@ QString NavigationController::crossOutputFocusTarget(const QString& sourceScreen
     const QRect focusRect =
         rectForWindowInState(m_engine->m_states.stateForKey(m_engine->currentKeyForScreen(sourceScreenId)), focused);
     const auto dir = PhosphorGeometry::directionFromString(direction);
-    const QVector<QRect> neighborZones = neighborState->calculatedZones();
     if (dir.has_value() && focusRect.isValid() && neighborZones.size() == neighborWindows.size()) {
         QList<QRectF> candidates;
         candidates.reserve(neighborZones.size());
@@ -249,7 +248,7 @@ QString NavigationController::crossDesktopFocusTarget(const QString& sourceScree
     if (!targetState) {
         return QString();
     }
-    const QStringList targetWindows = targetState->tiledWindows();
+    const QStringList targetWindows = shownTiles(targetState).windows;
     if (targetWindows.isEmpty()) {
         return QString();
     }

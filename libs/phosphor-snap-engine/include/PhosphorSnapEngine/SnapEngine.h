@@ -122,7 +122,7 @@ public:
     QString entryZoneForCrossing(const QString& direction, const QString& neighbourScreen, int desktop) const;
 
     /// The window snapped to @p zoneId on @p screenId in the context the screen
-    /// shows, or empty if the zone is unoccupied there. Read by the cross-mode
+    /// shows, or empty if the zone has no window there that is not minimized. Read by the cross-mode
     /// swap (its partner when THIS engine is the target) and the cross-mode
     /// focus (the window to activate).
     QString windowInZoneOnScreen(const QString& zoneId, const QString& screenId) const;
@@ -1290,7 +1290,7 @@ private:
     /// @p desktop when it is >= 1.
     PhosphorRules::WindowQuery exclusionQueryFor(const QString& windowId, const QString& screenHint, int desktop) const;
     /// The windows snapped in @p zoneId on @p screenId in the context it shows, sorted, once each, without
-    /// @p excludeWindowId (canonical compare) and without a float that still holds a zone (F182).
+    /// @p excludeWindowId (canonical compare), a float that still holds a zone (F182), and a minimized window.
     QStringList windowsInZoneInView(const QString& zoneId, const QString& screenId,
                                     const QString& excludeWindowId) const;
 

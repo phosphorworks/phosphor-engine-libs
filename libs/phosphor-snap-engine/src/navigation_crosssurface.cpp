@@ -151,11 +151,15 @@ QStringList SnapEngine::windowsInZoneInView(const QString& zoneId, const QString
         return {};
     }
     const QString exclude = excludeWindowId.isEmpty() ? QString() : canonicalWindowId(excludeWindowId);
+    // A minimized window keeps its zone, but nobody sees it there. A focus of the zone would show it again.
+    const auto isMinimized = [this](const QString& windowId) {
+        return m_windowRegistry && m_windowRegistry->minimizedState(windowId).value_or(false);
+    };
     QStringList result;
     if (const SnapState* state = m_states.stateForKey(currentKeyForScreen(screenId))) {
         for (const QString& windowId : state->windowsInZone(zoneId)) {
             if ((exclude.isEmpty() || windowId != exclude) && holdsWindowInState(windowId, state)
-                && !state->isFloating(windowId)) {
+                && !state->isFloating(windowId) && !isMinimized(windowId)) {
                 result.append(windowId);
             }
         }
@@ -165,7 +169,7 @@ QStringList SnapEngine::windowsInZoneInView(const QString& zoneId, const QString
     for (const QString& windowId : m_windowTracker->windowsInZone(zoneId)) {
         const QString canonical = canonicalWindowId(windowId);
         if ((exclude.isEmpty() || canonical != exclude) && m_states.membershipsForWindow(canonical).isEmpty()
-            && m_windowTracker->screenForWindow(windowId) == screenId) {
+            && m_windowTracker->screenForWindow(windowId) == screenId && !isMinimized(windowId)) {
             result.append(canonical);
         }
     }

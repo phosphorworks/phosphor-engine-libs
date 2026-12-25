@@ -26,6 +26,8 @@
 #include <PhosphorRules/Rule.h>
 #include <PhosphorRules/RuleAction.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
+#include <PhosphorScrollEngine/ScrollEngine.h>
+#include <PhosphorScrollEngine/ScrollTypes.h>
 #include <PhosphorSnapEngine/SnapEngine.h>
 #include <PhosphorTileEngine/AutotileConfig.h>
 #include <PhosphorTileEngine/AutotileEngine.h>
@@ -298,6 +300,14 @@ struct World
         QCoreApplication::processEvents();
     }
 
+    void assignScrolling(const QString& screenId) const
+    {
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = PhosphorZones::AssignmentEntry::Scrolling;
+        runtime->layoutManager()->setAssignmentEntryDirect(screenId, 0, QString(), entry);
+        QCoreApplication::processEvents();
+    }
+
     PhosphorZones::Layout* assignTwoZoneSnapping(const QString& screenId, bool layoutAutoAssign = false) const
     {
         auto* registry = runtime->layoutManager();
@@ -418,6 +428,211 @@ private Q_SLOTS:
     void cleanup()
     {
         m_xdgDir.reset();
+    }
+
+    /// A minimized window keeps its zone, but the shortcuts for windows pass over it.
+    void snapNavigationPassesOverMinimizedWindows()
+    {
+        World world(2, 1);
+        QVERIFY(world.start());
+        auto* const layoutA = world.assignTwoZoneSnapping(kScreenA);
+        auto* const layoutB = world.assignTwoZoneSnapping(kScreenB);
+        auto* const tracker = world.runtime->windowTracker();
+        const auto zone = [](const PhosphorZones::Layout* layout, int index) {
+            return layout->zones().at(index)->id().toString();
+        };
+        const auto setMinimized = [&](const QString& instance, bool minimized) {
+            const QString appId = QStringLiteral("org.example.") + instance;
+            tracker->setWindowMetadata(instance, appId, appId, instance, QString(), 100, 1, QString(),
+                                       static_cast<int>(WindowType::Normal),
+                                       {{QStringLiteral("isMinimized"), minimized}});
+        };
+        const auto open = [&](const QString& instance, const QString& zoneId, const QString& screenId) {
+            const QString wid =
+                world.pushWindow(instance, QStringLiteral("org.example.") + instance, QRect(10, 10, 600, 400));
+            setMinimized(instance, false);
+            world.snap()->commitSnap(wid, zoneId, screenId);
+            return wid;
+        };
+        const QString left = open(QStringLiteral("left"), zone(layoutA, 0), kScreenA);
+        // This one sorts before the other window of its zone.
+        const QString first = open(QStringLiteral("aaa"), zone(layoutA, 1), kScreenA);
+        const QString second = open(QStringLiteral("bbb"), zone(layoutA, 1), kScreenA);
+        const QString other = open(QStringLiteral("other"), zone(layoutB, 0), kScreenB);
+
+        QSignalSpy activated(world.snap(), &PhosphorSnapEngine::SnapEngine::activateWindowRequested);
+        const auto target = [&](const auto& action) {
+            activated.clear();
+            action();
+            return activated.isEmpty() ? QString() : activated.first().first().toString();
+        };
+        const auto focusRight = [&](const QString& from, const QString& screenId) {
+            return target([&]() {
+                world.snap()->focusInDirection(QStringLiteral("right"), {from, screenId});
+            });
+        };
+        const auto cycle = [&](const QString& from) {
+            return target([&]() {
+                world.snap()->cycleFocus(true, {from, kScreenA});
+            });
+        };
+        QCOMPARE(focusRight(left, kScreenA), first);
+        QCOMPARE(cycle(second), first);
+        QCOMPARE(world.snap()->windowInZoneOnScreen(zone(layoutB, 0), kScreenB), other);
+
+        setMinimized(QStringLiteral("aaa"), true);
+        QCOMPARE(focusRight(left, kScreenA), second);
+        QCOMPARE(cycle(second), QString());
+        // The calling window can be the minimized one.
+        QCOMPARE(cycle(first), second);
+        const QString last = open(QStringLiteral("ccc"), zone(layoutA, 1), kScreenA);
+        QCOMPARE(cycle(first), second);
+        QCOMPARE(target([&]() {
+                     world.snap()->cycleFocus(false, {first, kScreenA});
+                 }),
+                 last);
+        setMinimized(QStringLiteral("ccc"), true);
+        setMinimized(QStringLiteral("bbb"), true);
+        QCOMPARE(focusRight(left, kScreenA), QString());
+        // Nothing trades places with a window that nobody sees.
+        world.snap()->swapFocusedInDirection(QStringLiteral("right"), {left, kScreenA});
+        QCOMPARE(tracker->getZoneForWindow(left), zone(layoutA, 1));
+        QCOMPARE(tracker->getZoneForWindow(first), zone(layoutA, 1));
+        world.snap()->commitSnap(left, zone(layoutA, 0), kScreenA);
+        setMinimized(QStringLiteral("other"), true);
+        QCOMPARE(world.snap()->windowInZoneOnScreen(zone(layoutB, 0), kScreenB), QString());
+
+        setMinimized(QStringLiteral("aaa"), false);
+        QCOMPARE(focusRight(left, kScreenA), first);
+        QCOMPARE(tracker->getZoneForWindow(second), zone(layoutA, 1));
+    }
+
+    /// The same is true for the tiles of the next screen and of the next desktop.
+    void tileNavigationPassesOverMinimizedWindows()
+    {
+        World world(2, 2);
+        QVERIFY(world.start());
+        world.assignAutotile(kScreenA);
+        world.assignAutotile(kScreenB);
+        auto* const tracker = world.runtime->windowTracker();
+        const QString appId = QStringLiteral("org.example.app");
+        const auto setMinimized = [&](const QString& instance, int desktop, bool minimized) {
+            tracker->setWindowMetadata(instance, appId, appId, instance, QString(), 100, desktop, QString(),
+                                       static_cast<int>(WindowType::Normal),
+                                       {{QStringLiteral("isMinimized"), minimized}});
+        };
+        const auto open = [&](const QString& instance, const QString& screenId, int x) {
+            const QString wid = world.pushWindow(instance, appId, QRect(x, 10, 600, 400));
+            world.showWindow(instance, appId);
+            world.openAutotileWindow(wid, screenId);
+            return wid;
+        };
+        const QString source = open(QStringLiteral("source"), kScreenA, 10);
+        const QStringList others{open(QStringLiteral("one"), kScreenB, 2600),
+                                 open(QStringLiteral("two"), kScreenB, 3600)};
+        auto* const engine = world.autotile();
+        QCOMPARE(engine->screenForTrackedWindow(others.at(0)), kScreenB);
+        QCOMPARE(engine->screenForTrackedWindow(others.at(1)), kScreenB);
+
+        QSignalSpy activated(engine, &AutotileEngine::activateWindowRequested);
+        const auto focusRight = [&]() {
+            activated.clear();
+            engine->focusInDirection(QStringLiteral("right"), {source, kScreenA});
+            return activated.isEmpty() ? QString() : activated.first().first().toString();
+        };
+        const QString nearest = focusRight();
+        QVERIFY(others.contains(nearest));
+        const QString farther = others.at(nearest == others.at(0) ? 1 : 0);
+        setMinimized(nearest.section(QLatin1Char('|'), 1), 1, true);
+        QCOMPARE(focusRight(), farther);
+        setMinimized(farther.section(QLatin1Char('|'), 1), 1, true);
+        QCOMPARE(focusRight(), QString());
+
+        // No window of the next screen shows, so the focus goes to the next desktop.
+        tracker->screenDesktopChanged(kScreenA, 2);
+        QCoreApplication::processEvents();
+        QStringList next;
+        for (const QString& instance : {QStringLiteral("three"), QStringLiteral("four")}) {
+            next.append(world.pushWindow(instance, appId, QRect(10, 10, 600, 400), 2));
+            setMinimized(instance, 2, false);
+            world.openAutotileWindow(next.last(), kScreenA);
+        }
+        tracker->screenDesktopChanged(kScreenA, 1);
+        QCoreApplication::processEvents();
+        const QString entry = focusRight();
+        QVERIFY(next.contains(entry));
+        setMinimized(entry.section(QLatin1Char('|'), 1), 2, true);
+        QCOMPARE(focusRight(), next.at(entry == next.at(0) ? 1 : 0));
+    }
+
+    /// The same is true when the next screen has another mode.
+    void crossModeNavigationPassesOverMinimizedWindows()
+    {
+        World world(2, 1);
+        QVERIFY(world.start());
+        auto* const layoutA = world.assignTwoZoneSnapping(kScreenA);
+        world.assignAutotile(kScreenB);
+        auto* const tracker = world.runtime->windowTracker();
+        const QString appId = QStringLiteral("org.example.app");
+        const QString snapped = world.pushWindow(QStringLiteral("snapped"), appId, QRect(1300, 10, 600, 400));
+        world.showWindow(QStringLiteral("snapped"), appId);
+        world.snap()->commitSnap(snapped, layoutA->zones().at(1)->id().toString(), kScreenA);
+        const QString tiled = world.pushWindow(QStringLiteral("tiled"), appId, QRect(2600, 10, 600, 400));
+        world.showWindow(QStringLiteral("tiled"), appId);
+        world.openAutotileWindow(tiled, kScreenB);
+        QCOMPARE(world.autotile()->screenForTrackedWindow(tiled), kScreenB);
+
+        QSignalSpy activated(tracker, &PhosphorEngineRuntime::WindowTracker::activateWindowRequested);
+        world.snap()->focusInDirection(QStringLiteral("right"), {snapped, kScreenA});
+        QCOMPARE(activated.count(), 1);
+        QCOMPARE(activated.first().first().toString(), tiled);
+
+        activated.clear();
+        tracker->setWindowMetadata(QStringLiteral("tiled"), appId, appId, QStringLiteral("tiled"), QString(), 100, 1,
+                                   QString(), static_cast<int>(WindowType::Normal),
+                                   {{QStringLiteral("isMinimized"), true}});
+        world.snap()->focusInDirection(QStringLiteral("right"), {snapped, kScreenA});
+        QCOMPARE(activated.count(), 0);
+        // The window goes to the other screen, and the minimized one stays there.
+        world.snap()->swapFocusedInDirection(QStringLiteral("right"), {snapped, kScreenA});
+        QCoreApplication::processEvents();
+        QCOMPARE(world.autotile()->screenForTrackedWindow(snapped), kScreenB);
+        QCOMPARE(world.autotile()->screenForTrackedWindow(tiled), kScreenB);
+    }
+
+    /// The window in view on a scrolling screen is minimized, so the focus goes to the nearest one that is not.
+    void crossModeFocusFindsTheShownWindowOfAStrip()
+    {
+        World world(2, 1);
+        QVERIFY(world.start());
+        auto* const layoutA = world.assignTwoZoneSnapping(kScreenA);
+        world.assignScrolling(kScreenB);
+        auto* const tracker = world.runtime->windowTracker();
+        auto* const scroll = qobject_cast<PhosphorScrollEngine::ScrollEngine*>(world.runtime->scrollEngine());
+        QVERIFY(scroll);
+        const QString appId = QStringLiteral("org.example.app");
+        const QString snapped = world.pushWindow(QStringLiteral("snapped"), appId, QRect(1300, 10, 600, 400));
+        world.showWindow(QStringLiteral("snapped"), appId);
+        world.snap()->commitSnap(snapped, layoutA->zones().at(1)->id().toString(), kScreenA);
+        QStringList columns;
+        for (const QString& instance : {QStringLiteral("one"), QStringLiteral("two")}) {
+            columns.append(world.pushWindow(instance, appId, QRect(2600, 10, 600, 400)));
+            world.showWindow(instance, appId);
+            world.openAutotileWindow(columns.last(), kScreenB);
+            scroll->windowFocused(columns.last(), kScreenB);
+            scroll->setColumnWidth(PhosphorScrollEngine::ColumnWidth::makeProportion(1.0), kScreenB);
+        }
+        const QString right = QStringLiteral("right");
+        QCOMPARE(scroll->entryWindowForCrossing(kScreenB, right), columns.at(1));
+
+        tracker->setWindowMetadata(QStringLiteral("two"), appId, appId, QStringLiteral("two"), QString(), 100, 1,
+                                   QString(), static_cast<int>(WindowType::Normal),
+                                   {{QStringLiteral("isMinimized"), true}});
+        QCOMPARE(scroll->entryWindowForCrossing(kScreenB, right), QString());
+        QSignalSpy activated(tracker, &WindowTracker::activateWindowRequested);
+        world.snap()->focusInDirection(right, {snapped, kScreenA});
+        QCOMPARE(activated.count(), 1);
+        QCOMPARE(activated.first().first().toString(), columns.at(0));
     }
 
     void settings_roundTripAndValidation()

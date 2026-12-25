@@ -60,6 +60,12 @@ std::unexpected<Refusal> refused(const QString& message, const QString& reason)
     return refuse(Error::Refused, message, reason);
 }
 
+/// The user does not see the window, so an action for the focus does not choose it.
+bool isMinimized(const EngineRuntime& engine, const QString& windowId)
+{
+    return engine.windowRegistry()->minimizedState(windowId).value_or(false);
+}
+
 /// The desktop on which the engine places the window on this screen.
 int desktopOf(const EngineRuntime& engine, const QString& windowId, const QString& screen)
 {
@@ -351,9 +357,14 @@ Outcome<QString> focusInDirection(const EngineRuntime& engine, const QString& di
     if (!active || tracker->liveScreenForWindow(*active) != screen) {
         // The focus comes from another screen, so no window here has a neighbor.
         QString entry = engine.tilingService()->managedFocusedWindow(screen);
-        if (entry.isEmpty()) {
-            const QList<WindowInfo> windows = readWindows(engine, screen, currentDesktop(engine, screen));
-            entry = windows.isEmpty() ? QString() : windows.constFirst().windowId;
+        if (entry.isEmpty() || isMinimized(engine, entry)) {
+            entry.clear();
+            for (const WindowInfo& window : readWindows(engine, screen, currentDesktop(engine, screen))) {
+                if (!isMinimized(engine, window.windowId)) {
+                    entry = window.windowId;
+                    break;
+                }
+            }
         }
         tracker->activateWindow(entry);
     } else if (direction == QLatin1StringView("next") || direction == QLatin1StringView("previous")) {
@@ -508,12 +519,15 @@ Outcome<void> focusColumn(const EngineRuntime& engine, int column, const QString
     if (strip.activeColumn == column) {
         // The focus can be on another screen, or on a floating window.
         const PhosphorScrollEngine::ScrollStripModelColumn& active = strip.columns.at(column);
-        engine.windowTracker()->activateWindow(active.tiles.value(active.activeTile).windowId);
-        return {};
+        const QString window = active.tiles.value(active.activeTile).windowId;
+        if (!isMinimized(engine, window)) {
+            engine.windowTracker()->activateWindow(window);
+            return {};
+        }
     }
     const ActionWatch watch(engine);
     engine.scrollingService()->focusColumnAt(screen, column);
-    if (stripOf(engine, screen).activeColumn != column) {
+    if (watch.isFailed() || stripOf(engine, screen).activeColumn != column) {
         return refused(QStringLiteral("the column %1 cannot have the focus").arg(column), watch.reason());
     }
     return {};

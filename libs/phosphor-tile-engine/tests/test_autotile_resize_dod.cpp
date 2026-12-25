@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 
 #include <PhosphorEngine/InteractiveResize.h>
+#include <PhosphorEngine/WindowRegistry.h>
 #include <PhosphorScreens/IPhysicalScreenSource.h>
 #include <PhosphorScreens/Manager.h>
 #include <PhosphorTileEngine/AutotileConfig.h>
@@ -251,6 +252,8 @@ public:
     bool corruptStructureOnResize = false;
     bool mutateFocusOnResize = false;
     bool recordHookMetrics = true;
+    bool isOverlapping = false;
+    int masterZone = -1;
     QStringList observedFocusedWindows;
     QStringList observedLastTiledFocuses;
     int resizeCallCount = 0;
@@ -283,6 +286,16 @@ public:
     bool supportsResizeHook() const noexcept override
     {
         return true;
+    }
+
+    bool producesOverlappingZones() const override
+    {
+        return isOverlapping;
+    }
+
+    int masterZoneIndex() const override
+    {
+        return masterZone;
     }
 
     void onWindowResized(TilingState* state, const ResizeEvent& ev) override
@@ -729,6 +742,116 @@ private Q_SLOTS:
         }
         QCOMPARE(fx.engine.computeDragInsertIndexAtPoint(QStringLiteral("S1"), QPoint(-100, -100)), 0);
         fx.engine.cancelDragInsertPreview();
+    }
+
+    /// A compositor that floats no minimized window leaves it in the layout. The focus passes over it, and its tile
+    /// stays.
+    void focusPassesOverMinimizedWindows()
+    {
+        // The registry outlives the engine that reads it.
+        PhosphorEngine::WindowRegistry windows;
+        EngineFixture fx(QStringLiteral("test-hook"));
+        fx.engine.setWindowRegistry(&windows);
+        fx.populateWindows(4);
+        TilingState* state = fx.engine.tilingStateForScreen(QStringLiteral("S1"));
+        QVERIFY(state != nullptr);
+        QCOMPARE(state->calculatedZones().size(), 4);
+        const auto window = [](int i) {
+            return QStringLiteral("org.example.app|win-%1").arg(i);
+        };
+        const auto setMinimized = [&windows](int i, bool minimized) {
+            PhosphorEngine::WindowMetadata metadata;
+            metadata.isMinimized = minimized;
+            windows.upsert(QStringLiteral("win-%1").arg(i), metadata);
+        };
+        QSignalSpy activateSpy(&fx.engine, &AutotileEngine::activateWindowRequested);
+        NavigationController nav(&fx.engine);
+        const auto target = [&](int from, const auto& action) {
+            state->setFocusedWindow(window(from));
+            activateSpy.clear();
+            action();
+            return activateSpy.isEmpty() ? QString() : activateSpy.first().first().toString();
+        };
+        const auto focus = [&](int from, const QString& direction) {
+            return target(from, [&]() {
+                nav.focusInDirection(direction, QStringLiteral("focus"));
+            });
+        };
+        const auto next = [&](int from) {
+            return target(from, [&]() {
+                nav.focusNext();
+            });
+        };
+        const auto previous = [&](int from) {
+            return target(from, [&]() {
+                nav.focusPrevious();
+            });
+        };
+        const auto master = [&]() {
+            return target(3, [&]() {
+                nav.focusMaster();
+            });
+        };
+
+        // The window 0 is the master, and the others are in a stack beside it.
+        QCOMPARE(focus(0, QStringLiteral("right")), window(2));
+        setMinimized(2, true);
+        QVERIFY(QStringList({window(1), window(3)}).contains(focus(0, QStringLiteral("right"))));
+        QCOMPARE(focus(1, QStringLiteral("down")), window(3));
+        QCOMPARE(next(1), window(3));
+        QCOMPARE(previous(3), window(1));
+
+        setMinimized(0, true);
+        QCOMPARE(focus(1, QStringLiteral("left")), QString());
+        QCOMPARE(master(), window(1));
+        QCOMPARE(next(3), window(1));
+        QCOMPARE(fx.engine.entryWindowForCrossing(QStringLiteral("S1"), QStringLiteral("right")), window(1));
+
+        setMinimized(1, true);
+        setMinimized(3, true);
+        QCOMPARE(focus(1, QStringLiteral("down")), QString());
+        QCOMPARE(next(1), QString());
+        QCOMPARE(master(), QString());
+        QCOMPARE(fx.engine.entryWindowForCrossing(QStringLiteral("S1"), QStringLiteral("right")), QString());
+
+        // Without a computed layout, the focus goes along the order.
+        setMinimized(3, false);
+        const QVector<QRect> zones = state->calculatedZones();
+        state->setCalculatedZones({});
+        QCOMPARE(focus(0, QStringLiteral("right")), window(3));
+        state->setCalculatedZones(zones);
+        setMinimized(3, true);
+
+        // The tiles stay.
+        QCOMPARE(state->tiledWindowCount(), 4);
+        setMinimized(2, false);
+        QCOMPARE(focus(0, QStringLiteral("right")), window(2));
+
+        // A rotation of windows that lie on each other gives the focus to the front one that shows.
+        fx.hookAlgo->isOverlapping = true;
+        const auto rotate = [&]() {
+            const QString front = target(2, [&]() {
+                nav.rotateWindowOrder(true);
+                QCoreApplication::processEvents();
+            });
+            return std::pair(front, state->tiledWindows());
+        };
+        for (const int i : {0, 1, 3}) {
+            setMinimized(i, false);
+        }
+        const auto [last, order] = rotate();
+        QCOMPARE(last, order.last());
+        setMinimized(order.at(2).section(QLatin1Char('-'), -1).toInt(), true);
+        const auto [shown, nextOrder] = rotate();
+        QCOMPARE(nextOrder.last(), order.at(2));
+        QCOMPARE(shown, nextOrder.at(2));
+        // The master zone gets a minimized window, so the focus stays.
+        fx.hookAlgo->masterZone = 0;
+        const auto [master0, masterOrder] = rotate();
+        QCOMPARE(masterOrder.first(), order.at(2));
+        QCOMPARE(master0, QString());
+        const auto [master1, lastOrder] = rotate();
+        QCOMPARE(master1, lastOrder.first());
     }
 
     void tierBInteractiveResizeZeroOperatorNewAllocations()

@@ -2175,9 +2175,9 @@ private Q_SLOTS:
      * probes its own same-mode neighbor first and defers here only for a
      * different-mode one). Resolves the target
      * mode at the destination context, asks that engine for its entry-edge
-     * window facing the source in @p direction (autotile/scroll:
-     * entryWindowForCrossing; snap: the entry zone's occupant), and activates
-     * it. No window travels and no engine state is touched — the compositor's
+     * window facing the source in @p direction (autotile:
+     * entryWindowForCrossing; scroll: focusEntryForCrossing; snap: the entry
+     * zone's occupant), and activates it. No window travels and no engine state is touched — the compositor's
      * focus report updates each engine naturally.
      *
      * @p handled (nullable) is set true only when an activation was actually
