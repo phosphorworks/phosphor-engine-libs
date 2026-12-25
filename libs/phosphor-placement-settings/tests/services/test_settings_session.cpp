@@ -648,9 +648,12 @@ private Q_SLOTS:
             QVERIFY(breakFile(rulesPath));
         });
         QSignalSpy refused(f.session.get(), &SettingsSession::pageResetFailed);
+        QSignalSpy written(f.session.get(), &SettingsSession::filesWritten);
         f.session->defaults();
         QCOMPARE(refused.count(), 1);
         QCOMPARE(refused.at(0).at(1).toString(), QString(SettingsSession::ReasonOnlyDisableListsReset));
+        // The disable lists are in a file too.
+        QCOMPARE(written.count(), 1);
     }
 
     /// The monitor switch says when its list cannot be written.

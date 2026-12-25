@@ -25,6 +25,7 @@
 #include <QFile>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTest>
 #include <QTranslator>
 
@@ -160,7 +161,9 @@ private Q_SLOTS:
 
         Settings settings;
         AlgorithmService service(settings, registry, loader);
+        QSignalSpy written(&service, &AlgorithmService::filesWritten);
         QVERIFY(service.duplicateAlgorithm(QStringLiteral("srcalgo")));
+        QCOMPARE(written.count(), 1);
 
         QFile copy(algoDir + QStringLiteral("/srcalgo-copy.luau"));
         QVERIFY2(copy.open(QIODevice::ReadOnly | QIODevice::Text), "the duplicate was not written");
@@ -182,6 +185,15 @@ private Q_SLOTS:
         // than dropped. A regression that simply stopped appending a suffix
         // would satisfy the shape check above but fail here.
         QCOMPARE(match.captured(1), QStringLiteral("Source") + kNeutralisedSuffix);
+
+        // A new and a removed script are announced as written files, a
+        // refused removal is not.
+        QVERIFY(!service.createNewAlgorithm(QStringLiteral("Fresh"), QString(), {}).isEmpty());
+        QCOMPARE(written.count(), 2);
+        QVERIFY(service.deleteAlgorithm(QStringLiteral("srcalgo")));
+        QCOMPARE(written.count(), 3);
+        QVERIFY(!service.deleteAlgorithm(QStringLiteral("srcalgo")));
+        QCOMPARE(written.count(), 3);
     }
 };
 

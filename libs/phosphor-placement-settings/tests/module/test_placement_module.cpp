@@ -26,6 +26,7 @@
 #include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSet>
+#include <QSignalSpy>
 #include <QTest>
 
 #include <memory>
@@ -297,6 +298,69 @@ private Q_SLOTS:
         const QList<QPointer<QObject>> created = PhosphorPlacementSettings::TestHost::createdSettings();
         QCOMPARE(created.size(), 1);
         QVERIFY2(created.constFirst().isNull(), "the Settings outlived its composition");
+    }
+
+    /// The actions that write files at once and not with a save reach the
+    /// application, so that a host can tell its program to read the files.
+    void writesOutsideASave_reachTheApplication()
+    {
+        ModuleHarness h;
+        QVERIFY2(h.loaded, qPrintable(h.error));
+        const QVariantMap general = h.parts(QStringLiteral("general"));
+        auto* edits = general.value(QStringLiteral("edits")).value<QObject*>();
+        auto* transfer = general.value(QStringLiteral("transfer")).value<QObject*>();
+        auto* library = h.parts(QStringLiteral("tiling-library")).value(QStringLiteral("library")).value<QObject*>();
+        QVERIFY(edits != nullptr);
+        QVERIFY(transfer != nullptr);
+        QVERIFY(library != nullptr);
+        QSignalSpy written(&h.app, &PhosphorControl::ApplicationController::filesWritten);
+
+        QVERIFY(QMetaObject::invokeMethod(edits, "resetAll"));
+        QCOMPARE(written.count(), 1);
+
+        // An export writes no file of the settings.
+        const QString file = h.root.filePath(QStringLiteral("export.json"));
+        bool ok = false;
+        QVERIFY(QMetaObject::invokeMethod(transfer, "exportAll", Q_RETURN_ARG(bool, ok), Q_ARG(QString, file)));
+        QVERIFY(ok);
+        QCOMPARE(written.count(), 1);
+        QVERIFY(QMetaObject::invokeMethod(transfer, "importAll", Q_RETURN_ARG(bool, ok), Q_ARG(QString, file)));
+        QVERIFY(ok);
+        QCOMPARE(written.count(), 2);
+
+        QFile script(h.root.filePath(QStringLiteral("files-written.luau")));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        QVERIFY(script.write("return nil\n") > 0);
+        script.close();
+        QVERIFY(QMetaObject::invokeMethod(library, "importAlgorithm", Q_RETURN_ARG(bool, ok),
+                                          Q_ARG(QString, script.fileName())));
+        QVERIFY(ok);
+        QCOMPARE(written.count(), 3);
+
+        // No engine is on the bus of the test, so the store writes the file.
+        QVERIFY(QMetaObject::invokeMethod(library, "setHidden", Q_ARG(QString, QStringLiteral("autotile:bsp")),
+                                          Q_ARG(bool, true)));
+        QCOMPARE(written.count(), 4);
+
+        // The rules page writes outside a save when the user overwrites the
+        // rules of another process.
+        auto* rules = h.controller(QStringLiteral("rules"));
+        QVERIFY(rules != nullptr);
+        QVariantMap rule;
+        QVERIFY(QMetaObject::invokeMethod(rules, "newEmptyRule", Q_RETURN_ARG(QVariantMap, rule),
+                                          Q_ARG(QString, QStringLiteral("application"))));
+        QVariantMap match = rule.value(QStringLiteral("match")).toMap();
+        match.insert(QStringLiteral("value"), QStringLiteral("some-app"));
+        rule.insert(QStringLiteral("match"), match);
+        rule.insert(QStringLiteral("actions"),
+                    QVariantList{QVariantMap{{QStringLiteral("type"), QStringLiteral("float")}}});
+        QString id;
+        QVERIFY(
+            QMetaObject::invokeMethod(rules, "addRuleFromJson", Q_RETURN_ARG(QString, id), Q_ARG(QVariantMap, rule)));
+        QVERIFY(!id.isEmpty());
+        QCOMPARE(written.count(), 4);
+        QVERIFY(QMetaObject::invokeMethod(rules, "asyncCommit", Q_ARG(bool, true)));
+        QCOMPARE(written.count(), 5);
     }
 
     /// A host that set no data subdirectory for the surface packs gets a

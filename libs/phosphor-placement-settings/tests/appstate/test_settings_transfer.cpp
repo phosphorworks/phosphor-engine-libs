@@ -227,7 +227,9 @@ private Q_SLOTS:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
 
+        QSignalSpy written(&transfer, &SettingsTransfer::filesWritten);
         QVERIFY(!transfer.importAll(dir.filePath(QStringLiteral("missing.json"))));
+        QCOMPARE(written.count(), 0);
         QCOMPARE(lastReason(failed), QStringLiteral("That settings file is no longer there."));
 
         const QString garbage = dir.filePath(QStringLiteral("garbage.json"));
@@ -614,7 +616,10 @@ private Q_SLOTS:
         SettingsTransfer transfer(settings);
         QSignalSpy failed(&transfer, &SettingsTransfer::failed);
         QSignalSpy imported(&transfer, &SettingsTransfer::imported);
+        // The config was replaced and put back, so it was written.
+        QSignalSpy written(&transfer, &SettingsTransfer::filesWritten);
         QVERIFY(!transfer.importAll(importFile));
+        QCOMPARE(written.count(), 1);
         QCOMPARE(imported.count(), 0);
         QCOMPARE(failed.count(), 1);
         QCOMPARE(readBytes(configPath), liveConfigBefore);

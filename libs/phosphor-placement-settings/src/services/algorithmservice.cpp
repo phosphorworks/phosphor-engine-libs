@@ -490,6 +490,7 @@ bool AlgorithmService::importAlgorithm(const QString& path)
     // The loader's QFileSystemWatcher picks up the new file and refreshes the list.
     // No id-keyed watch here: an import registers under its own metadata id (not
     // necessarily its filename), so a basename watch would false-error.
+    Q_EMIT filesWritten();
     return true;
 }
 
@@ -654,6 +655,8 @@ bool AlgorithmService::deleteAlgorithm(const QString& algorithmId)
     if (!ok) {
         qCWarning(PhosphorPlacementSettings::lcCore) << "Failed to delete algorithm file:" << canonicalPath;
         Q_EMIT algorithmOperationFailed(PlacementI18n::tr("Could not delete algorithm file. Check file permissions."));
+    } else {
+        Q_EMIT filesWritten();
     }
     // QFileSystemWatcher will pick up the deletion and trigger a refresh
     return ok;
@@ -768,6 +771,7 @@ bool AlgorithmService::duplicateAlgorithm(const QString& algorithmId)
 
     // Watch for registry pickup and emit algorithmCreated (issue #2: duplicate didn't fire signal)
     watchForAlgorithmRegistration(newFilename);
+    Q_EMIT filesWritten();
     return true;
 }
 
@@ -938,6 +942,7 @@ QString AlgorithmService::createNewAlgorithm(const QString& name, const QString&
     }
 
     watchForAlgorithmRegistration(filename);
+    Q_EMIT filesWritten();
     return filename;
 }
 

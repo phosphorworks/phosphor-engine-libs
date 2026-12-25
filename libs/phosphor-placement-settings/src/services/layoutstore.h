@@ -165,6 +165,10 @@ public Q_SLOTS:
 
 Q_SIGNALS:
     void layoutsChanged();
+    /// This store wrote files of the layouts by itself, because no daemon is
+    /// on the bus, or an import source added layouts. Emitted also after a
+    /// change that was refused, which can have written a part.
+    void filesWritten();
     /// @p layoutId was created, imported or duplicated by this app and is in
     /// the list now.
     void layoutAdded(const QString& layoutId);

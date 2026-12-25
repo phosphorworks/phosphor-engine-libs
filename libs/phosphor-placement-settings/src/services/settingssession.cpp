@@ -472,6 +472,8 @@ void SettingsSession::defaults()
         }
         qCWarning(lcConfig) << "defaults: the reset did not land:" << reason;
         Q_EMIT pageResetFailed(QString(), QString(reason));
+        // A refused reset can have written a part of the files.
+        Q_EMIT filesWritten();
         return;
     }
     // A factory reset that landed removed every group of the schema from the
@@ -583,6 +585,7 @@ void SettingsSession::defaults()
     m_s.pages->recomputeDirtyPages([this](const QString& page) {
         return isPageDirty(page);
     });
+    Q_EMIT filesWritten();
 }
 
 } // namespace PhosphorPlacementSettings

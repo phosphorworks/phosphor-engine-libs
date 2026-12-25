@@ -50,6 +50,9 @@ Q_SIGNALS:
     /// The imported files are on disk. Emitted before importAll() returns,
     /// also when the daemon did not reload them.
     void imported();
+    /// importAll() wrote over a file of the settings, also when the import
+    /// then failed. Emitted last, before importAll() returns.
+    void filesWritten();
 
 private:
     Settings& m_settings;

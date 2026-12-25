@@ -1764,7 +1764,16 @@ void TestRuleController::storeBacked_commitsDirectlyWithThreeWayMergeAndZeroDBus
     // Committing writes directly through RuleStore::commitAllRules() (locked +
     // 3-way merged) with zero D-Bus calls, preserving BOTH local and external rules.
     QSignalSpy applied(&controller, &RuleController::applyResult);
+    // The file is complete when the page announces it.
+    int written = 0;
+    connect(&controller, &RuleController::filesWritten, &controller, [&] {
+        ++written;
+        RuleStore onDisk(rulesPath);
+        onDisk.load();
+        QCOMPARE(onDisk.ruleSet().rules().size(), 3);
+    });
     controller.apply();
+    QCOMPARE(written, 1);
     QCOMPARE(applied.count(), 1);
     QVERIFY(applied.first().at(0).toBool());
     QVERIFY(!controller.isDirty());

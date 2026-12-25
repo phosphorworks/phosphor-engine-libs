@@ -575,6 +575,9 @@ public:
 
 Q_SIGNALS:
     // dirtyChanged() inherited from StagingDomain.
+    /// A commit wrote the file of the rule store. Without a store, the
+    /// daemon writes the rules and this is never emitted.
+    void filesWritten();
     void daemonReachableChanged();
     void daemonChangedWhileDirtyChanged();
     void zoneNamesChanged();
