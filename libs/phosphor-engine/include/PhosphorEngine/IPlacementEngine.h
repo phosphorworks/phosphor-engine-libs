@@ -424,9 +424,8 @@ public:
     /// sub-screen resolves through its parent for one and not the other), and
     /// that costs nothing as long as each is self-consistent.
     ///
-    /// Meant for a comparison gate, not for re-keying: the pin is dropped when
-    /// the engine releases the screen, so filing by the pinned desktop would
-    /// store under a key the re-entry lookup never consults.
+    /// A capture files the order under this desktop, which looks for it when it
+    /// is shown again. The pin itself ends when the engine releases the screen.
     virtual int stickyPinnedDesktopForScreen(const QString& screenId) const
     {
         Q_UNUSED(screenId)

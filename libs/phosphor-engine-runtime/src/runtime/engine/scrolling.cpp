@@ -70,11 +70,11 @@ void EngineRuntime::captureScrollingOrders(const QSet<QString>& scrollingScreens
         // reasoning: an engine-side pin can make the engine read one desktop's
         // state while this capture files it under another's key. Compares the
         // PIN specifically, so a screen the two sides merely label differently
-        // is not skipped. Skip rather than re-key; the pin does not survive the
-        // engine releasing the screen, so a pinned key is not where re-entry
-        // will look.
+        // keeps its own key. The order goes to the pinned desktop.
         if (const int pinned = m_scrollEngine->stickyPinnedDesktopForScreen(screenId);
             pinned != 0 && pinned != desktop) {
+            m_lastEngineOrders[TilingStateKey{screenId, pinned, activity}] =
+                m_scrollEngine->managedWindowOrder(screenId);
             continue;
         }
         // Stored UNCONDITIONALLY, empty included. An empty order must
@@ -159,6 +159,10 @@ void EngineRuntime::updateScrollingScreens(const QSet<QString>& scrollingScreens
             // from the sequence the engine adopts windows in, which is the
             // order the compositor announces them. Only RE-entry is
             // order-deterministic, and that is what the capture exists for.
+            continue;
+        }
+        // A strip that kept its windows has its order. A seed would stay for a window that leaves and comes back.
+        if (!m_scrollEngine->managedWindowOrder(screenId).isEmpty()) {
             continue;
         }
         QStringList order = it.value();
