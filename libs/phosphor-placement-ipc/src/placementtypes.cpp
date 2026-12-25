@@ -86,6 +86,7 @@ constexpr QLatin1StringView kScrollingTemplateId("scrollingTemplateId");
 constexpr QLatin1StringView kScrollingTemplateName("scrollingTemplateName");
 constexpr QLatin1StringView kScrollingTemplateExplicit("scrollingTemplateExplicit");
 constexpr QLatin1StringView kActiveScrollingTemplateId("activeScrollingTemplateId");
+constexpr QLatin1StringView kActiveAlgorithmId("activeAlgorithmId");
 constexpr QLatin1StringView kTiledWindowCount("tiledWindowCount");
 constexpr QLatin1StringView kX("x");
 constexpr QLatin1StringView kY("y");
@@ -460,7 +461,8 @@ QJsonObject ScreenStateInfo::toJson() const
                        {kScrollingTemplateId, scrollingTemplateId},
                        {kScrollingTemplateName, scrollingTemplateName},
                        {kScrollingTemplateExplicit, scrollingTemplateExplicit},
-                       {kActiveScrollingTemplateId, activeScrollingTemplateId}};
+                       {kActiveScrollingTemplateId, activeScrollingTemplateId},
+                       {kActiveAlgorithmId, activeAlgorithmId}};
     if (tiledWindowCount.has_value()) {
         object.insert(kTiledWindowCount, *tiledWindowCount);
     }
@@ -491,6 +493,7 @@ std::optional<ScreenStateInfo> ScreenStateInfo::fromJson(const QJsonObject& obje
     info.scrollingTemplateName = object.value(kScrollingTemplateName).toString();
     info.scrollingTemplateExplicit = object.value(kScrollingTemplateExplicit).toBool();
     info.activeScrollingTemplateId = object.value(kActiveScrollingTemplateId).toString();
+    info.activeAlgorithmId = object.value(kActiveAlgorithmId).toString();
     const QJsonValue count = object.value(kTiledWindowCount);
     if (count.isDouble()) {
         info.tiledWindowCount = count.toInt();

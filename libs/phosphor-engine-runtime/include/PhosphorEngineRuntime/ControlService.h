@@ -114,12 +114,13 @@ public:
      *        mode-toggle shortcut does on that screen
      * @param screenId Screen id or connector name; a split monitor's id
      *        resolves to the virtual screen the cursor is in
-     * @return The reason when the assignment keeps its mode. Nothing changed then. With the default assignment
-     *         suppressed, a screen without an algorithm gets the mode autotile and does not tile.
+     * @return The reason when the screen does not get the other mode. Nothing changed then, except for `NoLayout`:
+     *         with the default assignment suppressed, a screen without an algorithm keeps the mode autotile in its
+     *         assignment and does not tile.
      * @note Runs the handler setModeToggleHandler installs: the screen's
      *       current desktop and activity, the layout or algorithm it had
      *       before, no switch into a mode that is turned off, and a display
-     *       with the reason, except for a mode without a layout. A scrolling screen goes to autotile.
+     *       with the reason. A scrolling screen goes to autotile.
      */
     std::expected<void, LayoutService::ModeChoiceFault> toggleAutotileForScreen(const QString& screenId);
 

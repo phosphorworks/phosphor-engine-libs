@@ -123,6 +123,10 @@ void EngineRuntime::initCoreAdaptors()
     m_layoutService->setRunningModeResolver([this](const QString& screenId, int desktop, const QString& activity) {
         return routedModeForContext(screenId, desktop, activity);
     });
+    m_layoutService->setDefaultAlgorithmProvider([this] {
+        const QString algorithm = m_settings->defaultAutotileAlgorithm();
+        return algorithm.isEmpty() ? PhosphorTiles::AlgorithmRegistry::staticDefaultAlgorithmId() : algorithm;
+    });
     // Invalidate D-Bus getActiveLayout() cache when the default layout changes in settings
     connect(m_settings.get(), &Settings::defaultLayoutIdChanged, m_layoutService, &LayoutService::invalidateCache);
     m_settingsService = new SettingsService(m_settings.get(), &m_profileRegistry, this);

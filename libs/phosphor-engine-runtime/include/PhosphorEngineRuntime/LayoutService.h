@@ -140,6 +140,8 @@ public:
     /// run. A tiling context whose user chose no algorithm stays a tiling one. The service needs it to tell where the
     /// placement is off. Unset, the mode of the assignment answers.
     void setRunningModeResolver(RunningModeResolver resolver);
+    /// Inject the algorithm of a tiling context that names none. Unset, such a context has no algorithm.
+    void setDefaultAlgorithmProvider(std::function<QString()> provider);
 
     /// Queue a comparison of the getScreenStates answer for the next
     /// event-loop pass, and emit @ref screenStatesChanged when it differs from
@@ -615,7 +617,7 @@ private Q_SLOTS:
     void onLayoutAssigned(const QString& screen, int virtualDesktop, PhosphorZones::Layout* layout);
 
 public:
-    /// Why chooseMode() or ControlService::toggleAutotileForScreen() did not give the desktop the mode.
+    /// Why the mode does not run on the desktop after chooseMode() or ControlService::toggleAutotileForScreen().
     enum class ModeChoiceFault {
         WrongValue, ///< An empty screen, a desktop below 1, or no such mode or layout.
         ModeOff, ///< The user turned the mode off for all screens.
@@ -623,7 +625,9 @@ public:
         ActivityOff, ///< The user turned the mode off for the activity on this screen.
         ModeRule, ///< A rule of the user, or an assignment of each part of a split monitor, goes before the choice.
         NotSaved, ///< The write was refused. Nothing changed.
-        NoLayout, ///< The mode has no layout to use. Only the toggle gives it.
+        /// The mode has no layout to use. Tiling without an algorithm is saved all the same. The desktop snaps until it
+        /// gets one.
+        NoLayout,
     };
     /// The name of @p fault for a client: `wrong_value`, `mode_off`, `screen_off`, `activity_off`,
     /// `mode_rule`, `not_saved` or `no_layout`.
@@ -637,6 +641,7 @@ public:
     /// Only for an explicit choice: a save of the settings writes assignments and leaves the "off" lists alone.
     /// A mode that is off for all screens stays off, and so does one with an entry for the whole screen or the
     /// activity. A rule of the user with a higher priority keeps its mode. Nothing changes then.
+    /// Tiling without an algorithm is saved, and the result is `NoLayout`, because nothing tiles.
     /// The mode and the "off" lists are one write, and @ref screenLayoutChanged goes out once for both. It also goes
     /// out for each other screen and desktop that changes. A choice that writes nothing sends none.
     /// A lock belongs to the layout of one mode. A choice of only the mode passes it, as the key for the next mode
@@ -676,8 +681,17 @@ public:
      *
      * A no-op on an empty set: empty means "every screen" downstream, never
      * "nothing".
+     *
+     * With @p announcesMissingLayout false, the engine shows no message for a
+     * screen that gets the mode tiling but has no algorithm. The caller then
+     * tells the user.
      */
-    void applyAssignmentChangesFor(const QSet<QString>& screenIds);
+    void applyAssignmentChangesFor(const QSet<QString>& screenIds, bool announcesMissingLayout = true);
+    /// Whether the apply that runs now shows the message for a screen without an algorithm.
+    bool announcesMissingLayout() const
+    {
+        return m_announcesMissingLayout;
+    }
 
     /// Save or clear @p updates at once, or for this session only. Then move the
     /// windows, one time for all the screens. After a change for the whole
@@ -898,6 +912,7 @@ private:
     ISettings* m_settings = nullptr;
     std::function<bool(PhosphorZones::AssignmentEntry::Mode)> m_isModeEnabled;
     RunningModeResolver m_runningModeResolver;
+    std::function<QString()> m_defaultAlgorithmProvider;
     IHostApps* m_hostApps = nullptr;
     std::function<bool(const QString&)> m_layoutsAvailableResolver;
     PhosphorTiles::ITileAlgorithmRegistry* m_algorithmRegistry = nullptr; ///< Borrowed; outlives adaptor
@@ -919,6 +934,8 @@ private:
     QSet<QPair<QString, int>> m_editedContexts;
     /// True while chooseMode writes the assignment and the "off" lists. A client gets one signal for both.
     bool m_choosesMode = false;
+    /// See announcesMissingLayout().
+    bool m_announcesMissingLayout = true;
 
     // Suppress screenLayoutChanged D-Bus signal while a settings-driven save
     // batch is in flight (armed via the setSaveBatchMode slot around a batch

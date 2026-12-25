@@ -220,6 +220,13 @@ void EngineRuntime::handleAssignmentChangesApplied(const QStringList& changedScr
             showContextDisabledOsd(osd.screenId, osd.desktop, activity, osd.disabled);
             continue;
         }
+        // Tiling without an algorithm, and the caller of this apply tells it.
+        if (!m_layoutService->announcesMissingLayout() && osd.declaredMode == PhosphorZones::AssignmentEntry::Autotile
+            && osd.mode != osd.declaredMode
+            && contextDisabledReason(m_settings.get(), osd.declaredMode, osd.screenId, osd.desktop, activity)
+                == DisabledReason::NotDisabled) {
+            continue;
+        }
         // Suppressed context → no active layout. Announce that, rather
         // than staying silent: this apply was an explicit user action, and
         // the sibling desktop-switch path (showOsdForScreens) shows the

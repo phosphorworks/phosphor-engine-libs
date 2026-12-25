@@ -615,6 +615,65 @@ private Q_SLOTS:
         QCOMPARE(faultOf(choose(1, kSnapping, layout)), kNoFault);
     }
 
+    /// Tiling without an algorithm is saved, but nothing tiles, and the answer tells it.
+    void chooseTilingWithoutAnAlgorithm()
+    {
+        useMode(kScreenA, EngineMode::Snapping);
+        // useMode() gives the screen an algorithm, and its desktops would inherit it.
+        PhosphorZones::AssignmentEntry onlyMode;
+        onlyMode.mode = EngineMode::Snapping;
+        m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), onlyMode);
+        m_runtime->settings()->setSuppressDefaultLayoutAssignment(true);
+        const auto choose = [this](int desktop, const QString& mode, const QString& id = {}) {
+            return assignments("choose", {kScreenA, desktop, QString(), mode, id});
+        };
+        for (const int desktop : {1, 2}) {
+            const IpcReply reply = choose(desktop, kTiling);
+            QCOMPARE(reply.errorCode, QString(Error::Refused));
+            QCOMPARE(reply.errorDetail.value(Error::Reason).toString(), QStringLiteral("no_layout"));
+            QCOMPARE(effect(kScreenA, desktop).mode, kTiling);
+        }
+        QCOMPARE(m_runtime->screenModeRouter()->modeFor(kScreenA), EngineMode::Snapping);
+        const auto running = [this] {
+            const QList<ScreenStateInfo> states = listFromJson<ScreenStateInfo>(assignments("states").result.toArray());
+            const auto state = std::ranges::find(states, kScreenA, &ScreenStateInfo::screen);
+            return state == states.end() ? QStringLiteral("no state") : state->activeAlgorithmId;
+        };
+        QCOMPARE(running(), QString());
+        // The change of the default is an event, and the default algorithm then tiles.
+        QCoreApplication::processEvents();
+        QSignalSpy changed(m_runtime->layoutService(), &PhosphorEngineRuntime::LayoutService::screenStatesChanged);
+        m_runtime->settings()->setSuppressDefaultLayoutAssignment(false);
+        QTRY_VERIFY(!running().isEmpty());
+        QTRY_VERIFY(changed.count() > 0);
+        m_runtime->settings()->setSuppressDefaultLayoutAssignment(true);
+        QTRY_COMPARE(running(), QString());
+        // An algorithm starts the mode.
+        QCOMPARE(faultOf(choose(1, kTiling, QStringLiteral("autotile:columns"))), kNoFault);
+        QCOMPARE(m_runtime->screenModeRouter()->modeFor(kScreenA), EngineMode::Autotile);
+        // The desktop keeps the algorithm for the next choice of only the mode.
+        QCOMPARE(faultOf(choose(1, kSnapping)), kNoFault);
+        QCOMPARE(faultOf(choose(1, kTiling)), kNoFault);
+        // "No algorithm" is a choice of the user, so tiling is on and nothing is refused.
+        PhosphorZones::AssignmentEntry none;
+        none.mode = EngineMode::Autotile;
+        none.tilingAlgorithm = QString(PhosphorZones::NoTilingAlgorithm);
+        m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), none);
+        QCOMPARE(faultOf(choose(1, kTiling)), kNoFault);
+        // A default algorithm is enough.
+        m_runtime->settings()->setSuppressDefaultLayoutAssignment(false);
+        QCOMPARE(faultOf(choose(2, kSnapping)), kNoFault);
+        QCOMPARE(faultOf(choose(2, kTiling)), kNoFault);
+        // The user has no algorithm as the default. The mode then comes on as with the key, and nothing tiles.
+        m_runtime->settings()->setDefaultAutotileAlgorithm(QString(PhosphorZones::NoTilingAlgorithm));
+        m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), {});
+        QCOMPARE(faultOf(choose(1, kTiling)), kNoFault);
+        QCOMPARE(m_runtime->layoutManager()->assignmentEntryForScreen(kScreenA, 1, QString()).tilingAlgorithm,
+                 QString(PhosphorZones::NoTilingAlgorithm));
+        QCOMPARE(m_runtime->screenModeRouter()->modeFor(kScreenA), EngineMode::Autotile);
+        QCOMPARE(running(), QString());
+    }
+
     /// An assignment has its effect, also when the user switched its rule off.
     void switchedOffAssignment()
     {
@@ -1090,6 +1149,7 @@ private Q_SLOTS:
         QCOMPARE(stateA->scrollingTemplateId, tplId);
         QVERIFY(stateA->scrollingTemplateExplicit);
         QVERIFY(stateA->activeScrollingTemplateId.isEmpty());
+        QCOMPARE(stateA->activeAlgorithmId, QStringLiteral("bsp"));
 
         const ScreenStateInfo* const stateB = findState(kScreenB);
         QVERIFY(stateB);

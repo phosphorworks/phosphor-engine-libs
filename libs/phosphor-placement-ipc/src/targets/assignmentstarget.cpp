@@ -231,14 +231,17 @@ QHash<QString, QByteArray> AssignmentsTarget::contents() const
             add(inEffect(screen, desktop, activity));
         }
     }
-    // states() gives it. The last mode that the user turns off changes it on each screen, also where another mode is
-    // assigned.
+    // states() gives both. When the user turns the last mode off, `layoutsAvailable` changes on each screen, also where
+    // another mode is assigned. Tiling that the user turns off ends the algorithm, also where the desktop snaps in its
+    // place.
     const QJsonArray rows = QJsonDocument::fromJson(engine()->layoutService()->getScreenStates().toUtf8()).array();
     for (const QJsonValue& value : rows) {
         const QJsonObject row = value.toObject();
+        QByteArray& content = result[row.value(QLatin1StringView("screenId")).toString()];
         if (row.value(QLatin1StringView("layoutsAvailable")).toBool()) {
-            result[row.value(QLatin1StringView("screenId")).toString()] += "layouts";
+            content += "layouts";
         }
+        content += row.value(QLatin1StringView("activeAlgorithmId")).toString().toUtf8();
     }
     return result;
 }
@@ -328,6 +331,7 @@ QJsonArray AssignmentsTarget::states()
         info.scrollingTemplateName = obj.value(QLatin1StringView("scrollingTemplateName")).toString();
         info.scrollingTemplateExplicit = obj.value(QLatin1StringView("scrollingTemplateExplicit")).toBool();
         info.activeScrollingTemplateId = obj.value(QLatin1StringView("activeScrollingTemplateId")).toString();
+        info.activeAlgorithmId = obj.value(QLatin1StringView("activeAlgorithmId")).toString();
         const QJsonValue count = obj.value(QLatin1StringView("tiledWindowCount"));
         if (count.isDouble()) {
             info.tiledWindowCount = count.toInt();
@@ -580,6 +584,7 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
                    field("scrollingTemplateName", "string", "The display name of `scrollingTemplateId`, or empty."),
                    field("scrollingTemplateExplicit", "boolean", "Whether the saved exact context pins the template."),
                    field("activeScrollingTemplateId", "string", "The resolved scrolling template ID in use, or empty."),
+                   field("activeAlgorithmId", "string", "The algorithm that tiles, or empty when nothing tiles."),
                    field("tiledWindowCount", "integer",
                          "The live tiled window count. Missing when no tiling engine runs on the screen.")}}},
         {.name = QStringLiteral("resolve"),
@@ -634,8 +639,10 @@ QList<PhosphorIpc::IpcFunctionInfo> AssignmentsTarget::functionInfo()
                     {QString::fromLatin1(PhosphorIpc::ErrorCode::InvalidArg),
                      QStringLiteral("There is no such desktop, activity, mode or layout.")},
                     {QString(Error::Refused),
-                     QStringLiteral("Nothing changed. The `reason` in the detail is `mode_off`, `screen_off`, "
-                                    "`activity_off`, `mode_rule` or `wrong_value`.")},
+                     QStringLiteral(
+                         "The `reason` is in the detail. With `mode_off`, `screen_off`, `activity_off`, `mode_rule` or "
+                         "`wrong_value`, nothing changed. With `no_layout`, the assignment is saved with the mode "
+                         "tiling, but the desktop has no algorithm. It snaps until it gets one.")},
                     {QString::fromLatin1(PhosphorIpc::ErrorCode::WriteFailed),
                      QStringLiteral("The file was not written. No change was made. The `reason` is `not_saved`.")}},
          .effect = IpcEffect::Saved},
@@ -683,7 +690,8 @@ QList<PhosphorIpc::IpcEventInfo> AssignmentsTarget::eventInfo()
         {.name = QString(Event::Changed),
          .description = QStringLiteral("The assignments of a screen changed, or another one is in effect on one of its "
                                        "desktops in the current activity, or the user turned the placement on or off "
-                                       "there. `states` and `resolve` have what is in effect."),
+                                       "there. The event also comes when the algorithm that tiles changes. "
+                                       "`states` and `resolve` have what is in effect."),
          .arguments = {{.name = QStringLiteral("change"),
                         .description = QStringLiteral(
                             "`revision` grows by one with each event. `screens` has the IDs of the screens.")}},

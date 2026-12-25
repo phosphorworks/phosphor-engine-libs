@@ -763,6 +763,7 @@ private:
     /// Cycles @p screenId Snapping → Tiling → Scrolling → Snapping (or flips snapping and autotile only for
     /// @p snappingAutotilePair), carrying window order and snap state across. The cycle goes past a mode that is off,
     /// also for this screen or activity only. When the mode stays, nothing changed, and the reason comes back.
+    /// Tiling without an algorithm is saved, and `NoLayout` comes back.
     std::expected<void, LayoutService::ModeChoiceFault> toggleScreenMode(const QString& screenId,
                                                                          bool snappingAutotilePair);
     /// Turn a desktop on with @p mode, or show why it stays off.
