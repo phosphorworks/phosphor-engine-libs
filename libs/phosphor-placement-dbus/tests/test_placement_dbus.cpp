@@ -5,12 +5,14 @@
 #include <PhosphorPlacementDBus/ControlAdaptor.h>
 #include <PhosphorPlacementDBus/DBusHelpers.h>
 #include <PhosphorPlacementDBus/DBusVariantUtils.h>
+#include <PhosphorPlacementDBus/LayoutAdaptor.h>
 #include <PhosphorPlacementDBus/OverlayAdaptor.h>
 #include <PhosphorPlacementDBus/PlacementDBusHost.h>
 #include <PhosphorPlacementDBus/RuleAdaptor.h>
 
 #include <PhosphorEngineRuntime/ControlService.h>
 #include <PhosphorEngineRuntime/IOverlayService.h>
+#include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/OverlayControlService.h>
 #include <PhosphorEngineRuntime/RuleService.h>
 #include <PhosphorEngineRuntime/Settings.h>
@@ -566,6 +568,27 @@ private Q_SLOTS:
         QVERIFY(!overlay->setWindowThumbnailDmabuf(handle, 0, 64, 0x34325241, 0, 256, 0, fd, fence, notReady));
         QVERIFY(!notReady);
         QCOMPARE(stubOverlay.thumbnailCalls, 3);
+    }
+
+    /// The answer is empty when the mode is chosen. Else it is the name of the reason.
+    void chooseModeAnswersWithTheReason()
+    {
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        TestBusHost host;
+        PhosphorRules::RuleStore ruleStore(folder.filePath(QStringLiteral("rules.json")));
+        PhosphorZones::LayoutRegistry layouts(&ruleStore, QStringLiteral("test-layouts"), &host);
+        PhosphorEngineRuntime::Settings settings(&ruleStore, &host);
+        PhosphorEngineRuntime::LayoutService service(&layouts, &host);
+        service.setSettings(&settings);
+        LayoutAdaptor adaptor(&service, &host);
+        const QString screen = QStringLiteral("Vendor:Model:1");
+        QCOMPARE(adaptor.chooseMode(QString(), 1, QString(), 1, QString()), QStringLiteral("wrong_value"));
+        QCOMPARE(adaptor.chooseMode(screen, 1, QString(), 1, QString()), QString());
+        QCOMPARE(int(layouts.modeForScreen(screen, 1, QString())), 1);
+        QVERIFY(settings.setDisabledMonitors(PhosphorZones::AssignmentEntry::Snapping, {screen}));
+        QCOMPARE(adaptor.chooseMode(screen, 1, QString(), 0, QString()), QStringLiteral("screen_off"));
+        QCOMPARE(int(layouts.modeForScreen(screen, 1, QString())), 1);
     }
 
     void controlAdaptorCallbacksAndLifecycle()

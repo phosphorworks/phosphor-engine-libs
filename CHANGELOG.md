@@ -12,6 +12,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Added
 
+- `phosphor-engine-runtime`, `phosphor-placement-dbus`: `chooseMode()` gives one desktop the mode that the user picks
+  in a shell, and turns the placement on there. It removes the entries of this desktop from the "off" lists of all
+  modes. An entry for the whole screen or the activity stays, and the result then names it (`screen_off` or
+  `activity_off`). It is `mode_off` for a mode that is off for all screens, and `mode_rule` when a rule of the user with
+  a higher priority sets another mode. A save of the settings still leaves the lists alone.
+  The mode and the lists are one write, so a refused write changes nothing. A client gets one `screenLayoutChanged` for
+  each screen and desktop that the choice changes, also for the parts of a split monitor. It gets none when the choice
+  writes nothing. The lock of a layout does not stop a choice of only the mode, and the layouts of all modes stay.
+  `IZoneVisualizationSettings` has the new `removeDisabledDesktops()`, which each settings class of a host implements.
+- `phosphor-engine-runtime`: the key for the next mode turns a desktop on that is off. Before, it only showed the reason.
+  A screen or an activity that is off stays off, and the key shows the reason. The mode is then saved, also with
+  "This session only". When a rule of the user sets the mode, the key shows that and saves nothing.
 - `phosphor-engine`: `EngineSlot::userFloat` marks a float that the user made in a tiling engine. A window that floated
   and never moved now floats again when its application opens it again or after a restart. Before, it opened as a tile,
   because the saved float had no position. `WindowPlacement::hasPlacedContent()` says whether a record places a

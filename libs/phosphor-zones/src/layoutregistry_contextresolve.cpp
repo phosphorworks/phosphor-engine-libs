@@ -233,6 +233,107 @@ std::optional<int> LayoutRegistry::tiledWindowCount(const QString& screenId, int
     return std::nullopt;
 }
 
+PWR::WindowQuery LayoutRegistry::assignmentQuery(const QString& screenId, int virtualDesktop, const QString& activity,
+                                                 const ScreenShape& shape, const std::optional<int>& tiledCount) const
+{
+    PWR::WindowQuery query = makeContextQuery(screenId, virtualDesktop, activity);
+    // The tiled count is supplied ONLY to the assignment resolver's
+    // query, because algorithm switching is its only intended use.
+    //
+    // Every OTHER resolver therefore excludes PhosphorEngineRules::MatchField::TiledWindowCount
+    // STRUCTURALLY rather than relying on the field being absent.
+    // "Absent means inert" is true for a positive leaf and FALSE for a
+    // negated one: an absent field evaluates its leaf false, and
+    // `None{}` matches when no child matched, so
+    // `None{TiledWindowCount Equals 0}` would fire on EVERY context —
+    // gapping, locking or restyling all of them. Same polarity trap as
+    // Mode and ActiveLayout, same structural fix.
+    if (tiledCount) {
+        query.registeredValues.insert(PhosphorEngineRules::MatchField::TiledWindowCount, *tiledCount);
+    }
+    // The screen shape is layout-independent, so it is stamped on EVERY
+    // context query (unlike tiledWindowCount / activeLayout) — an
+    // orientation or screen-size rule can drive the assignment itself
+    // (portrait monitor, or a monitor's half-width split mode → different
+    // layout). Reuse the shape already read for the cache key (mirrors
+    // the gap/lock/overlay lambdas) rather than re-reading the provider.
+    applyScreenShape(query, shape);
+    // Color scheme: layout-independent like orientation, so it is
+    // stamped on every context query including this cascade.
+    query.colorScheme = colorSchemeToken();
+    // PhosphorEngineRules::MatchField::ActiveLayout is deliberately NOT stamped here: the active
+    // layout IS this resolver's output, and reading it (assignmentIdForScreen
+    // → resolveAssignmentEntry) would recurse. So an ActiveLayout rule cannot
+    // drive the layout assignment (a circular request); it is populated only
+    // by the post-assignment resolvers (gap / lock / overlay).
+    return query;
+}
+
+AssignmentEntry LayoutRegistry::entryFromSlots(const RuleSlotResolution& slots, const QString& screenId,
+                                               int virtualDesktop, const QString& activity,
+                                               const ScreenShape& shape) const
+{
+    // Base: the engine-mode rule's decoded entry. With no engine-mode rule, the
+    // live default for this context supplies the mode — a layout-only rule must
+    // not force one. The callers do this OUTSIDE the cache, so it tracks settings.
+    AssignmentEntry entry = slots.modeEntry
+        ? *slots.modeEntry
+        : resolveDefaultAssignmentEntryForContext(screenId, virtualDesktop, activity, shape);
+
+    // Per-slot layout winners override their field.
+    if (slots.snappingLayout) {
+        entry.snappingLayout = *slots.snappingLayout;
+    }
+    if (slots.tilingAlgorithm) {
+        entry.tilingAlgorithm = *slots.tilingAlgorithm;
+    }
+    if (slots.scrollingTemplate) {
+        entry.scrollingTemplateLayout = *slots.scrollingTemplate;
+    }
+    return entry;
+}
+
+AssignmentEntry::Mode LayoutRegistry::modeAfterSaving(const AssignmentUpdate& update, const QString& screenId,
+                                                      const QString& activity) const
+{
+    PWR::RuleSet rules = m_ruleStore->ruleSet();
+    QList<PWR::Rule> saved = rules.rules();
+    assignContext(saved, update.screenId, update.virtualDesktop, update.activity, update.entry);
+    rules.setRules(saved);
+    const PWR::RuleEvaluator evaluator(rules);
+    const ScreenShape shape = screenShape(screenId);
+    const std::optional<int> tiledCount = tiledWindowCount(screenId, update.virtualDesktop, activity);
+    // As in assignedEntry(), a part of a monitor goes to the monitor when its rules give no layout.
+    const QString monitor = PhosphorIdentity::VirtualScreenId::isVirtual(screenId)
+        ? PhosphorIdentity::VirtualScreenId::extractPhysicalId(screenId)
+        : screenId;
+    for (const QString& matched : {screenId, monitor}) {
+        const auto slots =
+            resolveRuleSlots(evaluator, assignmentQuery(matched, update.virtualDesktop, activity, shape, tiledCount));
+        std::optional<AssignmentEntry> entry;
+        if (slots) {
+            entry = entryFromSlots(*slots, matched, update.virtualDesktop, activity, shape);
+        }
+        // The save drops the session switches of its own screen, but not those of the monitor of a part.
+        const bool hasSession =
+            matched != update.screenId && sessionAssignmentFor(matched, update.virtualDesktop, activity);
+        if (hasSession) {
+            entry = applySessionAssignment(matched, update.virtualDesktop, activity, shape, entry);
+        }
+        if (!entry) {
+            continue;
+        }
+        // Snapping without a layout needs a rule of exactly this context, as in hasExplicitSnappingModePin().
+        const qsizetype exact = exactContextIndex(saved, matched, update.virtualDesktop, activity, true);
+        const bool isPinned =
+            entry->mode == AssignmentEntry::Snapping && (hasSession || (exact >= 0 && saved.at(exact).enabled));
+        if (isPinned || !entry->activeLayoutId().isEmpty()) {
+            return entry->mode;
+        }
+    }
+    return resolveDefaultAssignmentEntryForContext(screenId, update.virtualDesktop, activity, shape).mode;
+}
+
 std::optional<AssignmentEntry> LayoutRegistry::resolveAssignmentEntry(const QString& screenId, int virtualDesktop,
                                                                       const QString& activity, const ScreenShape& shape,
                                                                       const std::optional<int>& tiledCount) const
@@ -309,37 +410,8 @@ std::optional<AssignmentEntry> LayoutRegistry::resolveAssignmentEntry(const QStr
     const std::optional<RuleSlotResolution> rules = resolveCachedContext(
         m_contextResolveCache, m_contextResolveCacheRevision, screenId, virtualDesktop, activity, countCacheKey,
         [&]() -> std::optional<RuleSlotResolution> {
-            PWR::WindowQuery query = makeContextQuery(screenId, virtualDesktop, activity);
-            // The tiled count is supplied ONLY to the assignment resolver's
-            // query, because algorithm switching is its only intended use.
-            //
-            // Every OTHER resolver therefore excludes PhosphorEngineRules::MatchField::TiledWindowCount
-            // STRUCTURALLY rather than relying on the field being absent.
-            // "Absent means inert" is true for a positive leaf and FALSE for a
-            // negated one: an absent field evaluates its leaf false, and
-            // `None{}` matches when no child matched, so
-            // `None{TiledWindowCount Equals 0}` would fire on EVERY context —
-            // gapping, locking or restyling all of them. Same polarity trap as
-            // Mode and ActiveLayout, same structural fix.
-            if (tiledCount) {
-                query.registeredValues.insert(PhosphorEngineRules::MatchField::TiledWindowCount, *tiledCount);
-            }
-            // The screen shape is layout-independent, so it is stamped on EVERY
-            // context query (unlike tiledWindowCount / activeLayout) — an
-            // orientation or screen-size rule can drive the assignment itself
-            // (portrait monitor, or a monitor's half-width split mode → different
-            // layout). Reuse the shape already read for the cache key (mirrors
-            // the gap/lock/overlay lambdas) rather than re-reading the provider.
-            applyScreenShape(query, shape);
-            // Color scheme: layout-independent like orientation, so it is
-            // stamped on every context query including this cascade.
-            query.colorScheme = schemeToken;
-            // PhosphorEngineRules::MatchField::ActiveLayout is deliberately NOT stamped here: the active
-            // layout IS this resolver's output, and reading it (assignmentIdForScreen
-            // → resolveAssignmentEntry) would recurse. So an ActiveLayout rule cannot
-            // drive the layout assignment (a circular request); it is populated only
-            // by the post-assignment resolvers (gap / lock / overlay).
-            return resolveRuleSlots(*m_evaluator, query);
+            return resolveRuleSlots(*m_evaluator,
+                                    assignmentQuery(screenId, virtualDesktop, activity, shape, tiledCount));
         });
 
     // The session layer is applied last and OUTSIDE the cache, like the
@@ -351,24 +423,8 @@ std::optional<AssignmentEntry> LayoutRegistry::resolveAssignmentEntry(const QStr
         return applySessionAssignment(screenId, virtualDesktop, activity, shape, std::nullopt);
     }
 
-    // Base: the engine-mode rule's decoded entry. With no engine-mode rule, the
-    // live default for this context supplies the mode — a layout-only rule must
-    // not force one. Resolved here, OUTSIDE the cache, so it tracks settings.
-    AssignmentEntry entry = rules->modeEntry
-        ? *rules->modeEntry
-        : resolveDefaultAssignmentEntryForContext(screenId, virtualDesktop, activity, shape);
-
-    // Per-slot layout winners override their field.
-    if (rules->snappingLayout) {
-        entry.snappingLayout = *rules->snappingLayout;
-    }
-    if (rules->tilingAlgorithm) {
-        entry.tilingAlgorithm = *rules->tilingAlgorithm;
-    }
-    if (rules->scrollingTemplate) {
-        entry.scrollingTemplateLayout = *rules->scrollingTemplate;
-    }
-    return applySessionAssignment(screenId, virtualDesktop, activity, shape, entry);
+    return applySessionAssignment(screenId, virtualDesktop, activity, shape,
+                                  entryFromSlots(*rules, screenId, virtualDesktop, activity, shape));
 }
 
 QString LayoutRegistry::rulesVisibleActiveLayoutId(const QString& screenId, int virtualDesktop,

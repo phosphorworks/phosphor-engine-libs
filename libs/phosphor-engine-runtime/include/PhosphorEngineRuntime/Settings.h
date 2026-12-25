@@ -1085,6 +1085,7 @@ public:
     bool isMonitorDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName) const override;
     QStringList disabledDesktops(PhosphorZones::AssignmentEntry::Mode mode) const override;
     bool setDisabledDesktops(PhosphorZones::AssignmentEntry::Mode mode, const QStringList& entries) override;
+    bool removeDisabledDesktops(const QStringList& entries, const RulesWrite& write = {}) override;
     bool isDesktopDisabled(PhosphorZones::AssignmentEntry::Mode mode, const QString& screenIdOrName,
                            int desktop) const override;
     QStringList disabledActivities(PhosphorZones::AssignmentEntry::Mode mode) const override;

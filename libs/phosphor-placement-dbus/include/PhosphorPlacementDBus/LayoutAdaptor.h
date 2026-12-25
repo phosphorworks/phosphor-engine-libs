@@ -78,6 +78,9 @@ public Q_SLOTS:
     void setAllDesktopAssignments(const QVariantMap& assignments);
     void setAssignmentEntry(const QString& screenId, int virtualDesktop, const QString& activity, int mode,
                             const QString& snappingLayout, const QString& tilingAlgorithm);
+    /// Empty when the desktop has the mode, else LayoutService::modeChoiceFaultName().
+    QString chooseMode(const QString& screenId, int virtualDesktop, const QString& activity, int mode,
+                       const QString& layoutId);
     void setSaveBatchMode(bool enabled);
     void applyAssignmentChanges();
     int getVirtualDesktopCount();

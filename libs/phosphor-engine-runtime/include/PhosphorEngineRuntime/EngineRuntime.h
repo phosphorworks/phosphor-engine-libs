@@ -761,6 +761,11 @@ private:
     /// Cycles @p screenId Snapping → Tiling → Scrolling → Snapping (or flips snapping and autotile only for
     /// @p snappingAutotilePair), skipping modes switched off, carrying window order and snap state across.
     void toggleScreenMode(const QString& screenId, bool snappingAutotilePair);
+    /// Turn a desktop on with @p mode, or show why it stays off.
+    void chooseModeByKey(const QString& screenId, int desktop, const QString& activity,
+                         PhosphorZones::AssignmentEntry::Mode mode);
+    /// Show that the key did not change the mode: a rule of the user sets it, or it could not be saved.
+    void showModeNotChosenOsd(const QString& screenId, bool byRule);
     void handleSwapVirtualScreen(NavigationDirection direction);
     void handleRotateVirtualScreens(bool clockwise);
 

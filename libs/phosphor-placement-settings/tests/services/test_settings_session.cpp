@@ -60,6 +60,7 @@
 #include <PhosphorZones/LayoutRegistry.h>
 #include <PhosphorZones/ScrollingTemplateStore.h>
 
+#include <array>
 #include <memory>
 
 using namespace PhosphorPlacementSettings;
@@ -753,6 +754,27 @@ private Q_SLOTS:
         QVERIFY(!f.settings.isKeyModified(TestHost::renderingGroup(), TestHost::gpuKey()));
         Settings again;
         QCOMPARE(again.hostValue(TestHost::renderingGroup(), TestHost::gpuKey()).toString(), gpu);
+    }
+
+    /// A desktop that the user turned off stays off when Save writes a mode for it.
+    void save_writesAModeAndLeavesTheDesktopOff()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        Fixture f;
+        const QString screen = QStringLiteral("DP-1");
+        const QStringList off{screen + QStringLiteral("/2")};
+        const std::array modes{Mode::Snapping, Mode::Autotile, Mode::Scrolling};
+        for (const Mode mode : modes) {
+            QVERIFY(f.settings.setDisabledDesktops(mode, off));
+        }
+        f.staging.stageAssignmentEntry(screen, 2, QString(), int(Mode::Autotile), QString(), QStringLiteral("bsp"));
+        f.session->save();
+        settle();
+        QVERIFY(!f.staging.hasPendingAssignments());
+        QCOMPARE(f.layouts.exactContextEntry(screen, 2, QString()).mode, Mode::Autotile);
+        for (const Mode mode : modes) {
+            QCOMPARE(f.settings.disabledDesktops(mode), off);
+        }
     }
 
     /// The user types the number that the style of the tabs has. The number on
