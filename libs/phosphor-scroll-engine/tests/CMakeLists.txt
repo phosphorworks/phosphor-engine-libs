@@ -162,6 +162,9 @@ pse_add_test(test_scrollengine_membership test_scrollengine_membership.cpp)
 # The evacuee park: a strip parked across an output's disconnect, its save
 # exemption, and the exact-id re-seat on the output's return.
 pse_add_test(test_scrollengine_evacuee test_scrollengine_evacuee.cpp)
+# glibc overwrites freed memory, so a read of it fails in each run.
+phosphor_append_test_environment(test_scrollengine_evacuee "MALLOC_PERTURB_=165")
+phosphor_append_test_environment(test_scrollengine_evacuee_vertical "MALLOC_PERTURB_=165")
 # A window that left the context a mode-round-trip stash remembers (another
 # monitor, desktop or activity) gives up its stashed column there.
 pse_add_test(test_scrollengine_stashleave test_scrollengine_stashleave.cpp)
