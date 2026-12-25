@@ -502,6 +502,12 @@ private Q_SLOTS:
         m_runtime->settings()->setAutotileEnabled(false);
         QCoreApplication::processEvents();
         QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("mode_disabled"));
+        // The reasons of the present mode come before the main switch of the other mode.
+        QVERIFY(m_runtime->settings()->setDisabledMonitors(Mode::Snapping, {kScreenA}));
+        QCoreApplication::processEvents();
+        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("screen_off"));
+        QVERIFY(m_runtime->settings()->setDisabledMonitors(Mode::Snapping, {}));
+        QCoreApplication::processEvents();
         // The screen has an assignment for the mode that is off.
         useMode(kScreenA, Mode::Autotile);
         m_runtime->settings()->setAutotileEnabled(false);
