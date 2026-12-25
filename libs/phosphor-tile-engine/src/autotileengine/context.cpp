@@ -270,7 +270,16 @@ bool hasStateOnOtherDesktop(const QHash<PhosphorEngine::PlacementStateKey, Phosp
 void AutotileEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicate& isSticky,
                                             PhosphorEngine::StickyPinPhase phase)
 {
-    for (const QString& screenId : std::as_const(m_autotileScreens)) {
+    // From a copy, as in retile(). The windows that a migration displaces are
+    // reported after the loop: windowsReleased reaches its slots at once, and
+    // one that calls setAutotileScreens replaces the set and the states.
+    QStringList displacedWindows;
+    QSet<QString> displacedScreens;
+    const QSet<QString> screens = m_autotileScreens;
+    for (const QString& screenId : screens) {
+        if (!isAutotileScreen(screenId)) {
+            continue;
+        }
         const auto key = currentKeyForScreen(screenId);
         const PhosphorTiles::TilingState* state = m_states.stateForKey(key);
         if (!state) {
@@ -341,7 +350,12 @@ void AutotileEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicat
                 if (pinnedDesktop != targetDesktop) {
                     const TilingStateKey oldKey{screenId, pinnedDesktop, m_context.currentActivity()};
                     const TilingStateKey newKey{screenId, targetDesktop, m_context.currentActivity()};
-                    if (migrateStateKey(oldKey, newKey)) {
+                    const qsizetype displacedBefore = displacedWindows.size();
+                    const bool migrated = migrateStateKey(oldKey, newKey, &displacedWindows);
+                    if (displacedWindows.size() > displacedBefore) {
+                        displacedScreens.insert(screenId);
+                    }
+                    if (migrated) {
                         qCInfo(PhosphorTileEngine::lcTileEngine)
                             << "Migrated screen" << screenId << "state from desktop" << pinnedDesktop << "to"
                             << targetDesktop;
@@ -349,6 +363,9 @@ void AutotileEngine::updateStickyScreenPins(const PhosphorEngine::StickyPredicat
                 }
             }
         }
+    }
+    if (!displacedWindows.isEmpty()) {
+        Q_EMIT windowsReleased(displacedWindows, displacedScreens);
     }
 }
 

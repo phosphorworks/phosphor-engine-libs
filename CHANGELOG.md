@@ -37,6 +37,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Fixed
 
+- `phosphor-tile-engine`: a layout of all screens no longer crashes when a screen goes away in the middle of it, for
+  example because a monitor is unplugged just after a change of the settings.
+  The same is true for the end of a pin of windows on all desktops, when the desktop that comes has windows of its own.
 - `phosphor-engine`, `phosphor-engine-runtime`, `phosphor-placement`, `phosphor-snap-engine`, `phosphor-tile-engine`:
   a window that closes outside its tiling engine no longer makes the next window of its app open floating. A title
   rule can exclude a browser pop-out, and the compositor bridge then takes it out of tiling before a save captures its
