@@ -972,6 +972,11 @@ void LayoutService::setRunningModeResolver(RunningModeResolver resolver)
     m_runningModeResolver = std::move(resolver);
 }
 
+void LayoutService::setDefaultAlgorithmProvider(std::function<QString()> provider)
+{
+    m_defaultAlgorithmProvider = std::move(provider);
+}
+
 void LayoutService::scheduleScreenStatesCheck()
 {
     // Already queued for this pass: the one comparison covers this call too.

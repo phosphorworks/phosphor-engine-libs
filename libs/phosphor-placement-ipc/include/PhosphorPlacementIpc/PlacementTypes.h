@@ -206,6 +206,7 @@ struct ScreenStateInfo
     QString scrollingTemplateName; ///< Display name of scrollingTemplateId, or empty
     bool scrollingTemplateExplicit = false; ///< True when the saved exact context pins the template
     QString activeScrollingTemplateId; ///< Resolved scrolling template ID in use, or empty
+    QString activeAlgorithmId; ///< The algorithm that tiles, or empty when nothing tiles
     std::optional<int> tiledWindowCount; ///< Live tiled window count, absent when no tiling engine runs
 
     bool operator==(const ScreenStateInfo&) const = default;

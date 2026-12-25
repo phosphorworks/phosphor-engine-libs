@@ -348,11 +348,12 @@ void LayoutService::applyAssignmentChanges()
     flushPendingActiveLayout();
 }
 
-void LayoutService::applyAssignmentChangesFor(const QSet<QString>& screenIds)
+void LayoutService::applyAssignmentChangesFor(const QSet<QString>& screenIds, bool announcesMissingLayout)
 {
     if (screenIds.isEmpty()) {
         return;
     }
+    const QScopedValueRollback<bool> announcing(m_announcesMissingLayout, announcesMissingLayout);
     // Signal is typed as QStringList for D-Bus compatibility (QSet is not
     // marshallable). Receivers that need set semantics convert back.
     Q_EMIT assignmentChangesApplied(QStringList(screenIds.begin(), screenIds.end()));
@@ -532,6 +533,12 @@ std::expected<void, LayoutService::ModeChoiceFault> LayoutService::chooseMode(co
     if (!layoutId.isEmpty() && !setChosenLayout(update.entry, layoutId)) {
         return fault(ModeChoiceFault::WrongValue);
     }
+    // The user can have no algorithm as the default. The desktop then has the mode tiling, and that is no refusal.
+    if (chosen == Mode::Autotile && update.entry.tilingAlgorithm.isEmpty() && m_defaultAlgorithmProvider
+        && m_defaultAlgorithmProvider() == PhosphorZones::NoTilingAlgorithm
+        && !m_layoutManager->isDefaultAssignmentSuppressedForContext(resolvedId, virtualDesktop, shownActivity)) {
+        update.entry.tilingAlgorithm = QString(PhosphorZones::NoTilingAlgorithm);
+    }
     // The windows of a split monitor are on its parts, and one part that comes on is enough. When each part has an
     // assignment of its own, the choice for the monitor changes none of them.
     const QStringList screens = screensOfAssignment(resolvedId, virtualDesktop, shownActivity);
@@ -588,7 +595,15 @@ std::expected<void, LayoutService::ModeChoiceFault> LayoutService::chooseMode(co
             scheduleScreenStatesCheck();
         }
     }
-    applyAssignmentChangesFor(QSet<QString>(screens.cbegin(), screens.cend()));
+    // The desktop has the mode tiling now, but nothing tiles without an algorithm. The caller tells the user.
+    const bool lacksAlgorithm =
+        chosen == Mode::Autotile && m_runningModeResolver && std::ranges::none_of(cameOn, [&](const QString& screen) {
+            return m_runningModeResolver(screen, virtualDesktop, shownActivity) == chosen;
+        });
+    applyAssignmentChangesFor(QSet<QString>(screens.cbegin(), screens.cend()), !lacksAlgorithm);
+    if (lacksAlgorithm) {
+        return fault(ModeChoiceFault::NoLayout);
+    }
     return {};
 }
 

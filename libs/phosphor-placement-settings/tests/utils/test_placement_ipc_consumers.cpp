@@ -866,6 +866,7 @@ private Q_SLOTS:
                 .scrollingTemplateName = {},
                 .scrollingTemplateExplicit = false,
                 .activeScrollingTemplateId = {},
+                .activeAlgorithmId = {},
                 .tiledWindowCount = std::nullopt,
             },
             PhosphorPlacementIpc::ScreenStateInfo{
@@ -886,6 +887,7 @@ private Q_SLOTS:
                 .scrollingTemplateName = QStringLiteral("Cols"),
                 .scrollingTemplateExplicit = false,
                 .activeScrollingTemplateId = {},
+                .activeAlgorithmId = {},
                 .tiledWindowCount = 2,
             },
             PhosphorPlacementIpc::ScreenStateInfo{
@@ -906,6 +908,7 @@ private Q_SLOTS:
                 .scrollingTemplateName = QStringLiteral("Cols"),
                 .scrollingTemplateExplicit = true,
                 .activeScrollingTemplateId = tmplId,
+                .activeAlgorithmId = {},
                 .tiledWindowCount = 0,
             },
         };

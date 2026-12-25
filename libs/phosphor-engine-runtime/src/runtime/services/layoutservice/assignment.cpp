@@ -536,6 +536,16 @@ QString LayoutService::getScreenStates()
             obj[QLatin1String("algorithmName")] = QString();
         }
 
+        // The algorithm that tiles, with the default in force when the context names none. It is empty when nothing
+        // tiles, also in the mode tiling.
+        QString runningAlgorithm;
+        if (!isOff && entry.mode == PhosphorZones::AssignmentEntry::Autotile && m_runningModeResolver
+            && m_runningModeResolver(screenId, desktop, activity) == entry.mode
+            && algoId != PhosphorZones::NoTilingAlgorithm) {
+            runningAlgorithm = algoId.isEmpty() && m_defaultAlgorithmProvider ? m_defaultAlgorithmProvider() : algoId;
+        }
+        obj[QLatin1String("activeAlgorithmId")] = runningAlgorithm;
+
         // The live tiled-window count, the value a TiledWindowCount condition
         // is judged against. Absent, not zero, while no tiling engine runs on
         // the screen: the daemon leaves the condition unanswered there, and a

@@ -1094,6 +1094,26 @@ private Q_SLOTS:
         QTRY_VERIFY(!m_events.isEmpty());
         QCOMPARE(m_events.constLast().second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenB});
         QCOMPARE(resolve({kScreenB, 2})->templateId, templateId);
+
+        // The user turns only tiling off for a desktop that tiles. It snaps, so its placement is still on.
+        useMode(kScreenB, PhosphorZones::AssignmentEntry::Autotile);
+        const auto running = [this] {
+            const QJsonArray states = call(Target::Assignments, QStringLiteral("states")).result.toArray();
+            const auto state = std::ranges::find_if(states, [](const QJsonValue& value) {
+                return value[QLatin1StringView("screen")].toString() == kScreenB;
+            });
+            return state == states.end() ? QStringLiteral("no state")
+                                         : (*state)[QLatin1StringView("activeAlgorithmId")].toString();
+        };
+        QTRY_COMPARE(running(), QStringLiteral("bsp"));
+        QTest::qWait(50);
+        m_events.clear();
+        QVERIFY(m_runtime->settings()->setDisabledDesktops(PhosphorZones::AssignmentEntry::Autotile,
+                                                           {kScreenB + QStringLiteral("/3")}));
+        QTRY_COMPARE(running(), QString());
+        QTRY_VERIFY(!m_events.isEmpty());
+        QCOMPARE(m_events.constLast().second.value(QLatin1StringView("screens")).toArray(), QJsonArray{kScreenB});
+        QVERIFY(m_runtime->settings()->setDisabledDesktops(PhosphorZones::AssignmentEntry::Autotile, {}));
         m_host->setSessionLocked(true);
         QVERIFY(!call(Target::Assignments, QStringLiteral("list")).isError());
         QVERIFY(!call(Target::Assignments, QStringLiteral("slots")).isError());

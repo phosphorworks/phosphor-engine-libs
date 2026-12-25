@@ -262,6 +262,7 @@ private Q_SLOTS:
                               .scrollingTemplateName = QStringLiteral("Cols"),
                               .scrollingTemplateExplicit = false,
                               .activeScrollingTemplateId = {},
+                              .activeAlgorithmId = QStringLiteral("bsp"),
                               .tiledWindowCount = 3};
         const QJsonObject object = state.toJson();
         QCOMPARE(object, parse(R"({"screen": "LG:27:1", "desktop": 2, "activity": "work", "mode": "off",
@@ -270,6 +271,7 @@ private Q_SLOTS:
                                    "algorithmId": "bsp", "algorithmName": "BSP", "algorithmIdExplicit": true,
                                    "scrollingTemplateId": "{tpl-1}", "scrollingTemplateName": "Cols",
                                    "scrollingTemplateExplicit": false, "activeScrollingTemplateId": "",
+                                   "activeAlgorithmId": "bsp",
                                    "tiledWindowCount": 3})"));
         QCOMPARE(ScreenStateInfo::fromJson(object), state);
         ScreenStateInfo noCount = state;

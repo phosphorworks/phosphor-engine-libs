@@ -25,7 +25,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
   The mode and the lists are one write, so a refused write changes nothing. A client gets one `screenLayoutChanged` for
   each screen and desktop that the choice changes, also for the parts of a split monitor. It gets none when the choice
   writes nothing. The lock of a layout does not stop a choice of only the mode, and the layouts of all modes stay.
+  The result is `no_layout` for tiling when the desktop has no algorithm and gets no default one. The assignment is
+  saved then, but the desktop snaps until it gets an algorithm. `applyAssignmentChangesFor()` can leave out the message
+  of the engine for this case, so that the caller tells it.
   `IZoneVisualizationSettings` has the new `removeDisabledDesktops()`, which each settings class of a host implements.
+- `phosphor-engine-runtime`, `phosphor-placement-ipc`: `getScreenStates` and `assignments.states` have
+  `activeAlgorithmId`, the algorithm that tiles. It is empty when nothing tiles. A change of it sends
+  `assignments.changed`.
 - `phosphor-engine-runtime`: the key for the next mode turns a desktop on that is off. Before, it only showed the reason.
   A screen or an activity that is off stays off, and the key shows the reason. The mode is then saved, also with
   "This session only". When a rule of the user sets the mode, the key shows that and saves nothing.
@@ -189,10 +195,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The
 
 ### Changed
 
-- **Breaking.** `phosphor-engine-runtime`: `ControlService::toggleAutotileForScreen()` returns the reason when the mode
-  stays, as a `std::expected`. The handler of `setModeToggleHandler()` returns it too, so a handler that returned
-  nothing needs `return {};`. The function is no longer a slot, so it cannot be called by its name. The fault `NoLayout`
-  is new in `LayoutService::ModeChoiceFault`.
+- **Breaking.** `phosphor-engine-runtime`: `ControlService::toggleAutotileForScreen()` returns the reason when the
+  screen does not get the other mode, as a `std::expected`. The handler of `setModeToggleHandler()` returns it too, so a
+  handler that returned nothing needs `return {};`. The function is no longer a slot, so it cannot be called by its
+  name. The fault `NoLayout` is new in `LayoutService::ModeChoiceFault`.
+- `phosphor-engine-runtime`: the key for the next mode shows "No layout for this mode" when tiling has no algorithm.
+  Before, it showed "No layout assigned". It shows the same text when a layout cannot be applied, which only the log
+  had. A screen that scrolls and gets tiling without an algorithm puts its snapped windows in the zones of
+  its layout in effect.
 - `phosphor-engine-runtime`: `getScreenStates` and `getModeForScreenDesktop` give the mode -1, off, where the user turned
   the placement off for a monitor, a desktop or an activity, and no mode runs there. Before, they gave the mode of the
   assignment, so a shell showed the wrong mode. `getScreenStates` gives that one as `assignedMode`.

@@ -525,6 +525,7 @@ void EngineRuntime::stop()
     if (m_layoutService) {
         m_layoutService->setTiledWindowCountProvider({});
         m_layoutService->setRunningModeResolver({});
+        m_layoutService->setDefaultAlgorithmProvider({});
         // A screen-states comparison queued before stop() would run after it
         // and announce a teardown's half-state. m_shuttingDown keeps any new
         // one from being queued.

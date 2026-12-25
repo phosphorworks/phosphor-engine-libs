@@ -592,6 +592,35 @@ private Q_SLOTS:
         }
     }
 
+    // The windows of the strip go back to their zones, because the screen snaps.
+    void toggleTilingWithoutAnAlgorithmSnapsTheStrip()
+    {
+        const QStringList zones = useZones(kScreenA);
+        const QString window = addWindow(1, kScreenA);
+        placement("moveToZone", {window, 2});
+        QCOMPARE(zonesOf(window), QStringList{zones.at(1)});
+        const QString layout = m_runtime->layoutManager()->snappingLayoutForScreen(kScreenA, 1, QString());
+        m_runtime->settings()->setDefaultLayoutId(layout);
+        m_runtime->settings()->setSuppressDefaultLayoutAssignment(true);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = Mode::Scrolling;
+        entry.snappingLayout = layout;
+        m_runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 0, QString(), entry);
+        QCoreApplication::processEvents();
+        QCOMPARE(m_runtime->screenModeRouter()->modeFor(kScreenA), Mode::Scrolling);
+        QTest::qWait(100);
+        QSignalSpy batches(m_runtime->windowTracker(), &PhosphorEngineRuntime::WindowTracker::applyGeometriesBatch);
+        QCOMPARE(reasonOf(placement("toggleTiling", {kScreenA})), QStringLiteral("no_layout"));
+        const auto isSnapped = [&] {
+            return std::ranges::any_of(std::as_const(batches), [&](const QList<QVariant>& batch) {
+                const auto entries = batch.at(0).value<PhosphorProtocol::WindowGeometryList>();
+                return std::ranges::contains(entries, window, &PhosphorProtocol::WindowGeometryEntry::windowId);
+            });
+        };
+        QTRY_VERIFY(isSnapped());
+        QCOMPARE(zonesOf(window), QStringList{zones.at(1)});
+    }
+
     void columns()
     {
         useMode(kScreenA, Mode::Scrolling);

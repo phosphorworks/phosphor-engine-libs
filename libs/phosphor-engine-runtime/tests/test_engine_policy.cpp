@@ -19,6 +19,7 @@
 #include <PhosphorEngineRuntime/EngineRuntime.h>
 #include <PhosphorEngineRuntime/LayoutService.h>
 #include <PhosphorEngineRuntime/RuleService.h>
+#include <PhosphorEngineRuntime/ScreenModeRouter.h>
 #include <PhosphorEngineRuntime/Settings.h>
 #include <PhosphorEngineRuntime/ShortcutManager.h>
 #include <PhosphorEngineRuntime/SnapService.h>
@@ -2873,6 +2874,62 @@ private Q_SLOTS:
             QVERIFY(runtime->controlService()->toggleAutotileForScreen(kScreenA));
             QCOMPARE(registry->modeForScreen(kScreenA, 1, activity), Mode::Autotile);
         }
+    }
+
+    /// Without an algorithm the key saves tiling, but nothing tiles, and the key tells why. A desktop that is off comes
+    /// on with the same text.
+    void keyForTilingWithoutAnAlgorithm_data()
+    {
+        QTest::addColumn<bool>("isOff");
+        QTest::newRow("on") << false;
+        QTest::newRow("off") << true;
+    }
+    void keyForTilingWithoutAnAlgorithm()
+    {
+        using Mode = PhosphorZones::AssignmentEntry::Mode;
+        QFETCH(const bool, isOff);
+        auto runtime = createHeadlessRuntime();
+        QVERIFY(runtime->init());
+        runtime->start();
+        const auto stopGuard = qScopeGuard([&runtime]() {
+            runtime->stop();
+        });
+        QVERIFY(resetRules(*runtime));
+        PhosphorEngineRuntime::Settings* const settings = runtime->settings();
+        settings->setSnappingEnabled(true);
+        settings->setAutotileEnabled(true);
+        settings->setSuppressDefaultLayoutAssignment(true);
+        runtime->windowTracker()->seedScreenDesktop(kScreenA, 1);
+        PhosphorZones::AssignmentEntry entry;
+        entry.mode = Mode::Snapping;
+        entry.snappingLayout = installTwoZoneLayout(*runtime, kScreenA)->id().toString();
+        runtime->layoutManager()->setAssignmentEntryDirect(kScreenA, 1, QString(), entry);
+        if (isOff) {
+            QVERIFY(settings->setDisabledDesktops(Mode::Autotile, {kScreenA + QStringLiteral("/1")}));
+        }
+        // One message, and it is the one with the reason.
+        static QStringList messages;
+        messages.clear();
+        std::expected<void, PhosphorEngineRuntime::LayoutService::ModeChoiceFault> done;
+        {
+            const auto old = qInstallMessageHandler([](QtMsgType, const QMessageLogContext&, const QString& text) {
+                if (text.contains(QLatin1String("No layout"))) {
+                    messages.append(text);
+                }
+            });
+            const auto restore = qScopeGuard([old] {
+                qInstallMessageHandler(old);
+            });
+            done = runtime->controlService()->toggleAutotileForScreen(kScreenA);
+            QCoreApplication::processEvents();
+        }
+        QVERIFY2(messages.size() == 1, qPrintable(messages.join(QLatin1Char('\n'))));
+        QVERIFY(messages.constFirst().contains(QLatin1String("No layout for this mode")));
+        QVERIFY(!done);
+        QCOMPARE(done.error(), PhosphorEngineRuntime::LayoutService::ModeChoiceFault::NoLayout);
+        QCOMPARE(runtime->layoutManager()->assignmentEntryForScreen(kScreenA, 1, QString()).mode, Mode::Autotile);
+        QCOMPARE(runtime->screenModeRouter()->modeFor(kScreenA), Mode::Snapping);
+        QVERIFY(settings->disabledDesktops(Mode::Autotile).isEmpty());
     }
 
     /// The mode key changes nothing when the rules cannot be saved.

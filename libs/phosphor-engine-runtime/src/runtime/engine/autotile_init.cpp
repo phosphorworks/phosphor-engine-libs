@@ -237,7 +237,8 @@ EngineRuntime::refuseModeByKey(const QString& screenId, PhosphorZones::Assignmen
                                       : RuntimeI18n::tr("Scrolling is off in the settings");
         break;
     case Fault::NoLayout:
-        break; // Only the log has it.
+        text = RuntimeI18n::tr("No layout for this mode");
+        break;
     case Fault::NotSaved:
     case Fault::WrongValue:
         text = RuntimeI18n::tr("Could not save the mode");
@@ -392,6 +393,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
     QString currentAssignment = m_layoutManager->assignmentIdForScreen(screenId, desktop, activity);
 
     bool applied = false;
+    bool lacksAlgorithm = false;
     const bool wasAutotile = (currentMode == Mode::Autotile);
     const bool wasScrolling = (currentMode == Mode::Scrolling);
     const bool toSnapping = (target == Mode::Snapping);
@@ -599,19 +601,14 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
             entry.mode = PhosphorZones::AssignmentEntry::Autotile;
             applied = m_layoutManager->setAssignmentEntryDirect(screenId, desktop, activity, entry);
             if (applied) {
+                // The mode is saved, but nothing is assigned to tile with, so
+                // the end of this function tells the reason. It does so also
+                // with showOsdOnLayoutSwitch off, because it explains why an
+                // explicit user action had no visible effect.
+                lacksAlgorithm = true;
                 // No layoutApplied/autotileApplied signal fires for a direct
-                // entry write, so surface the feedback OSD here: the mode
-                // switched to autotile but nothing is assigned to tile with.
-                // The cheatsheet refilter rides those same signals, so an
-                // open sheet also needs the explicit nudge on this path.
-                //
-                // DELIBERATELY ungated on showOsdOnLayoutSwitch, unlike the
-                // scrolling arm's mode card below. That toggle governs passive
-                // "your layout changed" announcements; this card explains why an
-                // explicit user action produced no visible effect, which is the
-                // same job the locked-context card does — and that one bypasses
-                // the toggle for the same reason.
-                showNotAssignedOsd(screenId);
+                // entry write. The cheatsheet refilter rides those signals, so
+                // an open sheet needs the explicit nudge on this path.
                 refreshCheatsheetIfVisible();
                 // A snap-assist popup is stale the moment placement changes; the
                 // two signal-driven arms and the scrolling arm all hide it, and
@@ -656,7 +653,7 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
             refreshCheatsheetIfVisible();
             // Announce the mode change. Both sibling arms give feedback
             // (layoutApplied → Snapping, autotileApplied → Autotile, and
-            // showNotAssignedOsd for the bare-autotile direct write), so
+            // refuseModeByKey for the bare-autotile direct write), so
             // without this the primary way into scrolling was the only
             // silent one. showScrollingModeOsd exists for exactly this
             // announcement and was reachable only from the KCM apply path
@@ -723,7 +720,9 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
         // To Autotile it drops them for the same reason the
         // autotile→scrolling arm above does (the strip/stack owns
         // placement, and the snap state stays in the unified record).
-        if (toSnapping) {
+        // Without an algorithm nothing tiles and the screen snaps, so
+        // that case is the one to Snapping.
+        if (toSnapping || lacksAlgorithm) {
             // Buffer-based resnap into the restored snapping layout,
             // scoped to the toggled screen and current desktop. This
             // used to happen only as a side effect of the rulesChanged
@@ -930,6 +929,9 @@ std::expected<void, LayoutService::ModeChoiceFault> EngineRuntime::toggleScreenM
     }
     if (!applied) {
         qCWarning(lcDaemon) << "Mode toggle: no layout for the mode" << static_cast<int>(target) << "on" << screenId;
+        return refuseModeByKey(screenId, target, Fault::NoLayout);
+    }
+    if (lacksAlgorithm) {
         return refuseModeByKey(screenId, target, Fault::NoLayout);
     }
     return {};

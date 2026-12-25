@@ -432,6 +432,7 @@ void EngineRuntime::showContextDisabledOsd(const QString& screenId, int desktop,
 
 void EngineRuntime::showNotAssignedOsd(const QString& screenId)
 {
+    qCInfo(lcDaemon) << "OSD: No layout assigned, screen=" << screenId;
     if (shouldSuppressOsd(screenId)) {
         return;
     }
